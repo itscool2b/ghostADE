@@ -15,7 +15,7 @@
     {
       "type": "auth_required",
       "data": {
-        "message": "Codex needs you to sign in. Run the command below in a terminal, then press Retry.",
+        "message": "Codex needs you to sign in.",
         "commands": [
           {
             "label": "Sign in to Codex",

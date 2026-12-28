@@ -1,7 +1,8 @@
 /**
  * Synthetic shells for the terminal panel preview. Nothing runs: a shell prints a banner and a
  * prompt, echoes what is typed, answers every command with one line saying so, and `exit` ends it.
- * `window.terminalPanelFixture.calls()` lists what the panel asked for, in order.
+ * `window.terminalPanelFixture.calls()` lists what the panel asked for, in order, and `sizes()`
+ * every size a shell was started with or told of since.
  */
 import type {
   AgentTerminalChunk,
@@ -45,6 +46,7 @@ const PROMPTS: Record<ProjectShell, string> = {
 
 const encoder = new TextEncoder();
 const calls: string[] = [];
+const sizes: string[] = [];
 
 interface Shell {
   readonly prompt: string;
@@ -54,7 +56,11 @@ interface Shell {
   wake: (() => void) | null;
 }
 
-function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): TerminalTransport {
+function fixtureTransport(
+  shell: ProjectShellChoice,
+  refuse: string | null,
+  holds = false,
+): TerminalTransport {
   let sequence = 0;
   const shells = new Map<string, Shell>();
   const push = (state: Shell, text: string) => {
@@ -76,7 +82,9 @@ function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): Ter
     },
     start: async (id, _agent, size) => {
       calls.push(`start:${shell.id}:${size.cols}x${size.rows}`);
+      sizes.push(`start:${size.cols}x${size.rows}`);
       if (refuse) throw new Error(refuse);
+      if (holds) await new Promise<never>(() => {});
       const state = shells.get(id);
       if (!state) throw new Error("This terminal is closed or belongs to another window.");
       const banner =
@@ -135,7 +143,9 @@ function fixtureTransport(shell: ProjectShellChoice, refuse: string | null): Ter
         }
       }
     },
-    resize: async () => {},
+    resize: async (_id, size) => {
+      sizes.push(`resize:${size.cols}x${size.rows}`);
+    },
     close: async (id) => {
       calls.push("close");
       const state = shells.get(id);
@@ -203,10 +213,17 @@ export function runFixture(): WorktreeRunApi {
 
 /** The review Rust would give: this chat's folder (a worktree) and the two Windows shells. */
 export function terminalPanelFixture(
-  options: { readonly refuse?: string | null; readonly failReview?: string | null } = {},
+  options: {
+    readonly refuse?: string | null;
+    readonly failReview?: string | null;
+    /** The shell never comes up: the panel stays at "Starting PowerShell…". */
+    readonly holds?: boolean;
+  } = {},
 ): ProjectToolsApi {
   let review = 0;
-  Object.assign(window, { terminalPanelFixture: { calls: () => [...calls] } });
+  Object.assign(window, {
+    terminalPanelFixture: { calls: () => [...calls], sizes: () => [...sizes] },
+  });
   return {
     review: async () => {
       calls.push("review");
@@ -231,15 +248,25 @@ export function terminalPanelFixture(
       fixtureTransport(
         SHELLS.find((shell) => shell.id === id) ?? POWERSHELL,
         options.refuse ?? null,
+        options.holds,
       ),
   };
 }
 
-interface AgentCommand {
+export interface AgentCommand {
   info: AgentTerminalInfo;
   /** Everything it printed, so a read from any offset works as Rust's ring does. */
   bytes: number[];
   wake: (() => void) | null;
+}
+
+/** The agent's own commands, and the means to start one, print to it and end it. */
+export interface AgentTerminalFixture extends AgentTerminalApi {
+  start(chatId: string, line: string): AgentCommand;
+  print(command: AgentCommand, text: string): void;
+  end(command: AgentCommand, exitCode: number | null, stopped: boolean): void;
+  /** The tests run and pass, then a dev server starts and keeps running. */
+  run(chatId: string): void;
 }
 
 /**
@@ -247,7 +274,7 @@ interface AgentCommand {
  * run and pass, then a dev server starts and keeps running until its tab's Stop. What the person
  * types reaches the fixture, which answers nothing, as a dev server would not.
  */
-export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string): void } {
+export function agentTerminalFixture(folder = FOLDER): AgentTerminalFixture {
   const commands = new Map<string, AgentCommand>();
   const listeners = new Set<(event: AgentTerminalEvent) => void>();
   let number = 0;
@@ -280,7 +307,7 @@ export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string)
         name: `t${number}`,
         command: line,
         shell: "Git Bash",
-        folder: FOLDER,
+        folder,
         started_at: Date.now(),
         ended_at: null,
         exit_code: null,
@@ -338,6 +365,9 @@ export function agentTerminalFixture(): AgentTerminalApi & { run(chatId: string)
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    start,
+    print,
+    end,
     run: (chatId) => {
       void (async () => {
         const tests = start(chatId, "pnpm test --filter @ghost/desktop");

@@ -10,6 +10,13 @@ export type MessageCard =
       readonly text?: string;
     };
 
+/** The text without the notes from Annotate, which have their words on their selections' cards. */
+function withoutNotes(text: string, { annotations, typed_units }: MessageMedia): string {
+  return typed_units == null || typed_units < text.length
+    ? messageWithCards(text, annotations)
+    : text;
+}
+
 /** The actual attachment parts, in order. A literal marker in a person's words or in a file
  * remains untouched. File bodies come from the same visible text the chat already received. */
 export function presentMessage(
@@ -23,8 +30,7 @@ export function presentMessage(
   const files = media.files ?? [];
   const cards: MessageCard[] = [];
   const boundary = media.typed_units;
-  const visible =
-    boundary == null || boundary < text.length ? messageWithCards(text, media.annotations) : text;
+  const visible = withoutNotes(text, media);
   let cursor = boundary ?? text.length;
   let photo = 0;
   let file = 0;
@@ -62,6 +68,17 @@ export function presentMessage(
   const tail =
     preview && (photo < images.length || file < files.length) ? "" : visible.slice(cursor);
   return { prose: visible.slice(0, boundary) + tail, cards };
+}
+
+/** What a message says where there is no room for its cards: the typed words, then each note sent
+ * from Annotate. A preview cut inside the notes still has them in its prose. */
+export function messageWords(text: string, media?: MessageMedia | null, preview = false): string {
+  const carded = media && withoutNotes(text, media) !== text;
+  const notes = carded ? media.annotations.map(({ note }) => note ?? "") : [];
+  return [presentMessage(text, media, preview).prose, ...notes]
+    .map((words) => words.trim())
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function mayHaveAttachments(text: string) {

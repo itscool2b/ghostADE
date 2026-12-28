@@ -150,6 +150,31 @@ pub(super) fn questions(params: &Value) -> Result<Vec<UiQuestion>, &'static str>
     Ok(result)
 }
 
+/// What Codex writes beside what it asks: where it files the request and when it came, its answers,
+/// its own reading of the command, and the lasting rules Ghost does not offer. All else is shown to
+/// whoever answers, so nothing is hidden there by its name: `threadId` may be what another agent's
+/// tool acts on.
+const FILED: [&str; 9] = [
+    "threadId",
+    "turnId",
+    "itemId",
+    "approvalId",
+    "startedAtMs",
+    "availableDecisions",
+    "commandActions",
+    "proposedExecpolicyAmendment",
+    "proposedNetworkPolicyAmendments",
+];
+
+/// What Codex says of every request alike: that a command is one, as its title does, and that it
+/// would run on this computer. Any other value is shown.
+fn plain(field: &str, value: &Value) -> bool {
+    matches!(
+        (field, value.as_str()),
+        ("kind", Some("command" | "writeStdin")) | ("environmentId", Some("local"))
+    )
+}
+
 pub(super) fn approval(
     method: &str,
     params: &Value,
@@ -157,21 +182,18 @@ pub(super) fn approval(
 ) -> Option<(Callback, PermissionRequest)> {
     let (title, kind, permissions) = match method {
         "item/commandExecution/requestApproval" => (
-            params["command"]
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    if params["networkApprovalContext"].is_object() {
-                        format!(
-                            "Allow network access to {}",
-                            params["networkApprovalContext"]["host"]
-                                .as_str()
-                                .unwrap_or("this host")
-                        )
-                    } else {
-                        "Allow command execution".into()
-                    }
-                }),
+            match params["command"].as_str() {
+                // Words for a program that runs already: the command says which and what.
+                _ if params["kind"] == "writeStdin" => "Type into a running command".into(),
+                Some(command) => command.into(),
+                None if params["networkApprovalContext"].is_object() => format!(
+                    "Allow network access to {}",
+                    params["networkApprovalContext"]["host"]
+                        .as_str()
+                        .unwrap_or("this host")
+                ),
+                None => "Allow command execution".into(),
+            },
             ToolKind::Execute,
             None,
         ),
@@ -225,6 +247,10 @@ pub(super) fn approval(
         .iter()
         .map(|option| option.option_id.clone())
         .collect();
+    let mut asked = params.clone();
+    if let Some(held) = asked.as_object_mut() {
+        held.retain(|field, value| !FILED.contains(&field.as_str()) && !plain(field, value));
+    }
     let content = ["reason", "grantRoot"]
         .into_iter()
         .filter_map(|field| {
@@ -247,7 +273,7 @@ pub(super) fn approval(
             tool_call_id: None,
             title,
             kind: Some(kind),
-            raw_input: Some(params.clone()),
+            raw_input: Some(asked),
             content,
             locations: Vec::new(),
             options,
@@ -321,6 +347,76 @@ mod tests {
             Some(json!({"permissions":{},"scope":"turn"}))
         );
         assert_eq!(callback.permission_answer("invented"), None);
+    }
+
+    /// A command says itself what it is. What only waits for the network says for which host.
+    #[test]
+    fn a_request_is_named_by_its_command_or_by_the_host_it_waits_for() {
+        for (params, title) in [
+            (
+                json!({"networkApprovalContext":{"host":"example.com","protocol":"https"}}),
+                "Allow network access to example.com",
+            ),
+            (
+                json!({"networkApprovalContext":{"protocol":"https"}}),
+                "Allow network access to this host",
+            ),
+            (
+                json!({"command":"npm ci","networkApprovalContext":{"host":"example.com"}}),
+                "npm ci",
+            ),
+            (json!({}), "Allow command execution"),
+        ] {
+            let asked = approval("item/commandExecution/requestApproval", &params, "r".into());
+            assert_eq!(asked.expect("a request").1.title, title);
+        }
+    }
+
+    /// Whoever answers sees all that a request holds, so it holds what is asked and not where
+    /// Codex files it.
+    #[test]
+    fn a_request_holds_what_is_asked_and_not_where_codex_files_it() {
+        let asked = json!({"command":"deploy","cwd":"/work","reason":"Ship it","environmentId":"prod","networkApprovalContext":{"host":"example.com","protocol":"https"},"additionalPermissions":{"network":{"enabled":true}},"later":1});
+        let filed = json!({"threadId":"thread-1","turnId":"turn-1","itemId":"call-1","approvalId":"a","startedAtMs":1,"availableDecisions":["accept","cancel"],"commandActions":[{"type":"unknown","command":"deploy"}],"proposedExecpolicyAmendment":["deploy"],"proposedNetworkPolicyAmendments":[]});
+        let mut params = asked.clone();
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(filed.as_object().unwrap().clone());
+        let (_, request) =
+            approval("item/commandExecution/requestApproval", &params, "r".into()).unwrap();
+        assert_eq!(request.raw_input, Some(asked));
+
+        // That a command is one and that it runs here goes without saying; all else is said.
+        for (kind, place, title, shown) in [
+            ("command", "local", "deploy", json!({"command":"deploy"})),
+            (
+                "writeStdin",
+                "local",
+                "Type into a running command",
+                json!({"command":"deploy"}),
+            ),
+            (
+                "humanCommand",
+                "prod",
+                "deploy",
+                json!({"command":"deploy","kind":"humanCommand","environmentId":"prod"}),
+            ),
+        ] {
+            let params = json!({"command":"deploy","kind":kind,"environmentId":place});
+            let (_, request) =
+                approval("item/commandExecution/requestApproval", &params, "r".into()).unwrap();
+            assert_eq!(request.title, title);
+            assert_eq!(request.raw_input, Some(shown));
+        }
+
+        params["permissions"] = json!({"network":{"enabled":true}});
+        let (_, request) =
+            approval("item/permissions/requestApproval", &params, "r".into()).unwrap();
+        assert_eq!(
+            request.raw_input.unwrap()["permissions"],
+            params["permissions"]
+        );
     }
 
     #[test]

@@ -22,7 +22,7 @@ mod setup {
     use ghost_core::profile::Profiles;
     use ghost_process::LeftoverRegistry;
 
-    use crate::common::Machine;
+    use crate::common::{Machine, ended};
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn automatic_checkpoints_follow_the_owned_profile_without_crossing_roots() {
@@ -63,7 +63,7 @@ mod setup {
                 services && saved.unwrap_or(false)
             );
             assert!(!machine.machine_root.join("profiles").exists());
-            assert!(headless.shutdown().await.saved);
+            assert!(ended(&headless).await.saved);
         }
     }
 
@@ -275,7 +275,7 @@ mod setup {
             "{text}"
         );
         assert!(!text.contains("checking"), "detection finished: {text}");
-        headless.shutdown().await;
+        ended(&headless).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -309,6 +309,6 @@ mod setup {
                     .join(", ")
             )
         );
-        headless.shutdown().await;
+        ended(&headless).await;
     }
 }

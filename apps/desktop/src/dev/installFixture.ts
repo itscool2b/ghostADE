@@ -1,8 +1,10 @@
 /**
  * A synthetic installer for previews: Rust's review of a pinned npm install, and a terminal that
- * prints npm's first lines and then keeps running. No process starts and nothing is installed.
+ * prints npm's first lines and then keeps running. With `?ends=ready` or `?ends=broken` it ends
+ * instead, and `installed` hears which agent the next detection finds, and how. No process starts
+ * and nothing is installed.
  */
-import type { TerminalChunk } from "../bindings";
+import type { Availability, TerminalChunk } from "../bindings";
 import type { InstallApi } from "../lib/setup-actions/api";
 
 const PACKAGES: Readonly<Record<string, [string, string]>> = {
@@ -20,7 +22,16 @@ const OUTPUT = [
   "\x1b[2m⠹\x1b[0m reify: http fetch GET 200 https://registry.npmjs.org/@xai-official/grok 412ms\r\n",
 ];
 
-export function installFixture(): InstallApi {
+const ENDS = new URLSearchParams(location.search).get("ends");
+/** What detection finds after an installer that ended. */
+const LEFT: Readonly<Record<string, (version: string) => Availability>> = {
+  ready: (version) => ({ state: "ready", version, path: "C:/fixture/installed" }),
+  broken: () => ({ state: "broken", reason: "The shell shim has no supported package bin." }),
+};
+
+export function installFixture(
+  installed: (agentId: string, availability: Availability) => void = () => {},
+): InstallApi {
   return {
     review: async (agentId) => {
       const [name, version] = PACKAGES[agentId] ?? ["@xai-official/grok", "1.0.70"];
@@ -45,7 +56,7 @@ export function installFixture(): InstallApi {
         ],
       };
     },
-    terminal: () => {
+    terminal: (review) => {
       let sent = 0;
       let closed = false;
       return {
@@ -66,8 +77,13 @@ export function installFixture(): InstallApi {
                   }),
                 120,
               );
+              return;
             }
+            const left = LEFT[ENDS ?? ""];
             // After its first lines npm keeps working: the read waits until the sheet closes.
+            if (!left || closed) return;
+            installed(review.agent_id, left(review.version));
+            resolve({ bytes: [], done: true, exit_code: 0, truncated: false });
           }),
         write: async () => {},
         resize: async () => {},

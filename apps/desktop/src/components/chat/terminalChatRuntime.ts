@@ -148,7 +148,7 @@ export class TerminalChatRuntime {
   }
 
   async #open(): Promise<void> {
-    const modules = await loadXterm();
+    const modules = await loadXterm("chat");
     if (this.#disposed) return;
     // xterm measures its cells as it opens: a view that left the page opens on its next attach.
     if (!this.host.isConnected) {
@@ -244,11 +244,12 @@ export class TerminalChatRuntime {
     this.#session?.write(encoder.encode(`\u001b[200~${text}\u001b[201~`));
   }
 
-  /** Starts the agent again after it exited or failed, in a fresh view. */
+  /** Starts the agent again after it exited or failed, in a fresh view with the keyboard in it. */
   async restart(): Promise<void> {
     if (this.#disposed) return;
     const container = this.host.parentElement;
     await this.#teardown();
+    this.#wantsFocus = true;
     this.#snapshot = { state: { state: "idle" }, omitted: [], link: null };
     this.#activity = new TerminalActivity();
     this.#opening = null;

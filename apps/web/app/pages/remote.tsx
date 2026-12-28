@@ -1,6 +1,14 @@
-import "@fontsource-variable/source-serif-4/opsz.css";
-import { AgentMark, Logo, PixelLoader, StatusDot } from "@ghost/ui/graphite";
 import {
+  AgentMark,
+  bezierEase,
+  Ghost,
+  type GhostHandle,
+  PixelLoader,
+  StatusDot,
+  Wordmark,
+} from "@ghost/ui/graphite";
+import {
+  type ChangeEvent,
   type FormEvent,
   memo,
   type ReactNode,
@@ -13,10 +21,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import type {
-  PermissionOption,
   SessionStatus,
   UiAnswer,
+  UiField,
   UiPrompt,
   UiQuestion,
   WorkspaceChat,
@@ -26,10 +35,39 @@ import {
   FolderDrawing,
   RemoteDrawing,
 } from "../../../desktop/src/components/art/Drawings";
+import {
+  type AskedRow,
+  asked,
+  askedContent,
+  askedParts,
+  askedPrompt,
+  seen,
+} from "../../../desktop/src/lib/chat/asked";
+import {
+  changeField,
+  type FieldDraft,
+  type FormDrafts,
+  formAnswer,
+  initialDrafts,
+  pickChoice,
+} from "../../../desktop/src/lib/chat/forms";
+import { opener, type Pressed, windowEnd } from "../../../desktop/src/lib/chat/opening";
+import { permissionResolutionLabel, settledQuestion } from "../../../desktop/src/lib/chat/present";
 import { type SentPrompt, sentPrompt } from "../../../desktop/src/lib/chat/projectEvent";
+import {
+  chooseQuestionOption,
+  EMPTY_QUESTION_DRAFT,
+  type QuestionDraft,
+  type QuestionDrafts,
+  questionsAnswer,
+  writeQuestionText,
+} from "../../../desktop/src/lib/chat/questions";
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
+  outcome,
+  type PermissionItem,
+  type QuestionItem,
   type RenderedItem,
   type RenderedSegment,
   renderCache,
@@ -39,6 +77,7 @@ import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
 import { formatDuration } from "../../../desktop/src/lib/format";
 import {
   type Look,
+  lookOf,
   type OpenChat,
   type Overview,
   parsePairing,
@@ -53,6 +92,7 @@ import {
   StepOutput,
   UploadProgress,
 } from "../remote/images";
+import { keptLook, LOOK_SCRIPT } from "../remote/lastLook";
 import { takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { type Draft, draftFor } from "../remote/messages";
@@ -77,15 +117,30 @@ function relayOrigin(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 }
 
-/** Pairing starts on the site’s warm black. The connected computer supplies its own look. */
-const DEFAULT_LOOK: Look = { theme: "aura", appearance: "dark" };
+/** Before a computer is paired: Ghost's own theme, as light or as dark as the phone is. */
+const DEFAULT_LOOK: Look = { theme: "aura", appearance: "system" };
+
+/**
+ * What the page wears: its computer's look. Until the pairings are read it is the look the page
+ * opened in (remote/lastLook.ts), and with a computer that has not said, or none, Ghost's own.
+ */
+function wornLook(state: State): Look {
+  const kept = state.host ? null : lookOf(keptLook());
+  return state.look ?? kept ?? DEFAULT_LOOK;
+}
+
+/** The browser's own bars, where it asks the page for their colour, in the ground of the screen in front. */
+function paintBars() {
+  const ground = getComputedStyle(document.documentElement).getPropertyValue("--remote-ground");
+  for (const tag of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    if (ground) tag.content = ground.trim();
+}
 
 /**
  * Puts the computer's theme on the page: its palette, its appearance (the system's when it follows
- * the system, followed live), and the browser's own bars in the window's colour.
+ * the system, followed live), and the browser's own bars in the ground of the screen in front.
  */
-function useLook(look: Look | null) {
-  const { theme, appearance } = look ?? DEFAULT_LOOK;
+function useLook({ theme, appearance }: Look, screen: string) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const query = window.matchMedia("(prefers-color-scheme: light)");
@@ -93,14 +148,14 @@ function useLook(look: Look | null) {
       root.dataset.palette = theme;
       root.dataset.theme =
         appearance === "system" ? (query.matches ? "light" : "dark") : appearance;
-      const paint = getComputedStyle(root).getPropertyValue("--g-window").trim();
-      for (const tag of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
-        if (paint) tag.content = paint;
+      paintBars();
     };
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
   }, [theme, appearance]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another screen has another ground.
+  useLayoutEffect(paintBars, [screen]);
   useEffect(
     () => () => {
       // Leaving the page gives the site its own appearance back.
@@ -207,6 +262,8 @@ export default function RemotePage() {
   }, []);
   return (
     <main id="main" className="remote">
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed script. */}
+      <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
       {client && asking !== null ? (
         <Themed client={client}>
           <PairQuestion
@@ -272,7 +329,10 @@ function PairQuestion({
   }, []);
   const known = hostId ? saved.find((host) => host.hostId === hostId) : undefined;
   return (
-    <Centered title={known ? "Pair this browser again?" : "Pair this browser?"}>
+    <Centered
+      title={known ? "Pair this browser again?" : "Pair this browser?"}
+      drawing={<RemoteDrawing state="asking" />}
+    >
       {known ? (
         <p>
           This browser is already paired with {known.hostName}. Pairing again gives it a new key
@@ -305,7 +365,8 @@ function Themed({
   readonly children: ReactNode;
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
-  useLook(state.look);
+  const inside = state.chat !== null || state.opening !== null;
+  useLook(wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
   return children;
 }
 
@@ -316,6 +377,13 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   // tap looked as if it had done nothing.
   const [unopened, setUnopened] = useState<{ device?: string; message: string }>();
   const setError = (message: string) => setUnopened({ device: state.deviceId, message });
+  // A chat comes in from the right, and the list it was opened from comes back from the left.
+  const inside = Boolean(state.chat || state.opening);
+  const last = useRef(inside);
+  const back = last.current && !inside;
+  useEffect(() => {
+    last.current = inside;
+  }, [inside]);
   if (state.phase.name === "empty")
     return (
       <Centered title="Reach your computer from here." drawing={<RemoteDrawing state="off" />}>
@@ -333,50 +401,40 @@ function Remote({ client }: { readonly client: RemoteClient }) {
   if (state.phase.name === "ended") {
     const ended = state.phase;
     const back = ended.back ? state.hosts.find((host) => host.hostId === ended.back) : undefined;
+    const first = back ?? state.hosts[0];
     return (
       <Centered title="This pairing is over." drawing={<RemoteDrawing state="off" />}>
         <p role="status">{ended.reason}</p>
-        {ended.refused ? (
-          <Refused client={client} hostId={ended.refused} />
-        ) : back ? (
-          <p>
+        {/* What there is to do now, one under the other and all as wide as the widest. */}
+        <div className="remote-stack">
+          {ended.refused ? (
+            <Refused client={client} hostId={ended.refused} />
+          ) : first ? (
             <button
               type="button"
               className="g-button g-button-primary remote-button"
-              onClick={() => client.use(back.hostId)}
+              onClick={() => client.use(first.hostId)}
             >
-              Back to {back.hostName}
+              {back ? "Back to" : "Open"} {first.hostName}
             </button>
-          </p>
-        ) : state.hosts.length > 0 ? (
-          <p>
-            <button
-              type="button"
-              className="g-button g-button-primary remote-button"
-              onClick={() => client.use(state.hosts[0]?.hostId ?? "")}
-            >
-              Open {state.hosts[0]?.hostName}
-            </button>
-          </p>
-        ) : null}
-        {state.hosts
-          .filter(
-            (host) => host.hostId !== (ended.refused ?? back?.hostId ?? state.hosts[0]?.hostId),
-          )
-          .map((host) => (
-            <button
-              key={host.hostId}
-              type="button"
-              className="g-button remote-button remote-quiet"
-              onClick={() => client.use(host.hostId)}
-            >
-              Switch to {host.hostName}
-            </button>
-          ))}
+          ) : null}
+          {state.hosts
+            .filter((host) => host.hostId !== (ended.refused ?? first?.hostId))
+            .map((host) => (
+              <button
+                key={host.hostId}
+                type="button"
+                className="g-button remote-button remote-quiet"
+                onClick={() => client.use(host.hostId)}
+              >
+                Switch to {host.hostName}
+              </button>
+            ))}
+        </div>
       </Centered>
     );
   }
-  if (state.chat || state.opening)
+  if (inside)
     return (
       <ChatScreen
         key={JSON.stringify([state.deviceId, state.chat?.id ?? state.opening])}
@@ -391,6 +449,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
       state={state}
       error={(unopened?.device === state.deviceId && unopened?.message) || state.closed || ""}
       setError={setError}
+      back={back}
     />
   );
 }
@@ -398,7 +457,7 @@ function Remote({ client }: { readonly client: RemoteClient }) {
 /** A computer turned this browser away: try again, or delete its key here. */
 function Refused({ client, hostId }: { readonly client: RemoteClient; readonly hostId: string }) {
   return (
-    <p className="remote-card-actions">
+    <>
       <button
         type="button"
         className="g-button g-button-primary remote-button"
@@ -413,13 +472,14 @@ function Refused({ client, hostId }: { readonly client: RemoteClient; readonly h
       >
         Forget this computer
       </button>
-    </p>
+    </>
   );
 }
 
 /**
- * A screen with one thing to say: the wing (or a drawing of what the screen is about, which has
- * the wing in it), a statement in the display face, its words, and at most one filled button.
+ * A screen with one thing to say, in the middle of it: the ghost (or a drawing of what the screen is
+ * about, which has the ghost in it), a statement in the display face, its words, and at most one
+ * filled button. The name at its head leads to the site.
  */
 function Centered({
   title,
@@ -432,15 +492,16 @@ function Centered({
 }) {
   return (
     <div className="remote-centered">
-      {drawing ? (
-        <div className="remote-art">{drawing}</div>
-      ) : (
-        <a className="remote-mark" href="/" aria-label="Ghost">
-          <Logo size={64} />
-        </a>
-      )}
-      <h1 className="g-statement">{title}</h1>
-      {children}
+      <a className="remote-home" href="/">
+        <Wordmark size={17} />
+      </a>
+      <div className="remote-said">
+        <div className="remote-art" data-boil-host="">
+          {drawing ?? <Ghost className="remote-art-ghost" look mood="wait" />}
+        </div>
+        <h1 className="g-statement">{title}</h1>
+        {children}
+      </div>
     </div>
   );
 }
@@ -467,8 +528,28 @@ function LinkState({ state }: { readonly state: State }) {
       ) : (
         <span className="remote-link-dot" aria-hidden="true" />
       )}
-      {link.text}
+      <span className="remote-link-words">{link.text}</span>
     </p>
+  );
+}
+
+/** The ghost at the head of the list is how the connection stands: it waits, it is up, it sleeps. */
+function LinkGhost({ state }: { readonly state: State }) {
+  const ghost = useRef<GhostHandle>(null);
+  const { tone } = linkWords(state);
+  const last = useRef(tone);
+  useEffect(() => {
+    // Glad that the computer answers, when it had not.
+    if (tone === "ok" && last.current !== "ok") ghost.current?.cheer();
+    last.current = tone;
+  }, [tone]);
+  return (
+    <Ghost
+      ref={ghost}
+      small
+      calm
+      mood={tone === "ok" ? "idle" : tone === "away" ? "asleep" : "wait"}
+    />
   );
 }
 
@@ -531,13 +612,17 @@ function ListScreen({
   state,
   error,
   setError,
+  back,
 }: {
   readonly client: RemoteClient;
   readonly state: State;
   /** Why a chat did not open, or closed by itself. */
   readonly error: string;
   readonly setError: (words: string) => void;
+  /** Whether a chat was on screen just before. */
+  readonly back: boolean;
 }) {
+  const [cameBack] = useState(back);
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const search = query.trim().toLocaleLowerCase();
@@ -606,10 +691,10 @@ function ListScreen({
     );
   };
   return (
-    <div className="remote-screen remote-list-screen">
+    <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
       <header className="remote-bar">
         <a className="remote-mark" href="/" aria-label="Ghost">
-          <Logo size={30} />
+          <LinkGhost state={state} />
         </a>
         <div className="remote-bar-title">
           <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
@@ -866,52 +951,58 @@ function NewChat({
   };
   return (
     <Sheet busy={busy} onClose={onClose}>
-      {(titleId) => (
+      {(titleId, leave) => (
         <form onSubmit={(event) => void submit(event)}>
           <h2 id={titleId}>New chat</h2>
-          <label htmlFor={`${ids}-folder`}>Folder</label>
-          <select
-            id={`${ids}-folder`}
-            className="g-select"
-            value={folder}
-            disabled={busy}
-            onChange={(event) => draft.edit({ folder: event.currentTarget.value, agent: "" })}
-          >
-            {!project && (
-              <option value={folder} disabled>
-                Choose another folder
-              </option>
-            )}
-            {folders.map(({ project: owner, folder: entry }) => (
-              <option key={entry.id} value={entry.id}>
-                {owner.name === entry.display_name
-                  ? entry.display_name
-                  : `${owner.name} · ${entry.display_name}`}
-              </option>
-            ))}
-          </select>
-          <label htmlFor={`${ids}-agent`}>Agent</label>
-          <select
-            id={`${ids}-agent`}
-            className="g-select"
-            value={agent}
-            disabled={busy}
-            onChange={(event) => draft.edit({ agent: event.currentTarget.value })}
-          >
-            {agent && !agents.some((entry) => entry.id === agent) && (
-              <option value={agent} disabled>
-                Choose another agent
-              </option>
-            )}
-            <option value="">{usualName ? `${usualName} (usual)` : "The usual one"}</option>
-            {agents
-              .filter((entry) => entry.id !== usual)
-              .map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-          </select>
+          <div className="remote-fields">
+            <div className="remote-field">
+              <label htmlFor={`${ids}-folder`}>Folder</label>
+              <select
+                id={`${ids}-folder`}
+                className="g-select"
+                value={folder}
+                disabled={busy}
+                onChange={(event) => draft.edit({ folder: event.currentTarget.value, agent: "" })}
+              >
+                {!project && (
+                  <option value={folder} disabled>
+                    Choose another folder
+                  </option>
+                )}
+                {folders.map(({ project: owner, folder: entry }) => (
+                  <option key={entry.id} value={entry.id}>
+                    {owner.name === entry.display_name
+                      ? entry.display_name
+                      : `${owner.name} · ${entry.display_name}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="remote-field">
+              <label htmlFor={`${ids}-agent`}>Agent</label>
+              <select
+                id={`${ids}-agent`}
+                className="g-select"
+                value={agent}
+                disabled={busy}
+                onChange={(event) => draft.edit({ agent: event.currentTarget.value })}
+              >
+                {agent && !agents.some((entry) => entry.id === agent) && (
+                  <option value={agent} disabled>
+                    Choose another agent
+                  </option>
+                )}
+                <option value="">{usualName ? `${usualName} (usual)` : "The usual one"}</option>
+                {agents
+                  .filter((entry) => entry.id !== usual)
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
           <label htmlFor={`${ids}-text`}>Message</label>
           <textarea
             id={`${ids}-text`}
@@ -937,7 +1028,7 @@ function NewChat({
               type="button"
               className="g-button remote-button remote-quiet"
               disabled={busy}
-              onClick={onClose}
+              onClick={leave}
             >
               Cancel
             </button>
@@ -966,6 +1057,8 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
   const running = summary ? ["running", "starting", "cancelling"].includes(summary.status) : false;
   const working = running && !summary?.needs_attention;
   const [error, setError] = useState("");
+  /** How often the person has sent something here. */
+  const [said, setSaid] = useState(0);
   const [picking, setPicking] = useState(false);
   const ready = state.phase.name === "ready" && !state.opening;
   const pickers = state.features.includes("pickers") && ready;
@@ -1000,7 +1093,9 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           <h1>{summary?.title || "Untitled chat"}</h1>
           {ready ? (
             <p className="remote-link" data-tone={status?.tone ?? "idle"} role="status">
-              {[summary?.agent_name, status?.text].filter(Boolean).join(" · ")}
+              <span className="remote-link-words">
+                {[summary?.agent_name, status?.text].filter(Boolean).join(" · ")}
+              </span>
             </p>
           ) : (
             <LinkState state={state} />
@@ -1046,6 +1141,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
         <ChatBody
           client={client}
           chat={chat}
+          said={said}
           working={working && ready}
           ready={ready}
           images={images}
@@ -1067,10 +1163,14 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
           key={chat.id}
           disabled={!ready}
           working={running}
+          asking={summary?.needs_attention ?? false}
           stopping={stopping || summary?.status === "cancelling"}
           draft={draftFor(client, state.deviceId ?? "", chat.id)}
           images={images}
-          onSend={(draft) => client.send(chat.id, draft.read(), draft.progress)}
+          onSend={(draft) => {
+            setSaid((times) => times + 1);
+            return client.send(chat.id, draft.read(), draft.progress);
+          }}
           onStop={() => void stop()}
         />
       ) : null}
@@ -1081,6 +1181,7 @@ function ChatScreen({ client, state }: { readonly client: RemoteClient; readonly
 function ChatBody({
   client,
   chat,
+  said,
   working,
   ready,
   images,
@@ -1089,6 +1190,8 @@ function ChatBody({
 }: {
   readonly client: RemoteClient;
   readonly chat: OpenChat;
+  /** How often the person has sent something here. */
+  readonly said: number;
   readonly working: boolean;
   readonly ready: boolean;
   readonly images: boolean;
@@ -1098,15 +1201,108 @@ function ChatBody({
   const scroller = useRef<HTMLDivElement>(null);
   /** Whether the reader is at the newest words: only then does new text pull the view down. */
   const pinned = useRef(true);
-  /** While older messages load: how far from the bottom the reader was, to keep their place. */
+  /**
+   * They were there, and have opened something above: its line stays where they pressed it. They
+   * are there again once it is closed, or once they send something.
+   */
+  const held = useRef(false);
+  /** The part whose line was pressed, while the view goes along to show what opens in it. */
+  const opening = useRef<(Pressed & { readonly part: Element; readonly since: number }) | null>(
+    null,
+  );
+  const along = useRef(0);
+  /** While older messages load: how far from the bottom the reader is, to keep their place. */
   const anchor = useRef<number | null>(null);
+  /**
+   * The heights the view was last put right for. A scroll that comes with others is not the reader's:
+   * as work folds and a keyboard comes, the browser moves the view by itself and says so first. Nor
+   * is one before there are any, which is how the page itself went to the newest words.
+   */
+  const settled = useRef<{ readonly view: number; readonly content: number } | null>(null);
   const [below, setBelow] = useState(false);
+  /** Whether there is a way back to the newest words to offer: it does not change on the way. */
+  const tell = useCallback((node: HTMLElement) => {
+    if (opening.current === null)
+      setBelow(!pinned.current && toEnd(node) >= 80 && !answering(node));
+  }, []);
+  /** Reads off the view whether the reader is at the newest words. */
+  const look = useCallback(
+    (node: HTMLElement) => {
+      if (anchor.current !== null) anchor.current = node.scrollHeight - node.scrollTop;
+      else if (opening.current === null) {
+        pinned.current = toEnd(node) < (held.current ? AT_END : 80);
+        if (pinned.current) held.current = false;
+      }
+      tell(node);
+    },
+    [tell],
+  );
+  /** The reader does something else than what they opened, or it is open. */
+  const letBe = useCallback(() => {
+    cancelAnimationFrame(along.current);
+    opening.current = null;
+  }, []);
+  useEffect(() => letBe, [letBe]);
+  const goAlong = () => {
+    const node = scroller.current;
+    const pressed = opening.current;
+    if (!node || !pressed) return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const time = still ? 1 : (performance.now() - pressed.since) / GLIDE_MS;
+    const end = windowEnd(pressed, {
+      row: placeOf(pressed.part, node),
+      total: node.scrollHeight,
+      window: node.clientHeight,
+      part: glide(Math.min(1, time)),
+      glides: false,
+      rest: 0,
+      running: working,
+    });
+    if (pressed.part.isConnected && end > node.scrollTop + node.clientHeight)
+      node.scrollTop = end - node.clientHeight;
+    if (time < 1) along.current = requestAnimationFrame(goAlong);
+    else {
+      letBe();
+      look(node);
+    }
+  };
+  const press = (target: EventTarget) => {
+    const node = scroller.current;
+    const line = opener(target);
+    if (!node || !line) return;
+    letBe();
+    // "Show all" goes down with what it opens: its part begins where it did.
+    const part = line.parentElement ?? line;
+    const { height } = line.getBoundingClientRect();
+    const place = placeOf(line, node);
+    const head = place - placeOf(part, node);
+    opening.current = {
+      part,
+      since: performance.now(),
+      head,
+      foot: head + height,
+      below: node.scrollHeight - place - height,
+      room: node.scrollTop + node.clientHeight - place,
+      followed: pinned.current,
+    };
+    held.current ||= pinned.current;
+    pinned.current = false;
+    along.current = requestAnimationFrame(goAlong);
+  };
   const replies = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const alive = chat.snapshot.chat.status !== "stopped" && chat.snapshot.chat.status !== "failed";
   // Each turn keeps its rendering until it changes, so a streamed word redraws one turn.
   const [cache] = useState(renderCache);
   const segments = useMemo(() => cache(chat.transcript, alive), [cache, chat.transcript, alive]);
+  const heard = useRef(said);
+  useLayoutEffect(() => {
+    if (heard.current === said) return;
+    heard.current = said;
+    letBe();
+    held.current = false;
+    pinned.current = true;
+  }, [said, letBe]);
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
@@ -1115,21 +1311,42 @@ function ChatBody({
       anchor.current = null;
       return;
     }
-    if (pinned.current) node.scrollTop = node.scrollHeight;
-    else if (!chat.loadingEarlier)
-      setBelow(node.scrollHeight - node.scrollTop - node.clientHeight > 80);
+    // Nobody's field goes away under their fingers as an agent writes on.
+    if (pinned.current && !fieldIn(node)) node.scrollTop = node.scrollHeight;
+    if (!chat.loadingEarlier) tell(node);
   });
   // The keyboard opening makes the transcript shorter: a reader at the newest words stays there.
   useEffect(() => {
     const node = scroller.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
+    if (!node) return;
     const watch = new ResizeObserver(() => {
-      if (pinned.current) node.scrollTop = node.scrollHeight;
+      const before = settled.current?.view ?? 0;
+      const covered = before - node.clientHeight;
+      settled.current = { view: node.clientHeight, content: node.scrollHeight };
+      // What was opened is closed as the keyboard comes: the end is back where it was, under it.
+      if (held.current && opening.current === null && toEnd(node) - covered < AT_END) {
+        held.current = false;
+        pinned.current = true;
+      }
+      const field = fieldIn(node, before);
+      if (pinned.current && !field) {
+        node.scrollTop = node.scrollHeight;
+        tell(node);
+        return;
+      }
+      // Only a keyboard moves what is being filled in: into the view, and at the end with what is
+      // under it.
+      if (field && covered > 0) {
+        const to = pinned.current ? node.scrollHeight : node.scrollTop;
+        node.scrollTop = withField(field, node, to);
+      }
+      // The end may have come to the reader, or gone from them, with nothing that scrolled.
+      look(node);
     });
     watch.observe(node);
     if (node.firstElementChild) watch.observe(node.firstElementChild);
     return () => watch.disconnect();
-  }, []);
+  }, [look, tell]);
   const reply = useCallback(
     (request: string, act: () => Promise<void>) => {
       if (!ready || replies.current.has(request)) return;
@@ -1160,10 +1377,19 @@ function ChatBody({
       <div
         className="remote-transcript"
         ref={scroller}
+        onClickCapture={(event) => press(event.target)}
+        onWheel={() => {
+          letBe();
+          held.current = false;
+        }}
+        onTouchMove={() => {
+          letBe();
+          held.current = false;
+        }}
         onScroll={(event) => {
           const node = event.currentTarget;
-          pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-          setBelow(!pinned.current);
+          const at = settled.current;
+          if (at?.view === node.clientHeight && at.content === node.scrollHeight) look(node);
         }}
       >
         <div className="remote-column">
@@ -1175,6 +1401,7 @@ function ChatBody({
               onClick={() => {
                 const node = scroller.current;
                 pinned.current = false;
+                held.current = false;
                 anchor.current = node ? node.scrollHeight - node.scrollTop : null;
                 onError("");
                 client.loadEarlier().catch((failure) => {
@@ -1249,6 +1476,8 @@ function ChatBody({
           className="remote-latest"
           onClick={() => {
             const node = scroller.current;
+            letBe();
+            held.current = false;
             pinned.current = true;
             setBelow(false);
             node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
@@ -1261,6 +1490,61 @@ function ChatBody({
     </div>
   );
 }
+
+/** How far the end of a scroller lies below its view. */
+const toEnd = (node: Element): number => node.scrollHeight - node.scrollTop - node.clientHeight;
+
+/** Nearer than this is at the end: the heights a browser says are rounded each for itself. */
+const AT_END = 2.5;
+
+/** Where a part stands in what its scroller scrolls. */
+const placeOf = (part: Element, node: Element): number =>
+  part.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop;
+
+/**
+ * Whether what they are to fill in is in the view. It is often taller than that, and who is in the
+ * middle of it is not further up: there is no way back to offer, over the fields.
+ */
+function answering(node: Element): boolean {
+  const view = node.getBoundingClientRect();
+  return Array.from(node.getElementsByClassName("remote-card-form")).some((form) => {
+    const { top, bottom } = form.getBoundingClientRect();
+    return top < view.bottom && bottom > view.top;
+  });
+}
+
+/** The field that is being filled in, while any of it is in the view, or was when that was `view` high. */
+function fieldIn(node: Element, view = 0): Element | null {
+  const field = document.activeElement;
+  if (!field?.matches(":is(input, textarea):enabled") || !node.contains(field)) return null;
+  const top = placeOf(field, node) - node.scrollTop;
+  const seen = top < Math.max(view, node.clientHeight) && top + field.clientHeight > 0;
+  return seen ? field : null;
+}
+
+/**
+ * Where the view goes on its way to `top` for a field to be in it, with its question and what is
+ * said about it where there is room for them. A keyboard leaves less than half of a phone, and a
+ * form is often taller than that.
+ */
+function withField(field: Element, node: Element, top: number): number {
+  // The first of several choices stands right under what they answer.
+  const part = field.closest(".remote-choice:not(:first-child), [data-field]") ?? field;
+  let to = top;
+  for (const [box, room] of [
+    [part, 12],
+    [field, 2],
+  ] as const) {
+    const from = placeOf(box, node) - room;
+    const end = from + box.getBoundingClientRect().height + 2 * room - node.clientHeight;
+    to = Math.min(from, Math.max(end, to));
+  }
+  return to;
+}
+
+/** The view goes along as everything glides: --g-dur-glide and --g-ease. */
+const GLIDE_MS = 240;
+const glide = bezierEase(0.2, 0, 0, 1);
 
 type Step = Extract<RenderedItem, { kind: "tool" | "thought" }>;
 type Tool = Extract<Step, { kind: "tool" }>;
@@ -1401,35 +1685,29 @@ const Turn = memo(function Turn(props: TurnProps) {
         case "permission":
         case "question": {
           const request = item.request.request_id;
-          const content =
+          const busy = pending.has(request);
+          const disabled = !ready || busy;
+          // A form can be filled in while the computer is away: only its answers wait.
+          const form = item.kind === "question" && item.request.prompt.type === "form";
+          rows.push(
             item.kind === "permission" ? (
               <PermissionCard
-                title={item.request.title}
-                options={item.request.options}
-                chosen={
-                  item.resolution === null
-                    ? undefined
-                    : item.resolution.decision.type === "selected"
-                      ? item.resolution.decision.option_id
-                      : null
-                }
+                key={item.key}
+                item={item}
+                disabled={disabled}
                 onChoose={(option) => onPermission(request, option)}
               />
             ) : (
-              <QuestionCard
-                prompt={item.request.prompt}
-                resolved={item.resolution !== null}
-                onAnswer={(answer) => onAnswer(request, answer)}
-              />
-            );
-          rows.push(
-            <fieldset
-              key={item.key}
-              className="remote-request"
-              disabled={!ready || pending.has(request)}
-            >
-              {content}
-            </fieldset>,
+              <fieldset key={item.key} className="remote-request" disabled={form ? busy : disabled}>
+                <QuestionCard
+                  name={`${chatId} ${request}`}
+                  prompt={item.request.prompt}
+                  resolution={item.resolution}
+                  away={!ready}
+                  onAnswer={(answer) => onAnswer(request, answer)}
+                />
+              </fieldset>
+            ),
           );
           break;
         }
@@ -1613,24 +1891,103 @@ function Steps({
   );
 }
 
+/** One thing a request holds, under the agent's name for it; a long text stands folded. */
+function AskedText({ row }: { readonly row: AskedRow }) {
+  const [open, setOpen] = useState(false);
+  // A change is read line by line, each behind its sign.
+  const text = row.change
+    ? row.text.split("\n").map((line, at) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a change's lines are positional.
+        <span key={at} data-op={line[0] === "+" ? "add" : line[0] === "-" ? "remove" : undefined}>
+          {line}
+        </span>
+      ))
+    : row.text;
+  return (
+    <div>
+      <dt>{row.key}</dt>
+      <dd>
+        <div className="remote-asked-text" data-folded={row.more !== null && !open}>
+          {text}
+        </div>
+        {row.more === null ? null : (
+          <button
+            type="button"
+            className="remote-asked-more"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Show less" : row.more}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * What an agent asks before it acts, and once that is answered, one line among the steps that says
+ * what became of it and opens to all it asked for.
+ */
 function PermissionCard({
-  title,
-  options,
-  chosen,
+  item,
+  disabled,
   onChoose,
 }: {
-  readonly title: string;
-  readonly options: readonly PermissionOption[];
-  /** `undefined` while it waits; the chosen option, or `null` when it was declined. */
-  readonly chosen: string | null | undefined;
+  readonly item: PermissionItem;
+  /** No answer can leave now; what is asked can still be read to its end. */
+  readonly disabled: boolean;
   readonly onChoose: (optionId: string | null) => void;
 }) {
-  if (chosen !== undefined) {
-    const option = options.find((entry) => entry.option_id === chosen);
-    return (
-      <p className="remote-notice">
-        {title}: {option ? option.label : "declined"}
-      </p>
+  const { request, resolution } = item;
+  const { options } = request;
+  const { title, rows, cut } = asked(request);
+  const words = title.map(({ text, code }, at) =>
+    // biome-ignore lint/suspicious/noArrayIndexKey: a title's parts are positional.
+    code ? <code key={at}>{text}</code> : text,
+  );
+  // Its title is often the agent's own words for it: what would really be done stands below.
+  const held = [...rows, ...askedContent(request)].filter((row) => !row.said);
+  const partly = cut !== null || request.truncated;
+  const whole = (
+    <>
+      {held.length > 0 ? (
+        <dl className="remote-asked">
+          {held.map((row, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a request's rows never change places.
+            <AskedText key={at} row={row} />
+          ))}
+        </dl>
+      ) : null}
+      {partly ? (
+        <p className="remote-notice">
+          {cut === null
+            ? "This is not all of it."
+            : `This is only the beginning of ${cut.toLocaleString()} bytes.`}{" "}
+          Read the rest on your computer.
+        </p>
+      ) : null}
+    </>
+  );
+  if (resolution !== null) {
+    const line = (
+      <>
+        <span>
+          {permissionResolutionLabel(resolution, options)} · {words}
+        </span>
+        <Shield as={outcome(item)} />
+      </>
+    );
+    return held.length > 0 || partly ? (
+      <details className="remote-steps remote-settled">
+        <summary>
+          <Chevron />
+          {line}
+        </summary>
+        {whole}
+      </details>
+    ) : (
+      <p className="remote-steps remote-settled">{line}</p>
     );
   }
   return (
@@ -1639,8 +1996,9 @@ function PermissionCard({
         <StatusDot tone="volt" size={7} />
         Waiting on you
       </p>
-      <p className="remote-card-title">{title}</p>
-      <div className="remote-card-actions">
+      <p className="remote-card-title">{words}</p>
+      {whole}
+      <fieldset className="remote-request remote-card-actions" disabled={disabled}>
         {options.map((option) => (
           <button
             key={option.option_id}
@@ -1653,7 +2011,7 @@ function PermissionCard({
             }
             onClick={() => onChoose(option.option_id)}
           >
-            {option.label}
+            {seen(option.label)}
           </button>
         ))}
         {options.length === 0 ? (
@@ -1665,27 +2023,76 @@ function PermissionCard({
             Decline
           </button>
         ) : null}
-      </div>
+      </fieldset>
     </section>
   );
 }
 
+/** What an agent asks, and once it is answered, one line that opens to each part and its answer. */
 function QuestionCard({
+  name,
   prompt,
-  resolved,
+  resolution,
+  away,
   onAnswer,
 }: {
+  /** Its chat and request: what a form's fields hold is kept under it. */
+  readonly name: string;
   readonly prompt: UiPrompt;
-  readonly resolved: boolean;
+  readonly resolution: QuestionItem["resolution"];
+  /** No answer can leave now. */
+  readonly away: boolean;
   readonly onAnswer: (answer: UiAnswer | null) => void;
 }) {
   const [text, setText] = useState("");
-  if (prompt.type === "notify") return <p className="remote-notice">{prompt.message}</p>;
-  if (resolved) return <p className="remote-notice">{prompt.message}: answered</p>;
+  const waits = resolution === null;
+  useEffect(() => {
+    if (!waits) filledIn.delete(name);
+  }, [name, waits]);
+  const shown = askedPrompt(prompt);
+  const words = shown.message;
+  if (prompt.type === "notify") return <p className="remote-notice">{words}</p>;
+  if (resolution !== null) {
+    const { words, title, over, source, address, rows } = settledQuestion(prompt, resolution);
+    return (
+      <details className="remote-steps remote-settled" data-kind="question">
+        <summary>
+          <Chevron />
+          <span>
+            {words} · {title}
+          </span>
+          <Asked />
+        </summary>
+        {over === null ? null : (
+          <p className="remote-answered-over">
+            <Paragraphs words={over} />
+          </p>
+        )}
+        {source === null ? null : <p>From the {source} MCP server.</p>}
+        {address === null ? null : <p className="remote-answered-address">{address}</p>}
+        {rows.length > 0 ? (
+          <dl className="remote-answered">
+            {rows.map((row, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a question's parts are positional.
+              <div key={at}>
+                <dt>
+                  <Paragraphs words={row.asked} />
+                </dt>
+                <dd data-none={row.answer === null ? "" : undefined}>
+                  {row.answer ?? "No answer"}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </details>
+    );
+  }
   const dismiss = (
     <button
       type="button"
       className="g-button remote-button remote-quiet"
+      disabled={away}
       onClick={() => onAnswer(null)}
     >
       Dismiss
@@ -1697,7 +2104,9 @@ function QuestionCard({
         <StatusDot tone="volt" size={7} />
         Waiting on you
       </p>
-      <p className="remote-card-title">{prompt.message}</p>
+      <p className="remote-card-title">
+        <Paragraphs words={words} />
+      </p>
       {prompt.type === "confirm" ? (
         <div className="remote-card-actions">
           <button
@@ -1726,7 +2135,7 @@ function QuestionCard({
               className="g-button remote-button remote-quiet"
               onClick={() => onAnswer({ type: "select", index })}
             >
-              {option}
+              {seen(option)}
             </button>
           ))}
           {dismiss}
@@ -1744,7 +2153,7 @@ function QuestionCard({
             className="g-input"
             aria-label="Your answer"
             value={text}
-            placeholder={prompt.placeholder ?? ""}
+            placeholder={seen(prompt.placeholder ?? "")}
             onChange={(event) => setText(event.currentTarget.value)}
           />
           <div className="remote-card-actions">
@@ -1762,13 +2171,42 @@ function QuestionCard({
       {prompt.type === "questions" ? (
         <Questions questions={prompt.questions} onAnswer={onAnswer} dismiss={dismiss} />
       ) : null}
-      {prompt.type === "form" || prompt.type === "link" ? (
+      {shown.type === "form" ? (
+        <FormFields
+          name={name}
+          source={shown.source}
+          fields={shown.fields}
+          away={away}
+          onAnswer={onAnswer}
+          dismiss={dismiss}
+        />
+      ) : null}
+      {prompt.type === "link" ? (
         <>
           <p className="remote-notice">Answer this one on your computer, or dismiss it here.</p>
           <div className="remote-card-actions">{dismiss}</div>
         </>
       ) : null}
     </section>
+  );
+}
+
+/** What an agent asks: its first paragraph as a heading, and what follows it as text to read. */
+function Paragraphs({
+  words,
+  optional = false,
+}: {
+  readonly words: string;
+  /** It may be left without an answer, and says so. */
+  readonly optional?: boolean;
+}) {
+  const [head, rest] = askedParts(words);
+  return (
+    <>
+      {head}
+      {optional ? <span className="remote-optional"> (optional)</span> : null}
+      {rest === null ? null : <span className="remote-asked-rest">{rest}</span>}
+    </>
   );
 }
 
@@ -1781,68 +2219,68 @@ function Questions({
   readonly onAnswer: (answer: UiAnswer) => void;
   readonly dismiss: ReactNode;
 }) {
-  const [selected, setSelected] = useState<Readonly<Record<string, readonly number[]>>>({});
-  const [texts, setTexts] = useState<Readonly<Record<string, string>>>({});
-  const answered = (question: UiQuestion) =>
-    (selected[question.id]?.length ?? 0) > 0 || (texts[question.id] ?? "").trim() !== "";
-  const toggle = (question: UiQuestion, index: number) => {
-    const current = selected[question.id] ?? [];
-    const next = question.multi_select
-      ? current.includes(index)
-        ? current.filter((value) => value !== index)
-        : [...current, index].sort((a, b) => a - b)
-      : [index];
-    setSelected({ ...selected, [question.id]: next });
-  };
+  // As the desktop fills them in: words of one's own take the place of a choice, and a choice of
+  // them. A question with one choice that got both would be refused on the computer.
+  const [drafts, setDrafts] = useState<QuestionDrafts>(() => new Map());
+  const answer = questionsAnswer(questions, drafts);
   return (
     <form
       className="remote-card-form"
       onSubmit={(event) => {
         event.preventDefault();
-        onAnswer({
-          type: "questions",
-          answers: questions.map((question) => ({
-            question_id: question.id,
-            selected: [...(selected[question.id] ?? [])],
-            text: (texts[question.id] ?? "").trim() || null,
-          })),
-        });
+        if (answer !== null) onAnswer(answer);
       }}
     >
-      {questions.map((question) => (
-        <fieldset key={question.id}>
-          <legend>{question.question}</legend>
-          {question.options.map((option, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
-            <label key={index} className="remote-choice">
-              <input
-                type={question.multi_select ? "checkbox" : "radio"}
-                name={`question-${question.id}`}
-                checked={(selected[question.id] ?? []).includes(index)}
-                onChange={() => toggle(question, index)}
-              />
-              <span>
-                <strong>{option.label}</strong>
-                {option.description ? <span>{option.description}</span> : null}
-              </span>
-            </label>
-          ))}
-          {question.allow_free_text ? (
-            <input
-              className="g-input"
-              aria-label={`Another answer to: ${question.question}`}
-              placeholder="Something else"
-              value={texts[question.id] ?? ""}
-              onChange={(event) => setTexts({ ...texts, [question.id]: event.currentTarget.value })}
-            />
-          ) : null}
-        </fieldset>
-      ))}
+      {questions.map((question) => {
+        const draft = drafts.get(question.id) ?? EMPTY_QUESTION_DRAFT;
+        const change = (next: QuestionDraft) =>
+          setDrafts((current) => new Map(current).set(question.id, next));
+        const words = seen(question.question);
+        return (
+          <fieldset key={question.id}>
+            <legend>
+              <Paragraphs words={words} />
+            </legend>
+            <div className="g-choices">
+              {question.options.map((option, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's index.
+                <label key={index} className="remote-choice">
+                  <input
+                    type={question.multi_select ? "checkbox" : "radio"}
+                    name={`question-${question.id}`}
+                    checked={draft.selected.includes(index)}
+                    onChange={() => change(chooseQuestionOption(question, draft, index))}
+                  />
+                  <span>
+                    <strong>{seen(option.label)}</strong>
+                    {option.description ? <span>{seen(option.description)}</span> : null}
+                  </span>
+                </label>
+              ))}
+              {question.allow_free_text ? (
+                <input
+                  className="g-input"
+                  aria-label={
+                    question.options.length > 0
+                      ? `Another answer to: ${words}`
+                      : `Your answer to: ${words}`
+                  }
+                  placeholder={question.options.length > 0 ? "Something else" : "Your answer"}
+                  value={draft.text}
+                  onChange={(event) =>
+                    change(writeQuestionText(question, draft, event.currentTarget.value))
+                  }
+                />
+              ) : null}
+            </div>
+          </fieldset>
+        );
+      })}
       <div className="remote-card-actions">
         <button
           type="submit"
           className="g-button g-button-primary remote-button"
-          disabled={!questions.every(answered)}
+          disabled={answer === null}
         >
           Answer
         </button>
@@ -1852,10 +2290,251 @@ function Questions({
   );
 }
 
+/**
+ * What was filled in for each form that still waits. Its card is drawn anew as a phone wakes or its
+ * chat opens again, and an answer may not get through. In this tab alone, as a message's draft.
+ */
+const filledIn = new Map<string, FormDrafts>();
+
+const FIELD_TYPE = {
+  email: "email",
+  uri: "url",
+  date: "date",
+  date_time: "datetime-local",
+} as const;
+
+/** A long text opens this tall, and scrolls: the answers under it stay in reach. */
+const MOST_LINES = 8;
+
+/**
+ * A whole form, an MCP server's or an agent's own, as the desktop asks it (FormAnswers.tsx): each
+ * field as its kind is answered. Its mistakes stand at their fields once an answer was tried.
+ */
+function FormFields({
+  name,
+  source,
+  fields,
+  away,
+  onAnswer,
+  dismiss,
+}: {
+  readonly name: string;
+  readonly source: string | null;
+  readonly fields: readonly UiField[];
+  readonly away: boolean;
+  readonly onAnswer: (answer: UiAnswer) => void;
+  readonly dismiss: ReactNode;
+}) {
+  const ids = useId();
+  const [drafts, setDrafts] = useState<FormDrafts>(
+    () => filledIn.get(name) ?? initialDrafts(fields),
+  );
+  useEffect(() => {
+    filledIn.set(name, drafts);
+  }, [name, drafts]);
+  const [tried, setTried] = useState(false);
+  const { answer, errors } = formAnswer(fields, drafts);
+  const bring = (field: Element) => {
+    const view = field.closest(".remote-transcript");
+    if (view) view.scrollTop = withField(field, view, view.scrollTop);
+  };
+  return (
+    <form
+      className="remote-card-form remote-form"
+      noValidate
+      // Tab, or the arrow over a phone's keyboard, brings a field into the view without its question.
+      onFocus={({ target }) => {
+        if (target.matches(":focus-visible")) bring(target);
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (answer !== null) {
+          onAnswer(answer);
+          return;
+        }
+        // Every mistake is said, and the first of them is gone to, with its question.
+        const form = event.currentTarget;
+        flushSync(() => setTried(true));
+        const first = fields.findIndex((field) => errors.has(field.id));
+        const field = form
+          .querySelectorAll("[data-field]")
+          [first]?.querySelector<HTMLElement>("input, textarea");
+        if (!field) return;
+        field.focus({ preventScroll: true });
+        bring(field);
+      }}
+    >
+      {source ? <p className="remote-notice">From the {source} MCP server.</p> : null}
+      {fields.map((field, at) => (
+        <FormField
+          key={field.id}
+          id={`${ids}-${at}`}
+          field={field}
+          draft={drafts.get(field.id)}
+          error={tried ? errors.get(field.id) : undefined}
+          onChange={(draft) => setDrafts((all) => changeField(fields, all, field.id, draft))}
+        />
+      ))}
+      <div className="remote-card-actions">
+        <button type="submit" className="g-button g-button-primary remote-button" disabled={away}>
+          Answer
+        </button>
+        <button
+          type="button"
+          className="g-button remote-button remote-quiet"
+          disabled={away}
+          onClick={() => onAnswer({ type: "form", accept: false, values: [] })}
+        >
+          Decline
+        </button>
+        {dismiss}
+      </div>
+    </form>
+  );
+}
+
+function FormField({
+  id,
+  field,
+  draft,
+  error,
+  onChange,
+}: {
+  readonly id: string;
+  readonly field: UiField;
+  readonly draft: FieldDraft | undefined;
+  readonly error: string | undefined;
+  readonly onChange: (draft: FieldDraft) => void;
+}) {
+  const { kind, label, description, required } = field;
+  const about =
+    [description ? `${id}-note` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") ||
+    undefined;
+  const wrong = error ? (
+    <p id={`${id}-error`} className="remote-error" role="alert">
+      {error}
+    </p>
+  ) : null;
+  const after = (
+    <>
+      {description ? (
+        <p id={`${id}-note`} className="remote-notice">
+          {description}
+        </p>
+      ) : null}
+      {wrong}
+    </>
+  );
+  if (kind.type === "boolean")
+    return (
+      <div className="remote-field" data-field="">
+        <label className="remote-choice">
+          <input
+            type="checkbox"
+            checked={draft?.kind === "flag" && draft.value === true}
+            aria-labelledby={`${id}-name`}
+            aria-describedby={about}
+            onChange={(event) => onChange({ kind: "flag", value: event.currentTarget.checked })}
+          />
+          {/* A box can always be left unticked, so it says nothing of being optional. */}
+          <span>
+            <strong id={`${id}-name`}>
+              <Paragraphs words={label} />
+            </strong>
+            {description ? <span id={`${id}-note`}>{description}</span> : null}
+          </span>
+        </label>
+        {wrong}
+      </div>
+    );
+  if (kind.type === "choice") {
+    const picked = draft?.kind === "choices" ? draft.selected : [];
+    return (
+      <fieldset data-field="" aria-describedby={about}>
+        <legend>
+          <Paragraphs words={label} optional={!required} />
+        </legend>
+        <div className="remote-field">
+          <div className="g-choices">
+            {kind.options.map((option, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the answer is the option's position.
+              <label key={index} className="remote-choice">
+                <input
+                  type={kind.multiple ? "checkbox" : "radio"}
+                  name={id}
+                  checked={picked.includes(index)}
+                  onChange={() => onChange(pickChoice(field, draft, index))}
+                />
+                <span>
+                  <strong>{option}</strong>
+                </span>
+              </label>
+            ))}
+          </div>
+          {after}
+        </div>
+      </fieldset>
+    );
+  }
+  const written = {
+    id,
+    value: draft?.kind === "text" ? draft.text : "",
+    required,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": about,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onChange({ kind: "text", text: event.currentTarget.value }),
+  };
+  // A line cannot hold a text of several: it would run them into one, and send that.
+  const lines = kind.type === "text" ? (kind.default?.split("\n").length ?? 1) : 1;
+  return (
+    <div className="remote-field" data-field="">
+      <label htmlFor={id}>
+        <Paragraphs words={label} optional={!required} />
+      </label>
+      {kind.type === "number" ? (
+        // Typed as text, as in the window, but no spin button: an iPhone's screen reader would not
+        // say that it can be typed in. A phone's number pad has no minus: it comes where none is
+        // needed.
+        <input
+          {...written}
+          className="g-input"
+          type="text"
+          inputMode={
+            kind.minimum === null || kind.minimum < 0
+              ? undefined
+              : kind.integer
+                ? "numeric"
+                : "decimal"
+          }
+          autoComplete="off"
+        />
+      ) : lines > 1 ? (
+        <textarea
+          {...written}
+          className="g-textarea"
+          rows={Math.min(Math.max(lines, 3), MOST_LINES)}
+          maxLength={kind.max_length ?? undefined}
+        />
+      ) : (
+        <input
+          {...written}
+          className="g-input"
+          type={kind.format ? FIELD_TYPE[kind.format] : "text"}
+          autoComplete={kind.format === "email" ? "email" : undefined}
+          maxLength={kind.max_length ?? undefined}
+        />
+      )}
+      {after}
+    </div>
+  );
+}
+
 /** Keep the draft in its pairing and chat until the computer acknowledges it. */
 function Composer({
   disabled,
   working,
+  asking,
   stopping,
   draft,
   images,
@@ -1864,6 +2543,8 @@ function Composer({
 }: {
   readonly disabled: boolean;
   readonly working: boolean;
+  /** The agent waits on an answer: that answer is the filled button, and Stop is a quiet one. */
+  readonly asking: boolean;
   readonly stopping: boolean;
   readonly draft: Draft;
   readonly images: boolean;
@@ -1934,7 +2615,11 @@ function Composer({
           {working && (
             <button
               type="button"
-              className={empty ? "g-button g-button-primary remote-stop" : "g-button remote-stop"}
+              className={
+                empty && !asking
+                  ? "g-button g-button-primary remote-stop"
+                  : "g-button remote-stop remote-quiet"
+              }
               aria-label="Stop"
               disabled={disabled || stopping}
               onClick={onStop}
@@ -1946,7 +2631,7 @@ function Composer({
           {(!working || !empty) && (
             <button
               type="submit"
-              className="g-button g-button-primary g-button-icon remote-send"
+              className="g-button g-button-accent g-button-icon remote-send"
               aria-label="Send"
               disabled={disabled || empty || pending}
             >
@@ -2048,6 +2733,39 @@ function Plus() {
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/** What became of a request, in the place of a step's chevron: allowed, refused, or closed unanswered. */
+function Shield({ as }: { readonly as: ReturnType<typeof outcome> }) {
+  const mark = { allowed: "M5.9 8l1.5 1.5 2.7-3", refused: "M6.4 6.4l3.2 3.2m0-3.2-3.2 3.2" };
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d={`M8 14.2c3-1 5-2.8 5-6V4.1C11.2 4 9.5 3 8 1.8 6.5 3 4.8 4 3 4.1v4.1c0 3.2 2 5 5 6Z${as === "closed" ? "" : mark[as]}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** A question in a bubble, as the desktop marks one that no longer waits. */
+function Asked() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M5.1 12.8a5.9 5.9 0 1 0-2.2-2.2L2 13.7ZM6.3 6.1a1.8 1.8 0 0 1 3.5.5c0 1.2-1.8 1.7-1.8 1.7M8 10.5h.01"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   );

@@ -16,13 +16,14 @@ import type {
   UsageLimit,
 } from "../bindings";
 import { ChatList } from "../components/chat/ChatList";
-import { flyWing, SidebarBand } from "../components/chat/ChatsScreen";
+import { flyGhost, SidebarBand } from "../components/chat/ChatsScreen";
 import { ChatView } from "../components/chat/ChatView";
 import { CommandPalette, type PaletteCommand } from "../components/chat/CommandPalette";
 import { LaunchArt } from "../components/chat/LaunchArt";
 import { RemoteLight } from "../components/chat/RemoteLight";
 import { SidebarFooter } from "../components/chat/SidebarFooter";
 import { createAgentXtermRuntime, createXtermRuntime } from "../components/chat/terminalRuntime";
+import { PaneRoom } from "../components/PaneRoom";
 import {
   attachResult,
   chatSummary,
@@ -38,16 +39,21 @@ import {
 import { chatInterfaces } from "../lib/chatInterface";
 import type { RoleCatalog } from "../lib/roles";
 import { NO_ROLES } from "../lib/roles";
+import { InstallApiContext } from "../lib/setup-actions/api";
 import { speechPlayer } from "../lib/speech";
 import { TerminalPanels } from "../lib/terminalPanel";
 import { createAccountsFixture } from "./accountsFixture";
 import { busySidebar } from "./busySidebarFixture";
+import { installFixture } from "./installFixture";
+import { late } from "./late";
 import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
 import { withPreviewContext } from "./previewContext";
+import { QUEUED_NOTES, queuedNotesImages } from "./queuedNotesFixture";
 import { remoteFixture } from "./remoteFixture";
-import { LAYOUT_REQUEST, layoutTurn, sidebarTurn } from "./sidebarChat";
+import { CUT_REQUEST } from "./requests";
+import { LAYOUT_REQUEST, layoutTurn, outcomesTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
 import { agentTerminalFixture, runFixture, terminalPanelFixture } from "./terminalPanelFixture";
@@ -69,10 +75,11 @@ const NEW_CHAT_SCENARIOS: Readonly<Record<string, NewChatScenario>> = {
  * `?preview=queue-<case>`: the chat with two messages waiting and the session's word on why, one
  * mode per wait a person meets: the agent starting, working, finishing its turn (a hook or a
  * background task), a permission to answer, held after a restart, a failed start and a missing
- * worktree folder, and `queue-limited`: a usage limit ended the turn, its message held under the
- * limit card. The fake shell answers Send now, Send queued and Start, and lists what was asked on
- * `window.queuePreview.calls()`. A switch of agent takes what waits along at once, as Rust does
- * (`carried:<id>` for the message that goes first). No agent runs.
+ * worktree folder, `queue-limited`: a usage limit ended the turn, its message held under the limit
+ * card, and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
+ * Send queued and Start, and lists what was asked on `window.queuePreview.calls()`. A switch of
+ * agent takes what waits along at once, as Rust does (`carried:<id>` for the message that goes
+ * first). No agent runs.
  */
 const QUEUE_PREVIEWS: Readonly<
   Record<
@@ -84,11 +91,19 @@ const QUEUE_PREVIEWS: Readonly<
       held?: boolean;
       /** The session reports a usage limit: the chat shows the limit card. */
       limit?: boolean;
+      /** What waits, when it is not the two messages of the other cases. */
+      messages?: readonly string[];
     }
   >
 > = {
   "queue-starting": { status: "starting", wait: { reason: "starting" }, events: "settled" },
   "queue-working": { status: "running", wait: { reason: "working" }, events: "thinking" },
+  "queue-notes": {
+    status: "running",
+    wait: { reason: "working" },
+    events: "thinking",
+    messages: QUEUED_NOTES,
+  },
   "queue-finishing": {
     status: "running",
     wait: { reason: "finishing_turn", since: 1_761_300_000_000, sends_at: 1_761_300_015_000 },
@@ -341,6 +356,10 @@ const CHAT_AGENTS: readonly AgentEntry[] = (
       }
     : {}),
 }));
+
+/** `agent=missing&ends=ready`: the installer opened from the pill ends, and Refresh finds what it left. */
+const INSTALLED = new Map<string, AgentEntry["availability"]>();
+const INSTALLER = installFixture((id, availability) => INSTALLED.set(id, availability));
 
 /** What the Plan and build part lists for another agent: Claude's preview models, a few of Codex's. */
 const ROLE_CATALOG: RoleCatalog = {
@@ -771,7 +790,7 @@ function synthetic(mode: string): GhostEvent[] {
       ev.user("u-rich", "Show me the fix, the cost and how a click flows."),
       ev.message(
         "rich-answer",
-        'The scroll fix needs one change and a test. Here is the change:\n\n```ts\nexport function reveal(row: HTMLElement, list: HTMLElement): void {\n  // Keep the open chat in view without moving focus.\n  if (!list.contains(row)) throw new Error("row is not in the list");\n  row.scrollIntoView({ block: "nearest" });\n  row.focus({ preventScroll: true });\n}\n```\n\nAnd the Rust side, for the native list:\n\n```rust\npub fn clamp_index(index: usize, len: usize) -> Option<usize> {\n    (len > 0).then(|| index.min(len - 1)) // 0 rows: nothing to show\n}\n```\n\nWith $n$ rows of height $h$, the list scrolls at most $\\max(0, nh - H)$ pixels, so the cost per frame is\n\n$$\nT(n) = \\sum_{i=1}^{n} \\frac{h_i}{v} \\le \\frac{nh}{v}\n$$\n\nHow a click reaches the row:\n\n```mermaid\nflowchart LR\n  Click[Sidebar click] --> Select[Select chat]\n  Select --> Reveal[Reveal row]\n  Reveal --> Focus[Focus without scroll]\n```',
+        'The scroll fix needs one change and a test. Here is the change:\n\n```ts\nexport function reveal(row: HTMLElement, list: HTMLElement): void {\n  // Keep the open chat in view without moving focus.\n  if (!list.contains(row)) throw new Error("row is not in the list");\n  row.scrollIntoView({ block: "nearest" });\n  row.focus({ preventScroll: true });\n}\n```\n\nAnd the Rust side, for the native list:\n\n```rust\npub fn clamp_index(index: usize, len: usize) -> Option<usize> {\n    (len > 0).then(|| index.min(len - 1)) // 0 rows: nothing to show\n}\n```\n\nWith $n$ rows of height $h$, the list scrolls at most $\\max(0, nh - H)$ pixels, so the cost per frame is\n\n$$\nT(n) = \\sum_{i=1}^{n} \\frac{h_i}{v} \\le \\frac{nh}{v}\n$$\n\nHow a click reaches the row:\n\n```mermaid\nflowchart LR\n  Click[Sidebar click] --> Select[Select chat]\n  Select --> Reveal[Reveal row]\n  Reveal --> Focus[Focus without scroll]\n  click Reveal "https://example.com/reveal"\n```\n\nAnd how it feels to whoever clicks:\n\n```mermaid\njourney\n  title Opening a chat\n  section Look\n    Find the chat: 3: You\n    Click it: 5: You\n  section Read\n    See the last answer: 5: You\n```',
       ),
       ev.messageDone("rich-answer"),
       // A diagram that asks for Mermaid's ELK layout, which Ghost leaves out (lib/elkStub.ts).
@@ -1004,15 +1023,27 @@ function synthetic(mode: string): GhostEvent[] {
         `The chat's folder ${MISSING_FOLDER} can't be found. Restore it (or reconnect its drive), then press Retry.`,
       ),
     ];
+  // `&ask=` waits on another request: a long, a cut or a misleading one (requests.ts).
   if (mode === "permission" || mode === "answered")
-    return [...events, ...layoutTurn(mode === "answered")];
+    return [
+      ...events,
+      ...layoutTurn(mode === "answered", new URLSearchParams(location.search).get("ask")),
+    ];
+  if (mode === "outcomes") return [...events, ...outcomesTurn()];
   events.push(ev.turnStarted("next"), ev.user("u2", LAYOUT_REQUEST));
   if (mode === "streaming") return events;
-  if (mode === "plan")
+  if (mode === "plan") {
+    events.push(
+      ev.toolCall("hands-in", {
+        kind: "switch_mode",
+        title: "Exit plan mode",
+        tool_name: "ExitPlanMode",
+      }),
+    );
     events.push({
       type: "permission_requested",
       request_id: "exit-plan",
-      tool_call_id: null,
+      tool_call_id: "hands-in",
       title: "ExitPlanMode",
       kind: "switch_mode",
       raw_input: {
@@ -1050,6 +1081,14 @@ function synthetic(mode: string): GhostEvent[] {
           "- `pnpm --filter @ghost/desktop check:chat`",
           "- Resize to 960 x 640 and check nothing overflows.",
         ].join("\n"),
+        planFilePath: "/Users/me/.claude/plans/keep-the-active-chat-visible.md",
+        // `&allows`: what Claude Code asks to be allowed along with its plan.
+        ...(new URLSearchParams(location.search).has("allows") && {
+          allowedPrompts: [
+            { tool: "Bash", prompt: "run the desktop's checks" },
+            { tool: "Bash", prompt: "start the preview" },
+          ],
+        }),
       },
       content: [],
       locations: [],
@@ -1059,7 +1098,7 @@ function synthetic(mode: string): GhostEvent[] {
       ],
       truncated: null,
     });
-  else if (mode === "error")
+  } else if (mode === "error")
     events.push(
       ev.error(
         "agent_exited",
@@ -1233,6 +1272,7 @@ function Preview() {
     "thinking",
     "permission",
     "answered",
+    "outcomes",
     "plan",
     "error",
     "new",
@@ -1259,6 +1299,8 @@ function Preview() {
     "tool-details",
     "rich-answer",
     "file-links",
+    // A chat that could not be opened. With `&unread`, a chat's saved draft could not.
+    "refused",
     ...Object.keys(NEW_CHAT_SCENARIOS),
     ...Object.keys(QUEUE_PREVIEWS),
   ].includes(requested)
@@ -1267,11 +1309,16 @@ function Preview() {
   const queued = QUEUE_PREVIEWS[mode] ?? null;
   // The chat's transcript: a queue case shows the chat it waits in.
   const shown = queued?.events ?? mode;
-  // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open.
+  // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open;
+  // `&starting` leaves its shell coming up.
   const [terminals] = useState(() => {
     const params = new URLSearchParams(location.search);
     return new TerminalPanels(
-      terminalPanelFixture({ refuse: params.get("refuse"), failReview: params.get("fail-review") }),
+      terminalPanelFixture({
+        refuse: params.get("refuse"),
+        failReview: params.get("fail-review"),
+        holds: params.has("starting"),
+      }),
       createXtermRuntime,
     );
   });
@@ -1300,9 +1347,11 @@ function Preview() {
   }, [mode, terminals]);
   const scenario = NEW_CHAT_SCENARIOS[mode] ?? null;
   const [roles, setRoles] = useState<ChatRoles>(previewRoles);
+  const [agents, setAgents] = useState(CHAT_AGENTS);
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // `&collapsed`: the sidebar starts as the rail.
+  const shell = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(new URLSearchParams(location.search).has("collapsed"));
   // The chat the busy sidebar marks as open; the pane keeps showing the preview's own.
   const [listed, setListed] = useState("preview");
@@ -1313,6 +1362,8 @@ function Preview() {
     mode === "new" || mode === "launch" || scenario ? null : "preview",
   );
   // `&stopped`: the settled chat after its agent stopped, its last models and levels still offered.
+  // Opening it starts the agent a second later (ChatView); here that start is refused, as when no
+  // slot is free, so the chat stays stopped for as long as it is looked at.
   const stopped = mode === "settled" && new URLSearchParams(location.search).has("stopped");
   // Earlier turns without auracode checkpoints, in a chat whose agent keeps its own (Claude).
   const nativeRewind =
@@ -1437,6 +1488,39 @@ function Preview() {
     window.addEventListener("auracode-preview-working-step", step);
     return () => window.removeEventListener("auracode-preview-working-step", step);
   }, [mode]);
+  useEffect(() => {
+    if (mode !== "smoke-scroll") return;
+    // Twelve more turns, which end while the chats are behind Settings.
+    const more = () =>
+      publishPreview.current?.(
+        Array.from({ length: 12 }, (_, turn) => `more-${turn + 1}`).flatMap((id) => [
+          ev.turnStarted(id),
+          ev.user(`${id}-user`, `/echo ${id}`),
+          ev.message(`${id}-answer`, `The answer to ${id}.`),
+          ev.messageDone(`${id}-answer`),
+          ev.turnEnded(id),
+        ]),
+      );
+    window.addEventListener("auracode-preview-more", more);
+    return () => window.removeEventListener("auracode-preview-more", more);
+  }, [mode]);
+  useEffect(() => {
+    // In any chat: events a check has its agent send, and what the look for an agent here found.
+    const say = (event: Event) =>
+      publishPreview.current?.((event as CustomEvent<GhostEvent[]>).detail);
+    const found = (event: Event) => {
+      const { detail } = event as CustomEvent<Pick<AgentEntry, "id" | "availability">>;
+      setAgents((list) =>
+        list.map((entry) => (entry.id === detail.id ? { ...entry, ...detail } : entry)),
+      );
+    };
+    window.addEventListener("ghost-preview-events", say);
+    window.addEventListener("ghost-preview-agent", found);
+    return () => {
+      window.removeEventListener("ghost-preview-events", say);
+      window.removeEventListener("ghost-preview-agent", found);
+    };
+  }, []);
   const transport = useMemo(() => {
     const events =
       mode === "recorded-thinking"
@@ -1447,7 +1531,7 @@ function Preview() {
     let seq = events.length;
     // A queue case: two messages waiting, and the session's word on why.
     let queue: QueuedPrompt[] = queued
-      ? QUEUED_WORDS.map((preview, index) => ({
+      ? (queued.messages ?? QUEUED_WORDS).map((preview, index) => ({
           prompt_id: `queued-${index + 1}`,
           preview,
           held: queued.held === true,
@@ -1557,13 +1641,13 @@ function Preview() {
             {
               value: "execute",
               name: "Execute",
-              description: "Make changes using the chosen access level.",
+              description: "Starts right away, with the access you chose.",
               legacy_autonomy: null,
             },
             {
               value: "plan",
               name: "Plan",
-              description: "Review the work before implementation.",
+              description: "Plans first and waits for your OK.",
               legacy_autonomy: null,
             },
           ],
@@ -1618,6 +1702,15 @@ function Preview() {
     };
     const context = withPreviewContext(
       new FakeTransport({
+        // The stored rest of `&ask=cut`.
+        blob: async (_chat, sha256, offset) => ({
+          sha256,
+          offset,
+          next_offset: CUT_REQUEST.length,
+          total: CUT_REQUEST.length,
+          text: CUT_REQUEST.slice(offset),
+          eof: true,
+        }),
         // Claude Code chats show the account picker: one added account beside the main one, the
         // main one a third used (all of it in `queue-limited`, which stopped at its limit, and 92%
         // with `usage=near`, which Claude grades a warning).
@@ -1689,6 +1782,7 @@ function Preview() {
           return before;
         },
         attach: async (chatId, onFrame) => {
+          if (mode === "refused") throw new Error("Ghost's database is not available.");
           publishPreview.current = publish;
           receive = onFrame;
           attached.current = true;
@@ -1750,12 +1844,15 @@ function Preview() {
         },
         start: async () => {
           queueCalls.push("start");
+          if (stopped) throw new Error("No agent can start right now.");
           currentStatus = "starting";
           wait = { reason: "starting" };
           publish([ev.session(header())]);
         },
         respondPermission: async (_chatId, requestId, optionId) => {
           planCalls.push(`respond:${optionId}`);
+          if (new URLSearchParams(location.search).get("refuse") === "answer")
+            throw new Error("Your answer did not get through. Try again.");
           publish([ev.permissionResolved(requestId, optionId)]);
         },
         acceptPlan: async (_chatId, requestId, optionId, plan) =>
@@ -1791,7 +1888,8 @@ function Preview() {
     const conversation = context.conversation;
     let asked: string | null = null;
     Object.assign(context, {
-      conversation: {
+      search: late(context.search),
+      conversation: late({
         ...conversation,
         preview: async (...args: Parameters<typeof conversation.preview>) => {
           const preview = await conversation.preview(...args);
@@ -1828,7 +1926,7 @@ function Preview() {
           }
           return result;
         },
-      },
+      }),
     });
     // `agent=…`: Ghost can open the agent's own sign-in here.
     if (PILL_CASE !== null)
@@ -1842,18 +1940,27 @@ function Preview() {
     // `?preview=terminal-panel&run=1`: a worktree chat whose folder setup saved a Run command.
     if (mode === "terminal-panel" && new URLSearchParams(location.search).has("run"))
       Object.assign(context, { run: runFixture() });
+    if (mode === "queue-notes") Object.assign(context, { images: queuedNotesImages() });
+    if (new URLSearchParams(location.search).has("unread"))
+      Object.assign(context.composer, {
+        draft: async () => {
+          throw new Error("The file is in use.");
+        },
+      });
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;
-  }, [mode, shown, queued, status, chat, nativeRewind, signedOut]);
+  }, [mode, shown, queued, status, chat, nativeRewind, signedOut, stopped]);
   return (
     // Mirrors ChatsScreen's frame: the drag bands, the sidebar toggle, the panes.
     <div
+      ref={shell}
       className="chat-app"
       data-glass="none"
       data-os={new URLSearchParams(location.search).get("os") ?? "windows"}
       data-sidebar-collapsed={collapsed}
     >
+      <PaneRoom within={shell} order={String(collapsed)} />
       <aside className="chat-sidebar" aria-label="Sidebar">
         <SidebarBand collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <ChatList
@@ -1925,12 +2032,13 @@ function Preview() {
             setListed(id);
           }}
           onNewChat={() =>
-            flyWing(() => {
+            flyGhost(() => {
               setProjectNew(false);
               setLaunching(false);
               setSelected(null);
             })
           }
+          composing={selected === null && !launching}
         />
         <SidebarFooter
           onSettings={() =>
@@ -1967,14 +2075,22 @@ function Preview() {
             transport={transport}
             listed={chat}
             storage={null}
-            agents={CHAT_AGENTS}
+            agents={agents}
             roles={roles}
             roleCatalog={ROLE_CATALOG}
             onSetRole={async (role, choice) => setRoles((value) => ({ ...value, [role]: choice }))}
             onOpenAgents={() => {
               document.body.dataset.openedAgents = "";
             }}
-            onRefreshAgents={async () => true}
+            onRefreshAgents={async () => {
+              setAgents((list) =>
+                list.map((entry) => {
+                  const availability = INSTALLED.get(entry.id);
+                  return availability ? { ...entry, availability } : entry;
+                }),
+              );
+              return true;
+            }}
           />
         )}
       </main>
@@ -2008,7 +2124,11 @@ export function mountPreview(container: HTMLElement): void {
   // Read aloud's stand-in: a voice that is built in and makes no sound.
   window.speechFixture = speechFixture();
   speechPlayer.use(window.speechFixture.api);
-  const preview = <Preview />;
+  const preview = (
+    <InstallApiContext.Provider value={INSTALLER}>
+      <Preview />
+    </InstallApiContext.Provider>
+  );
   createRoot(container).render(
     new URLSearchParams(location.search).has("strict") ? (
       <StrictMode>{preview}</StrictMode>

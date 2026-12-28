@@ -36,9 +36,35 @@ public struct UiField: Sendable, Hashable, Identifiable {
         self.kind = kind
     }
 
-    /// A form prompt's fields, as `UiPrompt.form` keeps them.
+    /// A form prompt's fields, as `UiPrompt.form` keeps them. One this copy cannot read takes none of the
+    /// others with it.
     public static func fields(_ json: JSONValue) -> [UiField] {
-        (try? json.decode([UiField].self)) ?? []
+        guard case .array(let all) = json else { return [] }
+        return all.compactMap { try? $0.decode(UiField.self) }
+    }
+
+    /// All of a form's fields, to be filled in. Nil where one of them cannot be read here, or is of a kind this
+    /// copy does not know: the computer would refuse whatever was sent for it.
+    public static func whole(_ json: JSONValue) -> [UiField]? {
+        guard case .array(let all) = json else { return nil }
+        let kinds = ["text", "number", "boolean", "choice"]
+        guard all.allSatisfy({ kinds.contains($0["kind"]?["type"]?.string ?? "") }) else { return nil }
+        let fields = fields(json)
+        return fields.count == all.count ? fields : nil
+    }
+
+    /// Whether the keyboard answers it: words and numbers, not what is chosen.
+    public var isWritten: Bool {
+        switch kind {
+        case .text(let format, _, _, _): format != .date && format != .dateTime
+        case .number: true
+        case .boolean, .choice: false
+        }
+    }
+
+    /// Whether it holds several lines. One line cannot: it would run them into one, and send that.
+    public var hasLines: Bool {
+        if case .text(_, _, _, let text?) = kind { text.units.contains(0x0A) } else { false }
     }
 }
 
@@ -61,6 +87,13 @@ extension UiField: Codable {
         required = try container.decodeIfPresent(Bool.self, forKey: .required) ?? false
         let kind = try container.nestedContainer(keyedBy: KindKeys.self, forKey: .kind)
         switch try kind.decode(String.self, forKey: .type) {
+        case "text":
+            // A format this copy does not know is read as none.
+            self.kind = .text(
+                format: try? kind.decodeIfPresent(UiTextFormat.self, forKey: .format),
+                minLength: try kind.decodeIfPresent(Int.self, forKey: .minLength),
+                maxLength: try kind.decodeIfPresent(Int.self, forKey: .maxLength),
+                defaultText: try kind.decodeIfPresent(String.self, forKey: .defaultValue))
         case "number":
             self.kind = .number(
                 integer: try kind.decodeIfPresent(Bool.self, forKey: .integer) ?? false,
@@ -77,12 +110,8 @@ extension UiField: Codable {
                 maxItems: try kind.decodeIfPresent(Int.self, forKey: .maxItems),
                 defaultSelected: try kind.decodeIfPresent([Int].self, forKey: .defaultValue) ?? [])
         default:
-            // A format this copy does not know is read as none.
-            self.kind = .text(
-                format: try? kind.decodeIfPresent(UiTextFormat.self, forKey: .format),
-                minLength: try kind.decodeIfPresent(Int.self, forKey: .minLength),
-                maxLength: try kind.decodeIfPresent(Int.self, forKey: .maxLength),
-                defaultText: try kind.decodeIfPresent(String.self, forKey: .defaultValue))
+            // A kind this copy does not know: what it is called and whether it was answered can be read.
+            self.kind = .text(format: nil, minLength: nil, maxLength: nil, defaultText: nil)
         }
     }
 
@@ -168,13 +197,31 @@ public struct UiFieldValue: Sendable, Hashable {
 public enum FieldDraft: Sendable, Hashable {
     case text(String)
     case flag(Bool?)
-    case choices([Int])
+    /// `before` is what is chosen without the words that chose "Other": see `changeField`.
+    case choices([Int], before: [Int]? = nil)
 }
 
 /// `2026-11-05T08:30:00.000Z` as a `datetime-local` input shows it, in local time.
 public func localDateTime(_ iso: String, timeZone: TimeZone = .current) -> String {
     let time = JSDate.parse(iso, timeZone: timeZone)
-    if time.isNaN { return "" }
+    return time.isNaN ? "" : localText(time, timeZone)
+}
+
+/// The day a calendar shows, or the day and the time, as a field holds what was chosen: "2026-11-20", and
+/// "2026-11-05T03:30". In the wire's own calendar and digits, whatever the phone's are.
+public func fieldText(_ moment: Date, time: Bool, timeZone: TimeZone = .current) -> String {
+    let text = localText((moment.timeIntervalSince1970 * 1000).rounded(.down), timeZone)
+    return time ? text : String(text.prefix(10))
+}
+
+/// The moment such a text names, for a calendar to show it; nil for one that names none. A day is told by its
+/// noon: every day has one, in every time zone.
+public func fieldMoment(_ text: String, timeZone: TimeZone = .current) -> Date? {
+    let time = JSDate.parse(isDate(text.units) ? text + "T12:00" : text, timeZone: timeZone)
+    return time.isNaN ? nil : Date(timeIntervalSince1970: time / 1000)
+}
+
+private func localText(_ time: Double, _ timeZone: TimeZone) -> String {
     let (year, month, day, hour, minute) = JSDate.localParts(time, timeZone: timeZone)
     func pad(_ value: Int64) -> String { value < 10 && value >= 0 ? "0\(value)" : String(value) }
     return "\(year)-\(pad(month))-\(pad(day))T\(pad(hour)):\(pad(minute))"
@@ -272,6 +319,22 @@ private func formatWords(_ format: UiTextFormat) -> String {
     }
 }
 
+/// Whether commas part the thousands, as in "1,500": `/^[+-]?[1-9]\d{0,2}(,\d{3})+$/`.
+private func partsThousands(_ text: Units) -> Bool {
+    let signed = text.first == 0x2B || text.first == 0x2D
+    let parts = JS.split(signed ? Units(text.dropFirst()) : text, [0x2C])
+    return parts.count > 1 && parts.allSatisfy { $0.allSatisfy(JS.isDigit) } && (1...3).contains(parts[0].count)
+        && parts[0][0] != 0x30 && parts.dropFirst().allSatisfy { $0.count == 3 }
+}
+
+/// The number that was typed, or NaN. A comma parts the decimals where it can mean nothing else: half the
+/// world writes them so, and many a phone's number pad has no point. "1,500" can be two numbers, but only
+/// one of them is whole.
+private func typedNumber(_ typed: Units, whole: Bool) -> Double {
+    if partsThousands(typed) { return whole ? JS.toNumber(String(units: typed.filter { $0 != 0x2C })) : .nan }
+    return JS.toNumber(String(units: typed.map { $0 == 0x2C ? 0x2E : $0 }))
+}
+
 /// A field's answer, or why it cannot be sent. An empty optional field sends nothing.
 public struct FieldAnswer: Sendable, Hashable {
     public var value: UiFieldValue?
@@ -279,16 +342,21 @@ public struct FieldAnswer: Sendable, Hashable {
 }
 
 public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZone = .current) -> FieldAnswer {
-    let name = field.label
+    // A mistake calls its field by its name. A question is none: "Anything else? is required."
+    let question = [0x3F, 0x21, 0x2E, 0x3A].contains(JS.trimEnd(field.label.units).last)
+    let name = question ? "This" : field.label
+    let forIt = question ? "" : " for \(field.label)"
     func none(_ error: String? = nil) -> FieldAnswer { FieldAnswer(value: nil, error: error) }
     func some(_ value: UiValue) -> FieldAnswer { FieldAnswer(value: UiFieldValue(id: field.id, value: value), error: nil) }
     switch field.kind {
-    case .text(let format, let minLength, let maxLength, _):
+    case .text(let format, let minLength, let maxLength, let its):
         guard case .text(let raw) = draft, !JS.trim(raw.units).isEmpty else {
             return none(field.required ? "\(name) is required." : nil)
         }
-        // A datetime-local input has no zone or seconds: it is sent as the moment it names.
-        let text = format == .dateTime ? isoMoment(raw, timeZone: timeZone) : raw
+        // A datetime-local input has no zone or seconds: it is sent as the moment it names, and the server's own,
+        // left as it was, to the second.
+        let moment = if let its, raw.same(as: localDateTime(its, timeZone: timeZone)) { its } else { raw }
+        let text = format == .dateTime ? isoMoment(moment, timeZone: timeZone) : raw
         let length = text.unicodeScalars.count
         if let minLength, length < minLength { return none("\(name) needs at least \(minLength) characters.") }
         if let maxLength, length > maxLength { return none("\(name) takes at most \(maxLength) characters.") }
@@ -299,8 +367,12 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
     case .number(let integer, let minimum, let maximum, _):
         let raw: Units = if case .text(let text) = draft { JS.trim(text.units) } else { [] }
         if raw.isEmpty { return none(field.required ? "\(name) is required." : nil) }
-        let number = JS.toNumber(String(units: raw))
-        if !number.isFinite { return none("\(name) must be a number.") }
+        let number = typedNumber(raw, whole: integer)
+        if !number.isFinite {
+            return none(
+                partsThousands(raw)
+                    ? "Write \(question ? "it" : field.label) without a comma." : "\(name) must be a number.")
+        }
         if integer && !JS.isInteger(number) { return none("\(name) must be a whole number.") }
         if let minimum, number < minimum { return none("\(name) must be at least \(JS.numberString(minimum)).") }
         if let maximum, number > maximum { return none("\(name) must be at most \(JS.numberString(maximum)).") }
@@ -312,14 +384,14 @@ public func fieldAnswer(_ field: UiField, _ draft: FieldDraft?, timeZone: TimeZo
         }
         return some(.boolean(value))
     case .choice(_, let multiple, let minItems, let maxItems, _):
-        let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
+        let selected: [Int] = if case .choices(let picked, _) = draft { picked } else { [] }
         if !multiple {
-            if selected.isEmpty { return none(field.required ? "Choose one for \(name)." : nil) }
+            if selected.isEmpty { return none(field.required ? "Choose one\(forIt)." : nil) }
             return some(.choices([selected[0]]))
         }
-        if selected.isEmpty && !field.required && minItems == nil { return none() }
-        if let minItems, selected.count < minItems { return none("Choose at least \(minItems) for \(name).") }
-        if let maxItems, selected.count > maxItems { return none("Choose at most \(maxItems) for \(name).") }
+        if selected.isEmpty && !field.required { return none() }
+        if let minItems, selected.count < minItems { return none("Choose at least \(minItems)\(forIt).") }
+        if let maxItems, selected.count > maxItems { return none("Choose at most \(maxItems)\(forIt).") }
         return some(.choices(selected))
     }
 }
@@ -348,11 +420,70 @@ public func formAnswer(_ fields: [UiField], _ drafts: OrderedMap<FieldDraft>, ti
         errors: errors)
 }
 
+/// A group of choices and the field for an answer of one's own beside it. Oh My Pi names that field
+/// `<group>__other`, with more underscores where its form has one of that name; Ghost's driver calls it
+/// "Other answer" and puts the choice that stands for it, "Other", there.
+struct OwnAnswer {
+    var group: UiField
+    var own: UiField
+    /// Where "Other" stands among the group's choices.
+    var other: Int
+}
+
+/// The pair a field belongs to, found from either of the two.
+func ownAnswer(_ fields: [UiField], _ id: String) -> OwnAnswer? {
+    for group in fields {
+        guard case .choice(let options, _, _, _, _) = group.kind else { continue }
+        let name = "\(group.id)__other".units
+        let own = fields.first { field in
+            guard case .text = field.kind, field.label.same(as: "Other answer") else { return false }
+            let its = field.id.units
+            return JS.startsWith(its, name) && its.dropFirst(name.count).allSatisfy { $0 == 0x5F }
+        }
+        let other = options.firstIndex { JS.lowercased($0).same(as: "other") }
+        if let own, let other, id.same(as: group.id) || id.same(as: own.id) {
+            return OwnAnswer(group: group, own: own, other: other)
+        }
+    }
+    return nil
+}
+
 /// A choice field after the person picks `index`: one choice replaces another, many toggle.
 public func pickChoice(_ field: UiField, _ draft: FieldDraft?, _ index: Int) -> FieldDraft {
-    let selected: [Int] = if case .choices(let picked) = draft { picked } else { [] }
-    guard case .choice(_, true, _, _, _) = field.kind else { return .choices([index]) }
-    return .choices(selected.contains(index) ? selected.filter { $0 != index } : selected + [index])
+    let selected: [Int] = if case .choices(let picked, _) = draft { picked } else { [] }
+    guard case .choice(let options, true, _, _, _) = field.kind else { return .choices([index]) }
+    return .choices(toggled(options, selected, index))
+}
+
+/// The form once the person changed one field of it. Words written as an answer of one's own choose
+/// "Other": where the agent made a choice for a start both would be sent, and one of them lost. Once "Other"
+/// is not chosen any more none are left there. Once they are gone it is not chosen either, unless the person
+/// chose it: what they or the agent had chosen until then stands again.
+public func changeField(
+    _ fields: [UiField], _ drafts: OrderedMap<FieldDraft>, _ id: String, _ draft: FieldDraft
+) -> OrderedMap<FieldDraft> {
+    var changed = drafts
+    changed[id] = draft
+    guard let pair = ownAnswer(fields, id), case .choices(let chosen, let before)? = changed[pair.group.id] else {
+        return changed
+    }
+    let group = pair.group, stands = chosen.contains(pair.other)
+    if id.same(as: group.id) {
+        if !stands {
+            changed[pair.own.id] = .text("")
+        } else if case .choices(_, .some)? = drafts[id] {
+            // The words still hold it there, beside what else is chosen now.
+            changed[id] = .choices(chosen, before: chosen.filter { $0 != pair.other })
+        }
+        return changed
+    }
+    let written = if case .text(let text) = draft { !JS.trim(text.units).isEmpty } else { false }
+    if written, !stands, case .choices(let picked, _) = pickChoice(group, .choices(chosen), pair.other) {
+        changed[group.id] = .choices(picked, before: chosen)
+    } else if !written, stands, let before {
+        changed[group.id] = .choices(before)
+    }
+    return changed
 }
 
 // MARK: JSON, as the desktop's TypeScript holds these
@@ -373,14 +504,17 @@ extension UiFieldValue: Codable {
 }
 
 extension FieldDraft: Codable {
-    enum CodingKeys: String, CodingKey { case kind, text, value, selected }
+    enum CodingKeys: String, CodingKey { case kind, text, value, selected, before }
 
-    /// `{ kind: "text", text }`, `{ kind: "flag", value }` or `{ kind: "choices", selected }`.
+    /// `{ kind: "text", text }`, `{ kind: "flag", value }` or `{ kind: "choices", selected, before? }`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
         case "flag": self = .flag(try container.decodeIfPresent(Bool.self, forKey: .value))
-        case "choices": self = .choices(try container.decodeIfPresent([Int].self, forKey: .selected) ?? [])
+        case "choices":
+            self = .choices(
+                try container.decodeIfPresent([Int].self, forKey: .selected) ?? [],
+                before: try container.decodeIfPresent([Int].self, forKey: .before))
         default: self = .text(try container.decodeIfPresent(String.self, forKey: .text) ?? "")
         }
     }
@@ -394,9 +528,10 @@ extension FieldDraft: Codable {
         case .flag(let value):
             try container.encode("flag", forKey: .kind)
             try container.encode(value, forKey: .value)
-        case .choices(let selected):
+        case .choices(let selected, let before):
             try container.encode("choices", forKey: .kind)
             try container.encode(selected, forKey: .selected)
+            try container.encodeIfPresent(before, forKey: .before)
         }
     }
 }

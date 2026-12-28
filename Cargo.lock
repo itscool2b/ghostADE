@@ -2139,6 +2139,7 @@ dependencies = [
  "keepawake",
  "keyring-core",
  "libc",
+ "objc2-app-kit",
  "objc2-foundation",
  "ptts",
  "reqwest",

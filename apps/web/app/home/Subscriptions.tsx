@@ -1,7 +1,7 @@
 import type { AgentBrandId } from "@ghost/ui";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useInView, usePageVisible, useReducedMotion } from "../motion";
-import { SpriteMark } from "./Sprite";
+import { AgentTile } from "./Sprite";
 
 /**
  * The plan each agent signs in with, by the name its maker sells it under. Where each maker says so
@@ -18,8 +18,8 @@ export const PLANS: readonly { agent: AgentBrandId; name: string }[] = [
 
 /** How long a plan stands before the next one rolls in. */
 const STAND_MS = 2600;
-/** The first one waits for the wing to finish drawing itself. */
-const FIRST_MS = 2100;
+/** The first one waits for the opening to have come to rest. */
+const FIRST_MS = 1900;
 /** The slot closed: the sentence on its own. */
 const CLOSED = { now: -1, past: -1 };
 
@@ -57,7 +57,10 @@ export function Subscriptions({ onRoll }: { onRoll: (line: Element) => void }) {
     if (!node) return;
     const name = node.querySelectorAll<HTMLElement>(".plan")[now];
     const size = Number.parseFloat(getComputedStyle(node).fontSize);
-    node.style.setProperty("--room", name ? `${(name.offsetWidth / size).toFixed(3)}em` : "0em");
+    const room = name ? name.offsetWidth / size : 0;
+    const before = Number.parseFloat(node.style.getPropertyValue("--room")) || 0;
+    node.toggleAttribute("data-closing", room < before);
+    node.style.setProperty("--room", `${room.toFixed(3)}em`);
   }, [now]);
 
   return (
@@ -70,7 +73,9 @@ export function Subscriptions({ onRoll }: { onRoll: (line: Element) => void }) {
       <span className="sr-only">
         Bring your own subscription: {PLANS.map(({ name }) => name).join(", ")}.
       </span>
-      <span aria-hidden="true">Bring your own</span>
+      <span className="byo-lead" aria-hidden="true">
+        Bring your own
+      </span>
       <span className="byo-slot" aria-hidden="true">
         {PLANS.map(({ agent, name }, index) => (
           <span
@@ -79,7 +84,9 @@ export function Subscriptions({ onRoll }: { onRoll: (line: Element) => void }) {
             data-now={index === now ? "" : undefined}
             data-past={index === past ? "" : undefined}
           >
-            <SpriteMark agent={agent} size={24} />
+            <span className="plan-mark">
+              <AgentTile agent={agent} />
+            </span>
             {[...name].map((letter, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a name's letters never move.
               <span key={at} style={{ "--i": at + 1 } as CSSProperties}>

@@ -1,5 +1,4 @@
-import { Boil } from "@ghost/ui/art";
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 
 /** The native disclosure works before hydration and in the static site. */
@@ -13,7 +12,7 @@ export function Disclosure({
   onActivate?: (head: HTMLElement) => void;
 }) {
   return (
-    <details {...props}>
+    <details data-fold="" {...props}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Native summary activates by keyboard and pointer. */}
       <summary className="disclosure" onClick={(event) => onActivate?.(event.currentTarget)}>
         {summary}
@@ -34,6 +33,10 @@ export function openDestination(panel: HTMLDetailsElement) {
   void panel.offsetHeight;
   delete panel.dataset.jump;
 }
+
+/** Pressed by keyboard. Firefox counts Enter on a link as a click, but by no pointer. */
+const byKeyboard = ({ detail, nativeEvent }: MouseEvent) =>
+  detail === 0 || (nativeEvent as PointerEvent).pointerType === "";
 
 /**
  * Same-document jumps get their own router history entries. Otherwise every native fragment
@@ -67,7 +70,7 @@ export function SectionLink({
         // A second visit to the same hash must reopen a previously collapsed section too.
         const panel = target.closest<HTMLDetailsElement>("details.expand");
         if (panel) openDestination(panel);
-        if (event.detail) return;
+        if (!byKeyboard(event)) return;
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
       }}
@@ -76,48 +79,61 @@ export function SectionLink({
 }
 
 /**
- * An inner page, in the home page's language: a title in one ink at the statement's size (its
- * second sentence, `tone`, on its own line) and a grey line, then flat cards. Wide pages
- * take the page's column; documents keep a narrower one. No eyebrow above the title; an optional
- * picture stands beside it.
+ * An inner page. A `wide` one is composed as Aside's: its title in the middle of the page (a second
+ * sentence, `tone`, on its own line), one line under it, at most one thing to do (`action`), and then
+ * what the page is for, across the page's column. A document has its title beside it, which stays
+ * while it is read, with what it is made of under that (`beside`). Nothing stands above a title but,
+ * on one page, the ghost (`art`).
  */
 export function Page({
   title,
   tone,
   lead,
   art,
+  action,
+  beside,
   wide = false,
+  acts = false,
   children,
 }: {
   title: string;
   tone?: string;
   lead?: ReactNode;
-  /** Decorative, beside the title on wide screens. */
+  /** Decorative. */
   art?: ReactNode;
+  action?: ReactNode;
+  beside?: ReactNode;
   wide?: boolean;
+  /** It has a filled button of its own, so the foot shows none (footer.css). */
+  acts?: boolean;
   children: ReactNode;
 }) {
   return (
-    <main id="main" className="page">
-      <div className={wide ? "wrap page-column page-column-wide" : "wrap page-column"}>
-        <header className={art ? "page-head page-head-art" : "page-head"}>
-          <div className="page-head-text">
-            <h1 className="page-title">
-              {title}
-              {tone ? (
-                <>
-                  {" "}
-                  <span>{tone}</span>
-                </>
-              ) : null}
-            </h1>
-            {lead ? <p className="page-lead">{lead}</p> : null}
-          </div>
+    <main
+      id="main"
+      className="page"
+      data-layout={wide ? "wide" : "document"}
+      data-acts={acts ? "" : undefined}
+    >
+      <div className="wrap page-column">
+        <header className={wide ? "page-head center-head" : "page-head"}>
           {art ? (
             <div className="page-art" aria-hidden="true">
               {art}
             </div>
           ) : null}
+          <h1 className="page-title">
+            {title}
+            {tone ? (
+              <>
+                {" "}
+                <span>{tone}</span>
+              </>
+            ) : null}
+          </h1>
+          {lead ? <p className="page-lead">{lead}</p> : null}
+          {action}
+          {beside}
         </header>
         {children}
       </div>
@@ -125,13 +141,14 @@ export function Page({
   );
 }
 
-// Boil, the drawing in hand-drawn line that boils, is the art kit's (@ghost/ui/art): the desktop
-// draws with the same hand. base.css (.boil) styles it here.
-export { Boil };
+const ARROWS = {
+  right: "M2 6h8M6.5 2.5 10 6l-3.5 3.5",
+  "up-right": "M4 3h5v5M9 3 3 9",
+  down: "M6 2v8M2.5 6.5 6 10l3.5-3.5",
+} as const;
 
 /** A small arrow drawn on whole pixels, for links that move you somewhere. */
-export function Arrow({ direction = "right" }: { direction?: "right" | "up-right" }) {
-  const path = direction === "up-right" ? "M4 3h5v5M9 3 3 9" : "M2 6h8M6.5 2.5 10 6l-3.5 3.5";
+export function Arrow({ direction = "right" }: { direction?: keyof typeof ARROWS }) {
   return (
     <svg
       className="arrow"
@@ -144,7 +161,7 @@ export function Arrow({ direction = "right" }: { direction?: "right" | "up-right
       aria-hidden="true"
       focusable="false"
     >
-      <path d={path} />
+      <path d={ARROWS[direction]} />
     </svg>
   );
 }

@@ -42,10 +42,26 @@ private func opener(_ folder: URL) throws -> PushOpener {
     let words = NotificationWords(opened)
     #expect(words.title == "Fix the login form")
     #expect(words.subtitle == "Ghost · Claude Code")
-    #expect(words.body == "Run pnpm test?")
+    #expect(words.body == "Run `pnpm test`?")
     #expect(words.category == PushCategory.permission)
     #expect(words.level == .timeSensitive)
     #expect(words.thread == "HOST:c1")
+}
+
+/// Allow and Deny stand under a request's words, so they arrive as the computer sent them: it fitted
+/// them already, and said what it left out. What an agent said is drawn without Markdown's marks.
+@Test func aRequestsWordsAreNeverCleanedOrCutAgain() throws {
+    let open = try opener(try place(computers: [("HOST", "Studio", "DEVICE")]))
+    func body(_ kind: PushPayload.Kind, _ line: String) throws -> String {
+        let payload = PushPayload(id: UUID().uuidString, at: 1, host: "Studio", kind: kind, chat: "c1", line: line)
+        return NotificationWords(try #require(open.open(try sealed(payload)))).body
+    }
+    let ask = "Clear the caches\ncp -r a/**/b \"$(pwd)\"\nrm -rf /tmp/`whoami`/cache"
+    #expect(try body(.asking, ask) == ask)
+    let long = "Clear the caches\nrm -rf" + String(repeating: " a/**/`b`", count: 100)
+    #expect(try body(.asking, long) == long)
+    #expect(try body(.finished, "**Done**: `npm test` passes.") == "Done: npm test passes.")
+    #expect(try body(.finished, long).count == 400)
 }
 
 @Test func aNotificationForAnotherDeviceOrChangedOnTheWayDoesNotOpen() throws {

@@ -40,6 +40,10 @@ including in the tray.
      in a Claude chat. Choose an account and confirm **Switch account**. The change applies only
      to this chat. Work held by a usage limit may resume. Sign-in and token storage stay on the
      computer. Each new pairing starts with this permission off.
+   - Fill in a form that an MCP server or an agent asks with as you would on the computer: its
+     mistakes are told at their fields. What you filled in stays in the tab, or in Ghost for iPhone
+     while it runs, until the form is answered, also when an answer does not get through or you open
+     another chat.
    - Add a photo from the composer or the new chat sheet. A browser also accepts pasted images.
      Tap a thumbnail to open a larger preview of a photo stored in the chat.
    - Switch computers from the computer menu. Unsent chat drafts stay in memory with their
@@ -183,6 +187,27 @@ A bot pays for a link in tokens three ways, and the tools are shaped by all thre
    hidden. So "did the tests pass" is read, not inferred from the agent's words.
    A changed file is its differing lines with two around them, not the whole file twice. A
    chat's options are a line each.
+   What a chat waits on is read with what answers it: a permission's title, and under it the
+   command it would run, unless the title holds that word for word (`command.rs`; the window's
+   rule is `apps/desktop/src/lib/chat/asked.ts`). Claude's title says what a command is for
+   ("Create an empty file") and codex-acp's says "Run command", and nobody may allow what they
+   were not shown. The command stands there as it is, its lines set in from Ghost's own, no value
+   in it hidden, and a character that draws nothing written as its number (`<U+202E>`). Where it
+   is longer than an answer may be, it says how much is left out ("… 1,204 more characters").
+   All else that the request holds (where a command runs and without which guard, a file's text,
+   another tool's input, a place the agent names) stands there in the same way, each value beside
+   its agent's name for it and the long ones sharing the room, unless the title says it ("Read
+   a.txt"): no command hides what stands beside it. An agent may ask by naming a call the chat
+   already shows, and no more: the request then carries what that call holds (`acp/map.rs`; for
+   one stored before 25 December 2026 the digest looks it up).
+   Below a request that is not all there, be it cut here or before (a request over 7 KiB, a long
+   title or answer, `truncated` in its event), stands "This is not all of it: the rest is on the
+   computer." It can be answered all the same: the person answers from the phone on purpose, and
+   only has to know. The call-back says so too, and no more than that, of what a request holds
+   beside its title and its command. The Inbox shows all of it by its names where a card has room
+   for all of it, and otherwise says so (`rest` and `partial` in "Other device requests"). A
+   notification names as much of it as it has room for, each value whole and on a line of its own,
+   and says so of the rest.
 
 What was missing is there too: `projects` prints the project ids `memory` takes (the first
 `list_projects` did not, so project memory could not be reached), `chats` filters and pages,
@@ -408,10 +433,14 @@ given up on that call, it is not told: it asks again, as before.
 
 **What it is told.** One short paragraph Ghost writes: which chat, what happened, and the one call
 that reads the rest. Everything in it that an agent or a person wrote (the chat's title, what a
-request asks, a failing command, the agent's last words) is on one line, cut short, inside a
-quotation and named as theirs. A request's options and the commands that ran are not in it;
-the bot reads them with `read`. The assistant that receives it may hold its person's mail and
-messages, so a chat's output must never be able to speak to it as Ghost.
+request asks and the command it would run, a failing command, the agent's last words) is on one
+line, cut short, inside a quotation and named as theirs. The command a request would run is one
+JSON string of at most 1,000 characters, told when the request's title does not hold it: its own
+quotes and lines stay what they are, and none of them ends the quotation. How much of a request
+was cut stands after the quotation, in Ghost's words. A request's options, what it holds beside a
+command and the commands that ran are not in it; the bot reads them with `read`. The assistant that
+receives it may hold its person's mail and messages, so a chat's output must never be able to speak
+to it as Ghost.
 
 **Who may do what.** Only the window sets, tests or clears a link's address: a bot has no tool
 that reads or changes its own link. The address must be `https`, except on this computer or a
@@ -424,9 +453,10 @@ for some assistants. Settings shows an address's scheme and host only. Removing 
 its call-back, removes the key; so does uninstalling. The relay has no part in any of this:
 the computer sends the message itself.
 
-**What the address learns.** That a chat exists, its title, its project and agent by name,
-and a line of the agent's last words. That is the tradeoff of being told: it is the same
-service the bot's calls already pass through, but it is one more place the words go.
+**What the address learns.** That a chat exists, its title, its project and agent by name, a
+line of the agent's last words, and what a request asks with the command it would run. That is
+the tradeoff of being told: it is the same service the bot's calls already pass through, but it
+is one more place the words go.
 
 ### Notifications on the phone
 
@@ -459,7 +489,8 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
   `form` or `questions`); `allow` is the option of a permission that allows once, never one that
   allows always, and `deny` the one that rejects once. A longer payload loses the end of its line
   (all of it, if need be), then of its title, then its other parts one at a time; never its
-  version, id, time, computer, kind or chat.
+  version, id, time, computer, kind or chat. One that asks loses its title first, and its line
+  last and together with `request`: nothing is allowed that cannot be read.
 - **One per chat.** A chat's notifications on a phone share a collapse id: the first 12 bytes of
   HMAC-SHA256, under the device key, of `o7 push collapse v1|<chat id>`, in unpadded base64url. A
   newer one replaces the older, and Apple never learns which chat it is. A notification about no
@@ -479,7 +510,12 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
   is not tried again.
 - **When.** From the chats the call-back's watch already follows (`host.rs`, `tell`):
   - `asking`: a chat starts waiting on the person, two seconds after, if it still does, with its
-    request when the phone can answer it and what it asks as the line.
+    request when the phone can answer it and what it asks as the line: a question, or a
+    permission's title and, on the lines under it, the command it would run unless the title holds
+    that word for word, and what else it holds, each value on a line of its own. The line is at
+    most 400 characters, and what is cut from it says how much it was ("… 1,204 more characters")
+    and that the rest is on the computer. So does a permission that holds more than there is room
+    for.
   - `resolved`: it works again and that phone did not answer it. It replaces the notification that
     asked, quietly and under the same collapse id, with the line "Answered on the computer."
     ("Answered on another device." when another phone answered). The phone that answered takes
@@ -511,9 +547,10 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
   content-state `{ "d": <device id>, "b": <blob> }`; sealed in it is `{ asking, working, lead,
   since }`: how many chats ask and work, the one that leads in plain words (the first that asks,
   by its title and what it asks; else the first that works, by its agent and what it does), and
-  when that work began. At most one update every ten seconds per device, at once and at Apple's
-  high priority (10) when more chats ask than it shows, else priority 5, and `end` once nothing
-  worked or waited for five minutes.
+  when that work began. Markdown's marks are taken from the chat's title and from what an agent
+  does, never from what it asks, where they may be a command's. At most one update every ten
+  seconds per device, at once and at Apple's high priority (10) when more chats ask than it
+  shows, else priority 5, and `end` once nothing worked or waited for five minutes.
 - **What the relay and Apple learn.** The phone's address at Apple, the device id a notification
   is sealed for, its collapse id, its size and when it went; never what it says. The relay wraps
   every alert in the same fixed words, "Ghost" and "Something changed on your computer.", and the
@@ -532,7 +569,7 @@ phone: neither the relay nor Apple can read it. The parts are `crates/ghost-remo
 | Service | `crates/ghost-remote` | Pairing links, devices and bot links (`registry.rs`), the sealed channel (`crypto.rs`), one session per browser or app (`host.rs`, `host/session.rs`, additional device operations in `host/app.rs`, and staged photos in `host/uploads.rs`), notifications for the app (sealed in `push.rs`, sent from `host/notify.rs`), bot tools (`bot.rs`, `render.rs`), the socket (`relay.rs`). |
 | App | `apps/desktop/src-tauri/src/remote.rs` | Starts the service, gives it the open profile's chats through the same lease a window's commands take, and exposes the commands Settings uses. |
 | Settings page | `apps/desktop/src/components/settings/RemotePanel.tsx` | The switch, devices, bots, and the two dialogs that show a secret once. |
-| Remote page | `apps/web/app/pages/remote.tsx`, `apps/web/app/remote/` | The browser's session (`client.ts`), its half of the channel (`channel.ts`), where device keys are kept (`storage.ts`). |
+| Remote page | `apps/web/app/pages/remote.tsx`, `apps/web/app/remote/` | The browser's session (`client.ts`), its half of the channel (`channel.ts`), where device keys are kept (`storage.ts`), and the look of the computer it opens with, worn from the first paint (`lastLook.ts`). |
 | Ghost for iPhone | `apps/ios` | The native app: the same sealed channel and requests, on a path of its own at the relay (below). |
 
 The remote page folds a chat with the desktop app's own reducer
@@ -945,20 +982,27 @@ Additional handlers live in `crates/ghost-remote/src/host/app.rs`.
 
 - **`inbox`** is the app's Inbox in one call, read from the same chats as a bot's `inbox`
   (`render::sorted`): `asking`, one entry per request a chat waits on, `{ chat_id, request }`
-  with `request` as `{ id, kind: "permission", title, options }` or
+  with `request` as `{ id, kind: "permission", title, command, partial, rest, options }` or
   `{ id, kind: "question", title, prompt }`, and `null` when the chat waits on something its
-  newest history does not show yet; `working`, `{ chat_id, line, since }`, its latest step and
-  when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line, files, added,
-  removed, pull_request }`, each turn that ended in the last day, newest first, with the bot's
-  one-line brief. `files` is how many files the turn's edits changed, as the window's card under
-  the answer counts them (each edit, deletion or move that did not fail, by its paths); `added`
-  and `removed` are the lines those edits added and removed, as each edit's own +/− counts them,
-  left out when an edit was too large to count; `pull_request` is `{ number, state, checks }` as
-  the computer last heard of it in the last day (what GitHub CLI said to a reading of the chat,
-  or what a task's watcher saw), never a new look. Each is left out when unknown. At most 40 of
-  each part. It reads the overview and the newest page of history (up to 256 KiB) of each chat
-  it lists, at most 120 pages and in practice a few, so the app asks for it again when a `chat`
-  event says something changed, a moment after the last such event, and never on a timer.
+  newest history does not show yet (`command` is what a permission would run, left out when its
+  title holds that word for word; `partial`, `true` or left out, says that this is not all of it:
+  the request was cut to travel, or holds more than its title and its command say, which the chat
+  shows; `rest`, `[{ name, text }]`, is all that it holds beside them, and where it stands nothing
+  is missing: it is left out where some of it never came, where a change is among it, and where it
+  is more than 12 values or 4,000 characters. An app from before `rest`, of 25 December 2026, goes
+  by `partial`, which stays `true` beside it); `working`, `{ chat_id, line, since }`, its
+  latest step and when its turn began; and `recent`, `{ chat_id, ended_at, duration_ms, line,
+  files, added, removed, pull_request }`, each turn that ended in the last day, newest first, with
+  the bot's one-line brief. `files` is how many files the turn's edits changed, as the window's
+  card under the answer counts them (each edit, deletion or move that did not fail, by its
+  paths); `added` and `removed` are the lines those edits added and removed, as each edit's own
+  +/− counts them, left out when an edit was too large to count; `pull_request` is
+  `{ number, state, checks }` as the computer last heard of it in the last day (what GitHub CLI
+  said to a reading of the chat, or what a task's watcher saw), never a new look. Each is left out
+  when unknown. At most 40 of each part. It reads the overview and the newest page of history (up
+  to 256 KiB) of each chat it lists, at most 120 pages and in practice a few, so the app asks for
+  it again when a `chat` event says something changed, a moment after the last such event, and
+  never on a timer.
 - **`search`** takes `query` (1 to 200 characters, one line) and `limit` (at most 50, 20 when
   unsaid) and answers `{ hits: [{ chat_id, title, snippet, at }] }`, best first: the window's
   own search of the open chats' titles, projects, agents and finished messages
@@ -1101,7 +1145,7 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
     the sealed vectors (`tests/push-vectors.json`).
   - `corepack pnpm --filter @ghost/web test`: the browser's channel against the shared
     vectors, the page's headers, chat drafts, photo checks and queue updates.
-  - `apps/desktop/scripts/check-remote.mjs` (part of `check:settings`): the Settings page.
+  - `apps/desktop/scripts/check-remote.mjs` (in `settings-3` of the browser checks): the Settings page.
   - `corepack pnpm --filter @ghost/relay worker:e2e`: everything together on this machine.
     It needs the website built and `cargo build -p ghost-remote --example demo_host`, a stand-in
     computer with a scripted agent. The demo answers every request Ghost for iPhone makes: a

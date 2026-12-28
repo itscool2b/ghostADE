@@ -292,6 +292,149 @@ async fn choosing_opus_keeps_opus_although_default_resolves_to_the_same_model() 
     harness.stop().await;
 }
 
+/// Answers Claude's next question about the context: it would run `model`.
+async fn context_names(harness: &Harness, request: &Value, model: &str) {
+    assert_eq!(request["request"]["subtype"], "get_context_usage");
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":request["request_id"],"response":{"totalTokens":10,"maxTokens":1000,"model":model}}})).await;
+}
+
+/// Starts a chat that shows `expected` and chose `effort` (no model), up to Ready. Answers the
+/// lists sent by then and Claude's question about the context.
+async fn started_expecting(
+    expected: &str,
+    effort: Option<&str>,
+) -> (Harness, Vec<ConfigOption>, Value) {
+    let mut setup = super::super::tests::setup();
+    setup.expected_model = Some(expected.into());
+    if let Some(value) = effort {
+        setup.desired.insert(
+            "effort".into(),
+            ConfigValue::Choice {
+                value: value.into(),
+            },
+        );
+    }
+    let mut harness = Harness::start_with(setup).await;
+    let initialize = harness.wire().await;
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":initialize["request_id"],"response":real_initialize()}})).await;
+    if effort.is_some() {
+        let level = harness.wire().await;
+        assert_eq!(level["request"]["settings"]["effortLevel"].as_str(), effort);
+        harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":level["request_id"],"response":{}}})).await;
+    }
+    let options = next_options(&mut harness).await;
+    let context = harness.wire_raw().await;
+    (harness, options, context)
+}
+
+/// The chat shows the model it ran last, or the one its agent is known to start on, and goes on
+/// showing it until Claude names its own. What Claude says counts, and it is said once more even
+/// when it is the same one: until then the name was only Ghost's.
+#[tokio::test(start_paused = true)]
+async fn the_model_a_chat_shows_stays_until_claude_names_its_own() {
+    for (claude, listed) in [
+        ("claude-sonnet-5-5", "sonnet"),
+        ("claude-haiku-5-5", "haiku"),
+        ("claude-opus-5-5", "default"),
+    ] {
+        let (mut harness, options, context) = started_expecting("sonnet", None).await;
+        assert_eq!(current(&options, "model"), Some("sonnet"));
+        context_names(&harness, &context, claude).await;
+        let options = next_options(&mut harness).await;
+        assert_eq!(current(&options, "model"), Some(listed));
+        harness.stop().await;
+    }
+    let (harness, options, _) = started_expecting("a-model-of-before", None).await;
+    assert_eq!(
+        current(&options, "model"),
+        Some("default"),
+        "a model Claude does not list is not shown"
+    );
+    harness.stop().await;
+}
+
+/// The recorded Haiku 4.5 takes no thinking level.
+#[tokio::test(start_paused = true)]
+async fn a_model_that_is_only_expected_costs_no_chosen_level() {
+    for (expected, listed) in [
+        ("claude-haiku-4-5-20251001", "default"),
+        ("sonnet", "sonnet"),
+    ] {
+        let (harness, options, _) = started_expecting(expected, Some("high")).await;
+        assert_eq!(current(&options, "model"), Some(listed));
+        assert_eq!(current(&options, "effort"), Some("high"));
+        harness.stop().await;
+    }
+    let mut setup = super::super::tests::setup();
+    setup.expected_model = Some("claude-haiku-4-5-20251001".into());
+    setup.desired.insert(
+        "effort".into(),
+        ConfigValue::Choice {
+            value: translate::DEFAULT_EFFORT.into(),
+        },
+    );
+    let mut harness = Harness::start_with(setup).await;
+    let initialize = harness.wire().await;
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":initialize["request_id"],"response":real_initialize()}})).await;
+    let level = harness.wire().await;
+    assert!(level["request"]["settings"]["effortLevel"].is_null());
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":level["request_id"],"response":{}}})).await;
+    assert_eq!(
+        current(&next_options(&mut harness).await, "model"),
+        Some("claude-haiku-4-5-20251001"),
+        "every model takes the default level"
+    );
+    harness.stop().await;
+}
+
+/// The list's `default` is Opus, and Claude's own settings may choose another model. Before the
+/// first turn only the answer about the context says so (2.1.358, seen in a real chat).
+#[tokio::test(start_paused = true)]
+async fn the_model_claude_will_run_is_named_before_the_first_turn() {
+    let mut setup = super::super::tests::setup();
+    setup.desired.insert(
+        "effort".into(),
+        ConfigValue::Choice {
+            value: "high".into(),
+        },
+    );
+    let mut harness = Harness::start_with(setup).await;
+    let initialize = harness.wire().await;
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":initialize["request_id"],"response":real_initialize()}})).await;
+    let level = harness.wire().await;
+    assert_eq!(level["request"]["settings"]["effortLevel"], "high");
+    harness.send(json!({"type":"control_response","response":{"subtype":"success","request_id":level["request_id"],"response":{}}})).await;
+    let options = next_options(&mut harness).await;
+    assert_eq!(current(&options, "model"), Some("default"));
+    let context = harness.wire_raw().await;
+    context_names(&harness, &context, "claude-sonnet-5-5").await;
+    let options = next_options(&mut harness).await;
+    assert_eq!(current(&options, "model"), Some("sonnet"));
+    assert_eq!(
+        current(&options, "effort"),
+        Some("high"),
+        "a level chosen for no model in particular stays"
+    );
+    harness.stop().await;
+}
+
+/// The answer may be about the model from before a choice: it was asked for as the session began.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_about_the_context_does_not_undo_a_choice() {
+    let (mut harness, _) = opened(real_initialize(), None).await;
+    let context = harness.wire_raw().await;
+    let options = choose_model(&mut harness, "opus", "claude-opus-5-5").await;
+    assert_eq!(current(&options, "model"), Some("opus"));
+    context_names(&harness, &context, "claude-sonnet-5-5").await;
+    let options = choose_model(&mut harness, "haiku", "claude-haiku-5-5").await;
+    assert_eq!(
+        current(&options, "model"),
+        Some("haiku"),
+        "nothing was said of the late answer in between"
+    );
+    harness.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_saved_alias_survives_an_early_resolved_init() {
     let mut setup = super::super::tests::setup();

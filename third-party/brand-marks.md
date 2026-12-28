@@ -199,9 +199,9 @@ Bot wore the Grok mark, Hermes the wing and Muse Meta's mark. Grok Bot, Muse and
 as their app icons: the icon is the whole tile, its corners masked by the tile's as a launcher
 masks them, with a hairline just outside it and nothing drawn over it. They are stored in
 `packages/ui/src/graphite/bot-logos/` unaltered (bytes as retrieved) and loaded as files of their
-own when shown. `BotMark` has its own entry (`@ghost/ui/bot-mark`), so the website, which shows no
-assistant's logo, does not carry them. Retrieved 2026-11-23; hashes are SHA-256 of the file as
-stored.
+own when shown. `BotMark` has its own entry (`@ghost/ui/bot-mark`), so only what shows them
+carries them: the app and, since 2026-12-24, the phone on the website's home page, which fetches
+them once it is nearly in view. Retrieved 2026-11-23; hashes are SHA-256 of the file as stored.
 
 - **Grok Bot** is `grok-bot.png` (256 by 256), the app icon the Grok Bot desktop app for Windows
   draws (version 1.2.3, by SpaceXAI): `dist/renderer/assets/app-icon-B8tEBssC.png` in its

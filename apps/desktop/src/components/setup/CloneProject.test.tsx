@@ -99,7 +99,7 @@ describe("CloneBody", () => {
       }
     }
   });
-  it("shows the exact command and its Git before Clone, primary first in setup", () => {
+  it("shows the exact command and its Git before Clone, which ends the page after Back", () => {
     const markup = render({
       remote: "https://github.com/auracode/orbit",
       name: "orbit",
@@ -124,7 +124,9 @@ describe("CloneBody", () => {
     );
     expect(markup).toContain("C:\\Program Files\\Git\\cmd\\git.exe");
     expect(markup).toContain("Cancel removes the unfinished folder.");
-    expect(markup.indexOf(">Clone<")).toBeLessThan(markup.indexOf(">Back<"));
+    expect(markup.indexOf("git.exe")).toBeLessThan(markup.indexOf(" Back</button>"));
+    expect(markup.indexOf(" Back</button>")).toBeGreaterThan(0);
+    expect(markup.indexOf(" Back</button>")).toBeLessThan(markup.indexOf(">Clone<"));
     expect(markup).not.toMatch(/disabled=""[^>]*>Clone</);
   });
 
@@ -185,7 +187,7 @@ describe("CloneBody", () => {
 });
 
 describe("cloneHeading", () => {
-  it("follows the clone in two tones", () => {
+  it("follows the clone with a heading and a line under it", () => {
     const { view } = controllerWith({});
     expect(cloneHeading(view)).toEqual(["Clone a repository.", "Git copies it into a new folder."]);
     expect(cloneHeading({ ...view, phase: "running", record: RECORD })).toEqual([

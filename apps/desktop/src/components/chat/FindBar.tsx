@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
+import { composing } from "../../lib/composing";
 
 /**
  * Find in chat (Ctrl+F): the query, which match is shown out of how many, and moving between
@@ -48,7 +49,7 @@ export function FindBar({
           value={query}
           onChange={(event) => onQuery(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (composing(event.nativeEvent)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               if (count > 0) onStep(event.shiftKey ? -1 : 1);

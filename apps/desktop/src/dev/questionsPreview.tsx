@@ -15,6 +15,7 @@ import {
   sessionInfo,
 } from "../lib/chat/testing";
 import { withPreviewContext } from "./previewContext";
+import { LONG_CONFIRM, OWN_FORM, PLAN_QUESTION } from "./requests";
 
 function Preview() {
   const [revision, setRevision] = useState(0);
@@ -167,30 +168,32 @@ function Preview() {
                   source: "github",
                   url: "https://github.com/login/device?code=AB12",
                 }
-              : scenario === "startup"
-                ? {
-                    type: "select",
-                    message:
-                      "Codex could not open this session: original startup error. Try the advertised default?",
-                    options: ["Use advertised default", "Keep current model and stop"],
-                  }
-                : {
-                    type: "questions",
-                    message: "Choose the review scope",
-                    questions: [
-                      {
-                        id: "scope",
-                        header: "Scope",
-                        question: "Which tests should run?",
-                        options: [
-                          { label: "Unit tests", description: "Run the focused suite" },
-                          { label: "All tests", description: "Run all suites" },
-                        ],
-                        multi_select: false,
-                        allow_free_text: true,
-                      },
-                    ],
-                  };
+              : scenario === "plan" || scenario === "confirm" || scenario === "own-form"
+                ? { plan: PLAN_QUESTION, confirm: LONG_CONFIRM, "own-form": OWN_FORM }[scenario]
+                : scenario === "startup"
+                  ? {
+                      type: "select",
+                      message:
+                        "Codex could not open this session: original startup error. Try the advertised default?",
+                      options: ["Use advertised default", "Keep current model and stop"],
+                    }
+                  : {
+                      type: "questions",
+                      message: "Choose the review scope",
+                      questions: [
+                        {
+                          id: "scope",
+                          header: "Scope",
+                          question: "Which tests should run?",
+                          options: [
+                            { label: "Unit tests", description: "Run the focused suite" },
+                            { label: "All tests", description: "Run all suites" },
+                          ],
+                          multi_select: false,
+                          allow_free_text: true,
+                        },
+                      ],
+                    };
         if (scenario === "group" && prompt.type === "questions")
           prompt.questions.push(
             {

@@ -45,7 +45,7 @@ export function DebugBundleDialog({
     }
   };
   return (
-    <Modal title="Copy debug bundle" size="md" onClose={onClose}>
+    <Modal title="Copy debug bundle" size="md" className="g-dialog-stepped" onClose={onClose}>
       <div className="chat-export-content">
         <p>
           This chat's newest protocol log and Ghost's version, for a bug report. Nothing is

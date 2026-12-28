@@ -2,6 +2,7 @@
 import "../styles.css";
 import "../ui-tokens.css";
 import "../diagnostics.css";
+import "./alone";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AppInfo, StressConfig } from "../bindings";

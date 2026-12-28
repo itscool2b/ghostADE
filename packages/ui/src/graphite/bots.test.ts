@@ -70,6 +70,13 @@ describe("the assistants linked as bots", () => {
     expect(mark("grok")).toContain('aria-hidden="true"');
   });
 
+  it("waits with its picture until it is nearly in view only where a page asks for it", () => {
+    const html = renderToStaticMarkup(createElement(BotMark, { bot: "muse", lazy: true }));
+    // Before the address: some browsers begin to fetch as soon as they have that.
+    expect(html).toMatch(/ loading="lazy" src=/);
+    expect(mark("muse")).not.toContain("loading=");
+  });
+
   it("stores the raster icons square and sharp at the largest tile on a 2x screen", () => {
     for (const icon of [grokBot, muse]) {
       const [width, height] = pngSize(icon);

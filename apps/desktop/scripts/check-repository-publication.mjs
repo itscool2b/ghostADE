@@ -1,51 +1,21 @@
 /** Real browser, production component, synthetic native responses. No remote request. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import AxeBuilder, { settled } from "./audit.mjs";
+import { checkEngines } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-const origin = "http://127.0.0.1:1467";
 const out = resolve(app, "../../target/repository-publication-browser");
 await mkdir(out, { recursive: true });
-const server = spawn(
-  process.execPath,
-  [vite, "--host", "127.0.0.1", "--port", "1467", "--strictPort"],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (chunk) => {
-    output = (output + chunk).slice(-8192);
-  });
+const server = await previewServer();
+const origin = server.url;
 try {
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(origin)).ok;
-    } catch {
-      /* Wait for the owned server. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
       const context = await browser.newContext({ viewport: { width: 1100, height: 850 } });
@@ -53,9 +23,22 @@ try {
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.publicationFixture.calls());
+      // Every step ends in one row: the way out at its start, the step's own action at its end.
+      const row = () =>
+        page.locator(".repository-publisher footer").evaluate((footer) => {
+          const boxes = [...footer.children].map((button) => button.getBoundingClientRect());
+          // The dialog holds its last footer from edge to edge: the column's end is its parent's.
+          const end = footer.parentElement.getBoundingClientRect().right;
+          return {
+            words: [...footer.children].map((button) => button.textContent),
+            oneLine: boxes.every((box) => Math.abs(box.top - boxes[0].top) < 1),
+            atTheEnd: Math.abs(boxes.at(-1).right - end) < 1,
+          };
+        });
       for (const scenario of ["normal", "uncertain", "reopen", "refresh"]) {
         await page.goto(`${origin}/scripts/fixtures/repository-publication.html?case=${scenario}`);
         await page.getByRole("button", { name: "Publish to GitHub" }).waitFor();
@@ -73,6 +56,12 @@ try {
           );
         } else await page.getByRole("textbox", { name: "Repository name" }).fill("project");
         assert.deepEqual(await calls(), ["local-draft"]);
+        if (scenario === "normal")
+          assert.deepEqual(await row(), {
+            words: ["Close publication", "Review publication"],
+            oneLine: true,
+            atTheEnd: true,
+          });
         await page
           .getByRole("button", {
             name: scenario === "reopen" ? "Review saved publication" : "Review publication",
@@ -85,6 +74,11 @@ try {
         await confirm.waitFor();
         assert.deepEqual(await calls(), ["local-draft", "remote-review"]);
         if (scenario === "normal") {
+          assert.deepEqual(await row(), {
+            words: ["Close publication", "Back", "Create private repository"],
+            oneLine: true,
+            atTheEnd: true,
+          });
           await settled(page);
           assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
           await page.screenshot({ path: resolve(out, `${engine}-review.png`) });
@@ -124,5 +118,5 @@ try {
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

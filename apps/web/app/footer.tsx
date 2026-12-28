@@ -1,5 +1,5 @@
-import { Wordmark } from "@ghost/ui/graphite";
-import { Wing } from "./home/Wing";
+import { Ghost, Wordmark } from "@ghost/ui/graphite";
+import { ForSystem } from "./platform";
 import { REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
@@ -41,21 +41,32 @@ const COLUMNS: readonly { heading: string; links: readonly { href: string; text:
   },
 ];
 
-function Signature() {
-  return (
-    <a className="footer-signature" href="/" aria-label="Ghost home" data-reveal="soft">
-      <Wordmark mark={false} />
-      <Wing bank={-9} />
-    </a>
-  );
-}
-
+/**
+ * The page's foot, laid out as Jack & Jill's: one panel to the end of the page, the lockup beside
+ * the links, a line, and who makes it. Under the home page it goes on from the close, on the same
+ * field; under any other page it has the neutral ground, and starts with the way to the app, unless
+ * the page has a filled button of its own (footer.css).
+ */
 export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="wrap">
-        <nav className="footer-links" aria-label="Footer">
-          <div className="footer-cols">
+        <div className="footer-call">
+          <p className="heading">Bring your agents together.</p>
+          <a className="btn btn-primary" href="/download">
+            <ForSystem>
+              {(platform) => (platform ? `Download for ${platform}` : "Download Ghost")}
+            </ForSystem>
+          </a>
+        </div>
+        <div className="footer-main">
+          <a className="footer-home" href="/" aria-label="Ghost home">
+            <span className="footer-tile">
+              <Ghost look />
+            </span>
+            <Wordmark mark={false} />
+          </a>
+          <nav className="footer-links" aria-label="Footer">
             {COLUMNS.map((column) => (
               <div className="footer-col" key={column.heading}>
                 <p className="footer-heading">{column.heading}</p>
@@ -73,12 +84,8 @@ export function SiteFooter() {
                 </ul>
               </div>
             ))}
-          </div>
-          <a href="#main" className="btn btn-quiet footer-top" aria-label="Back to top">
-            <Arrow />
-          </a>
-        </nav>
-        <Signature />
+          </nav>
+        </div>
         <div className="footer-base">
           <p className="footer-legal" data-testid="footer-copyright">
             <span>© 2026 BASH.AI LLC. All rights reserved.</span>
@@ -87,6 +94,9 @@ export function SiteFooter() {
               <a href={`${REPOSITORY}/blob/main/LICENSE`}>MIT License</a>.
             </span>
           </p>
+          <a href="#main" className="btn btn-quiet footer-top" aria-label="Back to top">
+            <Arrow />
+          </a>
         </div>
       </div>
     </footer>

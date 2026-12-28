@@ -214,12 +214,94 @@ function themeKey(): string {
   return `${root.dataset.theme ?? ""}/${root.dataset.palette ?? ""}`;
 }
 
+/**
+ * The theme's colours as Mermaid takes them. It mixes tints of its own from what it is given, and
+ * reads only plain colours, so each token is laid on the block's ground and read back as one. They
+ * are read where the diagram goes, which has the theme's own in high contrast too (shell.css).
+ */
+function diagramColors(at: Element): (name: string) => string {
+  const style = getComputedStyle(at);
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  return (name) => {
+    if (!pen) return token(name);
+    for (const color of [token("--g-surface-1"), token(name)]) {
+      pen.fillStyle = color;
+      pen.fillRect(0, 0, 1, 1);
+    }
+    const [red = 0, green = 0, blue = 0] = pen.getImageData(0, 0, 1, 1).data;
+    return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+  };
+}
+
 type Mermaid = typeof import("mermaid").default;
 let mermaid: Promise<Mermaid> | null = null;
 let diagrams = 0;
 function loadMermaid(): Promise<Mermaid> {
+  // It asks this of every link in a diagram, and WebKit answers it from macOS 14 on.
+  URL.canParse ??= (address, base) => {
+    try {
+      return Boolean(new URL(address, base));
+    } catch {
+      return false;
+    }
+  };
   mermaid ??= import("mermaid").then((module) => module.default);
   return mermaid;
+}
+
+/** The boxes that have the corners everything else has. */
+const BOXES =
+  ":is(.node, .cluster, .actor-man) rect, rect:is(.actor, .note, .activation0, .activation1, .activation2)";
+
+/**
+ * What Mermaid wrote, as a drawing. It gives a linked box an address in a namespace it never names,
+ * which no reader of XML takes: a diagram with one link in it was not drawn at all. The box is drawn
+ * without its link, which nothing here opens; the code has the address. A box's corners stand on the
+ * box itself, because WebKit 16 rounds none it only finds in a stylesheet.
+ */
+function drawingOf(markup: string): SVGSVGElement {
+  const named = markup.includes("xmlns:xlink=")
+    ? markup
+    : markup.replace("<svg ", '<svg xmlns:xlink="http://www.w3.org/1999/xlink" ');
+  const parsed = new DOMParser().parseFromString(named, "image/svg+xml");
+  if (parsed.documentElement.nodeName !== "svg" || parsed.querySelector("parsererror"))
+    throw new Error("Mermaid returned something other than a drawing.");
+  const drawing = document.importNode(parsed.documentElement, true) as unknown as SVGSVGElement;
+  for (const link of drawing.querySelectorAll("a")) {
+    const box = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    for (const { name, value } of link.attributes)
+      if (!/^(xlink:href|href|target|rel)$/.test(name)) box.setAttribute(name, value);
+    box.append(...link.childNodes);
+    link.replaceWith(box);
+  }
+  const corner = getComputedStyle(document.documentElement).getPropertyValue("--g-radius-8").trim();
+  for (const box of drawing.querySelectorAll(BOXES)) {
+    box.setAttribute("rx", corner);
+    box.setAttribute("ry", corner);
+  }
+  // A journey writes a part's name in the color of its box, and a step's in white.
+  for (const words of drawing.querySelectorAll<SVGTextElement>("text.journey-section, text.task"))
+    words.style.fill = "var(--g-fg-1)";
+  centerStates(drawing);
+  return drawing;
+}
+
+/**
+ * Mermaid starts a state's name at the left of its box, which is never narrower than 120px. Its
+ * label is moved back by half its own width, so that is where the middle of the name belongs.
+ */
+function centerStates(drawing: Element): void {
+  for (const label of drawing.querySelectorAll(".statediagram-state > .label")) {
+    const [text, more] = label.querySelectorAll("text");
+    const half = /translate\(-([\d.]+)/.exec(label.getAttribute("transform") ?? "")?.[1];
+    if (!text || more || half === undefined) continue;
+    text.setAttribute("text-anchor", "middle");
+    for (const row of text.querySelectorAll(".text-outer-tspan")) row.setAttribute("x", half);
+  }
 }
 
 /** A Mermaid diagram in the theme's colours, with its code a click away. */
@@ -241,8 +323,19 @@ export function MermaidBlock({
     let live = true;
     loadMermaid()
       .then(async (engine) => {
-        const style = getComputedStyle(document.documentElement);
-        const color = (name: string) => style.getPropertyValue(name).trim();
+        const color = diagramColors(holder.current ?? document.documentElement);
+        const [ground, node, edge] = [
+          color("--g-surface-1"),
+          color("--g-chosen"),
+          color("--g-accent"),
+        ];
+        const [ink, quiet, group, line] = [
+          color("--g-fg-1"),
+          color("--g-fg-3"),
+          color("--g-surface-2"),
+          color("--g-line"),
+        ];
+        const sans = getComputedStyle(document.documentElement).getPropertyValue("--g-sans").trim();
         engine.initialize({
           startOnLoad: false,
           securityLevel: "strict",
@@ -251,27 +344,41 @@ export function MermaidBlock({
           suppressErrorRendering: true,
           htmlLabels: false,
           flowchart: { htmlLabels: false },
+          // A journey's words are HTML unless it is told otherwise, and that is taken out again.
+          journey: { textPlacement: "tspan", titleFontFamily: sans, taskFontFamily: sans },
+          // Flat boxes with one edge: its newer look draws a shadow and a gradient round each.
+          look: "classic",
           theme: "base",
-          fontFamily: color("--g-sans"),
+          fontFamily: sans,
           themeVariables: {
-            background: color("--g-surface-1"),
-            primaryColor: color("--g-surface-2"),
-            primaryTextColor: color("--g-fg-1"),
-            primaryBorderColor: color("--g-line-strong"),
-            secondaryColor: color("--g-surface-3"),
-            tertiaryColor: color("--g-surface-1"),
-            lineColor: color("--g-fg-3"),
-            textColor: color("--g-fg-1"),
+            background: ground,
+            mainBkg: node,
+            primaryColor: node,
+            primaryTextColor: ink,
+            primaryBorderColor: edge,
+            nodeBorder: edge,
+            secondaryColor: group,
+            secondaryTextColor: ink,
+            secondaryBorderColor: line,
+            tertiaryColor: ground,
+            tertiaryTextColor: ink,
+            tertiaryBorderColor: line,
+            clusterBkg: group,
+            clusterBorder: line,
+            titleColor: ink,
+            edgeLabelBackground: ground,
+            noteBkgColor: group,
+            noteTextColor: ink,
+            noteBorderColor: line,
+            lineColor: quiet,
+            textColor: ink,
             fontSize: "13px",
           },
         });
         const { svg: markup } = await engine.render(`aura-diagram-${++diagrams}`, code);
-        const parsed = new DOMParser().parseFromString(markup, "image/svg+xml");
-        const element = parsed.documentElement;
-        if (element.nodeName !== "svg" || parsed.querySelector("parsererror"))
-          throw new Error("Mermaid returned something other than a drawing.");
+        const drawing = drawingOf(markup);
         if (live) {
-          setSvg(document.importNode(element, true) as unknown as SVGSVGElement);
+          setSvg(drawing);
           setProblem(null);
         }
       })

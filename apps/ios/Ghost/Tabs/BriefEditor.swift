@@ -39,6 +39,7 @@ struct BriefEditor: View {
                     TextEditor(text: $text)
                         .ghostFont(.mono(14))
                         .foregroundStyle(style.fg1)
+                        .tint(style.accentLine)
                         .scrollContentBackground(.hidden)
                         .focused($focused)
                         .padding(.horizontal, 12)
@@ -75,18 +76,20 @@ struct BriefEditor: View {
                     Button("Cancel", systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    let off = !loaded || saving || bytes > 4096 || text == saved
                     Button {
                         Task { await save() }
                     } label: {
+                        // A button that is off has no fill left under its words.
                         if saving {
-                            ProgressView().tint(style.onPrimary)
+                            ProgressView().tint(style.fg3)
                         } else {
-                            Text("Save").foregroundStyle(style.onPrimary)
+                            Text("Save").foregroundStyle(off ? style.fg3 : style.onPrimary)
                         }
                     }
                     .buttonStyle(.glassProminent)
                     .tint(style.primary)
-                    .disabled(!loaded || saving || bytes > 4096 || text == saved)
+                    .disabled(off)
                 }
             }
             .task { await load() }

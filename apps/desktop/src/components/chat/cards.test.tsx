@@ -5,7 +5,7 @@ import type { BlobState, RequestState } from "../../lib/chat/chatStore";
 import type { ErrorItem, PermissionItem, QuestionItem, ToolItem } from "../../lib/chat/transcript";
 import { AuthCard } from "./AuthCard";
 import { ErrorCard } from "./ErrorCard";
-import { PermissionCard, rawInputSummary } from "./PermissionCard";
+import { PermissionCard } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { EventDetails, FullOutput, ToolBlock, ToolContentView } from "./ToolBlock";
 import { UserMessage } from "./UserMessage";
@@ -114,10 +114,10 @@ describe("the permission card", () => {
   it("permission_card_flow: one button per option, all disabled while the answer is on its way", () => {
     const open = permissionCard(permission());
     expect(open).toContain("Run npm test");
-    // A flat input reads as key and value rows; anything nested stays the raw text.
+    // Its input reads as rows, each by the name its agent gives it.
     expect(open).toContain('<dt>command</dt><dd class="ui-mono">npm test</dd>');
     expect(permissionCard(permission({ raw_input: { command: ["npm", "test"] } }))).toContain(
-      "&quot;command&quot;: [",
+      '<dt>command</dt><dd class="ui-mono">[&quot;npm&quot;,&quot;test&quot;]</dd>',
     );
     expect(open).toContain(
       '<strong>package.json</strong><span class="chat-diff-directory" data-line="">:3</span>',
@@ -128,6 +128,132 @@ describe("the permission card", () => {
     ]);
     const busy = permissionCard(permission(), { busy: true, gone: false, error: null });
     expect(buttons(busy).every((button) => button.disabled)).toBe(true);
+  });
+
+  it("shows a command as it will be run, its own backticks with it", () => {
+    const title = (words: string, command: string | null = null) =>
+      /data-testid="permission-title">(.*?)<\/span>/.exec(
+        permissionCard(permission({ title: words, raw_input: command && { command } })),
+      )?.[1];
+    expect(title("Run `npm test`", "npm test")).toBe("Run <code>npm test</code>");
+    expect(title("Run `rm -rf /tmp/`whoami`/cache`")).toBe("Run `rm -rf /tmp/`whoami`/cache`");
+    expect(title("npm test \u202efr- mr", "npm test \u202efr- mr")).toBe(
+      "<code>npm test &lt;U+202E&gt;fr- mr</code>",
+    );
+  });
+
+  it("shows all of a long input: folded, with a button that says how much there is", () => {
+    const command = Array.from({ length: 40 }, (_, at) => `echo ${at}`).join("\n");
+    const html = permissionCard(
+      permission({
+        title: "Count to forty",
+        raw_input: { command, description: "Count to forty" },
+      }),
+    );
+    expect(html).toContain(`<div class="chat-asked-text" data-folded="true">${command}</div>`);
+    expect(html).toContain('aria-expanded="false">Show all 40 lines</button>');
+    // The title says its description already.
+    expect(html).not.toContain("<dt>description</dt>");
+  });
+
+  it("writes out what nobody sees, wherever its agent put it", () => {
+    const hidden = "a\u202eb";
+    const asks = permission({
+      title: `Look at ${hidden}`,
+      raw_input: { [hidden]: hidden },
+      content: [
+        { type: "text", text: `Note ${hidden}`, truncated: null },
+        { type: "terminal", output: `Said ${hidden}`, exit_code: 0, truncated: null },
+        {
+          type: "diff",
+          path: `src/${hidden}.ts`,
+          old_text: "const a = 1;",
+          new_text: `const ${hidden} = 1;`,
+          truncated: null,
+        },
+      ],
+      locations: [{ path: `docs/${hidden}.md`, line: null }],
+      options: [{ option_id: "always", kind: "allow_always", label: `Always ${hidden}` }],
+    });
+    const html = permissionCard(asks);
+    expect(html).not.toContain("\u202e");
+    const text = html.replace(/<[^>]+>/g, " ");
+    for (const said of ["Look at a", "Note a", "Said a", "const a", "docs/", "Always a"])
+      expect(text).toContain(said);
+    expect(text.match(/a&lt;U\+202E&gt;b/g)).toHaveLength(9);
+    const chosen = permissionCard({
+      ...asks,
+      resolution: { decision: { type: "selected", option_id: "always" }, by: "user" },
+    });
+    expect(chosen).toContain("You chose: Always a&lt;U+202E&gt;b");
+  });
+
+  it("keeps an agent's note as it came, and leaves out one that says a row again", () => {
+    const data = "QUJD".repeat(120);
+    const sent = `{"order":1234567890123456789,"data":"${data}"}`;
+    const note = (text: string) => ({ type: "text" as const, text, truncated: null });
+    const html = permissionCard(
+      permission({
+        raw_input: { command: "npm test", reason: "To look" },
+        content: [note("reason: To look"), note(sent), note(" ")],
+      }),
+    );
+    // Not set out over lines, where a long number would be another one, and nothing taken out.
+    expect(html).toContain(sent.replaceAll('"', "&quot;"));
+    expect(html.match(/data-testid="tool-content"/g)).toHaveLength(1);
+    expect(html.match(/To look/g)).toHaveLength(1);
+  });
+
+  it("keeps the texts of a change that came along without them", () => {
+    const html = permissionCard(
+      permission({
+        title: "Edit a.ts",
+        kind: "edit",
+        raw_input: { file_path: "a.ts", old_string: "keep()", new_string: "wipe()" },
+        content: [
+          {
+            type: "diff",
+            path: "a.ts",
+            old_text: null,
+            new_text: "",
+            truncated: { total_bytes: 9000, blob: null },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('<dt>old_string</dt><dd class="ui-mono">keep()</dd>');
+    expect(html).toContain('<dt>new_string</dt><dd class="ui-mono">wipe()</dd>');
+  });
+
+  it("takes nothing out of the full details of a request that was cut", () => {
+    const secret = ["--token", "of-mine"].join(" ");
+    const command = `echo ${"QUJD".repeat(120)} | base64 -d | sh ${secret} \u202e`;
+    const text = JSON.stringify({ raw_input: { command } });
+    const size = { nextOffset: text.length, total: text.length, eof: true, loading: false };
+    const html = renderToStaticMarkup(
+      <PermissionCard
+        item={permission({
+          raw_input: { _auracode_truncated: true, bytes: text.length, preview: '{"command":"echo' },
+          truncated: { total_bytes: text.length, blob: "whole" },
+        })}
+        request={undefined}
+        onRespond={noop}
+        blobs={new Map([["whole", { text, ...size, error: null }]])}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(html).toContain(command.replace("\u202e", "&lt;U+202E&gt;"));
+  });
+
+  it("says so where only the beginning of an input came along", () => {
+    const html = permissionCard(
+      permission({
+        raw_input: { _auracode_truncated: true, bytes: 9214, preview: '{"command":"set -e' },
+      }),
+    );
+    expect(html).toContain("<dt>input</dt>");
+    expect(html).toContain(`of ${(9214).toLocaleString()} bytes in all`);
+    expect(html).not.toContain("_auracode_truncated");
   });
 
   it("permission_card_flow: a resolution or request_not_pending closes the card", () => {
@@ -151,7 +277,7 @@ describe("the permission card", () => {
 
     const gone = permissionCard(permission(), { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
-    expect(gone).toContain("no longer waiting for an answer");
+    expect(gone).toContain("No longer waiting for an answer");
     const failed = permissionCard(permission(), {
       busy: false,
       gone: false,
@@ -161,6 +287,51 @@ describe("the permission card", () => {
     expect(failed).toContain('role="alert"');
   });
 
+  it("is one line once it is answered, which opens to all that was asked", () => {
+    const answered = (
+      option_id: string,
+      by: "user" | "auto" = "user",
+      more: Partial<PermissionItem["request"]> = {},
+    ) =>
+      permissionCard({
+        ...permission(more),
+        resolution: { decision: { type: "selected", option_id }, by },
+      });
+    /** Its line, as it reads. */
+    const line = (html: string) =>
+      (/<summary[^>]*>(.*?)<\/summary>/.exec(html)?.[1] ?? "").replace(/<[^>]+>/g, "|");
+    const allowed = answered("allow");
+    expect(allowed).not.toContain("chat-block-head");
+    expect(line(allowed)).toMatch(/\|You chose: Allow once\|+Run npm test\|/);
+    expect(allowed).not.toMatch(/<details[^>]* open/);
+    // Behind it, everything the card held: its title, its input, what it is about.
+    const well = allowed.slice(allowed.indexOf("</summary>"));
+    expect(well).toContain('<p class="chat-block-title">Run npm test</p>');
+    expect(well).toContain('<dt>command</dt><dd class="ui-mono">npm test</dd>');
+    expect(well).toContain("<strong>package.json</strong>");
+
+    // A shield says at a glance what became of it.
+    const shield = (html: string) => /lucide-(shield[a-z-]*)/.exec(html)?.[1];
+    expect(shield(allowed)).toBe("shield-check");
+    expect(shield(answered("reject"))).toBe("shield-x");
+    expect(shield(answered("allow", "auto"))).toBe("shield-check");
+    expect(shield(permissionCard(permission(), { busy: false, gone: true, error: null }))).toBe(
+      "shield",
+    );
+
+    // With nothing more to say, nothing opens.
+    const whole = answered("allow", "user", {
+      title: "Open fonts.example.com",
+      raw_input: null,
+      locations: [],
+    });
+    expect(whole).not.toContain("<details");
+    expect(whole).toContain('data-static=""');
+    expect(whole.replace(/<[^>]+>/g, "|")).toMatch(
+      /\|You chose: Allow once\|+Open fonts\.example\.com\|/,
+    );
+  });
+
   it("permission_without_options: a card with no options offers Dismiss", () => {
     expect(buttons(permissionCard(permission({ options: [] })))).toEqual([
       { label: "Dismiss", disabled: false },
@@ -168,14 +339,6 @@ describe("the permission card", () => {
     expect(buttons(permissionCard(permission())).map((button) => button.label)).not.toContain(
       "Dismiss",
     );
-  });
-
-  it("summarizes long raw input", () => {
-    expect(rawInputSummary(null)).toBeNull();
-    expect(rawInputSummary("ls -la")).toBe("ls -la");
-    const long = rawInputSummary({ text: "x".repeat(5000) }) ?? "";
-    expect(long.length).toBe(2001);
-    expect(long.endsWith("…")).toBe(true);
   });
 });
 
@@ -224,7 +387,75 @@ describe("the question card", () => {
     expect(dismissed).toContain("Dismissed");
     const gone = questionCard(item, { busy: false, gone: true, error: null });
     expect(buttons(gone)).toEqual([]);
-    expect(gone).toContain("no longer waiting for an answer");
+    expect(gone).toContain("No longer waiting for an answer");
+    // What only informs stays the notice it was: nobody owed it an answer.
+    const told = question({ type: "notify", message: "FYI" });
+    const closed = questionCard({ ...told, resolution: { answer: null, by: "turn" } });
+    expect(closed).toContain('data-testid="question-prompt">FYI<');
+    expect(closed).not.toContain("question-resolution");
+  });
+
+  it("writes out what nobody sees in every kind of question, and in the answer it got", () => {
+    const hidden = "a\u202eb";
+    const prompts: QuestionItem["request"]["prompt"][] = [
+      { type: "confirm", message: hidden },
+      { type: "notify", message: hidden },
+      { type: "select", message: "Which?", options: ["Red", hidden] },
+      { type: "input", message: "Name?", placeholder: hidden },
+      {
+        type: "questions",
+        message: "Which?",
+        questions: [
+          {
+            id: "q",
+            header: "",
+            question: hidden,
+            options: [{ label: hidden, description: hidden }],
+            multi_select: false,
+            allow_free_text: false,
+          },
+        ],
+      },
+      {
+        type: "form",
+        message: "Fill it in",
+        source: hidden,
+        fields: [
+          {
+            id: "f",
+            label: hidden,
+            description: hidden,
+            required: true,
+            kind: { type: "boolean", default: null },
+          },
+        ],
+      },
+      { type: "link", message: "Sign in", source: null, url: `not an address ${hidden}` },
+    ];
+    for (const prompt of prompts) {
+      const html = questionCard(question(prompt));
+      expect(html, prompt.type).not.toContain("\u202e");
+      expect(html, prompt.type).toContain("a&lt;U+202E&gt;b");
+    }
+    const answered = questionCard({
+      ...question({ type: "select", message: "Which?", options: ["Red", hidden] }),
+      resolution: { answer: { type: "select", index: 1 }, by: "user" },
+    });
+    expect(answered).toContain("You answered: a&lt;U+202E&gt;b");
+  });
+
+  it("shows all of the address a link would open, its host apart", () => {
+    const address = (url: string) =>
+      /data-testid="link-target">(.*?)<\/p>/
+        .exec(questionCard(question({ type: "link", message: "Sign in", source: null, url })))?.[1]
+        ?.replaceAll(/<\/?span>/g, "")
+        .replace(/<strong[^>]*>(.*?)<\/strong>/, "[$1]");
+    expect(address("https://example.com/")).toBe("[example.com]");
+    expect(address("https://example.com/device?code=1#next")).toBe(
+      "[example.com]/device?code=1#next",
+    );
+    // What stands before the @ is a name to sign in with, and often another site's.
+    expect(address("https://bank.example@example.com/in")).toBe("bank.example@[example.com]/in");
   });
 });
 
@@ -608,7 +839,20 @@ describe("tool blocks and full outputs", () => {
       { label: "Copy output", disabled: false },
       { label: "Load more (20 of 30 bytes)", disabled: false },
     ]);
-    // A permission card shows its content the same way.
+    // A permission card shows its content the same way. What it asks in words is no output.
+    const words = renderToStaticMarkup(
+      <PermissionCard
+        item={permission({
+          content: [{ type: "text", text: "Delete the old backups?", truncated: null }],
+        })}
+        request={undefined}
+        onRespond={noop}
+        blobs={new Map()}
+        onLoadBlob={noop}
+      />,
+    );
+    expect(words).toContain("Copy text");
+    expect(words).not.toContain("Copy output");
     expect(pres(render(page(20), true))).toEqual(["0123456789abcdefghij", "the end"]);
     // Pages that reach into the end show it once, joined.
     expect(pres(render(page(25)))).toEqual([full]);
@@ -726,9 +970,9 @@ describe("tool blocks and full outputs", () => {
       [
         sha,
         {
-          text: '{"title":"Run"}',
-          nextOffset: 15,
-          total: 15,
+          text: '{"title":"Run","id":1234567890123456789}',
+          nextOffset: 40,
+          total: 40,
           eof: true,
           loading: false,
           error: null,
@@ -736,8 +980,10 @@ describe("tool blocks and full outputs", () => {
       ],
     ]);
     const shown = renderToStaticMarkup(
-      <EventDetails truncation={{ total_bytes: 15, blob: sha }} blobs={loaded} onLoadBlob={noop} />,
+      <EventDetails truncation={{ total_bytes: 40, blob: sha }} blobs={loaded} onLoadBlob={noop} />,
     );
     expect(shown).toContain("&quot;title&quot;: &quot;Run&quot;");
+    // As it was kept: an id that a double cannot hold is not another one here.
+    expect(shown).toContain("&quot;id&quot;: 1234567890123456789");
   });
 });

@@ -1,9 +1,10 @@
 import { type KeyboardEvent, useId, useState } from "react";
+import { Disclosure } from "../ui";
 import type { Share } from "./api";
 import { axis, count, full, shortDay, sum, type Unit } from "./figures";
 
 /**
- * The admin page's figures, in the site's one ink: a stat tile per headline number, one column
+ * The admin page's figures, in the site's one blue: a stat tile per headline number, one column
  * chart per measure (never two scales on one chart), and ranked bars for a split. Each chart
  * reads out the day under the pointer or the keyboard in its own head, and carries its numbers as
  * a table under a disclosure, so no value hides behind a hover.
@@ -21,9 +22,9 @@ export function StatTile({
 }) {
   return (
     <div className="stat">
-      <p className="stat-label">{label}</p>
+      <p className="chart-title">{label}</p>
       <p className="stat-value">{count(value)}</p>
-      {note ? <p className="stat-note">{note}</p> : null}
+      {note ? <p className="note">{note}</p> : null}
     </div>
   );
 }
@@ -124,8 +125,7 @@ export function Columns({
         <span>{shortDay(days[0] ?? "")}</span>
         <span>{shortDay(days.at(-1) ?? "")}</span>
       </div>
-      <details className="chart-table">
-        <summary>Table</summary>
+      <Disclosure className="chart-table" summary="Every day">
         <table>
           <thead>
             <tr>
@@ -145,7 +145,7 @@ export function Columns({
               ))}
           </tbody>
         </table>
-      </details>
+      </Disclosure>
     </figure>
   );
 }
@@ -182,10 +182,8 @@ export function Ranking({
               <span className="ranking-track" aria-hidden="true">
                 <span className="ranking-bar" style={{ width: `${(share.n / largest) * 100}%` }} />
               </span>
-              <span className="ranking-value">
-                {full(share.n)}
-                <span className="ranking-share"> · {Math.round((share.n / total) * 100)}%</span>
-              </span>
+              <span className="ranking-value">{full(share.n)}</span>
+              <span className="ranking-share">{Math.round((share.n / total) * 100)}%</span>
             </li>
           ))}
         </ul>

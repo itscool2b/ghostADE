@@ -19,7 +19,7 @@ mod demo {
     use ghost_cli::watch::Watch;
     use ghost_protocol::SessionStatus;
 
-    use crate::common::{Machine, assert_no_failures, assert_passed, lines};
+    use crate::common::{Machine, assert_no_failures, assert_passed, ended, lines};
 
     /// The standard waits, but short where the demo agent needs no time.
     const PROBE: ProbeTimings = ProbeTimings {
@@ -107,8 +107,7 @@ mod demo {
             !headless.manager.has_live_sessions(),
             "the probe stopped its agent"
         );
-        let ended = headless.shutdown().await;
-        assert!(ended.saved);
+        assert!(ended(&headless).await.saved);
         assert!(machine.registry_files().is_empty());
     }
 
@@ -170,7 +169,7 @@ mod demo {
             "{output}"
         );
         assert!(!headless.manager.has_live_sessions());
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
         assert!(machine.registry_files().is_empty());
     }
 
@@ -207,7 +206,7 @@ mod demo {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(chat.status(), Some(SessionStatus::AuthRequired));
         assert!(!headless.manager.has_live_sessions());
-        assert!(headless.shutdown().await.saved);
+        assert!(ended(&headless).await.saved);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -240,6 +239,6 @@ mod demo {
         );
         assert!(!output.contains("basic:"), "no scenario ran: {output}");
         assert!(!headless.manager.has_live_sessions());
-        headless.shutdown().await;
+        ended(&headless).await;
     }
 }

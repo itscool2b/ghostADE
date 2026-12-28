@@ -8,16 +8,48 @@ assertions or notifications.
 
 ## Window and long runs
 
-The application and main window explicitly request dark appearance. Windows 11 uses dark Mica;
-macOS materials inherit the dark window appearance. There is no native theme switch.
+The window, its menus and its title bar follow the open profile's look: System, Light or Dark, in the
+profile's theme (`appearance.rs`, `window.rs`). In dark the window's material (Acrylic or Mica on
+Windows 11, vibrancy or Liquid Glass on macOS) shows behind the sidebar and up through the title
+bar. Light is opaque in every theme: the window's own color is under its page and in its caption.
+A dark page is clear over that material, so what is behind the page is dark for as long as the page
+is. Turned to Light, the window waits until the page says it covers it, or a second and a half. Turned
+to System, or by the system itself, the window goes first, since what System means is known only then:
+its ground stays dark behind the old page until the new one covers it (`Behind::ground`), on a Mac
+by the material's own appearance and on Windows by the color under the page. Turned to Dark, the page
+waits for the window, for 150 ms at most (`look_coming`). A look is worn from the press on and saved
+behind it. When it cannot be, the page goes back to the saved one and says so to the window with the
+same command, since a choice that was refused or never sent is known to nobody else (`returnToLook`).
+The rest of the look is in [design/visual-language.md](design/visual-language.md).
+
+In Windows' high contrast the window paints nothing of its own, whatever the look: the title bar is the
+system's and what is behind the page is the scheme's ground (`contrast` in `window.rs`). Windows gives
+the title bar the scheme's ground whatever a program asks for, but takes its text color, so a theme's
+grey name could not be read there. The page takes the scheme by itself (`forced-colors`). A scheme that
+comes, goes or changes while Ghost runs is heard by a hook of its own on the window: tao tells a program
+only of light and dark.
+
+On a Mac the window's own three buttons stand in the middle of the page's top band, on macOS 26 by
+another number than before it (`lights_lower` in `window.rs`), and take every press over them, so the
+page keeps that corner clear. The system is asked to leave typed text alone (`leave_typing_alone` in
+`lib.rs`): it turned two hyphens into a dash, two spaces into a period and one, quotes into curly ones,
+and put words right with the next space. A misspelled word is still underlined, and what a person turns
+on in a field's own menu is kept.
+
+Each page of the browser beside the chat is a view of its own in that window. Windows and macOS leave
+the keyboard in a view that is hidden, and what is typed from then on is lost. So a page that leaves
+the panel hands the keyboard back, the one that follows it takes it over, and a note, the address bar
+or a dialog in front of a page asks for it (`browser/host.rs`).
 
 Closing the window hides it after tray installation succeeds. Open, a left tray click, a second
 launch, macOS Dock reopen and notification clicks restore and focus it. If tray installation fails,
 closing follows the normal guarded quit path instead of leaving an unreachable hidden application.
 On Linux a missing AppIndicator library counts as a failed installation: the shell checks for it
 first, since the tray would otherwise panic loading it.
-The tray shows a blue activity badge or amber attention badge and a count in its tooltip. macOS also
-gets a menu-bar count and Dock badge. The application icon remains colored on either system theme.
+The tray is the ghost on its white tile, in the size the screen's scale asks for. A dot in its corner is
+ink while agents work and orange when one needs you, with the count in its tooltip. macOS draws the
+ghost in the menu bar's own color, with the count beside it, and gets a Dock badge. The application
+icon keeps its colors on either system theme.
 
 Quit asks once when an agent is starting, working, stopping or awaiting an unresolved response.
 The existing unsaved-storage warning shares that confirmation. Cancel restores the window and leaves
@@ -57,9 +89,10 @@ focus and that event. It returns `string | null`, consuming the latest pending c
 the returned ID against its current chats before selecting it (`navigationTarget` in
 `apps/desktop/src/lib/nativeNavigation.ts`): it waits until the chat list and the workspace have
 loaded, opens an archived chat with the archived view, and ignores an unknown ID (a deleted chat or
-another profile's notification), leaving the current selection as it was. This survives webview
-suspension and reload within the running app. Delivery, installed-app attribution and behavior
-after the process has exited remain subject to the OS notification service.
+another profile's notification), leaving the current selection as it was. A click opens its chat
+once, and not again when the chats come back from Diagnostics or setup (`lib/once.ts`). The queued
+ID survives webview suspension and reload within the running app. Delivery, installed-app
+attribution and behavior after the process has exited remain subject to the OS notification service.
 
 ## Evidence and remaining checks
 

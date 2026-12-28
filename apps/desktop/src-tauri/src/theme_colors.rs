@@ -18,19 +18,19 @@ pub struct NativeColors {
 pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
     match (theme, dark) {
         (ThemePreference::Aura, true) => NativeColors {
-            window: [14, 13, 12],
-            text: [173, 170, 166],
+            window: [8, 9, 11],
+            text: [169, 176, 187],
         },
         (ThemePreference::Aura, false) => NativeColors {
-            window: [245, 244, 241],
-            text: [81, 80, 76],
+            window: [255, 255, 255],
+            text: [67, 75, 88],
         },
         (ThemePreference::Void, true) => NativeColors {
             window: [0, 0, 0],
             text: [178, 178, 178],
         },
         (ThemePreference::Void, false) => NativeColors {
-            window: [242, 242, 242],
+            window: [255, 255, 255],
             text: [74, 74, 74],
         },
         (ThemePreference::Bone, true) => NativeColors {
@@ -46,7 +46,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [166, 174, 189],
         },
         (ThemePreference::Obsidian, false) => NativeColors {
-            window: [237, 240, 245],
+            window: [247, 249, 252],
             text: [71, 80, 99],
         },
         (ThemePreference::Moss, true) => NativeColors {
@@ -54,7 +54,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [167, 176, 162],
         },
         (ThemePreference::Moss, false) => NativeColors {
-            window: [237, 240, 232],
+            window: [247, 249, 244],
             text: [70, 80, 67],
         },
         (ThemePreference::Orchid, true) => NativeColors {
@@ -62,7 +62,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [176, 167, 186],
         },
         (ThemePreference::Orchid, false) => NativeColors {
-            window: [241, 237, 245],
+            window: [250, 247, 252],
             text: [81, 71, 92],
         },
         (ThemePreference::Gruvbox, true) => NativeColors {
@@ -78,7 +78,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [201, 195, 182],
         },
         (ThemePreference::Claude, false) => NativeColors {
-            window: [238, 235, 228],
+            window: [251, 249, 245],
             text: [87, 82, 74],
         },
         (ThemePreference::Codex, true) => NativeColors {
@@ -86,7 +86,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [180, 189, 200],
         },
         (ThemePreference::Codex, false) => NativeColors {
-            window: [237, 240, 244],
+            window: [247, 249, 251],
             text: [75, 85, 99],
         },
         (ThemePreference::Grok, true) => NativeColors {
@@ -94,7 +94,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [189, 189, 189],
         },
         (ThemePreference::Grok, false) => NativeColors {
-            window: [242, 242, 242],
+            window: [255, 255, 255],
             text: [77, 77, 77],
         },
         (ThemePreference::Pi, true) => NativeColors {
@@ -102,7 +102,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [196, 190, 179],
         },
         (ThemePreference::Pi, false) => NativeColors {
-            window: [239, 236, 229],
+            window: [252, 250, 246],
             text: [87, 82, 74],
         },
         (ThemePreference::Antigravity, true) => NativeColors {
@@ -110,7 +110,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [195, 190, 224],
         },
         (ThemePreference::Antigravity, false) => NativeColors {
-            window: [239, 237, 250],
+            window: [249, 248, 255],
             text: [81, 76, 112],
         },
         (ThemePreference::Cursor, true) => NativeColors {
@@ -118,7 +118,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [191, 189, 208],
         },
         (ThemePreference::Cursor, false) => NativeColors {
-            window: [238, 238, 244],
+            window: [248, 248, 252],
             text: [80, 80, 95],
         },
         (ThemePreference::Opencode, true) => NativeColors {
@@ -126,7 +126,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [178, 205, 187],
         },
         (ThemePreference::Opencode, false) => NativeColors {
-            window: [236, 244, 239],
+            window: [247, 251, 249],
             text: [71, 90, 79],
         },
         (ThemePreference::OhMyPi, true) => NativeColors {
@@ -134,7 +134,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [216, 183, 202],
         },
         (ThemePreference::OhMyPi, false) => NativeColors {
-            window: [248, 238, 243],
+            window: [255, 249, 252],
             text: [94, 69, 84],
         },
         (ThemePreference::Hermes, true) => NativeColors {
@@ -142,7 +142,7 @@ pub const fn native_colors(theme: ThemePreference, dark: bool) -> NativeColors {
             text: [210, 198, 169],
         },
         (ThemePreference::Hermes, false) => NativeColors {
-            window: [243, 238, 226],
+            window: [253, 251, 245],
             text: [91, 82, 64],
         },
     }

@@ -21,6 +21,7 @@ use tokio::sync::mpsc::error::SendError;
 
 use super::*;
 use crate::{
+    command::{self, Command},
     push::{self, Kind, Payload, Scope},
     registry::{ActivityToken, PushTarget},
     render::{self, Waiting},
@@ -401,7 +402,11 @@ impl About {
         payload.title = Some(self.title.clone());
         payload.project.clone_from(&self.project);
         payload.agent.clone_from(&self.agent);
-        payload.line = line.map(|line| one_line(line, LINE));
+        payload.line = line.map(|line| match kind {
+            // As `request_of` wrote it: a command keeps its lines, and says what was cut.
+            Kind::Asking => line.to_owned(),
+            _ => one_line(line, LINE),
+        });
         payload.asking_count = self.asking;
         Some(payload)
     }
@@ -455,10 +460,23 @@ fn owner(shared: &Shared, owner: &str, kind: Kind) -> Option<(String, PushTarget
     Some((registry.host_id().to_owned(), target))
 }
 
+/// What a chat waits on, in its agent's words: a permission's title, or a question. A character
+/// nobody would see is written out ([`command::seen`]).
+fn asked(waiting: &Waiting) -> String {
+    match waiting {
+        Waiting::Permission(request) => command::seen(&request.title),
+        Waiting::Question(request) => command::seen(&render::question(&request.prompt)),
+    }
+}
+
 /// What a chat waits on, as a notification says it and answers it: its words, and the request
-/// when the phone can answer it (a permission, or a question of a kind it knows). A permission
-/// is allowed only once from a notification: `allow` is never an option that allows always.
+/// when the phone can answer it (a permission, or a question of a kind it knows). The command a
+/// permission would run stands on the lines after its title, unless the title holds it, and then
+/// as much of what else it holds as there is room for: the notification has the button that allows
+/// it. What is not all of it says so, and how much was cut. A permission is allowed only once from
+/// a notification: `allow` is never an option that allows always.
 pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
+    let words = one_line(&asked(waiting), usize::MAX);
     match waiting {
         Waiting::Permission(request) => {
             let option = |kind: ghost_protocol::PermissionOptionKind| {
@@ -468,8 +486,16 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                     .find(|option| option.kind == kind)
                     .map(|option| option.option_id.clone())
             };
+            let (title, command) = command::beside(words, Command::of(request));
+            let title = title.as_deref().unwrap_or(command::RUN_THIS);
             (
-                request.title.clone(),
+                command::told(
+                    title,
+                    command,
+                    &command::rows(request),
+                    request.truncated.is_some(),
+                    LINE,
+                ),
                 Some(push::Request {
                     id: request.request_id.clone(),
                     kind: "permission",
@@ -490,7 +516,7 @@ pub(super) fn request_of(waiting: &Waiting) -> (String, Option<push::Request>) {
                 UiPrompt::Link { .. } | UiPrompt::Notify { .. } => None,
             };
             (
-                render::question(&request.prompt),
+                command::told(&words, None, &[], false, LINE),
                 kind.map(|kind| push::Request {
                     id: request.request_id.clone(),
                     kind,
@@ -1016,17 +1042,14 @@ async fn read_activity(backend: &Arc<dyn Backend>) -> Option<push::Activity> {
             .history(&entry.chat.id, u32::MAX)
             .await
             .ok()
-            .and_then(|page| {
-                render::digest(&page.items)
-                    .waiting
-                    .last()
-                    .map(|waiting| request_of(waiting).0)
-            });
+            .and_then(|page| render::digest(&page.items).waiting.last().map(asked));
+        // Only what an agent said is cleaned of Markdown: a request's marks may be a command's.
+        let title = push::plain(&render::title(&entry.chat), 120);
         let words = match asked {
-            Some(asked) => format!("{}: {asked}", render::title(&entry.chat)),
-            None => render::title(&entry.chat),
+            Some(asked) => one_line(&format!("{title}: {asked}"), 120),
+            None => title,
         };
-        (Some(push::plain(&words, 120)), None)
+        (Some(words), None)
     } else if let Some(entry) = sorted.working.first() {
         let page = backend.history(&entry.chat.id, u32::MAX).await.ok();
         let doing = page.as_ref().map_or_else(
@@ -1254,6 +1277,120 @@ mod tests {
             let (_, request) = request_of(&question(prompt));
             assert_eq!(request.map(|request| request.kind), kind);
         }
+    }
+
+    /// A notification has the button that allows a request, so it has the command too: under the
+    /// title that does not hold it, as it is, and with how much of it there was no room for.
+    #[test]
+    fn a_notification_says_the_command_it_would_allow() {
+        let line = |title: &str, command: &str| {
+            let input = serde_json::json!({ "command": command });
+            let asked = Waiting::Permission(command::tests::request(title, input));
+            request_of(&asked).0
+        };
+        for (title, command) in [
+            ("Create empty a.txt in current folder", "touch a.txt"),
+            ("Clear the cache", "rm -rf /tmp/`whoami`/a/**/b"),
+            ("Run command", "echo \"a  b\" 'c' > \"$HOME/d\""),
+            ("Build it", "set -e\n\nnpm ci\n\tnpm run build"),
+        ] {
+            assert_eq!(line(title, command), format!("{title}\n{command}"));
+        }
+        assert_eq!(line("Run `npm test`", "npm test"), "Run `npm test`");
+        assert_eq!(
+            line("npm ci npm test", "npm ci\nnpm test"),
+            "Run this command\nnpm ci\nnpm test"
+        );
+
+        let script: Vec<String> = (1..=40).map(|n| format!("echo step {n}")).collect();
+        let script = script.join("\n");
+        let said = line("Do\nit", &script);
+        assert_eq!(said.chars().count(), LINE);
+        let (start, left) = said.split_once("… ").expect("cut");
+        let start = start
+            .strip_prefix("Do it\n")
+            .expect("the title, on one line");
+        assert!(script.starts_with(start), "{said}");
+        let left_out = script.len() - start.len();
+        assert_eq!(
+            left,
+            format!("{left_out} more characters\n{}", command::PARTIAL)
+        );
+
+        // A title, or a question, with no room for all of it says so too.
+        let asked = Waiting::Permission(command::tests::request(
+            &"a".repeat(1_000),
+            serde_json::json!({}),
+        ));
+        assert_eq!(
+            request_of(&asked).0,
+            format!(
+                "{}… 675 more characters\n{}",
+                "a".repeat(325),
+                command::PARTIAL
+            )
+        );
+        let asked = Waiting::Question(ghost_protocol::UiRequest {
+            request_id: "q1".into(),
+            prompt: ghost_protocol::UiPrompt::Confirm {
+                message: "é ".repeat(500),
+            },
+        });
+        assert!(
+            request_of(&asked)
+                .0
+                .ends_with(&format!("é… 672 more characters\n{}", command::PARTIAL))
+        );
+        let asked = Waiting::Question(ghost_protocol::UiRequest {
+            request_id: "q1".into(),
+            prompt: ghost_protocol::UiPrompt::Confirm {
+                message: "Keep\u{202e} it?".into(),
+            },
+        });
+        assert_eq!(request_of(&asked).0, "Keep<U+202E> it?");
+        // One that was cut before it came here is not all there either; it can be allowed.
+        let mut edit = command::tests::request("Write a.txt", serde_json::json!({}));
+        edit.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 9_000,
+            blob: Some("b".into()),
+        });
+        let (line, request) = request_of(&Waiting::Permission(edit));
+        assert_eq!(line, format!("Write a.txt\n{}", command::PARTIAL));
+        assert_eq!(
+            request.and_then(|request| request.allow).as_deref(),
+            Some("allow")
+        );
+        // What a request holds beside its title and its command stands under them, unless they say
+        // it; where there is no room for it, that is said.
+        let line = |title: &str, input: serde_json::Value| {
+            let asked = Waiting::Permission(command::tests::request(title, input));
+            request_of(&asked).0
+        };
+        let file = serde_json::json!({ "file_path": "a.txt" });
+        assert_eq!(
+            line("Edit a file", file.clone()),
+            "Edit a file\nfile_path: a.txt"
+        );
+        assert_eq!(line("Read a.txt", file), "Read a.txt");
+        let unguarded = serde_json::json!({
+            "command": "npm ci",
+            "description": "Install the packages",
+            "dangerouslyDisableSandbox": true,
+        });
+        assert_eq!(
+            line("Install the packages", unguarded),
+            "Install the packages\nnpm ci\ndangerouslyDisableSandbox: true"
+        );
+        let write = serde_json::json!({ "file_path": "a.txt", "content": "one\ntwo\n" });
+        assert_eq!(
+            line("Write a file", write),
+            format!("Write a file\nfile_path: a.txt\n{}", command::PARTIAL)
+        );
+        let long = serde_json::json!({ "command": "npm ci", "env": "a".repeat(500) });
+        assert_eq!(
+            line("Install", long),
+            format!("Install\nnpm ci\n{}", command::PARTIAL)
+        );
     }
 
     #[test]

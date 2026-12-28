@@ -1,6 +1,30 @@
 {
+  "timeless-sans": {
+    "name": "Timeless Sans variable font (TimelessSans.ttf), bundled in the iPhone app",
+    "version": "1.094",
+    "license": "Timeless Free Font License 1.3",
+    "license_sha256": "d496cc08bc909ba43d8d86b6e3457ff34f95b7cca2500be38d06f12fd9738356",
+    "source": "https://www.timeless.co/type",
+    "license_source": "https://www.timeless.co/type/license",
+    "files": [
+      {
+        "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/TimelessSans.ttf",
+        "from": "the maker's WOFF2, whole, as timeless.co serves it",
+        "from_sha256": "353b3fbb75b8e9b927db12d520ff8d446d89c36897b47a90d70dbe36e9eeb23a",
+        "converted_by": "wawoff2 2.0.1: decompress, and nothing else",
+        "size": 687120,
+        "sha256": "c6489d45fc7f364cfe60643a27729cd171fd42dbf9e85e62e485cd1606374172"
+      },
+      {
+        "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/LICENSE-TimelessSans.txt",
+        "from": "packages/ui/src/fonts/timeless-sans/LICENSE.txt",
+        "size": 7279,
+        "sha256": "d496cc08bc909ba43d8d86b6e3457ff34f95b7cca2500be38d06f12fd9738356"
+      }
+    ]
+  },
   "geist": {
-    "name": "Geist and Geist Mono variable fonts (Geist[wght].ttf, GeistMono[wght].ttf), bundled in the iPhone app",
+    "name": "Geist Mono variable font (GeistMono[wght].ttf), bundled in the iPhone app",
     "version": "1.9.2",
     "license": "OFL-1.1",
     "license_sha256": "021caa749f89fecd7c2e40a50499de29e84d2bc19251659b47d499c2fbfffc17",
@@ -12,12 +36,6 @@
     },
     "files": [
       {
-        "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/Geist[wght].ttf",
-        "from": "geist-font/Geist/variable/Geist[wght].ttf",
-        "size": 169056,
-        "sha256": "b34955a09f71d9ac4b67e54cedb1825d3d5264c7992dbbafa0802080d617e241"
-      },
-      {
         "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/GeistMono[wght].ttf",
         "from": "geist-font/GeistMono/variable/GeistMono[wght].ttf",
         "size": 171200,
@@ -28,30 +46,6 @@
         "from": "geist-font/OFL.txt",
         "size": 4384,
         "sha256": "021caa749f89fecd7c2e40a50499de29e84d2bc19251659b47d499c2fbfffc17"
-      }
-    ]
-  },
-  "source-serif-4": {
-    "name": "Source Serif 4 variable font, its latin cut (SourceSerif4[opsz,wght].ttf), bundled in the iPhone app for statements",
-    "version": "5.3.2",
-    "license": "OFL-1.1",
-    "license_sha256": "5f94c3fd3a23131a417ab5a0c8452de57e70c3cfb9f604d88241f7065ebf9fd9",
-    "source": "https://registry.npmjs.org/@fontsource-variable/source-serif-4/-/source-serif-4-5.3.2.tgz",
-    "license_source": "https://github.com/google/fonts/blob/b1748ccf964b7a3507317005b54e34c421cd2337/ofl/sourceserif4/OFL.txt",
-    "files": [
-      {
-        "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/SourceSerif4[opsz,wght].ttf",
-        "from": "package/files/source-serif-4-latin-opsz-normal.woff2",
-        "from_sha256": "f2ea9c12d2fe9bd3a9589b02ad2c0909da88f30938c91adc838c4f4098f9f9e0",
-        "converted_by": "fontTools 4.60.1: TTFont(woff2, recalcTimestamp=False) saved with flavor None",
-        "size": 256892,
-        "sha256": "3e5880ece5d315d9d154d691a5bcc12c4d61c95ec9b08942203421935b64bfb4"
-      },
-      {
-        "file": "apps/ios/GhostKit/Sources/GhostMarks/Fonts/OFL-SourceSerif4.txt",
-        "from": "google/fonts ofl/sourceserif4/OFL.txt",
-        "size": 4400,
-        "sha256": "5f94c3fd3a23131a417ab5a0c8452de57e70c3cfb9f604d88241f7065ebf9fd9"
       }
     ]
   },

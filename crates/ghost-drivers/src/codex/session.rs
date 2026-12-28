@@ -529,7 +529,7 @@ impl Session {
                     SteerResult::Accepted
                 }
                 Ok(_) => {
-                    self.fail(protocol_error("Codex returned an invalid steering acknowledgement. Delivery is unconfirmed."));
+                    self.fail(protocol_error("Codex returned an invalid steering acknowledgment. Delivery is unconfirmed."));
                     SteerResult::Unconfirmed {
                         message: "Codex did not confirm delivery to the selected turn.".into(),
                     }
@@ -1074,8 +1074,11 @@ impl Session {
                 }
             }
         } else if let Some((body, mut request)) = requests::approval(method, &params, key.clone()) {
-            if let Some(item) = params["itemId"].as_str() {
-                self.translator.enrich_permission(item, &mut request);
+            let told = params["itemId"]
+                .as_str()
+                .is_some_and(|item| self.translator.enrich_permission(item, &mut request));
+            if !told && method == "item/fileChange/requestApproval" {
+                request.title.push_str(" (Codex did not say which)");
             }
             (
                 body,
@@ -1140,7 +1143,7 @@ impl Session {
                 self.respond(id, json!({"action":"cancel","content":null}));
                 if !reason.is_empty() {
                     self.notice(format!(
-                        "{reason} It was cancelled; finish it in the Codex CLI if you need it."
+                        "{reason} It was canceled; finish it in the Codex CLI if you need it."
                     ));
                 }
                 return;

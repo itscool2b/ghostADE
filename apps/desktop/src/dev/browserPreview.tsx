@@ -2,14 +2,19 @@
  * Browser fixture (`?preview=browser`, docs/superpowers/plans/2026-11-09-browser.md): a chat with
  * its browser open, over an in-memory browser. No webview: a same-origin frame stands in for the
  * native page, positioned wherever the panel places it and drawn above every element, as the
- * native view is, so occlusion, Annotate and the note behave as in the app. Its "screenshots" are
- * drawn from the frame's boxes and text on a canvas.
+ * native view is, and it runs the script Ghost puts in every page, so occlusion, Annotate, its keys
+ * and the note behave as in the app. Its "screenshots" are drawn from the frame's boxes and text on
+ * a canvas.
+ *
+ * `&running=1`: the agent is working, so a key that reaches it can be seen to. `&late`: Annotate
+ * begins and ends as late as in the app, or as long as `window.lateAnswers` holds it (`late.ts`).
  *
  * `window.browserFixture` drives it: `pick(selector, add)`, `agent(label, opened)`, `emit(event)`,
- * and records `placements`, `sent`, `pastes` and `outside`.
+ * and records `placements`, `sent`, `pastes`, `outside`, `focused` and `stops`.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
+import pageScript from "../../src-tauri/src/browser/page.js?raw";
 import type {
   BrowserEvent,
   BrowserPick,
@@ -40,6 +45,9 @@ import {
   numbered,
   sessionInfo,
 } from "../lib/chat/testing";
+import type { ChatImagesApi } from "../lib/chatImages";
+import type { ComposerTransport } from "../lib/composer";
+import { due, LATE } from "./late";
 import { withPreviewContext } from "./previewContext";
 
 interface FixtureControls {
@@ -48,10 +56,29 @@ interface FixtureControls {
   readonly pastes: { name: string | undefined; bytes: number; png: boolean }[];
   readonly outside: string[];
   readonly annotate: { tab: string; on: boolean }[];
+  /** Each tab whose page was given the keyboard, in order. */
+  readonly focused: string[];
+  /** What reached the agent: every stop of its turn, in order. */
+  readonly stops: ("interrupt" | "forceStop")[];
   pick(selector: string | Element, add?: boolean): Promise<void>;
   agent(label: string | null, opened?: boolean): void;
   emit(event: BrowserEvent): void;
   page(): Document | null;
+  /** The page as a real engine drew it, which a script may set: given instead of the drawing. */
+  picture: string | null;
+  /**
+   * The page has the window's keyboard, as after a press in it. A script says so: the app's pages
+   * are windows of their own and keep it when they are hidden, which a frame does not.
+   */
+  pageHasKeyboard: boolean;
+  /** What each request for the keyboard found: whether the page had it. */
+  readonly taken: boolean[];
+}
+
+/** A page of the fixture's browser. An address without one of its own shows `PAGE`. */
+export interface FixturePage {
+  readonly title: string;
+  readonly html: string;
 }
 
 declare global {
@@ -60,21 +87,31 @@ declare global {
   }
 }
 
-const CHAT = "browser-chat";
+/** The chat whose browser `window.browserFixture` drives. */
+export const BROWSER_CHAT = "browser-chat";
+const CHAT = BROWSER_CHAT;
 
-/**
- * `&turn=1`: the chat has one finished turn beside the page, as the website's picture of the
- * browser shows it (apps/web/scripts/product-images.mjs).
- */
-const TURN: GhostEvent[] = [
-  ev.turnStarted("pricing"),
-  ev.user("pricing.u", "Open the pricing page and check it at this width."),
-  ev.message(
-    "pricing.a",
-    "The pricing page is open beside the chat, and its three plans line up at this width. Point at anything that should change and I will take it from there.",
-  ),
-  ev.messageDone("pricing.a"),
-  ev.turnEnded("pricing", "end_turn", { durationMs: 9_400 }),
+/** The script Ghost puts in every page, which stays out of frames: here the frame is the page. */
+const PAGE_SCRIPT = (() => {
+  const guard = "window.top !== window || ";
+  if (!pageScript.includes(guard)) throw new Error("page.js no longer says it stays out of frames");
+  return pageScript.replace(guard, () => "");
+})();
+
+/** The page script as the fixture calls it (`api` in page.js). */
+interface PageAgent {
+  annotate(on: boolean, options?: { accent: string; ink: string }): boolean;
+}
+type PageWindow = Window & {
+  ipc?: { postMessage(message: string): void };
+  __auraBrowser?: PageAgent;
+};
+
+/** `&running=1`: a turn under way, with nothing more to say until it is stopped. */
+const RUNNING: GhostEvent[] = [
+  ev.turnStarted("working"),
+  ev.user("working.u", "Tighten the pricing page."),
+  ev.message("working.a", "Reading the page's styles first."),
 ];
 
 /** The page every address shows: a small product site with a hero, cards and a sign-in form. */
@@ -176,6 +213,7 @@ export class FixtureBrowser implements BrowserApi {
     },
   ];
   #next = 1;
+  readonly #pages: (url: string) => FixturePage | null;
   /** The fixture opened its first page. */
   opened = false;
   readonly controls: FixtureControls;
@@ -190,7 +228,8 @@ export class FixtureBrowser implements BrowserApi {
         : null,
   };
 
-  constructor() {
+  constructor(pages: (url: string) => FixturePage | null = () => null) {
+    this.#pages = pages;
     const placements: FixtureControls["placements"] = [];
     this.controls = {
       placements,
@@ -198,6 +237,8 @@ export class FixtureBrowser implements BrowserApi {
       pastes: [],
       outside: [],
       annotate: [],
+      focused: [],
+      stops: [],
       pick: async (selector, add = false) => {
         const tab = this.#active(CHAT);
         const frame = tab ? this.#frames.get(tab.id) : null;
@@ -233,6 +274,9 @@ export class FixtureBrowser implements BrowserApi {
         const tab = this.#active(CHAT);
         return (tab && this.#frames.get(tab.id)?.contentDocument) || null;
       },
+      picture: null,
+      pageHasKeyboard: false,
+      taken: [],
     };
   }
 
@@ -281,7 +325,7 @@ export class FixtureBrowser implements BrowserApi {
     const tab: BrowserTab = {
       id: `fixture-tab-${this.#next++}`,
       url,
-      title: title(url),
+      title: this.#title(url),
       loading: false,
       can_go_back: false,
       can_go_forward: false,
@@ -322,7 +366,13 @@ export class FixtureBrowser implements BrowserApi {
   async move(): Promise<void> {}
   async navigate(tabId: string, input: string): Promise<string> {
     const url = resolve(input);
-    this.#patch(tabId, { url, title: title(url), loading: true, can_go_back: true, error: null });
+    this.#patch(tabId, {
+      url,
+      title: this.#title(url),
+      loading: true,
+      can_go_back: true,
+      error: null,
+    });
     this.#visit(url);
     window.setTimeout(() => this.#patch(tabId, { loading: false }), 400);
     return url;
@@ -347,26 +397,15 @@ export class FixtureBrowser implements BrowserApi {
       frame.title = "Page";
       // Let a person try the complete flow in the local preview without an agent.
       frame.addEventListener("load", () => {
-        const doc = frame?.contentDocument;
-        if (!doc) return;
-        doc.addEventListener("click", (event) => {
-          const tab = this.#active(CHAT);
-          if (
-            tab?.id !== tabId ||
-            !tab.annotating ||
-            !doc.defaultView ||
-            !(event.target instanceof doc.defaultView.Element)
-          )
-            return;
-          event.preventDefault();
-          void this.controls.pick(event.target, event.shiftKey);
-        });
-        doc.addEventListener("keydown", (event) => {
-          if (event.key === "Escape" && this.#active(CHAT)?.annotating)
-            void this.annotate(tabId, false);
-        });
+        const view = frame?.contentWindow as PageWindow | null;
+        if (!view) return;
+        view.ipc = { postMessage: (message) => this.#heard(tabId, JSON.parse(message)) };
+        const script = view.document.createElement("script");
+        script.textContent = PAGE_SCRIPT;
+        view.document.head.append(script);
+        script.remove();
       });
-      frame.srcdoc = PAGE;
+      frame.srcdoc = this.#pages(this.#url(tabId))?.html ?? PAGE;
       frame.setAttribute("data-fixture-page", tabId);
       // The native page is no stop in the window's own tab order; the panel hands focus to it.
       frame.tabIndex = -1;
@@ -392,6 +431,7 @@ export class FixtureBrowser implements BrowserApi {
     });
   }
   async capture(tabId: string): Promise<string | null> {
+    if (this.controls.picture) return this.controls.picture;
     const frame = this.#frames.get(tabId);
     const doc = frame?.contentDocument;
     if (!frame || !doc?.body) return null;
@@ -438,16 +478,27 @@ export class FixtureBrowser implements BrowserApi {
     return zoom;
   }
   async devtools(): Promise<void> {}
-  async focus(): Promise<void> {}
-  async annotate(tabId: string, on: boolean, accent = "Highlight"): Promise<boolean> {
-    const doc = this.#frames.get(tabId)?.contentDocument;
-    doc?.getElementById("picker-style")?.remove();
-    if (on && doc) {
-      const style = doc.createElement("style");
-      style.id = "picker-style";
-      style.textContent = `body * {cursor:crosshair!important} body :hover:not(:has(:hover)) {outline:2px solid ${accent}}`;
-      doc.head.append(style);
-    }
+  async focus(tabId: string): Promise<void> {
+    this.controls.focused.push(tabId);
+    const frame = this.#frames.get(tabId);
+    // A page that is not on screen takes no keyboard, as a hidden native view does not.
+    if (frame && frame.style.display !== "none") frame.contentWindow?.focus();
+  }
+  async takeKeyboard(): Promise<boolean> {
+    const had = this.controls.pageHasKeyboard;
+    this.controls.pageHasKeyboard = false;
+    this.controls.taken.push(had);
+    return had;
+  }
+  async annotate(
+    tabId: string,
+    on: boolean,
+    accent = "Highlight",
+    ink = "Canvas",
+  ): Promise<boolean> {
+    if (LATE) await due();
+    const view = this.#frames.get(tabId)?.contentWindow as PageWindow | null | undefined;
+    view?.__auraBrowser?.annotate(on, { accent, ink });
     this.controls.annotate.push({ tab: tabId, on });
     this.#patch(tabId, { annotating: on });
     return on;
@@ -485,13 +536,123 @@ export class FixtureBrowser implements BrowserApi {
     return () => this.#listeners.delete(listener);
   }
 
+  /** What the page's script says, as Rust hears it (mod.rs, `page_message`). */
+  #heard(tabId: string, message: { kind: string; action?: string } & Partial<BrowserPick>): void {
+    const tab = this.#active(CHAT);
+    if (tab?.id !== tabId) return;
+    if (message.kind === "key" && message.action) {
+      this.#emit({
+        type: "shortcut",
+        chat_id: CHAT,
+        tab_id: tabId,
+        action: message.action,
+      } as BrowserEvent);
+    } else if (message.kind === "annotate-exit" && tab.annotating) {
+      void this.annotate(tabId, false);
+      this.#emit({ type: "annotate_ended", chat_id: CHAT, tab_id: tabId });
+    } else if (message.kind === "pick" && tab.annotating) {
+      const { mode = "element", add = false, area = null, elements = [], viewport } = message;
+      if (!viewport) return;
+      const pick = { mode, add, area, elements, viewport, url: tab.url ?? "", title: tab.title };
+      void this.capture(tabId).then((screenshot) =>
+        this.#emit({
+          type: "pick",
+          chat_id: CHAT,
+          tab_id: tabId,
+          pick: { ...pick, screenshot },
+        }),
+      );
+    }
+  }
+
   #visit(url: string): void {
     const found = this.#history.find((entry) => entry.url === url);
     if (found) {
       found.visits += 1;
       found.last_visit = now();
-    } else this.#history.unshift({ url, title: title(url), visits: 1, last_visit: now() });
+    } else this.#history.unshift({ url, title: this.#title(url), visits: 1, last_visit: now() });
   }
+
+  #title(url: string | null): string {
+    return (url && this.#pages(url)?.title) || title(url);
+  }
+
+  #url(tabId: string): string {
+    for (const { tabs } of this.#chats.values())
+      for (const tab of tabs) if (tab.id === tabId) return tab.url ?? "";
+    return "";
+  }
+}
+
+/**
+ * The message box's own storage, which takes notes with their pictures, and the pictures as the
+ * chat shows them again. `sent` hears of each message under the turn its pictures belong to.
+ */
+export function notesFixture(
+  controls: FixtureControls,
+  sent: (turn: string, text: string) => void,
+): {
+  composer: Pick<ComposerTransport, "draft" | "saveDraft" | "paste" | "send">;
+  images: ChatImagesApi;
+} {
+  const media = new Map<string, MessageMedia>();
+  const files: ComposerAttachment[] = [];
+  const pictures = new Map<string, string>();
+  let draft: ComposerInput = { text: "", attachments: [], mentions: [] };
+  return {
+    images: {
+      list: async (_, context) =>
+        (context.type === "turn" && media.get(context.turn_id)) || { images: [], annotations: [] },
+      preview: async (_chat, source) => ({
+        png_base64: source.type === "attachment" ? (pictures.get(source.id) ?? "") : "",
+        width: 560,
+        height: 360,
+      }),
+    },
+    composer: {
+      draft: async () => ({
+        input: draft,
+        files: files.filter((file) => draft.attachments.includes(file.id)),
+      }),
+      saveDraft: async (_id, input) => {
+        draft = input;
+      },
+      paste: async (_id, bytes, name) => {
+        const png =
+          bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+        controls.pastes.push({ name, bytes: bytes.length, png });
+        const item: ComposerAttachment = {
+          id: `paste-${controls.pastes.length}`,
+          name: name ?? "Pasted image.png",
+          mime: "image/png",
+          bytes: bytes.length,
+          image: true,
+        };
+        pictures.set(
+          item.id,
+          btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
+        );
+        files.push(item);
+        return item;
+      },
+      send: async (_id, input) => {
+        controls.sent.push(input);
+        const turn = `picked-${controls.sent.length}`;
+        const images: MessageMedia["images"] = [];
+        const annotations = (input.annotations ?? []).map(({ label, details, image, note }) => ({
+          note,
+          label,
+          details,
+          image: image
+            ? images.push({ name: label, source: { type: "attachment", id: image } }) - 1
+            : null,
+        }));
+        media.set(turn, { images, annotations });
+        sent(turn, input.text + annotationNotes(annotations));
+        return { prompt_id: `p${controls.sent.length}`, queued: false, position: 0 } as never;
+      },
+    },
+  };
 }
 
 /** One in-memory browser for the page (StrictMode builds the state twice; the frames are global). */
@@ -502,16 +663,17 @@ function Preview() {
     shared ??= new FixtureBrowser();
     const browser = shared;
     window.browserFixture = browser.controls;
-    const turn = new URLSearchParams(location.search).has("turn") ? TURN : [];
+    const running = new URLSearchParams(location.search).has("running");
+    const turn = running ? RUNNING : [];
+    const status = running ? "running" : "ready";
     const chat = chatSummary(CHAT, {
-      status: "ready",
+      status,
       agent_id: "claude",
       agent_name: "Claude Code",
       title: turn.length ? "Check the pricing page" : null,
     });
     const history = [...turn];
     let receive: ((batch: EventBatch) => void) | null = null;
-    const media = new Map<string, MessageMedia>();
     const transport = withPreviewContext(
       new FakeTransport({
         attach: async (_id, onFrame) => {
@@ -520,8 +682,14 @@ function Preview() {
             chat.id,
             history.length,
             historyPage(chat.id, items(numbered(history.map((event) => [null, event] as const)))),
-            { chat, session: sessionInfo({ status: "ready" }) },
+            { chat, session: sessionInfo({ status }) },
           );
+        },
+        interrupt: async () => {
+          browser.controls.stops.push("interrupt");
+        },
+        forceStop: async () => {
+          browser.controls.stops.push("forceStop");
         },
         lists: async () =>
           lists(1, {
@@ -554,74 +722,17 @@ function Preview() {
         },
       }),
     );
-    const files: ComposerAttachment[] = [];
-    let draft: ComposerInput = { text: "", attachments: [], mentions: [] };
-    const pictures = new Map<string, string>();
-    const images: import("../lib/chatImages").ChatImagesApi = {
-      list: async (_, context) =>
-        (context.type === "turn" && media.get(context.turn_id)) || { images: [], annotations: [] },
-      preview: async (_chat, source) => ({
-        png_base64: source.type === "attachment" ? (pictures.get(source.id) ?? "") : "",
-        width: 560,
-        height: 360,
-      }),
-    };
-    transport.composer = {
-      ...transport.composer,
-      draft: async () => ({
-        input: draft,
-        files: files.filter((file) => draft.attachments.includes(file.id)),
-      }),
-      saveDraft: async (_id, input) => {
-        draft = input;
-      },
-      paste: async (_id, bytes, name) => {
-        const png =
-          bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-        browser.controls.pastes.push({ name, bytes: bytes.length, png });
-        const item: ComposerAttachment = {
-          id: `paste-${browser.controls.pastes.length}`,
-          name: name ?? "Pasted image.png",
-          mime: "image/png",
-          bytes: bytes.length,
-          image: true,
-        };
-        pictures.set(
-          item.id,
-          btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")),
-        );
-        files.push(item);
-        return item;
-      },
-      send: async (_id, input) => {
-        browser.controls.sent.push(input);
-        const id = `picked-${browser.controls.sent.length}`;
-        const images: MessageMedia["images"] = [];
-        const annotations = (input.annotations ?? []).map(({ label, details, image, note }) => ({
-          note,
-          label,
-          details,
-          image: image
-            ? images.push({ name: label, source: { type: "attachment", id: image } }) - 1
-            : null,
-        }));
-        media.set(id, { images, annotations });
-        const display = input.text + annotationNotes(annotations);
-        const update = [
-          ev.turnStarted(id),
-          ev.user(`${id}.u`, display || "\n\nBrowser selection"),
-          ev.turnEnded(id),
-        ];
-        const start = history.length;
-        history.push(...update);
-        receive?.(frame(chat.id, start, update));
-        return {
-          prompt_id: `p${browser.controls.sent.length}`,
-          queued: false,
-          position: 0,
-        } as never;
-      },
-    };
+    const { composer, images } = notesFixture(browser.controls, (turn, text) => {
+      const update = [
+        ev.turnStarted(turn),
+        ev.user(`${turn}.u`, text || "\n\nBrowser selection"),
+        ev.turnEnded(turn),
+      ];
+      const start = history.length;
+      history.push(...update);
+      receive?.(frame(chat.id, start, update));
+    });
+    transport.composer = { ...transport.composer, ...composer };
     const store = new BrowserStore(browser);
     const params = new URLSearchParams(location.search);
     browserPanels.set(CHAT, {

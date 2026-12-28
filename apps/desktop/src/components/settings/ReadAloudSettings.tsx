@@ -11,6 +11,7 @@ import {
   voiceGroups,
 } from "../../lib/speech";
 import { Select } from "../Select";
+import { useWhole } from "../whole";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row } from "./SettingsRow";
 
@@ -53,6 +54,7 @@ export function ReadAloudSettings({
     },
     [player],
   );
+  useWhole(status !== null);
   const ready = status !== null && status !== "failed" && status.installed && status.supported;
   const voices = ready ? status.voices : [];
   const saved = prefs.shown?.general.speech_voice ?? null;
@@ -96,7 +98,7 @@ export function ReadAloudSettings({
               }
             >
               {sampling ? (
-                <Square size={12} aria-hidden="true" />
+                <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden="true" />
               ) : (
                 <Volume2 size={14} aria-hidden="true" />
               )}

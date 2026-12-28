@@ -2,15 +2,18 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { fileURLToPath } from "node:url";
+import AxeBuilder from "./audit.mjs";
 import { choose, chosen } from "./choose.mjs";
+import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
-const url = process.argv[2] ?? "http://127.0.0.1:1474";
-const out = resolve("target/customization-browser");
+const url = process.argv[2] ?? (await previewUrl());
+const out = fileURLToPath(new URL("../../../target/customization-browser", import.meta.url));
 await mkdir(out, { recursive: true });
-for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+for (const [engine, launcher] of checkEngines()) {
   const browser = await launcher.launch({ headless: true });
   try {
     for (const theme of ["light", "dark"]) {
@@ -22,7 +25,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       const page = await context.newPage();
       patience(page, 15000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const capture = async (name) => {
         await page.evaluate(() => document.fonts.ready);
         const violations = (
@@ -61,9 +64,7 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
         "Keyboard access selection must return focus to its trigger",
       );
       await page.locator(".chat-workflow-popover > summary").click();
-      await page
-        .getByRole("button", { name: "Plan Review the work before implementation." })
-        .focus();
+      await page.getByRole("button", { name: /^Plan / }).focus();
       await page.keyboard.press("Enter");
       await page.getByLabel("Plan. Working mode", { exact: true }).waitFor();
       assert.equal(
@@ -116,7 +117,18 @@ for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
       await page.locator(".customize-page").waitFor();
       await capture("customize-plugins");
       const tabs = page.getByRole("navigation", { name: "Settings sections" });
-      await tabs.getByRole("button", { name: "Project memory", exact: true }).click();
+      // The page's title has the keyboard at once. A frame later it would take it from a field that
+      // was reached in between, and what is typed there would go nowhere.
+      assert.equal(
+        await tabs
+          .getByRole("button", { name: "Project memory", exact: true })
+          .evaluate(async (tab) => {
+            tab.click();
+            await null;
+            return document.activeElement?.closest("h1")?.textContent;
+          }),
+        "Project memory",
+      );
       const memory = page.getByRole("textbox", { name: "Markdown", exact: true });
       await memory.fill("# Unsaved project note\n\nKeep this draft when changing Settings pages.");
       await tabs.getByRole("button", { name: "Instructions", exact: true }).click();

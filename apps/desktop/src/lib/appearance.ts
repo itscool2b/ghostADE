@@ -1,5 +1,12 @@
 import { THEME_IDS } from "@ghost/ui/graphite";
-import type { AppearancePreference, TextSizePreference, ThemePreference } from "../bindings";
+import {
+  type AppearancePreference,
+  commands,
+  type TextSizePreference,
+  type ThemePreference,
+} from "../bindings";
+import { afterPaint } from "./ready";
+import { turn } from "./turn";
 
 export type ResolvedAppearance = "light" | "dark";
 const PREVIEW_KEY = "auracode.preview.appearance";
@@ -80,12 +87,16 @@ export function resolveAppearance(
 
 type Media = Pick<MediaQueryList, "matches" | "addEventListener" | "removeEventListener">;
 
-/** The OS subscription stays live, but an explicit preference never follows OS changes. */
+/**
+ * The OS subscription stays live, but an explicit preference never follows OS changes. `follow` shows
+ * a change that comes from there, by calling `change`.
+ */
 export function createAppearanceController(
   media: Media,
   initial: AppearancePreference,
   apply: (resolved: ResolvedAppearance) => void,
   persist: (preference: AppearancePreference) => void = () => {},
+  follow: (resolved: ResolvedAppearance, change: () => void) => void = (_, change) => change(),
 ) {
   let preference = initial;
   let resolved = resolveAppearance(preference, media.matches);
@@ -98,7 +109,11 @@ export function createAppearanceController(
     apply(resolved);
     for (const listener of listeners) listener();
   };
-  media.addEventListener("change", update);
+  const heard = () => {
+    const next = resolveAppearance(preference, media.matches);
+    if (next !== resolved) follow(next, update);
+  };
+  media.addEventListener("change", heard);
   return {
     preference: () => preference,
     resolved: () => resolved,
@@ -114,7 +129,7 @@ export function createAppearanceController(
       };
     },
     dispose: () => {
-      media.removeEventListener("change", update);
+      media.removeEventListener("change", heard);
       listeners.clear();
     },
   };
@@ -122,6 +137,10 @@ export function createAppearanceController(
 
 let controller: ReturnType<typeof createAppearanceController> | undefined;
 let appliedRevision = -1;
+let system: Media | undefined;
+
+const resolve = (preference: AppearancePreference): ResolvedAppearance =>
+  resolveAppearance(preference, system?.matches ?? false);
 
 /** Call before mounting any view. Production preferences only live in the active Rust profile. */
 export function initializeAppearance(): void {
@@ -154,8 +173,9 @@ export function initializeAppearance(): void {
     paintPalette(theme);
   }
   setTextSizePreference(preview && query.get("textSize") === "compact" ? "compact" : textSize);
+  system = window.matchMedia("(prefers-color-scheme: dark)");
   controller = createAppearanceController(
-    window.matchMedia("(prefers-color-scheme: dark)"),
+    system,
     initial,
     (resolved) => {
       document.documentElement.dataset.theme = resolved;
@@ -168,6 +188,12 @@ export function initializeAppearance(): void {
       } catch {
         /* Keep the in-memory choice. */
       }
+    },
+    // What System means is known only once the window follows it, which is after the press: the
+    // window turns here then. A change nobody has just asked for simply happens (turn.ts).
+    (resolved, change) => {
+      const turned = turn({ appearance: resolved, theme }, change);
+      if (resolved === "light") void letWindowFollow(turned);
     },
   );
 }
@@ -188,18 +214,80 @@ export function setAppearancePreference(preference: AppearancePreference): void 
   controller?.set(preference);
 }
 
-/** Ignore a slower snapshot response from before the user's latest saved preference. */
+/**
+ * Tells the window once the page covers it, unless it has gone dark again by then. The window waits for
+ * that before it turns light behind the page and round it (Rust's `appearance::choose`), and follows by
+ * itself soon after if it never hears.
+ */
+const letWindowFollow = (covers: Promise<void>) =>
+  covers
+    .then(() => afterPaint())
+    .then(() => (controller?.resolved() === "dark" ? null : commands.lookSettled()))
+    .catch(() => undefined);
+
+/** As long as a page waits for the window to go dark before it: a hand never notices, a hang would. */
+const WINDOW_MS = 150;
+
+/** Tells the window of a look before the page has it, and settles once it has done what it can. */
+const tellWindow = (appearance: AppearancePreference, next: ThemePreference) =>
+  Promise.resolve()
+    .then(() => commands.lookComing(appearance, next))
+    .catch(() => undefined);
+
+/** Has the window go dark, and settles when it has. */
+const windowFirst = (appearance: AppearancePreference, next: ThemePreference) => () =>
+  Promise.race([
+    tellWindow(appearance, next),
+    new Promise((later) => setTimeout(later, WINDOW_MS)),
+  ]);
+
+/**
+ * Paints an appearance and a theme together: the window turns to them from the press, and this
+ * settles once they cover it (turn.ts).
+ */
+export function setLook(appearance: AppearancePreference, next: ThemePreference): Promise<void> {
+  initializeAppearance();
+  const change = () => {
+    setAppearancePreference(appearance);
+    setThemePreference(next);
+  };
+  const look = { appearance: resolve(appearance), theme: next };
+  const turned = turn(look, change, windowFirst(appearance, next));
+  // Said as soon as the page covers it: a choice is painted before it is saved.
+  if (look.appearance === "light") void letWindowFollow(turned);
+  return turned;
+}
+
+/**
+ * Goes back to the look that is saved, because the one that was chosen could not be. The window may
+ * have gone dark for that one already, and whoever would tell it otherwise has never heard of a
+ * choice that was refused or did not get as far as being saved.
+ */
+export function returnToLook(appearance: AppearancePreference, next: ThemePreference): void {
+  const told = tellWindow(appearance, next);
+  const turned = setLook(appearance, next);
+  // Only once it waits for the page, or it would wait for nothing.
+  if (resolve(appearance) === "light") void letWindowFollow(told.then(() => turned));
+}
+
+/**
+ * Ignore a slower snapshot response from before the user's latest saved preference. Settles once
+ * the window shows the look.
+ */
 export function applySetupAppearance(preferences: {
   readonly appearance: AppearancePreference;
   readonly theme?: ThemePreference;
   readonly text_size?: TextSizePreference;
   readonly revision: number;
-}): void {
-  if (preferences.revision < appliedRevision) return;
+}): Promise<void> {
+  if (preferences.revision < appliedRevision) return Promise.resolve();
   appliedRevision = preferences.revision;
-  setAppearancePreference(preferences.appearance);
-  setThemePreference(isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME);
+  const turned = setLook(
+    preferences.appearance,
+    isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME,
+  );
   setTextSizePreference(preferences.text_size === "compact" ? "compact" : DEFAULT_TEXT_SIZE);
+  return turned;
 }
 
 /** Previews keep the chosen theme across reloads, as they keep the appearance. */

@@ -31,7 +31,8 @@ many gigabytes of memory.
     them, `--no-clippy` skips rustfmt and Clippy.
   - `--os windows --smoke stream`: the real app built with its frontend and smoke-run on Windows
     (`--os macos` likewise; scenarios are those of `run-smoke.sh`).
-  - `--browser "check:chat --engines chromium; check:settings"`: browser checks, `;` between them.
+  - `--browser "tour settings-1:webkit layout-*"`: browser checks by name, on the system `--os` names
+    ([their list](verification.md#the-browser-checks)).
   - `--no-wait` returns once it starts; `--watch <run id>` waits for a run already going.
   - A new or changed Tauri command or type needs `apps/desktop/src/bindings.ts` regenerated, which
     takes a build. The workspace's tests write it, so after them Check compares it with what is
@@ -43,10 +44,12 @@ many gigabytes of memory.
   anything Hermes touches; its `hermes-evidence-<channel>` artifact holds every command's output,
   the protocol logs and ready-made replay fixtures.
 
-  A branch's run starts from main's build cache. The first run on a system with none builds cold
-  (CI once took 27 minutes of Clippy on Windows), so after a merge that changes dependencies, run
-  Check on `main` too: `--ref main` (a worktree cannot check main out).
-- **CI** is the full run on every system, before a release.
+  A branch's run starts from `main`'s build of the dependencies, which the Rust caches workflow keeps
+  fresh by itself ([caches](verification.md#caches)).
+- **CI** (`.github/workflows/ci.yml`) is everything there is to check, on every system, in one run. The
+  pull request starts it; `node .github/scripts/remote-check.mjs --ci` follows it to its end. A change
+  is merged on one run that is green as a whole, on the commit to be merged
+  ([verification](verification.md#ci-everything-in-one-run)).
 - **Publish** once for the whole approved change after testing and merge
   ([releases.md](releases.md)).
 - **Each time you start a build or a CI run, tell the owner the GitHub bill so far.** The helper
@@ -121,24 +124,50 @@ Get-ChildItem $target -Recurse -Depth 2 -Directory -Filter .fingerprint |
 Start with an isolated local preview. Use the development app for behavior a fixture cannot
 reproduce. Give the owner a way to try the finished change before any remote run.
 
-- **The UI:** the browser fixtures first (`check:*` scripts, `?preview=` modes). They need no
-  native window and touch no data. Each surface has its own check, in Chromium and WebKit, both
+- **The UI:** the browser fixtures first (`pnpm --filter @ghost/desktop checks <name>`, `?preview=`
+  modes). They need no native window and touch no data. Each surface has its own check, in Chromium and WebKit, both
   appearances, with an accessibility audit: a project's heading, page, variables and settings
   `check-project.mjs` (`?preview=project`, `composer-variables`, `header-labels`); Software
   Factory `check-factory.mjs` (`?preview=factory`); accounts, usage and the limit card
-  `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3`;
-  the tour `check-tour.mjs`. A new surface gets a check of its own and a step in one of the
-  browser groups of `.github/workflows/ci.yml`, or CI never runs it.
+  `check-accounts.mjs` (`?preview=accounts`, `agents`); Settings `check-settings.mjs --part 1|2|3|4`;
+  the tour `check-tour.mjs`. A new surface gets a check of its own and a line in `CHECKS`
+  (`apps/desktop/scripts/browser-checks.mjs`), which is what CI, Check and the nights run.
 - **A browser check waits for what it needs, never for a time.** GitHub's Macs draw nine to
   twenty-eight frames a second, so what is true at once here comes later there. Give the page
-  `patience` (`apps/desktop/scripts/patience.mjs`). Let a page finish loading before it is loaded
+  `patience` (`apps/desktop/scripts/patience.mjs`): on CI it waits half a minute for anything,
+  however short a time the check names, and everywhere a minute for a page, since the first one from
+  a new server compiles the app. An Escape that is meant for the agent goes through
+  `escapeByItself` from the same file: a press straight after one that closed something is still
+  about that. Judge whether a chat moved by the words on the screen, not by its
+  `scrollTop`, and press into it once it rests (`rests` in `check-chat.mjs`): Playwright scrolls to
+  reach a button, "Latest" comes up under its pointer and takes the release. A check that begins
+  with "this comes late" measures that it did. Let a page finish loading before it is loaded
   again: WebKit reports an import that a reload cuts off as an error in the page. Click a row once
-  its list is whole: a press and a release on two different rows click neither. After a resize, let
-  the pictures that pick a file by width change over, for they keep their old shape until then
-  (`resize` in `apps/web/tests/browser.mjs`). Read what a script does about a changed preference
-  after the page's next frame, and ask for the end of a transition itself: WebKit calls it finished
-  before it has drawn it. And one Chromium tab strands a load at about its 45th quick page unless
+  its list is whole: a press and a release on two different rows click neither. Read what a script
+  does about a changed preference after the page's next frame, and ask for the end of a transition
+  itself: WebKit calls it finished before it has drawn it. The ghost never stops floating,
+  so Playwright never calls it stable: dispatch the press on it instead of `.click()`. And one Chromium tab strands a load at about its 45th quick page unless
   its cache is off (`withoutCache` in `check-chat.mjs`).
+- **A chat that changes while it is looked at.** The chat fixtures take what an agent says, or what
+  detection finds, as an event on the window: `ghost-preview-events` with a list of `GhostEvent`, and
+  `ghost-preview-agent` with `{ id, availability }` (`src/dev/preview.tsx`). `check-chat.mjs` streams
+  an answer into an open chat that way.
+- **A check collects what a page throws** with `uncaught` (`apps/desktop/scripts/uncaught.mjs`). Two
+  lines are left out: WebKit's notice that a ResizeObserver was told of a part a frame later, as a
+  chat's rows are placed in the step that measured them, and its word for a module the development
+  server refused under load. Every other error counts.
+- **A dialog's rows keep one line.** They stand 24px in on both sides, as its title does, and nothing
+  in it goes sideways. `aside` (`apps/desktop/scripts/aside.mjs`) names what does not. `endsApart`
+  (`scripts/edges.mjs`) holds the button that ends or deletes something to its place and its red.
+- **A terminal is opened by `components/xterm.ts` and by nothing else.** It stands in a box of its own
+  without padding: xterm counts the padding of the box it is given as room for letters, and its last
+  row and column were cut. `insideWell` (`scripts/edges.mjs`) asks any terminal whether it is whole.
+- **A press that hangs in WebKit on Windows**, at "visible, enabled and stable" for 15 to 30 seconds,
+  can be the engine: the frames of a page stop there now and then for 8 to 24 seconds while its script
+  and timers go on. A plain page with one button did it 9 times in 39,589 presses (24 December 2026).
+  A page that stays empty can have had one of its hundreds of modules refused: ten browsers on one
+  development server leave thousands of its connections waiting, so give them several servers. Run
+  such a check once more. If it falls again, it is a fault.
 - **The native app:** `tauri build --debug --no-bundle`, then `target\debug\ghost.exe`. It
   opens the development folder. For a throwaway first launch, set `GHOST_DATA_DIR` to a new
   folder. `pnpm dev` works too, but its Vite port (1420) is fixed, so only one worktree can run it
@@ -189,11 +218,17 @@ on a first launch and 8 ms on the next, and the work moved after startup takes a
 
 ## The tour
 
-Ghost's wing flies from the logo at the sidebar's foot to each control. A first visit offers
-five stops covering projects, New chat, agent choice, a first prompt and Search. From there,
-choose Agents, Tools or Organizing, or finish. Take the tour in Settings under General and in
-the command palette opens the same chooser, including the introduction. Escape ends a flight.
-In reduced motion the wing sits beside each control immediately.
+The ghost flies from its place at the sidebar's foot to each control, and a card beside the control
+shows a small moving scene of what it does. A first visit is offered five stops: projects, New chat,
+choosing an agent, a first prompt and Search. After them come three chapters, Agents, Tools and
+Organizing, and each goes on where it was left. Take the tour, in Settings under General and in the
+command palette, opens the list of chapters with the introduction in it. Take the new tour, on the
+What's new card, begins the introduction itself, whatever was seen of it before. The window stays
+usable under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
+wherever nothing else wants the key. The offer stands inside the sidebar and goes with it when that
+is folded, so it never lies on a chat. The tour holds the keyboard from the first stop to the last,
+so nothing pressed at a card reaches the chat. Under reduced motion the ghost stands beside each
+control at once and the scenes are still.
 
 **Every feature with a UI adds its stop to the tour in the same pull request** (owner,
 22 November 2026).
@@ -205,38 +240,69 @@ In reduced motion the wing sits beside each control immediately.
 2. Add its entry to `TOUR_STOPS` in `apps/desktop/src/lib/tour/stops.ts` in order within its
    `topic` (`agents`, `tools` or `organize`). Use `place` to identify a control that is always
    present (`window`), one on the New chat page (`new-chat`) or one in an open chat (`chat`).
-   Set the `side` the wing settles on and write a short title and one or two plain sentences.
+   Set the `side` the ghost stands on and write a short title and one or two plain sentences.
+3. Draw its scene in `apps/desktop/src/components/tour/scenes/`, out of the parts in `kit.tsx`:
+   four to eleven seconds of the app at work, told as named moments, one of which is the still
+   picture. Nothing in it fades over something else: `grows` opens a part out of what was pressed.
+   `?preview=scenes&only=<id>` plays it by itself. A stop without a scene fails the tests.
+4. Where doing the thing is safe, ask for it: `try` holds the words, and
+   `components/tour/tries.ts` what counts as done and what is put back after. The tour never
+   presses anything for the person. Nothing it asks for may send a message, start an agent or
+   change something somebody made, and Next always goes on without it. Where the real press would
+   do more than show, it is rehearsed: Enter in the first prompt sends nothing, and Terminal opens
+   on a line that says the agent's own interface was not started (`TerminalRehearsal.tsx`).
 
-Closing the chooser acknowledges the available topics. Profiles that have already taken the
-tour get a short offer for new stops. An experiment waits for its switch, and in-chat stops
-wait for a chat. The wing passes over controls that a particular chat lacks, such as Run.
+What a profile has seen is saved. A flight walked to its end counts the stops it reached and those
+it had to pass. Not now, or ending a flight early, counts all of them, so nobody who said no is
+asked again. A stop added later is new to everybody and is offered alone. An experiment waits for
+its switch, and stops in a chat wait for a chat. Controls that a particular chat lacks, such as Run,
+are passed over and left out of the count.
 
 A control that should not have a stop gets a line in `NOT_TOURED` in the same file, saying why.
-`node apps/desktop/scripts/check-tour.mjs` (part of `check:fixtures`) flies every stop against
-`?preview=tour` in both engines and both appearances, and fails when a stop's control is missing
-or when a control of the sidebar or of the chat's header has neither a stop nor a reason. A new
-surface that should be held to the same rule is added to that check's list of controls.
+`node apps/desktop/scripts/check-tour.mjs` takes the tour against
+`?preview=tour` as a person would, in both engines. Every stop is flown in both appearances: the
+ring on its control, the ghost and the card off the box that is part of, the scene playing. Every
+step a card asks for is done on the real control, with nothing sent and no agent started. What was
+open is put back, and what a person did stays. It fails when a control of the sidebar or of the
+chat's header has neither a stop nor a reason; a new surface that should be held to the same rule is
+added to its list of controls. `--only tries,keys` runs some of its parts, `--engines chromium`
+one engine. `?preview=tour&run` has a chat with a Run button, and `&full` one full of words. The
+part `again` opens the app itself over a made-up native shell (`scripts/native-shell.mjs`), goes
+to Diagnostics and through setup, and back to the chats: nothing asked for before may come back by
+itself.
 
-How it is built: `components/tour/Tour.tsx` draws the wing, the ring and the card;
-`lib/tour/flight.ts` is the geometry (where the wing settles, the arc it flies), tested without a
-window; the seen stops are `tour_seen` in the profile's setup preferences
-(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. The wing
-is the shared `Wing` (`packages/ui`), which the website flies too. On the desktop it flies only in
-setup and the tour ([design/visual-language.md](design/visual-language.md)).
+How it is built, in `components/tour/`: `useTour.ts` says when the tour is offered, what a flight
+brings up in the window and what its end puts back. `Tour.tsx` holds the offer, the chapters and the
+layer over the window, `Flight.tsx` goes from stop to stop, and `StopCard.tsx` is a stop's card.
+`stage.ts` moves the light, the ghost and the card together, a frame at a time, and `sight.ts` reads
+where a control is and what it has opened. `lib/tour/stand.ts` is where the ghost and the card
+stand, tested without a window: off the control, the box it is part of, the words near by and the
+list a step asks to have opened, whose size `sight.ts` knows beforehand, so nothing moves as it
+opens. A card stays in its control's pane. How the ghost flies is the design system's (`ghostFlier`
+in `packages/ui`). The stops a profile has seen are `tour_seen` in its setup preferences
+(`crates/ghost-core/src/onboarding.rs`), which accepts only stop names and only ever grows. How far
+each chapter was walked is kept on the computer, for each profile (`lib/tour/progress.ts`). Setup
+hands the ghost to the tour where it last stood (`lib/tour/handover.ts`).
+
+The chats make way for Diagnostics and for setup, and are built anew when they come back, while
+`App.tsx` still holds what it asked of them: the tour, a notification's chat, setup's demo. Each is
+done once all the same, and the tour offers itself once for each occasion (the window opened, setup
+ended), because what is done is kept outside every screen (`lib/once.ts`). Whatever else the app
+asks of a screen goes the same way: a new object in the app's state each time it is asked, and
+`useRequest` in the screen. What has to wait there first, as a notification's chat does for the
+lists, is marked once it is answered (`markDone`), and so waits on when the screen comes back.
 
 ## Looks
 
 The rule (owner, 9 December 2026, as a hard rule: "Whenever we add new functionality or that
 requires UI changes, it needs to follow this elite pattern of styling an organization"): **every
 change people can see is built to the Ghost standard, styling and organisation alike, in the same
-pull request, unasked.** It took the place of the rule of 25 November 2026, given after the Main
-styling pass ("Every future feature needs to look as breathtaking as the product"), and it holds
-for the same surfaces: the desktop app, the website, the remote page, the iPhone app, and the
-parts that are easy to skip (dialogs, menus, empty states, loading states, errors). Nothing ships
-that only works.
+pull request, unasked.** It holds for the desktop app, the website, the remote page, the iPhone app,
+and the parts that are easy to skip (dialogs, menus, empty states, loading states, errors). Nothing
+ships that only works.
 
-What the look is: [design/visual-language.md](design/visual-language.md), "Ghost". What the
-standard is: the same document, "The Ghost standard". What it was measured against:
+What the look is: [design/visual-language.md](design/visual-language.md), from "The look in short"
+on. What the standard is: the same document, "The Ghost standard". Where it came from:
 [design/reference-audit.md](design/reference-audit.md).
 
 Before a change that people can see is merged:
@@ -255,32 +321,221 @@ Before a change that people can see is merged:
    one action and one card of rows. A row is one setting with at most one line and one control.
    One filled button per view. What explains folds under one line. Anything that shows a secret
    once, or asks for more than about five things, is stepped.
-3. **Design every state**: empty, loading, error, off, busy, done, long text, a narrow window (960
-   by 640 for the desktop, 320 wide for the website).
-4. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
-   colour: look at it in Ghost, in one other colorway and in one agent's theme.
-5. **Keyboard and focus.** Everything is reachable, and focus shows.
-6. **Motion has a still form.** Anything that moves stays whole and readable under reduced
-   motion.
-7. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
-   the command palette where it fits, and a new thing people see has its tour stop (above). A
-   page shown only while an experiment is on keeps its rows in search: while the experiment is
-   off they lead to its switch (Software Factory's do), and its tour stop names the experiment
-   (`experiment` in `stops.ts`) so the tour offers it only while it is on.
-8. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
-   own browser and compare it with the references. To see everything at once,
-   `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
-   `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
-   for a few), and `node apps/desktop/scripts/diff-shots.mjs before after` sets two runs against
-   each other, so a surface nobody meant to touch shows up. Take the second set twice first: live
-   states and clocks differ between any two runs. The phone's remote page has its own fixture on
-   the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
-   `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and `&appearance=`. The
-   iPhone app is pictured on GitHub's Macs: `ios-app.yml` with `screenshots=true`, and
-   `screenshot_themes` for a few themes ([ios-app.md](ios-app.md), "Checking it"). A change that
-   was never seen drawn is not finished, whatever its tests say.
-9. **On the website**: dark, complete without JavaScript, still under reduced motion, no sideways
-   scroll.
+3. **Put the blue where it says something, and nowhere else**: Send, what is chosen, what is on,
+   what is going on, the focus ring, a link. The button that acts is ink. On white the ghost's
+   `#8cc3ff` is a fill with ink on it; words and thin lines take `--g-volt` and `--g-accent-line`.
+4. **Design every state**: empty, loading, error, off, busy, done, long text. Text breaks a word that
+   is longer than its line by itself; in a flex row or a grid without columns of its own it needs
+   `overflow-wrap: anywhere` or `minmax(0, 1fr)`. A new place for a name (a project, a branch, a
+   tag, an address) joins the list in `scripts/check-long-names.mjs`.
+5. **Nothing is big** (owner, 24 December 2026: "zoom out"). In the app nothing is set over the
+   large statement, 30px; on the website the opening is 64px at most and any other heading 44, on a
+   phone 44 and 32, all at weight 500, and the site's tests hold that. Never set something larger to
+   fill a space: take the space away.
+6. **Every size.** The desktop from its smallest window (960 by 640) to a 4K screen, the website from
+   320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
+   Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
+   What a press brings (a review, a refusal, a result) comes into view by itself: `bringIntoView` in
+   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. A Windows screen at 125, 150
+   or 175% lays the page out in its own pixels, and so does a Chromium started with
+   `--force-device-scale-factor=1.5` (and `viewport: null`). Playwright's `deviceScaleFactor` only
+   enlarges the finished page: its edges on half pixels let through lines no real window shows. The
+   windows of Linux and macOS are drawn by an engine no browser check here drives. It reads the 0% in `flex: 1` as no
+   height in a column that is as high as what is in it, and Search showed no results there: such a
+   part is `flex: 1 1 auto`, and `check-layout.mjs` asks for it. On a Mac the window's own three
+   buttons lie over the page at its top left and take every press there; the same check lays them
+   over each view and lets nothing stand under them. Nor does it let anything lie below the
+   window's foot: the window's own page never scrolls, so a pointer cannot get there. After a large
+   change, look at those two windows as well ("Looking at it from Windows" under Linux, and under
+   macOS, below), and at the engines of older Macs and iPhones ("Older engines", below).
+7. **Nothing moves by itself.** A view opens before its answers are here, and what an answer
+   brings must not push aside what a person is already looking at. What the window knows is there
+   from the first frame: the preferences it read last (`setupApi.last`), how the account stood,
+   whether answers can be read aloud. What is opened again starts from what it showed and is read
+   again behind that (`lib/last.ts`: a chat's repository, a project's board, a message's pictures).
+   A chat's header asks nothing by itself: whether there is a browser, a device and a game is asked
+   as the window opens (`ChatsScreen.tsx`), and what this chat's folder can run while the chat is on
+   its way (`lib/chat/ahead.ts`). A button that comes later moves the others along (`headerIsWhole`
+   in `check-chat.mjs`).
+   The rest is waited for, not made room for: a page of Settings, a dialog and a surface over the
+   window are laid out at once and drawn when their parts have their first answers, a frame or two
+   later and never more than 150 ms after the first frame they could be drawn in, which a slow
+   computer reaches late (`components/whole.tsx`). A part says `useWhole(ready)`,
+   `<Awaited>` stands where one is still to come, and a dialog that asks by itself gives its
+   `Modal` `waits` and asks at once (Search used to wait for a pause in the typing before anything
+   was typed). Meanwhile what a page was opened at is held in view (`lib/keepInView.ts`).
+   What only the network knows stands last, with nothing under it. A chat's words wait the same way
+   for the pictures and files that stand over them, and a sent picture's place has its shape before
+   the picture is here (`ChatImage.width` and `height`).
+   In a chat a row that changes its height needs nothing for this: `VirtualRows.tsx` watches every row
+   that is mounted and places the others in the same frame, and where a row glides open or shut the 8px
+   under it glide too (`data-reveal`). At most 40 rows of a stretch glide, and the rest are there at
+   once: rows without a height would all count as in view, and a thousand of them would be mounted.
+   `check-chat.mjs` asks it of every frame (`rowsGoAlong`).
+   What a press opens there comes under the line that was pressed, and that line stays. Where the
+   list goes meanwhile is worked out in `lib/chat/opening.ts`, for the app and the remote page
+   alike: from the place of the line in its part, from how much came after it and from whether its
+   reader followed the end. `StickToBottom` lets go of the end for that (`hold`) and takes it up
+   again once the log stands there. What opens something is a `summary` or carries
+   `aria-expanded`; a button that shows more in its own place carries `data-more`.
+   `check-chat.mjs` asks for this in every frame (`pressedLineStays`), and `remote-ui.mjs` on the
+   phone's page (`keepsItsEnd`).
+   What moves a long chat goes by `LogMoves` (`lib/stick.ts`). A jump draws the rows of the place it
+   goes to and is there in one step, and before a page key scrolls, the rows it brings are drawn. That
+   scroll is the browser's own, and nothing writes a place while it runs: Chromium goes what is left
+   of the way from there, and a Mac stops there. So a jump asked for meanwhile waits until the log is
+   at rest (`lib/ownScroll.ts`), and a key pressed while it waits goes on from there in the same step.
+   On a Mac a page only asks the system to scroll, and macOS 26 forgets
+   it when the content changes at the same time, so the chat goes on asking until the system answers
+   or its reader moves it, who always goes first (`lib/askAgain.ts`). `check-chat.mjs` asks for this
+   (`longChatMoves`, `readerGoesFirst`); what the window of a Mac shows meanwhile no script in the
+   page can tell ("macOS", below).
+   Nor does a scroll bar move anything. On Windows it takes 12px of what it scrolls, and as a chat
+   grew past its pane its words went to the left, away from their message box. A scroller whose bar
+   may come while it is open has `scrollbar-gutter: stable` and `--ui-bar` less padding on that side
+   (`lib/scrollBar.ts` measures it). Chromium hides its bars from a check, so `check-panes.mjs`
+   starts one that shows them.
+   A dialog keeps its top for as long as it is open (`chat/dialogPlace.ts`), so whatever comes in
+   it comes under what was there, and its foot glides to another height by itself. One that changes
+   a lot takes `.g-dialog-stepped`, which opens it near the window's top, where it has the room. A
+   page over the window (`OverlayPanel`) goes from tab to tab the same way, and a menu or a list that
+   is open meanwhile goes along with its button (`lib/along.ts`).
+   What still shows the last choice while the next one is read takes no press: `inert` on it changes
+   nothing to look at, and nobody saves one project's words into another's file.
+   That something is coming is said only once it is long enough to wonder about: `.g-slow` where
+   the words have their room in any case, `useLasting` where they would bring it. A line that comes
+   or goes while a program starts lies on its terminal, not above it: above it the terminal changes
+   size, the program is told, and a shell writes its prompt again.
+   What an agent asks for is shown whole, wherever it is shown: `asked()` (`src/lib/chat/asked.ts`)
+   says what a request's title and input are for the desktop and the remote page, `askedContent()`
+   what came along with it, `askedPrompt()` what a question's words are; an answer's label goes
+   through `seen()`, and where a change's two texts read the same, `unseenChange()` in
+   `src/lib/diff.ts` has the words for how they differ. A field may be missing only where the card
+   says it in full elsewhere, and a title says it only by the field's name, never because the two
+   read alike: beside a command the agent's own words for it (`description`, `reason`), alone what
+   only names a thing (`path`, `url`, `query`). The agent writes those words: a command it calls
+   "true" would otherwise hide `dangerouslyDisableSandbox: true`. A bot reads by the same rule
+   (`command.rs` in `ghost-remote`), and so does the iPhone app (`Asked.swift`), held to the goldens
+   `write-goldens.mts` makes of these. The cases to look at are in `src/dev/requests.ts`:
+   `?preview=permission&ask=script` here, `&view=chat-asking&ask=script` on the remote page, or
+   `terminal`, `windows`, `rule`, `rules`, `sandbox`, `hidden`, `cut`, `edit`, `ends`, `line`.
+   Its answers are held at the card's foot for as long as 120 pixels of it are left to read
+   (`RequestDock.tsx`), and what went wrong with one (`&refuse=answer`) is said in their row, over
+   them.
+   What an agent, a bot or a page's script wrote is read with `json_line::read` (`ghost-drivers`),
+   never with `serde_json::from_str`: a program that cuts a text inside an emoji sends half of one,
+   which Rust refuses with the whole line. What the window cuts and sends on it cuts with `cutAt`
+   (`src/lib/format.ts`), never with `slice`, so as not to make one.
+   What marks the focus with a fill or a shadow takes `outline: 2px solid transparent` too, never
+   `none`: Windows' high contrast draws neither of the two, and that outline it does. So does the
+   row a field points at while it keeps the keyboard (a search's, a `Select`'s, the `/` and `@`
+   menus'). A text field takes `outline: 2px solid Highlight` under `@media (forced-colors: active)`
+   instead: over a field an outline, a clear one too, puts the words painted after it in a layer of
+   their own, which Chromium draws without ClearType. `check-styles.mjs` refuses a ring that is taken
+   away while the same sheet gives none, on the part or on the box around it by
+   `.box:has(.part:focus-visible)`. It lets `:focus` alone pass, which is for what only a script
+   focuses, and it cannot see the rows a field points at.
+   The same goes for everything else a shadow or a fill says. In high contrast the hairlines and the
+   tokens that mark take the person's own colours (the end of `tokens.css`), and the rest is said
+   once for each kind, at the ends of `graphite.css` and `shell.css` and in the website's own
+   sheets. A part whose edge is a shadow is on a list that gives it a line. What is chosen is on the
+   one list that fills it, by the attribute that tells a screen reader so, or by name. A dot, a bar
+   or a sign that is an element of its own is among the marks (a pseudo-element always is), and how
+   it stands is a shape, since there is no green, amber or red. A picture keeps its colours with
+   `forced-color-adjust: none`. So a new part is one name more on one of these lists:
+   `check-styles.mjs` says when it is on none, and `check-themes.mjs` reads the painted dots of
+   Settings, a chat, a menu, a dialog, a request and a meter. The first asks for the very state: a
+   line that is always there does not tell a choice, and one for a wide window or for one place
+   counts nowhere else. A red or an amber mark needs its shape, and words on a fill of the accent
+   keep both inks with `forced-color-adjust: none`. What lies over something chosen without being
+   in it, as an open chat's menu button does, it cannot see: name that on the list yourself. Look at it in the white scheme and the
+   black one (DevTools, Rendering, `forced-colors`), with the app's theme the other way round too.
+   A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
+   the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
+   history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
+   a workspace. And what the app takes away, its fixture takes away too: the install sheet's kept the
+   button that held the sheet, and hid that in the app the sheet was gone before it had said how the
+   install went. `check-settings-navigation.mjs` and `check-opening.mjs` ask in every frame whether
+   anything is laid out elsewhere than it was, the second with `--only dialogs` of the dialogs and
+   the pages over the window alone. Such a check reads its frames with `scripts/painted.mjs`: a
+   reader called by `requestAnimationFrame` alone also sees what the page's own observers put right
+   before the frame is painted, and nobody ever saw that. The engine's own `layout-shift` entries, which the development
+   build's window gives over DevTools, are a first look and no verdict: they also name what was laid
+   out but not drawn yet.
+8. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
+   colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
+   are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
+   sidebar stands on the window's glass.
+9. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
+   [visual-language.md](design/visual-language.md#the-living-ghost) names: never in a row, a
+   control, a transcript or as a loader. An empty page gets a drawing with the ghost in it
+   (`components/art/Drawings.tsx`).
+10. **Keyboard and focus.** Everything is reachable, and focus shows. A key pressed in a pane beside
+    the chat, or meant for a mode (Annotate, pointing at the game), never reaches the agent: Escape
+    in the chat stops its turn. A mode takes Escape with `useModeEscape` (`lib/hooks.ts`), which
+    works wherever the keyboard is, and what may stop the turn is decided in one place
+    (`lib/chat/turnEscape.ts`): never a press that something else took, nor the one straight after
+    it, counted from when what it closed was seen to be gone. The keyboard goes to a web page only
+    through what the person does in Ghost's own window, never because the page asks, and never while
+    they type in the chat. A page of the browser is a
+    window of its own and keeps the keyboard when it is hidden, so what opens in front of one takes
+    the focus: `BrowserPanel` then asks the keyboard back for it. A list that Enter picks from never
+    offers what was found for other words: what was found carries the question it answers, and until
+    the answer is there only the rows that show what is typed stand (`lib/typed.ts`). Emptying the
+    list in an effect comes a moment after the letter, which is too late for a quick Enter, and
+    makes it blink. An Enter faster than the list is drawn is kept until its words are answered.
+    What gives a view the keyboard or its place in a scroller runs as the view appears
+    (`useLayoutEffect`), never a frame later: what is typed in between is lost. While a chat is on
+    its way, or has no message box yet, the keyboard waits in a field nobody sees
+    (`components/chat/TypingAhead.tsx`, `lib/typing.ts`), and what is written there goes into the
+    draft of the chat it was written for. Never read keys one by one in its place: an accent, an
+    input method's word and a paste are not keys. Where no message box can come, the button that
+    asks again is a `TypingAgain`: it wears the ring, and Enter presses it from the field. What
+    answers to Enter or Escape beside a text field asks `composing` (`lib/composing.ts`) first: that
+    key can be an input method's, and on a Mac only its number says so. The system corrects no field
+    of one line (`lib/oneLine.ts`); a box of prose keeps what the person set, and a box of paths,
+    arguments or commands says `spellCheck={false}` itself. A ring runs around its control, and
+    whatever cuts its children cuts the ring: a control that fills its box, or stands at the edge of
+    one that scrolls, wears it inside (`outline-offset: -2px`). To see one, press a key first: until
+    then Chromium shows none for a focus that code gives.
+11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, but
+    for a fold's one row and a dialog's height, and nothing dense fades over something dense. A list
+    whose rows come and go stands beside a `MakeRoom` (`components/MakeRoom.tsx`), so the other rows
+    glide to their places. What is moved from code goes by `send` (`lib/send.ts`), never by `animate`
+    itself: Chromium can otherwise leave it dead to the pointer and the keyboard once a dialog has
+    been open between two of its ways. The style gate refuses the bare call. What moves stays whole
+    and readable under reduced motion. After a change to how the app moves, set
+    `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
+    from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
+    frames in a dozen things a person does all day. CI does not run it, since a shared runner's
+    frames say nothing. The style gate refuses what once made every small change style the whole
+    window: a `:has()` whose last part names nothing (a bare tag or any element), and a
+    `::selection` that hangs on nothing. It also refuses a `::before` or `::after` inside `:is()`,
+    `:where()`, `:not()` or `:has()`, which a browser leaves out without a word. And WebKit eases a
+    drawn part that has just come to be from fully seen: one with a transition stands in both states,
+    hidden by its style in the one that does not show it.
+    The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
+    nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
+12. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
+    the command palette where it fits, and a new thing people see has its tour stop (above). A
+    page shown only while an experiment is on keeps its rows in search: while the experiment is
+    off they lead to its switch (Software Factory's do), and its tour stop names the experiment
+    (`experiment` in `stops.ts`) so the tour offers it only while it is on.
+13. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
+    own browser and compare it with the references. To see everything at once,
+    `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
+    `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
+    for a few), and `node apps/desktop/scripts/diff-shots.mjs before after` sets two runs against
+    each other, so a surface nobody meant to touch shows up. Take the second set twice first: live
+    states and clocks differ between any two runs. The phone's remote page has its own fixture on
+    the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
+    `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and
+    `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
+    `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
+    "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
+14. **On the website**: white in both system appearances, every part within one window, no more blue
+    fields than the two there are, light pictures only, one filled button in view, complete
+    without JavaScript, still under reduced motion, no sideways scroll.
 
 The tour stop and the changelog line below are part of the same habit: a feature is introduced
 and announced when it lands, and it looks finished when it lands.
@@ -295,27 +550,64 @@ have to change with every pull request; the question is asked with every one.
 
 What on the site follows the app:
 
-- **Recently shipped.** Always feature the latest shipped features in the homepage’s
-  [Recently shipped section](../apps/web/app/home/Shipped.tsx). Put the newest first with
-  the day it merged, a current picture and a narrow crop, and link it to its changelog entry. Keep
-  five. The top announcement links here.
-- **Pictures.** Check the agent picker, the chat before and after each handoff, Factory’s goal,
-  board, team, routes and report, browser annotation, terminal, diff, project, Variables,
-  Appearance, dashboard, and one chat on the computer and on a phone, waiting and answered.
-  The three stories change from one picture to the next in place, so retake both ends of a story
-  together. Refresh with `apps/web/scripts/product-images.mjs` and include the narrow crops. See the
-  [web instructions](../apps/web/README.md#design-and-pictures). The link preview pairs the
-  handoff with the same wing. Never use a private session.
-- **Drawings.** Check the handoff, usage limit, worktrees, memory, permission and game against
-  what the app does. The selector changes example prompts. Product UI comes from the app itself.
-- **Its lists.** Check `apps/web/app/home/Agents.tsx`, the chapters and index in
-  `apps/web/app/home/Features.tsx` and the questions in `Faq.tsx`. Keep the game’s jump in
-  `home/models.ts` and its drawing in `home/Games.tsx` consistent with each other and the app.
+- **The film** (`apps/web/app/home/Film.tsx`): one working day in the app, in eight chapters, from
+  the window with its chats to a theme tried on in Settings. It is cut from the app itself. When a
+  surface it passes through looks or works differently, take it again:
+  `node apps/web/scripts/product-images.mjs --only film`. The script works `?preview=film` through
+  its own controls, photographs what each step changes, then lays the parts over one another as
+  the page does and compares the result with the whole window, dot for dot. What is said of each
+  chapter is in `home/film-story.ts`.
+- **The agents' pictures** (`--only agents`): the app with each agent, in that agent's own theme,
+  in light, each at something else. They are chats of one invented workspace
+  (`apps/desktop/src/dev/agentWindowsPreview.tsx`). A new agent, a new theme or a new look of the
+  chat takes them again.
+- **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
+  `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
+- **The app drawn on the page**: the window in the opening, the handoff, Software Factory, the
+  phone, the privacy cards and the library are drawn in HTML and CSS, not photographed. Their
+  colours are the desktop's own Ghost light tokens (`--m-*` in `styles/base.css`;
+  `packages/ui/scripts/drawn-app.mts` names each one's source, and the site's tests fail when
+  they differ). Colour follows by itself or fails loudly. Shapes, words and controls do not:
+  check them against the app.
+- **Its lists.** Check the agents (`home/Agents.tsx`), the twelve things in the library
+  (`home/Library.tsx`), the chapters of the stories and the film, and the questions (`Faq.tsx`).
 - **What it claims.** The lines on games, remote access, sign-ins and approvals, the plans named
   under the opening statement (`home/Subscriptions.tsx`;
   [where each is from](design/checkpoint-2026-12-22-site.md#the-plans-it-names)), the systems on
   the download page, and the Ghost Plus pages. When what is true changes (a system, a limit, a
   price), the sentence changes.
+
+Every picture is the app itself on public fixtures, never a private session: in light, saved
+without loss, at each density a screen needs, and never enlarged. The scripts start the desktop's
+preview by themselves, or take `--server <address>` of one that runs; `--out <folder>` writes to
+another folder to look at first. `apps/web/scripts/studio.mjs` is what they share,
+`opening.mjs` draws the opening for the cards and the README, and the
+[website's README](../apps/web/README.md) says how the pages are built and checked. The Worker
+carries every public file inside itself, so there is a ceiling on them
+([its README](../apps/web-worker/README.md)).
+
+Three things once cost it frames, and none of them shows in the code that has it:
+
+- **A `:has()` on `main`, `body` or `html`** that is there to style something else
+  (`main:has(.btn) + footer`) makes Chromium style the whole page again at every small change below
+  it. A page says such a thing itself, with an attribute on its `main`: `data-layout` for its kind,
+  `data-acts` for a filled button of its own.
+- **Something heavy that fades in.** A browser draws nothing ahead that cannot be seen yet, so the
+  whole phone was drawn in the one frame its fade began. It rises solid now.
+- **A bare `::selection`** makes Chromium style every element as one page begins to fade into the
+  next and again as it ends. It hangs on what is under the root: `:where(:root) ::selection`.
+
+Two things stand on the root of every page before its scripts have come, and a new page needs both.
+The first script in the head writes the visitor's system there, so what names it (`ForSystem` in
+`platform.tsx`) is right from the first frame. And `data-foot` says which colour the foot has
+(`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
+page under it, so in the lower half of a page that ground has the foot's colour.
+
+The remote page wears its computer's theme and brings two of its own. `remote/lastLook.ts` keeps the
+look of the computer it opens with, and the first script on the page puts it on the root, so a dark
+computer's page is never white first. And `--remote-ground` (`styles/remote.css`) is the ground of the
+screen in front, on the root, the body and the page, for Safari's bars: a new screen with a ground of
+its own sets it there, never on itself.
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.
@@ -499,6 +791,12 @@ process has the same name. Stop the PID you started. A plain `cargo build` or `c
 and shows an empty window when none runs), so build with the Tauri command again before starting
 it.
 
+**Looking at it from Windows.** WSL opens the same build on a screen of its own:
+`Xvfb :77 -screen 0 1440x900x24`, then `DISPLAY=:77 GDK_BACKEND=x11 GHOST_DATA_DIR=<a new folder>
+target/debug/ghost`, and `import -window root` pictures it. Without `GDK_BACKEND=x11` it opens on the
+person's own desktop. A preview surface needs no Rust: a small GTK window with a `WebKit2.WebView`
+(`python3`, `gi`, WebKit2 4.1) draws a built copy of the fixtures in the engine the window has.
+
 On NVIDIA's driver under Wayland the window used to close as soon as it opened ("Error 71
 (Protocol error) dispatching to Wayland display"): the driver puts the window's surface under
 explicit sync once WebKitGTK's GPU renderer draws to it, and GTK 3 then commits a frame without an
@@ -646,10 +944,121 @@ in a terminal in the main checkout, fix forward, build an AppImage and run `host
 
 A development build's folder is `~/Library/Application Support/dev.onghost.desktop.dev`, by the
 same rule. WebKit keeps one website-data store per bundle identifier, so a development build shares
-it with the installed app (`LaunchOptions::webview_data_dir` has no effect there). The app keeps
-nothing in web storage except the stress view's frame log, so this is harmless today. Anything
-that starts keeping state in web storage changes that. `host-upgrade` covers Windows and Linux.
+it with the installed app (`LaunchOptions::webview_data_dir` has no effect there). The app keeps how
+a window was left in web storage (the sizes of panes, the terminals and the canvas of a chat, how the
+account stood), so there a development build can open with the installed app's. `host-upgrade` covers
+Windows and Linux.
 On macOS, copy `/Applications/Ghost.app` aside before replacing it.
+
+**Looking at it without a Mac.** `check.yml` with `os=macos` and `smoke=chat` builds the app on
+GitHub's Mac. On a tag of its own its smoke step can be a script that opens the build with a data
+folder, presses keys and photographs the window (`screencapture -x -o -l <window number>`), and
+the pictures come back with the run's evidence. Those Macs have "reduce transparency" on, so the
+window is opaque in dark too, until the script turns it off: `defaults write
+com.apple.universalaccess reduceTransparency -bool false`, as the person and with `sudo` on the
+file, then `killall cfprefsd`. They also have "reduce motion" on (`reduceMotion`, the same way), so
+nothing of the app moves there until it is off, and their scroll bars always take their room, as on
+a Mac with a mouse. In a browser check Playwright's WebKit calls itself a Mac, so the page there has a
+Mac's sizes too (`:root[data-os="macos"]`).
+
+**Filming it.** What moves is right in every number the page can read and wrong in the window, now and
+then: a sidebar that is grey for one frame, a chat that stands still while its answer goes on. Take the
+window's picture every 10 to 60 ms from the press on, lay the pictures side by side and look at all of
+them. For a chat, ask the system as well: WebKit's own account of what it has scrolled
+(`_scrollingTreeAsText` of the `WKWebView`, on macOS 26) in a small window of your own that shows a
+fixture says how long the window stood elsewhere than the page.
+
+**Asking Safari itself.** On those Macs Safari draws only where there are four cores or more
+(`macos-26-intel`); with fewer its pictures are white, though an app's own web view draws there.
+`sudo safaridriver --enable` lets WebDriver drive it. The iPhone simulators have the iPhone's Safari and
+draw it rightly: choose the runtime by the device types it supports (one of them is there for a single
+model), and wait until the machine has calmed down, minutes after a simulator has started. They showed
+what no other engine did: pictures too small for three dots to a point, white under Safari's
+floating bar at a page's end, and a dark page between two white bars.
+
+Safari on an iPhone takes the colour behind its bars from the page's ground (the body's), and follows
+it. Before that it looks at the middle of the window's upper and lower edge for a box that is `fixed`
+or `sticky`: from iOS 26.2 on one that fills the window counts, and its first colour stays for good.
+Such a box lies under the body (`z-index: -1`), which Safari leaves out. `remote-ui.mjs` asks the
+remote page for all of it (`barsBlend`).
+
+An iPhone and an iPad cut a layer wider or higher than 1280px into tiles, and while it moves by a
+transform they paint those that come into view too late: the film's camera uncovered strips of
+nothing, over half of its frame at the most. What moves there stays within 1280px, by a `zoom` of
+its own if it must (`film.css`), and its dots are the screen's for each of its own points, however
+much larger a transform shows it. No still picture shows such a strip, and in a white window no eye
+is sure of it: put a loud colour behind what moves, film the simulator's screen (`xcrun simctl io
+<udid> recordVideo`), and count the frames that hold that colour.
+
+## Older engines
+
+The app runs from macOS 13.3 on and draws in the system's own WebKit: 16.4 on the oldest of them,
+17 on macOS 14. The website and the remote page are read on iPhones as old. The browser checks drive
+none of those, and what the newest engines take for granted broke there: opening a plan ended the
+page, New chat was blank, and a chat stood at the window's left edge.
+
+- **A mix of `currentColor`** in a shadow, a gradient or `color` ends the whole page in 16.4. Mix the
+  ink's own token instead. The style gate refuses it everywhere.
+- **`round()`** of a share of a width comes to nothing before 18.2, and in 16.4 so do a share of the
+  window's height and a `round()` inside another. The plain measure stands first, and the rounded
+  one beside it inside `@supports (scrollbar-width: thin)`, which came with 18.2 (on the website
+  also `and (width: round(down, 1px, 1px))`: an older Firefox knows the one and not the other). A
+  multiple of a plain length is right in all of them. The style gate asks for this too.
+- **The label of a set** (`legend`) is as narrow as its longest word where the `fieldset` is a grid,
+  up to 17, and there no WebKit lets it float. The set stays a block and its rows stand in
+  `.g-choices`; `check-layout.mjs` asks.
+- **A fade to `transparent`** goes through black in WebKitGTK before 2.46, which draws with Cairo,
+  and leaves a grey band on a white page. It ends in 1% of its own colour
+  (`color-mix(in srgb, var(--g-window) 1%, transparent)`). A mask may end in `transparent`, and so may
+  a hard edge. The style gate refuses the rest.
+- **A hidden radio or checkbox in a zoomed part.** The website draws the app at 0.86. At the native
+  face of a control one pixel wide in there, a WebKit that draws with Cairo gives up, and nothing that
+  comes after it on the page is drawn: the bar, the ghost and the next part were gone in 17.4 and 18.2
+  while the hand-off was on screen. `input.sr-only` has `appearance: none`, and the suite asks.
+- **`text-wrap: balance`** gives a text a line too many in 18 when boxes stand among its words: an
+  icon, a word that comes in by itself, a link, a button. The website's longest sentence was 155px
+  higher than its lines on a phone, New chat opened with its title in two lines and jumped to one,
+  and 33 lines of Settings stood in one line more than they need (`check-layout.mjs` asks).
+  In the app a sheet says `text-wrap: var(--g-balance)`, a token that balances from 26 on
+  (`@supports (field-sizing: content)`) and wraps as it comes before; the style gate refuses the
+  plain word. On the website, where every text is written by hand, one with such a box is balanced
+  inside that `@supports`. A picture lays the page out again and hides it: read the heights.
+- **A box that hides what is over its edge** has room, up to 18, for its own padding beside a part that
+  reaches over it, and whatever takes the focus in there slides the whole box: a new step of Link a bot
+  stood 24px to the left of its dialog. With `overflow: clip` there is nothing to slide.
+  `check-layout.mjs` asks for this too. A flex box that scrolls has a bar to the side for it, as the
+  install sheet had: there the rows keep the room at that edge themselves (`.terminal-sheet` in
+  `shell.css`), so nothing reaches over any (`check-setup-actions.mjs` asks).
+- **A timer does not wait for a drawing.** Before 26 a `setTimeout` of 0 may go before React has drawn
+  what was just set. The install sheet read what detection had found that way, and in its fixture four
+  of ten installs that had worked were called failed. What reads what is drawn waits for the drawing
+  itself: an effect that answers (`drawn` in `InstallAgent.tsx`).
+- **What is moving** (`document.activeViewTransition`) is said only from macOS 26 on. While pictures of
+  the page move, a press meets the root and nothing on it. So whoever starts any tells `turn.ts` of
+  them (`flies`), which ends them for a press and hands it on; `check-turn.mjs` asks this of an engine
+  that does not say. Before 18 there are no such pictures, and a look simply changes.
+- **The corners of a box in a drawing** (`rx`, `ry`) come from its own attributes alone in 16, never
+  from a stylesheet. Diagrams get them there (`RichBlocks.tsx`).
+- **`URL.canParse`** came with 17 and **`CSS.highlights`** with 17.2. Mermaid asks the first of every
+  link in a diagram. Find in a chat marks its words with the second, and where there is none with two
+  sheets that are cut to them (`lib/chat/findMarks.ts`).
+- **`field-sizing`** came with 26. A message box measures itself without it (`lib/fitTextarea.ts`).
+- **`document.fonts.check`** says yes in every WebKit to a face that is still loading, if something
+  on the page asked for it first. What measures letters waits for `document.fonts.load`.
+
+**Trying one.** An older Playwright brings its own WebKit and drives it on Windows and Linux: 1.33
+has 16.4, 1.44 has 17.4, 1.48 has 18.0, 1.50 has 18.2, 1.55 has 26.0. Install each in a folder of its
+own with `PLAYWRIGHT_BROWSERS_PATH` beside it, and open a built copy of the fixtures in it, built for
+`safari16.4` as the app itself is (`WEBKIT_TARGET` in `apps/desktop/vite.config.ts`): what the
+development server sends is too new for them. Closing the browser may never return there, and a
+picture of a whole page can leave out parts that are moved (17.4, 18.2), so picture one part. If the
+same parts are missing every time, it is the page: take rules away until they are back. Their builds
+for Windows set Timeless Sans a little low (1px at 16px), by the font's Windows metrics, which neither
+a Mac nor an iPhone reads, round the width of every letter, so a text is about a twentieth narrower,
+and 16.4 and 17.4 draw code in Consolas. To compare a screen with the newest engine, compare where its
+boxes lie and how they are painted, not its pixels. 1.33 is a little ahead of Safari 16.4 (it has
+`URL.canParse`): take such a thing away before the page's own scripts run. What they do not have is a
+Mac's window and its typefaces.
 
 ## Verification
 

@@ -62,6 +62,16 @@ export function sourceText(state: ListingState, command: string | null): string 
   }
 }
 
+/** What is still to come: "in a moment", "in 5 minutes", "in 3 hours", then the date. */
+export function ahead(at: number, now = Date.now()): string {
+  const minutes = Math.round((at - now) / 60_000);
+  if (minutes < 1) return "in a moment";
+  if (minutes < 60) return `in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 /** "just now", "5 minutes ago", "3 hours ago", then the date. */
 export function ago(at: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));

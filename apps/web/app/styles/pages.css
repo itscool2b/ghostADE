@@ -1,183 +1,313 @@
 /*
- * Inner pages, in the home page's language: a title in one ink (its second sentence on its own line)
- * that stands on its own, a grey line under it, and flat panels a step off the black page edged
- * with one hairline. Nothing sits above a title.
+ * The inner pages, in the home page's language and composed as Aside's: a title in the middle of the
+ * page, one line under it, at most one thing to do, and then what the page is for, on the white page
+ * and on the one neutral ground. A document has its title beside it instead, which stays while it is
+ * read. None of them has a field of blue: what is blue is the ghost, a mark, or what is chosen.
  */
 .page {
+  --page-room: clamp(var(--sp-14), 6vw, var(--sp-20));
   position: relative;
-  padding-top: var(--sp-24);
+  padding-top: clamp(var(--sp-10), 4.6vw, var(--sp-16));
 }
-
-/* A page's drawing beside its title (pages/sketches.tsx), and where the wing flies in it. */
-.install-art {
-  --wide: 74%;
-  --left: 13%;
-  --top: -1%;
-  width: 220px;
+/* A page that is shorter than the window: the foot still goes to the window's end. */
+body:has(> .page) {
+  display: flex;
+  flex-direction: column;
 }
-.changelog-art {
-  --wide: 52%;
-  --left: 17%;
-  --top: -1%;
-  width: 208px;
+body > .page {
+  flex: 1 0 auto;
 }
-.connect-art {
-  --wide: 42%;
-  --left: 29%;
-  --top: -1%;
-  width: 300px;
-}
-.page-column {
-  max-width: var(--s-text);
-}
-
-/* Wide pages take the page's column, so their titles start where the bar's wordmark does. */
-.page-column-wide {
-  max-width: 1120px;
-}
-
-.page-head,
-.page-head-text {
-  display: grid;
-  gap: var(--sp-5);
-}
-
 .page-head {
-  margin-bottom: var(--sp-20);
+  display: grid;
+  gap: var(--sp-4);
+  margin-bottom: clamp(var(--sp-10), 4.2vw, var(--sp-14));
 }
-
-/* Keep the drawing beside the title even when the lead continues beneath both. */
-.page-head-art {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--sp-10);
-}
-
-.receipt-wing {
-  position: relative;
-  padding-block: var(--sp-4);
-  width: 160px;
-  max-width: 100%;
-}
-/* The room under the wing is for its air, and it throws none here. */
-.receipt-wing .wing {
-  margin-bottom: -24%;
-}
-.page-title,
-.error-page .title,
-.release-month > h2 {
-  font-family: var(--g-sans);
-  font-weight: 400;
-  letter-spacing: var(--s-display-tracking);
+.page-title {
   overflow-wrap: anywhere;
 }
-.page-column-wide .page-head-art .page-title {
-  font-size: var(--t-8);
-  line-height: var(--l-8);
+.page[data-layout="wide"] .page-lead {
+  text-wrap: balance;
 }
-.page-head-art .page-title > span {
-  color: inherit;
+/* The changelog's has a link among its words: not in WebKit 18 (window.css says why). */
+@supports not (field-sizing: content) {
+  .page[data-layout="wide"] .page-lead:has(.text-link) {
+    text-wrap: wrap;
+  }
 }
-.page-lead {
-  max-width: 52ch;
-  text-wrap: pretty;
-}
-
 .page-lead .text-link {
   margin-left: var(--sp-1);
+  font-size: inherit;
+  line-height: inherit;
+}
+/* It is as tall as a finger needs, and its line of text is not. */
+@media (pointer: coarse) {
+  .page-lead .text-link {
+    margin-block: calc((var(--l-4) - var(--s-target)) / 2);
+  }
+}
+/* The one thing to do, and a line that says what it is. */
+.page-act {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-1);
+}
+/* What a page has to say before anything else. */
+.page-status {
+  margin-bottom: var(--sp-6);
+  text-align: center;
+}
+.page-more {
+  margin-top: var(--sp-8);
+  text-align: center;
+}
+/* A name with a hyphen in it that is one word. */
+.unbroken {
+  white-space: nowrap;
 }
 
-/* Text set as prose: the legal pages and the notices. */
-.prose {
+@media (min-width: 1024px) {
+  .page[data-layout="document"] .page-column {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--sp-5);
+    align-items: start;
+  }
+  .page[data-layout="document"] .page-head {
+    position: sticky;
+    top: calc(var(--s-nav-h) + var(--sp-10));
+    padding-right: var(--sp-8);
+  }
+  .page[data-layout="document"] .page-column > :not(.page-head) {
+    grid-column: 2;
+  }
+}
+
+/* --------------------------------------------------------------------------------- parts */
+
+/* A part of a page (parts.tsx): its heading at the left, and beside it its rows. */
+.page-part {
+  display: grid;
+  gap: var(--sp-6);
+  margin-top: var(--page-room);
+}
+.part-head {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-3);
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+.page :is(.part-head, .part-top) h2 {
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
+  text-wrap: balance;
+}
+.part-head h2 + * {
+  margin-top: var(--sp-1);
+}
+.part-body {
+  min-width: 0;
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+.part-body > * + * {
+  margin-top: var(--sp-3);
+}
+:is(.part-head, .page-rows, .part-body) a:not(.text-link) {
+  color: var(--s-blue);
+  text-decoration-color: var(--s-ghost);
+  text-underline-offset: 3px;
+}
+:is(.part-head, .page-rows, .part-body) a:not(.text-link):hover {
+  text-decoration-color: currentColor;
+}
+.part-top {
+  display: grid;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-6);
+}
+.part-top p {
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-wrap: pretty;
+}
+@media (min-width: 1024px) {
+  .page-part,
+  .part-top {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    column-gap: var(--sp-16);
+  }
+  .part-top {
+    align-items: first baseline;
+  }
+}
+
+.page-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.page-row {
+  display: grid;
+  grid-template-columns: var(--sp-5) minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-4);
+  padding-block: var(--sp-5);
+  border-top: 1px solid var(--s-line);
+}
+.page-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.page-row:last-child {
+  padding-bottom: 0;
+}
+.row-mark {
+  display: grid;
+  place-items: center;
+  height: var(--l-0);
+  color: var(--s-ink);
+}
+.row-mark svg {
+  width: var(--sp-5);
+  height: var(--sp-5);
+}
+.page-row strong {
+  color: var(--s-ink);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
+.row-text {
+  grid-column: 2;
+  max-width: 62ch;
+}
+
+.ticks {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
   color: var(--s-ink);
   font-size: var(--t-3);
   line-height: var(--l-3);
+  list-style: none;
 }
-
-/* The document and admin surfaces retain their own reading panels. */
-:where(.admin-root)
-  :is(
-    .admin-card,
-    .stat,
-    .chart,
-    .ranking,
-    .table-wrap,
-    .connect,
-    .editor-preview,
-    .editor-publish
-  ),
-.page-column > .prose {
-  box-sizing: border-box;
-  border-radius: var(--r);
-  background-color: var(--s-panel);
-  box-shadow: inset 0 0 0 1px var(--s-line);
+.ticks li {
+  display: grid;
+  grid-template-columns: var(--sp-5) minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+/* In the middle of its line, its disc on the text's edge. */
+.tick-mark {
+  width: var(--sp-5);
+  height: var(--l-3);
+  margin-left: calc(var(--sp-1) / -2);
+  fill: var(--s-ghost);
+}
+.tick-mark path {
+  fill: none;
+  stroke: var(--s-ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* -------------------------------------------------------------------------------- prose */
 
+/* Text that is read through: the legal pages, the notices, and a text being edited. */
+.prose {
+  color: var(--s-soft);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+}
+.page[data-layout="document"] .page-column > .prose {
+  max-width: var(--s-text);
+}
 .prose > * + *,
 .legal-body > * + * {
   margin-top: var(--sp-4);
 }
-
 .prose h2 {
   margin-top: var(--sp-10);
   color: var(--s-ink);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-family: var(--s-display);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
+  text-wrap: balance;
+  scroll-margin-top: var(--sp-4);
 }
-
 .prose h2:first-child {
   margin-top: 0;
 }
-
-.prose h3 {
-  margin-top: var(--sp-8);
-  color: var(--s-ink);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
-  font-weight: 500;
+.prose h2:focus {
+  outline: none;
 }
-
+.prose h3 {
+  margin-top: var(--sp-6);
+  color: var(--s-ink);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+  text-wrap: balance;
+}
 .prose ul,
 .prose ol {
   padding-left: var(--sp-5);
 }
-
 .prose li + li {
   margin-top: var(--sp-2);
 }
-
+.prose li::marker {
+  color: var(--s-mark);
+}
 .prose a:not(.text-link) {
-  color: var(--s-ink);
-  text-decoration-color: var(--s-faint);
+  color: var(--s-blue);
+  text-decoration-color: var(--s-ghost);
   text-underline-offset: 3px;
 }
-
+.prose a:not(.text-link):hover {
+  text-decoration-color: currentColor;
+}
 .prose strong {
   color: var(--s-ink);
   font-weight: 500;
 }
-
-/* A command or a file name breaks where it must: on a phone it is wider than its panel. */
-.prose code {
+/* A command or a file name breaks where it must: on a phone it is wider than its column. */
+.prose code,
+.change code,
+.page-commands code {
   overflow-wrap: anywhere;
   padding: 0 var(--sp-1);
   border-radius: var(--r-xs);
-  background-color: var(--s-card);
+  background-color: var(--s-stage);
+  color: var(--s-ink);
   font-family: var(--g-mono);
   font-size: 0.88em;
 }
-
 .prose .note {
   color: var(--s-soft);
 }
-
 /*
  * The notices: the catalogue's text as written, in the mono face, keeping its own line breaks. At
- * 12px a license's 80-column lines fit the document column whole; the next size's line spaces them.
+ * this size a license's 80-column lines fit the document's column whole.
  */
 .notices {
   margin: 0;
@@ -185,258 +315,639 @@
   font-family: var(--g-mono);
   font-size: var(--t-1);
   line-height: var(--l-2);
+  letter-spacing: -0.02em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.page-column > .prose {
-  padding: var(--sp-10);
-}
+/* --------------------------------------------------------------------------------- rail */
 
-.prose-sections {
+/* What a long page is made of (rail.tsx), beside it where there is room, with the ghost at the part
+   that is being read. */
+.rail {
+  display: none;
+}
+.rail nav {
+  position: relative;
   display: grid;
-  margin-top: var(--sp-12);
+  align-content: start;
 }
-
-/* Notes below installers and plans share their alignment with the rows above. */
-.prose-section {
-  border-top: 1px solid var(--s-line);
-  padding-block: var(--sp-10);
+.rail a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--sp-8);
+  padding-block: var(--sp-1);
+  padding-left: var(--sp-10);
+  box-sizing: border-box;
   color: var(--s-soft);
-  text-wrap: pretty;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-decoration: none;
+  transition: color var(--d-fast) var(--s-swift);
 }
-.prose-section > h2 {
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  letter-spacing: var(--s-tracking);
+.rail a:is(:hover, [aria-current]) {
+  color: var(--s-ink);
 }
-.prose-section .text-link {
-  min-height: var(--s-target);
+.rail a[aria-current] {
+  font-weight: 500;
 }
-@media (min-width: 768px) {
-  .page-column-wide .prose-section {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-    column-gap: var(--sp-8);
-    align-items: start;
-    justify-items: start;
+.rail-ghost {
+  position: absolute;
+  top: calc(50% - 13px);
+  left: var(--sp-1);
+  width: 26px;
+}
+@media (min-width: 1024px) {
+  .rail {
+    display: block;
+    max-height: calc(100svh - var(--s-nav-h) - var(--sp-20));
+    overflow-y: auto;
+    scrollbar-width: none;
   }
-  .page-column-wide .prose-section > :not(h2) {
-    grid-column: 2;
+  .page-head .rail {
+    max-height: calc(100svh - var(--s-nav-h) - 13rem);
+    margin-top: var(--sp-3);
   }
-  .page-column-wide .prose-section h2 + * {
-    margin-top: 0;
+  .page-head .rail a {
+    min-height: var(--sp-7);
   }
 }
-.prose-section > :where(p, ul, ol) {
-  max-width: var(--s-text);
+@media (pointer: coarse) {
+  .rail a,
+  .page-head .rail a {
+    min-height: var(--s-target);
+  }
 }
 
 /* ----------------------------------------------------------------------------- download */
 
-.installer-group .os-glyph {
-  width: var(--sp-6);
-  height: var(--sp-6);
-  margin-right: var(--sp-3);
-  vertical-align: middle;
+/*
+ * A column for each system: how it is installed, drawn on the neutral ground, its name, and its
+ * installers. The ghost sits on the visitor's own window, and on the one pointed at.
+ */
+.installers {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-10) var(--sp-5);
+  scroll-margin-top: var(--sp-2);
 }
-.download-name {
-  color: var(--s-ink);
+.installer-group {
+  min-width: 0;
+  scroll-margin-top: var(--sp-2);
+}
+/* It stands over the columns, outside their box. */
+.installers > .thread {
+  overflow: visible;
+}
+.installer-stage {
+  display: grid;
+  place-items: end center;
+  height: clamp(168px, 14vw, 192px);
+  overflow: hidden;
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+}
+.installer-ghost {
+  position: absolute;
+  right: var(--sp-5);
+  bottom: calc(100% - var(--sp-1));
+  width: 56px;
+}
+.installer-group h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
   font-size: var(--t-5);
   line-height: var(--l-5);
-  font-weight: 500;
-  letter-spacing: -0.02em;
 }
-
-.download-sub {
-  margin-top: var(--sp-1);
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
+.installer-group h2 .os-glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
-
-.data-rows {
-  display: grid;
-  align-content: start;
-}
-
-.data-row {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: var(--sp-4);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--s-line);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-
-.data-row dt {
-  color: var(--s-soft);
-}
-
-.data-row dd {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--s-ink);
-}
-
-.download-status {
+.installer-sub {
   margin-bottom: var(--sp-4);
-}
-
-.release-notes {
-  white-space: pre-line;
-}
-
-/* --------------------------------------------------------------------------------- plus */
-
-.changes {
-  display: grid;
-  gap: var(--sp-6);
-}
-
-.release-month {
-  padding-block: var(--sp-8);
-}
-@media (min-width: 1024px) {
-  .changes .release-month {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
-    align-items: start;
-    gap: 0 var(--sp-10);
-    border-top: 1px solid var(--s-line);
-  }
-  .changes .release-month > h2:first-child {
-    position: sticky;
-    top: calc(var(--s-nav-h) + var(--sp-10));
-    border: 0;
-  }
-  .release-entry {
-    grid-column: 2;
-  }
-  .changes .release-month .release-entry:first-of-type {
-    padding-top: 0;
-  }
-  .release-entry .release-meta {
-    position: sticky;
-    top: calc(var(--s-nav-h) + var(--sp-10));
-    align-self: start;
-  }
-}
-
-.changes .release-month > h2 {
-  padding-bottom: var(--sp-6);
-  border-bottom: 1px solid var(--s-line);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-  font-weight: 400;
-}
-
-.release-entry {
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: var(--sp-10);
-  padding: var(--sp-6) 0;
-}
-
-.release-entry:last-child {
-  padding-bottom: 0;
-}
-
-.release-entry + .release-entry {
-  border-top: 1px solid var(--s-line);
-}
-
-.release-meta {
-  display: grid;
-  align-content: start;
-  gap: var(--sp-1);
-  font-variant-numeric: tabular-nums;
   color: var(--s-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
 }
-
-.release-meta h3 {
+.installer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--sp-4);
+  padding-block: var(--sp-3);
+  border-top: 1px solid var(--s-line);
+}
+.installer > .btn {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.installer h3 {
   color: var(--s-ink);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
+.installer > p,
+.installer-more {
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.installer > p:last-child {
+  grid-column: 1 / -1;
+}
+/* What a system's installers need, and what each one's checksum is. */
+.installer-more {
+  border-top: 1px solid var(--s-line);
+}
+.installer-more summary {
+  min-height: var(--sp-12);
+}
+.installer-more summary:hover {
+  color: var(--s-ink);
+}
+.installer-more dl {
+  display: grid;
+  gap: var(--sp-3);
+  padding-block: var(--sp-3) var(--sp-5);
+}
+.installer-more dt {
+  color: var(--s-ink);
+}
+.installer-more :is(dt, dd) {
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+  overflow-wrap: anywhere;
+}
+.installer-more dd {
+  margin-top: var(--sp-1);
+}
+/* The three commands, each under what it is for. */
+.page-commands {
+  display: grid;
+  gap: var(--sp-3);
+}
+.page-commands dd {
+  margin-top: var(--sp-1);
+}
+.page-commands code {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r);
+}
+.release-notes {
+  color: var(--s-ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+}
+
+/*
+ * The drawings (install-art.tsx): a window that comes up out of the stage's lower edge. Its colours
+ * are the page's own, and it stands finished.
+ */
+.how {
+  position: relative;
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: min(232px, 100% - 2 * var(--sp-5));
+  height: 112px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--s-raised);
+  box-shadow: var(--m-float);
+  color: var(--s-ink);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+  font-weight: 500;
+}
+.how-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+}
+.how-bar svg {
+  scale: 0.84;
+  transform-origin: 100% 50%;
+  fill: none;
+  stroke: var(--s-line-strong);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* A Mac has its buttons at the left, and a window's name in the middle of it. */
+[data-system="macos"] .how-bar span {
+  position: absolute;
+  inset-inline: 0;
+  text-align: center;
+}
+[data-system="macos"] .how-bar svg {
+  transform-origin: 0 50%;
+  fill: var(--s-pale);
+  stroke: none;
+}
+.how-setup {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 62px;
+}
+.how-tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--sp-10);
+  height: var(--sp-10);
+  border-radius: var(--r);
+  background: var(--s-stage);
+}
+.how-step {
+  display: grid;
+  flex: 1;
+  gap: var(--sp-2);
+}
+.how-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--s-stage);
+}
+.how-progress i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--s-mark);
+  transform-origin: 0 50%;
+}
+.how-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-5);
+  height: 66px;
+}
+.how-image > .glyph {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  margin-bottom: var(--sp-5);
+  color: var(--s-mark);
+}
+.how-item {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  gap: var(--sp-1);
+}
+.how-folder {
+  width: var(--sp-10);
+  height: var(--sp-10);
+  padding: calc(var(--sp-1) / 2) 0;
+  box-sizing: border-box;
+}
+.how-folder path {
+  fill: var(--s-mark);
+}
+.how-folder path:last-child {
+  fill: var(--s-ghost);
+}
+.how-dragged {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+}
+.how-shell {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+  padding-top: var(--sp-1);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.how-typed {
+  clip-path: inset(0);
+}
+.how-typed:first-child::before {
+  content: "$ ";
+  color: var(--s-mark);
+}
+.how-answer {
+  color: var(--s-green);
+}
+
+/* ---------------------------------------------------------------------------- changelog */
+
+/* Jump straight to a month. The distance can be dozens of screens. */
+html:has(.archive) {
+  scroll-behavior: auto;
+}
+.archive {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
+  column-gap: var(--sp-5);
+  align-items: start;
+  border-top: 1px solid var(--s-line);
+  scroll-margin-top: var(--sp-4);
+}
+.archive .rail {
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-6));
+  margin-top: var(--sp-6);
+}
+.month-menu,
+.month-return {
+  display: none;
+}
+.month-menu summary {
+  min-height: var(--s-target);
   font-size: var(--t-3);
   line-height: var(--l-3);
   font-weight: 500;
 }
-
+.month-menu nav {
+  display: grid;
+  padding-bottom: var(--sp-3);
+}
+.month-menu a {
+  display: flex;
+  align-items: center;
+  min-height: var(--s-target);
+  color: var(--s-soft);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  text-decoration: none;
+}
+.release-month {
+  padding-top: var(--sp-7);
+}
+.release-month + .release-month {
+  margin-top: var(--sp-10);
+  border-top: 1px solid var(--s-line);
+}
+.release-month > h2 {
+  margin-bottom: var(--sp-5);
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-6);
+  scroll-margin-top: var(--sp-2);
+}
+.release-month > h2:focus {
+  outline: none;
+}
+.release-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 7fr);
+  gap: var(--sp-3) var(--sp-5);
+  padding-block: var(--sp-6);
+  border-top: 1px solid var(--s-line);
+}
+.release-meta {
+  align-self: start;
+  position: sticky;
+  top: calc(var(--s-nav-h) + var(--sp-6));
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-variant-numeric: tabular-nums;
+}
+.release-meta h3 {
+  color: var(--s-ink);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
 .change-list {
   display: grid;
-  gap: var(--sp-6);
-  margin: 0;
+  gap: var(--sp-5);
   padding: 0;
   list-style: none;
 }
-
-/* A change: what it is in ink, why in grey, and its pull request at the row's end. */
+/* A change: what it is on its own line in ink, why under it, and its pull request at the end. */
 .change {
   display: grid;
-  grid-template-columns: minmax(0, var(--s-text)) max-content;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: baseline;
   gap: var(--sp-6);
+  scroll-margin-top: var(--sp-10);
 }
-
 .change p {
+  max-width: 68ch;
   overflow-wrap: anywhere;
   color: var(--s-soft);
   font-size: var(--t-3);
   line-height: var(--l-3);
   text-wrap: pretty;
 }
-
+.change :is(strong, p > span) {
+  display: block;
+}
 .change strong {
   color: var(--s-ink);
   font-weight: 500;
 }
-
-.change code {
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-xs);
-  background-color: var(--s-card);
-  font-family: var(--g-mono);
-  font-size: 0.88em;
+.change p > span {
+  margin-top: calc(var(--sp-1) / 2);
 }
-
 .change-pull {
   color: var(--s-soft);
-  font-family: var(--g-mono);
   font-size: var(--t-2);
   line-height: var(--l-3);
-  text-decoration: underline;
-  text-decoration-color: var(--s-faint);
+  font-variant-numeric: tabular-nums;
+  text-decoration-color: var(--s-ghost);
   text-underline-offset: 3px;
   transition: color var(--d-fast) var(--s-swift);
 }
-
 .change-pull:hover {
   color: var(--s-ink);
   text-decoration-color: currentColor;
 }
-
-@media (prefers-reduced-motion: reduce) {
+/* A finger may miss the number by half a line. */
+@media (pointer: coarse) {
   .change-pull {
-    transition: none;
+    position: relative;
   }
+  .change-pull::after {
+    position: absolute;
+    inset: calc((var(--l-3) - var(--s-target)) / 2) calc(var(--sp-2) * -1);
+    content: "";
+  }
+}
+/* The one a link leads to. */
+.change:target {
+  border-radius: var(--r-xs);
+  background: var(--s-chosen);
+  outline: var(--sp-3) solid var(--s-chosen);
+}
+
+/* --------------------------------------------------------------------------------- plus */
+
+/*
+ * The two plans as Jack & Jill's: two white cards on the neutral ground, each with its price, the
+ * largest thing in it, and a place for every connection there may be, with a ghost in those it has.
+ */
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+}
+.tier {
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr) auto;
+  gap: 0 var(--sp-6);
+  padding: var(--sp-6);
+  border-radius: var(--r-card);
+  background: var(--s-raised);
+}
+.tier h3 {
+  color: var(--s-ink);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+}
+.tier-price {
+  margin-top: var(--sp-3);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.tier-price strong {
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-7);
+}
+.tier-price span {
+  display: block;
+}
+.places {
+  display: grid;
+  grid-area: 1 / 2 / 3 / 3;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: calc(var(--sp-1) * 1.5);
+  width: clamp(120px, 12vw, 160px);
+}
+.place {
+  fill: var(--s-ghost);
+  overflow: visible;
+}
+/* One that is still to be had. */
+.place[data-open] {
+  fill: var(--s-line);
+}
+.tier .ticks {
+  grid-column: 1 / -1;
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--s-line);
+}
+
+/* ---------------------------------------------------------------------------- thank you */
+
+.page-art {
+  width: clamp(80px, 8vw, 112px);
+  margin-bottom: var(--sp-1);
+}
+.done-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin: 0;
+  padding: var(--sp-4);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+  list-style: none;
+}
+.done-cards li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--sp-1);
+  padding: var(--sp-5);
+  border-radius: var(--r-card);
+  background: var(--s-raised);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+.done-cards .row-mark {
+  width: var(--sp-10);
+  height: var(--sp-10);
+  margin-bottom: var(--sp-3);
+  border-radius: 50%;
+  background: var(--s-stage);
+}
+.done-cards h3 {
+  color: var(--s-ink);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
 }
 
 /* -------------------------------------------------------------------------------- error */
 
 /*
- * A page that is not there, or failed (error-page.tsx): the wing, what happened and the way on,
- * alone in the middle of the screen under the bar; the foot waits below.
+ * A page that is not there, or failed (error-page.tsx): alone in the middle of the window, under
+ * its number, with the ghost for the zero.
  */
 .page.error-page {
   display: grid;
   align-content: center;
   box-sizing: border-box;
   min-height: calc(100svh - var(--s-nav-h));
-  padding-block: var(--sp-16);
+  padding-block: var(--sp-12);
 }
-
+.error-code {
+  --t-9: min(34vw, 26svh, 184px);
+  display: flex;
+  justify-content: center;
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-9);
+  line-height: var(--l-9);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: 0;
+}
+.error-slot {
+  position: relative;
+  width: 0.82em;
+}
+.error-ghost {
+  width: 0.8em;
+}
+.error-slot .error-ghost {
+  position: absolute;
+  top: 0.13em;
+  left: 0.01em;
+}
+.error-page .title {
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
+}
 .error-actions {
   display: flex;
   flex-wrap: wrap;
@@ -444,55 +955,205 @@
   gap: var(--sp-3);
   margin-top: var(--sp-3);
 }
-
-/* ---------------------------------------------------------------------------- responsive */
-
-@media (max-width: 1023px) {
-  .page {
-    padding-top: var(--sp-16);
-  }
-
-  .page-head-art {
-    grid-template-columns: minmax(0, 1fr) min(29%, 220px);
-    gap: var(--sp-6);
-  }
-
-  .page-art {
-    justify-self: end;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .release-entry {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-  }
-
-  .release-meta {
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    align-items: baseline;
+/*
+ * Where the ghost is when it has left the number: on the first four, over the last one's shoulder,
+ * or beside it, small. It only ever moves while there is nothing of it to see.
+ */
+.error-slot[data-at="first"] .error-ghost {
+  top: -0.1em;
+  left: -0.42em;
+  width: 0.34em;
+}
+.error-slot[data-at="last"] .error-ghost {
+  top: -0.14em;
+  left: 1.06em;
+  width: 0.34em;
+}
+.error-slot[data-at="beside"] .error-ghost {
+  top: 0.58em;
+  left: 1.44em;
+  width: 0.3em;
+}
+/* A window the number fills leaves no room beside it: there it is small in its own place. */
+@media (max-width: 519px) {
+  .error-slot[data-at="beside"] .error-ghost {
+    top: 0.5em;
+    left: 0.24em;
+    width: 0.34em;
   }
 }
 
-@media (max-width: 639px) {
-  .page {
-    padding-top: var(--sp-12);
-  }
+/* ------------------------------------------------------------------------------- motion */
 
-  .page-head {
-    margin-bottom: var(--sp-10);
+@media (prefers-reduced-motion: no-preference) {
+  .rail {
+    scroll-behavior: smooth;
   }
-
-  .page-column > .prose {
-    padding: var(--sp-6);
+  /* Each plan's ghosts come one after another; the places that stay empty are there already. */
+  html.js .place:not([data-open]) {
+    animation: place-in var(--d-soft) var(--s-spring) calc(350ms + var(--i) * 38ms) backwards;
   }
+  /* The drawings, each played once where the ghost comes to, and back to how it stood. */
+  .installer-group[data-on] .how-progress i {
+    animation: how-fill 2300ms var(--s-draw) 500ms backwards;
+  }
+  .installer-group[data-on] .how-dragged {
+    animation: how-drag 1500ms var(--s-camera) 700ms;
+  }
+  .installer-group[data-on] .how-folder {
+    animation: how-take var(--d-soft) var(--s-out) 1880ms;
+  }
+  .installer-group[data-on] .how-typed {
+    animation: how-type 620ms steps(16) 500ms backwards;
+  }
+  .installer-group[data-on] .how-typed + .how-typed {
+    animation-timing-function: steps(24);
+    animation-duration: 900ms;
+    animation-delay: 1180ms;
+  }
+  .installer-group[data-on] .how-answer {
+    animation: how-answer var(--d-fast) linear 2300ms backwards;
+  }
+}
+@keyframes place-in {
+  from {
+    fill: var(--s-stage);
+    scale: 0.6;
+  }
+}
+@keyframes how-fill {
+  from {
+    scale: 0 1;
+  }
+  30% {
+    scale: 0.42 1;
+  }
+  52% {
+    scale: 0.5 1;
+  }
+}
+/* From its tile over to the folder, which is half the window and an arrow away, and in. */
+@keyframes how-drag {
+  from {
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+    translate: 0;
+  }
+  80% {
+    opacity: 1;
+    translate: calc(50cqw + 30px) -3px;
+    scale: 0.9;
+  }
+  to {
+    opacity: 0;
+    translate: calc(50cqw + 30px) 6px;
+    scale: 0.3;
+  }
+}
+@keyframes how-take {
+  40% {
+    scale: 1.12;
+  }
+}
+@keyframes how-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes how-answer {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail a,
+  .change-pull {
+    transition: none;
+  }
+}
 
+/* --------------------------------------------------------------------------- responsive */
+
+@media (max-width: 1023px) {
+  /* A plan has its name to itself, and the price beside the places. */
+  .tier {
+    grid-template-rows: auto auto auto;
+    padding: var(--sp-5);
+  }
+  .tier h3 {
+    grid-column: 1 / -1;
+  }
+  .places {
+    grid-area: 2 / 2 / 3 / 3;
+    width: 112px;
+    margin-top: var(--sp-3);
+  }
+  .done-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .done-cards li {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--sp-4);
+  }
+  .done-cards .row-mark {
+    grid-row: 1 / span 2;
+    margin-bottom: 0;
+  }
+  /* The systems stand one under another, each with its drawing beside its installers. */
+  .installers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .installer-group {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+    column-gap: var(--sp-6);
+    align-content: start;
+  }
+  .installer-group > :not(.installer-stage) {
+    grid-column: 2;
+  }
+  .installer-stage {
+    grid-row: 1 / span 6;
+    align-self: start;
+  }
+  .installer-group h2 {
+    margin-top: 0;
+  }
+  .archive {
+    display: block;
+  }
+  .month-menu {
+    display: block;
+    padding: var(--sp-2) 0;
+    border-bottom: 1px solid var(--s-line);
+  }
+  .month-return {
+    display: inline-flex;
+    min-height: var(--s-target);
+  }
+}
+@media (max-width: 743px) {
+  .installer-group {
+    display: block;
+  }
+  .installer-group h2 {
+    margin-top: var(--sp-5);
+  }
+  .release-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .release-meta {
+    position: static;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
   .change {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--sp-1);
   }
-
   .change-pull {
     display: inline-flex;
     align-items: center;
@@ -500,330 +1161,56 @@
     min-width: var(--s-target);
     min-height: var(--s-target);
   }
-
-  .installer .data-row {
+  .tiers,
+  .done-cards {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-}
-
-.installer-group {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: var(--sp-8);
-  border-top: 1px solid var(--s-line);
-  padding-block: var(--sp-8);
-}
-.installer .btn-quiet {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--s-line-strong);
-}
-.installer .btn-quiet:where(:not(:disabled)):hover {
-  background: var(--s-quiet);
-}
-.installer-group .download-name {
-  font-family: var(--g-sans);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-  font-weight: 400;
-}
-.installer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 var(--sp-4);
-}
-.installer + .installer {
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-5);
-  border-top: 1px solid var(--s-line);
-}
-.installer-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-  margin-right: var(--sp-5);
-}
-.installer-heading h3 {
-  font-weight: 500;
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-}
-.installer .btn,
-.installer summary,
-.month-menu summary,
-.archive nav a,
-.month-return {
-  min-height: var(--s-target);
-}
-.installer-heading span,
-.installer details,
-.plans p,
-.plans th:first-child {
-  color: var(--s-soft);
-}
-.installer-heading span,
-.installer details {
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-.installer .mono {
-  overflow-wrap: anywhere;
-}
-.installer details {
-  grid-column: 1 / -1;
-}
-.installer summary {
-  width: fit-content;
-}
-.installer summary:hover,
-.archive nav a:is(:hover, [aria-current]) {
-  color: var(--s-ink);
-}
-.installer .data-rows {
-  margin-block: var(--sp-4);
-}
-.page-column-wide:has(.plans) {
-  max-width: var(--s-narrow);
-}
-.plans h2,
-.month-menu summary {
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  font-weight: 500;
-}
-.plans p {
-  margin-block: var(--sp-3) var(--sp-8);
-  max-width: var(--s-text);
-}
-.plans table {
-  border-collapse: collapse;
-  table-layout: fixed;
-  width: 100%;
-  text-align: left;
-}
-.plans :is(th, td) {
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-  border-bottom: 1px solid var(--s-line);
-  padding: var(--sp-5) var(--sp-3);
-  overflow-wrap: anywhere;
-}
-.plans thead th,
-.plans tbody tr:first-child td {
-  font-family: var(--g-sans);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
-}
-.plans tbody tr:last-child > * {
-  border-bottom: 0;
-}
-.plans td span {
-  display: block;
-  color: var(--s-soft);
-}
-.routes {
-  stroke-width: 0.7;
-  opacity: 0.75;
-}
-/* Jump straight to a month. The distance can be dozens of screens. */
-html:has(.archive) {
-  scroll-behavior: auto;
-}
-.archive {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
-  gap: var(--sp-12);
-  align-items: start;
-}
-.archive nav {
-  display: grid;
-  align-content: start;
-}
-.archive nav a {
-  text-decoration: none;
-  display: flex;
-  align-items: center;
-  color: var(--s-soft);
-}
-.month-index {
-  position: sticky;
-  top: calc(var(--s-nav-h) + var(--sp-8));
-  padding-left: var(--sp-8);
-  max-height: 70svh;
-  overflow-y: auto;
-}
-.bookmark {
-  position: absolute;
-  top: var(--sp-1);
-  left: 0;
-  width: var(--sp-4);
-  fill: none;
-  stroke: var(--s-ink);
-  stroke-width: 3;
-  transform: translateY(calc(var(--month, 0) * var(--s-target)));
-}
-.month-menu,
-.month-return {
-  display: none;
-}
-.archive .changes .release-month {
-  display: block;
-}
-.archive .changes .release-month > h2:first-child {
-  position: static;
-  scroll-margin-top: calc(var(--s-nav-h) + var(--sp-8));
-}
-.archive .release-entry {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr);
-  padding-block: var(--sp-8);
-}
-.error-illustration {
-  position: relative;
-  width: 85%;
-}
-.error-illustration > .wing {
-  position: absolute;
-  top: 12%;
-  left: 18%;
-  width: 64%;
-}
-.error-page .wrap {
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  text-align: left;
-  justify-items: start;
-}
-.error-illustration {
-  grid-row: 1 / 3;
-}
-.error-actions {
-  grid-column: 2;
-}
-.error-page .title {
-  align-self: end;
-}
-.error-page .error-actions {
-  align-self: start;
-}
-.receipt-wing:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-block: 1px dashed var(--s-line-strong);
-  transform: rotate(-6deg);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .bookmark {
-    transition: transform var(--d-rail) var(--s-glide);
-  }
-  html.js .changelog-sketch[data-revealed] .leaf {
-    transform-origin: 104px 104px;
-    animation: page-turn var(--d-arrive) var(--s-out) both;
-  }
-}
-@keyframes page-turn {
-  from {
-    transform: skewY(-8deg) scaleX(-1);
-  }
-}
-@media (max-width: 1023px) {
-  .archive {
-    display: block;
-  }
-  .month-index {
-    display: none;
-  }
-  .month-menu {
-    display: block;
-    border-block: 1px solid var(--s-line);
-    padding: var(--sp-3) 0;
-  }
-  .month-return {
-    display: inline-flex;
-    align-items: center;
-  }
-  .archive .release-entry {
-    grid-template-columns: minmax(0, 1fr);
+    padding: var(--sp-3);
     gap: var(--sp-3);
   }
+  .done-cards li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--sp-5);
+  }
+  .done-cards .row-mark {
+    grid-row: auto;
+    margin-bottom: var(--sp-3);
+  }
 }
-@media (max-width: 767px) {
-  .page-head-art .page-title {
-    font-size: var(--t-8);
-    line-height: var(--l-8);
-  }
-  .page-head-art {
-    grid-template-columns: minmax(0, 1fr) min(29%, 120px);
-    gap: var(--sp-4);
-  }
-  .page-head-art .page-head-text {
-    display: contents;
-  }
-  .page-head-art .page-lead {
-    grid-column: 1 / -1;
-  }
-  .page-head-art .page-art {
-    grid-area: 1 / 2;
-  }
-  .installer-group {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-    padding-block: var(--sp-5);
-  }
-  .installer-heading {
-    display: grid;
-    margin-right: 0;
-  }
-  .installer-heading h3 {
-    font-size: var(--t-3);
-    line-height: var(--l-3);
-  }
-  .installer-heading .mono {
-    font-size: var(--t-1);
-    line-height: var(--l-1);
-  }
-  .installer .btn {
-    padding-inline: var(--sp-3);
-  }
-  .plans :is(th, td) {
-    padding: var(--sp-3) var(--sp-1);
-  }
-  .plans tbody tr,
-  .plans thead tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .plans thead td {
-    display: none;
-  }
-  .plans tbody th {
-    grid-column: 1 / -1;
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-  .plans thead th,
-  .plans tbody tr:first-child td {
-    font-size: var(--t-5);
-    line-height: var(--l-5);
-  }
-  .error-page .wrap {
-    grid-template-columns: minmax(0, 1fr);
-    text-align: center;
-    justify-items: center;
-  }
-  .error-page .error-actions,
-  .error-illustration {
-    grid-area: auto;
-  }
-  .error-illustration {
-    max-width: 320px;
+@media (max-width: 359px) {
+  .places {
+    grid-area: 3 / 1 / 4 / 3;
   }
 }
 
-.change:target {
-  background: var(--s-panel);
-  outline: var(--sp-2) solid var(--s-panel);
+/*
+ * High contrast paints over the white of a card and the ground it stands on: there it has an edge, as
+ * has the entry a link leads to. The ghost of the rail stands on the fill of what is being read.
+ */
+@media (forced-colors: active) {
+  .rail a[aria-current] {
+    border-radius: var(--r-xs);
+  }
+  .rail a[aria-current] .g-ghost {
+    color: HighlightText;
+  }
+  .change:target {
+    outline: 2px solid Highlight;
+    outline-offset: var(--sp-3);
+  }
+  /* A place still to be had is hollow beside those that are taken. */
+  .place {
+    fill: CanvasText;
+  }
+  .place[data-open] {
+    fill: none;
+    stroke: CanvasText;
+    stroke-width: 40px;
+  }
+  .tier,
+  .done-cards li,
+  .installer-stage {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }

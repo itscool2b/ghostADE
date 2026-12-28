@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { BellDrawing } from "../art/Drawings";
+import { MakeRoom } from "../MakeRoom";
 import { Popover } from "./Popover";
 
 /** One notice in the panel: a list item (a toast's row, an agent's update, the repair notice). */
@@ -83,9 +85,9 @@ const FOCUSABLE =
 export function Notifications({ items }: { readonly items: readonly NoticeItem[] }) {
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState(false);
-  // While the panel is open, whatever arrives is seen as it arrives.
+  // While the panel is open, whatever arrives is seen as it arrives, before the bell is drawn.
   const keys = items.map((item) => item.key).join("\n");
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || keys === "") return;
     setSeen((current) => {
       const next = new Set(current);
@@ -187,6 +189,7 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
       <h2 className="chat-inbox-title" ref={title} tabIndex={-1}>
         Notifications
       </h2>
+      <MakeRoom list={list} parts=".chat-inbox-list > li" order={keys} />
       {items.length > 0 ? (
         <ul
           className="chat-inbox-list"
@@ -200,7 +203,10 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
           ))}
         </ul>
       ) : (
-        <p className="chat-inbox-empty">No notifications.</p>
+        <div className="chat-inbox-empty" data-boil-host="">
+          <BellDrawing />
+          <p>No notifications.</p>
+        </div>
       )}
     </Popover>
   );

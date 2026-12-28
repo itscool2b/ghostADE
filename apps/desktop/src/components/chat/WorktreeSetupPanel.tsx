@@ -7,6 +7,7 @@ import type {
   WorktreeSetupResult,
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
+import { bringIntoView } from "../../lib/hooks";
 import { type WorktreeSetupApi, worktreeSetupApi } from "../../lib/worktreeSetup";
 import { TerminalSheet } from "../TerminalSheet";
 
@@ -32,7 +33,7 @@ export function WorktreeSetupPanel({
   const [review, setReview] = useState<WorktreeSetupPreview | null>(null);
   const [result, setResult] = useState<WorktreeSetupResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [stored, setStored] = useState(false);
   const [busy, setBusy] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const live = useRef(false);
@@ -82,7 +83,7 @@ export function WorktreeSetupPanel({
     acting.current = true;
     setBusy(true);
     setError(null);
-    setNotice(null);
+    setStored(false);
     try {
       await action();
     } catch (failure) {
@@ -122,17 +123,12 @@ export function WorktreeSetupPanel({
         it, and what Run starts. Kept on this device.
       </p>
       {error ? (
-        <p className="git-warning" role="alert">
+        <p ref={bringIntoView} className="git-warning" role="alert">
           {error}
         </p>
       ) : null}
-      {notice ? (
-        <p className="git-note" role="status">
-          {notice}
-        </p>
-      ) : null}
       {!saved && !error ? (
-        <p className="git-note" role="status">
+        <p className="git-note g-slow" role="status">
           Loading setup…
         </p>
       ) : null}
@@ -146,7 +142,7 @@ export function WorktreeSetupPanel({
               if (live.current) {
                 setSaved(value);
                 setResult(null);
-                setNotice("Setup saved on this device.");
+                setStored(true);
               }
             });
           }}
@@ -158,6 +154,7 @@ export function WorktreeSetupPanel({
               <textarea
                 className="g-textarea worktree-setup-lines"
                 value={files}
+                spellCheck={false}
                 disabled={busy}
                 maxLength={32768}
                 rows={3}
@@ -189,6 +186,7 @@ export function WorktreeSetupPanel({
                 <textarea
                   className="g-textarea worktree-setup-lines"
                   value={args}
+                  spellCheck={false}
                   disabled={busy}
                   maxLength={32768}
                   rows={2}
@@ -220,6 +218,7 @@ export function WorktreeSetupPanel({
                 <textarea
                   className="g-textarea worktree-setup-lines"
                   value={runArgs}
+                  spellCheck={false}
                   disabled={busy}
                   maxLength={32768}
                   rows={2}
@@ -236,6 +235,11 @@ export function WorktreeSetupPanel({
             </p>
           </div>
           <div className="git-actions">
+            {stored && !dirty ? (
+              <p className="git-note" role="status">
+                Setup saved on this device.
+              </p>
+            ) : null}
             <button
               className="g-button"
               type="button"
@@ -263,7 +267,11 @@ export function WorktreeSetupPanel({
         </form>
       ) : null}
       {review ? (
-        <section className="git-review worktree-setup-review" aria-label="Review worktree setup">
+        <section
+          ref={bringIntoView}
+          className="git-review worktree-setup-review"
+          aria-label="Review worktree setup"
+        >
           <h4>Review setup</h4>
           <dl className="git-facts">
             <dt>From</dt>
@@ -321,14 +329,7 @@ export function WorktreeSetupPanel({
               onClick={() =>
                 void run(async () => {
                   const value = await api.apply(chatId, review.token);
-                  if (live.current) {
-                    setResult(value);
-                    setNotice(
-                      value.warning
-                        ? null
-                        : "Reviewed setup prepared. The command has not started.",
-                    );
-                  }
+                  if (live.current) setResult(value);
                 })
               }
             >
@@ -338,7 +339,7 @@ export function WorktreeSetupPanel({
         </section>
       ) : null}
       {result ? (
-        <div className="git-result worktree-setup-result" role="status">
+        <div ref={bringIntoView} className="git-result worktree-setup-result" role="status">
           <p>
             {result.copied.length
               ? `Copied ${result.copied.length} ${result.copied.length === 1 ? "file" : "files"}.`
@@ -354,6 +355,7 @@ export function WorktreeSetupPanel({
             </ul>
           ) : null}
           {result.warning ? <p className="git-warning">{result.warning}</p> : null}
+          {transport && !result.warning ? <p>The command has not started.</p> : null}
           {transport ? (
             <div className="git-actions">
               <button

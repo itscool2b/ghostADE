@@ -12,8 +12,35 @@
  *    popover, one dialog) that overlap, unless one holds the other.
  * 4. Missing focus: an element reached with Tab that draws no visible ring (an outline or a ring
  *    shadow) and no highlight (a fill or border change), which lists use in place of a ring (3.7).
+ *    A clear outline is none: only high contrast draws it. The frame around an element may draw
+ *    the ring in its stead (the transcript's, which its rows would cover).
  * 5. Low contrast: visible text under 4.5:1 against the opaque surface behind it. Disabled
- *    controls are exempt, as WCAG exempts them.
+ *    controls are exempt, as WCAG exempts them. Chromium reads it twice: as most systems show the
+ *    app, and with the system's transparency switched off, where the panes are a step lighter.
+ * 6. A covered answer: a button in a row held at a dialog's foot, with something that scrolls under
+ *    the row lying over it, seen or clear, so a click goes there.
+ * 7. A height only some engines give: a part of a column that is as high as its content and has a
+ *    percentage for its basis (`flex: 1` is `1 1 0%`). WebKitGTK reads it as no height, so on Linux
+ *    the list is squashed to its padding, which no engine here shows. `flex: 1 1 auto` is safe.
+ * 8. Something under a Mac's three lights: macOS draws them over the page and takes every press
+ *    there, so in the window's shells nothing to read or press may stand where they are, nor may a
+ *    pane begin between them, with the sidebar open and folded.
+ * 9. Something below the window's foot: the window's own page never scrolls, so a pointer cannot get
+ *    to it, and whatever brings a thing into view pushes the whole window up.
+ * 10. A set's label only some engines draw: WebKit before macOS 15 makes the `legend` of a fieldset
+ *    that is a grid as narrow as its longest word. The rows have the grid (.g-choices), not the set.
+ *    And up to Safari 26.0 it counts a legend twice in a set that stands straight in a flex column,
+ *    until the next layout: what is under it moves as it is pressed. A box of its own holds the set.
+ * 11. A box that a focus can slide: up to WebKit 18 one that hides what is over its edge has room to
+ *    scroll where its parts reach over its own padding, and whatever takes the focus in it moves all
+ *    of it to the side. `overflow: clip` never scrolls.
+ * 12. A balanced text with boxes among its words (a button, a chip, a word that comes in by itself):
+ *    WebKit 18 gives it a line too many until something lays it out again, so the page jumps. Where
+ *    an engine draws it right (it knows `field-sizing`), --g-balance divides such a text as well.
+ * 13. A card's line that stands by itself: the lines between the rows of a card all run from where
+ *    its words begin to as far from its other edge, however deep a row stands in the card.
+ * 14. A wash that takes a press: that of what is chosen slides over the rows between, and whatever is
+ *    pressed there meanwhile is what the person means, not the row the wash belongs to.
  *
  * Development-only fixtures; no agent process or prompt. Usage:
  *   node scripts/check-layout.mjs [--server URL] [--engines chromium,webkit]
@@ -21,15 +48,14 @@
  *     [--focus-steps 120] [--strict-grid]
  * The report is written to target/layout-browser/<engine>.json.
  */
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromium, webkit } from "playwright";
 import { choose } from "./choose.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
 
 /** Every ?preview= mode main.tsx routes, the chat harness's own and the other screens'. */
 export const MODES = [
@@ -44,6 +70,9 @@ export const MODES = [
   // A plan waiting for review, with Accept plan and Add to the plan.
   "plan",
   "error",
+  // A chat that could not be opened, and one whose saved draft could not.
+  "refused",
+  "settled&unread",
   "new",
   // The start screen: its shortest piece, grown to fit, and its tallest, shrunk to fit.
   "launch&art=b-1b-lancer",
@@ -54,6 +83,8 @@ export const MODES = [
   "opening&fail&late=50",
   // A new profile's sidebar: no project and no chat yet, and New project offered in their place.
   "opening&empty&late=50",
+  // What's new over the chat, after an update.
+  "settled&whats-new=update",
   // The tour's invitation and topics at the sidebar's foot, and a stop beside the chat header.
   "tour&offer",
   "tour&go",
@@ -73,6 +104,7 @@ export const MODES = [
   "recorded-tools",
   "questions",
   "questions&case=mixed#request",
+  "questions&case=form#request",
   "questions&case=group#question-step",
   "steering",
   "worktree-setup",
@@ -115,6 +147,7 @@ export const MODES = [
   "settings&page=remote&remote=on",
   // Remote access's other two lists, each a tab: with a row, and empty (the assistants' tiles).
   "settings&page=remote&remote=on&setting=Bots",
+  "settings&page=remote&remote=on&setting=Bots#call-back",
   "settings&page=remote&remote=on&setting=Automations",
   "settings&page=remote&setting=Bots",
   "settings&page=remote&setting=Automations",
@@ -223,10 +256,11 @@ export const MODES = [
   "delete-data-worktrees",
   "delete-data-macos",
   // The queue saying why the next message waits: the agent starting, working (and quiet for a
-  // minute), finishing its turn, a permission to answer, held after a restart, a failed start and
+  // minute; and with notes from Annotate waiting), finishing its turn, a permission to answer, held after a restart, a failed start and
   // a missing worktree folder, each with its one action.
   "queue-starting",
   "queue-working",
+  "queue-notes",
   "queue-finishing",
   "queue-answer",
   "queue-held",
@@ -290,11 +324,16 @@ const OPENERS = {
   "tour-stop": async (page) => {
     await page.getByTestId("tour-topic-tools").click();
     await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
-    await page.locator('[data-testid="tour-wing"][data-settled]').waitFor();
+    await page.locator('[data-testid="tour-ghost"]:not([data-flying])').waitFor();
   },
   request: async (page) => {
     await page.getByRole("button", { name: "Ask question", exact: true }).click();
     await page.getByRole("region", { name: "Waiting for your response" }).waitFor();
+  },
+  "call-back": async (page) => {
+    await page.getByRole("button", { name: /^Grok Bot/, expanded: false }).click();
+    await page.getByTestId("remote-bot-callback").click();
+    await page.locator("dialog[open]:not([data-waits])").waitFor();
   },
   "question-step": async (page) => {
     await OPENERS.request(page);
@@ -328,7 +367,10 @@ const OPENERS = {
     await showRow(await openAgent(page, "Claude Code"));
   },
   picker: (page) => page.keyboard.press("Control+."),
-  palette: (page) => page.keyboard.press("Control+k"),
+  palette: async (page) => {
+    await page.keyboard.press("Control+k");
+    await page.locator("dialog[open]:not([data-waits])").waitFor();
+  },
   "chat-menu": (page) => page.locator('summary[aria-label="Chat details and controls"]').click(),
   changes: (page) => page.getByRole("button", { name: "Changes", exact: true }).click(),
   "task-panel": async (page) => {
@@ -460,7 +502,7 @@ const OPENERS = {
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
     themes: { type: "string", default: "light,dark" },
     "strict-grid": { type: "boolean", default: false },
     modes: { type: "string" },
@@ -473,12 +515,11 @@ const { values } = parseArgs({
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/layout-browser");
-const port = "1489";
-const url = values.server ?? `http://127.0.0.1:${port}`;
+const server = await previewServer(values.server);
+const url = server.url;
 const modes = values.modes ? values.modes.split(",") : MODES;
 const sizes = values.sizes.split(",").map((size) => size.split("x").map(Number));
 const focusSteps = Number(values["focus-steps"]);
-const require = createRequire(import.meta.url);
 
 /** Runs in the page: the four static probes. Returns plain findings. */
 function probe({ strictGrid = false } = {}) {
@@ -619,6 +660,99 @@ function probe({ strictGrid = false } = {}) {
     }
   }
 
+  // 9. The window's own page never scrolls. (Settings' navigation was 736px high whatever the window
+  // was, so in a low one its last pages could not be reached.)
+  if (document.documentElement.scrollHeight > view.height + 1) {
+    const past = [...document.body.querySelectorAll("*")].find((element) => {
+      if (hidden(element)) return false;
+      const { bottom } = element.getBoundingClientRect();
+      if (bottom + window.scrollY <= view.height + 1) return false;
+      for (let node = element.parentElement; node !== document.body; node = node.parentElement)
+        if (/(hidden|auto|scroll|clip)/.test(getComputedStyle(node).overflowY)) return false;
+      return true;
+    });
+    findings.push({
+      kind: "foot",
+      target: past ? path(past) : "page",
+      detail: `page is ${document.documentElement.scrollHeight}px high in a ${view.height}px window`,
+    });
+  }
+
+  // 10. The label of a set that is a grid itself. ("What it can do" stood in four lines.)
+  for (const label of document.querySelectorAll("fieldset > legend")) {
+    if (hidden(label) || getComputedStyle(label).position === "absolute") continue;
+    if (getComputedStyle(label.parentElement).display.includes("grid"))
+      findings.push({ kind: "legend", target: path(label), detail: "its set is a grid" });
+    // (The first press on a question's Next was lost.)
+    let around = label.parentElement.parentElement;
+    while (getComputedStyle(around).display === "contents") around = around.parentElement;
+    if (
+      getComputedStyle(around).display.includes("flex") &&
+      getComputedStyle(label).float === "none"
+    )
+      findings.push({
+        kind: "legend",
+        target: path(label),
+        detail: "its set stands in a flex box",
+      });
+  }
+
+  // 11. A box a focus can slide. (A new step of Link a bot stood 24px to the left of its dialog.)
+  const takesFocus = "button, a[href], input, textarea, select, summary, [tabindex]";
+  for (const element of document.querySelectorAll("*")) {
+    const style = getComputedStyle(element);
+    if (style.overflowX !== "hidden" || hidden(element) || !element.querySelector(takesFocus))
+      continue;
+    if (!(Number.parseFloat(style.paddingRight) > 0)) continue;
+    const over = [...element.children].find((child) => {
+      const { position, marginRight } = getComputedStyle(child);
+      return /static|relative/.test(position) && Number.parseFloat(marginRight) <= -1;
+    });
+    if (over)
+      findings.push({
+        kind: "slides",
+        target: path(element),
+        detail: `${path(over)} reaches ${-Number.parseFloat(getComputedStyle(over).marginRight)}px over its padding`,
+      });
+  }
+
+  // 12. A balanced text with boxes among its words. ("New chat" opened in two lines, then in one.)
+  const replaced = /^(button|img|input|select|svg|textarea)$/i;
+  const among = (element) =>
+    [...element.children].flatMap((child) => {
+      const { display, position, cssFloat } = getComputedStyle(child);
+      if (/absolute|fixed/.test(position) || cssFloat !== "none") return [];
+      if (/^(inline|contents)$/.test(display) && !replaced.test(child.tagName)) return among(child);
+      return display.startsWith("inline") ? [child] : [];
+    });
+  const drawnRight = CSS.supports("field-sizing", "content");
+  for (const element of drawnRight ? [] : document.body.querySelectorAll("*")) {
+    const { textWrap, display } = getComputedStyle(element);
+    if (!/balance/.test(textWrap) || !/^(block|inline-block|list-item)$/.test(display)) continue;
+    if (hidden(element)) continue;
+    const words = [...element.childNodes].some(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim(),
+    );
+    const boxes = among(element);
+    if (boxes.length > (words ? 0 : 1))
+      findings.push({
+        kind: "balance",
+        target: path(element),
+        detail: `${path(boxes[0])} is a box among its words`,
+      });
+  }
+
+  // 14. The wash of what is chosen. (A model pressed right after another was not taken.)
+  const marks =
+    ".g-segment, [aria-selected], [aria-pressed], [aria-checked], [aria-current], [data-selected], [data-active]";
+  for (const row of document.querySelectorAll(
+    `:is(.g-segmented, .g-tabs, [data-glide]) :is(${marks})`,
+  )) {
+    const wash = getComputedStyle(row, "::before");
+    if (wash.position === "absolute" && wash.pointerEvents !== "none" && !hidden(row))
+      findings.push({ kind: "wash", target: path(row), detail: "its wash takes a press" });
+  }
+
   // 2. Padded block containers on the 4px grid.
   const blocks = new Set(["block", "flex", "grid", "flow-root", "list-item", "table"]);
   const padded = (element) => {
@@ -742,6 +876,104 @@ function probe({ strictGrid = false } = {}) {
     }
   }
 
+  // 6. A held action row lies over what scrolls under it. (A terminal's clear top layer lay over
+  // the row, and took the click meant for a running installer's Cancel.)
+  for (const { element, box } of interactive) {
+    const row = element.closest(".g-dialog-actions, footer");
+    if (!row || element.disabled || getComputedStyle(row).position !== "sticky") continue;
+    const at = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+    const other = at?.closest("dialog") !== element.closest("dialog");
+    if (at && !other && !row.contains(at))
+      findings.push({ kind: "covered", target: path(element), detail: `by ${path(at)}` });
+  }
+
+  // 7. A percentage basis that only holds where the engine reads it as the content's height: with
+  // the same basis in pixels the box must keep its height. (Search's list, on Linux: 8px of 278.)
+  for (const element of document.body.querySelectorAll("*")) {
+    if (!(element instanceof HTMLElement) || hidden(element)) continue;
+    if (!getComputedStyle(element).flexBasis.endsWith("%")) continue;
+    const column = getComputedStyle(element.parentElement);
+    if (!column.display.includes("flex") || !column.flexDirection.startsWith("column")) continue;
+    const height = element.getBoundingClientRect().height;
+    const saved = element.style.flexBasis;
+    element.style.flexBasis = "0px";
+    const without = element.getBoundingClientRect().height;
+    element.style.flexBasis = saved;
+    if (Math.abs(height - without) > 1)
+      findings.push({
+        kind: "basis",
+        target: path(element),
+        detail: `${Math.round(height)}px high, ${Math.round(without)}px where 0% is no height`,
+      });
+  }
+
+  // 13. The lines between a card's rows: 16px from both of its edges.
+  for (const card of document.querySelectorAll(".g-card")) {
+    if (hidden(card)) continue;
+    const box = card.getBoundingClientRect();
+    for (const row of card.children) {
+      const line = getComputedStyle(row, "::before");
+      if (line.content === "none" || line.position !== "absolute" || line.height !== "1px")
+        continue;
+      const at = row.getBoundingClientRect();
+      const left = at.left - box.left + Number.parseFloat(line.left);
+      const right = box.right - at.right + Number.parseFloat(line.right);
+      if (Math.max(Math.abs(left - 16), Math.abs(right - 16)) > 0.6)
+        findings.push({
+          kind: "line",
+          target: path(row),
+          detail: `${left.toFixed(1)}px and ${right.toFixed(1)}px from the card's edges, not 16px`,
+        });
+    }
+  }
+
+  // 8. A Mac's three lights stand in the window's top left, to 78px from its edge (macOS 26). (The
+  // red one lay over the button that opens the folded sidebar, and closed the window instead.)
+  // (A page drawn alone, without its sidebar, stands where the sidebar would be.)
+  const shell = document.querySelector(
+    "[data-sidebar-collapsed], .settings-shell:has(> .settings-sidebar), .setup-shell.onboarding",
+  );
+  if (shell) {
+    const systems = [...document.querySelectorAll("[data-os]")].map((node) => [
+      node,
+      node.dataset.os,
+    ]);
+    const folded = shell.dataset.sidebarCollapsed;
+    const lit = (box) =>
+      box !== null && box.right > 14 && box.left < 82 && box.bottom > 15 && box.top < 37;
+    const ground = (x) => {
+      let node = document.elementFromPoint(x, 26);
+      while (node && !filled(getComputedStyle(node).backgroundColor)) node = node.parentElement;
+      return node;
+    };
+    const look = (how) => {
+      const wrong = new Set();
+      for (const { element } of interactive)
+        if (!hidden(element) && lit(visibleBox(element))) wrong.add(element);
+      const words = document.createTreeWalker(shell, NodeFilter.SHOW_TEXT);
+      for (let text = words.nextNode(); text; text = words.nextNode())
+        if (text.data.trim() && !hidden(text.parentElement) && lit(visibleBox(text.parentElement)))
+          wrong.add(text.parentElement);
+      for (const element of wrong)
+        findings.push({ kind: "lights", target: path(element), detail: `under them, ${how}` });
+      const [first, last] = [ground(18), ground(78)];
+      if (first !== last && last)
+        findings.push({
+          kind: "lights",
+          target: path(last),
+          detail: `begins between them, ${how}`,
+        });
+    };
+    for (const [node] of systems) node.dataset.os = "macos";
+    look("as it is");
+    if (folded === "false") {
+      shell.dataset.sidebarCollapsed = "true";
+      look("with the sidebar folded");
+      shell.dataset.sidebarCollapsed = folded;
+    }
+    for (const [node, system] of systems) node.dataset.os = system;
+  }
+
   // 5. Text contrast against the opaque surface behind it.
   const parse = (value) => {
     const match = value.match(/rgba?\(([^)]+)\)/);
@@ -827,16 +1059,24 @@ function focusedStyle() {
     target.getAttribute("aria-label") ?? target.textContent?.trim().replace(/\s+/g, " ") ?? null;
   const key = target.dataset.layoutKey ?? `${Math.random()}`;
   target.dataset.layoutKey = key;
-  // A field inside a larger control (the composer's message box) may light its frame instead.
+  // A clear one is for high contrast alone: here nobody sees it.
+  const outlined = (drawn) =>
+    drawn.outlineStyle !== "none" &&
+    drawn.outlineColor !== "rgba(0, 0, 0, 0)" &&
+    Number.parseFloat(drawn.outlineWidth) >= 1;
+  // A field inside a larger control (the composer's message box) may light its frame instead, and a
+  // frame may draw the ring itself, over what it holds.
   const frames = [target.parentElement, target.parentElement?.parentElement].filter(Boolean);
   const framed = frames.some((frame) => {
     const base = window.__focusBase.get(frame);
     if (!base) return false;
     const now = getComputedStyle(frame);
+    const over = getComputedStyle(frame, "::after");
     return (
       now.boxShadow !== base.shadow ||
       now.borderColor !== base.border ||
-      now.backgroundColor !== base.background
+      now.backgroundColor !== base.background ||
+      (!base.over && over.content !== "none" && outlined(over))
     );
   });
   return {
@@ -845,7 +1085,7 @@ function focusedStyle() {
     framed,
     focus: {
       path: `${target.tagName.toLowerCase()}${name ? `.${name.split(/\s+/).slice(0, 2).join(".")}` : ""}${label ? `[aria-label="${label.slice(0, 40)}"]` : ""}`,
-      outline: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) >= 1,
+      outline: outlined(style),
       shadow: style.boxShadow,
       background: style.backgroundColor,
       border: style.borderColor,
@@ -874,6 +1114,7 @@ async function walkFocus(page) {
           shadow: style.boxShadow,
           background: style.backgroundColor,
           border: style.borderColor,
+          over: getComputedStyle(node, "::after").content !== "none",
         });
       }
   });
@@ -899,41 +1140,9 @@ async function walkFocus(page) {
   return { findings, stops: visited.size };
 }
 
-async function ready() {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
-
-let server;
-let serverOutput = "";
 const totals = {};
 try {
   await mkdir(out, { recursive: true });
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", port, "--strictPort"],
-      {
-        cwd: app,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     if (!launcher) throw new Error(`Unsupported engine: ${engine}`);
@@ -950,8 +1159,22 @@ try {
           });
           const page = await context.newPage();
           patience(page);
+          // GitHub's Macs have transparency switched off, most computers do not: say which it is.
+          const system = engine === "chromium" ? await context.newCDPSession(page) : null;
+          const transparency = (reduced) =>
+            system?.send("Emulation.setEmulatedMedia", {
+              features: [
+                {
+                  name: "prefers-reduced-transparency",
+                  value: reduced ? "reduce" : "no-preference",
+                },
+                { name: "prefers-reduced-motion", value: "reduce" },
+                { name: "prefers-color-scheme", value: theme },
+              ],
+            });
           for (const mode of modes) {
             const [preview, view] = mode.split("#");
+            await transparency(false);
             // A fixture with its own page (an .html file) is opened by name.
             await page.goto(
               preview.split("?")[0].endsWith(".html")
@@ -966,6 +1189,14 @@ try {
               await page.waitForTimeout(400);
             }
             const found = await page.evaluate(probe, { strictGrid: values["strict-grid"] });
+            if (system) {
+              await transparency(true);
+              const known = new Set(found.map(({ kind, target }) => `${kind} ${target}`));
+              for (const { kind, target, detail } of await page.evaluate(probe, {}))
+                if (kind === "contrast" && !known.has(`${kind} ${target}`))
+                  found.push({ kind, target, detail: `${detail}, with transparency switched off` });
+              await transparency(false);
+            }
             const focus = await walkFocus(page);
             const findings = [...found, ...focus.findings];
             report.push({
@@ -1000,5 +1231,5 @@ try {
     process.exitCode = 1;
   } else console.log(`All ${Object.keys(totals).length} views are clean.`);
 } finally {
-  server?.kill();
+  server.close();
 }

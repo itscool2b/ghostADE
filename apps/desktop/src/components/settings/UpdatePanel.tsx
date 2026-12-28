@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { UPDATE_LABEL, type UpdatesApi, updateBusy } from "../../lib/updates";
+import { useWhole } from "../whole";
 import { Notice } from "./SettingsRow";
 
 /**
@@ -36,6 +37,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
     };
   }, [api]);
 
+  useWhole(status !== null || error !== null);
   const phase = status?.phase;
   useEffect(() => {
     if (!busy && (!phase || !updateBusy(phase))) return;
@@ -196,32 +198,38 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           <div className="g-actions">
             <button
               type="button"
-              className="g-button g-button-28"
-              onClick={() => setConfirm(false)}
-            >
-              Keep working
-            </button>
-            <button
-              type="button"
               className="g-button g-button-primary g-button-28"
               onClick={() => void run("install")}
             >
               Install and restart
             </button>
+            <button
+              type="button"
+              className="g-button g-button-ghost g-button-28"
+              onClick={() => setConfirm(false)}
+            >
+              Keep working
+            </button>
           </div>
         </Notice>
       ) : null}
       {error ? (
-        <Notice tone="danger" role="alert" className="g-card-span">
+        <Notice
+          tone="danger"
+          role="alert"
+          className="g-card-span"
+          action={
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              disabled={working}
+              onClick={() => void run("status")}
+            >
+              Reload update status
+            </button>
+          }
+        >
           <p>{error}</p>
-          <button
-            type="button"
-            className="g-button g-button-28"
-            disabled={working}
-            onClick={() => void run("status")}
-          >
-            Reload update status
-          </button>
         </Notice>
       ) : null}
     </section>

@@ -1,13 +1,10 @@
 /** Synthetic command responses exercise production settings without touching native state. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { checkAutomaticCheckpoints } from "./check-automatic-checkpoints.mjs";
 import { checkFactorySettings } from "./check-factory-settings.mjs";
 import { checkGitReview } from "./check-git-review.mjs";
@@ -24,62 +21,35 @@ import { checkTerminalSettings } from "./check-terminal-settings.mjs";
 import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
+import { checkEngines, engineList } from "./engines.mjs";
 import { patience } from "./patience.mjs";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// `[server URL] [--engines chromium,webkit] [--part 1|2|3]`: CI runs each engine in a job of its
-// own and each part as a step of its own, so that no step nears its deadline, even on a runner
-// twice as slow as another (GitHub's Intel Macs differ that much). Part 2 is the themes, two
-// fifths of the whole and longer with every theme added; part 3 is Remote access, a fifth; part 1
-// is everything else. Without `--part`, all three run.
+// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Parts 2 and 4 are the themes
+// in light and in dark, longer with every theme added; part 3 is Remote access and Software Factory;
+// part 1 is everything else. Without `--part`, all four run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { engines: { type: "string", default: "chromium,webkit" }, part: { type: "string" } },
+  options: { engines: { type: "string", default: engineList() }, part: { type: "string" } },
 });
-if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
-  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
+if (values.part !== undefined && !["1", "2", "3", "4"].includes(values.part))
+  throw new Error(`--part is 1, 2, 3 or 4, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
-const launchers = Object.entries({ chromium, webkit }).filter(([engine]) =>
-  values.engines.split(",").includes(engine),
-);
+const launchers = checkEngines().filter(([engine]) => values.engines.split(",").includes(engine));
 assert.ok(launchers.length > 0, `No supported engine in --engines ${values.engines}`);
-const url = positionals[0] ?? "http://127.0.0.1:1464";
+const server = await previewServer(positionals[0]);
+const url = server.url;
 const out = resolve(app, "../../target/settings-browser");
-const require = createRequire(import.meta.url);
-const server = positionals[0]
-  ? null
-  : spawn(
-      process.execPath,
-      [
-        resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "1464",
-        "--strictPort",
-      ],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-let output = "";
-if (server)
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      output = (output + data).slice(-8192);
-    });
 
 /**
- * One page through the pages and what they save. Returns the page, for the checks that go on
- * with it, and its uncaught errors, which are read once those have run.
+ * A tab in a context of its own, whose uncaught errors join `errors`. The pages, Git review and
+ * the project's tools shared one until it came to 44 loads: Chromium strands a tab's load at
+ * about its 45th.
  */
-async function checkPages(browser, engine) {
+async function openTab(browser, errors) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     reducedMotion: "reduce",
@@ -91,8 +61,12 @@ async function checkPages(browser, engine) {
   );
   const page = await context.newPage();
   patience(page);
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  uncaught(page, errors);
+  return page;
+}
+
+/** One page through the pages of Settings and what they save. */
+async function checkPages(page, engine) {
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.goto(`${url}/?preview=settings&theme=system&page=chats`);
@@ -180,7 +154,12 @@ async function checkPages(browser, engine) {
   assert.equal(await sizes.getByRole("radio", { name: "Comfortable" }).isChecked(), true);
   await sizes.getByRole("radio", { name: "Compact", exact: true }).check();
   await page.waitForFunction(() => window.settingsFixture.textSize() === "compact");
-  await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "yes"));
+  // The disk answers once all three are chosen. A first save that already says Comfortable is no
+  // sign that the last has ended: on a slow Mac the next one met the failure further down.
+  const saves = () =>
+    page.evaluate(() => window.settingsFixture.calls().filter((call) => call === "save").length);
+  const before = await saves();
+  await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "held"));
   await sizes.getByRole("radio", { name: "Comfortable", exact: true }).check();
   assert.equal(await sizeAttribute(), "comfortable", "Comfortable applies before its save ends");
   // WebKit does not focus a radio it clicks, as Safari does not; arrow keys start from focus.
@@ -195,10 +174,17 @@ async function checkPages(browser, engine) {
     "focus stays on the text size while it saves",
   );
   await page.keyboard.press("ArrowRight");
-  await page.waitForFunction(() => window.settingsFixture.textSize() === "comfortable");
-  await settled(page);
   assert.equal(await sizeAttribute(), "comfortable");
+  assert.equal(await textSize(), "compact", "nothing is saved while the disk is slow");
   await page.evaluate(() => sessionStorage.removeItem("settings-slow-save"));
+  // Two saves for three choices: the first, and the latest of what was chosen meanwhile.
+  await page.waitForFunction(
+    (count) => window.settingsFixture.calls().filter((call) => call === "save").length === count,
+    before + 2,
+  );
+  await settled(page);
+  assert.equal(await textSize(), "comfortable");
+  assert.equal(await sizeAttribute(), "comfortable");
   await page.evaluate(() => sessionStorage.setItem("settings-fail-save", "yes"));
   await sizes.getByRole("radio", { name: "Compact", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "Preferences could not be saved" }).waitFor();
@@ -349,6 +335,11 @@ async function checkPages(browser, engine) {
     await page.evaluate(() => window.settingsFixture.calls().includes("install")),
     false,
   );
+  // A row of answers that starts at the left starts with the one that acts.
+  assert.deepEqual(await page.locator(".g-notice .g-actions button").allTextContents(), [
+    "Install and restart",
+    "Keep working",
+  ]);
   await page.getByRole("button", { name: "Keep working", exact: true }).click();
   await page.getByRole("button", { name: "Install update", exact: true }).click();
   await page.getByRole("button", { name: "Install and restart", exact: true }).click();
@@ -395,23 +386,10 @@ async function checkPages(browser, engine) {
       exact: true,
     })
     .waitFor();
-  return { page, errors };
 }
 
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server?.exitCode != null) throw new Error(output);
-    try {
-      ready = (await fetch(url)).ok;
-    } catch {
-      /* The owned server is still starting. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output || "The preview server did not start.");
   for (const [engine, launcher] of launchers) {
     const browser = await launcher.launch({ headless: true });
     try {
@@ -424,10 +402,16 @@ try {
         return result;
       };
       if (runs("1")) {
-        const { page, errors } = await timed("pages", () => checkPages(browser, engine));
-        await timed("notices", () => checkNotices(page, out, engine));
-        await timed("Git review", () => checkGitReview(page, url, out, engine));
-        await timed("project tools", () => checkProjectTools(page, url, out, engine));
+        const errors = [];
+        const tab = await openTab(browser, errors);
+        await timed("pages", () => checkPages(tab, engine));
+        await timed("notices", () => checkNotices(tab, out, engine));
+        await timed("Git review", async () =>
+          checkGitReview(await openTab(browser, errors), url, out, engine),
+        );
+        await timed("project tools", async () =>
+          checkProjectTools(await openTab(browser, errors), url, out, engine),
+        );
         await timed("profiles", () => checkProfiles(browser, url, out, engine));
         await timed("worktree setup", () => checkWorktreeSetup(browser, url, out, engine));
         await timed("setup recovery", () => checkSetupRecovery(browser, url));
@@ -445,9 +429,15 @@ try {
         await timed("Software Factory", () => checkFactorySettings(browser, url, out, engine));
         console.log(`${engine}: Remote access and Software Factory passed`);
       }
-      if (runs("2")) {
-        await timed("themes", () => checkThemes(browser, url, out, engine));
-        console.log(`${engine}: every theme in both appearances passed`);
+      for (const [part, appearance] of [
+        ["2", "light"],
+        ["4", "dark"],
+      ]) {
+        if (!runs(part)) continue;
+        await timed(`themes in ${appearance}`, () =>
+          checkThemes(browser, url, out, engine, appearance),
+        );
+        console.log(`${engine}: every theme in ${appearance} passed`);
       }
       console.log(`${engine}: seconds: ${seconds.join(", ")}`);
     } finally {
@@ -455,5 +445,5 @@ try {
     }
   }
 } finally {
-  server?.kill();
+  server.close();
 }

@@ -3,10 +3,12 @@ import "../styles.css";
 import "../ui-tokens.css";
 import "../chat.css";
 import "../shell.css";
+import "./alone";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceRemovalDialog } from "../components/chat/WorkspaceRemovalDialog";
 import type { WorkspaceRemovalApi } from "../lib/workspaceRemoval";
+import { late } from "./late";
 
 const calls: string[] = [];
 const scenario = new URLSearchParams(location.search).get("case");
@@ -55,9 +57,16 @@ const api: WorkspaceRemovalApi = {
     return null;
   },
 };
-Object.assign(window, { workspaceRemovalFixture: { calls: () => [...calls] } });
+/** Draws whoever opened the dialog again, as another chat's news does in the app. */
+let again = () => {};
+Object.assign(window, {
+  workspaceRemovalFixture: { calls: () => [...calls], again: () => again() },
+});
+const answers = late(api);
 function Fixture() {
   const [open, setOpen] = useState(true);
+  const [, draw] = useState(0);
+  again = () => draw((times) => times + 1);
   return (
     <main className="g-root" style={{ minHeight: "100vh", padding: 30 }}>
       <h1>Workspace removal fixture</h1>
@@ -68,7 +77,7 @@ function Fixture() {
               ? null
               : { kind: "project", id: "project" }
           }
-          api={api}
+          api={answers}
           onClose={() => setOpen(false)}
           onChanged={async () => {
             calls.push("refresh");

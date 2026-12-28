@@ -1,0 +1,47 @@
+# Rust, what the app's crates need of Linux, and main's build of their dependencies.
+#
+# The builds are kept by the Rust caches workflow (rust-cache.yml), on main alone: GitHub lets a branch
+# restore its own caches and main's, never another branch's, so what a branch saved helped only that
+# branch and pushed the others out. There is one for each kind of job, because each builds its own:
+# `tests` what `cargo test --workspace` compiles, `app` Clippy's and the app's own, whose features Cargo
+# resolves for it alone.
+name: Rust
+description: Rust with main's build of the dependencies
+inputs:
+  cache:
+    description: Which of main's builds to start from, tests or app
+    required: true
+  save:
+    description: Whether to keep what this job builds; only the Rust caches workflow does
+    default: "false"
+outputs:
+  cache-hit:
+    description: Whether main's build is exactly this one's, "true" or not
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      with:
+        toolchain: stable
+        components: clippy, rustfmt
+
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev xvfb
+
+    - name: Fetch main's build of the dependencies
+      id: cache
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ci-${{ inputs.cache }}
+        workspaces: |
+          . -> target
+          docs/spikes/windows-spawn -> target
+          docs/spikes/claude-control -> target
+        save-if: ${{ inputs.save == 'true' }}
+        cache-on-failure: true

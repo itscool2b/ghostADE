@@ -53,7 +53,7 @@ pub mod codes {
 
 /// One stdout line: a message, or a batch array (each entry in order). `jsonrpc` is not required.
 pub fn parse_line(line: &str) -> Vec<Incoming> {
-    let value: Value = match serde_json::from_str(line) {
+    let value = match crate::json_line::read(line) {
         Ok(value) => value,
         Err(error) => {
             return vec![Incoming::Invalid {

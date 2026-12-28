@@ -9,9 +9,10 @@
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /** A settings row's title: its strong, inside the badge's span when the row has a badge. */
 const ROW_TITLE =
@@ -27,13 +28,6 @@ const KINDS = [
   "Research",
 ];
 
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
-
 const words = async (locator) => (await locator.textContent()).replace(/\s+/g, " ").trim();
 
 export async function checkFactorySettings(browser, url, out, engine) {
@@ -47,7 +41,7 @@ export async function checkFactorySettings(browser, url, out, engine) {
       const page = await context.newPage();
       patience(page, 10000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const what = (text) => `${engine} ${appearance}: ${text}`;
       const audit = async (label) => {
         await settled(page);
@@ -292,7 +286,11 @@ export async function checkFactorySettings(browser, url, out, engine) {
       const none = factory.getByTestId("settings-factory-no-agents");
       await none.waitFor();
       await audit("no agent ready");
-      await none.getByRole("button", { name: "Open Agents" }).click();
+      // What an empty page is waiting for is its one filled button.
+      await none
+        .getByRole("button", { name: "Open Agents" })
+        .and(page.locator(".g-button-primary"))
+        .click();
       await page.locator('[data-settings-page="agents"]').waitFor();
 
       assert.deepEqual(errors, [], what("no page errors"));

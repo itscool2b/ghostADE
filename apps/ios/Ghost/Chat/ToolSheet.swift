@@ -14,7 +14,7 @@ struct ToolSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(tool.title.replacingOccurrences(of: "`", with: ""))
+                    Text(titleParts(tool.title, kind: tool.toolKind).map(\.text).joined())
                         .ghostFont(.mono(14, weight: .medium))
                         .foregroundStyle(style.fg1)
                         .textSelection(.enabled)
@@ -59,7 +59,7 @@ struct ToolSheet: View {
                             }
                         case .diff(let path, let old, let new, _):
                             section((path as NSString).lastPathComponent) {
-                                DiffView(old: old ?? "", new: new, path: path)
+                                DiffView(old: old, new: new, path: path)
                             }
                         case .unknown:
                             EmptyView()

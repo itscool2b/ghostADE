@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
+import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /** Pixels that differ between two PNG screenshots, counted by the page's own canvas. */
 async function differingPixels(page, a, b) {
@@ -48,8 +51,9 @@ export async function checkDictation(browser, url, out, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const input = page.getByTestId("composer-input");
       const mic = page.getByRole("button", { name: "Dictate a message", exact: true });
       const bar = page.getByTestId("dictation-bar");
@@ -131,8 +135,23 @@ export async function checkDictation(browser, url, out, engine) {
       for (const how of ["Escape", "Cancel"]) {
         await mic.click();
         await fixture("Hear words").click();
-        if (how === "Escape") await page.keyboard.press("Escape");
-        else await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
+        if (how === "Escape") {
+          // The chat's listener on the window counts the press as taken; nothing below hears it.
+          await page.evaluate(() => {
+            window.heard = [];
+            for (const [name, node, capture] of [
+              ["window", window, true],
+              ["document", document, true],
+              ["window after all", window, false],
+            ])
+              node.addEventListener("keydown", (event) => window.heard.push([name, event.key]), {
+                capture,
+                once: true,
+              });
+          });
+          await page.keyboard.press("Escape");
+          assert.deepEqual(await page.evaluate(() => window.heard), [["window", "Escape"]]);
+        } else await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
         await bar.waitFor({ state: "detached" });
         await fixture("Complete transcription").click();
         assert.equal(await input.inputValue(), "Add a Add a regression. regression test for the.");
@@ -215,8 +234,9 @@ export async function checkDictation(browser, url, out, engine) {
   });
   try {
     const page = await context.newPage();
+    patience(page);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const input = page.getByTestId("composer-input");
     const mic = page.getByRole("button", { name: "Dictate a message", exact: true });
     const ghost = page.locator(".dictation-ghost");
@@ -281,13 +301,13 @@ export async function checkDictation(browser, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/dictation-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkDictation(browser, process.env.CHECK_URL ?? "http://localhost:1448", out, engine);
+      await checkDictation(browser, await previewUrl(), out, engine);
       console.log(
         `${engine}: dictation bar, live words, finishing, cancelling, failures, alignment and motion passed in both appearances`,
       );

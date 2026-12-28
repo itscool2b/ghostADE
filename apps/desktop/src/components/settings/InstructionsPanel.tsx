@@ -19,6 +19,7 @@ import type {
   SetupSnapshot,
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
 import {
   editableFiles,
   fileByKey,
@@ -34,8 +35,10 @@ import {
   targetKey,
   worktreeGap,
 } from "../../lib/instructions";
-import { type SetupApi, setupApi } from "../../lib/setup";
+import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
+import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
+import { useWhole } from "../whole";
 import { type ReviewChoice, ReviewDialog } from "./InstructionsReview";
 import { Empty, Fold, Notice, Row, Section, State, Switch } from "./SettingsRow";
 import "./instructions.css";
@@ -91,6 +94,12 @@ export function InstructionsPanel({
     | { readonly kind: "switch" }
     | { readonly kind: "review"; readonly text: string };
 }) {
+  // The scope that was chosen, and the one that is drawn: what the page shows stays until the
+  // chosen one's files are read, instead of emptying for a frame. Until then it can be read but not
+  // used (`switching`): a change reviewed here would be written into the other scope's files.
+  const [asked, setAsked] = useState<InstructionsTarget>(initialTarget);
+  const latest = useRef(asked);
+  latest.current = asked;
   const [target, setTarget] = useState<InstructionsTarget>(initialTarget);
   const [snapshot, setSnapshot] = useState<InstructionsSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -100,7 +109,9 @@ export function InstructionsPanel({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
   // The profile's switch for copying Git-ignored files into new worktree chats; on until read.
-  const [preferences, setPreferences] = useState<SetupSnapshot | null>(null);
+  const [preferences, setPreferences] = useState<SetupSnapshot | null>(
+    () => setup.last?.() ?? null,
+  );
   const [savingCopies, setSavingCopies] = useState(false);
   const [copiesError, setCopiesError] = useState<string | null>(null);
   const copiesIgnored = preferences?.preferences.general.copy_instructions_to_worktrees ?? true;
@@ -123,12 +134,8 @@ export function InstructionsPanel({
     setSavingCopies(true);
     setCopiesError(null);
     try {
-      setPreferences(
-        await setup.apply(preferences.preferences.revision, {
-          type: "copy_instructions_to_worktrees",
-          enabled,
-        }),
-      );
+      const copies = { type: "copy_instructions_to_worktrees", enabled } as const;
+      setPreferences(await saveChange(setup, copies, preferences));
     } catch (failure) {
       setCopiesError(errorMessage(failure));
     } finally {
@@ -139,33 +146,37 @@ export function InstructionsPanel({
   const drafts = useRef(new Map<string, { text: string; revision: string | null }>());
   const [, setDraftVersion] = useState(0);
   const key = targetKey(target);
+  const switching = targetKey(asked) !== key;
   useEffect(() => {
-    setTarget(initialTarget);
+    setAsked(initialTarget);
   }, [initialTarget]);
 
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoadError(null);
       try {
-        const next = await api.snapshot(target);
+        const next = await api.snapshot(asked);
+        // Another scope was chosen meanwhile: its own answer draws the page.
+        if (latest.current !== asked) return;
         setSnapshot(next);
         setLoadError(null);
         setView(next.mode === "per_agent" ? "per_agent" : "universal");
       } catch (error) {
-        if (!quiet) {
-          setSnapshot(null);
-          setLoadError(errorMessage(error));
-        }
+        if (quiet || latest.current !== asked) return;
+        setSnapshot(null);
+        setLoadError(errorMessage(error));
       }
+      setTarget(asked);
+      if (quiet) return;
+      setSelected(null);
+      setStatus(null);
+      setPending(null);
+      setConfirm(null);
     },
-    [api, target],
+    [api, asked],
   );
-  useEffect(() => {
-    setSnapshot(null);
-    setSelected(null);
-    setStatus(null);
-    void load();
-  }, [load]);
+  useEffect(() => void load(), [load]);
+  useWhole(snapshot !== null || loadError !== null);
   // An edit made in another editor shows up when the window comes back.
   useEffect(() => {
     const refresh = () => {
@@ -346,7 +357,9 @@ export function InstructionsPanel({
   const scopeOptions = [
     { key: "global", label: "Your user files" },
     ...folders.map((folder) => ({ key: `folder:${folder.id}`, label: folder.label })),
-    ...(target.type === "chat" ? [{ key, label: chatLabel ?? "This chat's folder" }] : []),
+    ...(initialTarget.type === "chat"
+      ? [{ key: targetKey(initialTarget), label: chatLabel ?? "This chat's folder" }]
+      : []),
   ];
   const universal =
     snapshot?.mode === "universal" || (snapshot?.mode === "none" && view === "universal");
@@ -386,7 +399,9 @@ export function InstructionsPanel({
             title="Applies to"
             mark={<FolderOpen size={18} />}
             detail={
-              snapshot?.folder ? (
+              switching ? (
+                <span className="g-slow">Reading instruction files…</span>
+              ) : snapshot?.folder ? (
                 <span className="settings-mono">{snapshot.folder}</span>
               ) : (
                 "Each agent's own file in your user folder."
@@ -396,8 +411,8 @@ export function InstructionsPanel({
             <Select
               className="g-select settings-select settings-control"
               aria-label="Applies to"
-              value={key}
-              onChange={(event) => setTarget(parseTargetKey(event.currentTarget.value))}
+              value={targetKey(asked)}
+              onChange={(event) => setAsked(parseTargetKey(event.currentTarget.value))}
             >
               {scopeOptions.map((option) => (
                 <option key={option.key} value={option.key}>
@@ -417,6 +432,7 @@ export function InstructionsPanel({
                 <button
                   className="g-button g-button-outline g-button-28"
                   type="button"
+                  inert={switching}
                   onClick={() => resolveDrift(agent)}
                 >
                   Resolve
@@ -456,6 +472,7 @@ export function InstructionsPanel({
           <Section
             title="Text"
             id="instructions-text"
+            inert={switching}
             note="Agents read it when a session starts. Running chats keep what they started with."
           >
             {file ? (
@@ -514,15 +531,20 @@ export function InstructionsPanel({
                 />
               </div>
             ) : (
-              <Empty className="instructions-empty" title="No file to edit here">
+              <Empty
+                className="instructions-empty"
+                title="No file to edit here"
+                art={<NotesDrawing />}
+              >
                 None of the agents has an instructions file at this scope.
               </Empty>
             )}
-            {status ? (
-              <p
-                className={status.error ? "settings-footnote ui-error" : "settings-footnote"}
-                role={status.error ? "alert" : "status"}
-              >
+            {status?.error ? (
+              <Notice tone="danger" role="alert" className="settings-error">
+                <p>{status.text}</p>
+              </Notice>
+            ) : status ? (
+              <p className="settings-footnote" role="status">
                 {status.text}
               </p>
             ) : null}
@@ -551,7 +573,7 @@ export function InstructionsPanel({
             ) : null}
           </Section>
 
-          <Section title="Agents" id="instructions-agents">
+          <Section title="Agents" id="instructions-agents" inert={switching}>
             <ul className="g-card settings-group instructions-agents">
               {shown.map((agent) => (
                 <AgentRow
@@ -595,6 +617,7 @@ export function InstructionsPanel({
             <fieldset
               className="instructions-mode-options"
               disabled={!snapshot || pending !== null}
+              inert={switching}
               data-testid="instructions-mode"
             >
               <legend className="sr-only">How instructions are shared</legend>
@@ -650,9 +673,9 @@ export function InstructionsPanel({
           chat's branch. Commit them instead.
         </p>
         {copiesError ? (
-          <p className="settings-footnote ui-error" role="alert">
-            {copiesError}
-          </p>
+          <Notice tone="danger" role="alert" className="settings-error">
+            <p>{copiesError}</p>
+          </Notice>
         ) : null}
       </Section>
 
@@ -716,7 +739,7 @@ function agentNameOf(snapshot: InstructionsSnapshot, id: string): string {
 
 function firstLine(text: string | null | undefined): string {
   const line = text?.split("\n").find((value) => value.trim() !== "") ?? "";
-  return line.length > 72 ? `${line.slice(0, 72)}…` : line || "Empty";
+  return line.length > 72 ? `${cutAt(line, 72)}…` : line || "Empty";
 }
 
 function AgentRow({

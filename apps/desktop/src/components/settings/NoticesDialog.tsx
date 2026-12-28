@@ -34,6 +34,7 @@ export function NoticesDialog({
       size="lg"
       className="settings-notices"
       scroll="own"
+      waits={text === null && error === null}
       onClose={onClose}
     >
       {error ? (
@@ -41,7 +42,7 @@ export function NoticesDialog({
           {error}
         </p>
       ) : text === null ? (
-        <p className="settings-footnote" role="status">
+        <p className="settings-footnote g-slow" role="status">
           Loading notices…
         </p>
       ) : (

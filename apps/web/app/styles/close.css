@@ -1,0 +1,213 @@
+/*
+ * The close (home/Close.tsx), as Aside's band: one line, and one button under it. It stands on one
+ * field of the ghost's own blue, from a horizon to the end of the page; the page's foot goes on from
+ * there (footer.css), and at the end of the page all of it is in one window with room to spare. A
+ * crowd of small ghosts comes up over the horizon (home/Crowd.tsx).
+ */
+.close {
+  /* A ghost of the crowd, and the white over the horizon that they come up into. */
+  --g: clamp(52px, 5.6vw, 80px);
+  position: relative;
+  margin-top: var(--s-section);
+  padding-top: var(--g);
+  /* One that leaps is not under the bar. */
+  scroll-margin-top: calc(var(--g) * 0.5);
+}
+.close-field {
+  /* The page's blue ring does not show on this one. */
+  --s-focus: var(--s-ink);
+  position: relative;
+  padding-block: clamp(var(--sp-10), 4.2vw, var(--sp-14)) var(--sp-3);
+  background: var(--s-block);
+  text-align: center;
+}
+.close-copy {
+  position: relative;
+  z-index: 1;
+}
+.close-copy > .lead {
+  margin: var(--sp-3) auto 0;
+  color: var(--s-ink);
+}
+.close-actions {
+  width: fit-content;
+  margin: var(--sp-6) auto 0;
+}
+
+/*
+ * The crowd has the blue of the field, so below the horizon there is nothing to see of it: it seems
+ * to be made of it. Each has a box over the horizon (.crowd-spot), and is drawn as far down in the
+ * blue as its pose says.
+ */
+.crowd {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-evenly;
+  width: min(100%, 1440px);
+  translate: -50% 0;
+}
+.crowd-spot {
+  position: relative;
+  flex: none;
+  width: calc(var(--g) * var(--size));
+  height: calc(var(--g) * var(--size) * 0.6);
+  pointer-events: auto;
+}
+.crowd-spot > .g-ghost {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  translate: 0 calc(var(--deep) * 1%);
+}
+.crowd-spot[data-pose="down"] > .g-ghost {
+  translate: 0 116%;
+}
+.crowd-spot[data-pose="peek"] > .g-ghost {
+  translate: 0 55%;
+}
+.crowd-spot[data-pose="tall"] > .g-ghost {
+  translate: 0 0;
+}
+.crowd-spot[data-pose="out"] > .g-ghost {
+  translate: 0 -16%;
+}
+/* Awake, it turns round by itself. */
+.crowd:not([data-awake]) > .crowd-spot[data-left] > .g-ghost {
+  transform: scaleX(-1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .crowd-spot > .g-ghost {
+    transition: translate 560ms var(--s-spring);
+  }
+  .crowd-spot[data-pose="down"] > .g-ghost {
+    transition: translate 260ms var(--s-out);
+  }
+  .crowd-spot[data-pose="out"] > .g-ghost {
+    transition: translate 380ms var(--s-out);
+  }
+  .crowd-spot[data-jump] > .g-ghost {
+    transition: none;
+  }
+}
+
+/* High contrast has no blue: a line is the horizon there, and what is under it is not to be seen. */
+@media (forced-colors: active) {
+  .close-field {
+    border-top: 1px solid;
+  }
+  .crowd {
+    clip-path: inset(-100vh -100vw 0);
+  }
+  /* The ground it puts behind each line would cut the one above it. */
+  .close-title {
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+}
+/* Its words come in as boxes: not balanced in WebKit 18 (window.css says why). */
+@supports not (field-sizing: content) {
+  .close-title {
+    text-wrap: wrap;
+  }
+}
+
+/* Every installer, in white on the field. */
+.close .expand {
+  margin-top: var(--sp-1);
+}
+.close .expand > summary {
+  width: fit-content;
+  min-height: var(--s-target);
+  margin-inline: auto;
+  border-radius: var(--r-xs);
+  color: var(--s-ink);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: 500;
+}
+.close .expand .disclosure-icon {
+  color: var(--s-ink);
+}
+.systems {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+  padding: var(--sp-4) 0 0;
+  list-style: none;
+  text-align: left;
+}
+.system {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--sp-5);
+  border-radius: var(--r-card);
+  background: var(--s-raised);
+}
+.system .os-glyph {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  margin-bottom: var(--sp-6);
+}
+.system .heading {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  letter-spacing: var(--s-tracking);
+}
+.system p {
+  margin-top: var(--sp-1);
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+.system-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: auto;
+  padding-top: var(--sp-5);
+}
+/* Solid on the white of a card. */
+.system .btn-quiet {
+  background-color: var(--s-stage);
+  box-shadow: none;
+}
+.systems-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-6);
+  margin-top: var(--sp-5);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+
+@media (max-width: 743px) {
+  .systems {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-3);
+  }
+  .system .os-glyph {
+    margin-bottom: var(--sp-4);
+  }
+  .crowd-spot[data-wide] {
+    display: none;
+  }
+}
+/* On a phone the statement is two lines, broken where it is said. */
+@media (max-width: 519px) {
+  .close {
+    --g: 14vw;
+  }
+  .close-line {
+    display: block;
+  }
+  .close-copy > .lead {
+    max-width: 24ch;
+  }
+}

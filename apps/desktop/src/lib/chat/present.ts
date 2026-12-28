@@ -11,13 +11,26 @@ import type {
   SlashCommand,
   TokenUsage,
   UiAnswer,
+  UiField,
   UiPrompt,
+  UiTextFormat,
+  UiValue,
   UsageInfo,
 } from "../../bindings";
 import { formatCost, formatCount } from "../format";
+import { askedPrompt, seen } from "./asked";
+import { localDateTime, ownAnswer } from "./forms";
 import type { PermissionResolution, QuestionResolution } from "./transcript";
 
 /** The words the chat screens use for protocol values: pure, so tests check them directly. */
+
+/**
+ * What a session says of itself, to stand behind the word for its status. Where it begins with that
+ * word it is the rest of it: "Starting Claude Code", and never "Starting · Starting Claude Code".
+ */
+export function statusMore(word: string, detail: string): string {
+  return detail.startsWith(word) ? detail.slice(word.length) : ` · ${detail}`;
+}
 
 export function statusWord(status: SessionStatus): string {
   switch (status) {
@@ -101,7 +114,10 @@ function closedBy(by: PermissionResolution["by"]): string | null {
   }
 }
 
-/** What a resolved permission card says: who closed it, or the choice the user made. */
+/**
+ * What a resolved permission card says: who closed it, or the choice the user made, as its button
+ * read (asked.ts).
+ */
 export function permissionResolutionLabel(
   resolution: PermissionResolution,
   options: readonly PermissionOption[],
@@ -110,73 +126,195 @@ export function permissionResolutionLabel(
   if (closed !== null && resolution.by !== "auto") return closed;
   if (resolution.decision.type === "cancelled") return closed ?? "Dismissed";
   const { option_id } = resolution.decision;
-  const label = options.find((option) => option.option_id === option_id)?.label ?? option_id;
+  const label = seen(options.find((option) => option.option_id === option_id)?.label ?? option_id);
   return closed === null ? `You chose: ${label}` : `${closed}: ${label}`;
 }
 
-/** The answer a question got, in words. */
-export function answerLabel(answer: UiAnswer, prompt: UiPrompt): string {
-  switch (answer.type) {
-    case "confirm":
-      if (prompt.type === "link") return answer.yes ? "Opened in the browser" : "Declined";
-      return answer.yes ? "Yes" : "No";
-    case "form": {
-      if (!answer.accept) return "Declined";
-      const fields = prompt.type === "form" ? prompt.fields : [];
-      const shown = answer.values.map((item) => {
-        const field = fields.find((candidate) => candidate.id === item.id);
-        const value = item.value;
-        const text =
-          value.type === "text"
-            ? value.text
-            : value.type === "number"
-              ? String(value.number)
-              : value.type === "boolean"
-                ? value.value
-                  ? "Yes"
-                  : "No"
-                : value.selected
-                    .map((index) =>
-                      field?.kind.type === "choice"
-                        ? (field.kind.options[index] ?? `Choice ${index + 1}`)
-                        : `Choice ${index + 1}`,
-                    )
-                    .join(", ");
-        return `${field?.label ?? item.id}: ${text}`;
-      });
-      return shown.length ? shown.join("; ") : "Submitted";
-    }
-    case "select":
-      return prompt.type === "select"
-        ? (prompt.options[answer.index] ?? `Choice ${answer.index + 1}`)
-        : `Choice ${answer.index + 1}`;
-    case "input":
-      return answer.text;
-    case "questions":
-      return answer.answers
-        .map((item) => {
-          const question =
-            prompt.type === "questions"
-              ? prompt.questions.find((question) => question.id === item.question_id)
-              : undefined;
-          const values = item.selected.map(
-            (index) => question?.options[index]?.label ?? `Choice ${index + 1}`,
-          );
-          if (item.text !== null) values.push(item.text);
-          return `${question?.question || question?.header || item.question_id}: ${values.join(", ")}`;
-        })
-        .join("; ");
+/** One thing that was asked, and the answer it got; `null` where it got none. */
+export interface Answered {
+  readonly asked: string;
+  readonly answer: string | null;
+}
+
+/** A question that no longer waits, as it is read. */
+export interface SettledQuestion {
+  /** What became of it: "You answered: Green", "Dismissed", "Withdrawn by the agent". */
+  readonly words: string;
+  /** What it was about. */
+  readonly title: string;
+  /** What stands over the parts, where they do not say it: a form's, a link's or an agent's words. */
+  readonly over: string | null;
+  /** The MCP server whose form or link it was. */
+  readonly source: string | null;
+  /** The address a link asked to open, as it is read. */
+  readonly address: string | null;
+  /** Each thing that was asked, with its answer. */
+  readonly rows: readonly Answered[];
+}
+
+/** Words as the person typed them; `null` where they sent none. */
+const typed = (text: string | null | undefined): string | null => (text?.trim() ? text : null);
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/**
+ * A day or a moment as it is read, "Dec 26, 2026, 9:30 AM": an agent is sent "2026-12-26" and
+ * "2026-12-26T14:30:00.000Z". Any other text is as it was typed.
+ */
+function dated(text: string, format: UiTextFormat | null): string {
+  const local = format === "date_time" ? localDateTime(text) : format === "date" ? text : "";
+  const parts = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?$/.exec(local);
+  const month = MONTHS[Number(parts?.[2]) - 1];
+  if (!parts || month === undefined) return text;
+  const [, year, , day, hour, minute] = parts;
+  const date = `${month} ${Number(day)}, ${year}`;
+  if (hour === undefined) return date;
+  return `${date}, ${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? "AM" : "PM"}`;
+}
+
+function fieldAnswer(field: UiField, given: UiValue | undefined): string | null {
+  switch (given?.type) {
+    case undefined:
+      return null;
+    case "text":
+      return typed(field.kind.type === "text" ? dated(given.text, field.kind.format) : given.text);
+    case "number":
+      return String(given.number);
+    case "boolean":
+      return given.value ? "Yes" : "No";
+    case "choices":
+      return picked(field, given.selected).join(", ") || null;
   }
 }
 
-export function questionResolutionLabel(resolution: QuestionResolution, prompt: UiPrompt): string {
-  if (resolution.by === "user") {
-    return resolution.answer === null
-      ? "Dismissed"
-      : `You answered: ${answerLabel(resolution.answer, prompt)}`;
+function picked(field: UiField, selected: readonly number[]): string[] {
+  const options = field.kind.type === "choice" ? field.kind.options : [];
+  return selected.map((index) => options[index] ?? `Choice ${index + 1}`);
+}
+
+/** What the fields of a form were given, where it was sent. */
+function formRows(fields: readonly UiField[], answer: UiAnswer | null): readonly Answered[] {
+  const values = answer?.type === "form" && answer.accept ? answer.values : [];
+  const given = (field: UiField) => values.find((item) => item.id === field.id)?.value;
+  return fields.flatMap((field) => {
+    const pair = ownAnswer(fields, field.id);
+    if (pair === null) return [{ asked: field.label, answer: fieldAnswer(field, given(field)) }];
+    if (pair.own === field) return [];
+    // An answer of one's own is part of the group's, in place of the choice that stands for it.
+    const words = given(pair.own);
+    const own = words?.type === "text" ? typed(words.text) : null;
+    const chosen = given(field);
+    const selected = chosen?.type === "choices" ? chosen.selected : [];
+    const others = own === null ? selected : selected.filter((index) => index !== pair.other);
+    const all = [...picked(field, others), ...(own === null ? [] : [own])];
+    return [{ asked: field.label, answer: all.join(", ") || null }];
+  });
+}
+
+/** What was asked, part by part: the agent's choices as they were read, the person's own as typed. */
+function answered(prompt: UiPrompt, answer: UiAnswer | null): readonly Answered[] {
+  switch (prompt.type) {
+    case "notify":
+    case "link":
+      return [];
+    case "form":
+      return formRows(prompt.fields, answer);
+    case "questions": {
+      // Until December 2026 one thing Oh My Pi asked had only its field's name ("value") for words.
+      const { message, questions } = prompt;
+      const nameless = questions.length === 1 && hasOwnWords(message);
+      return questions.map(({ id, header, question, options }) => {
+        const given =
+          answer?.type === "questions"
+            ? answer.answers.find((item) => item.question_id === id)
+            : undefined;
+        const values = (given?.selected ?? []).map(
+          (index) => options[index]?.label ?? `Choice ${index + 1}`,
+        );
+        const own = typed(given?.text);
+        if (own !== null) values.push(own);
+        const asked = nameless && question === id ? message : question || header;
+        return { asked, answer: values.join(", ") || null };
+      });
+    }
+    case "confirm":
+    case "select":
+    case "input":
+      return [{ asked: prompt.message, answer: answer && plainAnswer(prompt, answer) }];
   }
-  if (resolution.answer !== null) return answerLabel(resolution.answer, prompt);
-  return closedBy(resolution.by) ?? "Closed";
+}
+
+function plainAnswer(prompt: UiPrompt, answer: UiAnswer): string | null {
+  switch (answer.type) {
+    case "confirm":
+      return answer.yes ? "Yes" : "No";
+    case "select":
+      return (
+        (prompt.type === "select" ? prompt.options[answer.index] : undefined) ??
+        `Choice ${answer.index + 1}`
+      );
+    case "input":
+      return typed(answer.text);
+    default:
+      return null;
+  }
+}
+
+function questionOutcome(
+  prompt: UiPrompt,
+  resolution: QuestionResolution | null,
+  rows: readonly Answered[],
+): string {
+  if (resolution === null) return "No longer waiting for an answer";
+  const { answer, by } = resolution;
+  if (answer === null) return closedBy(by) ?? "Dismissed";
+  if (prompt.type === "link" && answer.type === "confirm")
+    return answer.yes ? "Opened in the browser" : "You declined";
+  if (answer.type === "form" && !answer.accept) return "You declined";
+  const given = rows.flatMap((row) => (row.answer === null ? [] : [row.answer]));
+  if (given.length === 0) return by === "user" ? "You left it empty" : "Left empty";
+  return `${by === "user" ? "You answered" : "Answered"}: ${given.join(" · ")}`;
+}
+
+/**
+ * What stands over questions whose agent says nothing over them: its driver's words, or how many
+ * they are, as Oh My Pi's were titled until December 2026.
+ */
+const UNTITLED = /^(?:(?:\w+|Oh My Pi) needs your input|Answer \d+ questions)$/;
+
+const hasOwnWords = (message: string): boolean => message.trim() !== "" && !UNTITLED.test(message);
+
+/**
+ * An agent's own words over what it asks. A plain question is all there is, and so is one that
+ * begins with them: nothing stands over it.
+ */
+function wordsOver(prompt: UiPrompt, rows: readonly Answered[]): string | null {
+  const { message } = prompt;
+  if (prompt.type === "form" || prompt.type === "link") return message;
+  if (prompt.type !== "questions" || !hasOwnWords(message)) return null;
+  return rows.length === 1 && rows[0]?.asked.startsWith(message) ? null : message;
+}
+
+/**
+ * A question once it is answered, or closed without an answer (`null` where nobody knows how it
+ * went): the line it leaves in the chat, and what that opens to.
+ */
+export function settledQuestion(
+  sent: UiPrompt,
+  resolution: QuestionResolution | null,
+): SettledQuestion {
+  const prompt = askedPrompt(sent);
+  const rows = answered(prompt, resolution?.answer ?? null);
+  const parts = prompt.type === "questions" ? rows.map((row) => row.asked).join(" ") : "";
+  const over = wordsOver(prompt, rows);
+  return {
+    words: questionOutcome(prompt, resolution, rows),
+    title: over ?? (parts || prompt.message),
+    over,
+    source: prompt.type === "form" || prompt.type === "link" ? prompt.source : null,
+    address: prompt.type === "link" ? seen(prompt.url) : null,
+    rows,
+  };
 }
 
 /** The buttons an error card offers. */

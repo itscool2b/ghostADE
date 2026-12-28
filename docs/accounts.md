@@ -107,11 +107,18 @@ then changes nothing, and what was kept is signed.
 
 ## The app's half
 
-The account has one place in the app: the top of Settings > Remote access, since remote access
-is all it is for. It is shown only where the site has accounts (`me` answers 401 or 200, not
-404), so where they are off the page is exactly as it was. Nothing is asked of the site until
-that page is opened, or someone is signed in: a copy nobody signed in to makes no account
-request on its own.
+The account has one place in the app, Settings > Remote access, since remote access is all it is
+for. Signed out it leads the page, because nothing there works until someone signs in; signed in
+it comes last, after what reaches this computer. It is shown only where the site has accounts
+(`me` answers 401 or 200, not 404), so where they are off the page is exactly as it was. Nothing
+is asked of the site until that page is opened, or someone is signed in: a copy nobody signed in
+to makes no account request on its own.
+
+The site takes about a fifth of a second to answer. Until it has, the page is as the account stood
+the last time: whether there are accounts, whether somebody is signed in and when the paywall
+starts are kept on this device (`accountApi.standing`), never whose account it is. A copy that
+never asked shows the sign-in when nothing reaches it yet. So nothing on the page moves when the
+answer comes, and the account's own rows, which only the site knows, have nothing under them.
 
 | Piece | Where | What it does |
 |---|---|---|
@@ -146,7 +153,7 @@ Checked by `cargo test -p ghost-desktop ghost_account` (what is read from the si
 may be opened, what is checked before it is sent), `cargo test -p ghost-remote` (the relay's
 side against a relay made in the test: one that does not count hears nothing, one that does is
 shown the list and every socket's connection, one that requires an account is said so), and
-`pnpm --filter @ghost/desktop check:settings` (the page in both appearances against fixtures:
+`pnpm --filter @ghost/desktop checks settings-3` (the page in both appearances against fixtures:
 signed out, signing in with a wrong and a right code, the plan with room, full and over, the
 upgrade dialog, a payment arriving, a failed payment, five computers, deleting, signing out).
 

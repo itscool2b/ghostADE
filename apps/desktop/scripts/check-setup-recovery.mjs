@@ -1,19 +1,44 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder from "./audit.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 export async function checkSetupRecovery(browser, url) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  uncaught(page, errors);
   patience(page, 15000);
   try {
     await page.goto(`${url}/?preview=setup-recovery`);
     await page.getByRole("region", { name: "Review setup command" }).waitFor();
     assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
+
+    // The setup's terminal leaves an empty chat little room in the smallest window. Its line stands
+    // whole there, without the drawing, which is back once there is room for both.
+    const emptyChatFits = (drawn) =>
+      page.waitForFunction((drawn) => {
+        const log = document.querySelector(".chat-transcript");
+        const words = document.createRange();
+        words.selectNodeContents(log.querySelector(".chat-empty > .chat-centered"));
+        const [room, line] = [log.getBoundingClientRect(), words.getBoundingClientRect()];
+        const drawing = log.querySelector(".chat-empty > .drawing").getBoundingClientRect();
+        return (
+          line.top >= room.top &&
+          line.bottom <= room.bottom &&
+          log.scrollHeight <= log.clientHeight &&
+          drawing.height > 0 === drawn
+        );
+      }, drawn);
+    await emptyChatFits(true);
+    await page.setViewportSize({ width: 960, height: 640 });
+    await emptyChatFits(false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await emptyChatFits(true);
+
     const compose = page.getByTestId("composer-input");
     await compose.fill("first draft");
     await compose.press("Enter");
@@ -215,10 +240,10 @@ export async function checkSetupRecovery(browser, url) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium } = await import("playwright");
+  const { chromium } = await import("./engines.mjs");
   const browser = await chromium.launch();
   try {
-    await checkSetupRecovery(browser, process.env.CHECK_URL ?? "http://localhost:1478");
+    await checkSetupRecovery(browser, await previewUrl());
     console.log(
       "Chromium: setup compose/edit/reorder, owner completion, restart and chatless recovery passed",
     );

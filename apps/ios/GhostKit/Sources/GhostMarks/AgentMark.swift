@@ -4,8 +4,8 @@ public import SwiftUI
 /// An agent's identity and live state in one square tile (AgentMark.tsx). Idle, it shows the
 /// agent's own published logo, or its two-letter code when it has none. Any other state takes the
 /// logo's place, never drawn over it: a walking 2x3 loader while it works, an accent dot while it
-/// waits on you, a pixel check that draws in once it is done, a red dot when it failed. A ghost
-/// (not installed) is a dashed tile with the logo or code, whatever the state. Reduce Motion, or
+/// waits on you, a pixel check that draws in once it is done, a red dot when it failed. A `ghost`
+/// here is an agent that is not installed: a dashed tile with the logo or code, whatever the state. Reduce Motion, or
 /// `animated: false`, draws every state still.
 public struct AgentMark: View {
     private let agent: String
@@ -53,7 +53,7 @@ public struct AgentMark: View {
             if ghost {
                 tile.inset(by: 0.5).stroke(Color(palette.lineStrong), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             } else {
-                tile.strokeBorder(Color(palette.lineStrong), lineWidth: 1)
+                tile.strokeBorder(Color(palette.rim), lineWidth: 1)
             }
             content(indicator: indicator, logo: logo, box: box, moving: moving)
         }
@@ -85,14 +85,14 @@ public struct AgentMark: View {
         case .loader(let tempo):
             if moving {
                 TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: tempo.interval)) { timeline in
-                    LoaderCanvas(box: box, step: tempo.step(at: timeline.date), tone: .neutral, palette: palette)
+                    LoaderCanvas(box: box, step: tempo.step(at: timeline.date), tone: .accent, palette: palette)
                 }
             } else {
-                LoaderCanvas(box: box, step: 0, tone: .neutral, palette: palette)
+                LoaderCanvas(box: box, step: 0, tone: .accent, palette: palette)
             }
         case .waiting, .error:
             let dot = PixelGeometry.centredSquare(size: box, fraction: 0.375)
-            let color = indicator == .waiting ? palette.accent : palette.red
+            let color = indicator == .waiting ? palette.accentLine : palette.red
             Canvas { context, _ in
                 context.fill(Path(ellipseIn: dot.cgRect), with: .color(Color(color)))
             }

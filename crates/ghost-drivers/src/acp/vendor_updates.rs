@@ -83,7 +83,7 @@ impl CursorUpdates {
                 .iter()
                 .map(|todo| PlanEntry {
                     content: if todo.status == "cancelled" {
-                        format!("Cancelled: {}", todo.content)
+                        format!("Canceled: {}", todo.content)
                     } else {
                         todo.content.clone()
                     },
@@ -137,7 +137,7 @@ mod tests {
             "todos":[{"id":"b","content":"Two","status":"cancelled"},{"id":"c","content":"Three","status":"in_progress"}]})) else { panic!("plan"); };
         assert_eq!(entries.len(), 3);
         assert_eq!(entries[0].content, "One");
-        assert_eq!(entries[1].content, "Cancelled: Two");
+        assert_eq!(entries[1].content, "Canceled: Two");
         assert_eq!(entries[2].status, PlanStatus::InProgress);
         assert!(matches!(
             state.notification(

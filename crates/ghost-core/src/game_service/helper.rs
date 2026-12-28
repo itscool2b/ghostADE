@@ -135,7 +135,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "game_set",
-            "description": "Change one property of a node in the running game, to try a value (a speed, a colour, a position) before you write it down. It lasts for this run only: to keep it, change the scene or script file.",
+            "description": "Change one property of a node in the running game, to try a value (a speed, a color, a position) before you write it down. It lasts for this run only: to keep it, change the scene or script file.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -284,7 +284,7 @@ pub fn run_helper() {
         if line.len() as u64 > super::REQUEST_LIMIT {
             continue;
         }
-        let Ok(input) = serde_json::from_str::<Value>(&line) else {
+        let Ok(input) = ghost_drivers::json_line::read(&line) else {
             continue;
         };
         // Notifications (no id) need no answer.

@@ -21,6 +21,11 @@
   box-shadow: inset 0 1px var(--g-glass-rim);
 }
 
+/* Only a question in it: as tall as the question. */
+.terminal-panel[data-asks] {
+  height: auto;
+}
+
 /* The top edge resizes the panel; a 2px line shows under the hand and the keyboard. */
 .terminal-panel-resizer {
   position: absolute;
@@ -42,7 +47,9 @@
 
 .terminal-panel-resizer:is(:hover, :focus-visible) {
   background-color: var(--g-line-strong);
-  outline: none;
+  /* What high contrast draws in place of the line. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .terminal-panel-header {
@@ -72,8 +79,9 @@
   scrollbar-width: none;
 }
 
-/* Quiet pills; with no track behind them, the open tab takes the active glass fill. */
+/* Quiet pills, no track behind them; the open tab wears the wash of what is chosen (glide.ts). */
 .terminal-panel-tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -89,9 +97,15 @@
   font-weight: var(--g-weight-medium);
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    color var(--g-dur-fast) var(--g-ease);
+  transition: color var(--g-dur-fast) var(--g-ease);
+}
+
+.terminal-panel-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
 }
 
 @media (hover: hover) {
@@ -101,8 +115,11 @@
 }
 
 .terminal-panel-tab[aria-selected="true"] {
-  background-color: var(--g-glass-control-active);
   color: var(--g-fg-1);
+}
+
+.terminal-panel-tab[aria-selected="true"]::before {
+  background-color: var(--g-chosen);
 }
 
 .terminal-panel-tab-title {
@@ -112,8 +129,9 @@
 }
 
 /* An ended shell reads as a still dot: grey when it exited, red when it failed. */
-.terminal-panel-tab:is([data-state="finished"], [data-state="failed"])::before {
+.terminal-panel-tab:is([data-state="finished"], [data-state="failed"])::after {
   content: "";
+  order: -1;
   flex: none;
   width: 6px;
   height: 6px;
@@ -121,8 +139,8 @@
   border-radius: var(--g-radius-pill);
 }
 
-.terminal-panel-tab[data-state="failed"]::before {
-  background-color: var(--g-red);
+.terminal-panel-tab[data-state="failed"]::after {
+  background-color: var(--g-red-line);
 }
 
 /* The close mark shows on the open tab and under the hand; Delete and the trash button close too. */
@@ -216,9 +234,11 @@
   padding-right: var(--g-space-8);
 }
 
+/* Its basis is its content, not a percentage: with a question alone the panel has no height of its
+   own, and WebKitGTK and the Mac's WebKit then read 0% as nothing. */
 .terminal-panel-body {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
 }
@@ -247,8 +267,26 @@
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
   border-radius: var(--g-radius-pill);
+}
+
+/*
+ * A shell on its way up: the line lies on the empty terminal, after its caret, and takes no height
+ * from it. Above it, it did, and gave it back as the shell wrote its first prompt: a shell told of
+ * a new size then writes that prompt again. It comes only when the start takes long enough to
+ * wonder about.
+ */
+.terminal-panel-status[data-waits] {
+  position: relative;
+  z-index: 1;
+  height: var(--g-control);
+  margin-bottom: calc(-1 * var(--g-control));
+  padding-left: var(--g-space-24);
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: ui-fade-in var(--g-dur-base) var(--g-ease) var(--g-dur-letter) both;
 }
 
 .terminal-panel-status > .g-button {
@@ -292,7 +330,7 @@
   width: 6px;
   height: 6px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
 }
 
 /* An agent tab carries the agent's mark before its command. */

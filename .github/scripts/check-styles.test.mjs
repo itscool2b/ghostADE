@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintStylesheet } from "./check-styles.mjs";
+import {
+  lintRingless,
+  lintSent,
+  lintStylesheet,
+  lintUnreached,
+  lintUnsaid,
+  lintWide,
+} from "./check-styles.mjs";
 
 const script = fileURLToPath(new URL("./check-styles.mjs", import.meta.url));
 const problems = (css, file = "shell.css", allowlist) =>
@@ -28,6 +35,305 @@ test("a stylesheet on Graphite's tokens passes", () => {
       animation: spin var(--g-dur-count) steps(1, end) infinite;
     }`;
   assert.deepEqual(problems(css), []);
+});
+
+const wide = (css) =>
+  lintWide(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+
+test("what follows a :has() names a class, for every :has() on the page restyles it", () => {
+  assert.deepEqual(
+    wide(`
+    /* .chat:has(> .pane) > * is only written about here. */
+    .chat:has(> .pane) > :not(.pane) { visibility: hidden; }
+    .notice:where(:has(> .g-button)) > :where(svg), .notice .word { margin: 0; }
+    .agent:is(:active, :has(> input:checked))
+      > small { color: var(--g-fg-1); }
+    @media (hover: hover) { .row:has(.menu) :is(.time, span) { opacity: 0; } }`),
+    [
+      [3, ".chat:has(> .pane) > :not(.pane)"],
+      [4, ".notice:where(:has(> .g-button)) > :where(svg)"],
+      [6, ".agent:is(:active, :has(> input:checked)) > small"],
+      [7, ".row:has(.menu) :is(.time, span)"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    .chat[data-covered] > :not(.pane) { visibility: hidden; }
+    .notice > :where(svg:has(~ .g-button)) { margin: 0; }
+    .agent > input:checked ~ small { color: var(--g-fg-1); }
+    .row:has(.menu) :is(.time, .mark) { opacity: 0; }
+    .row:has(.menu)::before { opacity: 0; }
+    @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("a pseudo-element stands outside the brackets the browser would drop it from", () => {
+  const unreached = (css) =>
+    lintUnreached(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    unreached(`
+    :root[data-turning] :is(*, ::before, ::after) { transition: none; }
+    .row, .panel :where(.head, .overlay::backdrop) { animation: none; }
+    @media (hover: hover) { .row:not(:is(.a, .b)::after):hover { opacity: 1; } }`),
+    [
+      [2, ":root[data-turning] :is(*, ::before, ::after)"],
+      [3, ".panel :where(.head, .overlay::backdrop)"],
+      [4, ".row:not(:is(.a, .b)::after):hover"],
+    ],
+  );
+  assert.deepEqual(
+    unreached(`
+    /* :is(*, ::before) is only written about here. */
+    :root[data-turning] *, :root[data-turning] ::before { transition: none; }
+    :is(.row, .tile):not(.open)::after { opacity: 0; }
+    .row:has(> .menu)::before { opacity: 0; }
+    :root[data-turn]::view-transition-old(root) { animation: none; }
+    @supports selector(:is(::before)) { .row { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("a focus ring taken away comes back for high contrast, which draws no fill and no shadow", () => {
+  const ringless = (css, file = "x.css", allowlist = []) =>
+    lintRingless(css, file, allowlist).map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    ringless(`
+    /* .note:focus-visible { outline: none; } is only written about here. */
+    .field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--g-focus); }
+    .edge:is(:hover, :focus-visible, [data-dragging]) { outline: 0; }
+    .canvas { overflow: hidden; outline: none; }
+    .canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--g-focus); }
+    .tile:focus { background-color: var(--g-chosen); outline: none; }
+    :is(.search, .find) > input { outline: none; }
+    .search:focus-within { outline: 2px solid transparent; }
+    .open:focus-visible, .name { outline-style: none; }
+    .row:has(> .name) { outline: 1px solid var(--g-line); }
+    @media (hover: hover) { .more button:focus-visible { outline: none; } }
+    .name-field:focus { border-color: var(--g-focus); outline: none; }
+    .canvas:not(:focus-visible) { outline: 1px solid var(--g-line); }`),
+    [
+      [3, ".field:focus-visible"],
+      [4, ".edge:is(:hover, :focus-visible, [data-dragging])"],
+      [5, ".canvas"],
+      [7, ".tile:focus"],
+      [8, ":is(.search, .find) > input"],
+      [10, ".open:focus-visible"],
+      [10, ".name"],
+      [12, ".more button:focus-visible"],
+      [13, ".name-field:focus"],
+    ],
+  );
+  assert.deepEqual(
+    ringless(`
+    /* A clear outline, one for high contrast alone, and either on the box around the part. */
+    .edge { outline: none; }
+    .edge:is(:hover, :focus-visible) { outline: 2px solid transparent; }
+    .field:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--g-focus); }
+    @media (forced-colors: active) { .field:focus-visible { outline: 2px solid Highlight; } }
+    .list .open:focus-visible { outline: none; }
+    .row:where(:has(> .open:focus-visible)):not(:active) { outline: 2px solid transparent; }
+    :is(.search, .find) > input { outline: none; }
+    :is(.search, .find):has(> input:focus-visible) { outline: 2px solid transparent; }
+    /* What only a script focuses, or a press, and what has no ring to take. */
+    .title:focus, .page:focus:not(:focus-visible) { outline: none; }
+    .pane { --pane-outline: none; outline: 0.5px solid var(--g-line); }
+    .row::before { outline: none; }`),
+    [],
+  );
+  // A tag alone is in every box: only the one round it shows its focus.
+  assert.deepEqual(
+    ringless(`
+    :is(.search, .find) > input { outline: none; }
+    .find:has(> input:focus-visible) { outline: 2px solid transparent; }`),
+    [[2, ":is(.search, .find) > input"]],
+  );
+  // An exception is one whole selector of one sheet.
+  const layer = [{ file: "tour.css", fragment: ".tour", reason: "Only a script focuses it." }];
+  const tour = ".tour, .tour-next { outline: none; }";
+  assert.deepEqual(ringless(tour, "apps/desktop/src/tour.css", layer), [[1, ".tour-next"]]);
+  assert.deepEqual(ringless(tour, "apps/desktop/src/chat.css", layer), [
+    [1, ".tour"],
+    [1, ".tour-next"],
+  ]);
+});
+
+const UNSAID = {
+  edge: /^an edge/,
+  choice: /^a choice/,
+  mark: /^a mark/,
+  tone: /^a tone/,
+  words: /^words/,
+};
+const unsaid = (css, file = "apps/desktop/src/shell.css", allowlist = []) =>
+  lintUnsaid([{ file, css }], allowlist).map(({ line, declaration, problem }) => [
+    line,
+    declaration,
+    Object.keys(UNSAID).find((kind) => UNSAID[kind].test(problem)),
+  ]);
+const forced = (css) => `@media (forced-colors: active) { ${css} }`;
+
+test("what a shadow or a fill says is said for high contrast too, which draws neither", () => {
+  assert.deepEqual(
+    unsaid(`
+    /* .note { box-shadow: 0 0 0 1px var(--g-line); } is only written about here. */
+    :root { --pop: 0 0 0 1px var(--g-line), 0 8px 24px rgb(0 0 0 / 0.2); }
+    .menu { border: 0; box-shadow: var(--pop); }
+    .card, .tip::after { box-shadow: inset 0 0 0 1px var(--g-glass-rim); }
+    .list > li + li { box-shadow: inset 0 1px var(--g-line); }
+    .row[data-open] { background-color: var(--g-chosen); }
+    .tab[aria-selected="true"]::before { background-color: var(--g-chosen); }
+    .dot[data-tone="on"] { background-color: var(--g-green); }
+    .sign::before { background: currentColor; }`),
+    [
+      [4, ".menu", "edge"],
+      [5, ".card", "edge"],
+      [5, ".tip::after", "edge"],
+      [6, ".list > li + li", "edge"],
+      [7, ".row[data-open]", "choice"],
+      [8, '.tab[aria-selected="true"]::before', "choice"],
+      [9, '.dot[data-tone="on"]', "mark"],
+      [10, ".sign::before", "mark"],
+    ],
+  );
+  assert.deepEqual(
+    unsaid(`
+    /* A line of its own, one for high contrast alone, and a part that keeps its colours there. */
+    .card { border: 1px solid var(--g-line); box-shadow: 0 0 0 1px var(--g-line); }
+    .menu, .tip::after, .list > li + li { box-shadow: 0 0 0 1px var(--g-line); }
+    .picture { box-shadow: 0 0 0 1px var(--g-line); }
+    ${forced(`:where(.menu, .bar), .tip::after { outline: 1px solid CanvasText; }
+      .list > li + li { border-top: 1px solid CanvasText; }
+      .picture { forced-color-adjust: none; }`)}
+    /* The one list of what is chosen fills the whole part, whichever of its layers paints it. */
+    .tab[aria-selected="true"]::before, .row[data-open] { background-color: var(--g-chosen); }
+    .tab[aria-selected="true"] { box-shadow: 0 0 0 1px var(--g-chosen-rim); }
+    ${forced('[aria-selected="true"], .row[data-open] { --g-chosen: Highlight; }')}
+    /* A mark takes the system's ink; a pseudo-element's does by itself, but for its words' own. */
+    .dot[data-tone="on"], .bar::before { background-color: var(--g-green); }
+    .sign::before { background: currentColor; }
+    ${forced(".dot { --g-green: CanvasText; } .sign::before { background: CanvasText; }")}
+    /* No edge: a glow, a cut in the colour behind it, and what only the pointer or the focus draws. */
+    .glow { box-shadow: 0 8px 24px var(--g-line); }
+    .cut { box-shadow: 0 0 0 2px var(--g-window); }
+    .bare:hover, .bare:focus-visible { box-shadow: 0 0 0 1px var(--g-line); }`),
+    [],
+  );
+
+  // A line on a part is none on its ::after, and one that comes in one state is none in another.
+  assert.deepEqual(
+    unsaid(`.tip::after, .item { box-shadow: 0 0 0 1px var(--g-line); }
+    ${forced(".tip, .item[data-open] { outline: 1px solid CanvasText; }")}`),
+    [
+      [1, ".tip::after", "edge"],
+      [1, ".item", "edge"],
+    ],
+  );
+  // The website wears the shared parts, and its drawing of the app keeps its own colours.
+  const drawn = ".app { box-shadow: 0 0 0 1px var(--g-line); }";
+  assert.deepEqual(unsaid(drawn, "apps/web/app/styles/mock.css"), []);
+  assert.deepEqual(unsaid(drawn, "apps/web/app/styles/home.css"), [[1, ".app", "edge"]]);
+  // An exception is one whole selector of one sheet.
+  const why = [{ file: "shell.css", fragment: ".app", reason: "Its parent draws the edge." }];
+  assert.deepEqual(unsaid(drawn, "apps/desktop/src/shell.css", why), []);
+  assert.deepEqual(unsaid(drawn, "apps/desktop/src/chat.css", why), [[1, ".app", "edge"]]);
+});
+
+test("in high contrast a choice is said by a line of its own, not by one that is always there", () => {
+  const card = `.card { box-shadow: 0 0 0 1px var(--g-line); }
+    .card:has(input:checked) { background-color: var(--g-chosen); }`;
+  const choice = [2, ".card:has(input:checked)", "choice"];
+  assert.deepEqual(unsaid(card), [[1, ".card", "edge"], choice]);
+  const line = "{ outline: 1px solid CanvasText; }";
+  assert.deepEqual(unsaid(card + forced(`.card ${line}`)), [choice]);
+  assert.deepEqual(unsaid(card + forced(`.card:not(:has(input:checked)) ${line}`)), [choice]);
+  assert.deepEqual(unsaid(card + forced(`.card, .card:has(input:checked) ${line}`)), []);
+  const list = ".card:has(input:checked) { --g-chosen: Highlight; }";
+  assert.deepEqual(unsaid(card + forced(`.card ${line} ${list}`)), []);
+  // Its rim says the same.
+  const lane = ".lane, .lane[data-now] { box-shadow: 0 0 0 1px var(--g-chosen-rim); }";
+  assert.deepEqual(unsaid(lane + forced(`.lane[data-now] ${line} .lane ${line}`)), []);
+  assert.deepEqual(unsaid(lane + forced(`.lane ${line}`)), [[1, ".lane[data-now]", "choice"]]);
+});
+
+test("in high contrast a line in one place, state or window is none in another", () => {
+  const edge = (selector) => `${selector} { box-shadow: 0 0 0 1px var(--g-line); }`;
+  const line = (selector) => `${selector} { outline: 1px solid CanvasText; }`;
+  const wide = (css) => `@media (min-width: 1200px) { ${css} }`;
+  for (const only of [
+    line(".list > .row"),
+    line(".list[data-open] .row"),
+    line(".row[data-open]"),
+    line(".row:not(.row)"),
+    wide(line(".row")),
+  ]) {
+    assert.deepEqual(unsaid(edge(".row") + forced(only)), [[1, ".row", "edge"]], only);
+    assert.deepEqual(unsaid(edge(".row") + forced(`${only} ${line(".row")}`)), [], only);
+  }
+  assert.deepEqual(unsaid(edge(".list[data-open] > .row") + forced(line(".list .row"))), []);
+  const open = [[1, ".list[data-open] > .row", "edge"]];
+  const closed = line(".list:not([data-open]) .row");
+  assert.deepEqual(unsaid(edge(".list[data-open] > .row") + forced(closed)), open);
+  assert.deepEqual(unsaid(wide(edge(".row")) + forced(wide(line(".row")))), []);
+  // An exception that rests on a line is none without it.
+  const menu = edge(".menu .wrap");
+  const by = ".bar .menu .wrap";
+  const rests = [{ file: "shell.css", fragment: ".menu .wrap", by, reason: "in the bar" }];
+  assert.deepEqual(unsaid(menu + forced(line(by)), undefined, rests), []);
+  assert.deepEqual(unsaid(menu, undefined, rests), [[1, ".menu .wrap", "edge"]]);
+  // A tag alone stands in the list that is named with it, in `:is()` too.
+  const items = edge(".list > li + li, .other > li + li");
+  assert.deepEqual(unsaid(items + forced(line(":root :is(.list > li + li, .row)"))), [
+    [1, ".other > li + li", "edge"],
+  ]);
+});
+
+test("in high contrast what waits or failed has a shape, and words on the accent keep their ink", () => {
+  const dots = `.dot { background-color: var(--g-fg-2); }
+    .dot[data-state="failed"] { background-color: var(--g-red-line); }
+    .lane[data-state="late"] .lane-dot::before { background-color: var(--g-warning); }
+    .drawing .drawing-dot { fill: var(--g-red); }
+    .g-meter[data-tone="red"]::after { background-color: var(--g-red-line); }`;
+  const shape = "{ clip-path: var(--g-shape-failed); }";
+  const mark = ".dot { --g-fg-2: CanvasText; }";
+  assert.deepEqual(unsaid(dots + forced(`${mark} .dot ${shape} .lane-dot::before ${shape}`)), [
+    [2, '.dot[data-state="failed"]', "tone"],
+    [3, '.lane[data-state="late"] .lane-dot::before', "tone"],
+    [4, ".drawing .drawing-dot", "tone"],
+  ]);
+  const own = [
+    `.dot[data-state="failed"] ${shape}`,
+    `.lane[data-state="late"] .lane-dot::before ${shape}`,
+    `.drawing-dot ${shape}`,
+  ];
+  assert.deepEqual(unsaid(dots + forced([mark, ...own].join(" "))), []);
+
+  const pill = ".pill { background-color: var(--g-accent); color: var(--g-on-accent); }";
+  const words = [[1, ".pill", "words"]];
+  assert.deepEqual(unsaid(pill), words);
+  assert.deepEqual(unsaid(pill + forced(".pill { color: HighlightText; }")), words);
+  const kept = ".pill { color: HighlightText; forced-color-adjust: none; }";
+  assert.deepEqual(unsaid(pill + forced(kept)), []);
+});
+
+test("a selection or a highlight is never the root's own, which every view transition restyles", () => {
+  assert.deepEqual(
+    wide(`
+    ::selection { color: var(--g-fg-1); }
+    .away ::selection, :root::selection { color: var(--g-fg-1); }
+    ::highlight(chat-find) { color: var(--g-fg-1); }`),
+    [
+      [2, "::selection"],
+      [3, ":root::selection"],
+      [4, "::highlight(chat-find)"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    :where(.g-root) ::selection { color: var(--g-fg-1); }
+    .chat-transcript ::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
+    [],
+  );
 });
 
 test("raw hex colours fail, including ones encoded in data URLs", () => {
@@ -265,6 +571,54 @@ for (const [name, css, expected] of [
   });
 }
 
+test("what an older WebKit cannot take fails, on the website too", async () => {
+  const { lintOlder } = await import("./check-styles.mjs");
+  const older = (css) =>
+    lintOlder(css, "x.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    older(`
+    /* color-mix(in srgb, currentColor 45%, transparent) is only written about here. */
+    .key { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
+    .row { --w: round(down, var(--wide), 4px); }
+    @supports (width: round(down, 1px, 1px)) { .row { margin-left: round(down, 12%, 4px); } }`),
+    [
+      [3, "box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)"],
+      [4, "--w: round(down, var(--wide), 4px)"],
+      [5, "margin-left: round(down, 12%, 4px)"],
+    ],
+  );
+  assert.deepEqual(
+    older(`
+    .key { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-fg-1) 45%, transparent); }
+    .key { outline: 1px solid currentColor; }
+    .dot { width: round(6 * var(--pt), 1px); }
+    @supports (scrollbar-width: thin) and (width: round(down, 1px, 1px)) {
+      @media (min-width: 600px) { .row { margin-left: round(down, 12%, 4px); } }
+    }`),
+    [],
+  );
+  // A fade through black: at either end, and never a hard edge, a mask or a mix of the colour itself.
+  assert.deepEqual(
+    older(`
+    .foot { background: linear-gradient(to bottom, transparent, var(--g-window) 40%); }
+    .top { background-image: linear-gradient(var(--g-window), transparent); }`).map(
+      ([line]) => line,
+    ),
+    [2, 3],
+  );
+  assert.deepEqual(
+    older(`
+    .foot { background: linear-gradient(color-mix(in srgb, var(--g-window) 1%, transparent), var(--g-window)); }
+    .rule { background: linear-gradient(90deg, var(--g-line) 50%, transparent 0); }
+    .edge { -webkit-mask-image: linear-gradient(transparent, black 3px); mask-image: linear-gradient(transparent, black 3px); }`),
+    [],
+  );
+  // Lines of one length: the app's token knows where they are right.
+  assert.equal(older(".lead { text-wrap: balance; }").length, 1);
+  assert.deepEqual(older(".lead { text-wrap: var(--g-balance); }"), []);
+  assert.deepEqual(lintOlder(".lead { text-wrap: balance; }", "apps/web/app/styles/x.css"), []);
+});
+
 test("eyebrows fail wherever they hide", async () => {
   const { lintEyebrows } = await import("./check-styles.mjs");
   const eyebrows = (text) => lintEyebrows(text, "x.css").map((found) => found.problem);
@@ -306,7 +660,7 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   const { lintSiteSheet, lintSite } = await import("./check-styles.mjs");
   const site = (css, name = "home.css") =>
     lintSiteSheet(css, name, []).map((found) => found.problem);
-  // On the scales: steps, sizes with their heights, the radius and the pill, two weights, the
+  // On the scales: steps, sizes with their heights, the radius and the pill, the weights, the
   // palettes, a palette's channels at an alpha, a hairline ring.
   assert.deepEqual(
     site(`.a {
@@ -330,9 +684,11 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   assert.match(site(".field-input { border-radius: 10px; }", "admin.css")[0], /var\(--r\)/);
   assert.match(site(".a { font-size: 15px; }")[0], /--t-\* size/);
   assert.match(site(".a { line-height: 1.4; }")[0], /--l-\* height/);
-  assert.deepEqual(site(".a { font-weight: var(--s-medium); }"), []);
+  assert.deepEqual(site(".a { font-weight: 500; }"), []);
+  assert.deepEqual(site(".a { font-weight: var(--s-heavy); }"), []);
+  assert.deepEqual(site('@font-face { font-family: "A"; font-weight: 600 900; }'), []);
   assert.equal(site(".a { font-weight: 450; }").length, 1);
-  assert.match(site(".a { font-weight: 600; }")[0], /400, 500 and var/);
+  assert.match(site(".a { font-weight: 650; }")[0], /400, 500 and var\(--s-heavy\)/);
   // Raw colours outside base.css, which defines the palettes.
   assert.match(site(".a { color: #fff; }")[0], /raw colour/);
   assert.match(site(".a { --tone: rgb(10 10 10); }", "chrome.css")[0], /raw colour/);
@@ -355,4 +711,17 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   assert.deepEqual(site(".a { padding: 18px; font-size: 13px; }", "mock.css"), []);
   // The site itself is clean.
   assert.deepEqual(lintSite(fileURLToPath(new URL("../../", import.meta.url))), []);
+});
+
+test("a part moved from code goes by send, or Chromium may leave it dead to the pointer", () => {
+  const said = (source) => lintSent(source, "apps/desktop/src/components/Pane.tsx");
+  assert.equal(said("send(part, [from, to], timing.way);").length, 0);
+  const [found] = said(
+    "const a = 1;\npart?.animate([{ transform: `translate(${x}px)` }], timing);",
+  );
+  assert.equal(found.line, 2);
+  assert.match(found.declaration, /translate/);
+  assert.equal(said("tile.animate?.([{ opacity: 0 }], { duration: 100 });").length, 1);
+  // Nothing in a pseudo-element can be pressed or read.
+  assert.equal(said('to.animate(frames, { duration, pseudoElement: "::before" });').length, 0);
 });

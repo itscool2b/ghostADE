@@ -32,6 +32,8 @@
   min-width: 0;
   margin: var(--ui-pane-inset) var(--ui-pane-inset) var(--ui-pane-inset) 0;
   overflow: auto;
+  /* A page that scrolls and one that does not stand in the same place. */
+  scrollbar-gutter: stable;
   /* The pages sit on the pane beside the navigation, as the chat does. */
   border-radius: var(--ui-pane-radius);
   background-color: var(--ui-pane-fill);
@@ -39,11 +41,14 @@
   outline: var(--ui-pane-outline);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+  /* What is brought into view stands clear of the bar that sticks at the top. */
+  scroll-padding-block: calc(var(--g-app-header) + var(--g-space-16)) var(--g-space-16);
 }
 
 /*
  * A page with nothing to press (Shortcuts) leaves the pane itself as the stop a keyboard scrolls
- * by. It then shows the focus line inside its edge, as the Dashboard's board does.
+ * by. The pane has no line under a head to light, so its own hairline takes the colour all round,
+ * over the bar that sticks at its top.
  */
 .settings-main:focus-visible {
   outline: 2px solid var(--g-focus);
@@ -63,6 +68,7 @@
   align-items: center;
   justify-content: center;
   height: var(--g-app-header);
+  padding-left: var(--ui-bar);
   border-bottom: 1px solid transparent;
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
@@ -97,16 +103,18 @@
   transition: none;
 }
 
+/* In the middle of its pane: what the scroll bar keeps on the right is part of the page's margin. */
 .settings-content {
   box-sizing: border-box;
-  width: min(100%, 780px);
+  width: min(100%, calc(780px - var(--ui-bar)));
   margin-inline: auto;
-  padding: var(--g-space-24) var(--g-space-40) var(--g-space-80);
+  padding: var(--g-space-16) calc(var(--g-space-40) - var(--ui-bar)) var(--g-space-64)
+    var(--g-space-40);
 }
 
 /* A page's head: its title, a statement in the display face, and the one line under it. */
 .settings-head {
-  margin: 0 0 var(--g-space-32);
+  margin: 0 0 var(--g-space-24);
 }
 
 .settings-head h1:focus {
@@ -114,25 +122,25 @@
 }
 
 .settings-head-lead {
-  max-width: 560px;
-  margin: var(--g-space-8) 0 0;
+  max-width: 620px;
+  margin: var(--g-space-4) 0 0;
   color: var(--g-fg-3);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: var(--g-balance);
 }
 
 /* About's head: the logo, the name and the version in mono. */
 .settings-identity {
   display: flex;
   align-items: center;
-  gap: var(--g-space-20);
+  gap: var(--g-space-16);
 }
 
-.settings-identity > svg {
+.settings-identity-ghost {
   flex: none;
-  color: var(--g-fg-1);
+  width: 52px;
 }
 
 .settings-identity p {
@@ -195,6 +203,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
+  text-wrap: var(--g-balance);
 }
 
 /* A card sits 12px under what names it; the first thing on a page sits under the head. */
@@ -277,7 +286,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+  text-wrap: var(--g-balance);
 }
 
 .settings-row > .settings-control {
@@ -326,6 +335,7 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   overflow-wrap: anywhere;
+  text-wrap: var(--g-balance);
 }
 
 /* A quiet line inside a row, under its label. */
@@ -544,35 +554,34 @@
  */
 .settings-sidebar {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 0 0 var(--ui-sidebar-width);
   flex-direction: column;
   min-width: 0;
-  padding: var(--ui-titlebar-height) var(--g-space-12) var(--g-space-16);
+  padding: var(--ui-titlebar-height) var(--g-space-12) 0;
 }
 
-.settings-logo {
+.settings-ghost {
   position: absolute;
   top: 14px;
   left: 20px;
-  color: var(--g-fg-1);
+  width: 28px;
   pointer-events: none;
 }
 
-.settings-shell[data-os="macos"] .settings-logo {
-  left: 84px;
+/* Clear of the window's three lights, which end at 78px. */
+.settings-shell[data-os="macos"] .settings-ghost {
+  left: 98px;
 }
 
 /*
- * One row style with the chat sidebar (6.2): the fill is a layer under the words that fades in and
- * grows from 96%, so the hand lands softly; pressed, it steps to surface-3 at once; the open page
- * keeps a surface-3 fill that settles in under the row it moves to and eases out of the one it
- * leaves.
+ * One row style with the chat sidebar (6.2): the fill is a layer under the words of every row, and
+ * the open page's is the wash of what is chosen, which slides to the next page (glide.ts).
  */
 .settings-back,
 .settings-sidebar nav button {
   position: relative;
-  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
@@ -633,9 +642,25 @@
   letter-spacing: var(--g-tracking-heading);
 }
 
+/*
+ * In a low window the pages scroll by themselves under the search, out to the sidebar's edges, as
+ * the chats do in theirs. (Nothing scrolled them, so the last ones could not be reached.) They reach
+ * up to the field itself: a row was cut in half in the air under it.
+ */
 .settings-sidebar nav {
   display: grid;
+  flex: 1 1 auto;
+  align-content: start;
   gap: var(--g-space-2);
+  min-height: 0;
+  margin: calc(var(--g-space-8) * -1) calc(var(--g-space-12) * -1) 0;
+  padding: var(--g-space-8) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-16)
+    var(--g-space-12);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-block: var(--g-space-8) var(--g-space-16);
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
 }
 
 @media (hover: hover) {
@@ -670,13 +695,13 @@
   outline-offset: -2px;
 }
 
-/* The open page: a flat step of ink, no rim and no shadow, as the open chat is. */
+/* The open page, as the open chat is. */
 .settings-sidebar nav button[aria-current] {
   color: var(--g-fg-1);
 }
 
 .settings-sidebar nav button[aria-current]::before {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
 }
@@ -717,7 +742,8 @@
   }
 
   .settings-content {
-    padding: var(--g-space-24) var(--g-space-24) var(--g-space-48);
+    padding: var(--g-space-16) calc(var(--g-space-24) - var(--ui-bar)) var(--g-space-48)
+      var(--g-space-24);
   }
 }
 
@@ -734,12 +760,17 @@
 
 @media (max-width: 560px) {
   .settings-sidebar {
-    flex-basis: 148px;
+    flex-basis: 168px;
     padding-inline: var(--g-space-8);
   }
 
+  .settings-sidebar nav {
+    margin-inline: calc(var(--g-space-8) * -1);
+    padding-inline: var(--g-space-8) calc(var(--g-space-8) - var(--ui-bar));
+  }
+
   .settings-content {
-    padding-inline: var(--g-space-16);
+    padding-inline: var(--g-space-16) calc(var(--g-space-16) - var(--ui-bar));
   }
 }
 
@@ -747,7 +778,7 @@
  * Appearance (owner, 14 December 2026: the page looked plain). Light or dark is three pictures of
  * the window in the chosen theme; the theme is a large drawing of the window in the theme the
  * pointer or the keyboard is on (the chosen one otherwise), then every theme as a small drawing of
- * itself in three groups: Ghost's colorways, the classics and the agents'. Every drawing is painted
+ * itself in two groups: Ghost's colorways, then Gruvbox and the agents'. Every drawing is painted
  * from that theme's own tokens (--swatch-*, ThemeWindow.tsx), never from the page's palette, and
  * sized as a share of itself (container units), so it draws the same at any width. The chosen
  * picture is the pressed fill and the strong rim of any choice (.g-choice-picture), never a
@@ -763,156 +794,8 @@
   border: 0;
 }
 
-/* The small drawing of the window: the mode pictures and the theme tiles. */
-.theme-window {
-  position: relative;
-  display: block;
-  aspect-ratio: 16 / 10;
-  container-type: inline-size;
-  background-color: var(--swatch-window);
-}
-
-.theme-window-side {
-  position: absolute;
-  top: 16%;
-  left: 5%;
-  display: flex;
-  flex-direction: column;
-  gap: 3.4cqw;
-  width: 20%;
-}
-
-/* An agent's mark at the sidebar's head, and its rows a step lower to make room. */
-.theme-window-mark {
-  display: flex;
-  margin-bottom: 1cqw;
-}
-
-.theme-window:has(.theme-window-mark) .theme-window-side {
-  top: 7%;
-}
-
-.theme-window-row {
-  display: block;
-  width: 82%;
-  height: 2.6cqw;
-  border-radius: var(--g-radius-pill);
-  background-color: color-mix(in srgb, var(--swatch-muted) 60%, var(--swatch-window));
-}
-
-.theme-window-row[data-short] {
-  width: 56%;
-}
-
-.theme-window-row[data-on] {
-  background-color: var(--swatch-fg);
-}
-
-.theme-window-pane {
-  position: absolute;
-  top: 6%;
-  right: 3.5%;
-  bottom: 6%;
-  left: 29%;
-  overflow: hidden;
-  border-radius: 3.5cqw;
-  background-color: var(--swatch-pane);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 9%, transparent);
-}
-
-.theme-window-sent {
-  position: absolute;
-  top: 9%;
-  right: 7%;
-  width: 40%;
-  height: 10%;
-  border-radius: var(--g-radius-pill);
-  background-color: color-mix(in srgb, var(--swatch-fg) 12%, var(--swatch-pane));
-}
-
-.theme-window-line {
-  position: absolute;
-  top: 28%;
-  left: 8%;
-  width: 64%;
-  height: 4.5%;
-  border-radius: var(--g-radius-pill);
-  background-color: var(--swatch-fg);
-}
-
-.theme-window-line[data-short] {
-  top: 38%;
-  width: 44%;
-  background-color: var(--swatch-muted);
-}
-
-.theme-window-code {
-  position: absolute;
-  top: 49%;
-  left: 8%;
-  display: flex;
-  align-items: center;
-  gap: 4%;
-  width: 60%;
-  height: 15%;
-  padding-inline: 5%;
-  box-sizing: border-box;
-  border-radius: 2cqw;
-  background-color: var(--swatch-code-bg);
-}
-
-.theme-window-code > [data-part] {
-  height: 30%;
-  border-radius: var(--g-radius-pill);
-}
-
-.theme-window-code > [data-part="keyword"] {
-  width: 24%;
-  background-color: var(--swatch-keyword);
-}
-
-.theme-window-code > [data-part="string"] {
-  width: 40%;
-  background-color: var(--swatch-string);
-}
-
-.theme-window-code > [data-part="number"] {
-  width: 14%;
-  background-color: var(--swatch-number);
-}
-
-.theme-window-box {
-  position: absolute;
-  right: 6%;
-  bottom: 8%;
-  left: 6%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 17%;
-  padding-inline: 4% 2%;
-  box-sizing: border-box;
-  border-radius: 3cqw;
-  background-color: var(--swatch-raised);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 12%, transparent);
-}
-
-/* A colorway's colour, as small as it is in the app: the caret. */
-.theme-window-caret {
-  width: 0.9cqw;
-  height: 46%;
-  border-radius: var(--g-radius-pill);
-  background-color: var(--swatch-mark);
-}
-
-.theme-window-send {
-  height: 72%;
-  aspect-ratio: 1;
-  border-radius: var(--g-radius-pill);
-  background-color: var(--swatch-accent);
-}
-
-/* System: the light window, and the dark one over it cut on the diagonal. */
+/* System: the light window and the dark one, each cut on the diagonal. The light one goes a hair
+   under the dark one, so no seam shows, and no further, so its white never edges the dark corners. */
 .appearance-mode-split {
   aspect-ratio: 16 / 10;
 }
@@ -922,7 +805,11 @@
   inset: 0;
 }
 
-.appearance-mode-night {
+.appearance-mode-split > .theme-window:first-child {
+  clip-path: polygon(0 0, 100% 0, 100% 1.5%, 1.5% 100%, 0 100%);
+}
+
+.appearance-mode-split > .appearance-mode-night {
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
@@ -930,7 +817,7 @@
   margin-top: var(--g-space-12);
 }
 
-/* The theme: one card holding the large drawing, its caption and the three groups of tiles. */
+/* The theme: one card holding the large drawing, its caption and the two groups of tiles. */
 .settings-theme-card {
   padding: var(--g-space-16);
   container-type: inline-size;
@@ -974,10 +861,9 @@
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-4) var(--g-space-4);
 }
 
-.theme-stage-wing {
+.theme-stage-ghost {
   display: flex;
   margin: 0 0 var(--g-space-12) var(--g-space-6);
-  color: var(--swatch-fg);
 }
 
 .theme-stage-chat {
@@ -999,7 +885,7 @@
 }
 
 .theme-stage-chat[data-on] {
-  background-color: color-mix(in srgb, var(--swatch-fg) 9%, transparent);
+  background-color: var(--swatch-chosen);
   color: var(--swatch-fg);
 }
 
@@ -1062,7 +948,7 @@
   padding: var(--g-space-4) var(--g-space-12);
   overflow: hidden;
   border-radius: var(--g-radius-12);
-  background-color: color-mix(in srgb, var(--swatch-fg) 10%, var(--swatch-pane));
+  background-color: var(--swatch-paper);
   color: var(--swatch-fg);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1311,15 +1197,15 @@
   display: none;
 }
 
+/* Laid out and not drawn, for the frame or two its first answers take (SettingsPane.tsx). */
+.settings-page[data-waits] {
+  opacity: 0;
+}
+
 .settings-page .agents-page[data-embedded] {
   max-width: none;
   margin: 0;
   padding: 0;
-}
-
-/* The picture of agents joined to Ghost keeps a section's distance from the list. */
-.settings-page .agents-page[data-embedded] > .agent-connect + .settings-section {
-  margin-top: var(--g-space-32);
 }
 
 /* A search's row, tinted with the theme's mark a moment as its page opens. */

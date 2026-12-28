@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "scope": "Locked production dependency closure, excluding dev/build dependencies and procedural macro executables. transcribe.cpp's vendored sources, the bundled dictation models and the bundled scrcpy server are explicitly included. Linker-level and installer SDK qualification is separate.",
+  "scope": "Locked production dependency closure, excluding dev/build dependencies and procedural macro executables. transcribe.cpp's vendored sources, the bundled dictation models, the bundled scrcpy server and the bundled font are explicitly included. Linker-level and installer SDK qualification is separate.",
   "inputs": {
-    "Cargo.lock": "df90dacdac26e467f4a414ab3bad481fc28f66e0a23c4e100fcc710f57a54ffd",
+    "Cargo.lock": "ef84085aeeac8a4bc614d4f8e28df2484d4626b8c8a5943c6b31d3b4b4de71b3",
     "Cargo.toml": "44f0e65f7afad8ab32804b1f5abadf8bdc6e128b947d90ac96ff354b2bef32b6",
     "apps/design-lab/package.json": "ea8a3eb1316e5e98b806d9c834b4971bb40253fb96ff0955b4235b92eeb40150",
-    "apps/desktop/package.json": "f7d5a1efc25327fc8da5e328d18f3bcef7e588bb575a1288406ab5c2a049db98",
+    "apps/desktop/package.json": "9369f9c353ff6e57b3c2505ea29970c46086073e60cbf37b49b916c2a3aa7633",
     "apps/desktop/scripts/dictation-models.mjs": "8aff636d42cecc93aea323bb5fe8c1bf25e70e5fe6ddad52dd6f28f4e808218c",
-    "apps/desktop/src-tauri/Cargo.toml": "863b80b47c6733ab48b0fccd2255e3f22cfe29b08b2f6762bf651650145e8296",
-    "apps/ios/package.json": "d0068aac43ec445804dd22c668987d40c771fcc5285d066c857210f9e6f41906",
+    "apps/desktop/src-tauri/Cargo.toml": "ccc6c2509b666a48871ecf4cd19c0703700261c48a969ea50f9cdfc65c8bbad1",
+    "apps/ios/package.json": "ccdf18e3c3506e492f2bdfa62bf066cc458590b14eaffe3bad63ee47e0569d78",
     "apps/relay/package.json": "3abbf96a3c7ed27d46c90030530dd055fc3c4fc09c5ffbadc162e5a1f3187dea",
     "apps/web-worker/Cargo.toml": "82f1d525bf98ef6b4bc867d38785fc61edfde32ff2f09e8d198ca7c4cbf204b9",
     "apps/web-worker/package.json": "b4804537d6294d56f9f07d062fd67a52df614e23a1904fda6ff9be13b27940a5",
-    "apps/web/package.json": "088f80465d7556bf4dcff5faef64253a0d6fca588d745606e553e526f23cb62b",
+    "apps/web/package.json": "e85cdb956b3c3f8208fac74557ee5daad5c6a14c3c65badcf25eaa672aa6366d",
     "crates/ghost-agents/Cargo.toml": "ea2e1144cbc4da2a7c987b898c857230db8a0b610cc37aea42702af74dd55d8d",
     "crates/ghost-cli/Cargo.toml": "bf5834a8f258cf3f9c6595d8ad2e8093b088593eee24d734bae58d3b8681d1e1",
     "crates/ghost-config/Cargo.toml": "a551c96df5d40f941a4ffa7b3249cc236fd0708b3b60d82f271714302a89bb7d",
@@ -25,8 +25,9 @@
     "crates/ghost-protocol/Cargo.toml": "9cf1c79a4528ea1cafc73ae3c6f8ab7c738304df0d72bfd2cbec1a843dc2c857",
     "crates/ghost-release/Cargo.toml": "69b34e328e5928bc8da2457025b05c846bba4fd70019f8b55fce5ef891251769",
     "crates/ghost-remote/Cargo.toml": "a585579fc41901f7a8dfda8d2f7108099133cf314f25dc1ea17f9b73897427e3",
-    "packages/ui/package.json": "e40f1c37ca0dabd21b72fa150c951445574a04ee24387c80e33c2786a934a871",
-    "pnpm-lock.yaml": "d43affff39e11d3cf074bd05bf081b27727fbcfaed362c843e2ee5ea43e0f369",
+    "packages/ui/package.json": "259b0a3596a998dcaf220c51d027e72ac66acddbd512838fb841110b5e41e792",
+    "pnpm-lock.yaml": "73166e01f48cda16580d0d86df7a17ded7328cee95256486e9ddcb2e9c4b933e",
+    "third-party/fonts.json": "8ea700009ae7317732286b9f45765fd74ad75d29caee70fcb06dca038eb064df",
     "third-party/models.json": "86823e00ae9b863c74eee067e833792869e50d0359709ee381bd24d0a8108eda",
     "third-party/overrides.json": "d2d689ecd0c2131e8fb6a81ee5c5db4c8b855863c1d3e0c13024661916eed59a"
   },
@@ -49,6 +50,21 @@
         {
           "sha256": "01c12035bf35af37241298dc7ad538eb2a07e5c940437bc6876feeaa9d1951d0",
           "source": "https://github.com/Genymobile/scrcpy/blob/v5.0.1/LICENSE"
+        }
+      ]
+    },
+    {
+      "ecosystem": "bundled",
+      "name": "Timeless Sans (its Latin and extended Latin cuts, bundled in the app and on the website)",
+      "version": "1.094",
+      "license": "Timeless Free Font License 1.3",
+      "source": "https://www.timeless.co/type",
+      "distributions": ["desktop", "web"],
+      "targets": [],
+      "files": [
+        {
+          "sha256": "d496cc08bc909ba43d8d86b6e3457ff34f95b7cca2500be38d06f12fd9738356",
+          "source": "https://www.timeless.co/type/license"
         }
       ]
     },
@@ -12584,21 +12600,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "@fontsource-variable/source-serif-4",
-      "version": "5.3.2",
-      "license": "OFL-1.1",
-      "source": "https://registry.npmjs.org/@fontsource-variable/source-serif-4/-/source-serif-4-5.3.2.tgz",
-      "distributions": ["desktop", "web"],
-      "targets": [],
-      "files": [
-        {
-          "sha256": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
-          "source": "https://registry.npmjs.org/@fontsource-variable/source-serif-4/-/source-serif-4-5.3.2.tgz#LICENSE"
-        }
-      ]
-    },
-    {
-      "ecosystem": "npm",
       "name": "@fontsource/instrument-serif",
       "version": "5.3.0",
       "license": "OFL-1.1",
@@ -14509,7 +14510,7 @@
       "version": "0.181.2",
       "license": "MIT",
       "source": "https://registry.npmjs.org/three/-/three-0.181.2.tgz",
-      "distributions": ["desktop", "web"],
+      "distributions": ["desktop"],
       "targets": [],
       "files": [
         {

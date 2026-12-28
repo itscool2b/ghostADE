@@ -14,6 +14,7 @@ const FORMS: Readonly<Record<string, readonly [past: string, progressive: string
   add: ["added", "adding"],
   analyze: ["analyzed", "analyzing"],
   apply: ["applied", "applying"],
+  ask: ["asked", "asking"],
   build: ["built", "building"],
   call: ["called", "calling"],
   check: ["checked", "checking"],
@@ -83,8 +84,12 @@ const FORMS: Readonly<Record<string, readonly [past: string, progressive: string
 /** Words a verb carries along before its object ("Search for x", "Search the web for x"). */
 const PARTICLES = ["the web for", "tools for", "for", "up"] as const;
 
-/** A shell command as agents title one: it starts like a program or a path, never a sentence. */
-const COMMAND = /^[a-z./~][^\s]*(?:\s|$)/;
+/**
+ * A shell command as agents title one: it starts like a program, a path, a variable or one of
+ * PowerShell's commands (`Get-ChildItem`), never a sentence ("E-Mail the team").
+ */
+const COMMAND =
+  /^(?:[a-z./~$&]\S*|"[^"]*[\\/][^"]*"|[A-Z]:[\\/]\S*|[A-Z_]\w*=\S*|[A-Z][a-z]{2,}-[A-Z]\w+)(?:\s|$)/;
 
 /** "Run the layout checks" names its work in words; "Run cargo test" names a command. */
 const PROSE = /^(?:the|a|an|all|any|each|every|my|our|some|this|that|these|those)\s/i;
@@ -100,9 +105,12 @@ export interface ToolTitle {
   readonly command: boolean;
 }
 
-export function parseTitle(title: string, kind: ToolKind): ToolTitle {
-  const unwrap = (value: string) => value.replace(/^`([^`]+)`$/, "$1");
-  const text = unwrap(title.trim());
+/** What a pair of backticks holds, where it holds all of a text. One of the text's own is `\``. */
+const unwrap = (text: string): string =>
+  /^`((?:\\`|[^`])+)`$/.exec(text)?.[1]?.replaceAll("\\`", "`") ?? text;
+
+/** A title's leading verb with its particle, and the rest of it as it is written. */
+export function leading(text: string) {
   const space = text.indexOf(" ");
   const first = space > 0 ? text.slice(0, space) : text;
   if (/^[A-Z][a-z]+$/.test(first) && Object.hasOwn(FORMS, first.toLowerCase())) {
@@ -114,11 +122,15 @@ export function parseTitle(title: string, kind: ToolKind): ToolTitle {
         rest = rest.slice(words.length + 1).trim();
         break;
       }
-    if (rest !== "") return { verb: first, particle, object: unwrap(rest), command: false };
+    if (rest !== "") return { verb: first, particle, rest };
   }
-  if (kind === "execute" && COMMAND.test(text))
-    return { verb: null, particle: "", object: unwrap(text), command: true };
-  return { verb: null, particle: "", object: text, command: false };
+  return { verb: null, particle: "", rest: text };
+}
+
+export function parseTitle(title: string, kind: ToolKind): ToolTitle {
+  const { verb, particle, rest } = leading(unwrap(title.trim()));
+  const command = verb === null && kind === "execute" && COMMAND.test(rest);
+  return { verb, particle, object: verb || command ? unwrap(rest) : rest, command };
 }
 
 /** A base verb in the tense of a call's state, keeping its capital. */
@@ -141,8 +153,7 @@ export interface ToolPhrase {
 export function toolPhrase(title: string, kind: ToolKind, display: ToolDisplayStatus): ToolPhrase {
   // "write_file: aura-perm.txt": a tool's own name and its argument.
   const named = /^([a-z][\w.-]*):\s+(\S.*)$/.exec(title.trim());
-  if (named?.[1] && named[2])
-    return { verb: named[1], object: named[2].replace(/^`([^`]+)`$/, "$1"), literal: true };
+  if (named?.[1] && named[2]) return { verb: named[1], object: unwrap(named[2]), literal: true };
   const parsed = parseTitle(title, kind);
   if (parsed.command)
     return { verb: inflect("Run", display), object: parsed.object, literal: true };
@@ -159,8 +170,11 @@ export function toolPhrase(title: string, kind: ToolKind, display: ToolDisplaySt
   return { verb, object: parsed.object, literal };
 }
 
-/** What a stretch of calls did, by kind, as count phrases: [past, progressive, noun, nouns]. */
-const KIND_PHRASE: Readonly<Record<ToolKind, readonly [string, string, string, string]>> = {
+/** What calls did, as a count phrase: [past, progressive, noun, nouns]. */
+type Phrase = readonly [string, string, string, string];
+
+/** What a stretch of calls did, by kind. */
+const KIND_PHRASE: Readonly<Record<ToolKind, Phrase>> = {
   read: ["read", "reading", "file", "files"],
   edit: ["edited", "editing", "file", "files"],
   delete: ["deleted", "deleting", "file", "files"],
@@ -173,6 +187,28 @@ const KIND_PHRASE: Readonly<Record<ToolKind, readonly [string, string, string, s
   other: ["used", "using", "tool", "tools"],
 };
 
+/** What Claude Code does for itself: it looks for one of its own tools, and it writes its plan. */
+const LOOKED_UP: Phrase = ["looked up tools", "looking up tools", "", ""];
+const PLANNED: Phrase = ["wrote the plan", "writing the plan", "", ""];
+
+/**
+ * Whether a call wrote the plan Claude Code keeps for itself: its own notes, not a change to
+ * anybody's files. Where it keeps them only the driver knows, and its title says so (translate.rs):
+ * a project may well have a `.claude/plans` folder of its own.
+ */
+export function wrotePlan({ toolName, title }: Pick<GroupedTool, "toolName" | "title">): boolean {
+  return (
+    ["Write", "Edit", "MultiEdit"].includes(toolName ?? "") &&
+    (title === "Write the plan" || title === "Edit the plan")
+  );
+}
+
+/** What a call counts as: its kind, but for what is no pattern sought and no file edited. */
+function phraseOf(tool: GroupedTool): Phrase {
+  if (tool.toolName === "ToolSearch") return LOOKED_UP;
+  return wrotePlan(tool) ? PLANNED : KIND_PHRASE[tool.toolKind];
+}
+
 /** "A", "A and B", "A, B and C". */
 function sentence(parts: readonly string[]): string {
   if (parts.length <= 1) return parts[0] ?? "";
@@ -183,6 +219,8 @@ function sentence(parts: readonly string[]): string {
 export interface GroupedTool {
   readonly toolKind: ToolKind;
   readonly display: ToolDisplayStatus;
+  readonly toolName?: string | null;
+  readonly title?: string;
 }
 
 function running(tool: GroupedTool): boolean {
@@ -195,10 +233,9 @@ function running(tool: GroupedTool): boolean {
  */
 export function toolsSummary(tools: readonly GroupedTool[]): string {
   const live = tools.some(running);
-  const counts = new Map<ToolKind, number>();
-  for (const tool of tools) counts.set(tool.toolKind, (counts.get(tool.toolKind) ?? 0) + 1);
-  const parts = [...counts].map(([kind, count]) => {
-    const [past, progressive, one, many] = KIND_PHRASE[kind];
+  const counts = new Map<Phrase, number>();
+  for (const tool of tools) counts.set(phraseOf(tool), (counts.get(phraseOf(tool)) ?? 0) + 1);
+  const parts = [...counts].map(([[past, progressive, one, many], count]) => {
     const verb = live ? progressive : past;
     if (one === "") return count === 1 ? verb : `${verb} ${count} times`;
     return `${verb} ${count} ${count === 1 ? one : many}`;
@@ -207,18 +244,22 @@ export function toolsSummary(tools: readonly GroupedTool[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** What a stretch's header says at its end: failures and stops show; the rest is for readers. */
+/** What a stretch's header says at its end: what did not get done shows; the rest is for readers. */
 export interface GroupResult {
   readonly text: string;
-  readonly tone: "failed" | "stopped" | "quiet";
+  readonly tone: "failed" | "declined" | "stopped" | "quiet";
 }
 
 export function groupResult(tools: readonly GroupedTool[]): GroupResult {
-  const failed = tools.filter((tool) => tool.display === "failed").length;
-  const stopped = tools.filter((tool) => tool.display === "stopped").length;
   const single = tools.length === 1;
-  if (failed > 0) return { text: single ? "Failed" : `${failed} failed`, tone: "failed" };
-  if (stopped > 0) return { text: single ? "Stopped" : `${stopped} stopped`, tone: "stopped" };
+  for (const tone of ["failed", "declined", "stopped"] as const) {
+    const count = tools.filter((tool) => tool.display === tone).length;
+    if (count > 0)
+      return {
+        text: single ? tone.charAt(0).toUpperCase() + tone.slice(1) : `${count} ${tone}`,
+        tone,
+      };
+  }
   if (tools.some(running)) return { text: "Running", tone: "quiet" };
   return { text: "Done", tone: "quiet" };
 }

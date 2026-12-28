@@ -6,6 +6,7 @@ import { type CoordinatorApi, type ProjectCoordination, sourceName } from "../..
 import { errorMessage } from "../../lib/errors";
 import { bytesOf } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
+import { NotesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { Empty, Section } from "../settings/SettingsRow";
 
@@ -130,7 +131,7 @@ function Files({
   readonly onDirty: (what: "file", dirty: boolean) => void;
 }) {
   const [path, setPath] = useState<string | null>(snapshot.files[0]?.path ?? null);
-  const [file, setFile] = useState<ContextFile | null>(null);
+  const [read, setFile] = useState<ContextFile | null>(null);
   const [text, setText] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -140,7 +141,9 @@ function Files({
   const size = useId();
   const listed = snapshot.files.find((entry) => entry.path === path);
   const revision = listed?.revision ?? null;
-  const dirty = file !== null && viewing === null && text !== file.content;
+  // Its sheet stands from the first frame with what the list knows of it, and waits for its text.
+  const file = read ?? (listed ? { ...listed, content: "", history: [] } : null);
+  const dirty = read !== null && viewing === null && text !== read.content;
   useEffect(() => {
     onDirty("file", dirty);
     return () => onDirty("file", false);
@@ -171,7 +174,7 @@ function Files({
     };
   }, [api, snapshot.project_id, path, revision, viewing, reload]);
   const limit = snapshot.limits.file_bytes;
-  const bytes = bytesOf(text);
+  const bytes = read === null ? (listed?.bytes ?? 0) : bytesOf(text);
   const stale =
     file !== null && viewing === null && revision !== null && file.revision !== revision;
   const create = async () => {
@@ -235,23 +238,23 @@ function Files({
             }}
           />
           <button
-            type="submit"
-            className="g-button g-button-outline g-button-28"
-            disabled={!naming.trim() || coordination.busy}
-          >
-            Add
-          </button>
-          <button
             type="button"
             className="g-button g-button-ghost g-button-28"
             onClick={() => setNaming(null)}
           >
             Cancel
           </button>
+          <button
+            type="submit"
+            className="g-button g-button-outline g-button-28"
+            disabled={!naming.trim() || coordination.busy}
+          >
+            Add
+          </button>
         </form>
       ) : null}
       {snapshot.files.length === 0 ? (
-        <Empty title="No Context files yet">
+        <Empty title="No Context files yet" art={<NotesDrawing />}>
           Agents add them as they learn, or add one yourself.
         </Empty>
       ) : (
@@ -301,8 +304,10 @@ function Files({
                 aria-describedby={size}
                 spellCheck={false}
                 rows={18}
-                value={text}
-                readOnly={viewing !== null}
+                // After Delete the sheet is the next file's at once: never with the text just deleted.
+                value={read === null ? "" : text}
+                aria-busy={read === null && failure === null}
+                readOnly={viewing !== null || read === null}
                 disabled={coordination.busy}
                 onChange={(event) => setText(event.currentTarget.value)}
               />
@@ -354,7 +359,7 @@ function Files({
                     <button
                       type="button"
                       className="g-button g-button-ghost g-button-28 factory-danger"
-                      disabled={coordination.busy || dirty}
+                      disabled={coordination.busy || dirty || read === null}
                       data-tip="Delete this file. Its last versions are kept."
                       onClick={async () => {
                         if (

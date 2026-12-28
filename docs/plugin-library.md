@@ -289,5 +289,5 @@ installation's channel, or release checks off; the installed version is still sh
   and `plugins#plugin-item` views.
   The progressive fixture holds completion until the browser releases each provider, then sends
   callbacks after unmount. The menu probe waits for the actual menu's first item to receive focus.
-  These checks run in the existing manually dispatched CI workflow; Rust integration tests are
-  included by `cargo test --workspace` and frontend tests by the existing Vitest run.
+  CI runs all of these; Rust integration tests are included by `cargo test --workspace` and frontend
+  tests by the existing Vitest run.

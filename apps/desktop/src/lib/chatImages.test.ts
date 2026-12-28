@@ -45,38 +45,61 @@ describe("image preview lifetime", () => {
     const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:${++sequence}`);
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const preview = vi.fn<ChatImagesApi["preview"]>().mockResolvedValue(result);
-    const cache = new ImagePreviews(
-      { preview, list: async () => ({ images: [], annotations: [] }) },
-      "chat",
-    );
+    const cache = new ImagePreviews({
+      preview,
+      list: async () => ({ images: [], annotations: [] }),
+    });
     return { create, revoke, preview, cache };
   }
 
   it("shares mounted thumbnails, bounds idle URLs and releases dialog images", async () => {
     const { cache, preview, revoke } = setup();
     const source = { type: "attachment" as const, id: "one" };
-    const first = cache.acquire(source);
-    const second = cache.acquire(source);
+    const first = cache.acquire("chat", source);
+    const second = cache.acquire("chat", source);
     expect(await first.promise).toEqual(await second.promise);
     expect(preview).toHaveBeenCalledTimes(1);
     first.release();
     second.release();
     for (let i = 0; i < 49; i += 1) {
-      const handle = cache.acquire({ type: "attachment", id: String(i) });
+      const handle = cache.acquire("chat", { type: "attachment", id: String(i) });
       await handle.promise;
       handle.release();
     }
     expect(revoke).toHaveBeenCalledWith("blob:1");
-    const full = cache.acquire(source, true);
+    const full = cache.acquire("chat", source, true);
     const image = await full.promise;
     full.release();
     full.release();
     expect(revoke).toHaveBeenCalledWith(image.url);
-    cache.clear();
-    expect(revoke.mock.calls.length).toBe(51);
+    expect(cache.ready("chat", source, true)).toBeUndefined();
   });
 
-  it("discards late responses across chat unmount and retries failures", async () => {
+  it("has a chat's pictures at once when it is opened again, and reads the project's anew", async () => {
+    const { cache, preview, revoke } = setup();
+    const sent = { type: "attachment" as const, id: "sent" };
+    const file = { type: "project" as const, path: "images/before.png" };
+    expect(cache.ready("chat", sent)).toBeUndefined();
+    const shown = [
+      cache.acquire("chat", sent),
+      cache.acquire("chat", file),
+      cache.acquire("other", file),
+    ];
+    const [picture, before] = await Promise.all(shown.map(({ promise }) => promise));
+    // The view goes before what it showed lets go of it.
+    cache.leave("chat");
+    for (const { release } of shown) release();
+    expect(cache.ready("chat", sent)).toBe(picture);
+    expect(cache.ready("chat", file)).toBeUndefined();
+    expect(cache.ready("other", file)).toBeDefined();
+    expect(revoke.mock.calls).toEqual([[before?.url]]);
+    await cache.acquire("chat", sent).promise;
+    expect(preview).toHaveBeenCalledTimes(3);
+    await cache.acquire("chat", file).promise;
+    expect(preview).toHaveBeenCalledTimes(4);
+  });
+
+  it("discards a file's late response once its chat is left, and retries failures", async () => {
     const { cache, create, preview } = setup();
     let resolve: (value: typeof result) => void = () => {};
     preview.mockImplementationOnce(
@@ -85,20 +108,19 @@ describe("image preview lifetime", () => {
           resolve = done;
         }),
     );
-    const stale = cache.acquire({ type: "attachment", id: "late" });
+    const stale = cache.acquire("chat", { type: "project", path: "late.png" });
     const rejected = expect(stale.promise).rejects.toThrow("closed");
     stale.release();
-    cache.clear();
+    cache.leave("chat");
     resolve(result);
     await rejected;
     expect(create).not.toHaveBeenCalled();
     preview.mockRejectedValueOnce(new Error("missing"));
-    const failed = cache.acquire({ type: "attachment", id: "retry" });
+    const failed = cache.acquire("chat", { type: "attachment", id: "retry" });
     await expect(failed.promise).rejects.toThrow("missing");
     failed.release();
-    const retry = cache.acquire({ type: "attachment", id: "retry" });
+    const retry = cache.acquire("chat", { type: "attachment", id: "retry" });
     await expect(retry.promise).resolves.toMatchObject({ width: 32 });
     retry.release();
-    cache.clear();
   });
 });

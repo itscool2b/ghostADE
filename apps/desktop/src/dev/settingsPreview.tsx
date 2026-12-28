@@ -29,6 +29,7 @@ import { speechPlayer } from "../lib/speech";
 import type { UpdatesApi } from "../lib/updates";
 import { accountFixture } from "./accountFixture";
 import { createCustomizeFixture } from "./customizePreview";
+import { LATE, late, SITE_MS } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { speechFixture } from "./speechFixture";
@@ -37,7 +38,8 @@ import { speechFixture } from "./speechFixture";
 const mediaOff = new URLSearchParams(location.search).get("media") === "off";
 // `?factory`: the Software Factory experiment is on, so its page is offered. `&routes=fail`
 // cannot read what the router picks; `&routes=slow` is still reading it. `&agents=none`: no agent
-// is ready.
+// is ready. `?agent=codex`: new chats start with it, on its smaller model. `?late`: every answer
+// comes as late as the app's (late.ts), with the preferences known from the window's launch.
 const search = new URLSearchParams(location.search);
 const factoryOn = search.has("factory");
 const noAgents = search.get("agents") === "none";
@@ -76,16 +78,25 @@ const preferences: SetupSnapshot = {
     completed: true,
     first_project_id: null,
     tour_seen: [],
-    general: { ...DEFAULT_GENERAL, coordinated_projects: factoryOn },
+    general: {
+      ...DEFAULT_GENERAL,
+      coordinated_projects: factoryOn,
+      ...(search.get("agent") === "codex"
+        ? { default_agent: "codex", default_model: "gpt-5.5-mini" }
+        : null),
+    },
   },
 };
 const setup: SetupApi = {
   snapshot: async () => structuredClone(preferences),
   apply: async (revision, action) => {
     calls.push("save");
-    // A slow disk: lets a check choose again while a save is still in flight.
-    if (sessionStorage.getItem("settings-slow-save"))
-      await new Promise((done) => setTimeout(done, 400));
+    // A slow disk: lets a check choose again while a save is still in flight. "held" is one that
+    // answers only when the check lets it: no machine is too slow for what stands meanwhile.
+    const slow = sessionStorage.getItem("settings-slow-save");
+    if (slow) await new Promise((done) => setTimeout(done, Number(slow) || 400));
+    while (sessionStorage.getItem("settings-slow-save") === "held")
+      await new Promise((done) => setTimeout(done, 20));
     if (sessionStorage.getItem("settings-fail-save"))
       throw new Error("Preferences could not be saved. Your previous setting is unchanged.");
     if (revision !== preferences.preferences.revision)
@@ -144,6 +155,7 @@ const setup: SetupApi = {
     preferences.preferences.revision++;
     return structuredClone(preferences);
   },
+  last: () => (LATE ? structuredClone(preferences) : null),
 };
 const agent = (id: string, name: string, ready: boolean): AgentEntry => ({
   id,
@@ -284,27 +296,39 @@ const updates: UpdatesApi = {
 Object.assign(window, {
   settingsFixture: {
     calls: () => [...calls],
+    appearance: () => preferences.preferences.appearance,
     motion: () => preferences.preferences.motion,
     theme: () => preferences.preferences.theme,
     textSize: () => preferences.preferences.text_size,
     general: () => structuredClone(preferences.preferences.general),
   },
 });
-// Settings > Agents lists these through the same store the chats use; nothing is installed.
+// Settings > Agents lists these through the same store the chats use; nothing is installed. The demo
+// is last, as the catalog has it.
 function agentsFixture() {
+  const demo = {
+    ...agent("mock", "Demo agent (scripted, no AI)", true),
+    description:
+      "A scripted agent for trying Ghost without an AI: it streams a demo turn, asks for permissions and questions, and can fail on purpose.",
+    availability: { state: "ready", version: null, path: "built in" },
+  } satisfies AgentEntry;
   const listed = [
     agent("claude", "Claude Code", true),
     agent("codex", "Codex", true),
     agent("pi", "Pi", false),
+    demo,
   ];
   const transport = new FakeTransport({
     agentsList: async () => listed,
     agentsRefresh: async () => listed,
     agentSetConnection: async () => listed,
-    agentMaintenance: async () => ({
+    agentMaintenance: async (id) => ({
       auth_status: false,
       login_available: false,
-      update_unavailable: "Synthetic fixture: no vendor command can run here.",
+      update_unavailable:
+        id === demo.id
+          ? "It is a part of Ghost and is updated with it."
+          : "Synthetic fixture: no vendor command can run here.",
     }),
   });
   const app = new AppStore(transport);
@@ -425,17 +449,39 @@ Object.assign(window, {
   },
 });
 
-const remote = remoteFixture();
-const account = accountFixture();
+const remote = late(remoteFixture());
+const account = late(accountFixture(), SITE_MS);
 // Voice's read aloud: a built-in model that makes no sound (speechFixture.ts).
 window.speechFixture = speechFixture();
 speechPlayer.use(window.speechFixture.api);
+const speech = late(window.speechFixture.api);
+
+const lateSetup = late(setup);
+const lists = late(general);
+const lateUpdates = late(updates);
+const lateDictation = late(dictation);
+const { routes: lateRoutes } = late({ routes: factoryRoutes });
+
+/** Customize, Instructions and Project memory with their services, as late as the rest. */
+function customizeFixture() {
+  const { workspace, services } = createCustomizeFixture();
+  const { plugins, instructions, memory } = services;
+  return {
+    workspace,
+    services: {
+      ...services,
+      instructions: instructions && late(instructions),
+      memory: memory && late(memory),
+      plugins: plugins && { ...plugins, api: plugins.api && late(plugins.api) },
+    },
+  };
+}
 
 function Preview() {
   const params = new URLSearchParams(location.search);
   const legacy = params.has("legacy-instructions");
   const [closed, setClosed] = useState(false);
-  const [customize] = useState(() => createCustomizeFixture());
+  const [customize] = useState(customizeFixture);
   const [agents] = useState(() => agentsFixture());
   const target: InstructionsTarget =
     params.get("scope") === "chat"
@@ -452,16 +498,16 @@ function Preview() {
   const page = (params.get("page") as Page | null) ?? (legacy ? "instructions" : "general");
   return (
     <SettingsScreen
-      profiles={oneProfile}
+      profiles={late(oneProfile)}
       initialPage={page}
       initialSetting={params.get("setting") ?? undefined}
       instructionsTarget={target}
       info={info}
-      setup={setup}
-      general={general}
-      updates={updates}
-      dictation={dictation}
-      speech={window.speechFixture?.api}
+      setup={lateSetup}
+      general={lists}
+      updates={lateUpdates}
+      dictation={lateDictation}
+      speech={speech}
       remote={remote}
       account={account}
       workspace={customize.workspace}
@@ -469,7 +515,7 @@ function Preview() {
       chatLabel={target.type === "chat" ? "Fixture chat folder" : undefined}
       services={customize.services}
       agents={agents}
-      factoryRoutes={factoryRoutes}
+      factoryRoutes={lateRoutes}
       reveal={async () => {
         calls.push("reveal");
       }}

@@ -158,6 +158,15 @@ export function agentVersion(name: string, version: string): string {
     : version;
 }
 
+/**
+ * The first `chars` of `text`, or one less where that would keep half an emoji: it shows as a
+ * box, and Rust takes no text that holds one, so a message with it could not be sent.
+ */
+export function cutAt(text: string, chars: number): string {
+  const last = chars < text.length ? text.charCodeAt(chars - 1) : 0;
+  return text.slice(0, last >= 0xd800 && last < 0xdc00 ? chars - 1 : chars);
+}
+
 /** Where an agent runs from. The demo agent runs inside Ghost, which Rust reports as "built in". */
 export function builtInPath(path: string): string {
   return path === "built in" ? "Built in" : path;

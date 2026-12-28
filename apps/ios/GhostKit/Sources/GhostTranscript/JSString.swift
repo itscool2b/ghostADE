@@ -256,6 +256,8 @@ struct ExactSet: Sendable {
 
     mutating func insert(_ string: String) { members.insert(ExactKey(string)) }
 
+    mutating func remove(_ string: String) { members.remove(ExactKey(string)) }
+
     func contains(_ string: String) -> Bool { members.contains(ExactKey(string)) }
 
     var count: Int { members.count }

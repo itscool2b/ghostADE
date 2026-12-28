@@ -44,6 +44,24 @@ public func splitLines(_ text: String) -> [String] {
     return lines
 }
 
+/// What a change does that nobody sees, as the end of "Only … .": its two texts read the same, line for line or word
+/// for word. `nil` where there is something to see, where nothing changes, and where there was no text before.
+public func unseenChange(_ before: String?, _ after: String) -> String? {
+    guard let before, !before.same(as: after) else { return nil }
+    func lines(_ text: String) -> [Units] {
+        splitLines(text).map { line in
+            let units = line.units
+            return units.last == 0x0D ? units.dropLast() : units
+        }
+    }
+    func words(_ text: String) -> [[Unicode.Scalar]] {
+        text.unicodeScalars.split(whereSeparator: \.properties.isWhitespace).map(Array.init)
+    }
+    if lines(before) == lines(after) { return "line breaks change" }
+    if words(before) == words(after) { return "whitespace changes" }
+    return nil
+}
+
 public func diffLines(_ oldText: String?, _ newText: String) -> LineDiff {
     let before = splitLines(oldText ?? "")
     let after = splitLines(newText)

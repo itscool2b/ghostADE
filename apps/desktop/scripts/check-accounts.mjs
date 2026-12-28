@@ -11,37 +11,19 @@
  * call is made and no real token exists here.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import AxeBuilder, { settled } from "./audit.mjs";
+import { checkEngines } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-const origin = "http://127.0.0.1:1479";
 const images = resolve(app, "../../target/accounts-browser");
-const server = spawn(
-  process.execPath,
-  [vite, "--host", "127.0.0.1", "--port", "1479", "--strictPort"],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (chunk) => {
-    output = (output + chunk).slice(-8192);
-  });
+const server = await previewServer();
+const origin = server.url;
 
 const axe = async (page, include) => {
   await settled(page);
@@ -68,17 +50,7 @@ const queueHolds = (page, count) =>
 
 try {
   await mkdir(images, { recursive: true });
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(origin)).ok;
-    } catch {}
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
       for (const theme of ["light", "dark"]) {
@@ -88,13 +60,14 @@ try {
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
+        patience(page);
         await page.route("**/*", (route) =>
           new URL(route.request().url()).hostname === "127.0.0.1"
             ? route.continue()
             : route.abort(),
         );
         const errors = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        uncaught(page, errors);
         const calls = () => page.evaluate(() => window.accountsFixture.calls());
         const shot = (name) =>
           page.screenshot({ path: resolve(images, `${engine}-${theme}-${name}.png`) });
@@ -334,7 +307,7 @@ try {
         await page.keyboard.press("Escape");
         const waiting = page.getByTestId("composer-waiting");
         assert.equal(await waiting.getByTestId("account-pending").textContent(), "After this turn");
-        await waiting.getByLabel("Account: Work").click();
+        await waiting.getByLabel("Account: Work. After this turn", { exact: true }).click();
         await waiting.getByText("Moves to Work when this turn ends.").waitFor();
         for (const row of await waiting.getByTestId("picker-account-choice").all())
           assert.equal(await row.isDisabled(), true, "no second switch meanwhile");
@@ -469,5 +442,5 @@ try {
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

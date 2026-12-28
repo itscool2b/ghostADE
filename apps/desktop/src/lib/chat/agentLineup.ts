@@ -1,7 +1,8 @@
 import type { AgentEntry } from "../../bindings";
 import { agentChoice } from "./appStore";
 
-const DEMO = "mock";
+/** The scripted demo: a part of Ghost, never an agent installed here. */
+export const DEMO = "mock";
 
 /**
  * Which agents a chat can start with and which wait aside, the one source every agent list and

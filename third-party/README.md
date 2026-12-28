@@ -6,8 +6,11 @@ whose own license is the [MIT License](../LICENSE) at the repository root.
 `catalogue.json` contains the locked production dependency closure of the desktop and website,
 source archive links and SHA-256 hashes. `texts.json` preserves the original license texts. The desktop set covers Windows
 x64/ARM64 and macOS x64/ARM64. The website set contains only its frontend production dependencies.
-The three bundled Fontsource packages retain their full OFL text and copyright notices. OGL's full
-Unlicense section comes from its installed README. This is a conservative manifest-based inventory;
+The two bundled Fontsource packages (Geist, Geist Mono) retain their full OFL text and copyright
+notices. The interface's own face, Timeless Sans, is not an npm package: its files are in
+`packages/ui/src/fonts/timeless-sans/` with the maker's contract beside them, and `fonts.json` pins
+each file's SHA-256, its source and that contract. The generator fails when a file and its pin
+disagree. OGL's full Unlicense section comes from its installed README. This is a conservative manifest-based inventory;
 tree shaking and native linking can remove components from a particular binary.
 
 Rust traversal follows normal dependency edges and excludes build-only dependencies, test
@@ -42,16 +45,16 @@ release from Godot's own GitHub release page when the person presses Get Godot, 
 and SHA-512 (`godot.md`).
 
 The iPhone app (`apps/ios`) bundles three more things this repository does not build from its own
-code, pinned in `ios.json`. The first is the Geist and Geist Mono variable fonts from vercel/geist-font's
-v1.9.2 release (OFL-1.1). The record gives the release archive's address, size and SHA-256, then
-each file taken from it with its size and SHA-256. The OFL text is preserved in `upstream/` and
-ships beside the fonts as `Fonts/OFL.txt`. The second is Source Serif 4 (OFL-1.1), the face the
-app's few statements are set in: the latin cut of the lockfile's `@fontsource-variable/source-serif-4`
-5.3.2, the same file the desktop and the website load, decoded from WOFF2 to a TrueType file with
-fontTools (no new timestamp, so the conversion gives the same bytes again). The record gives the
-source file's SHA-256 and the result's; its OFL text, with the Source Serif 4 authors' copyright
-line, is preserved in `upstream/` and ships as `Fonts/OFL-SourceSerif4.txt`. The third is highlight.js 11.12.0 (BSD-3-Clause),
-the lockfile's copy that the desktop already lists, bundled for JavaScriptCore by
+code, pinned in `ios.json`. The first is Timeless Sans, the face the app is set in as the desktop and
+the website are: the maker's own WOFF2 decoded to a TrueType file, whole and unchanged, which its
+contract calls an embedding conversion and allows. The record gives the source file's SHA-256 and the
+result's. The contract, the Timeless Free Font License 1.3, asks to go wherever the font goes, so it
+ships beside it as `Fonts/LICENSE-TimelessSans.txt`, the same text as in
+`packages/ui/src/fonts/timeless-sans`, whose README says what else it asks. The second is the Geist
+Mono variable font from vercel/geist-font's v1.9.2 release (OFL-1.1), for code. The record gives the
+release archive's address, size and SHA-256, then each file taken from it with its size and SHA-256.
+The OFL text is preserved in `upstream/` and ships as `Fonts/OFL.txt`. The third is highlight.js
+11.12.0 (BSD-3-Clause), the lockfile's copy that the desktop already lists, bundled for JavaScriptCore by
 `apps/ios/scripts/write-highlighter.mjs`. Its `--check` fails when the bundle drifts, and the
 bundle's header carries the license. The generator does not read `ios.json` yet. An `ios`
 distribution that reads it, checking the font hashes as it checks the scrcpy server, is still to

@@ -5,7 +5,9 @@
  * It checks that nothing is reviewed or reserved until the person asks; that Ctrl+` opens the
  * panel with one reviewed shell in the chat's folder and focus in it, typing reaches that shell,
  * and Ctrl+` from inside the shell hides the panel without stopping it and returns focus to the
- * composer; that the header menu and the command palette offer the same toggle; that New terminal
+ * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, that
+ * it is measured again where the face comes later still, and that the line saying it starts takes
+ * no height from it; that the header menu and the command palette offer the same toggle; that New terminal
  * and the shell menu add numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
  * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
@@ -15,48 +17,31 @@
  * Usage: node scripts/check-terminal-panel.mjs [--server URL] [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { insideWell } from "./edges.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/terminal-panel-browser");
-const port = "1426";
-const url = values.server ?? `http://127.0.0.1:${port}`;
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
-
-async function ready() {
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 const calls = (page) => page.evaluate(() => window.terminalPanelFixture.calls());
+/** Every size a shell was started with or told of, once a size still to come has had its time. */
+const sizes = async (page) => {
+  await page.waitForTimeout(250);
+  return page.evaluate(() => window.terminalPanelFixture.sizes());
+};
 const panel = (page) => page.getByTestId("terminal-panel");
 const tabs = (page) => page.getByRole("tab").and(page.getByTestId("terminal-panel-tab"));
 /** Waits for text on the shell's screen as the screen reader tree has it (the renderer may be a canvas). */
@@ -101,7 +86,7 @@ async function inspect(engine, launcher) {
     const page = await context.newPage();
     patience(page, 12000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
 
     // Nothing is reviewed or reserved until the person asks for a terminal.
     await page.goto(`${url}/?preview=settled`);
@@ -115,10 +100,16 @@ async function inspect(engine, launcher) {
     await panel(page).waitFor();
     await shows(page, "sidebar-scan>");
     await focusInShell(page);
+    await insideWell(page, ".terminal-panel-viewport", engine);
     assert.deepEqual(
       (await calls(page)).map((call) => call.replace(/:\d+x\d+$/, "")),
       ["review", "reserve", "start:power_shell"],
     );
+    // At the size it keeps: a shell told of a new one while it writes its first prompt writes that
+    // prompt again, which showed where the prompt is longer than a line.
+    const [first, ...told] = await sizes(page);
+    assert.match(first, /^start:\d+x\d+$/);
+    assert.deepEqual(told, [], `${engine}: started at ${first}, then told of another size`);
     assert.equal(await tabs(page).count(), 1);
     assert.equal(await tabs(page).first().getAttribute("aria-selected"), "true");
     await page
@@ -261,6 +252,57 @@ async function inspect(engine, launcher) {
     );
     await audit(page, "refused", engine, scans);
 
+    // A shell on its way up: the line saying so lies on the empty terminal and moves nothing.
+    await page.goto(`${url}/?preview=terminal-panel&tabs=1&starting`);
+    const waits = page.locator(".terminal-panel-status[data-waits]");
+    await waits.getByText("Starting PowerShell…", { exact: true }).waitFor();
+    assert.equal(
+      (await waits.boundingBox()).y,
+      (await page.getByTestId("terminal-panel-view").boundingBox()).y,
+      `${engine}: the line pushes the terminal down`,
+    );
+    await audit(page, "starting", engine, scans);
+
+    // Ghost's code face comes late, as in a chat that has shown no code yet: the terminal waits a
+    // second for it, and measures again where it comes later still. So the first shell is as wide as
+    // the next, which opens with the face there.
+    for (const delay of [500, 1800]) {
+      const late = await context.newPage();
+      patience(late, 12000);
+      uncaught(late, errors);
+      let held = 0;
+      await late.route(/geist-mono/, async (route) => {
+        held++;
+        await new Promise((done) => setTimeout(done, delay));
+        await route.continue();
+      });
+      await late.goto(`${url}/?preview=terminal-panel&tabs=1`);
+      await shows(late, "sidebar-scan>");
+      // Not `fonts.check`: a WebKit says yes to a face that is still loading.
+      await late.waitForFunction(() =>
+        [...document.fonts].some(
+          (face) => /Geist Mono/.test(face.family) && face.status === "loaded",
+        ),
+      );
+      await sizes(late);
+      await late.getByTestId("terminal-panel-new").click();
+      await tabs(late).nth(1).waitFor();
+      await late.waitForFunction(
+        () =>
+          window.terminalPanelFixture.sizes().filter((size) => size.startsWith("start:")).length >
+          1,
+      );
+      const all = await sizes(late);
+      const next = all.findLastIndex((size) => size.startsWith("start:"));
+      assert.ok(held > 0, `${engine}: the face was not held back`);
+      assert.equal(
+        all[next - 1].split(":")[1],
+        all[next].split(":")[1],
+        `${engine}, ${delay} ms late: measured in another face's letters: ${all}`,
+      );
+      await late.close();
+    }
+
     // After a restart the panel offers back what the chat had open, by shell and name, and
     // starts nothing until Resume; Not now forgets it. Output from then is not kept.
     const remembered = JSON.stringify({
@@ -291,10 +333,19 @@ async function inspect(engine, launcher) {
       .waitFor();
     assert.deepEqual(await calls(page), [], "nothing started before Resume");
     await audit(page, "resume", engine, scans);
+    // The question is all there is in the panel, and it is no taller than that.
+    assert.ok(
+      (await panel(page).boundingBox()).height < 100,
+      "the panel is as tall as its question",
+    );
     await offer.getByRole("button", { name: "Resume", exact: true }).click();
     await offer.waitFor({ state: "detached" });
     await tabs(page).nth(1).waitFor();
     assert.deepEqual(await tabs(page).allTextContents(), ["Tests", "PowerShell"]);
+    assert.ok(
+      (await panel(page).boundingBox()).height > 200,
+      "and has its height with a shell in it",
+    );
     // The shown tab starts once its terminal has measured itself, a moment after the tabs show
     // (a slower machine, such as CI's Mac, reads the calls before it).
     await page.waitForFunction(() =>
@@ -319,6 +370,8 @@ async function inspect(engine, launcher) {
     await restart();
     await offer.getByRole("button", { name: "Not now", exact: true }).click();
     await offer.waitFor({ state: "detached" });
+    // Nothing is left in the panel, so it goes too.
+    await panel(page).waitFor({ state: "detached" });
     assert.equal(await tabs(page).count(), 0);
     assert.equal(
       await page.evaluate(() => localStorage.getItem("auracode.terminals.preview")),
@@ -377,24 +430,11 @@ async function inspect(engine, launcher) {
 
 try {
   await mkdir(out, { recursive: true });
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", port, "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  server?.kill();
+  server.close();
 }

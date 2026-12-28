@@ -13,7 +13,7 @@
 //! is its tool call in the transcript already. One moved to the background later shows from then
 //! on, so the hidden ones are kept until they end.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, path::Path};
 
 use ghost_protocol::tasks::{BackgroundTask, TaskKind, TaskStatus, TaskStep, TaskStepKind};
 use ghost_protocol::{GhostEvent, ToolStatus};
@@ -79,6 +79,7 @@ impl Tasks {
         &mut self,
         frame: &Value,
         tool_call: impl Fn(&str) -> Option<String>,
+        plans: Option<&Path>,
         events: &mut Vec<GhostEvent>,
     ) -> bool {
         let Some(parent) = string(frame, "parent_tool_use_id").filter(|id| !id.is_empty()) else {
@@ -156,7 +157,7 @@ impl Tasks {
                         let step = TaskStep {
                             step_id: bounded_id(native),
                             kind: TaskStepKind::Tool,
-                            title: tool_title(name, input),
+                            title: tool_title(name, input, plans),
                             tool_kind: Some(tool_kind(name)),
                             status: Some(status),
                             text: None,

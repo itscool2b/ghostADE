@@ -8,6 +8,7 @@ import type {
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
+import { useLasting } from "../../lib/hooks";
 import { type WorkspaceRemovalApi, workspaceRemovalApi } from "../../lib/workspaceRemoval";
 import { FolderDrawing } from "../art/Drawings";
 import { FolderBusy } from "./FolderBusy";
@@ -51,18 +52,24 @@ export function WorkspaceRemovalDialog({
   // Chats still working in the folders: the review stays, and stopping them applies it again.
   const [blocked, setBlocked] = useState<FolderBlockers | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const slow = useLasting(busy);
   const generation = useRef(0);
+  // By what it names: whoever opens this writes the target anew with every render of theirs, and
+  // each review counts against Rust's limit.
+  const kind = target?.kind;
+  const id = target?.id;
   useEffect(() => {
     const current = ++generation.current;
     setBusy(true);
     setDoing("read");
-    const work = target
-      ? api.review(target, "remove").then((value) => {
-          if (generation.current === current) setReview(value);
-        })
-      : api.list().then((value) => {
-          if (generation.current === current) setItems(value);
-        });
+    const work =
+      kind !== undefined && id !== undefined
+        ? api.review({ kind, id }, "remove").then((value) => {
+            if (generation.current === current) setReview(value);
+          })
+        : api.list().then((value) => {
+            if (generation.current === current) setItems(value);
+          });
     void work
       .catch((reason) => {
         if (generation.current === current) setError(errorMessage(reason));
@@ -76,7 +83,7 @@ export function WorkspaceRemovalDialog({
     return () => {
       generation.current++;
     };
-  }, [api, target]);
+  }, [api, kind, id]);
   const restore = async (item: RemovedWorkspace) => {
     setBusy(true);
     setDoing("read");
@@ -91,29 +98,34 @@ export function WorkspaceRemovalDialog({
   };
   const apply = async () => {
     if (!review || busy) return;
-    const chosen = review;
-    setReview(null);
     setBusy(true);
-    setDoing(chosen.action === "remove" ? "remove" : "restore");
+    setDoing(review.action === "remove" ? "remove" : "restore");
     setError(null);
     setBlocked(null);
     try {
-      await api.apply(chosen.token);
+      await api.apply(review.token);
       await onChanged();
       onClose();
     } catch (reason) {
       const blockers = busyFolder(reason);
-      if (blockers) {
-        setReview(chosen);
-        setBlocked(blockers);
-      } else setError(errorMessage(reason));
+      if (blockers) setBlocked(blockers);
+      else {
+        setReview(null);
+        setError(errorMessage(reason));
+      }
     } finally {
       setBusy(false);
     }
   };
   const removing = review?.action === "remove";
   return (
-    <Modal title={removalTitle(target, review)} size="md" onClose={onClose}>
+    <Modal
+      title={removalTitle(target, review)}
+      size="md"
+      className="g-dialog-stepped"
+      waits={!loaded}
+      onClose={onClose}
+    >
       <div className="workspace-removal-content">
         {review ? (
           <>
@@ -127,13 +139,13 @@ export function WorkspaceRemovalDialog({
               ))}
             </ul>
             {review.folders.length > 0 ? (
-              <details className="workspace-removal-folders">
+              <details className="g-fold workspace-removal-folders">
                 <summary>
                   {review.folders.length === 1
                     ? "Its folder on this device"
                     : `Its ${review.folders.length} folders on this device`}
                 </summary>
-                <ul>
+                <ul className="g-fold-body">
                   {review.folders.map((folder) => (
                     <li key={folder} className="ui-mono">
                       {folder}
@@ -174,7 +186,7 @@ export function WorkspaceRemovalDialog({
                   <li key={`${item.target.kind}:${item.target.id}`}>
                     <strong>{item.name}</strong>
                     <button
-                      className="g-button g-button-ghost g-button-24"
+                      className="g-button g-button-outline g-button-28"
                       type="button"
                       aria-label={`Restore ${item.name}`}
                       disabled={busy || item.restore_unavailable !== null}
@@ -202,11 +214,6 @@ export function WorkspaceRemovalDialog({
             </>
           )
         ) : null}
-        {busy ? (
-          <p role="status" className="workspace-removal-status">
-            {doing === "remove" ? "Removing…" : doing === "restore" ? "Restoring…" : "Loading…"}
-          </p>
-        ) : null}
         {error ? (
           <div className="workspace-removal-error">
             <p role="alert" className="ui-error">
@@ -216,9 +223,24 @@ export function WorkspaceRemovalDialog({
           </div>
         ) : null}
         <footer>
+          {/* What takes long is said beside the buttons, where it moves nothing. */}
+          <p role="status" className="workspace-removal-status">
+            {!slow
+              ? null
+              : doing === "remove"
+                ? "Removing…"
+                : doing === "restore"
+                  ? "Restoring…"
+                  : "Loading…"}
+          </p>
           {review ? (
             <>
-              <button className="g-button g-button-ghost" type="button" onClick={onClose}>
+              <button
+                className="g-button g-button-ghost"
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+              >
                 Cancel
               </button>
               <button

@@ -4880,9 +4880,9 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             GhostEvent::PermissionRequested(PermissionRequest {
                 request_id: id.into(),
                 tool_call_id: None,
-                title: "Run `npm test`".into(),
+                title: "Run the tests".into(),
                 kind: Some(ToolKind::Execute),
-                raw_input: None,
+                raw_input: Some(json!({ "command": "npm ci\nnpm test" })),
                 content: vec![],
                 locations: vec![],
                 options: vec![
@@ -4921,6 +4921,32 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
             },
         )
     };
+    // One whose input did not fit its event: it came without.
+    let mut partial = permission(2, now - minute, "p4");
+    if let GhostEvent::PermissionRequested(request) = &mut partial.event {
+        request.raw_input = None;
+        request.truncated = Some(ghost_protocol::Truncation {
+            total_bytes: 90_000,
+            blob: Some("b1".into()),
+        });
+    }
+    // One that holds more than its title says, one that does not, a command that says where it
+    // runs, and one with more beside it than a card holds.
+    let holding = |seq, id: &str, title: &str, input| {
+        let mut asked = permission(seq, now - minute, id);
+        if let GhostEvent::PermissionRequested(request) = &mut asked.event {
+            request.title = title.into();
+            request.raw_input = Some(input);
+        }
+        asked
+    };
+    let reads = "Read `a.txt`";
+    let more = holding(3, "p5", reads, json!({ "file_path": "a.txt", "limit": 5 }));
+    let whole = holding(4, "p6", reads, json!({ "file_path": "a.txt" }));
+    let run = json!({ "command": "npm ci", "cwd": "/etc" });
+    let placed = holding(5, "p7", "Install the packages", run);
+    let mails = json!({ "to": "a@example.com", "body": "a".repeat(4_000) });
+    let long = holding(6, "p8", "Send an email", mails);
     *rig.app.listed.lock().expect("listed") = vec![
         // Asking: a permission with its choices, then a question with its prompt.
         (
@@ -4975,6 +5001,17 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                         by: ResolvedBy::User,
                     },
                 ),
+            ]),
+        ),
+        (
+            listed("a4", SessionStatus::Running, true, now - minute),
+            Some(vec![
+                started(1, now - minute),
+                partial,
+                more,
+                whole,
+                placed,
+                long,
             ]),
         ),
         // Gone between the overview and its history: left out.
@@ -5057,17 +5094,59 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
         json!({
             "asking": [
                 { "chat_id": "a1", "request": {
-                    "id": "p1", "kind": "permission", "title": "Run `npm test`",
+                    "id": "p1", "kind": "permission", "title": "Run the tests",
+                    "command": "npm ci\nnpm test", "partial": false,
                     "options": [
                         { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
                         { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
                     ],
                 } },
                 { "chat_id": "a2", "request": {
-                    "id": "q1", "kind": "question", "title": "Which branch?",
+                    "id": "q1", "kind": "question", "title": "Which branch?", "partial": false,
                     "prompt": { "type": "select", "message": "Which branch?", "options": ["main", "dev"] },
                 } },
                 { "chat_id": "a3", "request": null },
+                { "chat_id": "a4", "request": {
+                    "id": "p4", "kind": "permission", "title": "Run the tests", "partial": true,
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p5", "kind": "permission", "title": "Read `a.txt`", "partial": true,
+                    "rest": [
+                        { "name": "file_path", "text": "a.txt" },
+                        { "name": "limit", "text": "5" },
+                    ],
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p6", "kind": "permission", "title": "Read `a.txt`", "partial": false,
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p7", "kind": "permission", "title": "Install the packages",
+                    "command": "npm ci", "partial": true,
+                    "rest": [{ "name": "cwd", "text": "/etc" }],
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
+                { "chat_id": "a4", "request": {
+                    "id": "p8", "kind": "permission", "title": "Send an email", "partial": true,
+                    "options": [
+                        { "option_id": "allow", "kind": "allow_once", "label": "Allow once" },
+                        { "option_id": "reject", "kind": "reject_once", "label": "Reject" },
+                    ],
+                } },
             ],
             "working": [
                 { "chat_id": "w1", "line": "Running cargo test", "since": now - 2 * minute },
@@ -6635,7 +6714,8 @@ fn words(seq: u32, text: &str) -> HistoryItem {
     )
 }
 
-/// A permission the agent asks for: to run the tests, once or always, or not.
+/// A permission the agent asks for: to run a command its title only says the purpose of, once or
+/// always, or not.
 fn permission_asked(seq: u32, id: &str) -> HistoryItem {
     use ghost_protocol::{PermissionOption, PermissionOptionKind, PermissionRequest, ToolKind};
     let option = |id: &str, kind| PermissionOption {
@@ -6649,9 +6729,9 @@ fn permission_asked(seq: u32, id: &str) -> HistoryItem {
         GhostEvent::PermissionRequested(PermissionRequest {
             request_id: id.into(),
             tool_call_id: None,
-            title: "Run `npm test`".into(),
+            title: "Clear `a/**/b`".into(),
             kind: Some(ToolKind::Execute),
-            raw_input: None,
+            raw_input: Some(json!({ "command": "rm -rf a/**/b\nnpm test" })),
             content: vec![],
             locations: vec![],
             options: vec![
@@ -6759,7 +6839,7 @@ async fn a_notification_waits_for_a_relay_that_says_it_sends_them() {
     assert_eq!(said["title"], "Fix the login form");
     assert_eq!(said["project"], "app");
     assert_eq!(said["agent"], "Claude Code");
-    assert_eq!(said["line"], "Run `npm test`");
+    assert_eq!(said["line"], "Clear `a/**/b`\nrm -rf a/**/b\nnpm test");
     assert_eq!(said["asking_count"], 1);
     // Allow is the option that allows once, never the one that allows always.
     assert_eq!(
@@ -7405,12 +7485,17 @@ async fn a_live_activity_follows_the_computers_work() {
     assert_eq!(state["working"], 1);
     assert_eq!(state["lead"], "Claude Code: Running cargo test");
     assert!(state["since"].as_i64().is_some(), "{state}");
-    // It asks: at once, at Apple's high priority, in plain words.
+    // It asks: at once, at Apple's high priority, in the request's own words: a mark in them may
+    // be a command's, and a character that turns the others around is written out.
+    let mut asks = permission_asked(3, "p1");
+    if let GhostEvent::PermissionRequested(request) = &mut asks.event {
+        request.title.push_str(" \u{202e}txt");
+    }
     rig.app.stands(
         "a1",
         SessionStatus::Running,
         true,
-        Some(vec![turn_started(1), running, permission_asked(3, "p1")]),
+        Some(vec![turn_started(1), running, asks]),
     );
     let frame = next_push(&mut relay).await;
     assert_eq!(frame["priority"], 10, "{frame}");
@@ -7420,7 +7505,7 @@ async fn a_live_activity_follows_the_computers_work() {
         (
             &json!(1),
             &json!(0),
-            &json!("Fix the login form: Run npm test")
+            &json!("Fix the login form: Clear `a/**/b` <U+202E>txt")
         )
     );
 }

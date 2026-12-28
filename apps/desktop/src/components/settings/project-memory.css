@@ -11,6 +11,11 @@
   margin-top: var(--g-space-12);
 }
 
+/* The switch leads the page: it sits under the head as any page's first card does. */
+.project-memory > .settings-group:first-child {
+  margin-top: 0;
+}
+
 .project-memory h2,
 .project-memory p {
   margin: 0;
@@ -36,12 +41,8 @@
 
 /* The notes themselves, on the shared sheet: how full they are in its head, what happened and the
    two actions in its foot. */
-.project-memory-editor > :is(.g-sheet, .project-memory-newer) {
+.project-memory-editor > .g-sheet {
   margin-top: var(--g-space-12);
-}
-
-.project-memory-editor > .project-memory-newer + .g-sheet {
-  margin-top: var(--g-space-8);
 }
 
 .project-memory-text {
@@ -64,20 +65,15 @@
   line-height: var(--g-leading-meta);
 }
 
-/* A version saved elsewhere while a draft is open: said once, above the draft it would replace. */
+/* A version saved elsewhere while a draft is open: a notice, said once, above the draft it would
+   replace, its action at the end of its line. */
 .project-memory-newer {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-8) var(--g-space-12);
-  padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-line);
-  color: var(--g-fg-1);
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
+  flex-wrap: wrap;
+}
+
+.project-memory-newer > div {
+  min-width: 240px;
 }
 
 /* The notes: a section with New note beside its heading, the list, and the one note that is open. */
@@ -105,24 +101,13 @@
   padding: var(--g-space-12) var(--g-space-16) 0;
 }
 
-.project-memory-note-fields > label {
-  display: grid;
-  gap: var(--g-space-4);
-  min-width: 0;
-}
-
-.project-memory-note-fields > label > span {
-  color: var(--g-fg-2);
-  font-size: var(--g-text-meta);
-  line-height: var(--g-leading-meta);
-}
-
 .project-memory-note-fields > label > small {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  font-weight: var(--g-weight-regular);
 }
 
-.project-memory-note-delete {
+.g-button-ghost.project-memory-note-delete:enabled {
   color: var(--g-red);
 }

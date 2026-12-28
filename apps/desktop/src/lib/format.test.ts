@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Salvage } from "../bindings";
 import {
   agentVersion,
+  cutAt,
   fileManagerName,
   formatCost,
   formatCount,
@@ -12,6 +13,25 @@ import {
   startupTimings,
   stopReasonLabel,
 } from "./format";
+
+describe("a text cut to a length", () => {
+  it("never keeps half an emoji", () => {
+    const text = "ab\u{1f600}\u{1f600}c";
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 9].map((chars) => cutAt(text, chars))).toEqual([
+      "",
+      "a",
+      "ab",
+      "ab",
+      "ab\u{1f600}",
+      "ab\u{1f600}",
+      "ab\u{1f600}\u{1f600}",
+      text,
+      text,
+    ]);
+    for (let chars = 0; chars <= text.length; chars += 1)
+      expect(JSON.stringify(cutAt(text, chars)), String(chars)).not.toContain("\\ud83d");
+  });
+});
 
 describe("labels", () => {
   it("names systems, file managers and glass", () => {

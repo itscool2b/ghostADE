@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  type CSSProperties,
   createContext,
   type ReactNode,
   useContext,
@@ -23,9 +24,12 @@ import {
 import type { ChatImage, ChatImageContext, ChatImageSource, MessageMedia } from "../../bindings";
 import type { MessageCard } from "../../lib/chat/messageMedia";
 import { type ChatImagesApi, ImagePreviews } from "../../lib/chatImages";
+import { composing } from "../../lib/composing";
 import { formatBytes } from "../../lib/dataCleanup";
 import { errorMessage } from "../../lib/errors";
+import { Last } from "../../lib/last";
 import { AnnotationDetails } from "../browser/AnnotationDetails";
+import { useWhole } from "../whole";
 import { fileIcon } from "./FileLink";
 import { Modal } from "./Modal";
 
@@ -34,6 +38,17 @@ const Context = createContext<{
   chatId: string;
   previews: ImagePreviews;
 } | null>(null);
+
+/** One store of pictures for the whole app: it outlives the chat that shows them. */
+const stores = new WeakMap<ChatImagesApi, ImagePreviews>();
+function previewsOf(api: ChatImagesApi): ImagePreviews {
+  const store = stores.get(api) ?? new ImagePreviews(api);
+  stores.set(api, store);
+  return store;
+}
+
+/** What each message holds, as it was last read: a chat opened again is whole and is read behind that. */
+const lastMedia = new Last<MessageMedia>(400);
 
 export function ChatImagesProvider({
   chatId,
@@ -45,21 +60,24 @@ export function ChatImagesProvider({
   readonly children: ReactNode;
 }) {
   const value = useMemo(
-    () => (api ? { api, chatId, previews: new ImagePreviews(api, chatId) } : null),
+    () => (api ? { api, chatId, previews: previewsOf(api) } : null),
     [api, chatId],
   );
-  useEffect(() => () => value?.previews.clear(), [value]);
+  useEffect(() => () => value?.previews.leave(value.chatId), [value]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
 function Preview({
   source,
   name,
+  size,
   full = false,
   zoomable = false,
 }: {
   readonly source: ChatImageSource;
   readonly name: string;
+  /** How large the picture itself is, where that is known: its place has its shape before it is here. */
+  readonly size?: Pick<ChatImage, "width" | "height">;
   readonly full?: boolean;
   readonly zoomable?: boolean;
 }) {
@@ -70,17 +88,19 @@ function Preview({
     width?: number;
     height?: number;
     error?: string;
-  }>({});
+  }>(() => context?.previews.ready(context.chatId, source, full) ?? {});
   const key = JSON.stringify(source);
+  // Taken before the first paint, and before a chat on its way out lets go of its own.
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly invalidates a failed read.
-  useEffect(() => {
-    setState({});
+  useLayoutEffect(() => {
     if (!context) {
       setState({ error: "Image previews are unavailable here." });
       return;
     }
+    const wanted = JSON.parse(key) as ChatImageSource;
+    setState(context.previews.ready(context.chatId, wanted, full) ?? {});
     let active = true;
-    const preview = context.previews.acquire(JSON.parse(key) as ChatImageSource, full);
+    const preview = context.previews.acquire(context.chatId, wanted, full);
     void preview.promise.then(
       (value) => {
         if (active) setState(value);
@@ -94,6 +114,12 @@ function Preview({
       preview.release();
     };
   }, [context, key, full, retry]);
+  // A dialog opens with its picture.
+  useWhole(!full || state.url !== undefined || state.error !== undefined);
+  const shape =
+    size?.width && size.height
+      ? ({ "--shape": `${size.width} / ${size.height}` } as CSSProperties)
+      : undefined;
   if (state.error)
     return (
       <span
@@ -119,10 +145,12 @@ function Preview({
     return (
       <span
         className="chat-image-loading"
+        style={shape}
+        data-shaped={shape ? "" : undefined}
         role={full ? "status" : undefined}
         aria-hidden={full ? undefined : true}
       >
-        <span>Loading image…</span>
+        <span className="g-slow">Loading image…</span>
       </span>
     );
   const picture = (
@@ -131,6 +159,7 @@ function Preview({
       alt={full ? name : ""}
       width={state.width}
       height={state.height}
+      style={shape}
       decoding="async"
       onError={() => setState({ error: "The image could not be displayed." })}
     />
@@ -274,7 +303,7 @@ export function ChatImageTile({
         onClick={() => setOpen(true)}
       >
         <span className="sr-only">View </span>
-        <Preview source={image.source} name={image.name} />{" "}
+        <Preview source={image.source} name={image.name} size={image} />{" "}
         <span className={showCaption(image.name) ? "chat-image-name" : "sr-only"}>
           {image.name}
         </span>
@@ -380,7 +409,8 @@ export function ChatFileTile({
         <Modal
           title={file.name}
           size="lg"
-          className="chat-file-dialog"
+          className="chat-file-dialog g-dialog-stepped"
+          waits={text === undefined && error === null}
           onClose={() => setOpen(false)}
         >
           {error ? (
@@ -393,7 +423,7 @@ export function ChatFileTile({
               </button>
             </div>
           ) : text === undefined ? (
-            <span className="ui-muted" role="status">
+            <span className="ui-muted g-slow" role="status">
               Opening file…
             </span>
           ) : (
@@ -523,7 +553,7 @@ export function AnnotationCard({
                 if (
                   (event.metaKey || event.ctrlKey) &&
                   event.key === "Enter" &&
-                  !event.nativeEvent.isComposing
+                  !composing(event.nativeEvent)
                 ) {
                   event.preventDefault();
                   save();
@@ -565,15 +595,16 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
   const [nonce, retry] = useState(0);
   const key = JSON.stringify(message);
   const request = useMemo(
-    () => ({ key, context, revision, nonce }),
+    () => ({ key, context, name: JSON.stringify([context?.chatId, key, revision]), nonce }),
     [key, context, revision, nonce],
   );
   const [result, setResult] = useState<{
     request: typeof request;
     media: MessageMedia | null;
   } | null>(null);
-  useEffect(() => {
-    const { context, key } = request;
+  // Asked before the first paint: the answer is there with the next frame.
+  useLayoutEffect(() => {
+    const { context, key, name } = request;
     if (!context || !key) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -581,6 +612,7 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     const read = (attempt: number) => {
       void context.api.list(context.chatId, JSON.parse(key) as ChatImageContext).then(
         (value) => {
+          lastMedia.set(context.api, name, value);
           if (active) setResult({ request, media: value });
         },
         () => {
@@ -597,10 +629,11 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     };
   }, [request]);
   const current = result?.request === request ? result : null;
+  const known = context && key ? lastMedia.get(context.api, request.name) : undefined;
   return {
-    media: current?.media ?? null,
+    media: current ? current.media : (known ?? null),
     failed: current !== null && !current.media,
-    pending: Boolean(context && key && !current),
+    pending: Boolean(context && key && !current && !known),
     retry: () => retry((value) => value + 1),
   };
 }

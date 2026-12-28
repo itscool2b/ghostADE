@@ -55,6 +55,7 @@ enum MarkGoldens {
         ("Open Code", "opencode", "OpenCode", "OC"),
         ("my-acp-agent", "generic", "Agent", "MY"),
         ("gemini-cli", "generic", "Agent", "GE"),
+        ("mock", "generic", "Agent", "DE"),
         ("future-agent", "generic", "Agent", "FU"),
         ("agent", "generic", "Agent", "AG"),
         ("", "generic", "Agent", "?"),

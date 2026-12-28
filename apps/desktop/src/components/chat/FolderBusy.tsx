@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 import type { FolderBlockers } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { blockerDoing, blockerName, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
@@ -17,6 +17,7 @@ export function FolderBusy({
   className = "chat-move-busy",
   heading,
   children,
+  ref,
 }: {
   readonly blockers: FolderBlockers;
   /** The chats are stopped and their agents gone: try the change again. */
@@ -26,6 +27,7 @@ export function FolderBusy({
   readonly className?: string;
   readonly heading?: string;
   readonly children?: ReactNode;
+  readonly ref?: Ref<HTMLDivElement>;
 }) {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +84,7 @@ export function FolderBusy({
         ? "Chats are working in this folder"
         : "This folder is in use");
   return (
-    <div className={className} data-testid="folder-busy">
+    <div ref={ref} className={className} data-testid="folder-busy">
       <strong>{title}</strong>
       {chats.map((chat) => (
         <span className="chat-move-busy-names" key={chat.chat_id} data-test-blocker={chat.chat_id}>

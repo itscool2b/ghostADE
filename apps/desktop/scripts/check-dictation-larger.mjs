@@ -14,37 +14,18 @@
  * Usage: node scripts/check-dictation-larger.mjs [--server URL] [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder from "./audit.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
-const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// The fixture suite hands its own server over in CHECK_URL; alone, this check starts one.
-const given = values.server ?? process.env.CHECK_URL;
-const url = given ?? "http://127.0.0.1:1467";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
-
-async function ready() {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      // Not up yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`The preview server did not start.\n${serverOutput}`);
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 async function inspect(engine, launcher) {
   const browser = await launcher.launch();
@@ -57,7 +38,7 @@ async function inspect(engine, launcher) {
       const page = await context.newPage();
       patience(page, 12000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const what = (text) => `${engine} ${theme}: ${text}`;
       const row = page.locator('[data-setting="Larger model"]');
       const control = page.getByTestId("larger-model");
@@ -214,24 +195,11 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!given) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1467", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  server?.kill();
+  server.close();
 }

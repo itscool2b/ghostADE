@@ -7,38 +7,36 @@ import SwiftUI
 /// under one "Worked for" row so the answer stands alone, as on the desktop (`workFold`).
 struct TurnView: View {
     @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let segment: RenderedSegment
     let chat: ChatStore
-    @State private var unfolded = false
+    @Unfolds private var unfolded
 
     var body: some View {
         let fold = workFold(segment)
         VStack(alignment: .leading, spacing: 10) {
             if let fold {
-                items(Array(segment.items[..<fold.from]))
-                if unfolded {
-                    items(Array(segment.items[fold.from..<fold.to]))
-                    // Stay next to the answer when expansion pushes the prompt behind the branch bar.
-                    Button {
-                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = false }
-                    } label: {
-                        Label("Fold the work", systemImage: "chevron.up")
-                            .ghostFont(.meta)
-                            .foregroundStyle(style.fg2)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                } else {
+                items(segment.items[..<fold.from])
+                VStack(alignment: .leading, spacing: 10) {
                     WorkedRow(
                         label: workedLabel(steps: fold.steps, durationMs: segment.end?.durationMs, format: formatElapsed),
-                        files: changedFiles(segment)
+                        files: changedFiles(segment), open: unfolded
                     ) {
-                        withAnimation(reduceMotion ? nil : .smooth) { unfolded = true }
+                        $unfolded.toggle()
+                    }
+                    if unfolded {
+                        items(segment.items[fold.from..<fold.to])
+                        // For whoever has read down to the answer: the row above may be out of view.
+                        Button {
+                            $unfolded.toggle(from: .bottom)
+                        } label: {
+                            WorkLine { Text("Fold the work") } mark: { Image(systemName: "chevron.up") }
+                                .foregroundStyle(style.fg2)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                items(Array(segment.items[fold.to...]))
+                .unfolds($unfolded)
+                items(segment.items[fold.to...])
             } else {
                 items(segment.items)
             }
@@ -77,81 +75,41 @@ struct TurnView: View {
         }
     }
 
-    private func items(_ entries: [RenderedItem]) -> some View {
-        ForEach(runs(entries)) { run in RunView(run: run, chat: chat, turnId: segment.turnId) }
-    }
-
-    /// Items in order, with each stretch of tool calls gathered into one run, as the desktop
-    /// gathers them under one header.
-    private func runs(_ items: [RenderedItem]) -> [Run] {
-        var runs: [Run] = []
-        for item in items {
-            switch item.content {
-            // Unfolding completed work restores its individually timed thought disclosures.
-            case .thought where unfolded:
-                runs.append(Run(kind: .item(item)))
-            case .tool, .thought:
-                if case .tools(var steps) = runs.last?.kind {
-                    steps.append(item)
-                    runs[runs.count - 1] = Run(kind: .tools(steps))
-                } else {
-                    runs.append(Run(kind: .tools([item])))
-                }
-            default:
-                runs.append(Run(kind: .item(item)))
+    private func items(_ entries: some Sequence<RenderedItem>) -> some View {
+        // Unfolding completed work restores its individually timed thought disclosures.
+        ForEach(turnRows(entries, apart: unfolded)) { row in
+            switch row.kind {
+            case .steps(let steps): StepsGroup(steps: steps, chat: chat)
+            case .item(let item):
+                ItemView(item: item, chat: chat, turnId: segment.turnId, settled: segment.end != nil || !chat.live)
             }
         }
-        return runs
     }
 }
 
-struct Run: Identifiable {
-    enum Kind {
-        case item(RenderedItem)
-        case tools([RenderedItem])
-    }
-    let kind: Kind
-    var id: String {
-        switch kind {
-        case .item(let item): item.key
-        case .tools(let tools): "tools:" + (tools.first?.key ?? "")
-        }
-    }
-}
-
-private struct RunView: View {
-    let run: Run
-    let chat: ChatStore
-    let turnId: String?
-
-    var body: some View {
-        switch run.kind {
-        case .tools(let tools): StepsGroup(tools: tools, chat: chat)
-        case .item(let item): ItemView(item: item, chat: chat, turnId: turnId)
-        }
-    }
-}
-
-/// "Worked for 3 min 12 s · 12 steps", and the files the turn changed; a tap unfolds the work.
+/// "Worked for 3 min 12 s · 12 steps", and the files the turn changed; a tap unfolds the work under
+/// it, and the next one folds it again.
 private struct WorkedRow: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let label: String
     let files: [String]
-    let open: () -> Void
+    let open: Bool
+    let toggle: () -> Void
 
     var body: some View {
-        Button(action: open) {
+        Button(action: toggle) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
+                    // SwiftUI has VoiceOver say "Selected" of a check mark.
                     Image(systemName: "checkmark.circle")
                         .foregroundStyle(style.fg3)
+                        .accessibilityHidden(true)
                     Text(label)
                         .ghostFont(.meta)
                         .monospacedDigit()
                         .foregroundStyle(style.fg2)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(style.fg4)
+                    Chevron(open: open)
                     Spacer(minLength: 0)
                 }
                 if !files.isEmpty {
@@ -159,16 +117,17 @@ private struct WorkedRow: View {
                         + (files.count > 3 ? " and \(files.count - 3) more" : ""))
                         .ghostFont(.small)
                         .foregroundStyle(style.fg3)
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                        .multilineTextAlignment(.leading)
                 }
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 12)
-            .background(style.card, in: .rect(cornerRadius: 12))
+            .padding(.vertical, 9)
+            .padding(.horizontal, 14)
+            .card(radius: 14)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shows the steps")
+        .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
     }
 }
 
@@ -180,13 +139,13 @@ struct PlanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Plan").ghostFont(.ui(13, weight: .medium)).foregroundStyle(style.fg2)
+            Text("Plan").ghostFont(.ui(14, weight: .semibold)).foregroundStyle(style.fg1)
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Group {
                         switch entry.status {
                         case .completed:
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(style.green)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(style.greenLine)
                         case .inProgress:
                             PixelLoader(size: 12, tempo: .tool)
                         case .pending:
@@ -202,6 +161,7 @@ struct PlanCard: View {
             }
         }
         .padding(14)
-        .background(style.card, in: .rect(cornerRadius: 16))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }

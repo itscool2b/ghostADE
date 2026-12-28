@@ -11,9 +11,11 @@ import {
   type ProjectMemoryApi,
   projectMemoryApi,
 } from "../../lib/projectMemory";
-import { type SetupApi, setupApi } from "../../lib/setup";
+import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
+import { NotesDrawing } from "../art/Drawings";
+import { useWhole } from "../whole";
 import { MemoryNotes } from "./MemoryNotes";
-import { Row, Switch } from "./SettingsRow";
+import { Empty, Notice, Row, Switch } from "./SettingsRow";
 import "./settings.css";
 import "./project-memory.css";
 import { Select } from "../Select";
@@ -56,7 +58,9 @@ export function ProjectMemoryPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The profile's switch for agents' edits; on until read, as Rust's default is.
-  const [preferences, setPreferences] = useState<SetupSnapshot | null>(null);
+  const [preferences, setPreferences] = useState<SetupSnapshot | null>(
+    () => setup.last?.() ?? null,
+  );
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [policyError, setPolicyError] = useState<string | null>(null);
   const agentsEdit = preferences?.preferences.general.agent_memory_writes ?? true;
@@ -67,6 +71,8 @@ export function ProjectMemoryPanel({
   const bytes = memoryBytes(markdown);
   const dirty = memory !== null && markdown !== memory.markdown;
   const newer = newerVersion(memory, saved, markdown);
+
+  useWhole(!projectId || memory !== null || error !== null);
 
   // A project chosen before the list arrived, or one that has since gone.
   useEffect(() => {
@@ -95,26 +101,10 @@ export function ProjectMemoryPanel({
     setPolicyError(null);
     try {
       setPreferences(
-        await setup.apply(preferences.preferences.revision, {
-          type: "agent_memory_writes",
-          enabled,
-        }),
+        await saveChange(setup, { type: "agent_memory_writes", enabled }, preferences),
       );
     } catch (failure) {
-      // Another page may have saved a preference since this one read them: read and try again.
-      try {
-        const fresh = await setup.snapshot();
-        setPreferences(
-          fresh.preferences.general.agent_memory_writes === enabled
-            ? fresh
-            : await setup.apply(fresh.preferences.revision, {
-                type: "agent_memory_writes",
-                enabled,
-              }),
-        );
-      } catch {
-        setPolicyError(errorMessage(failure));
-      }
+      setPolicyError(errorMessage(failure));
     } finally {
       setSavingPolicy(false);
     }
@@ -181,13 +171,12 @@ export function ProjectMemoryPanel({
     };
   }, [refresh]);
   // An editor without a draft shows the newer version at once; a draft keeps what it started
-  // from, and the notice below offers the newer version instead.
-  useEffect(() => {
-    if (adoptsSaved(memory, saved, markdown) && saved) {
-      setMemory(saved);
-      setMarkdown(saved.markdown);
-    }
-  }, [saved, memory, markdown]);
+  // from, and the notice below offers the newer version instead. Decided as it is drawn, not in an
+  // effect after it: a letter typed in between would go under the newer version.
+  if (saved && adoptsSaved(memory, saved, markdown)) {
+    setMemory(saved);
+    setMarkdown(saved.markdown);
+  }
 
   /** Saves the draft over the newest version this page knows of. */
   const save = async () => {
@@ -270,11 +259,15 @@ export function ProjectMemoryPanel({
         ) : null}
       </div>
       {policyError ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {policyError}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{policyError}</p>
+        </Notice>
       ) : null}
-      {!projects.length ? <p>Create a project to keep shared project memory.</p> : null}
+      {!projects.length ? (
+        <Empty title="No project yet" art={<NotesDrawing />}>
+          Create a project to keep shared project memory.
+        </Empty>
+      ) : null}
       {memory ? (
         <section
           className="g-section settings-section project-memory-editor"
@@ -289,23 +282,26 @@ export function ProjectMemoryPanel({
             It goes to every chat, so it is short: your standing rules.
           </p>
           {newer ? (
-            <div className="project-memory-newer" role="status">
-              <span>
-                Memory changed while you were editing. Saving replaces that version with yours.
-              </span>
-              <button
-                type="button"
-                className="g-button g-button-28"
-                disabled={busy}
-                onClick={() => {
-                  setMemory(newer);
-                  setMarkdown(newer.markdown);
-                  setError(null);
-                }}
-              >
-                Use the newer version
-              </button>
-            </div>
+            <Notice
+              role="status"
+              className="project-memory-newer"
+              action={
+                <button
+                  type="button"
+                  className="g-button g-button-outline g-button-28"
+                  disabled={busy}
+                  onClick={() => {
+                    setMemory(newer);
+                    setMarkdown(newer.markdown);
+                    setError(null);
+                  }}
+                >
+                  Use the newer version
+                </button>
+              }
+            >
+              Memory changed while you were editing. Saving replaces that version with yours.
+            </Notice>
           ) : null}
           <div className="g-sheet">
             <div className="g-sheet-head">
@@ -367,9 +363,9 @@ export function ProjectMemoryPanel({
         </section>
       ) : null}
       {error ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {error}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{error}</p>
+        </Notice>
       ) : null}
       {memory ? (
         <MemoryNotes

@@ -1572,9 +1572,7 @@ impl Session {
                 requested: self.setup.autonomy,
                 native_mode: Some("plan".into()),
                 auto_answer: AutoAnswer::Never,
-                note: Some(
-                    "Native Plan remains active. Implementation requires your approval.".into(),
-                ),
+                note: Some("Still in Plan mode. It builds only once you approve.".into()),
             }));
         }
         for (option_id, value) in self.setup.desired.clone() {
@@ -1684,10 +1682,7 @@ impl Session {
             commands = self.dialect.fallback_auth_commands(launch, env);
         }
         AuthPrompt {
-            message: format!(
-                "{} needs you to sign in. Run the command below in a terminal, then press Retry.",
-                self.agent_label()
-            ),
+            message: format!("{} needs you to sign in.", self.agent_label()),
             commands,
         }
     }
@@ -2110,8 +2105,9 @@ impl Session {
         }
         let turn = self.mapper.turn().map(str::to_owned);
         let request_id = self.mapper.mint_permission();
-        let tool = parsed.tool;
+        let mut tool = parsed.tool;
         let shown = self.mapper.permission_tool(&tool.tool_call_id);
+        self.mapper.fill_request(&mut tool);
         let title = tool
             .title
             .filter(|title| !title.is_empty())

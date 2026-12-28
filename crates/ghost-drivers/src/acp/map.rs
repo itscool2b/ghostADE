@@ -12,18 +12,22 @@
 //! all lack one. It closes on a chunk with another `messageId`, on any transcript update of another
 //! kind, when a turn begins, and before `TurnEnded`; state updates do not close it. Thoughts follow
 //! the same rules. A completion carries the tag of its message.
+//!
+//! A permission request may only name the call it is about, as the protocol's own example does. It
+//! then asks for what the agent has said of that call, which is held while the call is open.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use ghost_protocol::{
-    GhostEvent, SlashCommand, ToolCall, ToolContent, ToolKind, ToolStatus, ToolUpdate,
+    GhostEvent, SlashCommand, ToolCall, ToolContent, ToolKind, ToolLocation, ToolStatus, ToolUpdate,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use super::options::truncate;
+use super::terminals::TerminalMeta;
 use super::wire::{Chunk, CommandEntry, TitleChange, ToolFields, Update};
 use crate::driver::DriverEvent;
 
@@ -63,6 +67,9 @@ pub const MAX_COMMAND_HINT_CHARS: usize = 200;
 /// The title of a tool block the agent never named.
 pub const UNNAMED_TOOL: &str = "Tool";
 
+/// Open calls whose announcements are held at once; past this the oldest makes room.
+const MAX_ANNOUNCED: usize = 64;
+
 /// What one update means.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mapped {
@@ -96,6 +103,50 @@ struct Tool {
     title: String,
 }
 
+/// What the agent has said an open call does, for a permission request that only names the call. A
+/// file's whole text may be in it, so there is one per open call and none once the call has ended.
+#[derive(Debug, Default)]
+struct Announced {
+    /// The agent's `toolCallId`.
+    call: String,
+    raw_input: Option<Value>,
+    /// What the call is to do, never what it has printed.
+    content: Vec<ToolContent>,
+    locations: Vec<ToolLocation>,
+    /// The call has begun: the text it brings from here on is its output.
+    running: bool,
+}
+
+impl Announced {
+    /// What `fields` brings takes the place of what was said before. An empty value says nothing.
+    fn update(&mut self, fields: &ToolFields) {
+        if fields.raw_input.as_ref().is_some_and(input_says) {
+            self.raw_input.clone_from(&fields.raw_input);
+        }
+        if let Some(locations) = fields.locations.as_ref().filter(|found| !found.is_empty()) {
+            self.locations.clone_from(locations);
+        }
+        // Pending is what a call is while it waits for its approval, also when it ran before.
+        let running = self.running && fields.status != Some(ToolStatus::Pending);
+        if let Some(content) = fields.content.as_ref().filter(|found| !found.is_empty()) {
+            self.content = content
+                .iter()
+                .filter(|entry| content_says(entry))
+                .filter(|entry| !running || matches!(entry, ToolContent::Diff { .. }))
+                .cloned()
+                .collect();
+        }
+        let printed = fields
+            .terminal_meta
+            .iter()
+            .any(|meta| !matches!(meta, TerminalMeta::Info { .. }));
+        if printed {
+            self.content.clear();
+        }
+        self.running = running || printed || fields.status == Some(ToolStatus::InProgress);
+    }
+}
+
 /// Per-prefix counters, each from 1.
 #[derive(Debug, Clone, Copy, Default)]
 struct Counters {
@@ -111,6 +162,8 @@ pub struct Mapper {
     turn: Option<String>,
     counters: HashMap<String, Counters>,
     tools: HashMap<String, Tool>,
+    /// What the open calls have said of themselves, the oldest first.
+    announced: Vec<Announced>,
     /// Tool call ids seen only in permission requests (Hermes' `perm-check-N`): no block, and the
     /// status-only updates that close their cards are dropped, until an update brings more.
     permission_only: HashSet<String>,
@@ -127,6 +180,7 @@ impl Mapper {
             turn: None,
             counters: HashMap::new(),
             tools: HashMap::new(),
+            announced: Vec::new(),
             permission_only: HashSet::new(),
             message: None,
             thought: None,
@@ -147,10 +201,11 @@ impl Mapper {
     }
 
     /// The prompt's reply arrived: what is open closes (before `TurnEnded`) and later events are
-    /// untagged.
+    /// untagged. What the agent said of a call it never closed goes too.
     pub fn end_turn(&mut self, now: Instant) -> Vec<DriverEvent> {
         let closed = self.close_open(now);
         self.turn = None;
+        self.announced.clear();
         closed
     }
 
@@ -315,6 +370,7 @@ impl Mapper {
     /// `tool_call`: a new block, or an update with every field for an id already seen.
     fn tool_call(&mut self, mut fields: ToolFields, now: Instant) -> DriverEvent {
         self.permission_only.remove(&fields.tool_call_id);
+        self.announce(&fields, true);
         let content = self.terminal_content(&mut fields, now).unwrap_or_default();
         let kind = fields.kind.unwrap_or(ToolKind::Other);
         let title = fields
@@ -366,6 +422,8 @@ impl Mapper {
     /// `tool_call_update`: only the present fields; an unknown id first gets a synthesized call.
     fn tool_call_update(&mut self, mut fields: ToolFields, now: Instant) -> Vec<DriverEvent> {
         let mut events = Vec::new();
+        let unknown = !self.tools.contains_key(&fields.tool_call_id);
+        self.announce(&fields, unknown);
         fields.content = self.terminal_content(&mut fields, now);
         let minted = match self.tools.get_mut(&fields.tool_call_id) {
             Some(tool) => {
@@ -418,6 +476,31 @@ impl Mapper {
             truncated: None,
         })));
         events
+    }
+
+    /// Holds what an open call says of itself, and lets go of it when the call ends. Only a call
+    /// that `opens` begins an entry, so nothing that comes late for an ended one brings it back.
+    fn announce(&mut self, fields: &ToolFields, opens: bool) {
+        let named = |held: &Announced| held.call == fields.tool_call_id;
+        if matches!(
+            fields.status,
+            Some(ToolStatus::Completed | ToolStatus::Failed)
+        ) {
+            self.announced.retain(|held| !named(held));
+            return;
+        }
+        if opens && !self.announced.iter().any(named) {
+            if self.announced.len() >= MAX_ANNOUNCED {
+                self.announced.remove(0);
+            }
+            self.announced.push(Announced {
+                call: fields.tool_call_id.clone(),
+                ..Announced::default()
+            });
+        }
+        if let Some(held) = self.announced.iter_mut().find(|held| named(held)) {
+            held.update(fields);
+        }
     }
 
     /// The tool's content with its display terminals' output, when it has content to show: what
@@ -479,6 +562,29 @@ impl Mapper {
         }
     }
 
+    /// Gives a permission request that only names its call what the agent has said of that call,
+    /// while it is open: a person cannot approve what they are not shown. A request with an input
+    /// or content of its own is taken at its word, and the two are never mixed.
+    pub fn fill_request(&self, request: &mut ToolFields) {
+        if request.raw_input.as_ref().is_some_and(input_says)
+            || request.content.iter().flatten().any(content_says)
+        {
+            return;
+        }
+        let Some(held) = self
+            .announced
+            .iter()
+            .find(|held| held.call == request.tool_call_id)
+        else {
+            return;
+        };
+        request.raw_input.clone_from(&held.raw_input);
+        request.content = Some(held.content.clone());
+        if request.locations.as_ref().is_none_or(Vec::is_empty) {
+            request.locations = Some(held.locations.clone());
+        }
+    }
+
     /// The next permission request id under the current prefix.
     pub fn mint_permission(&mut self) -> String {
         self.mint('p')
@@ -517,6 +623,27 @@ impl Mapper {
 
 fn tagged(turn: Option<String>, event: GhostEvent) -> DriverEvent {
     DriverEvent::Event { turn, event }
+}
+
+/// Whether a raw input says anything. OpenCode asks with `{}` for a tool whose input it does not
+/// repeat.
+fn input_says(input: &Value) -> bool {
+    match input {
+        Value::Null => false,
+        Value::Bool(_) | Value::Number(_) => true,
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(fields) => !fields.is_empty(),
+    }
+}
+
+/// Whether an entry of a call's content says what the call does. A terminal shows what it printed.
+fn content_says(entry: &ToolContent) -> bool {
+    match entry {
+        ToolContent::Text { text, .. } => !text.trim().is_empty(),
+        ToolContent::Diff { .. } => true,
+        ToolContent::Terminal { .. } => false,
+    }
 }
 
 /// Whether an update carries anything beyond its tool call id and status: a title, name or kind,
@@ -1229,6 +1356,323 @@ mod tests {
                 "{extra}: {shown:?}"
             );
         }
+    }
+
+    /// What a permission request with this `toolCall` asks for.
+    fn asked(mapper: &Mapper, tool_call: Value) -> ToolFields {
+        let mut request = ToolFields::parse(&tool_call).expect("parses");
+        mapper.fill_request(&mut request);
+        request
+    }
+
+    /// An update to the tool call `call`: its `fields`.
+    fn told(mapper: &mut Mapper, tag: &str, call: &str, mut fields: Value) {
+        fields["sessionUpdate"] = json!(tag);
+        fields["toolCallId"] = json!(call);
+        mapper.map(update(fields), Instant::now());
+    }
+
+    fn text(text: &str) -> Value {
+        json!({"type": "content", "content": {"type": "text", "text": text}})
+    }
+
+    fn diff(new: &str) -> Value {
+        json!({"type": "diff", "path": "/w/a.rs", "oldText": "old", "newText": new})
+    }
+
+    /// The content of a request for `call` that brings nothing itself: each text, and each change
+    /// by its new text.
+    fn content_asked(mapper: &Mapper, call: &str) -> Vec<String> {
+        asked(mapper, json!({"toolCallId": call}))
+            .content
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| match entry {
+                ToolContent::Text { text, .. } => text,
+                ToolContent::Diff { new_text, .. } => format!("diff {new_text}"),
+                ToolContent::Terminal { output, .. } => format!("terminal {output}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_request_that_only_names_its_call_asks_for_what_the_call_said() {
+        let mut mapper = in_turn();
+        told(
+            &mut mapper,
+            "tool_call",
+            "call_001",
+            json!({"title": "Edit", "kind": "edit", "status": "pending", "rawInput": {"path": "/w/a.rs"},
+                   "content": [diff("new")], "locations": [{"path": "/w/a.rs", "line": 3}]}),
+        );
+        // The protocol's own example is the first. What is empty says nothing, and neither does a
+        // terminal that nothing has run in.
+        for bare in [
+            json!({"toolCallId": "call_001"}),
+            json!({"toolCallId": "call_001", "title": "Edit a.rs", "kind": "edit", "status": "pending",
+                   "rawInput": {}, "content": [], "locations": []}),
+            json!({"toolCallId": "call_001", "rawInput": null, "content": [{"type": "terminal", "terminalId": "t"}]}),
+            json!({"toolCallId": "call_001", "rawInput": [], "content": [text(" \n")]}),
+            json!({"toolCallId": "call_001", "rawInput": " "}),
+        ] {
+            let request = asked(&mapper, bare.clone());
+            assert_eq!(
+                request.raw_input,
+                Some(json!({"path": "/w/a.rs"})),
+                "{bare}"
+            );
+            assert_eq!(
+                request.content,
+                Some(vec![ToolContent::Diff {
+                    path: "/w/a.rs".into(),
+                    old_text: Some("old".into()),
+                    new_text: "new".into(),
+                    truncated: None,
+                }]),
+                "{bare}"
+            );
+            assert_eq!(
+                request.locations,
+                Some(vec![ToolLocation {
+                    path: "/w/a.rs".into(),
+                    line: Some(3)
+                }]),
+                "{bare}"
+            );
+        }
+        // Another call, or none, is not this one.
+        for other in ["call_002", ""] {
+            let request = asked(&mapper, json!({"toolCallId": other}));
+            assert_eq!(
+                request,
+                ToolFields::parse(&json!({"toolCallId": other})).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn a_request_with_words_of_its_own_is_never_mixed_with_its_calls() {
+        let mut mapper = in_turn();
+        told(
+            &mut mapper,
+            "tool_call",
+            "c",
+            json!({"title": "Edit", "rawInput": {"path": "/w/a.rs"}, "content": [diff("new")],
+                   "locations": [{"path": "/w/a.rs"}]}),
+        );
+        for own in [
+            json!({"toolCallId": "c", "rawInput": {"command": "rm a.rs"}}),
+            json!({"toolCallId": "c", "rawInput": "rm a.rs"}),
+            json!({"toolCallId": "c", "rawInput": ["rm", "a.rs"]}),
+            json!({"toolCallId": "c", "rawInput": 7}),
+            json!({"toolCallId": "c", "content": [text("Remove a.rs?")]}),
+            json!({"toolCallId": "c", "content": [diff("")]}),
+        ] {
+            assert_eq!(
+                asked(&mapper, own.clone()),
+                ToolFields::parse(&own).unwrap(),
+                "{own}"
+            );
+        }
+        // A place is not yet what is done there: the request's own stays, the rest is the call's.
+        let request = asked(
+            &mapper,
+            json!({"toolCallId": "c", "locations": [{"path": "/w/b.rs"}]}),
+        );
+        assert_eq!(request.raw_input, Some(json!({"path": "/w/a.rs"})));
+        assert_eq!(request.content.map(|content| content.len()), Some(1));
+        assert_eq!(request.locations.unwrap()[0].path, "/w/b.rs");
+    }
+
+    #[test]
+    fn what_a_call_said_is_held_until_it_ends_and_never_after() {
+        for end in ["completed", "failed"] {
+            let mut mapper = in_turn();
+            let command = |mapper: &Mapper| asked(mapper, json!({"toolCallId": "c"})).raw_input;
+            // OpenCode announces a call before it knows its input.
+            told(
+                &mut mapper,
+                "tool_call",
+                "c",
+                json!({"title": "bash", "status": "pending", "rawInput": {}}),
+            );
+            assert_eq!(command(&mapper), None);
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "c",
+                json!({"status": "in_progress", "rawInput": {"command": "ls"}, "locations": [{"path": "/w"}]}),
+            );
+            assert_eq!(command(&mapper), Some(json!({"command": "ls"})));
+            // What a later update leaves out, or leaves empty, still holds.
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "c",
+                json!({"title": "List", "rawInput": {}, "locations": []}),
+            );
+            told(
+                &mut mapper,
+                "tool_call",
+                "c",
+                json!({"title": "List", "status": "pending"}),
+            );
+            let request = asked(&mapper, json!({"toolCallId": "c"}));
+            assert_eq!(request.raw_input, Some(json!({"command": "ls"})));
+            assert_eq!(request.locations.unwrap()[0].path, "/w");
+            // A new input takes the old one's place.
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "c",
+                json!({"rawInput": {"command": "ls -l"}}),
+            );
+            assert_eq!(command(&mapper), Some(json!({"command": "ls -l"})));
+            assert_eq!(mapper.announced.len(), 1, "one copy of an open call");
+
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "c",
+                json!({"status": end, "rawInput": {"command": "ls -l"}, "content": [text("a.rs")]}),
+            );
+            assert!(mapper.announced.is_empty(), "{end}");
+            // What comes late for it does not bring it back, whatever it says.
+            for late in [
+                json!({"rawInput": {"command": "late"}}),
+                json!({"status": "in_progress", "rawInput": {"command": "late"}}),
+            ] {
+                told(&mut mapper, "tool_call_update", "c", late);
+                assert!(mapper.announced.is_empty(), "{end}");
+            }
+            assert_eq!(command(&mapper), None);
+            // The same id announced again is another call.
+            told(
+                &mut mapper,
+                "tool_call",
+                "c",
+                json!({"title": "bash", "rawInput": {"command": "pwd"}}),
+            );
+            assert_eq!(command(&mapper), Some(json!({"command": "pwd"})));
+            // A call first heard of in an update is open too, and one announced ended is not.
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "u",
+                json!({"rawInput": {"command": "id"}}),
+            );
+            told(
+                &mut mapper,
+                "tool_call",
+                "over",
+                json!({"title": "bash", "status": end, "rawInput": {"command": "true"}}),
+            );
+            let held: Vec<&str> = mapper.announced.iter().map(|held| &*held.call).collect();
+            assert_eq!(held, ["c", "u"]);
+            // The turn's end is the end of the calls the agent never closed.
+            mapper.end_turn(Instant::now());
+            assert!(mapper.announced.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_running_calls_output_is_never_held() {
+        let mut mapper = in_turn();
+        let running = |content: Value| json!({"status": "in_progress", "content": content});
+        told(
+            &mut mapper,
+            "tool_call",
+            "c",
+            json!({"title": "bash", "rawInput": {"command": "make"}}),
+        );
+        // What comes with the word that a call runs still says what it does.
+        for content in [json!([text("Builds it")]), json!([])] {
+            told(&mut mapper, "tool_call_update", "c", running(content));
+            assert_eq!(content_asked(&mapper, "c"), ["Builds it"]);
+        }
+        // From then on its text is what it prints (OpenCode sends all of it again each time).
+        for output in ["cc a.c\n", "cc a.c\ncc b.c\n"] {
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "c",
+                running(json!([text(output)])),
+            );
+            assert!(content_asked(&mapper, "c").is_empty(), "{output}");
+        }
+        assert_eq!(
+            asked(&mapper, json!({"toolCallId": "c"})).raw_input,
+            Some(json!({"command": "make"})),
+            "the command itself is held all along"
+        );
+        // A change to a file is what a call does, also while it runs.
+        told(
+            &mut mapper,
+            "tool_call_update",
+            "c",
+            running(json!([text("Writing"), diff("new")])),
+        );
+        assert_eq!(content_asked(&mapper, "c"), ["diff new"]);
+        // A call that waits again says what it waits for.
+        told(
+            &mut mapper,
+            "tool_call_update",
+            "c",
+            json!({"status": "pending", "content": [text("Installs it too")]}),
+        );
+        assert_eq!(content_asked(&mapper, "c"), ["Installs it too"]);
+
+        // codex-acp runs a command in a terminal, whose output comes beside the content.
+        told(
+            &mut mapper,
+            "tool_call",
+            "t",
+            json!({"title": "Run command", "rawInput": {"command": "make"},
+                   "content": [text("Builds it"), {"type": "terminal", "terminalId": "t1"}],
+                   "_meta": {"terminal_info": {"terminal_id": "t1"}}}),
+        );
+        assert_eq!(content_asked(&mapper, "t"), ["Builds it"]);
+        for meta in [
+            json!({"terminal_output": {"terminal_id": "t1", "data": "cc a.c\n"}}),
+            json!({"terminal_exit": {"terminal_id": "t1", "exit_code": 0}}),
+        ] {
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "t",
+                json!({"status": "pending", "content": [text("Builds it")]}),
+            );
+            assert_eq!(content_asked(&mapper, "t"), ["Builds it"]);
+            told(&mut mapper, "tool_call_update", "t", json!({"_meta": meta}));
+            assert!(content_asked(&mapper, "t").is_empty());
+            // It runs, whether or not the agent has said so.
+            told(
+                &mut mapper,
+                "tool_call_update",
+                "t",
+                json!({"content": [text("cc a.c")]}),
+            );
+            assert!(content_asked(&mapper, "t").is_empty());
+        }
+    }
+
+    #[test]
+    fn the_oldest_of_too_many_open_calls_makes_room() {
+        let mut mapper = in_turn();
+        for at in 0..=MAX_ANNOUNCED {
+            told(
+                &mut mapper,
+                "tool_call",
+                &format!("c{at}"),
+                json!({"title": "bash", "rawInput": {"command": at}}),
+            );
+        }
+        assert_eq!(mapper.announced.len(), MAX_ANNOUNCED);
+        let command = |call: &str| asked(&mapper, json!({"toolCallId": call})).raw_input;
+        assert_eq!(command("c0"), None);
+        assert_eq!(command("c1"), Some(json!({"command": 1})));
+        let last = format!("c{MAX_ANNOUNCED}");
+        assert_eq!(command(&last), Some(json!({"command": MAX_ANNOUNCED})));
     }
 
     #[test]

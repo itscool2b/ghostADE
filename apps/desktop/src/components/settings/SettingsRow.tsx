@@ -1,3 +1,4 @@
+import { Check, CircleAlert, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 /*
@@ -17,6 +18,7 @@ export function Section({
   action,
   id,
   setting,
+  inert,
   children,
 }: {
   readonly title: string;
@@ -25,6 +27,8 @@ export function Section({
   readonly id?: string;
   /** The name Settings' search finds this section by, when it is one of its results. */
   readonly setting?: string;
+  /** What it shows is another choice's until the new one is read: nothing in it can be pressed. */
+  readonly inert?: boolean;
   readonly children: ReactNode;
 }) {
   const own = useId();
@@ -34,6 +38,7 @@ export function Section({
       className="g-section settings-section"
       aria-labelledby={heading}
       data-setting={setting}
+      inert={inert}
     >
       <div className="g-section-head">
         <h2 className="g-section-title" id={heading}>
@@ -200,10 +205,17 @@ export function Empty({
   );
 }
 
-/** Something to know before going on: quiet unless a tone says what kind. */
+/** What failed, what warns and what is done lead with one mark each, everywhere. */
+const NOTICE_MARKS = { danger: CircleAlert, warning: TriangleAlert, done: Check } as const;
+
+/**
+ * Something to know before going on: quiet unless a tone says what kind. A tone leads with its own
+ * mark, unless the notice names a glyph of what it is about.
+ */
 export function Notice({
   tone,
   icon,
+  action,
   children,
   role,
   testId,
@@ -211,12 +223,15 @@ export function Notice({
 }: {
   readonly tone?: "warning" | "danger" | "done";
   readonly icon?: ReactNode;
+  /** The one thing to do about it, at the end of its line. */
+  readonly action?: ReactNode;
   readonly children: ReactNode;
   readonly role?: "status" | "alert" | "note";
   readonly testId?: string;
   /** Places it: a page's spacing, or g-card-span to open under a row. */
   readonly className?: string;
 }) {
+  const Mark = tone ? NOTICE_MARKS[tone] : null;
   return (
     <div
       className={className ? `g-notice ${className}` : "g-notice"}
@@ -224,8 +239,9 @@ export function Notice({
       role={role}
       data-testid={testId}
     >
-      {icon}
+      {icon ?? (Mark ? <Mark size={16} aria-hidden="true" /> : null)}
       <div>{children}</div>
+      {action}
     </div>
   );
 }

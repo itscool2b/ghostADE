@@ -51,6 +51,76 @@ func inline(_ text: String, code: Color) -> AttributedString {
     return parsed
 }
 
+/// Beside the words of a line that opens something: up while it is open.
+struct Chevron: View {
+    @Environment(\.style) private var style
+    let open: Bool
+
+    var body: some View {
+        Image(systemName: open ? "chevron.up" : "chevron.down")
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(style.fg4)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The mark of a line of a chat's work, in the gutter all of them share: at every text size as wide as
+/// the widest of their symbols, so the words beside them begin under one another.
+struct WorkMark<Mark: View>: View {
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "brain").hidden()
+            mark
+        }
+        .font(.footnote)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A line of a chat's work: a thought, a stretch of steps, an answered request, the way back up. Its mark
+/// stands in the gutter, its words take as many lines as they need, and the chevron of a line that opens
+/// comes right after them.
+struct WorkLine<Words: View, Mark: View>: View {
+    /// Whether it is open; nil where there is nothing to open.
+    var open: Bool?
+    @ViewBuilder var words: Words
+    @ViewBuilder var mark: Mark
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            WorkMark { mark }
+            words
+                .ghostFont(.meta)
+                .multilineTextAlignment(.leading)
+            if let open { Chevron(open: open) }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+    }
+}
+
+extension View {
+    /// Small words that are pressed keep their own height among what stands around them. What a finger
+    /// hits reaches past them, to the 44 points it needs.
+    func fingerRoom() -> some View { contentShape(Rectangle().inset(by: -13)) }
+}
+
+/// Things beside one another that stand under one another in large text, where they have no room.
+struct Beside<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        layout { content }
+    }
+}
+
 /// "now", "4m", "3h", "2d", or a date a month back.
 struct Ago: View {
     let millis: Int64
@@ -94,6 +164,8 @@ struct ChatRow: View {
     var outcome: String?
     /// The chat's pull request: its number and its checks.
     var pullRequest: InboxSnapshot.Recent.PullRequest?
+    /// The room over and under it: a list's rows stand apart by it, and a card has its own.
+    var inset: CGFloat = 10
 
     var body: some View {
         let status = StatusWords(chat.chat)
@@ -127,56 +199,62 @@ struct ChatRow: View {
                             Text(outcome).monospacedDigit().foregroundStyle(style.fg3)
                         }
                         if let pullRequest {
-                            pullChip(pullRequest)
+                            pullState(pullRequest)
                         }
                     }
                     .ghostFont(.small)
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, inset)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
 
 extension ChatRow {
-    /// "#12 checks passed", in the checks' colour.
-    private func pullChip(_ pull: InboxSnapshot.Recent.PullRequest) -> some View {
-        let (words, tone): (String, Color) =
+    /// "#12 checks passed": the checks' colour is a dot, and the words say it in ink.
+    private func pullState(_ pull: InboxSnapshot.Recent.PullRequest) -> some View {
+        let (words, dot): (String, Color) =
             switch pull.checks {
-            case "passed": ("checks passed", style.green)
-            case "failed": ("checks failed", style.red)
-            case "pending": ("checks running", style.amber)
-            default: (pull.state == "merged" ? "merged" : "open", style.fg3)
+            case "passed": ("checks passed", style.greenLine)
+            case "failed": ("checks failed", style.redLine)
+            case "pending": ("checks running", style.amberLine)
+            default: (pull.state == "merged" ? "merged" : "open", style.fg4)
             }
-        return Text("#\(pull.number) \(words)")
-            .foregroundStyle(tone)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(tone.opacity(0.14), in: .capsule)
+        return HStack(spacing: 5) {
+            Circle().fill(dot).frame(width: 6, height: 6)
+            Text("#\(pull.number) \(words)").monospacedDigit().foregroundStyle(style.fg2)
+        }
     }
 }
 
-/// A plain heading over a group of rows, as Ghost writes them: no small caps, no labels above it.
+/// A plain heading over a group of rows, as Ghost writes them: in ink, on its own, with how many
+/// there are after it. No small caps and no label above it.
 struct GroupTitle: View {
     @Environment(\.style) private var style
     let title: String
     var count: Int?
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).ghostFont(.ui(13, weight: .medium, relativeTo: .subheadline))
-            if let count { Text("\(count)").monospacedDigit() }
+            Text(title)
+                .ghostFont(.ui(14, weight: .semibold, relativeTo: .subheadline))
+                .foregroundStyle(style.fg1)
+            if let count {
+                Text("\(count)")
+                    .ghostFont(.ui(14, relativeTo: .subheadline))
+                    .monospacedDigit()
+                    .foregroundStyle(style.fg3)
+            }
         }
-        .ghostFont(.ui(13, relativeTo: .subheadline))
-        .foregroundStyle(style.fg3)
-        .padding(.top, 14)
+        .padding(.top, 16)
         .padding(.bottom, 2)
     }
 }
 
-/// An empty list or screen, as the desktop's `.g-empty`: one of the desktop's drawings, a heading,
-/// at most one line and at most one action (glass: an empty screen asks nothing of the person).
+/// An empty list or screen, as the desktop's `.g-empty`: one of the desktop's drawings with the
+/// ghost at home in it, a heading, at most one line and at most one action (glass: an empty screen
+/// asks nothing of the person).
 struct EmptyState: View {
     @Environment(\.style) private var style
     let drawing: GhostDrawing
@@ -184,26 +262,32 @@ struct EmptyState: View {
     var line: String?
     var actionTitle: String?
     var actionImage = "plus"
+    /// Words alone, where there is no room for more.
+    var bare = false
     var action: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 6) {
-            HandDrawing(drawing)
-                .frame(width: 112)
-                .padding(.bottom, 10)
+            if !bare {
+                HandDrawing(drawing)
+                    .frame(width: GhostDrawing.width)
+                    .padding(.bottom, 12)
+            }
             Text(title)
                 .ghostFont(.ui(15, weight: .medium, relativeTo: .subheadline))
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
+                // The stack shares its height out evenly, and cuts what needs more than its share.
+                .fixedSize(horizontal: false, vertical: true)
             if let line, !line.isEmpty {
                 Text(line)
                     .ghostFont(.meta)
                     .foregroundStyle(style.fg3)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let actionTitle {
-                Button(actionTitle, systemImage: actionImage, action: action)
-                    .ghostFont(.ui(14, weight: .medium))
+                Button(action: action) { PillLabel(title: actionTitle, systemImage: actionImage) }
                     .buttonStyle(.glass)
                     .padding(.top, 12)
             }
@@ -214,25 +298,239 @@ struct EmptyState: View {
     }
 }
 
-/// A flat card on a solid layer: 16 points round, faint ink, no rim, no shadow.
-struct CardBackground: ViewModifier {
+extension DynamicTypeSize {
+    /// What an empty field asks for. It shows one line of it, and from here on that is a word.
+    func hint(_ words: String, or word: String) -> String { isVast ? word : words }
+
+    /// From here on a line holds a word or two: icons that say nothing the words do not leave them the room.
+    var isVast: Bool { self >= .accessibility3 }
+}
+
+/// The grounds things stand on in the pane, all of them flat: a colour and a thin edge, no shadow.
+/// The padding is the content's own.
+private struct Ground: ViewModifier {
+    enum Kind { case card, asking, failure }
     @Environment(\.style) private var style
-    var raised = false
-    @ViewBuilder
+    let kind: Kind
+    let radius: CGFloat
+
+    private var fill: Color {
+        switch kind {
+        case .card: style.card
+        case .asking: style.raised
+        case .failure: style.redTint
+        }
+    }
+
+    private var edge: Color {
+        switch kind {
+        case .card: style.cardEdge
+        case .asking: style.rimStrong
+        case .failure: style.red.opacity(0.24)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
-            .padding(14)
-            .background(raised ? style.raised : style.card, in: .rect(cornerRadius: 16))
+            .background(fill, in: .rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius)
+                    .strokeBorder(edge, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
 extension View {
-    func card(raised: Bool = false) -> some View { modifier(CardBackground(raised: raised)) }
+    /// A card, as the desktop's: faint ink with a rim in dark, white with a line around it in light.
+    func card(radius: CGFloat = 16) -> some View { modifier(Ground(kind: .card, radius: radius)) }
+
+    /// The card of what waits for the person: raised and solid, with the strongest of the faint edges.
+    func askingCard() -> some View { modifier(Ground(kind: .asking, radius: 16)) }
+
+    /// What went wrong, on a ground of its colour (the desktop's `.g-notice`). The words on it are
+    /// ink.
+    func failureCard() -> some View { modifier(Ground(kind: .failure, radius: 14)) }
+}
+
+/// One of several to choose from, as a row of its own: the chosen one stands on the accent's wash
+/// inside its line.
+private struct ChoiceRow: ViewModifier {
+    @Environment(\.style) private var style
+    let chosen: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(chosen ? style.chosen : style.control, in: .rect(cornerRadius: 14))
+            .overlay {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(style.chosenRim, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    /// Draws a choice among several as a row, marked when it is the chosen one.
+    func choiceRow(chosen: Bool) -> some View { modifier(ChoiceRow(chosen: chosen)) }
+}
+
+/// One of what a question offers: a ring where one of them is chosen, a box where several can be, then its
+/// words and what is said about it.
+struct AnswerChoice<Words: View>: View {
+    @Environment(\.style) private var style
+    let several: Bool
+    let chosen: Bool
+    var about = ""
+    let choose: () -> Void
+    @ViewBuilder let words: Words
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: mark)
+                    .foregroundStyle(chosen ? style.accentLine : style.fg3)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    words.ghostFont(.chat).foregroundStyle(style.fg1)
+                    if !about.isEmpty { Text(about).ghostFont(.small).foregroundStyle(style.fg3) }
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .choiceRow(chosen: chosen)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private var mark: String {
+        several ? (chosen ? "checkmark.square.fill" : "square") : (chosen ? "largecircle.fill.circle" : "circle")
+    }
+}
+
+/// What a person writes an answer in, or opens to choose one: a row as high as a choice, with a red line around
+/// it where the answer cannot go as it is.
+private struct AnswerField: ViewModifier {
+    @Environment(\.style) private var style
+    /// A line of words. An empty field is less high than one with words in it, and must not grow with the first.
+    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 24
+    let wrong: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .tint(style.accentLine)
+            .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(style.control, in: .rect(cornerRadius: 14))
+            .overlay {
+                if wrong {
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(style.redLine, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    /// Draws what holds an answer as `AnswerField` does.
+    func answerField(wrong: Bool = false) -> some View { modifier(AnswerField(wrong: wrong)) }
+}
+
+/// A field that grows with its lines. SwiftUI leaves one as high as it was at a larger text size, so at each size
+/// it is a new one.
+private struct GrowingField: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View { content.id(dynamicTypeSize) }
+}
+
+extension View {
+    /// What a text field of several lines wears: it is as high as its words at every text size.
+    func growingField() -> some View { modifier(GrowingField()) }
+}
+
+/// The words and the loader on a button: ink, or the filled one's own colour. The system takes the
+/// fill away from a button that is off, so its words turn grey with it: in light they were white on
+/// white.
+private struct OnButton: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.style) private var style
+    let filled: Bool
+
+    func body(content: Content) -> some View {
+        let ink = !enabled ? style.fg3 : filled ? style.onPrimary : style.fg1
+        content.foregroundStyle(ink).tint(ink)
+    }
+}
+
+extension View {
+    /// Colours what stands on a button, `filled` when it is the one that acts.
+    func onButton(filled: Bool) -> some View { modifier(OnButton(filled: filled)) }
+}
+
+/// An icon and words in a small glass button. They are set here and not by `Button(_:systemImage:)`,
+/// which takes its font from outside: at the accessibility sizes iOS then measures the words smaller
+/// than it draws them, and "Queue a task" read "Queue a".
+struct PillLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).accessibilityHidden(true)
+            Text(title)
+        }
+        .ghostFont(.ui(14, weight: .medium))
+    }
+}
+
+/// The icon of a row in a list, in the column all of them share, so the words after them line up.
+struct RowIcon: View {
+    @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 26
+    let systemImage: String
+
+    var body: some View {
+        if !dynamicTypeSize.isVast {
+            Image(systemName: systemImage)
+                .foregroundStyle(style.fg2)
+                .frame(width: column)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// An action that is a row of a list: its icon in the rows' column, its words wrapping as the text
+/// size asks (see `PillLabel`).
+struct RowLabel: View {
+    let title: String
+    let systemImage: String
+    let ink: Color
+    var font: GhostTextStyle = .ui(16)
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RowIcon(systemImage: systemImage)
+            Text(title).foregroundStyle(ink).multilineTextAlignment(.leading)
+        }
+        .ghostFont(font)
+    }
 }
 
 /// The theme's primary action, in glass tinted with the theme's primary colour.
 struct ProminentButton: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     var systemImage: String?
     var busy = false
@@ -242,12 +540,12 @@ struct ProminentButton: View {
     var body: some View {
         Button(role: role, action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().tint(style.onPrimary) }
-                if let systemImage, !busy { Image(systemName: systemImage) }
+                if busy { ProgressView() }
+                if let systemImage, !busy, !dynamicTypeSize.isVast { Image(systemName: systemImage) }
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))
-            .foregroundStyle(style.onPrimary)
+            .onButton(filled: true)
             .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.glassProminent)
@@ -273,14 +571,45 @@ struct AnswerStyle: ViewModifier {
     }
 }
 
+/// An answer in its agent's own words, which may run over several lines. One line is a pill, and a
+/// longer answer keeps the pill's corners.
+struct AnswerShape: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var corner: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        content.buttonBorderShape(.roundedRectangle(radius: corner))
+    }
+}
+
 extension View {
     /// Draws a choice as `AnswerStyle` does: filled when it is the one that acts, else glass.
     func answerStyle(acts: Bool) -> some View { modifier(AnswerStyle(acts: acts)) }
+    /// Rounds an answer of any length as `AnswerShape` does.
+    func answerShape() -> some View { modifier(AnswerShape()) }
+}
+
+/// An answer to press, its words read whole over as many lines as they take.
+struct AnswerButton: View {
+    let title: String
+    let acts: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .multilineTextAlignment(.center)
+                .ghostFont(.ui(15, weight: .medium))
+                .onButton(filled: acts)
+                .frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .answerStyle(acts: acts)
+        .answerShape()
+    }
 }
 
 /// A quiet action beside a prominent one.
 struct QuietButton: View {
-    @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     var systemImage: String?
     let action: () -> Void
@@ -288,11 +617,11 @@ struct QuietButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage, !dynamicTypeSize.isVast { Image(systemName: systemImage) }
                 Text(title)
             }
             .ghostFont(.ui(16, weight: .medium, relativeTo: .body))
-            .foregroundStyle(style.fg1)
+            .onButton(filled: false)
             .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.glass)
@@ -309,16 +638,16 @@ struct ConnectionLine: View {
         HStack(spacing: 6) {
             switch phase {
             case .ready:
-                Circle().fill(style.green).frame(width: 7, height: 7)
+                Circle().fill(style.greenLine).frame(width: 7, height: 7)
                 Text("Connected")
             case .away:
-                Circle().fill(style.amber).frame(width: 7, height: 7)
+                Circle().fill(style.amberLine).frame(width: 7, height: 7)
                 Text("Computer is away")
             case .connecting:
                 PixelLoader(size: 12, tempo: .thinking)
                 Text("Connecting")
             case .ended:
-                Circle().fill(style.red).frame(width: 7, height: 7)
+                Circle().fill(style.redLine).frame(width: 7, height: 7)
                 Text("Not paired")
             }
         }

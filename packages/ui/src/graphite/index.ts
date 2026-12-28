@@ -1,29 +1,58 @@
 /**
- * Aura's shared foundation retains the Graphite import path for compatibility. Production
- * styling follows docs/design/visual-language.md. Import the stylesheet once at the app root:
+ * Ghost's design system: the ghost, the marks, the shared parts and the plain functions behind them.
+ * How they are used is docs/design/visual-language.md. "Graphite" is the name the look was first
+ * built under. Import the stylesheet once at the app root:
  *   import "@ghost/ui/graphite.css"; // or graphite-tokens.css for the variables alone
  */
 
 export { createFrameClock, type FrameClock, type FrameHost, frameClock } from "../frameClock";
+export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
 export { AGENT_LOGOS, type AgentLogo as AgentLogoData, agentLogo } from "./agentLogos";
-// BotMark has an entry of its own, @ghost/ui/bot-mark: its app icons are files, and the website,
-// which imports this one, must not carry them.
+// BotMark has an entry of its own, @ghost/ui/bot-mark: its app icons are files, and only what shows
+// them carries them.
 export { BOTS, type BotId, type BotKind, botNamed } from "./bots";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";
+export { Ghost, type GhostHandle, GhostLine, type GhostProps } from "./Ghost";
+export {
+  type FlyOptions,
+  type GhostFlier,
+  ghostFlier,
+  perchIn,
+  poseIn,
+} from "./ghostFlier";
+export {
+  bezierEase,
+  type FlightOptions,
+  type FlightPoint,
+  type FlightPose,
+  flightPose,
+  flightTime,
+  GHOST_RATIO,
+  ghostPoint,
+  sail,
+} from "./ghostFlight";
+export type { GhostMood, GhostStance } from "./ghostLife";
+export { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
 export { Keycap, type KeycapProps } from "./Keycap";
 export { Logo, type LogoProps, Wordmark, type WordmarkProps } from "./Logo";
 export {
+  APP_ICON,
+  LOCKUP,
+  LOGO_COLOR,
   LOGO_EYE_PATHS,
   LOGO_OUTLINE_PATH,
   LOGO_PATH,
   LOGO_SMALL_EYE_PATHS,
   LOGO_SMALL_MAX,
   LOGO_SMALL_PATH,
+  LOGO_TILE,
   LOGO_VIEWBOX,
   type LogoSvgOptions,
   logoSvg,
+  WORDMARK_PATH,
+  WORDMARK_WIDTH,
 } from "./logoPaths";
 export { Meter, type MeterProps } from "./Meter";
 export { ModelMark, type ModelMarkProps } from "./ModelMark";
@@ -43,6 +72,7 @@ export {
   type PixelRect,
 } from "./pixels";
 export { StatusDot, type StatusDotProps, type StatusTone } from "./StatusDot";
+export { swatch, themeColors } from "./swatch";
 export {
   ANSI_NAMES,
   BASE_THEME_BLURB,
@@ -66,4 +96,3 @@ export {
   type GraphiteColor,
   relativeLuminance,
 } from "./tokens";
-export { Wing, type WingProps } from "./Wing";

@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::session::catalogs::{Catalog, Change};
+use crate::session::catalogs::{Catalog, Change, UNNAMED_MODEL};
 
 impl ChatActor {
     /// The agent runs and reads its options.
@@ -75,9 +75,11 @@ impl ChatActor {
                     .cloned()
             });
         if let Some(mut model) = model {
-            if let Some(value) =
-                self.waiting_value(&model, session.and_then(|s| s.model.as_deref()))
-            {
+            // A session of before that saved no name says less than the catalog may know.
+            let ran = session
+                .and_then(|session| session.model.as_deref())
+                .filter(|model| *model != UNNAMED_MODEL);
+            if let Some(value) = self.waiting_value(&model, ran) {
                 show_value(&mut model, &value);
             }
             let selected = select_current(&model).to_owned();
@@ -126,6 +128,15 @@ impl ChatActor {
             shown.push(option);
         }
         shown
+    }
+
+    /// The model a chat whose agent is not running shows.
+    pub(super) fn waiting_model(&self) -> Option<String> {
+        self.waiting_options()
+            .iter()
+            .find(|option| option.category == ConfigCategory::Model)
+            .map(|option| select_current(option).to_owned())
+            .filter(|model| !model.is_empty())
     }
 
     /// The value a chat whose agent is not running shows for `option`: the one chosen for the next
@@ -267,6 +278,9 @@ impl ChatActor {
             .options
             .iter()
             .any(|o| o.id == option_id && o.category == ConfigCategory::Model);
+        if model {
+            self.default_shown = false;
+        }
         self.model_change = match value {
             ConfigValue::Choice { value } if model => {
                 Some((self.generation, option_id.to_owned(), value.clone()))
@@ -281,12 +295,20 @@ impl ChatActor {
     pub(super) fn take_options(&mut self, options: Vec<ConfigOption>) {
         let first = self.options_generation != self.generation;
         self.options_generation = self.generation;
+        // A first list with the model this start was told of is no word of the agent's yet: the
+        // chat may have run that one last, and its agent now start on another.
+        let told = first
+            && self.expected_model.as_deref().is_some_and(|expected| {
+                options.iter().any(|option| {
+                    option.category == ConfigCategory::Model && select_current(option) == expected
+                })
+            });
         if let Some(spec) = &self.spec {
             self.shared.catalogs.learn(
                 spec.id,
                 spec.agent,
                 &options,
-                first && self.default_shown,
+                self.default_shown && !told,
                 self.installation.as_ref(),
             );
         }
@@ -328,6 +350,42 @@ impl ChatActor {
             }
         }
         self.options = options;
+        self.save_running_model();
+    }
+
+    /// The session's row keeps the model and the level it runs, which the chat shows once its agent
+    /// is not running. Ready saves the ones listed by then; an agent may name others after it, as
+    /// Claude Code does for the model of its own settings.
+    fn save_running_model(&mut self) {
+        if !self.driver.as_ref().is_some_and(|driver| driver.ready) {
+            return;
+        }
+        let (model, effort) = (
+            self.option_value(ConfigCategory::Model),
+            self.option_value(ConfigCategory::Effort),
+        );
+        let Some(session) = &mut self.agent_session else {
+            return;
+        };
+        if model.is_none() || (session.model == model && session.effort == effort) {
+            return;
+        }
+        session.model.clone_from(&model);
+        session.effort.clone_from(&effort);
+        let id = session.id.clone();
+        self.queue_op(Op::UpdateAgentSession {
+            id,
+            patch: AgentSessionPatch {
+                capabilities: None,
+                native_session_id: None,
+                model,
+                effort,
+                autonomy: None,
+                config_json: None,
+                controls_json: None,
+                updated_at: now_millis(),
+            },
+        });
     }
 
     /// At Ready: a saved thinking level the agent does not offer now (chosen for another model, or

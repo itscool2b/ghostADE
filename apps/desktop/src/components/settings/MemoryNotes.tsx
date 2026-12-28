@@ -11,7 +11,7 @@ import {
   type ProjectMemoryApi,
 } from "../../lib/projectMemory";
 import { NotesDrawing } from "../art/Drawings";
-import { Empty, Row } from "./SettingsRow";
+import { Empty, Notice, Row } from "./SettingsRow";
 
 /** The reason a note changed here is saved with. Agents give their own. */
 const EDITED_HERE = "Edited in Settings";
@@ -182,7 +182,7 @@ export function MemoryNotes({
         </Heading>
         <button
           type="button"
-          className="g-button g-button-28"
+          className="g-button g-button-outline g-button-28"
           disabled={busy || full || open?.kind === "new"}
           title={full ? `A project has at most ${MAX_NOTES} notes.` : undefined}
           onClick={start}
@@ -210,7 +210,7 @@ export function MemoryNotes({
               >
                 <button
                   type="button"
-                  className="g-button g-button-ghost g-button-28"
+                  className="g-button g-button-outline g-button-28"
                   aria-label={`Open ${note.name}`}
                   aria-pressed={existing?.name === note.name}
                   disabled={busy}
@@ -247,7 +247,7 @@ export function MemoryNotes({
           </div>
           <div className="project-memory-note-fields">
             {existing ? null : (
-              <label>
+              <label className="settings-field">
                 <span>Name</span>
                 <input
                   className="g-input"
@@ -268,7 +268,7 @@ export function MemoryNotes({
                 </small>
               </label>
             )}
-            <label>
+            <label className="settings-field">
               <span>When to read it</span>
               <input
                 className="g-input"
@@ -330,9 +330,9 @@ export function MemoryNotes({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="ui-error project-memory-error">
-          {error}
-        </p>
+        <Notice tone="danger" role="alert" className="project-memory-error">
+          <p>{error}</p>
+        </Notice>
       ) : null}
     </section>
   );

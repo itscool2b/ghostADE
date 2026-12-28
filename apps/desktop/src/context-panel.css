@@ -59,7 +59,9 @@
 
 .changes-resizer:is(:hover, :focus-visible) {
   background-color: var(--g-line-strong);
-  outline: none;
+  /* What high contrast draws in place of the line. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .changes-panel-header {
@@ -77,8 +79,8 @@
 }
 
 /*
- * The panel's tabs are words in a row: no track around them. The open one is a flat step of ink,
- * the rest grey until the hand is on them.
+ * The panel's tabs are words in a row: no track around them. The open one wears the wash of what is
+ * chosen, which slides (glide.ts); the rest are grey until the hand is on them.
  */
 .context-panel-tabs {
   display: inline-flex;
@@ -91,6 +93,7 @@
 }
 
 .context-panel-tabs button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--g-space-6);
@@ -113,10 +116,22 @@
   }
 }
 
+.context-panel-tabs button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .context-panel-tabs button[aria-selected="true"] {
-  background-color: var(--g-glass-control-hover);
+  background-color: transparent;
   color: var(--g-fg-1);
   font-weight: var(--g-weight-medium);
+}
+
+.context-panel-tabs button[aria-selected="true"]::before {
+  background-color: var(--g-chosen);
 }
 
 .context-panel-tabs small {
@@ -151,8 +166,9 @@
 .changes-panel-scroll {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--g-space-12) var(--g-space-12);
+  padding: 0 calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-12) var(--g-space-12);
   overflow: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
@@ -161,6 +177,19 @@
   margin: 0;
   padding: var(--g-space-16) var(--g-space-4);
   color: var(--g-fg-3);
+}
+
+/* Nothing changed: its drawing over the line that says so. */
+.changes-none {
+  display: grid;
+  justify-items: center;
+  gap: var(--g-space-16);
+  padding: var(--g-space-48) var(--g-space-16) var(--g-space-32);
+  text-align: center;
+}
+
+.changes-none > p {
+  margin: 0;
 }
 
 .changes-warnings,
@@ -188,21 +217,28 @@
 }
 
 .changes-file-list > div {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
   min-height: var(--g-row);
   padding: 0 var(--g-space-4) 0 var(--g-space-8);
   border-radius: var(--g-radius-10);
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    box-shadow var(--g-dur-micro) var(--g-ease);
 }
 
-/* The file shown below: a rimmed capsule with no fill, so its red and green status letters keep
-   4.5:1 on the frosted sheet, where any lighter fill would take that away. */
-.changes-file-list > div[data-selected="true"] {
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+/* The file shown below wears the wash of what is chosen, which slides to the next one (glide.ts).
+   Its red and green status letters keep 4.5:1 on it in every theme. */
+.changes-file-list > div::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  transition: background-color var(--g-dur-micro) var(--g-ease);
+}
+
+.changes-file-list > div[data-selected="true"]::before {
+  background-color: var(--g-chosen);
 }
 
 .changes-file-list button {
@@ -220,6 +256,11 @@
   line-height: var(--g-leading-code);
   text-align: left;
   transition: color var(--g-dur-micro) var(--g-ease);
+}
+
+/* The first row stands at the top of what scrolls. */
+.changes-file-list button:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -363,8 +404,10 @@
 .context-panel-content {
   flex: 1;
   min-height: 0;
-  padding: var(--g-space-12) var(--g-space-12) var(--g-space-20);
+  padding: var(--g-space-12) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-20)
+    var(--g-space-12);
   overflow: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
@@ -433,7 +476,7 @@
 }
 
 .context-file-row[aria-pressed="true"] {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 
@@ -667,10 +710,10 @@
 
 .context-usage-tiles > div {
   min-width: 0;
-  padding: var(--g-space-16);
+  padding: var(--g-space-12) var(--g-space-16);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .context-usage-tiles span {
@@ -682,7 +725,7 @@
 
 .context-usage-tiles strong {
   display: block;
-  margin-top: var(--g-space-8);
+  margin-top: var(--g-space-2);
   color: var(--g-fg-1);
   font-size: var(--g-text-title);
   line-height: var(--g-leading-title);
@@ -737,12 +780,12 @@
 
 .context-capacity progress::-webkit-progress-value {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
 }
 
 .context-capacity progress::-moz-progress-bar {
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-2);
+  background-color: var(--g-accent-line);
 }
 
 .context-capacity span {
@@ -844,15 +887,15 @@
 }
 
 .context-loaded-state[data-state="connected"] {
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
 }
 
 .context-loaded-state:is([data-state="starting"], [data-state="needs_sign_in"]) {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 .context-loaded-state[data-state="failed"] {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /* Review: the diffs' comments go to the agent as one message, or the agent is asked to review. */

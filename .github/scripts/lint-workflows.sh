@@ -17,8 +17,9 @@
 #    they can still say why.
 #
 # Usage: lint-workflows.sh [workflow file...]
-# With no arguments it checks every workflow in .github/workflows, named relative to the repository
-# root so the error annotations link to the right lines.
+# With no arguments it checks every workflow in .github/workflows and every action of our own in
+# .github/actions, named relative to the repository root so the error annotations link to the right
+# lines.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 
@@ -130,7 +131,7 @@ check_schedule_refs() { # <file>
 
 if [ "$#" -eq 0 ]; then
   cd "$here/../.."
-  for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+  for file in .github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml; do
     if [ -e "$file" ]; then
       set -- "$@" "$file"
     fi

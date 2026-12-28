@@ -219,6 +219,14 @@ impl Probe<'_> {
         }
     }
 
+    /// The logs of `chat` that are not in `before`, once the agent just started has one.
+    async fn new_logs(&self, chat: &ChatRun<'_>, before: &[PathBuf]) -> Vec<PathBuf> {
+        if self.demo() {
+            return Vec::new();
+        }
+        chat.new_logs(before, self.timings.log).await
+    }
+
     /// The log steps 1 to 6 read: the session's own, or (before it is ready) the newest.
     fn session_log(&self, chat: &ChatRun<'_>) -> Option<PathBuf> {
         self.main_log
@@ -237,13 +245,20 @@ impl Probe<'_> {
         }
     }
 
-    /// Names every log of `chat` not in `before` as the fixture `name` can become, and notes its
-    /// pid.
-    fn name_new_logs(&mut self, chat: &ChatRun<'_>, before: &[PathBuf], name: &'static str) {
-        for log in chat.logs().into_iter().filter(|log| !before.contains(log)) {
-            self.note_pid(&log);
-            self.named_logs.push((log, name));
+    /// Names every log of `chat` not in `before` as the fixture `name` can become, notes its pid,
+    /// and gives the first of them.
+    async fn name_new_logs(
+        &mut self,
+        chat: &ChatRun<'_>,
+        before: &[PathBuf],
+        name: &'static str,
+    ) -> Option<PathBuf> {
+        let logs = self.new_logs(chat, before).await;
+        for log in &logs {
+            self.note_pid(log);
+            self.named_logs.push((log.clone(), name));
         }
+        logs.into_iter().next()
     }
 
     async fn run(&mut self, args: &ProbeArgs) {
@@ -316,13 +331,13 @@ impl Probe<'_> {
         let took = started_at.elapsed();
         self.install_step(&chat, adapter.as_deref(), installed_before, details_mark)
             .await;
+        self.main_log = self.new_logs(&chat, &[]).await.pop();
         match end {
             StartEnd::Ready => {
                 self.report
                     .pass("start", format!("ready in {:.1} s", took.as_secs_f64()));
             }
             StartEnd::AuthRequired => {
-                self.main_log = chat.logs().last().cloned();
                 if let Some(log) = self.main_log.clone() {
                     self.named_logs.push((log, "probe-auth"));
                 }
@@ -338,7 +353,6 @@ impl Probe<'_> {
                 return;
             }
         }
-        self.main_log = chat.logs().last().cloned();
         if let Some(log) = self.main_log.clone() {
             self.named_logs.push((log, "probe-session"));
         }
@@ -1186,7 +1200,8 @@ impl Probe<'_> {
         };
         let (end, _) = second.settle(self.timings.start).await;
         if end == StartEnd::Ready {
-            self.name_new_logs(&second, &[], "probe-second-session");
+            self.name_new_logs(&second, &[], "probe-second-session")
+                .await;
             let reported = second.lists().await.ok().and_then(|lists| {
                 lists
                     .options
@@ -1281,8 +1296,8 @@ impl Probe<'_> {
             }
             return;
         }
-        let original = match chat.lists().await {
-            Ok(lists) => lists.autonomy.requested,
+        let (original, own_mode) = match chat.lists().await {
+            Ok(lists) => (lists.autonomy.requested, current_mode(&lists.options)),
             Err(error) => {
                 self.report.fail(step, error);
                 return;
@@ -1330,7 +1345,10 @@ impl Probe<'_> {
             if state.requested != level {
                 self.report
                     .fail(step, format!("asked for {}, got {text}", level_name(level)));
-            } else if expected.contains(&state.native_mode) {
+            } else if expected.contains(&state.native_mode)
+                // A level that changes no mode leaves the session in its own, which it may name.
+                || (expected.contains(&None) && state.native_mode == own_mode)
+            {
                 self.report.pass(step, text);
             } else {
                 self.report.fail(
@@ -1618,11 +1636,7 @@ impl Probe<'_> {
             self.start_failed(chat, &end, mark).await;
             return;
         }
-        let new_log = chat
-            .logs()
-            .into_iter()
-            .find(|log| !logs_before.contains(log));
-        self.name_new_logs(chat, &logs_before, "probe-resume");
+        let new_log = self.name_new_logs(chat, &logs_before, "probe-resume").await;
         let now = chat
             .ready_info(self.timings.stop)
             .await
@@ -1837,7 +1851,8 @@ impl Probe<'_> {
                 let _ = self.headless.manager.force_stop(&chat.chat_id).await;
             }
         }
-        self.name_new_logs(chat, &logs_before, "probe-interrupted-start");
+        self.name_new_logs(chat, &logs_before, "probe-interrupted-start")
+            .await;
         if !self.demo() {
             self.leftovers(step, &[]).await;
         }
@@ -1854,7 +1869,8 @@ impl Probe<'_> {
         match started {
             Ok((StartEnd::Ready, _)) => {
                 self.report.pass(step, "the next start was ready");
-                self.name_new_logs(chat, &logs_before, "probe-restart");
+                self.name_new_logs(chat, &logs_before, "probe-restart")
+                    .await;
             }
             Ok((end, _)) => self.start_failed(chat, &end, mark).await,
             Err(error) => self.report.fail(step, error),
@@ -2699,6 +2715,15 @@ pub fn offered_modes(
         .collect()
 }
 
+/// The mode a session is in, by its Mode option.
+fn current_mode(options: &[ConfigOption]) -> Option<String> {
+    let mode = (options.iter()).find(|option| option.category == ConfigCategory::Mode)?;
+    match &mode.kind {
+        ConfigKind::Select { current, .. } => Some(current.clone()),
+        _ => None,
+    }
+}
+
 fn level_name(level: Autonomy) -> &'static str {
     match level {
         Autonomy::FullAuto => "Full auto",
@@ -2924,6 +2949,9 @@ mod tests {
             offered_modes(expected_modes(&hermes, Autonomy::FullAuto), None),
             [Some("dont_ask".to_owned())]
         );
+        assert_eq!(current_mode(&[model("a", &[("a", "A")])]), None);
+        let options = [model("a", &[("a", "A")]), option];
+        assert_eq!(current_mode(&options).as_deref(), Some("ask"));
     }
 
     #[test]

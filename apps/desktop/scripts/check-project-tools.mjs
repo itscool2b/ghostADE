@@ -2,15 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { aside } from "./aside.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 
 export async function checkProjectTools(page, url, out, engine) {
   await page.goto(`${url}/?preview=project-tools`);
@@ -22,7 +17,16 @@ export async function checkProjectTools(page, url, out, engine) {
   await page.getByRole("button", { name: "Open a PowerShell terminal", exact: true }).click();
   const start = page.getByRole("button", { name: "Start project terminal", exact: true });
   await start.waitFor();
-  await page.getByText("C:/projects/orbit", { exact: true }).waitFor();
+  const folder = page.getByText("C:/projects/orbit", { exact: true });
+  await folder.waitFor();
+  await settled(page);
+  const sheet = page.getByRole("dialog");
+  assert.deepEqual(await aside(sheet), []);
+  assert.equal(
+    (await folder.boundingBox()).x,
+    (await sheet.locator("h2").boundingBox()).x,
+    "the folder does not stand under the title",
+  );
   await page.screenshot({ path: resolve(out, `${engine}-project-terminal-review.png`) });
   assert.deepEqual(await page.evaluate(() => window.projectToolsFixture.calls()), []);
   await page.getByRole("button", { name: "Close project terminal", exact: true }).click();
@@ -86,10 +90,10 @@ export async function checkProjectTools(page, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/settings-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, type] of Object.entries({ chromium, webkit })) {
+  for (const [engine, type] of checkEngines()) {
     const browser = await type.launch();
     try {
       const context = await browser.newContext({
@@ -97,7 +101,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         reducedMotion: "reduce",
       });
       const page = await context.newPage();
-      await checkProjectTools(page, process.env.CHECK_URL ?? "http://127.0.0.1:1438", out, engine);
+      patience(page);
+      await checkProjectTools(page, await previewUrl(), out, engine);
       console.log(`${engine}: reviewed project terminals and editor dispatch passed`);
     } finally {
       await browser.close();

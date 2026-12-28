@@ -2,15 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { goesAlong } from "./along.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { whole } from "./whole.mjs";
 
 export async function checkGitReview(page, url, out, engine) {
   await page.goto(`${url}/?preview=git&non-git&live`);
@@ -75,9 +71,15 @@ export async function checkGitReview(page, url, out, engine) {
   await settled(page);
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
   await page.screenshot({ path: resolve(out, `${engine}-isolation-review.png`) });
-  await page.getByRole("button", { name: "Create isolated workspace" }).click();
+  // The new row's menu, asked for while the dialog still makes room for the row.
+  await goesAlong(page, {
+    button: ".git-worktrees .row-menu-trigger",
+    popup: "[role=menu]",
+    start: () => page.getByRole("button", { name: "Create isolated workspace" }).click(),
+    what: `${engine}: a menu opened as its dialog glides`,
+  });
   await page.getByRole("heading", { name: "Owned worktrees" }).waitFor();
-  await fromRowMenu(page, "Review moving this chat");
+  await page.getByRole("menuitem", { name: "Review moving this chat", exact: true }).click();
   await page.getByRole("heading", { name: "Context for your next prompt" }).waitFor();
   assert.equal(
     await page.evaluate(() => window.gitFixture.calls().includes("apply-relocation")),
@@ -127,7 +129,11 @@ export async function checkGitReview(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-worktree-restore.png`) });
   await page.getByRole("button", { name: "Restore retained worktree" }).click();
   await page.getByRole("button", { name: "Review merge", exact: true }).waitFor();
+  // The form opens over the row whose menu asked for it, and is what is in view then.
+  await page.setViewportSize({ width: 960, height: 640 });
   await fromRowMenu(page, "Prepare pull request");
+  await whole(page.getByLabel("Pull request title", { exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByLabel("Pull request title", { exact: true }).fill("Finish release checks");
   await page
     .getByLabel("Description", { exact: true })
@@ -141,6 +147,7 @@ export async function checkGitReview(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-pull-request-review.png`) });
   await page.getByRole("button", { name: "Publish reviewed pull request" }).click();
   await page.getByRole("heading", { name: "Pull request created" }).waitFor();
+  await whole(page.getByRole("region", { name: "Pull request result", exact: true }));
   assert.equal(
     await page.getByRole("link", { name: "Open on GitHub" }).getAttribute("href"),
     "https://github.com/fixture/orbit/pull/1",
@@ -229,7 +236,11 @@ export async function checkMissingWorktreeStart(page, url, out, engine) {
  */
 export async function checkMergeConflicts(page, url, out, engine) {
   await page.goto(`${url}/?preview=git-conflict`);
+  // A review taller than the smallest window opens at its head, wherever the forms were.
+  await page.setViewportSize({ width: 960, height: 640 });
   await page.getByRole("button", { name: "Review merge", exact: true }).click();
+  await whole(page.getByRole("heading", { name: "Review merge", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("heading", { name: "Conflicts to resolve first" }).waitFor();
   const merge = page.getByRole("button", { name: "Merge reviewed changes" });
   assert.equal(await merge.isDisabled(), true);
@@ -358,7 +369,91 @@ async function fromRowMenu(page, name) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+/**
+ * What was read while the agent worked is old once it ends: the repository is read again, and until
+ * that answer is there nothing can be pressed on the last one, not for a moment.
+ */
+async function readsAfterStop(page, url) {
+  const review = page.getByRole("button", { name: "Review commit", exact: true });
+  const stop = page.getByRole("button", { name: "Stop session", exact: true });
+  const answers = (what) => page.evaluate((what) => window.lateAnswers[what](), what);
+  const open = async (more = "") => {
+    await page.goto(`${url}/?preview=git&changes&live&late${more}`);
+    await review.waitFor();
+    // Whenever it can be pressed, in a frame or between two.
+    await page.evaluate(() => {
+      window.__live = 0;
+      const look = () => {
+        const button = [...document.querySelectorAll("dialog button")].find(
+          (one) => one.textContent === "Review commit",
+        );
+        if (button && !button.disabled) window.__live += 1;
+      };
+      const frame = () => {
+        look();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      new MutationObserver(look).observe(document, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["disabled"],
+      });
+    });
+  };
+  /** Closed and opened again, it stands there as it was last read, and its new answer is held. */
+  const openAgain = async () => {
+    await page.keyboard.press("Escape");
+    await answers("hold");
+    await page.getByRole("button", { name: "Open Git workspace", exact: true }).click();
+    await review.waitFor();
+  };
+  const reads = () => page.evaluate(() => window.gitFixture.reads());
+  const readAgain = (last) =>
+    page.waitForFunction((last) => window.gitFixture.reads() > last, last);
+  const nothingLive = async (what) => {
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => window.__live), 0, what);
+  };
+  const live = () => page.waitForFunction(() => window.__live > 0);
+
+  // It ends by itself, after everything was read.
+  await open();
+  await answers("hold");
+  let last = await reads();
+  await page.evaluate(() => window.gitFixture.ends());
+  await readAgain(last);
+  await nothingLive("something can be pressed on what was read before the agent ended");
+  await answers("release");
+  await live();
+
+  // It is stopped before the first answer, which comes before that of the read that follows.
+  await open();
+  await openAgain();
+  last = await reads();
+  await answers("hold");
+  await stop.click();
+  await readAgain(last);
+  await answers("release");
+  await nothingLive("something can be pressed on what was read before the agent stopped");
+  await answers("release");
+  await live();
+
+  // It does not stop. The read that the attempt took the place of is asked for again, and ends.
+  await open("&refuse-stop");
+  await openAgain();
+  last = await reads();
+  await stop.click();
+  await page.getByText("Claude Code is still running. Try to stop it again.").waitFor();
+  await readAgain(last);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  assert.equal(await refresh.isDisabled(), true, "it can be read again while it is being read");
+  await answers("release");
+  await page.waitForFunction((button) => !button.disabled, await refresh.elementHandle());
+}
+
 async function commitAndPush(page, url, out, engine) {
+  await readsAfterStop(page, url);
   await page.goto(`${url}/?preview=git&changes&live`);
   const form = page.getByRole("form", { name: "Commit changes" });
   await form.waitFor();
@@ -376,16 +471,21 @@ async function commitAndPush(page, url, out, engine) {
   await settled(page);
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
   await page.screenshot({ path: resolve(out, `${engine}-git-commit-review.png`) });
+  // From here in the smallest window: what a press brings is in view by itself, a refusal, a
+  // review with its answer and what came of it, however far down the dialog the press was.
+  await page.setViewportSize({ width: 960, height: 640 });
   // A review the folder outgrew is refused, and nothing is committed.
   await page.evaluate(() => sessionStorage.setItem("git-stale", "yes"));
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
-  await page
-    .getByText("The files changed since the review. Review the commit again.", { exact: true })
-    .waitFor();
+  await whole(
+    page.getByText("The files changed since the review. Review the commit again.", { exact: true }),
+  );
   await page.evaluate(() => sessionStorage.removeItem("git-stale"));
   await review.click();
+  await whole(page.getByRole("heading", { name: "Review commit", exact: true }));
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
   await page.getByRole("heading", { name: "Committed on main", exact: true }).waitFor();
+  await whole(page.getByRole("region", { name: "Commit result", exact: true }));
   // Only the file left out is still there to commit.
   assert.equal(await form.getByRole("checkbox").count(), 1);
   assert.deepEqual(await page.evaluate(() => window.gitFixture.calls()), [
@@ -399,6 +499,8 @@ async function commitAndPush(page, url, out, engine) {
   ]);
   await page.getByRole("button", { name: "Review push", exact: true }).click();
   await page.getByRole("heading", { name: "Review push", exact: true }).waitFor();
+  await whole(page.getByRole("button", { name: "Push reviewed commits", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByText("origin, https://github.com/fixture/orbit.git", { exact: true }).waitFor();
   await page.getByText("7e1f0c9 Add the release checklist", { exact: false }).waitFor();
   await settled(page);
@@ -406,6 +508,7 @@ async function commitAndPush(page, url, out, engine) {
   await page.screenshot({ path: resolve(out, `${engine}-git-push-review.png`) });
   await page.getByRole("button", { name: "Push reviewed commits", exact: true }).click();
   await page.getByRole("heading", { name: "Pushed origin/main", exact: true }).waitFor();
+  await whole(page.getByRole("region", { name: "Push result", exact: true }));
   await blockedCommit(page, url, out, engine);
 }
 
@@ -417,10 +520,15 @@ async function blockedCommit(page, url, out, engine) {
   await page.goto(`${url}/?preview=git&changes&blocked`);
   const form = page.getByRole("form", { name: "Commit changes" });
   await form.getByLabel("Commit message").fill("Add the release checklist");
+  await page.setViewportSize({ width: 960, height: 640 });
   await form.getByRole("button", { name: "Review commit", exact: true }).click();
   await page.getByRole("button", { name: "Commit reviewed files", exact: true }).click();
   const busy = page.getByTestId("folder-busy");
   await busy.getByText("A chat is working in this folder", { exact: true }).waitFor();
+  // Its name stands over the review that stays, and is what is in view.
+  await whole(busy.getByText("A chat is working in this folder", { exact: true }));
+  await whole(busy.getByRole("button", { name: "Stop this chat", exact: true }));
+  await page.setViewportSize({ width: 1440, height: 900 });
   await busy.getByText("Fix the tests in orbit: working", { exact: true }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Commit reviewed files", exact: true }).count(),
@@ -442,15 +550,16 @@ async function blockedCommit(page, url, out, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/settings-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
-      await checkGitReview(page, process.env.CHECK_URL ?? "http://localhost:1426", out, engine);
+      patience(page);
+      await checkGitReview(page, await previewUrl(), out, engine);
       console.log(
         `${engine}: reviewed Git workspace, pull request, worktree recreation (from the dialog and a start error) and merge conflict flows passed`,
       );

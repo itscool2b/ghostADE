@@ -755,7 +755,7 @@ mod tests {
             },
             launch: "built in".into(),
             needs_download: false,
-            last_verified: "auracode".into(),
+            last_verified: String::new(),
             installation: None,
             latest_release: None,
             harness: None,

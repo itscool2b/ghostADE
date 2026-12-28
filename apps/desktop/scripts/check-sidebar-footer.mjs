@@ -1,66 +1,34 @@
 /**
  * The production sidebar footer on a synthetic page: the logo and one Settings button, with no
- * agent dock, no profile row and no status text. With remote access on, its light stands beside
+ * agent dock, no profile row and no status text. The ghost there looks at the pointer, and holds
+ * still for a moment after a press. With remote access on, its light stands beside
  * Settings, says how this computer can be reached and who is connected as that changes, opens
  * Remote access, and goes again when remote access is turned off.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import AxeBuilder, { settled } from "./audit.mjs";
+import { checkEngines } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const origin = "http://127.0.0.1:1470";
 const out = resolve(app, "../../target/sidebar-footer-browser");
-const server = spawn(
-  process.execPath,
-  [
-    resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "1470",
-    "--strictPort",
-  ],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (part) => {
-    output = (output + part).slice(-8192);
-  });
+const server = await previewServer();
+const origin = server.url;
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(origin)).ok;
-    } catch {}
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
       const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       await page.route("**/*", (route) =>
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
@@ -80,6 +48,37 @@ try {
       await settled(page);
       assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
       await sidebar.screenshot({ path: resolve(out, `${engine}-footer.png`) });
+      // What was asked for goes first: after a press the ghost holds still for 0.4 s, though the
+      // pointer went elsewhere. Only a blink it was in runs to its end.
+      const eyes = await page.evaluate(async () => {
+        const wait = (time) => new Promise((done) => setTimeout(done, time));
+        const foot = document.querySelector(".chat-sidebar-footer");
+        const moved = [];
+        new MutationObserver(() => moved.push(performance.now())).observe(
+          foot.querySelector(".g-ghost-body"),
+          { attributeFilter: ["d"] },
+        );
+        const point = (clientX) =>
+          foot.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX }));
+        point(0);
+        await wait(900);
+        const before = moved.length;
+        const at = performance.now();
+        document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        point(innerWidth);
+        await wait(1200);
+        return { before, after: moved.slice(before).map((time) => time - at) };
+      });
+      assert.ok(eyes.before > 0, "the ghost looks at the pointer");
+      assert.deepEqual(
+        eyes.after.filter((time) => time > 230 && time < 390),
+        [],
+        "and holds still after a press",
+      );
+      assert.ok(
+        eyes.after.some((time) => time >= 390),
+        "until the window has answered",
+      );
       await settings.click();
       assert.deepEqual(await calls(), ["settings"]);
       await page.setViewportSize({ width: 390, height: 700 });
@@ -141,12 +140,12 @@ try {
       assert.equal(await sidebar.locator("button, summary, a").count(), 1);
       assert.deepEqual(errors, []);
       console.log(
-        `${engine}: logo and Settings only, the Settings action, a narrow sidebar, the remote access light and accessibility passed`,
+        `${engine}: logo and Settings only, a ghost that lets a press go first, the Settings action, a narrow sidebar, the remote access light and accessibility passed`,
       );
     } finally {
       await browser.close();
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

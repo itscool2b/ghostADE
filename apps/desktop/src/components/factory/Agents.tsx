@@ -11,6 +11,7 @@ import type {
 import type { ProjectCoordination } from "../../lib/coordinator";
 import { chatState, KIND_LABELS, routeWords, sourceWords } from "../../lib/factory";
 import { ago } from "../../lib/plugins/format";
+import { AgentsDrawing, FactoryDrawing } from "../art/Drawings";
 import { Card, Empty, Fold, Section } from "../settings/SettingsRow";
 import { StateMark } from "./StateMark";
 
@@ -47,7 +48,7 @@ export function Agents({
         note="Talk to your coordinator. It assigns work and brings each worker’s report back to the same chat."
       >
         {!snapshot.coordinator_chat_id && snapshot.workers.length === 0 ? (
-          <Empty title="No agents yet" testId="factory-agents-empty">
+          <Empty title="No agents yet" art={<FactoryDrawing />} testId="factory-agents-empty">
             Give the factory a task above: its coordinator and workers show here.
           </Empty>
         ) : (
@@ -106,11 +107,11 @@ export function Agents({
         }
       >
         {routes === null ? (
-          <p className="factory-loading" role="status" aria-busy="true">
+          <p className="factory-loading g-slow" role="status" aria-busy="true">
             Reading what each kind of work runs on
           </p>
         ) : routes.length === 0 ? (
-          <Empty title="No agent the factory can use">
+          <Empty title="No agent the factory can use" art={<AgentsDrawing />}>
             Set up an agent in Settings &gt; Agents, or allow one in Settings &gt; Software Factory.
           </Empty>
         ) : (
@@ -167,13 +168,14 @@ function AgentRow({
   // the chat's own agent shows instead.
   const runs = route && (!chat || chat.agent_id === route.agent) ? route : null;
   const facts = [
+    state.word,
     runs ? routeWords(runs) : chat?.agent_name,
     worker?.task ? `T-${worker.task}` : null,
     worker ? `${worker.turns} ${worker.turns === 1 ? "turn" : "turns"} finished` : null,
   ].filter(Boolean);
   return (
     <div
-      className="g-card-row settings-row"
+      className="g-card-row settings-row factory-agent"
       data-testid="project-agent"
       data-test-name={name}
       data-closed={worker?.closed ? "" : undefined}
@@ -199,13 +201,16 @@ function AgentRow({
           )}
           <span className="g-card-line factory-state" data-tone={state.tone}>
             <StateMark tone={state.tone} label={state.word} />
-            {[state.word, ...facts].join(" · ")}
-          </span>
-          {runs ? (
-            <span className="g-card-line" title={runs.note}>
-              {sourceWords(runs.source, mode)}
+            <span>
+              {facts.join(" · ")}
+              {runs ? (
+                <>
+                  {" · "}
+                  <span title={runs.note}>{sourceWords(runs.source, mode)}</span>
+                </>
+              ) : null}
             </span>
-          ) : null}
+          </span>
         </div>
       </div>
       <span className="g-card-aside">

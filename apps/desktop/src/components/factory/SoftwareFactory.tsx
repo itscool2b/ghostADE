@@ -9,10 +9,12 @@ import type {
 } from "../../bindings";
 import { type CoordinatorApi, useProjectCoordination } from "../../lib/coordinator";
 import { FACTORY, factoryStateWords } from "../../lib/factory";
+import { FactoryDrawing } from "../art/Drawings";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Select } from "../Select";
-import { Empty } from "../settings/SettingsRow";
+import { Empty, Notice } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
+import { Awaited } from "../whole";
 import { Agents } from "./Agents";
 import { Board } from "./Board";
 import { Context } from "./Context";
@@ -116,6 +118,7 @@ export function SoftwareFactory({
         <Empty
           title="No project yet"
           testId="factory-no-project"
+          art={<FactoryDrawing />}
           action={
             <button
               type="button"
@@ -308,9 +311,9 @@ function FactoryProject({
             onDirty={onDirty}
           />
           {error ? (
-            <p role="alert" className="ui-error factory-error" data-testid="project-error">
-              {error}
-            </p>
+            <Notice tone="danger" role="alert" testId="project-error">
+              <p>{error}</p>
+            </Notice>
           ) : null}
           {snapshot ? (
             <Tabs
@@ -363,9 +366,11 @@ function FactoryProject({
     >
       {snapshot === null ? (
         error ? null : (
-          <p className="factory-loading" role="status" aria-busy="true">
-            Reading the project
-          </p>
+          <Awaited>
+            <p className="factory-loading g-slow" role="status" aria-busy="true">
+              Reading the project
+            </p>
+          </Awaited>
         )
       ) : tab === "board" ? (
         <Board snapshot={snapshot} coordination={coordination} />

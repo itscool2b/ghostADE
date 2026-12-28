@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import timelessCss from "../fonts/timeless-sans/index.css?raw";
 import agentMarkSource from "./AgentMark.tsx?raw";
 import copySource from "./CopyButton.tsx?raw";
 import graphiteCss from "./graphite.css?raw";
@@ -242,6 +243,32 @@ describe("Graphite motion tokens", () => {
     }
   });
 
+  it("draws its springs as damped springs, with a curve for an engine without linear()", () => {
+    /** Where a spring that has settled to 0.3% by the end stands, a share of the way through. */
+    const spring = (ratio: number, t: number) => {
+      const decay = 5.8;
+      const ring = (decay / ratio) * Math.sqrt(1 - ratio * ratio);
+      return 1 - Math.exp(-decay * t) * (Math.cos(ring * t) + (decay / ring) * Math.sin(ring * t));
+    };
+    const [, supported = ""] = tokensCss.split(
+      "@supports (transition-timing-function: linear(0, 1))",
+    );
+    for (const [name, ratio] of [
+      ["spring", 0.74],
+      ["bounce", 0.52],
+    ] as const) {
+      expect(token(`ease-${name}`), name).toBe(token("ease-glide"));
+      const drawn = new RegExp(`--g-ease-${name}: linear\\(([^)]+)\\)`).exec(supported)?.[1] ?? "";
+      const stops = drawn.split(",").map((stop) => stop.trim().split(/\s+/));
+      expect(stops.length, name).toBeGreaterThan(12);
+      for (const [value, share] of stops) {
+        const t = share ? Number.parseFloat(share) / 100 : Number(value);
+        expect(Number(value), `${name} at ${t}`).toBeCloseTo(t === 1 ? 1 : spring(ratio, t), 2);
+      }
+    }
+    expect(token("dur-spring")).toBe(`${GRAPHITE_DURATIONS.spring}ms`);
+  });
+
   it("keeps interface feedback brief and separates it from content cycling", () => {
     for (const key of ["micro", "fast", "base", "panel", "settle", "row", "headline"] as const) {
       expect(GRAPHITE_DURATIONS[key]).toBeGreaterThan(0);
@@ -273,6 +300,38 @@ describe("Graphite motion tokens", () => {
   });
 });
 
+describe("the face", () => {
+  const faces = timelessCss.match(/@font-face \{[^}]+\}/g) ?? [];
+  const characters = (face: string) =>
+    (/unicode-range:([^;]+);/.exec(face)?.[1] ?? "").split(",").map((part) => {
+      const [from = "", to = from] = part.trim().replace("U+", "").split("-");
+      return [Number.parseInt(from, 16), Number.parseInt(to, 16)] as const;
+    });
+
+  it("is Timeless Sans for everything, then Geist for the scripts it lacks", () => {
+    expect(graphiteCss).toContain('@import "../fonts/timeless-sans/index.css";');
+    expect(token("sans")).toMatch(/^"Timeless Sans", "Geist Variable", /);
+    expect(token("display")).toBe("var(--g-sans)");
+    expect(token("cut-statement")).toBe('"STYL" 100');
+    expect(token("cut-italic")).toBe('"ital" 100');
+  });
+
+  it("wears Aside's letter forms on the face itself, in two parts that share no character", () => {
+    expect(faces).toHaveLength(2);
+    for (const face of faces) {
+      expect(face).toContain('font-family: "Timeless Sans";');
+      expect(face).toContain("font-weight: 300 800;");
+      expect(face).toContain('font-feature-settings: "ss01", "ss05", "ss06", "ss07";');
+    }
+    const parts = faces.flatMap(characters).sort((a, b) => a[0] - b[0]);
+    expect(parts.length).toBeGreaterThan(20);
+    for (const [i, part] of parts.entries()) {
+      expect(part[1]).toBeGreaterThanOrEqual(part[0]);
+      expect(part[0]).toBeGreaterThan(parts[i - 1]?.[1] ?? -1);
+    }
+  });
+});
+
 describe("Graphite stylesheet rules", () => {
   it("imports the tokens and sets type only through the three weight tokens", () => {
     expect(graphiteCss).toContain('@import "./tokens.css";');
@@ -288,9 +347,9 @@ describe("Graphite stylesheet rules", () => {
         "inherit",
       ]).toContain(weight);
     }
-    // The display face has one weight of its own, the serif's regular, and one rule wears it: a
-    // statement. No platform grades it, as each grades the interface's three.
-    expect(token("weight-statement")).toBe("400");
+    // A statement has one weight of its own and one rule wears it. No platform grades it, as each
+    // grades the interface's three.
+    expect(token("weight-statement")).toBe("500");
     expect(weights.filter((weight) => weight === "var(--g-weight-statement)")).toHaveLength(1);
     expect(tokensCss.match(/--g-weight-statement:/g)).toHaveLength(1);
     // 400, 500 and 600 by default; each platform grades them (macOS a touch heavier, Linux more),

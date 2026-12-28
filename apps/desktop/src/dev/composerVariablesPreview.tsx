@@ -3,9 +3,9 @@
  * or secret to the project, and a key pasted into it is offered a place among the project's
  * secrets instead of in the message. `&case=unavailable` has no secure storage, `&case=refused`
  * refuses the save. Nothing is stored and no agent runs: the project's variables live in memory,
- * read through `window.composerFixture`.
+ * read through `window.composerFixture`, which also says when the agent starts and is ready.
  */
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ProjectEnvironment } from "../bindings";
 import { Composer } from "../components/chat/Composer";
@@ -75,6 +75,8 @@ declare global {
       /** The project's variables: names, whether each is a secret, and the plain values. */
       readonly variables: () => { name: string; secret: boolean; value: string }[];
       readonly sent: () => string[];
+      /** What the chat's agent is doing: the box's hint says it. */
+      agent?: (status: "starting" | "ready") => void;
     };
   }
 }
@@ -84,31 +86,42 @@ window.composerFixture = {
   sent: () => [...sent],
 };
 
+function ComposerPreview() {
+  const [status, setStatus] = useState<"starting" | "ready">("ready");
+  useEffect(() => {
+    if (window.composerFixture) window.composerFixture.agent = setStatus;
+  }, []);
+  return (
+    <main
+      className="chat-main"
+      style={{ height: "100vh", padding: 24, justifyContent: "flex-end" }}
+    >
+      <h1 className="sr-only">A chat in billing</h1>
+      <div className="chat-compose-slot" style={{ marginTop: "auto" }}>
+        <Composer
+          chatId="composer-variables"
+          contextApi={composer}
+          commands={[]}
+          status={status}
+          agentName="GitHub Copilot"
+          error={null}
+          variables={{ projectId: "project-billing", projectName: "billing", api: env }}
+          onSend={async (text) => {
+            sent.push(text);
+            return true;
+          }}
+          onStop={() => {}}
+          onForceStop={() => {}}
+        />
+      </div>
+    </main>
+  );
+}
+
 export function mountComposerVariablesPreview(container: HTMLElement) {
   createRoot(container).render(
     <StrictMode>
-      <main
-        className="chat-main"
-        style={{ height: "100vh", padding: 24, justifyContent: "flex-end" }}
-      >
-        <h1 className="sr-only">A chat in billing</h1>
-        <div className="chat-compose-slot" style={{ marginTop: "auto" }}>
-          <Composer
-            chatId="composer-variables"
-            contextApi={composer}
-            commands={[]}
-            status="ready"
-            error={null}
-            variables={{ projectId: "project-billing", projectName: "billing", api: env }}
-            onSend={async (text) => {
-              sent.push(text);
-              return true;
-            }}
-            onStop={() => {}}
-            onForceStop={() => {}}
-          />
-        </div>
-      </main>
+      <ComposerPreview />
     </StrictMode>,
   );
 }

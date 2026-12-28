@@ -20,7 +20,8 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
 use crate::error::{AppError, AppErrorCode};
-use crate::glass::GlassPlan;
+use crate::glass::{GlassPlan, LIQUID_GLASS_MACOS};
+use crate::os::OsVersion;
 use crate::state::AppState;
 #[cfg(any(windows, test))]
 use crate::sync::lock;
@@ -167,10 +168,11 @@ impl ShowOnce {
 pub fn create_main(
     app: &tauri::App,
     plan: &GlassPlan,
+    version: Option<OsVersion>,
     keep_running_hidden: bool,
     webview_data: Option<&Path>,
 ) -> Result<WebviewWindow, Box<dyn std::error::Error>> {
-    let config = app
+    let mut config = app
         .config()
         .app
         .windows
@@ -178,6 +180,9 @@ pub fn create_main(
         .find(|window| window.label == MAIN_WINDOW)
         .cloned()
         .ok_or("tauri.conf.json has no window labelled \"main\"")?;
+    if let Some(lights) = &mut config.traffic_light_position {
+        lights.y += lights_lower(version);
+    }
 
     // In development the page comes from the Vite dev server; in a build it is served by Tauri.
     let dev_url = if tauri::is_dev() {
@@ -250,6 +255,15 @@ pub fn create_main(
     }
 
     let window = builder.build()?;
+    #[cfg(windows)]
+    if let Ok(scale) = window.scale_factor() {
+        wear_icons(&window, scale);
+    }
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        let handle = app.handle().clone();
+        contrast::watch(hwnd.0, move || crate::appearance::contrast_changed(&handle));
+    }
     // Ghost's own colours for now: no profile is open yet, so its theme is not known. Once one
     // is, `appearance::refresh` repaints in that theme, before the window is shown.
     if let Ok(theme) = window.theme() {
@@ -261,6 +275,18 @@ pub fn create_main(
         );
     }
     Ok(window)
+}
+
+/// How much lower than `tauri.conf.json` says a Mac's lights go, to stand in the middle of the
+/// page's 52px band (`--ui-titlebar-height`). AppKit adds the metrics of its own title bar to the
+/// number, and macOS 26 made that bar 32px high with lights of 14px: the number that suits the
+/// systems before it leaves them 4px too high. A binary that is told 16 has the metrics of before.
+fn lights_lower(version: Option<OsVersion>) -> f64 {
+    if version.is_some_and(|version| version.major >= LIQUID_GLASS_MACOS) {
+        4.0
+    } else {
+        0.0
+    }
 }
 
 /// What the page reads to learn it is painted on the CPU (`paintsOnCpu` in `src/lib/paint.ts`).
@@ -295,32 +321,250 @@ fn caption_colors(palette: ThemePreference, theme: tauri::Theme) -> [u32; 2] {
     })
 }
 
-/// Repaint native chrome and opaque fallback windows in the profile's theme (`palette`) and the
-/// appearance in effect, without altering glass or window geometry.
+/// Repaint native chrome and the ground behind the page in the profile's theme (`palette`) and the
+/// appearance in effect, without altering the material or window geometry. The ground is what shows
+/// until a page has painted: as the window opens, and while a page loads again.
 pub fn paint_appearance(
     window: &WebviewWindow,
     theme: tauri::Theme,
     palette: ThemePreference,
     opaque: bool,
 ) {
+    #[cfg(windows)]
+    chrome(contrast::ground(), palette, theme, opaque).paint(window, opaque);
+    #[cfg(not(windows))]
     if opaque && let Err(error) = window.set_background_color(Some(window_color(palette, theme))) {
         tracing::debug!(%error, "the window background could not follow appearance");
     }
-    #[cfg(windows)]
-    if let Ok(hwnd) = window.hwnd() {
-        caption::paint(hwnd.0, caption_paint(palette, theme, opaque));
+    #[cfg(target_os = "macos")]
+    if !opaque {
+        let dark = matches!(theme, tauri::Theme::Dark);
+        let holder = window.clone();
+        let asked = window.run_on_main_thread(move || {
+            if let Ok(content) = holder.ns_view() {
+                material::stays_dark(content, dark);
+            }
+        });
+        if let Err(error) = asked {
+            tracing::debug!(%error, "the window's material could not follow appearance");
+        }
     }
 }
 
-/// The caption's colours: solid on an opaque window, to match the page painted under it; on a
-/// glass window the system's own, so the window's material runs up through the title bar and the
-/// two read as one sheet of glass.
+/// Keeps a dark ground behind a page that is still dark, in the theme it shows, while the window's own
+/// look is light already ([`crate::appearance::repaint`]). Windows has turned the material with that
+/// look, so a solid ground stands in for it until the page is light, and the caption with it. A Mac's
+/// material stays dark by itself (`material`), and an opaque window simply keeps what it had.
+pub fn keep_dark(window: &WebviewWindow, palette: ThemePreference, opaque: bool) {
+    #[cfg(windows)]
+    if !opaque {
+        // As solid as an opaque window's.
+        chrome(contrast::ground(), palette, tauri::Theme::Dark, true).paint(window, opaque);
+    }
+    #[cfg(not(windows))]
+    let _ = (window, palette, opaque);
+}
+
+/// The window's material on a Mac: a view of its own under the page, which has the window's appearance
+/// unless it is given one.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod material {
+    use objc2_app_kit::{
+        NSAppearance, NSAppearanceCustomization, NSAppearanceNameDarkAqua, NSView,
+    };
+
+    /// The tags window-vibrancy gives that view: Liquid Glass's, and that of the vibrancy before it.
+    const TAGS: [isize; 2] = [96_945_937, 91_376_254];
+
+    /// Keeps the material dark whatever the system turns to, or lets it follow. A light material behind
+    /// a dark page, which is clear over it, is a grey sidebar.
+    pub fn stays_dark(content: *mut core::ffi::c_void, dark: bool) {
+        // SAFETY: the content view of this process's live main window, on the main thread.
+        let Some(content) = (unsafe { content.cast::<NSView>().as_ref() }) else {
+            return;
+        };
+        let look = if dark {
+            // SAFETY: a constant name of AppKit's, on every system Ghost installs on.
+            NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua })
+        } else {
+            None
+        };
+        for material in TAGS.into_iter().filter_map(|tag| content.viewWithTag(tag)) {
+            material.setAppearance(look.as_deref());
+        }
+    }
+}
+
+/// What stands between a page and the window's material: in light the window's own colour, for light
+/// is opaque in every theme (owner's plan, 23 December 2026: a true white, with none of the desktop
+/// in it); in dark nothing, so the material shows.
+#[cfg(any(windows, test))]
+const fn ground(palette: ThemePreference, theme: tauri::Theme) -> Color {
+    match theme {
+        tauri::Theme::Dark => Color(0, 0, 0, 0),
+        _ => window_color(palette, theme),
+    }
+}
+
+/// The caption's colours: solid on an opaque window and in light, to match the page painted under
+/// it; on a dark glass window the system's own, so the window's material runs up through the title
+/// bar and the two read as one sheet of glass.
 #[cfg(any(windows, test))]
 fn caption_paint(palette: ThemePreference, theme: tauri::Theme, opaque: bool) -> [u32; 2] {
-    if opaque {
+    if opaque || !matches!(theme, tauri::Theme::Dark) {
         caption_colors(palette, theme)
     } else {
         [SYSTEM_COLOR; 2]
+    }
+}
+
+/// What the window itself paints on Windows, round its page.
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq)]
+struct Chrome {
+    /// Behind the page: where it is clear, and at the window's edge while it is being resized.
+    ground: Color,
+    /// The caption's own ground and its text.
+    caption: [u32; 2],
+}
+
+/// The window's colours in a look, or in high contrast (`scheme`: the ground of the person's scheme)
+/// none of the app's: there Windows paints the caption's ground whatever it is told, and the text a
+/// theme gave it could not be read on that. The page takes the scheme's colours by itself
+/// (`forced-colors`), whichever look it is in.
+#[cfg(any(windows, test))]
+fn chrome(
+    scheme: Option<Color>,
+    palette: ThemePreference,
+    theme: tauri::Theme,
+    opaque: bool,
+) -> Chrome {
+    if let Some(ground) = scheme {
+        return Chrome {
+            ground,
+            caption: [SYSTEM_COLOR; 2],
+        };
+    }
+    Chrome {
+        ground: if opaque {
+            window_color(palette, theme)
+        } else {
+            ground(palette, theme)
+        },
+        caption: caption_paint(palette, theme, opaque),
+    }
+}
+
+#[cfg(windows)]
+impl Chrome {
+    fn paint(&self, window: &WebviewWindow, opaque: bool) {
+        let ground = Some(self.ground);
+        // On glass only the page's own ground, over the window's material.
+        let painted = if opaque {
+            window.set_background_color(ground)
+        } else {
+            let view: &tauri::Webview = window.as_ref();
+            view.set_background_color(ground)
+        };
+        if let Err(error) = painted {
+            tracing::debug!(%error, "the ground behind the page could not follow appearance");
+        }
+        if let Ok(hwnd) = window.hwnd() {
+            caption::paint(hwnd.0, self.caption);
+        }
+    }
+}
+
+/// Windows' high contrast: a person's own few colours in place of every program's.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod contrast {
+    use std::sync::Mutex;
+
+    use tauri::window::Color;
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColor};
+    use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETHIGHCONTRAST, SystemParametersInfoW, WM_NCDESTROY, WM_SETTINGCHANGE,
+        WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    };
+
+    use crate::sync::lock;
+
+    /// What to do when it comes, goes or takes another ground.
+    type Changed = Box<dyn Fn()>;
+
+    /// Tells this module's hook on the window from the others there (tao's own among them).
+    const HOOK: usize = 0x6768_6F73;
+
+    /// The ground the window was last known to be in: see [`watch`].
+    static KNOWN: Mutex<Option<Color>> = Mutex::new(None);
+
+    /// The ground of the scheme that is on, if one is.
+    pub fn ground() -> Option<Color> {
+        let size = size_of::<HIGHCONTRASTW>() as u32;
+        let mut now = HIGHCONTRASTW {
+            cbSize: size,
+            ..Default::default()
+        };
+        // SAFETY: Windows writes this one structure, of the size it is told, and the pointer in it
+        // is never read.
+        let known =
+            unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, size, (&raw mut now).cast(), 0) };
+        if known == 0 || now.dwFlags & HCF_HIGHCONTRASTON == 0 {
+            return None;
+        }
+        // SAFETY: reads one number of the system's.
+        let [red, green, blue, _] = unsafe { GetSysColor(COLOR_WINDOW) }.to_le_bytes();
+        Some(Color(red, green, blue, 255))
+    }
+
+    /// Calls `changed` on the window's thread, which must be this one, whenever high contrast comes,
+    /// goes or takes another ground. tao tells a program only of light and dark.
+    pub fn watch(hwnd: HWND, changed: impl Fn() + 'static) {
+        *lock(&KNOWN) = ground();
+        let changed: *mut Changed = Box::into_raw(Box::new(Box::new(changed)));
+        // SAFETY: `hwnd` is this process's live main window, made by this thread. `changed` lives
+        // until the hook gives it back with the window's end.
+        if unsafe { SetWindowSubclass(hwnd, Some(hook), HOOK, changed as usize) } == 0 {
+            tracing::debug!("the window will not hear of high contrast");
+            // SAFETY: made above, and Windows did not take it.
+            drop(unsafe { Box::from_raw(changed) });
+        }
+    }
+
+    /// SAFETY: Windows alone calls it, on the window's thread, with what [`watch`] gave.
+    unsafe extern "system" fn hook(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        id: usize,
+        changed: usize,
+    ) -> LRESULT {
+        let changed = changed as *mut Changed;
+        match message {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE => {
+                let now = ground();
+                if std::mem::replace(&mut *lock(&KNOWN), now) != now {
+                    // SAFETY: alive until `WM_NCDESTROY`, the last message of a window.
+                    unsafe { (*changed)() };
+                }
+            }
+            WM_NCDESTROY => {
+                // SAFETY: the hook goes with this message and is not called again.
+                unsafe {
+                    RemoveWindowSubclass(hwnd, Some(hook), id);
+                    drop(Box::from_raw(changed));
+                }
+            }
+            _ => {}
+        }
+        // SAFETY: hands the message on, as it came.
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
     }
 }
 
@@ -356,6 +600,76 @@ mod caption {
                     attribute,
                     "the window caption keeps its system colour"
                 );
+            }
+        }
+    }
+}
+
+/// The icons Windows draws for the window on a screen of this scale, in pixels: the title bar's 16
+/// points and the taskbar's 24.
+#[cfg(any(windows, test))]
+fn icon_sizes(scale: f64) -> [i32; 2] {
+    [16.0, 24.0].map(|points: f64| (points * scale).round() as i32)
+}
+
+/// Gives the window the two drawings made for its screen (scripts/app-icons.mjs), as it is built and
+/// whenever it comes to a screen of another scale. Tauri hands Windows a single icon of 32 pixels,
+/// which the title bar shows shrunk and the taskbar blurred.
+#[cfg(windows)]
+pub fn wear_icons(window: &WebviewWindow, scale: f64) {
+    if let Ok(hwnd) = window.hwnd() {
+        icons::wear(hwnd.0, icon_sizes(scale));
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod icons {
+    use std::sync::Mutex;
+
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, GWLP_HINSTANCE, GetWindowLongPtrW, ICON_BIG, ICON_SMALL, IDI_APPLICATION,
+        IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, SendMessageW, WM_SETICON,
+    };
+
+    use crate::sync::lock;
+
+    /// The icons the window has from here, the small one and the big one. Each is this module's to
+    /// destroy once another has taken its place.
+    static WORN: Mutex<[usize; 2]> = Mutex::new([0; 2]);
+
+    pub fn wear(hwnd: *mut core::ffi::c_void, sizes: [i32; 2]) {
+        let mut worn = lock(&WORN);
+        for ((kind, size), worn) in [ICON_SMALL, ICON_BIG]
+            .into_iter()
+            .zip(sizes)
+            .zip(&mut *worn)
+        {
+            // SAFETY: `hwnd` is this process's live main window. The program that made it holds the
+            // app's icon under the number tauri-build gives it, `IDI_APPLICATION`'s. The answer is
+            // a new icon of this process, or null.
+            let icon = unsafe {
+                LoadImageW(
+                    GetWindowLongPtrW(hwnd, GWLP_HINSTANCE) as _,
+                    IDI_APPLICATION,
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    LR_DEFAULTCOLOR,
+                )
+            };
+            if icon.is_null() {
+                tracing::debug!(size, "the window keeps the icon Tauri gave it");
+                continue;
+            }
+            // SAFETY: this runs on the window's own thread, and the icon outlives its place there:
+            // it is destroyed below only once another one has it.
+            unsafe { SendMessageW(hwnd, WM_SETICON, kind as usize, icon as isize) };
+            let before = std::mem::replace(worn, icon as usize);
+            if before != 0 {
+                // SAFETY: made by `LoadImageW` above on an earlier call, not shared, and no longer
+                // the window's.
+                unsafe { DestroyIcon(before as _) };
             }
         }
     }
@@ -543,6 +857,27 @@ mod tests {
         assert_ne!(super::DEVELOPMENT_TITLE, "Ghost");
     }
 
+    #[test]
+    fn a_macs_lights_stand_in_the_middle_of_the_band_on_every_version() {
+        let lower = |major| super::lights_lower(Some(super::OsVersion::new(major, 0, 0)));
+        assert_eq!([lower(13), lower(15), lower(16)], [0.0; 3]);
+        assert_eq!([lower(26), lower(27)], [4.0; 2]);
+        assert_eq!(super::lights_lower(None), 0.0);
+    }
+
+    /// Windows shrinks or blurs a size the program's icon has no drawing for.
+    #[test]
+    fn the_icon_is_drawn_for_every_screen_scale_windows_offers() {
+        let file = include_bytes!("../icons/icon.ico");
+        let count = usize::from(u16::from_le_bytes([file[4], file[5]]));
+        let drawn: Vec<i32> = (0..count).map(|at| i32::from(file[6 + 16 * at])).collect();
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5] {
+            for size in super::icon_sizes(scale) {
+                assert!(drawn.contains(&size), "{size}px, at a scale of {scale}");
+            }
+        }
+    }
+
     /// The `--g-window` and `--g-fg-2` a CSS block sets, as Windows' 0x00BBGGRR.
     fn colorrefs(block: &str) -> [u32; 2] {
         ["--g-window", "--g-fg-2"].map(|name| {
@@ -621,19 +956,67 @@ mod tests {
         assert_eq!(seen.len(), ThemePreference::NAMES.len() * 2);
     }
 
-    /// A glass window gives its caption back to the system, so the material runs through it.
+    /// Glass is for dark: there the window gives its caption back to the system and leaves its page
+    /// clear, so the material runs through both. Light is opaque in every theme, and so is a window
+    /// with no material.
     #[test]
-    fn a_glass_caption_is_the_systems_and_an_opaque_one_is_painted() {
-        for palette in [ThemePreference::Aura, ThemePreference::Obsidian] {
-            for theme in [tauri::Theme::Dark, tauri::Theme::Light] {
+    fn only_a_dark_window_on_glass_shows_its_material() {
+        use tauri::Theme::{Dark, Light};
+        for name in ThemePreference::NAMES {
+            let palette: ThemePreference =
+                serde_json::from_value(serde_json::Value::String(name.to_owned())).unwrap();
+            for (theme, opaque) in [(Dark, true), (Light, true), (Light, false)] {
                 assert_eq!(
-                    super::caption_paint(palette, theme, true),
-                    super::caption_colors(palette, theme)
+                    super::caption_paint(palette, theme, opaque),
+                    super::caption_colors(palette, theme),
+                    "{name}"
                 );
+            }
+            assert_eq!(
+                super::caption_paint(palette, Dark, false),
+                [super::SYSTEM_COLOR, super::SYSTEM_COLOR],
+                "{name}"
+            );
+            assert_eq!(super::ground(palette, Dark).3, 0, "{name}");
+            assert_eq!(
+                super::ground(palette, Light),
+                super::window_color(palette, Light),
+                "{name}"
+            );
+        }
+    }
+
+    /// In high contrast the page wears the person's scheme, and so does what the window paints round
+    /// it: "Ghost ADE" stood in a theme's grey on the scheme's yellow caption, and on its blue one
+    /// nobody could read it.
+    #[test]
+    fn a_window_in_high_contrast_paints_nothing_of_its_own() {
+        use tauri::Theme::{Dark, Light};
+        let scheme = super::Color(255, 250, 239, 255);
+        for name in ThemePreference::NAMES {
+            let palette: ThemePreference =
+                serde_json::from_value(serde_json::Value::String(name.to_owned())).unwrap();
+            for (theme, opaque) in [(Dark, true), (Dark, false), (Light, true), (Light, false)] {
                 assert_eq!(
-                    super::caption_paint(palette, theme, false),
-                    [super::SYSTEM_COLOR, super::SYSTEM_COLOR]
+                    super::chrome(Some(scheme), palette, theme, opaque),
+                    super::Chrome {
+                        ground: scheme,
+                        caption: [super::SYSTEM_COLOR; 2],
+                    },
+                    "{name}"
                 );
+                let own = super::chrome(None, palette, theme, opaque);
+                assert_eq!(
+                    own.caption,
+                    super::caption_paint(palette, theme, opaque),
+                    "{name}"
+                );
+                // Only a dark page on glass is clear.
+                let clear = theme == Dark && !opaque;
+                assert_eq!(own.ground.3, if clear { 0 } else { 255 }, "{name}");
+                if !clear {
+                    assert_eq!(own.ground, super::window_color(palette, theme), "{name}");
+                }
             }
         }
     }

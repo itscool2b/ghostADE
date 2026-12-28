@@ -9,7 +9,7 @@ public import GhostWire
 public actor MockComputer {
     public nonisolated let hostId: String
     public nonisolated let hostName: String
-    public var look = Look(theme: "claude", appearance: "dark")
+    public var look = Look(theme: "aura", appearance: "system")
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
         "activity", "chat_accounts_v1",
@@ -252,7 +252,13 @@ public actor MockComputer {
             reply(re, .object([:]), to: id)
             await resolve(chat: chatId, option: request["option_id"]?.string)
         case "answer":
+            let answer = try? request["answer"]?.decode(UiAnswer.self)
+            // As a computer refuses an answer that cannot be taken: the form still waits.
+            if case .form(_, let values)? = answer, Self.json(values).contains("\"taken\"") {
+                return refuse(re, "invalid", "A project has that name already.", to: id)
+            }
             reply(re, .object([:]), to: id)
+            await settle(chat: chatId, answer: answer)
         case "create":
             let created = newChat(folder: request["folder_id"]?.string ?? "f1", agent: request["agent_id"]?.string)
             turns += 1
@@ -393,13 +399,33 @@ public actor MockComputer {
         var recent: [JSONValue] = []
         for chat in chats {
             if let request = chat.pending {
+                // Beside a title that does not hold it, as the computer sends it, and what else it holds.
+                let command = request.rawInput?["command"]?.string.flatMap { request.title.contains($0) ? nil : $0 }
+                var rest: [JSONValue] = []
+                if case .object(let input)? = request.rawInput {
+                    for (name, value) in input.sorted(by: { $0.key < $1.key })
+                    where name != "command" && value.string != request.title {
+                        rest.append(.object(["name": .string(name), "text": .string(value.string ?? Self.json(value))]))
+                    }
+                }
                 asking.append(
                     .object([
                         "chat_id": .string(chat.id),
                         "request": .object([
                             "id": .string(request.requestId), "kind": .string("permission"),
-                            "title": .string(request.title),
+                            "title": .string(request.title), "command": command.map(JSONValue.string) ?? .null,
+                            "partial": .bool(!rest.isEmpty), "rest": rest.isEmpty ? .null : .array(rest),
                             "options": (try? JSONValue.of(request.options)) ?? .array([]),
+                        ]),
+                    ]))
+            } else if let question = chat.question {
+                asking.append(
+                    .object([
+                        "chat_id": .string(chat.id),
+                        "request": .object([
+                            "id": .string(question.requestId), "kind": .string("question"),
+                            "title": .string(question.prompt.message), "partial": .bool(false),
+                            "prompt": (try? JSONValue.of(question.prompt)) ?? .null,
                         ]),
                     ]))
             } else if chat.summary.chat.status.isWorking {
@@ -482,18 +508,35 @@ public actor MockComputer {
 
     private func play(chat chatId: String, text: String) async {
         turns += 1
-        let script = Script.turn(chat: chatId, number: turns, text: text)
+        let turn = "\(chatId)-t\(turns)"
+        let question = Script.question(text, id: "\(turn)-q")
+        let script = question.map { Script.asks($0, turn: turn, text: text) }
+            ?? Script.turn(chat: chatId, number: turns, text: text).before
         status(chatId, .running, attention: false)
-        for event in script.before {
+        for event in script {
             try? await Task.sleep(for: pace)
-            if case .permissionRequested(let request) = event, let at = index(chatId) {
-                chats[at].pending = request
-                append(chatId, [event])
-                status(chatId, .running, attention: true)
-            } else {
-                append(chatId, [event])
+            append(chatId, [event])
+            guard let at = index(chatId) else { return }
+            switch event {
+            case .permissionRequested(let request): chats[at].pending = request
+            case .uiRequest(let request): chats[at].question = request
+            default: continue
             }
+            status(chatId, .running, attention: true)
         }
+    }
+
+    private func settle(chat chatId: String, answer: UiAnswer?) async {
+        guard let at = index(chatId), let request = chats[at].question else { return }
+        chats[at].question = nil
+        append(chatId, [.uiResolved(requestId: request.requestId, answer: answer, by: .user)])
+        status(chatId, .running, attention: false)
+        // Its turn names it: "c5-t2-q".
+        for event in Script.answered(answer, turn: String(request.requestId.dropLast(2))) {
+            try? await Task.sleep(for: pace)
+            append(chatId, [event])
+        }
+        status(chatId, .ready, attention: false)
     }
 
     private func resolve(chat chatId: String, option: String?) async {
@@ -503,7 +546,9 @@ public actor MockComputer {
         append(chatId, [.permissionResolved(requestId: request.requestId, decision: decision, by: .user)])
         status(chatId, .running, attention: false)
         let turn = turns
-        for event in Script.turn(chat: chatId, number: turn, text: "").after {
+        let kind = request.options.first { $0.optionId == option }?.kind
+        let refused = kind != .allowOnce && kind != .allowAlways
+        for event in Script.turn(chat: chatId, number: turn, text: "", refused: refused).after {
             try? await Task.sleep(for: pace)
             append(chatId, [event])
         }
@@ -515,6 +560,10 @@ public actor MockComputer {
         if let request = chats[at].pending {
             chats[at].pending = nil
             append(chatId, [.permissionResolved(requestId: request.requestId, decision: .cancelled, by: .turn)])
+        }
+        if let question = chats[at].question {
+            chats[at].question = nil
+            append(chatId, [.uiResolved(requestId: question.requestId, answer: nil, by: .turn)])
         }
         if let turn = chats[at].events.last?.turnId {
             append(chatId, [.turnEnded(turnId: turn, stopReason: .cancelled, usage: nil, durationMs: nil, recovered: false)])

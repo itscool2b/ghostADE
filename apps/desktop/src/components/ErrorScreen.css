@@ -1,7 +1,7 @@
 /*
  * Startup failure replaces the app (visual-language.md 6.21): the window's own colour or material,
- * a centred 600px column, the logo, a calm title over ghost-core's own words, the data folder in a
- * glass well that can be copied, and one line on what to do. Nothing here moves.
+ * a centred 560px column, the ghost, a calm title over ghost-core's own words, the data folder in a
+ * card that can be copied, and one line on what to do. Nothing here moves but the ghost's eyes.
  */
 
 .error-screen {
@@ -26,12 +26,18 @@
 
 .error-panel {
   display: grid;
-  gap: var(--g-space-24);
-  width: min(100%, 600px);
+  gap: var(--g-space-20);
+  width: min(100%, 560px);
 }
 
-.error-logo {
-  color: var(--g-fg-2);
+/* With words alone it is as wide as they are, so what is said stands in the middle of the window. */
+.error-panel:not(:has(> .error-well, > .notices)) {
+  width: fit-content;
+  max-width: min(100%, 560px);
+}
+
+.error-ghost {
+  width: 52px;
 }
 
 .error-message h1 {
@@ -44,10 +50,11 @@
 }
 
 .error-message p {
-  margin: var(--g-space-8) 0 0;
+  margin: var(--g-space-4) 0 0;
   color: var(--g-fg-2);
-  font-size: var(--g-text-prose);
-  line-height: var(--g-leading-prose);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  text-wrap: var(--g-balance);
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
@@ -63,11 +70,9 @@
 
 .error-well {
   overflow: hidden;
-  border-radius: var(--g-radius-14);
-  background-color: var(--g-glass-layer);
-  box-shadow:
-    var(--g-shadow-control),
-    inset 0 0 0 1px var(--g-glass-rim-strong);
+  border-radius: var(--g-radius-12);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .error-well-head {

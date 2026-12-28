@@ -200,7 +200,10 @@
     -webkit-user-select: none;
     user-select: none;
     cursor: default;
-    transition: background-color var(--g-dur-fast) var(--g-ease);
+    /* A word longer than its line (a branch, a folder, a server) goes on below, never out of its box.
+       What stands on one line ends in dots instead, and says so itself. */
+    overflow-wrap: break-word;
+    /* Its ground never eases: it would come in over the window's glass with the first content. */
   }
 
   /* Sentences end on a full last line, never on one orphaned word ("network." alone). */
@@ -217,11 +220,6 @@
 
   :root[data-glass="none"] body {
     background: var(--g-window);
-  }
-
-  ::selection {
-    background: var(--g-selection);
-    color: var(--g-fg-1);
   }
 
   :focus-visible {
@@ -404,7 +402,7 @@
 
   input[type="range"] {
     width: 140px;
-    accent-color: var(--g-fg-1);
+    accent-color: var(--g-accent-line);
   }
 
   input[type="checkbox"] {
@@ -860,7 +858,6 @@
   .facts {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 0 var(--g-space-16);
     border-top: 1px solid var(--g-line);
     font-size: var(--g-text-ui);
   }
@@ -871,7 +868,9 @@
     border-bottom: 1px solid var(--g-line);
   }
 
+  /* The line under a row runs through both columns, so the step between them is the name's own. */
   .facts dt {
+    padding-right: var(--g-space-16);
     color: var(--g-fg-3);
   }
 
@@ -897,6 +896,7 @@
     color: var(--g-fg-1);
     font-size: var(--g-text-code);
     line-height: var(--g-leading-code);
+    overflow-wrap: anywhere;
     -webkit-user-select: text;
     user-select: text;
   }
@@ -917,28 +917,10 @@
     gap: var(--g-space-8);
   }
 
-  /* A warning row (visual-language 6.8): a volt dot, the words, and its one action. */
+  /* What a launch has to say is the shared notice (.g-notice); its words can be copied. */
   .notice {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--g-space-8);
-    padding: var(--g-space-8) var(--g-space-12);
-    border: 1px dashed var(--g-line-strong);
-    border-radius: var(--g-radius-8);
-    color: var(--g-fg-2);
-    font-size: var(--g-text-ui);
-    line-height: var(--g-leading-ui);
     -webkit-user-select: text;
     user-select: text;
-  }
-
-  .notice-mark {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    margin-top: calc((var(--g-leading-ui) - var(--g-space-6)) / 2);
-    background: var(--g-volt);
-    border-radius: var(--g-radius-pill);
   }
 
   .notice-body {
@@ -953,10 +935,6 @@
   .notice-text {
     min-width: 0;
     overflow-wrap: anywhere;
-  }
-
-  .notice-action {
-    margin-left: calc(var(--g-space-12) * -1);
   }
 
   /* ---------- Stress view ---------- */
@@ -1046,5 +1024,19 @@
 
   :root[data-os="windows"] ::-webkit-scrollbar-corner {
     background-color: transparent;
+  }
+
+  /* An unseen scroller like any other, by which a bar's room is measured (lib/scrollBar.ts). */
+  .ui-bar-probe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 64px;
+    height: 8px;
+    overflow: hidden auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    visibility: hidden;
+    pointer-events: none;
   }
 }

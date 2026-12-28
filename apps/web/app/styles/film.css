@@ -1,0 +1,722 @@
+/*
+ * The film (home/Film.tsx): a day in the app, played in the app's own window. The pictures lie where
+ * they were taken, on a ground of 1440 by 900 points that the camera moves over, so they keep their
+ * whole points whatever is shown of them. A picture moves only as it does in the app: a pane from
+ * the window's edge, a note up from its place, a page unrolling from its head. None fades in over
+ * other words: it is there at once, or it covers what was.
+ */
+.features {
+  position: relative;
+  /* With what the statement keeps under itself, one section's room. */
+  padding-top: calc(var(--s-section) - clamp(var(--sp-6), 4vw, var(--sp-12)));
+}
+.features-head {
+  margin-bottom: var(--sp-10);
+  text-align: center;
+}
+
+/*
+ * One card: the window, its chapters and their words. With its heading it leaves a high window room
+ * for the part before it or after it, and it is never larger than the window can show whole.
+ */
+.film {
+  --rim: var(--sp-2);
+  --fits: calc((100svh - var(--s-nav-h) - 344px) * 1.6);
+  position: relative;
+  box-sizing: border-box;
+  width: min(100% - 2 * var(--s-gutter), max(76vw, 720px), max(var(--fits), 520px), var(--s-max));
+  margin-inline: auto;
+  padding: var(--rim);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+}
+.film-stage {
+  position: relative;
+}
+.film-perch {
+  position: absolute;
+  z-index: 1;
+  right: 6%;
+  bottom: calc(100% + var(--rim) - 4px);
+  width: 64px;
+}
+.film-frame {
+  position: relative;
+  aspect-ratio: 1.6;
+  overflow: clip;
+  border-radius: var(--r-md);
+  /* The ground between its pictures, which may part by a hair at a size of their own. */
+  background: var(--m-window);
+  box-shadow: 0 0 0 1px var(--s-rim);
+}
+
+/* ------------------------------------------------------------------ the picture without the film */
+
+.film-still {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  width: 100%;
+  height: auto;
+  max-width: none;
+}
+.film:has([value="window"]:checked) [data-still="window"],
+.film:has([value="browser"]:checked) [data-still="browser"],
+.film:has([value="terminal"]:checked) [data-still="terminal"],
+.film:has([value="changes"]:checked) [data-still="changes"],
+.film:has([value="project"]:checked) [data-still="project"],
+.film:has([value="environment"]:checked) [data-still="environment"],
+.film:has([value="dashboard"]:checked) [data-still="dashboard"],
+.film:has([value="appearance"]:checked) [data-still="appearance"] {
+  display: block;
+}
+
+/* ------------------------------------------------------------------------------ the camera */
+
+.film-fit,
+.film-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1440px;
+  height: 900px;
+  transform-origin: 0 0;
+}
+.film-fit {
+  transform: scale(var(--k));
+}
+.film-world {
+  transition: transform var(--glide) var(--s-camera);
+}
+/*
+ * An iPhone and an iPad cut a layer wider than 1280px into tiles, and while the camera moves they
+ * paint those that come into view too late: strips of the window stood empty. There the window is
+ * smaller and shown as much larger, so it is one layer, painted whole before it moves, with room for
+ * what stands over its edge. A layer has as many dots to a point as the screen: an iPad has two and
+ * most phones three, so an iPad's window is made as little smaller as will do.
+ */
+@supports (-webkit-touch-callout: none) {
+  .film-fit {
+    --less: 0.6666667;
+    transform: scale(calc(var(--k) / var(--less)));
+  }
+  .film-world {
+    zoom: var(--less);
+  }
+  @media (max-resolution: 2.5dppx) {
+    .film-fit {
+      --less: 0.86;
+    }
+  }
+}
+.film-take {
+  position: absolute;
+  inset: 0;
+}
+.film-take:is([data-state="comes"], [data-state="next"]) {
+  visibility: hidden;
+}
+
+/* ------------------------------------------------------------------------------ its pictures */
+
+.film-part {
+  position: absolute;
+  display: block;
+  height: var(--h);
+  opacity: 0;
+}
+.film-part img {
+  display: block;
+  width: 100%;
+  height: var(--h);
+  max-width: none;
+}
+.film-part[data-in] {
+  opacity: 1;
+}
+.film-part[data-coming="fade"][data-in] {
+  transition: opacity 160ms linear;
+}
+/* A page grows from its head, its round foot and its shade going down with it, and closes so. */
+.film-part[data-coming="unroll"] {
+  height: 64px;
+  overflow: clip;
+}
+.film-part[data-coming="unroll"][data-in] {
+  height: var(--h);
+  transition: height 460ms var(--s-glide);
+}
+.film-part[data-out] {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 380ms var(--s-swift),
+    opacity 0s 380ms;
+}
+/* A pane has its place at once, and slides into it from the window's edge. */
+.film-part:is([data-coming="right"], [data-coming="up"]) {
+  overflow: clip;
+  background: var(--m-window);
+}
+.film-part[data-coming="right"] img {
+  translate: 100% 0;
+}
+.film-part[data-coming="up"] img {
+  translate: 0 100%;
+}
+.film-part:is([data-coming="right"], [data-coming="up"])[data-in] img {
+  translate: none;
+  transition: translate 560ms var(--s-glide);
+}
+.film-part[data-coming="pop"] {
+  transform-origin: 14% 0;
+  scale: 0.86;
+}
+.film-part[data-coming="pop"][data-in] {
+  scale: none;
+  transition: scale 360ms var(--s-spring);
+}
+.film-part[data-coming="lift"] {
+  scale: 0.96;
+  translate: 0 16px;
+}
+.film-part[data-coming="lift"][data-in] {
+  scale: none;
+  translate: none;
+  transition:
+    scale 420ms var(--s-glide),
+    translate 420ms var(--s-glide);
+}
+/* The window turns from where the pointer pressed, as the app does. */
+.film-part[data-coming="turn"] {
+  clip-path: circle(0 at var(--turn));
+}
+.film-part[data-coming="turn"][data-in] {
+  clip-path: circle(1260px at var(--turn));
+  transition: clip-path 1250ms var(--s-draw);
+}
+/* What is written in it is uncovered bit by bit (Film.tsx), and its caret waits there before. */
+.film-part[data-coming="type"] {
+  opacity: 1;
+}
+.film-part > span {
+  display: block;
+  height: 100%;
+}
+.film-part > span:not([data-words]) {
+  visibility: hidden;
+}
+/* The caret of the field that is typed in. */
+.film-part > i {
+  position: absolute;
+  top: 14%;
+  left: 0;
+  width: 1.5px;
+  height: 72%;
+  background: var(--m-mark);
+  opacity: 0;
+}
+.film-part > i[data-on] {
+  opacity: 1;
+}
+/* It comes once the field it stands in has. */
+.film-part > i[data-on][data-waits] {
+  animation:
+    film-caret 1060ms steps(2, jump-none) 360ms infinite,
+    film-away 360ms;
+}
+@keyframes film-caret {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes film-away {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+.film-shade {
+  position: absolute;
+  inset: 0;
+  transition: background-color 160ms linear;
+}
+
+/* ------------------------------------------------------------------------------ the pointer */
+
+/* It takes its way across and its way down at paces of their own, so it goes in an arc. */
+.film-hand {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  transition:
+    translate var(--reach) cubic-bezier(0.5, 0, 0.14, 1),
+    opacity var(--d-base) linear;
+}
+.film-hand[data-on] {
+  opacity: 1;
+}
+.film-hand > span {
+  position: absolute;
+  scale: calc(var(--w) / 1440 / var(--k));
+  transition:
+    translate var(--reach) cubic-bezier(0.34, 0, 0.2, 1),
+    scale var(--glide) var(--s-camera);
+}
+.film-hand svg {
+  position: absolute;
+  display: block;
+  width: 22px;
+  max-width: none;
+  translate: -14.5% -10%;
+  overflow: visible;
+  fill: var(--s-ink);
+  stroke: var(--s-bg);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  transform-origin: 14.5% 10%;
+  transition: scale var(--d-press) var(--s-press);
+}
+.film-hand[data-down] svg {
+  scale: 0.82;
+  transition-duration: 90ms;
+}
+/* A ring where it presses. */
+.film-hand > span::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border: 2px solid var(--m-mark);
+  border-radius: 50%;
+  opacity: 0;
+}
+.film-hand[data-down] > span::before {
+  animation: film-ring 460ms var(--s-out);
+}
+@keyframes film-ring {
+  from {
+    opacity: 0.9;
+    scale: 0.3;
+  }
+  to {
+    opacity: 0;
+    scale: 1.15;
+  }
+}
+/* What it rests on. */
+.film-hit {
+  position: absolute;
+  background: var(--m-fill-hover);
+  animation: film-hit 140ms linear calc(var(--reach) - 170ms) backwards;
+}
+.film-hit[data-down] {
+  background: color-mix(in srgb, var(--m-mark) 16%, transparent);
+}
+@keyframes film-hit {
+  from {
+    opacity: 0;
+  }
+}
+/* What has just come about. */
+.film-glint {
+  position: absolute;
+  background: color-mix(in srgb, var(--m-accent) 30%, transparent);
+  opacity: 0;
+  animation: film-glint 1700ms var(--s-swift) 260ms;
+}
+@keyframes film-glint {
+  18% {
+    opacity: 1;
+  }
+}
+/* Annotate's outline and what it says of the part, as the app draws them on a page. */
+.film-outline {
+  --ends: 2px 8px;
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--m-blue);
+  border-radius: var(--r-xs);
+  outline: 1px solid var(--m-window);
+  background: color-mix(in srgb, var(--m-mark) 10%, transparent);
+}
+.film-outline b {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -2px;
+  padding: var(--ends);
+  border-radius: var(--r-pill);
+  background: var(--m-blue);
+  color: var(--m-on-ink);
+  font-size: 0.6875em;
+  line-height: var(--l-1);
+  font-weight: var(--s-heavy);
+  white-space: pre;
+}
+
+/* ------------------------------------------------------------------------------ its chapters */
+
+.film-foot {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+}
+.film-names {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.film-names label {
+  display: grid;
+  align-content: center;
+  gap: var(--sp-2);
+  min-height: var(--sp-10);
+  border-radius: var(--r-xs);
+  color: var(--s-ink);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+  cursor: pointer;
+}
+.film-names label:has(:checked) {
+  color: var(--s-blue);
+}
+.film-names label:has(:focus-visible) {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+.film-line {
+  display: block;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background: var(--s-pale);
+  overflow: clip;
+}
+.film-names label:hover .film-line {
+  background: var(--s-line-strong);
+}
+.film-names label:has(:checked) .film-line:empty {
+  background: var(--s-mark);
+}
+.film-line i {
+  display: block;
+  height: 100%;
+  background: var(--s-mark);
+  transform-origin: 0 50%;
+  animation: film-line linear both;
+}
+/* While the film is held nothing in it goes on by itself, its caret neither. */
+.film-line i[data-hold],
+.film-frame[data-held] .film-part > i {
+  animation-play-state: paused;
+}
+@keyframes film-line {
+  from {
+    transform: scaleX(0);
+  }
+}
+.film-say {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-6);
+  margin-top: var(--sp-1);
+}
+.film-notes {
+  display: grid;
+  align-items: center;
+}
+.film-note {
+  grid-area: 1 / 1;
+  color: var(--s-soft);
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  text-wrap: pretty;
+  opacity: 0;
+  visibility: hidden;
+}
+.film-note strong {
+  color: var(--s-ink);
+  font-weight: var(--s-heavy);
+}
+.film:has([value="window"]:checked) #about-window,
+.film:has([value="browser"]:checked) #about-browser,
+.film:has([value="terminal"]:checked) #about-terminal,
+.film:has([value="changes"]:checked) #about-changes,
+.film:has([value="project"]:checked) #about-project,
+.film:has([value="environment"]:checked) #about-environment,
+.film:has([value="dashboard"]:checked) #about-dashboard,
+.film:has([value="appearance"]:checked) #about-appearance {
+  opacity: 1;
+  visibility: visible;
+}
+.film-hold {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--s-bg);
+  color: var(--s-ink);
+  cursor: pointer;
+}
+.film-hold:hover {
+  background: var(--s-chosen);
+}
+.film-hold:focus-visible {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+.film-hold .glyph {
+  width: 16px;
+  height: 16px;
+}
+@media (pointer: coarse) {
+  .film-names label {
+    min-height: var(--s-target);
+  }
+  /* As large to the finger as it has to be, and drawn no larger than for a pointer. */
+  .film-hold {
+    width: var(--s-target);
+    height: var(--s-target);
+    border: 4px solid transparent;
+    background-clip: padding-box;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .film-names label,
+  .film-line {
+    transition:
+      color var(--d-fast) var(--s-swift),
+      background-color var(--d-fast) var(--s-swift);
+  }
+  .film-note {
+    translate: 0 var(--sp-3);
+    transition:
+      opacity 120ms linear,
+      translate 0s 120ms,
+      visibility 0s 120ms;
+  }
+  .film:has([value="window"]:checked) #about-window,
+  .film:has([value="browser"]:checked) #about-browser,
+  .film:has([value="terminal"]:checked) #about-terminal,
+  .film:has([value="changes"]:checked) #about-changes,
+  .film:has([value="project"]:checked) #about-project,
+  .film:has([value="environment"]:checked) #about-environment,
+  .film:has([value="dashboard"]:checked) #about-dashboard,
+  .film:has([value="appearance"]:checked) #about-appearance {
+    translate: none;
+    /* Once the one before it has gone. */
+    transition:
+      opacity var(--d-base) linear 120ms,
+      translate var(--d-slow) var(--s-expo) 120ms,
+      visibility 0s 120ms;
+  }
+  .film-hold {
+    transition:
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .film-hold:active {
+    scale: 0.92;
+  }
+}
+
+/* It comes up to its size as it comes onto the screen, and stands there before the ghost lands. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .film {
+      transform-origin: 50% 0;
+      animation: film-grow var(--s-draw) both;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 52%;
+    }
+  }
+}
+@keyframes film-grow {
+  from {
+    scale: 0.9;
+  }
+}
+
+/*
+ * Narrower, its words are smaller, so that each chapter's stand on one line down to an iPad mini, and
+ * its names as far from each other whatever their length.
+ */
+@media (max-width: 1099px) {
+  .film-names {
+    grid-template-columns: repeat(8, auto);
+  }
+  .film-note {
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+}
+/*
+ * On a window that is wider than high the chapters stand beside the app's, each under its line, so
+ * that the heading, the names, the words and the film are all there at once.
+ */
+@media (min-width: 1000px) and (min-height: 480px) and (max-height: 1180px) {
+  .features-head {
+    text-align: start;
+  }
+  .film {
+    /* What is left of the window under its bar and the heading, with some air. */
+    --high: max(100svh - var(--s-nav-h) - 232px, 400px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(var(--high) * 1.6, 100% - clamp(200px, 22vw, 280px));
+    width: min(100% - 2 * var(--s-gutter), var(--s-max));
+  }
+  .film-stage {
+    grid-area: 1 / 2;
+  }
+  .film-foot {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    padding: var(--sp-3) var(--sp-5) var(--sp-2) var(--sp-3);
+  }
+  .film-names {
+    flex: 1;
+    grid-template: repeat(8, minmax(34px, 1fr)) / minmax(0, 1fr);
+    gap: 0;
+    max-height: calc(8 * var(--sp-12));
+  }
+  .film-names label {
+    align-content: start;
+    min-height: 0;
+  }
+  .film-say,
+  .film-notes {
+    align-items: end;
+  }
+  .film-say {
+    gap: var(--sp-3);
+    margin-top: auto;
+    padding-top: var(--sp-3);
+  }
+  .film-note {
+    font-size: var(--t-2);
+    line-height: var(--l-2);
+  }
+  .film-note strong {
+    display: block;
+    margin-bottom: var(--sp-1);
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+}
+/* On a phone the chapters are lines to press, and their words stand under them in two parts. */
+@media (max-width: 743px), (max-width: 999px) and (max-height: 560px), (max-height: 479px) {
+  /* At the end of the card, clear of the heading's last line on the narrowest phone. */
+  .film-perch {
+    right: 0;
+    bottom: calc(100% + var(--rim) - 3px);
+    width: 52px;
+  }
+  .film-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  }
+  .film-names {
+    grid-template: auto / repeat(8, minmax(0, 1fr));
+    gap: 0;
+  }
+  .film-names label {
+    align-content: center;
+    min-height: var(--s-target);
+    padding-right: var(--sp-1);
+  }
+  .film-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* The button stands by the lines, and the words have the whole width under them. */
+  .film-say {
+    display: contents;
+  }
+  .film-hold {
+    grid-area: 1 / 2;
+    margin-left: var(--sp-1);
+  }
+  .film-notes {
+    grid-area: 2 / 1 / auto / span 2;
+  }
+  .film-note {
+    font-size: var(--t-2);
+    line-height: var(--l-2);
+  }
+  .film-note strong {
+    display: block;
+    margin-bottom: var(--sp-1);
+    font-size: var(--t-4);
+    line-height: var(--l-4);
+  }
+}
+/* Held upright it shows the app in a window that stands upright too, as high as there is room. */
+@media (max-width: 743px) and (max-aspect-ratio: 4 / 3) {
+  .film {
+    --fits: calc((100svh - var(--s-nav-h) - 160px) / 1.2);
+    width: min(100% - 2 * var(--s-gutter), max(var(--fits), 280px), 440px);
+  }
+  .film-frame {
+    aspect-ratio: 5 / 6;
+  }
+}
+/* Where the card is as wide as the page's column, the heading stands at its edge. */
+@media (max-width: 500px) {
+  .features-head {
+    text-align: start;
+  }
+}
+/* On its side the words stand beside the app, and all of it is as high as the window. */
+@media (max-width: 999px) and (max-height: 560px) and (min-aspect-ratio: 4 / 3),
+  (max-height: 479px) and (min-aspect-ratio: 4 / 3) {
+  .features-head {
+    text-align: start;
+  }
+  .film {
+    --high: max(100svh - var(--s-nav-h) - var(--sp-10), 180px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(var(--high) * 1.6, 100% - 200px);
+    width: min(100% - 2 * var(--s-gutter), var(--s-max));
+    /* What a finger presses is at its head there, and has its full size from the first. */
+    animation: none;
+  }
+  .film-stage {
+    grid-area: 1 / 2;
+  }
+  .film-foot {
+    grid-area: 1 / 1;
+    grid-template-rows: auto 1fr;
+    padding: 0 var(--sp-4) 0 var(--sp-2);
+  }
+  .film-notes {
+    align-self: start;
+    align-items: start;
+  }
+}
+
+/* High contrast paints over the lines, which say what is on: there the one that is on is thick. */
+@media (forced-colors: active) {
+  .film-line {
+    forced-color-adjust: none;
+    background: linear-gradient(CanvasText 0 0) center / 100% 1px no-repeat;
+  }
+  .film-hold {
+    border: 1px solid ButtonBorder;
+  }
+  .film-names label:has(:checked) .film-line:empty,
+  .film-line i {
+    background: Highlight;
+  }
+}

@@ -3,6 +3,7 @@ import "../styles.css";
 import "../ui-tokens.css";
 import "../shell.css";
 import "../components/setup/setup.css";
+import "./alone";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Availability, TerminalChunk } from "../bindings";
@@ -10,6 +11,7 @@ import { CloneProject } from "../components/setup/CloneProject";
 import { InstallAgent } from "../components/setup/InstallAgent";
 import type { CloneApi, InstallApi } from "../lib/setup-actions/api";
 import { cloneFixture } from "./cloneFixture";
+import { CORE_MS, LATE } from "./late";
 
 if (import.meta.env.DEV) {
   const calls: string[] = [];
@@ -98,11 +100,12 @@ if (import.meta.env.DEV) {
   function Preview() {
     const [mounted, setMounted] = useState(true);
     const [availability, setAvailability] = useState<Availability>(MISSING);
-    // Detection after the installer, as the agents list would report it.
-    const refresh = () => {
+    // Detection after the installer, as the agents list would report it. &late: as late as the app's.
+    const refresh = async () => {
       calls.push("refresh");
       reads = 0;
-      if (ends === "unchecked") return Promise.resolve(false);
+      if (LATE) await new Promise((done) => setTimeout(done, CORE_MS));
+      if (ends === "unchecked") return false;
       if (ends === "ready")
         setAvailability({ state: "ready", version: "Pi 1.0.2", path: "C:/Users/fixture/pi.cmd" });
       if (ends === "undetected")
@@ -110,7 +113,7 @@ if (import.meta.env.DEV) {
           state: "broken",
           reason: "The shell shim has no supported package bin.",
         });
-      return Promise.resolve(true);
+      return true;
     };
     return (
       <main className="g-root setup-shell" style={{ display: "block", padding: 40 }}>

@@ -1,14 +1,16 @@
 /** Real browser checks against development-only protocol fixtures. No agent processes or prompts. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
+import { takeClock } from "./clock.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
+import { painted, paints } from "./painted.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /**
  * Finished turns fold their work under "Worked for" (owner, 4 November 2026). Checks that reach
@@ -19,23 +21,1979 @@ const openWork = async (page) => {
   for (let left = await closed.count(); left > 0; left -= 1) await closed.first().click();
 };
 
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+/**
+ * Types into a field and goes on before the page has had a moment: presses `key` in the same task,
+ * or waits `ms` and says which of `rows` stand. From out here every key comes after the page has
+ * settled, and what a list offers between a letter and its answer is never seen.
+ */
+const typeAtOnce = (field, text, { key, ms, rows }) =>
+  field.evaluate(
+    async (node, { text, key, ms, rows }) => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(node), "value").set.call(node, text);
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+      await Promise.resolve();
+      if (key)
+        node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      if (!rows) return null;
+      await new Promise((done) => setTimeout(done, ms));
+      return [...document.querySelectorAll(rows)].map((row) => row.textContent);
+    },
+    { text, key, ms, rows },
   );
 
+/**
+ * Opens Search, types and presses Enter before it is drawn, and types on where there is more. False
+ * where it had been drawn by then.
+ */
+const enterAtOnce = (page, text, ...more) =>
+  page.evaluate(
+    async ([text, ...more]) => {
+      const press = (node, key, held) =>
+        node.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...held }),
+        );
+      press(document.activeElement ?? document.body, "k", { code: "KeyK", ctrlKey: true });
+      const field = () => document.querySelector('.command-palette [role="combobox"]');
+      while (!field()) await new Promise((done) => setTimeout(done));
+      const type = async (words) => {
+        const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+        set.call(field(), words);
+        field().dispatchEvent(new Event("input", { bubbles: true }));
+        await Promise.resolve();
+      };
+      if (text) await type(text);
+      const waits = field().closest("[data-waits]") !== null;
+      press(field(), "Enter");
+      for (const words of more) await type(words);
+      return waits;
+    },
+    [text, ...more],
+  );
+
+/**
+ * A reader's way to the top: their wheel, then the jump. Without the wheel a page of history that
+ * is still settling (up to 200 ms, longer on a busy machine) puts its own reading position back.
+ */
+const toTop = (log) =>
+  log.evaluate((node) => {
+    node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
+    node.scrollTop = 0;
+  });
+
+/**
+ * Settings opens over the chats, which stay mounted behind it and hidden (App.tsx). What the first
+ * frame after it shows: where the log stands, and the rows in view with the room between them.
+ * `meanwhile` is an event sent to the fixture while they are hidden.
+ */
+const behindSettings = async (page, meanwhile) => {
+  await page.evaluate(paints);
+  return page.evaluate(async (meanwhile) => {
+    const chats = document.getElementById("root").firstElementChild;
+    const log = document.querySelector('[data-testid="transcript"]');
+    const list = document.querySelector('[data-testid="virtual-transcript"]');
+    const look = () => {
+      const view = log.getBoundingClientRect();
+      const rows = [...list.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ index: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+        .filter(({ box }) => box.bottom > view.top && box.top < view.bottom)
+        .sort((a, b) => a.index - b.index);
+      return {
+        top: Math.round(log.scrollTop),
+        below: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop),
+        rows: rows.map(({ index, box }) => [index, Math.round(box.top - view.top)]),
+        room: rows
+          .slice(1)
+          .map(({ index, box }, at) =>
+            index === rows[at].index + 1 ? Math.round(box.top - rows[at].box.bottom) : null,
+          ),
+        last: rows.at(-1)?.index === Number(list.dataset.rowCount) - 1,
+      };
+    };
+    const left = look();
+    chats.hidden = true;
+    for (let frame = 0; frame < 3; frame++) await window.painted();
+    if (meanwhile) {
+      window.dispatchEvent(new CustomEvent(meanwhile));
+      await new Promise((done) => setTimeout(done, 400));
+    }
+    chats.hidden = false;
+    await window.painted();
+    const first = look();
+    await new Promise((done) => setTimeout(done, 400));
+    return { left, first, later: look() };
+  }, meanwhile);
+};
+
+/**
+ * Until the chat has neither moved nor grown for `frames` frames; false after eight seconds of it. A
+ * press goes into it only then: "Latest" can come up under the pointer between press and release,
+ * faster than a hand would be, and takes the release.
+ */
+const rests = (page, frames = 12) =>
+  page.getByTestId("transcript").evaluate(async (log, frames) => {
+    const began = performance.now();
+    let last = "";
+    for (let still = 0; still < frames; still += 1) {
+      if (performance.now() - began > 8000) return false;
+      await new Promise(requestAnimationFrame);
+      const now = `${log.scrollTop} ${log.scrollHeight}`;
+      if (now !== last) still = 0;
+      last = now;
+    }
+    return true;
+  }, frames);
+
+/**
+ * How often the computer gave a page no frame for 150 ms, by the times of those it painted: GitHub's
+ * Macs do now and then. What closes takes 180, and goes less than a pixel in the last twenty. Whoever
+ * sees nothing of a way then asks for it once more, for nobody could have.
+ */
+const stops = (times) => times.filter((at, nth) => at - times[nth - 1] > 150).length;
+
+/**
+ * While `act` gives a row another height, the rows below go along (VirtualRows.tsx): in every
+ * painted frame each stands eight pixels under the one before it, and under one that glides open or
+ * closed by as much of the eight as it shows of itself, so that nothing jumps at either end. Gives
+ * the heights the list goes through on its way, and how often the computer stopped meanwhile.
+ */
+async function rowsGoAlong(page, act, what) {
+  const reading = () => {
+    window.__astray = [];
+    window.__heights = [];
+    window.__times = [];
+    return () => {
+      window.__times.push(performance.now());
+      window.__heights.push(
+        document.querySelector('[data-testid="virtual-transcript"]').offsetHeight,
+      );
+      const rows = [...document.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ row, at: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+        .sort((a, b) => a.at - b.at);
+      rows.forEach(({ at, box }, nth) => {
+        const before = rows[nth - 1];
+        if (before?.at !== at - 1) return;
+        const { reveal, rowKey } = before.row.dataset;
+        const clip = before.row.querySelector(".chat-reveal-clip");
+        const glides = reveal === "open" || reveal === "close";
+        const room = glides ? (8 * clip.clientHeight) / clip.scrollHeight : 8;
+        const stands = box.top - before.box.bottom;
+        if (Math.abs(stands - room) > 1) window.__astray.push([rowKey, Math.round(stands)]);
+      });
+    };
+  };
+  await page.evaluate(painted(reading));
+  await act();
+  await settled(page);
+  await page.waitForTimeout(250);
+  assert.deepEqual(
+    await page.evaluate(() => window.__astray),
+    [],
+    `${what}: a painted frame has the rows below somewhere else`,
+  );
+  const heights = await page.evaluate(() => window.__heights);
+  const ends = [heights[0], heights.at(-1)];
+  assert.notEqual(ends[0], ends[1], `${what}: the list is as high as before`);
+  return {
+    between: new Set(heights.filter((at) => at > Math.min(...ends) && at < Math.max(...ends))),
+    stopped: stops(await page.evaluate(() => window.__times)),
+  };
+}
+
+/**
+ * Whatever changes a row's height, gliding or at once. The chat fits its window here, and what
+ * opens in it leaves the person's message where it was: until 24 December 2026 the list then took
+ * itself to be scrolled, and the message was gone.
+ */
+async function rowsMakeRoom(page) {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const calm = reducedMotion === "reduce";
+    await page.emulateMedia({ colorScheme: "light", reducedMotion });
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await openWork(page);
+    const stretch = page.getByTestId("tool-group").last();
+    await stretch.click();
+    const call = page.locator('[data-test-kind="tool"] summary').last();
+    const thought = page.getByTestId("thought-toggle").last();
+    const work = page.getByTestId("worked-for").last();
+    await call.waitFor();
+    await settled(page);
+    for (const [what, part] of [
+      ["a call's output opens", call],
+      ["a call's output closes", call],
+      ["reasoning opens", thought],
+      ["reasoning closes", thought],
+      ["a stretch of calls closes", stretch],
+      ["a stretch of calls opens", stretch],
+      ["a turn's work closes", work],
+      ["a turn's work opens", work],
+    ]) {
+      const name = `${what}, motion ${reducedMotion}`;
+      let seen = await rowsGoAlong(page, () => part.click(), name);
+      for (let turn = 0; turn < 5 && !calm && !seen.between.size && seen.stopped; turn += 1) {
+        console.log(`${name}: the computer stood still meanwhile, once more`);
+        await rowsGoAlong(page, () => part.click(), `${name}, and back`);
+        seen = await rowsGoAlong(page, () => part.click(), name);
+      }
+      assert.equal(seen.between.size > 0, !calm, `${name}: it goes by ${[...seen.between]}`);
+      assert.ok(
+        await page.locator('.chat-segment[data-item="user"]').isVisible(),
+        `${what}: the person's message above it is gone`,
+      );
+      assert.equal(
+        await page.getByTestId("sticky-prompt").count(),
+        0,
+        `${what}: a chat that does not scroll says where its message is`,
+      );
+    }
+  }
+  await page.goto(`${url}/?preview=diff`);
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  await rests(page);
+  for (const name of ["Show 26 more lines", "Show fewer lines"])
+    await rowsGoAlong(page, () => page.getByRole("button", { name, exact: true }).click(), name);
+}
+
+/** Before the page's own scripts: what a ResizeObserver tells can wait, as it does for a frame. */
+function sizesMayWait() {
+  const Observer = window.ResizeObserver;
+  window.__sizes = null;
+  window.ResizeObserver = class extends Observer {
+    constructor(tell) {
+      super((...told) => {
+        if (window.__sizes) window.__sizes.push(() => tell(...told));
+        else tell(...told);
+      });
+    }
+  };
+}
+
+/**
+ * In the page: after the next press no frame is given for 600 ms, as on a computer that stands
+ * still, and timers run on. "on its way" that is from the fourth frame on, and the page's timeline
+ * stands still as well, as it does between two frames. "at its end" it is once nothing glides any
+ * more, and what the rows have grown by since the fourth frame is not told yet.
+ */
+function framesComeLate(when) {
+  const { requestAnimationFrame: ask, cancelAnimationFrame: take } = window;
+  const held = new Map();
+  let holds = false;
+  window.__framesHeld = true;
+  window.requestAnimationFrame = (callback) => {
+    const id = ask((time) => {
+      if (holds) held.set(id, callback);
+      else callback(time);
+    });
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    held.delete(id);
+    take(id);
+  };
+  const goOn = () => {
+    delete document.timeline.currentTime;
+    Object.assign(window, { requestAnimationFrame: ask, cancelAnimationFrame: take });
+    holds = false;
+    for (const callback of held.values()) ask(callback);
+    // The rows are measured after all of them.
+    ask(() => {
+      const sizes = window.__sizes ?? [];
+      window.__sizes = null;
+      for (const tell of sizes) tell();
+      window.__framesHeld = false;
+    });
+  };
+  const stop = () => {
+    const now = document.timeline.currentTime;
+    if (when === "on its way")
+      Object.defineProperty(document.timeline, "currentTime", {
+        configurable: true,
+        get: () => now,
+      });
+    holds = true;
+    setTimeout(goOn, 600);
+  };
+  const glides = () => document.querySelector('[data-testid="transcript"] [data-reveal]') !== null;
+  const over = new MutationObserver(() => {
+    if (glides()) return;
+    over.disconnect();
+    stop();
+  });
+  const fourth = () => {
+    if (when === "on its way") return stop();
+    window.__sizes = [];
+    over.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["data-reveal"],
+    });
+  };
+  const after = (frames) => ask(() => (frames > 1 ? after(frames - 1) : fourth()));
+  addEventListener("click", () => after(4), { once: true, capture: true });
+}
+
+/**
+ * What is opened in a chat opens under the line that was pressed (lib/chat/opening.ts), read in
+ * every painted frame at the end of a chat. The line stays where it is while there is room under
+ * it. For something longer it goes up, one way and no further than a quarter of the pane. Closing
+ * brings back the same view, and the chat follows its end again. Until 26 December 2026 a chat that
+ * stood at its end stayed there, and the line went up and away.
+ */
+async function pressedLineStays(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 960, height: 640 });
+  const reading = () => {
+    window.__stands = [];
+    window.__pressed = null;
+    document.addEventListener(
+      "click",
+      ({ target }) => {
+        window.__pressed = target.closest("[data-row-key]");
+      },
+      true,
+    );
+    // By its row: "Show 26 more lines" goes down with the lines it shows.
+    return () => {
+      const log = document.querySelector('[data-testid="transcript"]');
+      if (!log?.clientHeight || !window.__pressed?.isConnected) return;
+      window.__stands.push({
+        at: performance.now(),
+        line: window.__pressed.getBoundingClientRect().top,
+        below: log.scrollHeight - log.clientHeight - log.scrollTop,
+        latest: document.querySelector('[data-testid="jump-latest"]') !== null,
+      });
+    };
+  };
+  await page.addInitScript(sizesMayWait);
+  await page.addInitScript({ content: painted(reading) });
+  const log = page.getByTestId("transcript");
+  const end = async () => {
+    await log.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await rests(page);
+  };
+  const below = () =>
+    log.evaluate((node) => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+  /** How deep in the pane a line stands: 0 is its top, 1 its foot. Its prompt's own line is in it. */
+  const depth = async ({ line }) => {
+    const pane = await page.locator(".chat-transcript-shell").boundingBox();
+    return (line - pane.y) / pane.height;
+  };
+  /** With `late` its frames are held back for a while (framesComeLate). */
+  const film = async (line, late = null) => {
+    if (late) await page.evaluate(framesComeLate, late);
+    const box = await line.boundingBox();
+    const from = await line.evaluate(
+      (node) => node.closest("[data-row-key]").getBoundingClientRect().top,
+    );
+    await page.evaluate(() => {
+      window.__stands.length = 0;
+      window.__pressed = null;
+    });
+    await page.mouse.click(box.x + 24, box.y + box.height / 2);
+    await settled(page);
+    if (late) await page.waitForFunction(() => window.__framesHeld === false);
+    // It has come to rest by then, for the list as well (REST_MS in VirtualRows.tsx).
+    await page.waitForTimeout(600);
+    await rests(page);
+    const stands = await page.evaluate(() => [...window.__stands]);
+    assert.ok(stands.length > 5, "the line that was pressed is gone");
+    return [{ line: from }, ...stands];
+  };
+  /** How far the line went, and how far against its way or in one frame. */
+  const way = (stands) => {
+    const steps = stands.slice(1).map(({ line }, at) => line - stands[at].line);
+    const went = stands.at(-1).line - stands[0].line;
+    return {
+      went: Math.round(went),
+      back: Math.round(
+        Math.max(
+          0,
+          ...steps.map((step) => (went === 0 ? Math.abs(step) : -Math.sign(went) * step)),
+        ),
+      ),
+    };
+  };
+  /** The agent writes on: another turn, or one more call and a few words in the one it works on. */
+  const writes = (turn, works = false) =>
+    page.evaluate(
+      async ([turn, works]) => {
+        const { ev } = await import("/src/lib/chat/testing.ts");
+        const lines = Array.from({ length: works ? 5 : 12 }, () => "The agent goes on.");
+        const call = { kind: "read", title: "Read src/App.tsx", status: "completed" };
+        const words = ev.message(`${turn}-answer`, lines.join("\n\n"));
+        const detail = works
+          ? [ev.message(`${turn}-so-far`, "One more."), ev.toolCall(`${turn}-call`, call), words]
+          : [ev.turnStarted(turn), ev.user(`${turn}-user`, "Go on."), words, ev.turnEnded(turn)];
+        window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+      },
+      [turn, works],
+    );
+  const fold = page.getByTestId("worked-for").last();
+  const stretch = page.getByTestId("tool-group").last();
+  // Without motion the list goes along in one step, whatever is opened: one part and a long one.
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    const calm = reducedMotion === "reduce";
+    await page.emulateMedia({ colorScheme: "light", reducedMotion });
+    const what = (part) => `${engine}, motion ${reducedMotion}: ${part}`;
+
+    // A chat's last turn, part by part. All of it finds its place under the line.
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    const parts = [
+      ["a turn's work", fold],
+      ["a stretch of calls", stretch],
+      ["a call", page.locator('[data-test-kind="tool"] summary').last()],
+      ["a thought", page.getByTestId("thought-toggle").last()],
+    ];
+    for (const [part, line] of parts.slice(0, calm ? 1 : undefined)) {
+      await end();
+      const opens = await film(line);
+      assert.deepEqual(way(opens), { went: 0, back: 0 }, what(`${part} opens and moves its line`));
+      const closes = await film(line);
+      assert.deepEqual(
+        way(closes),
+        { went: 0, back: 0 },
+        what(`${part} closes and moves its line`),
+      );
+      const { below, latest } = closes.at(-1);
+      assert.deepEqual([Math.round(below), latest], [0, false], what(`${part} closes: its end`));
+      // What is inside is next.
+      if (line === fold || line === stretch) await line.click();
+      await settled(page);
+    }
+
+    // More than the pane holds: up to a quarter of it, and back.
+    const long = [
+      ["outcomes", "a long turn", fold, []],
+      [
+        "diff",
+        "a long change",
+        page.getByRole("button", { name: /^Show .* lines$/ }),
+        [fold, stretch],
+      ],
+    ];
+    for (const [mode, part, line, inside] of long.slice(0, calm ? 1 : undefined)) {
+      await page.goto(`${url}/?preview=${mode}`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      for (const over of inside) if (await over.count()) await over.click();
+      await settled(page);
+      await end();
+      const opens = await film(line);
+      const up = way(opens);
+      assert.ok(up.went < -40 && up.back <= 1, what(`${part} goes ${JSON.stringify(up)}`));
+      // Only once it has come to rest does the chat say that its end is elsewhere.
+      if (mode === "diff")
+        assert.ok(!opens.some(({ latest }) => latest), what(`${part} brings up Latest on its way`));
+      else {
+        const ends = await depth(opens.at(-1));
+        assert.ok(
+          Math.abs(ends - 0.25) < 0.01,
+          what(`${part} has its line at ${ends} of the pane`),
+        );
+      }
+      const down = way(await film(line));
+      assert.deepEqual(
+        [down.went, down.back <= 1],
+        [-up.went, true],
+        what(`${part} closes to another view: ${JSON.stringify(down)}`),
+      );
+      if (calm || mode === "diff") continue;
+      // A slow computer is busy with it, or with something else on the way: the list still goes
+      // along to its end, and glides there once there is something to see.
+      for (const when of ["as it is pressed", "on the way"]) {
+        let places;
+        let turns = 5;
+        do {
+          await page.evaluate((onTheWay) => {
+            const busy = () => {
+              const until = performance.now() + 700;
+              while (performance.now() < until);
+            };
+            // Between two frames, once one that was painted has shown the line on its way.
+            const goes = () => {
+              const [first, ...later] = window.__stands;
+              if (later.some(({ line }) => Math.abs(line - first.line) > 1)) setTimeout(busy);
+              else requestAnimationFrame(goes);
+            };
+            addEventListener("click", onTheWay ? goes : busy, { once: true });
+          }, when === "on the way");
+          const late = await film(line);
+          assert.equal(way(late).went, up.went, what(`${part}, busy ${when}, goes another way`));
+          places = new Set(late.map(({ line }) => Math.round(line)));
+          // Its own stop is among the frames only where one was painted before it.
+          const own = when === "on the way" ? 1 : 0;
+          const more = stops(late.slice(1).map(({ at }) => at)) > own;
+          turns = places.size < 3 && more ? turns - 1 : 0;
+          if (turns)
+            console.log(what(`${part}, busy ${when}: it stood still by itself, once more`));
+          await film(line);
+        } while (turns > 0);
+        assert.ok(places.size > 2, what(`${part}, busy ${when}, jumps: ${[...places]}`));
+      }
+      // Until 27 December 2026 the timer that says "it is open" could come before the last step, or
+      // before the rows that came into view had their height: the list stood wherever that was.
+      for (const when of ["on its way", "at its end"]) {
+        const held = way(await film(line, when));
+        assert.equal(held.went, up.went, what(`${part} stops short when its frames wait ${when}`));
+        await film(line);
+      }
+    }
+    if (calm) continue;
+
+    // The agent writes on: whoever has something open reads that, whoever closed it follows again.
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    const reads = await film(fold);
+    await writes("later");
+    await rests(page);
+    const later = await page.evaluate(() => window.__stands.at(-1));
+    assert.equal(
+      Math.round(later.line - reads[0].line),
+      0,
+      what("new words carry an open part away"),
+    );
+    assert.equal(later.latest, true, what("new words under an open part have no way to them"));
+    await page.goto(`${url}/?preview=settled`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    await film(fold);
+    await film(fold);
+    await writes("later");
+    await rests(page);
+    assert.equal(
+      await below(),
+      0,
+      what("a part that was opened and closed leaves the chat's end behind"),
+    );
+
+    // Their own words take them to the end: whoever has only opened something, and whoever reads
+    // further up.
+    for (const [mode, from] of [
+      ["settled", "under an open part"],
+      ["outcomes", "from further up"],
+    ]) {
+      await page.goto(`${url}/?preview=${mode}`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      await end();
+      await film(fold);
+      if (mode === "outcomes") {
+        await page.getByTestId("transcript").evaluate((log) => log.scrollTo(0, 0));
+        await page.locator(".chat-latest").waitFor();
+        await rests(page);
+        assert.ok((await below()) > 200, what("the reader is not further up"));
+      }
+      const box = page.getByTestId("composer-input");
+      await box.fill("One more thing.");
+      await box.press("Enter");
+      await page.getByText("No prompt was sent to an agent.", { exact: false }).waitFor();
+      await rests(page);
+      assert.equal(await below(), 0, what(`a message sent ${from} is out of sight`));
+    }
+
+    // An agent at work, whose end is followed past the stretch it is in.
+    await page.goto(`${url}/?preview=working-long`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await end();
+    const runs = await film(stretch);
+    const stays = await depth(runs.at(-1));
+    assert.ok(stays > 0.24, what(`a running stretch has its line at ${stays} of the pane`));
+    assert.equal(Math.round(runs.at(-1).below), 0, what("a running stretch leaves the end behind"));
+    // And past something small, whatever was written after it.
+    await page.goto(`${url}/?preview=working-long`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await writes("works", true);
+    await end();
+    const small = await film(stretch);
+    assert.ok(way(small).went < -10, what("a running turn's one call moves nothing"));
+    assert.equal(Math.round(small.at(-1).below), 0, what("one call leaves the end behind"));
+  }
+  await page.close();
+}
+
+/**
+ * A long chat as it opens (`?preview=questions`, 272 rows): what every frame shows of it until it
+ * has come to rest. It stands at its end from its first frame on, with that end drawn. The list
+ * once took itself to stand at 0 and wrote that over the end: a blank frame here, and in the
+ * WebKitGTK of a Linux desktop the chat stayed at its first message (24 December 2026).
+ */
+async function longChatOpens(context, engine) {
+  for (const [width, height] of [
+    [960, 640],
+    [1440, 900],
+  ]) {
+    const page = await context.newPage();
+    if (engine === "chromium") await withoutCache(page);
+    await page.setViewportSize({ width, height });
+    const opening = () => {
+      const seen = [];
+      window.__opening = seen;
+      return () => {
+        const log = document.querySelector('[data-testid="transcript"]');
+        if (!log?.clientHeight) return;
+        const view = log.getBoundingClientRect();
+        const rows = [...log.querySelectorAll("[data-row-key]")]
+          .map((row) => ({ index: Number(row.dataset.index), box: row.getBoundingClientRect() }))
+          .filter(({ box }) => box.bottom > view.top && box.top < view.bottom);
+        const list = log.querySelector('[data-testid="virtual-transcript"]');
+        seen.push({
+          below: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop),
+          rows: rows.map(({ index }) => index).sort((a, b) => a - b),
+          count: Number(list?.dataset.rowCount),
+        });
+      };
+    };
+    await page.addInitScript({ content: painted(opening) });
+    await page.goto(`${url}/?preview=questions`);
+    await page.waitForFunction(() => window.__opening.length > 30);
+    const frames = await page.evaluate(() => window.__opening);
+    const astray = frames.findIndex(
+      ({ below, rows, count }) => below > 1 || count < 100 || rows.at(-1) !== count - 1,
+    );
+    assert.equal(
+      astray,
+      -1,
+      `${engine} ${width}x${height}: frame ${astray} of a chat that opens is not at its end: ${JSON.stringify(frames[astray])}`,
+    );
+    await page.close();
+  }
+}
+
+/**
+ * One chat makes way for the next in one step (useOpenChat.ts): in no painted frame does the pane
+ * stand empty, not at a change of chat and not between New chat and the chat it makes, however long
+ * the core takes to answer. The row is the chosen one at once, and whoever was writing goes on
+ * writing in the chat that came. Until 25 December 2026 the pane was empty for as long as the
+ * answer took: two or three frames, and a quarter of a second on a slow Mac.
+ */
+async function chatsTakeTurns(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const reading = () => {
+    window.__pane = [];
+    // Whether a frame is painted after the press: Command alone is none.
+    window.__pressed = false;
+    window.addEventListener("click", () => (window.__pressed = true), true);
+    window.addEventListener(
+      "keydown",
+      ({ key }) => (window.__pressed ||= !/^(Control|Meta|Shift|Alt)$/.test(key)),
+      true,
+    );
+    return () => {
+      const main = document.querySelector(".chat-main");
+      if (!main) return;
+      const form = main.querySelector('[data-testid="new-chat"]');
+      const chat = main.querySelector('[data-testid="chat-view"]');
+      const shown = [];
+      if (form?.getClientRects().length) shown.push("New chat");
+      if (chat?.querySelector(".chat-header")) shown.push(chat.dataset.testChatId);
+      else if (chat) {
+        const words = chat.querySelector(".chat-centered");
+        const seen = Number(words && getComputedStyle(words).opacity) === 1;
+        shown.push(seen ? words.textContent : "nothing");
+      }
+      const row = document.querySelector('[data-testid="chat-row"][aria-current="true"]');
+      const box = form?.querySelector('[data-testid="new-chat-message"]');
+      const send = form?.querySelector('[data-testid="new-chat-create"]');
+      const field = document.activeElement;
+      const frame = {
+        shown: shown.join(" and ") || "nothing",
+        row: row?.dataset.testChatId ?? "none",
+        words: box?.value,
+        send: send?.getAttribute("aria-label"),
+        // What does not fit into the disc runs out of it.
+        spills: send ? send.scrollWidth - send.offsetWidth : 0,
+        keyboard: field === document.body ? "nothing" : (field?.dataset.testid ?? field?.tagName),
+        pressed: window.__pressed,
+      };
+      const last = window.__pane.at(-1);
+      if (JSON.stringify(frame) !== JSON.stringify(last)) window.__pane.push(frame);
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  const composer = page.getByTestId("composer-input");
+  const said = "Opening the chat…";
+  const to = async (chat, act) => {
+    await page.evaluate(() => {
+      window.__pane.length = 0;
+      window.__pressed = false;
+    });
+    await act();
+    await page
+      .locator(`[data-testid="chat-view"][data-test-chat-id="${chat}"] .chat-header`)
+      .waitFor();
+    await page.waitForTimeout(200);
+    return page.evaluate(() => [...window.__pane]);
+  };
+  const steps = (frames, key) =>
+    frames.map((frame) => frame[key]).filter((one, at, all) => one !== all[at - 1]);
+
+  // The core answers after a tenth of a second, and then after longer than a chat is waited for.
+  for (const late of [100, 700]) {
+    const what = (words) => `${engine}, answers after ${late} ms: ${words}`;
+    const between = late > 300 ? [said] : [];
+    await page.goto(`${url}/?preview=tour&open&late=${late}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    // Something else had the keyboard once: it is not to have it back while the box is on its way.
+    await page.locator('[data-testid="chat-row"][data-test-chat-id="tour-guide"]').focus();
+    await composer.click();
+    for (const [chat, before, act, keyboard] of [
+      ["tour-search", "tour-checkout", () => page.keyboard.press("ControlOrMeta+2"), true],
+      [
+        "tour-guide",
+        "tour-search",
+        () => page.locator('[data-testid="chat-row"][data-test-chat-id="tour-guide"]').click(),
+        false,
+      ],
+    ]) {
+      const frames = await to(chat, act);
+      const shown = steps(frames, "shown");
+      if (shown[0] !== before) shown.unshift(before);
+      assert.deepEqual(shown, [before, ...between, chat], what(`the pane on the way to ${chat}`));
+      // From the first frame on: a slow computer may have painted none before the answer.
+      const pressed = frames.filter((frame) => frame.pressed);
+      assert.ok(
+        pressed.length > 0 && pressed.every((frame) => frame.row === chat),
+        what(`the row of ${chat} is not the chosen one until it is there`),
+      );
+      if (keyboard) {
+        // A chat that is slow to answer has its message box long after its view.
+        await page
+          .waitForFunction(() => window.__pane.at(-1)?.keyboard === "composer-input")
+          .catch(() => undefined);
+        const now = await page.evaluate(() => window.__pane.map((frame) => frame.keyboard));
+        assert.equal(now.at(-1), "composer-input", what("the keyboard is left behind"));
+        assert.deepEqual(
+          now.filter((at) => at !== "composer-input" && at !== "typing-ahead"),
+          [],
+          what("the keyboard is elsewhere on the way"),
+        );
+      }
+    }
+    // What was asked for last is what opens, whichever answers first.
+    await to("tour-checkout", async () => {
+      await page.keyboard.press("ControlOrMeta+2");
+      await page.keyboard.press("ControlOrMeta+1");
+    });
+    await page.waitForTimeout(late + 200);
+    const last = await page.evaluate(() => window.__pane.at(-1));
+    assert.deepEqual(
+      [last.shown, last.row],
+      ["tour-checkout", "tour-checkout"],
+      what("two chats asked for in a hurry"),
+    );
+    // One that was only passed by is left again: nobody would ever leave it later.
+    await page.waitForFunction(() => window.tourFixture.joined().length === 1);
+    const joined = await page.evaluate(() => window.tourFixture.joined());
+    assert.deepEqual(joined, ["tour-checkout"], what("the chats that are still joined"));
+  }
+
+  // New chat stays as it was sent until the chat it made is there, and its Send says that it starts.
+  await page.goto(`${url}/?preview=tour&late=400`);
+  await page.getByTestId("new-chat-button").click();
+  await choose(page.getByLabel("Project folder", { exact: true }), "shop-folder");
+  const words = "Add a refund button";
+  await page.getByTestId("new-chat-message").fill(words);
+  await page.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
+  const frames = await to("tour-made-1", () => page.keyboard.press("Enter"));
+  assert.deepEqual(
+    steps(frames, "shown"),
+    ["New chat", "tour-made-1"],
+    `${engine}: the pane between New chat and its chat`,
+  );
+  const before = frames.filter(({ shown }) => shown === "New chat");
+  assert.deepEqual(
+    [...new Set(before.map((frame) => frame.words))],
+    [words],
+    `${engine}: the words sent`,
+  );
+  assert.deepEqual(
+    steps(before, "send").slice(-1),
+    ["Starting…"],
+    `${engine}: New chat's Send as its chat starts`,
+  );
+  assert.ok(
+    before.every(({ spills }) => spills <= 0),
+    `${engine}: New chat's Send has more in it than fits`,
+  );
+  const keyboard = steps(frames, "keyboard");
+  assert.equal(keyboard.at(-1), "composer-input", `${engine}: the keyboard in the chat made`);
+  assert.ok(
+    !keyboard.includes("nothing"),
+    `${engine}: the keyboard is nowhere on the way to the chat made: ${keyboard}`,
+  );
+  await page.close();
+}
+
+/**
+ * A chat's header is whole from its first frame: the browser, the device, the game in the chat's
+ * folder and Run are asked for before the chat is drawn (ahead.ts). Until 25 December 2026 the first
+ * chat of a session drew its header and then moved it along for Browser, and a worktree's chat did
+ * so for Run at every opening.
+ */
+async function headerIsWhole(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const reading = () => {
+    window.__header = [];
+    return () => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      const controls = view?.querySelector(".chat-header-controls");
+      if (!controls) return;
+      // The More menu's own are in it, not beside it.
+      const names = [...controls.querySelectorAll("button")]
+        .filter((button) => button.closest("details") === null)
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+      const frame = `${view.dataset.testChatId}: ${names.join(", ")}`;
+      if (window.__header.at(-1) !== frame) window.__header.push(frame);
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  await page.goto(`${url}/?preview=tour&run&late=100`);
+  const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
+  await row("tour-checkout").waitFor();
+  // The window has been there for a moment, as it has for whoever presses a chat.
+  await page.waitForTimeout(400);
+  const chats = ["tour-checkout", "tour-search", "tour-checkout"];
+  for (const chat of chats) {
+    await row(chat).click();
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForTimeout(400);
+  }
+  const names = "Chat, Terminal, Browser, Device, Game, Terminal panel, Run, Changes";
+  assert.deepEqual(
+    await page.evaluate(() => window.__header),
+    chats.map((chat) => `${chat}: ${names}`),
+    `${engine}: what a chat's header offers, from its first frame on`,
+  );
+  await page.close();
+}
+
+/**
+ * The title, the folder and what the chat is doing share the header at every width a window or a
+ * pane beside it leaves them, with all the controls the app has. The status is whole; under 240
+ * pixels its mark says it alone. The folder is read or gone, never a sliver of its first letter, and
+ * the title is cut only without it. Until 26 December 2026 a long title cut "Working" in every
+ * window under about 1100 pixels, and "Waiting on you" beside a browser.
+ */
+async function headerHasRoom(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 1600, height: 700 });
+  const starting = { status: "starting", detail: "Starting Claude Code" };
+  const long = "Continuation saved. The next prompt includes its visible handoff.";
+  for (const [preview, session] of [
+    ["working-long"],
+    ["permission"],
+    ["settled"],
+    ["settled", starting],
+    ["settled", { status: "stopped", detail: long }],
+  ]) {
+    await page.goto(`${url}/?preview=${preview}`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    if (session) {
+      await page.evaluate(async (session) => {
+        const { ev } = await import("/src/lib/chat/testing.ts");
+        dispatchEvent(new CustomEvent("ghost-preview-events", { detail: [ev.session(session)] }));
+      }, session);
+      await page.locator(`.chat-status:has-text("${session.detail}")`).waitFor();
+    }
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+    const wrong = await page.evaluate(() => {
+      const [header, controls, who, title, folder, status] = [
+        ".chat-header",
+        ".chat-header-controls",
+        ".chat-header-who",
+        ".chat-header-title",
+        ".chat-header-folder",
+        ".chat-status",
+      ].map((part) => document.querySelector(part));
+      controls.style.minWidth = "324px";
+      const quiet = status.hasAttribute("data-quiet");
+      const pill = Number.parseFloat(getComputedStyle(status).marginLeft);
+      const cut = (part) => part.scrollWidth > part.clientWidth + 1;
+      // A reason may end in dots. What the chat is doing may not.
+      const [word, reason] = status.querySelectorAll(".chat-status-word, .chat-status-detail");
+      const cutStatus = () =>
+        reason
+          ? word.getBoundingClientRect().right > status.getBoundingClientRect().right + 0.6
+          : cut(status);
+      const wrong = [];
+      for (const words of ["Fix it", "Make the sidebar easier to scan", "A long title. ".repeat(9)])
+        for (const name of ["api", "auracode", "auracode \u00b7 a-worktree-with-a-long-name"]) {
+          title.textContent = words;
+          folder.textContent = name;
+          const range = document.createRange();
+          range.selectNodeContents(folder);
+          for (let width = 1200; width >= 450; width -= 5) {
+            header.style.width = `${width}px`;
+            const [w, t, f, s] = [who, title, folder, status].map((part) =>
+              part.getBoundingClientRect(),
+            );
+            const read = f.top < t.bottom - 4;
+            const titleCut = cut(title) && t.width < 419.5;
+            const own = range.getBoundingClientRect().width;
+            const says = [
+              read && f.width < Math.min(40, own) - 0.6 && "sliver",
+              read && f.width > own + 0.6 && "a folder wider than its name",
+              !read && f.top < w.bottom && "the folder under its line",
+              read && titleCut && "title cut beside its folder",
+              read && Math.abs(f.left - t.right - 8) > 0.6 && "folder off its title",
+              !quiet && Math.abs(s.left - (read ? f : t).right - 8 - pill) > 0.6 && "status off",
+              !quiet && (cutStatus() || s.right > w.right + 0.6) && w.width > 110 && "status cut",
+              t.width < Math.min(60, w.width / 4) - 0.6 && words.length > 9 && "no title",
+            ].filter(Boolean);
+            if (says.length) wrong.push(`${words.slice(0, 9)}, ${name} at ${width}: ${says}`);
+          }
+        }
+      return wrong;
+    });
+    assert.deepEqual(
+      wrong.slice(0, 5),
+      [],
+      `${engine}, ${preview}${session ? `, ${session.detail}` : ""}: ${wrong.length} headers`,
+    );
+  }
+
+  // Gone, the folder is still reached with the keyboard. It is there to be seen then, the title
+  // gives way to it, and the line never scrolls away under them.
+  await page.goto(`${url}/?preview=tour&open`);
+  await page.locator(".chat-header-project").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+  await page.evaluate(() => {
+    document.querySelector(".chat-header-controls").style.minWidth = "324px";
+    document.querySelector(".chat-header-title").textContent = "A long title. ".repeat(9);
+    document.querySelector(".chat-header").style.width = "700px";
+  });
+  const line = () =>
+    page.evaluate(() => {
+      const [title, folder, who] = ["title", "project", "who"].map((part) =>
+        document.querySelector(`.chat-header-${part}`),
+      );
+      return {
+        scrolled: who.scrollTop,
+        title: title.getBoundingClientRect().top,
+        folder: folder.getBoundingClientRect().top - title.getBoundingClientRect().top,
+        cut: folder.scrollWidth > folder.clientWidth + 1,
+      };
+    });
+  const gone = await line();
+  assert.ok(gone.folder > 20, `${engine}: the folder had room beside a long title: ${gone.folder}`);
+  await page.keyboard.press("Shift");
+  await page.locator(".chat-header-project").evaluate((folder) => folder.focus());
+  assert.deepEqual(
+    await line(),
+    { scrolled: 0, title: gone.title, folder: 0, cut: false },
+    `${engine}: the folder that has the keyboard is out of sight`,
+  );
+  // Whole means every point of it, at every width: by the least of one too few it ends in dots. One
+  // too long for the line gives way to what the chat says it is doing.
+  const lacking = await page.evaluate(() => {
+    const part = (name) => document.querySelector(`.chat-${name}`);
+    const [header, who, title, about, folder, status] = [
+      "header",
+      "header-who",
+      "header-title",
+      "header-about",
+      "header-project",
+      "status",
+    ].map(part);
+    const range = document.createRange();
+    const place = (one) => one.getBoundingClientRect();
+    const short = folder.textContent;
+    const wrong = [];
+    for (const name of [short, "auracode \u00b7 a-worktree-with-a-rather-long-name-of-its-own"])
+      for (const reason of ["", " \u00b7 The next prompt includes its visible handoff."]) {
+        folder.textContent = name;
+        range.selectNodeContents(folder);
+        about.toggleAttribute("data-detail", reason !== "");
+        status.toggleAttribute("data-quiet", false);
+        status.innerHTML = `<span class="chat-status-word">Stopping the turn</span>${
+          reason && `<span class="chat-status-detail">${reason}</span>`
+        }`;
+        const word = status.firstElementChild;
+        for (let width = 1100; width >= 480; width -= 3) {
+          header.style.width = `${width}px`;
+          const own = place(range).width;
+          const has = place(folder).width;
+          const rest = place(title).width > 0.5 && name === short;
+          // No window and no pane leaves it less than 250.
+          if (place(who).width < 200) break;
+          const says = [
+            rest && has < own - 0.02 && `the folder has ${has} of ${own}`,
+            has < 39.4 && has < own - 0.02 && "a sliver of the folder",
+            Math.abs(place(folder).top - place(title).top) > 4 && "the folder on another line",
+            (place(word).right > place(status).right + 0.6 ||
+              place(status).right > place(who).right + 0.6) &&
+              "the status is cut",
+          ].filter(Boolean);
+          if (says.length)
+            wrong.push(`${name}${reason && ", with a reason,"} at ${width}: ${says}`);
+        }
+      }
+    folder.textContent = short;
+    about.toggleAttribute("data-detail", false);
+    status.toggleAttribute("data-quiet", true);
+    header.style.width = "700px";
+    return wrong;
+  });
+  assert.deepEqual(
+    lacking.slice(0, 5),
+    [],
+    `${engine}: ${lacking.length} headers with the keyboard`,
+  );
+  // On to the next control, as Tab does: what only loses the keyboard is given it back.
+  await page.evaluate(() => document.querySelector(".chat-header-controls button").focus());
+  assert.deepEqual(await line(), gone, `${engine}: the header is another once the keyboard went`);
+  await page.close();
+}
+
+/**
+ * What is pressed while a chat is on its way is for that chat (keysAhead.ts): the one still in the
+ * pane sends nothing, stops nothing and is not written in any more, a shortcut is the next one's,
+ * and what is typed stands in the message box that comes, behind what its draft held. Until 25
+ * December 2026 Enter, straight after Ctrl+2, sent the other chat's half-written message.
+ */
+async function keysGoAhead(browser, engine) {
+  const context = await profile(browser);
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await takeClock(page);
+  const composer = page.getByTestId("composer-input");
+  const what = (words) => `${engine}, a chat on its way: ${words}`;
+  const row = (chat) => page.locator(`[data-testid="chat-row"][data-test-chat-id="${chat}"]`);
+  const now = () =>
+    page.evaluate(() => {
+      const chosen = document.querySelector('[data-testid="chat-row"][aria-current="true"]');
+      const form = document.querySelector('[data-testid="new-chat"]');
+      return {
+        pane: form?.getClientRects().length
+          ? "New chat"
+          : document.querySelector('[data-testid="chat-view"]')?.dataset.testChatId,
+        row: chosen?.dataset.testChatId,
+        keyboard: document.activeElement?.dataset.testid,
+      };
+    });
+  const there = async (chat) => {
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForFunction(
+      () => document.activeElement?.dataset.testid === "composer-input",
+      undefined,
+    );
+  };
+  /**
+   * The page's clock stands from here: the chat asked for is on its way for as long as a slow machine
+   * takes to press what comes next, and not for the third of a second the app gives it.
+   */
+  const stand = async () => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+  /** The first chat, open and with the keyboard, whose answers take most of what the app waits. */
+  const opened = async (query = "") => {
+    await page.goto(`${url}/?preview=tour&open&late=280${query}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await composer.click();
+  };
+  /**
+   * The second chat is asked for from the first, whose message box holds a thought, and `act` is
+   * done before it is there.
+   */
+  const onItsWay = async (query, act) => {
+    await opened(query);
+    await page.keyboard.press("ControlOrMeta+2");
+    await there("tour-search");
+    await composer.fill("In search: ");
+    await page.keyboard.press("ControlOrMeta+1");
+    await there("tour-checkout");
+    await composer.fill("half a thought");
+    await stand();
+    await page.keyboard.press("ControlOrMeta+2");
+    await act();
+    const after = await now();
+    assert.equal(after.pane, "tour-checkout", what("the one before it stands until then"));
+    await page.clock.resume();
+    return after;
+  };
+  const acts = () => page.evaluate(() => window.tourFixture.acts());
+
+  const waiting = await onItsWay("", async () => {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("soon");
+    await page.keyboard.press("Backspace");
+  });
+  assert.equal(waiting.row, "tour-search", what("its row"));
+  await there("tour-search");
+  assert.equal(await composer.inputValue(), "In search: soo", what("what was typed is its own"));
+  await page.keyboard.press("ControlOrMeta+1");
+  await there("tour-checkout");
+  assert.equal(await composer.inputValue(), "half a thought", what("the other's thought"));
+  assert.equal((await acts()).sent, 0, what("Enter sent the other chat's message"));
+
+  await onItsWay("&working", () => page.keyboard.press("Escape"));
+  await there("tour-search");
+  await page.waitForTimeout(200);
+  assert.equal((await acts()).stopped, 0, what("Escape stopped the other chat's turn"));
+
+  // An input method's Enter takes its word and its Escape drops it. A Mac tells of both once the word
+  // is over, and only their number says whose they were.
+  await page.keyboard.press("ControlOrMeta+1");
+  await there("tour-checkout");
+  for (const key of ["Enter", "Escape"])
+    await composer.evaluate((field, key) => {
+      const press = { key, keyCode: 229, bubbles: true, cancelable: true };
+      field.dispatchEvent(new KeyboardEvent("keydown", press));
+    }, key);
+  await page.waitForTimeout(200);
+  const { sent, stopped } = await acts();
+  assert.deepEqual([sent, stopped], [0, 0], what("an input method's keys sent or stopped"));
+
+  // Out of Search, which gives the keyboard back to the message box it was opened from.
+  await onItsWay("", async () => {
+    await page.keyboard.press("ControlOrMeta+1");
+    await page.clock.resume();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox", { name: "Search and commands" }).fill("catalog");
+    await page.getByRole("option", { name: "Add search to the catalog" }).waitFor();
+    await stand();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("found");
+  });
+  await there("tour-search");
+  assert.equal(await composer.inputValue(), "In search: found", what("typed behind Search"));
+
+  // Asked for back in time, the first chat goes on as if nothing had been.
+  await onItsWay("", async () => {
+    await page.keyboard.press("x");
+    await page.keyboard.press("ControlOrMeta+1");
+  });
+  await page.keyboard.type("!");
+  await page.waitForTimeout(500);
+  assert.deepEqual(
+    await now(),
+    { pane: "tour-checkout", row: "tour-checkout", keyboard: "composer-input" },
+    what("left for the one before it"),
+  );
+  assert.equal(await composer.inputValue(), "half a thought!", what("the thought goes on"));
+
+  // Find, a shortcut of the pane's: it opens in the chat that comes, which comes at once for it.
+  const seen = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      return [view.dataset.testChatId, view.contains(document.activeElement)];
+    });
+  await opened();
+  await stand();
+  await page.keyboard.press("ControlOrMeta+2");
+  assert.equal((await now()).pane, "tour-checkout", what("the one before it stands until Find"));
+  await page.keyboard.press("ControlOrMeta+f");
+  assert.equal((await seen())[0], "tour-search", what("Find brings it at once"));
+  await page.clock.resume();
+  await page.getByTestId("find-bar").waitFor();
+  assert.deepEqual(await seen(), ["tour-search", true], what("Find is open in it"));
+
+  // A double click opens a chat as one click does: joined twice, the second join ended the first.
+  const joined = async (chat, act) => {
+    const from = (await page.evaluate(() => window.tourFixture.joins())).length;
+    await act(row(chat));
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForTimeout(500);
+    const joins = await page.evaluate(() => window.tourFixture.joins());
+    return joins.slice(from).filter((id) => id === chat).length;
+  };
+  const once = await joined("tour-guide", (one) => one.click());
+  assert.equal(await joined("tour-search", (one) => one.dblclick()), once, what("joined again"));
+
+  // A chat that New chat made is in the list from the start, and what the core says of it before it
+  // is open is not undone by its opening. What is typed after Send goes into its message box.
+  await page.goto(`${url}/?preview=tour&late&starting`);
+  await page.getByTestId("new-chat-button").click();
+  await choose(page.getByLabel("Project folder", { exact: true }), "shop-folder");
+  await page.getByTestId("new-chat-message").fill("Add a refund button");
+  await page.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
+  await page.evaluate(() => window.lateAnswers.hold());
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.tourFixture.acts().created === 1);
+  await row("tour-made-1").waitFor();
+  await page.keyboard.type("Then test it.");
+  await page.evaluate(() =>
+    window.tourFixture.tell({
+      chat_id: "tour-made-1",
+      status: "ready",
+      needs_attention: false,
+      title: null,
+      updated_at: Date.now(),
+    }),
+  );
+  const made = await now();
+  assert.deepEqual([made.pane, made.row], ["New chat", "tour-made-1"], what("the one made"));
+  await page.evaluate(() => window.lateAnswers.release());
+  await there("tour-made-1");
+  // The fixture sends nothing, so the first message comes back into the box, above it.
+  assert.match(await composer.inputValue(), /(^|\n)Then test it\.$/, what("typed after Send"));
+  assert.equal(
+    await row("tour-made-1").getAttribute("data-test-status"),
+    "ready",
+    what("its agent was ready before it was open"),
+  );
+  await context.close();
+}
+
+/**
+ * A chat that is slow to answer has its view long before its message box, and one that cannot be
+ * opened has none. The keyboard waits in a field nobody sees meanwhile (TypingAhead.tsx), where a
+ * whole sentence is written as anywhere else. It is in the draft of the chat it was written for,
+ * wherever the pane has gone since, and the keyboard is in the message box when that comes. Until
+ * 25 December 2026 what was typed for a chat that took over 300 ms was lost, and then an accent, a
+ * second line and a paste were, and the first space of a sentence pressed Retry.
+ */
+async function wordsWaitForTheirChat(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  const box = page.getByTestId("composer-input");
+  const what = (words) => `${engine}, a chat with no message box yet: ${words}`;
+  const pane = () =>
+    page.evaluate(() => {
+      const view = document.querySelector('[data-testid="chat-view"]');
+      return { phase: view?.dataset.testPhase, keyboard: document.activeElement?.dataset.testid };
+    });
+  /** The chat's message box has the keyboard, behind `text`. */
+  const written = async (chat, text, words) => {
+    await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
+    await page.waitForFunction(
+      () => document.activeElement?.matches('[data-testid="composer-input"]:enabled'),
+      undefined,
+    );
+    assert.deepEqual(
+      await box.evaluate((node) => [node.value, node.selectionStart]),
+      [text, text.length],
+      what(words),
+    );
+  };
+  /** The first chat, with a word in its message box. Each chat takes most of a second to answer. */
+  const first = async (query = "", join = "&join=900") => {
+    await page.goto(`${url}/?preview=tour&open&late${join}${query}`);
+    await page.locator('[data-test-chat-id="tour-checkout"] .chat-header').waitFor();
+    await box.click();
+    await page.keyboard.type("First");
+  };
+  const answers = (what) => page.evaluate((what) => window.lateAnswers[what](), what);
+  /** `type` in the second chat's view, which has no message box until its answer is let go. */
+  const early = async (type) => {
+    await first("", "");
+    await answers("hold");
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.keyboard.type("one");
+    const slow = '[data-test-chat-id="tour-search"][data-test-phase="attaching"]';
+    await page.locator(slow).waitFor();
+    await type();
+    const waits = { phase: "attaching", keyboard: "typing-ahead" };
+    assert.deepEqual(await pane(), waits, what("the keyboard waits"));
+    await answers("release");
+  };
+
+  await early(async () => {
+    await page.keyboard.type(" twos");
+    await page.keyboard.press("Backspace");
+  });
+  await written("tour-search", "one two", "what was typed on the way and in its empty view");
+  await page.keyboard.type("!");
+  await answers("hold");
+  await page.keyboard.press("ControlOrMeta+3");
+  await page.keyboard.type("later");
+  await page.keyboard.press("ControlOrMeta+1");
+  await answers("release");
+  await written("tour-checkout", "First", "the one it began in");
+  await page.keyboard.press("ControlOrMeta+3");
+  await written("tour-guide", "later", "one that was passed by");
+  await page.keyboard.press("ControlOrMeta+2");
+  await written("tour-search", "one two!", "the slow one again");
+
+  // Everything a text field knows: a letter that is no key, a second line, a word taken back, and a
+  // paste, whose file the message box takes up.
+  await early(async () => {
+    await page.keyboard.insertText("é");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("two tree");
+    await page.keyboard.press(
+      process.platform === "darwin" ? "Alt+Backspace" : "Control+Backspace",
+    );
+    await page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([new Uint8Array(4)], "screen.png", { type: "image/png" }));
+      const paste = { bubbles: true, cancelable: true, clipboardData };
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", paste));
+    });
+    await page.keyboard.type("three");
+  });
+  await written("tour-search", "oneé\ntwo three", "an accent, a second line, a word taken back");
+  await page.getByRole("button", { name: /^View / }).waitFor();
+
+  // Search, opened and closed again while the chat comes, gives the keyboard back to it.
+  await early(async () => {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.locator("dialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog[open]").waitFor({ state: "detached" });
+    await page.keyboard.type(" two");
+  });
+  await written("tour-search", "one two", "Search closed over it");
+
+  // A word that an input method still composes is not torn from it when the message box comes.
+  if (engine === "chromium") {
+    const system = await context.newCDPSession(page);
+    const compose = (text) =>
+      system.send("Input.imeSetComposition", {
+        text,
+        selectionStart: text.length,
+        selectionEnd: text.length,
+      });
+    await early(() => compose("か"));
+    await page.locator('[data-test-chat-id="tour-search"][data-test-phase="live"]').waitFor();
+    await page.waitForTimeout(300);
+    assert.equal((await pane()).keyboard, "typing-ahead", what("a word half composed"));
+    await compose("かん");
+    await system.send("Input.insertText", { text: "漢" });
+    await written("tour-search", "one漢", "a composed word");
+    await system.detach();
+  }
+
+  // One that cannot be opened. The sentence goes on, spaces and all, and Enter presses Retry, which
+  // wears the ring. From there the keyboard goes to the message box, of this chat or of the next.
+  const refused = async (query, words) => {
+    await first(query);
+    await page.keyboard.press("ControlOrMeta+2");
+    await page.keyboard.type("kept");
+    await page.locator('[data-test-chat-id="tour-search"]').getByText(words).waitFor();
+    await page.keyboard.type(" as it is");
+    await ringed(`after "${words}"`);
+  };
+  const ringed = async (words) => {
+    assert.equal((await pane()).keyboard, "typing-ahead", what(`the keyboard ${words}`));
+    const { outlineStyle, outlineWidth } = await page
+      .locator("[data-typing-again]", { hasText: "Retry" })
+      .evaluate((button) => {
+        const { outlineStyle, outlineWidth } = getComputedStyle(button);
+        return { outlineStyle, outlineWidth };
+      });
+    assert.deepEqual([outlineStyle, outlineWidth], ["solid", "2px"], what(`Retry's ring ${words}`));
+  };
+  await refused("&closed=tour-search", "This chat could not be read.");
+  await page.keyboard.press("Enter");
+  await written("tour-search", "kept as it is", "after Retry");
+  await refused("&closed=tour-search", "This chat could not be read.");
+  await page.keyboard.press("ControlOrMeta+1");
+  await written("tour-checkout", "First", "from Retry to another chat");
+  // Before the first word a space presses it, as on any button, and Tab goes to it.
+  await first("&closed=tour-search");
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.getByTestId("chat-reattach").waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal((await pane()).keyboard, "chat-reattach", what("Tab to Retry"));
+  await first("&closed=tour-search");
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.getByTestId("chat-reattach").waitFor();
+  await page.keyboard.press("Space");
+  await written("tour-search", "", "a space on Retry");
+  // Its draft is refused twice: Retry keeps the ring, and Enter presses it once more.
+  await refused("&unread=tour-search", "Could not open the saved draft. The file is in use.");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await ringed("after a Retry that did not help");
+  await page.keyboard.press("Enter");
+  await written("tour-search", "kept as it is", "after Retry for the draft");
+
+  // In a terminal a letter can be the answer to what stands there, which nobody has seen yet: none
+  // is kept for it. Its way back to the chat ends in the message box.
+  const terminal = "auracode.chat-interface.tour-search";
+  await page.evaluate((name) => localStorage.setItem(name, "terminal"), terminal);
+  await first();
+  await page.keyboard.press("ControlOrMeta+2");
+  await page.keyboard.type("yes");
+  await page.getByRole("button", { name: "Back to Chat" }).click();
+  await written("tour-search", "", "letters for a terminal");
+  await page.evaluate((name) => localStorage.removeItem(name), terminal);
+  await page.close();
+}
+
+/**
+ * A reader's ways through a long chat (`?preview=history`, 500 turns): Home and End arrive after one
+ * press, a page key goes a page, and no painted frame misses the rows of a part of the pane. Until
+ * 25 December 2026 a key's smooth scroll ended where a row it passed was higher than had been
+ * thought, and every jump showed an empty pane first.
+ */
+async function longChatMoves(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const reading = () => {
+    window.__frames = [];
+    let stood = new Map();
+    return () => {
+      const log = document.querySelector('[data-testid="transcript"]');
+      if (!log?.clientHeight) return;
+      const view = log.getBoundingClientRect();
+      const rows = [...log.querySelectorAll("[data-row-key]")]
+        .map((row) => ({ key: row.dataset.rowKey, box: row.getBoundingClientRect() }))
+        .filter(({ box }) => box.bottom > view.top && box.top < view.bottom)
+        .sort((a, b) => a.box.top - b.box.top);
+      // The highest part of the pane no row covers, and how far the words went since the last frame.
+      let bare = 0;
+      let down = view.top;
+      for (const { box } of rows) {
+        bare = Math.max(bare, box.top - down);
+        down = Math.max(down, box.bottom);
+      }
+      const known = rows.find(({ key }) => stood.has(key));
+      window.__frames.push({
+        above: log.scrollTop,
+        below: log.scrollHeight - log.clientHeight - log.scrollTop,
+        bare: Math.round(Math.max(bare, view.bottom - down)),
+        words: known ? Math.round(known.box.top - stood.get(known.key)) : 0,
+      });
+      stood = new Map(rows.map(({ key, box }) => [key, box.top]));
+    };
+  };
+  await page.addInitScript({ content: painted(reading) });
+  /** Every frame from `act` until the chat has stood still for a third of a second. */
+  const film = async (what, act) => {
+    await page.evaluate(() => {
+      window.__frames.length = 0;
+    });
+    await act();
+    await page.waitForFunction(() => {
+      const last = window.__frames.slice(-20);
+      return last.length === 20 && last.every(({ above }) => above === last[0].above);
+    });
+    const frames = await page.evaluate(() => [...window.__frames]);
+    // The most there is without a row: the room before the first one, with "Load earlier" in it.
+    const empty = frames.findIndex(({ bare }) => bare > 120);
+    assert.equal(
+      empty,
+      -1,
+      `${engine}, ${what}: frame ${empty} of ${frames.length} has ${frames[empty]?.bare}px without a row`,
+    );
+    return frames;
+  };
+  const arrives = async (what, act, side) => {
+    const frames = await film(what, act);
+    const left = Math.round(frames.at(-1)[side]);
+    assert.ok(left <= 1, `${engine}: ${what} stops ${left}px on its way`);
+  };
+  const log = page.getByTestId("transcript");
+  const latest = page.getByTestId("jump-latest");
+
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await film("a chat that opened", () => {});
+  // With the keyboard on it a chat still follows: nothing in it has moved for that.
+  await page.keyboard.press("Shift");
+  await log.focus();
+  await page.waitForTimeout(100);
+  assert.equal(
+    await latest.count(),
+    0,
+    `${engine}: a chat with the keyboard on it lets go of its end`,
+  );
+  await arrives("Home", () => page.keyboard.press("Home"), "above");
+  await arrives("End", () => page.keyboard.press("End"), "below");
+  assert.equal(await latest.count(), 0, `${engine}: End does not follow the chat again`);
+  await arrives("Home once more", () => page.keyboard.press("Home"), "above");
+  await arrives("Latest", () => latest.click(), "below");
+  assert.equal(await latest.count(), 0, `${engine}: Latest does not follow the chat again`);
+  await arrives("Command with an arrow up", () => page.keyboard.press("Meta+ArrowUp"), "above");
+  await arrives("Command with an arrow down", () => page.keyboard.press("Meta+ArrowDown"), "below");
+  const height = await log.evaluate((node) => node.clientHeight);
+  for (const [key, way] of [
+    ["PageUp", 1],
+    ["PageUp", 1],
+    ["PageUp", 1],
+    ["PageDown", -1],
+  ]) {
+    const frames = await film(key, () => page.keyboard.press(key));
+    const steps = frames.map(({ words }) => words * way);
+    const went = steps.reduce((sum, step) => sum + step, 0);
+    assert.ok(went > height * 0.7, `${engine}: ${key} goes ${went}px of ${height}`);
+    // Not by the prompt's own line either, which comes and goes over the chat: its room would stop
+    // the scroll on its way, so it waits for the end.
+    const back = -Math.min(...steps);
+    assert.ok(back <= 2, `${engine}: ${key} takes the words back by ${back}px in a frame`);
+  }
+
+  // A jump asked for while the browser still scrolls for a key arrives in full too, in one step at
+  // the end of that scroll, and the chat follows its end again. Chromium adds what is left of a
+  // key's way to any place written meanwhile: End stopped most of a page short.
+  const to = (jump) => (jump === "Latest" ? latest.click() : page.keyboard.press(jump));
+  for (const [key, way, jump, side] of [
+    ["PageUp", 1, "End", "below"],
+    ["PageUp", 1, "Latest", "below"],
+    ["PageDown", -1, "Home", "above"],
+  ])
+    for (const wait of [0, 40, 90]) {
+      const what = `${jump}, ${wait} ms after ${key}`;
+      await arrives(
+        `the way back before ${what}`,
+        () => to(jump === "Home" ? "Home" : "End"),
+        side,
+      );
+      const frames = await film(what, async () => {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(wait);
+        await to(jump);
+      });
+      const left = Math.round(frames.at(-1)[side]);
+      assert.ok(left <= 1, `${engine}: ${what}, stops ${left}px on its way`);
+      const there = frames.findLastIndex((frame) => frame[side] > 1) + 1;
+      const back = -Math.min(0, ...frames.slice(0, there).map(({ words }) => words * way));
+      assert.ok(
+        back <= 2,
+        `${engine}: ${what}, takes the words back by ${back}px before it is there`,
+      );
+      if (side === "below")
+        assert.equal(await latest.count(), 0, `${engine}: ${what}, does not follow the chat again`);
+    }
+  // What the reader does next has the last word, and goes on from the place they had asked for: a
+  // page or a line from the end, in one step with the jump that waited. Until 25 December 2026 the
+  // jump was made and the key left to the browser, whose scroll the jump then ended on a slow Mac.
+  for (const [keys, side, least, most] of [
+    [["PageDown", "Home", "PageDown"], "above", height * 0.7, height],
+    [["PageUp", "End", "ArrowUp"], "below", 39, 41],
+    [["PageUp", "End", "PageUp"], "below", height * 0.7, height],
+  ]) {
+    const what = `${keys.join(", ")} in a hurry`;
+    await arrives(
+      `the way before ${what}`,
+      () => to(keys[1] === "Home" ? "End" : "Home"),
+      {
+        above: "below",
+        below: "above",
+      }[side],
+    );
+    const frames = await film(what, async () => {
+      for (const key of keys) await page.keyboard.press(key);
+    });
+    const left = Math.round(frames.at(-1)[side]);
+    assert.ok(left >= least && left <= most, `${engine}: ${what}, stands ${left}px from the end`);
+    assert.ok(
+      frames.every((frame) => frame[side] > 1),
+      `${engine}: ${what}, shows the end on its way`,
+    );
+  }
+  await latest.waitFor();
+
+  // The words a prompt's own line leads back to, from the end of a turn of a thousand calls.
+  await page.goto(`${url}/?preview=large-turn`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  await log.focus();
+  await arrives("End of a long turn", () => page.keyboard.press("End"), "below");
+  const line = page.getByTestId("sticky-prompt");
+  const { above } = (await film("a prompt's line", () => line.click())).at(-1);
+  assert.ok(above <= 24, `${engine}: a prompt's line leads to ${above}px after its prompt`);
+  await film("into a long turn", () => page.keyboard.press("PageDown"));
+  const again = await film("a prompt's line right after PageDown", async () => {
+    await page.keyboard.press("PageDown");
+    await line.click();
+  });
+  assert.ok(
+    again.at(-1).above <= 24,
+    `${engine}: a prompt's line leads to ${again.at(-1).above}px after its prompt, right after a key`,
+  );
+
+  // Find's next match is one step, a long answer's row and its words in the same frame. What the
+  // wheel has moved a moment before is over, and nothing to wait for.
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    const lines = Array.from({ length: 160 }, (_, at) => (at === 140 ? "The needle." : "A line."));
+    const detail = ["one", "two"].flatMap((turn) => [
+      ev.turnStarted(turn),
+      ev.user(`${turn}-user`, "Go on."),
+      ev.message(`${turn}-answer`, lines.join("\n\n")),
+      ev.turnEnded(turn),
+    ]);
+    window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+  });
+  await page.keyboard.press("Control+f");
+  const field = page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" });
+  await film("the first match", () => field.fill("needle"));
+  await log.hover();
+  for (const which of ["the next match", "and the one after it"]) {
+    await film("a turn of the wheel", () => page.mouse.wheel(0, -60));
+    const frames = await film(which, () => page.keyboard.press("Enter"));
+    const steps = frames.filter(({ words }) => words !== 0).length;
+    assert.equal(steps, 0, `${engine}: ${which} comes in ${steps + 1} steps`);
+  }
+
+  // What is inside keeps its keys: a field, and a part that has a scroll of its own. WebKit on a
+  // Mac has no use for Home in a field: the caret stays where it is, and so does the chat.
+  await page.goto(`${url}/?preview=history-question`);
+  const answer = page.getByTestId("question-input");
+  await answer.fill("An answer");
+  const stood = await log.evaluate((node) => node.scrollTop);
+  await page.keyboard.press("Home");
+  await page.keyboard.type("Not ");
+  assert.equal(
+    await answer.inputValue(),
+    engine === "webkit" && process.platform === "darwin" ? "An answerNot " : "Not An answer",
+    `${engine}: Home leaves a field`,
+  );
+  assert.equal(await log.evaluate((node) => node.scrollTop), stood, `${engine}: a field's Home`);
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto(`${url}/?preview=diff`);
+  await openWork(page);
+  await page.getByTestId("tool-group").click();
+  await rests(page);
+  // From the chat's end, where "Latest" does not stand over the button: it came up between its press
+  // and its release once.
+  await arrives("the end of a chat with a change", () => log.press("End"), "below");
+  await page.getByRole("button", { name: "Show 26 more lines", exact: true }).click();
+  await page.getByRole("button", { name: "Show fewer lines", exact: true }).waitFor();
+  await rests(page);
+  const lines = log.locator(".chat-diff-scroll").first();
+  await arrives("the start of a chat with a change", () => log.press("Home"), "above");
+  // The keyboard on it brings it into view, and the chat then stays where that took it.
+  await film("a change with the keyboard on it", () => lines.focus());
+  const held = await log.evaluate((node) => node.scrollTop);
+  await film("a change's own End", () => page.keyboard.press("End"));
+  assert.deepEqual(
+    [
+      await lines.evaluate((part) => part.scrollHeight - part.clientHeight - part.scrollTop < 2),
+      await log.evaluate((node) => node.scrollTop),
+    ],
+    [true, held],
+    `${engine}: End in a change is not the change's own`,
+  );
+  await arrives("End at a change's end", () => page.keyboard.press("End"), "below");
+  await page.close();
+}
+
+/**
+ * A chat that is all in view has nowhere to go and nothing to come back to, so no key brings up
+ * "Latest", nor does the wheel or a press beside its words.
+ */
+async function chatInView(context, engine) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto(`${url}/?preview=settled`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(paints);
+  const log = page.getByTestId("transcript");
+  assert.equal(await log.evaluate((node) => node.scrollHeight - node.clientHeight), 0);
+  await log.focus();
+  const keys = ["PageUp", "PageDown", "ArrowUp", "Space", "Shift+Space", "Home", "End", "Tab"];
+  for (const [what, act] of [
+    ...keys.map((key) => [key, () => page.keyboard.press(key)]),
+    ["the wheel", () => log.dispatchEvent("wheel", { deltaY: -100 })],
+    ["a press beside its words", () => log.dispatchEvent("pointerdown", { button: 0 })],
+  ]) {
+    await act();
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 3; frame++) await window.painted();
+    });
+    assert.equal(
+      await page.getByTestId("jump-latest").count(),
+      0,
+      `${engine}: ${what} offers the way to the end of a chat that is all in view`,
+    );
+  }
+  await page.close();
+}
+
+/**
+ * On a Mac the chat asks for its place again until the system answers (`lib/askAgain.ts`), and there
+ * a place asked for ends the scroll a key has just begun. So nothing is asked for from the moment its
+ * reader moves it. The answer never comes here, as on a Mac that is busy, and the chat grows by a
+ * line at a time: there is always one more ask.
+ */
+/**
+ * The ring of a chat the keyboard is on goes all the way round, over what scrolls through its edge:
+ * drawn by the scroller itself it lay under a sent message and under a card.
+ */
+async function ringIsWhole(context, engine) {
+  const page = await context.newPage();
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  const log = page.getByTestId("transcript");
+  await page.keyboard.press("Shift");
+  await log.focus();
+  await log.evaluate((node) => {
+    const { top } = node.getBoundingClientRect();
+    const sent = [...node.querySelectorAll(".chat-user")]
+      .map((message) => message.getBoundingClientRect())
+      .filter((box) => box.top < top && box.height > 0)
+      .at(-1);
+    if (!sent) throw new Error("no sent message above the chat's edge");
+    node.scrollTop += sent.top + sent.height / 2 - top;
+  });
+  await page.waitForTimeout(400);
+  const clip = await log.boundingBox();
+  const shot = (await page.screenshot({ clip })).toString("base64");
+  const sides = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const { width, height } = image;
+    const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+    pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--g-focus");
+    pen.fillRect(0, 0, 1, 1);
+    const ring = pen.getImageData(0, 0, 1, 1).data;
+    pen.drawImage(image, 0, 0);
+    /** How much of a line of dots is in the ring's colour, or in the soft shadow of Latest on it. */
+    const share = (...box) => {
+      const { data } = pen.getImageData(...box);
+      let same = 0;
+      for (let at = 0; at < data.length; at += 4)
+        if ([0, 1, 2].every((part) => Math.abs(data[at + part] - ring[part]) <= 30)) same += 4;
+      return Math.round((same / data.length) * 100);
+    };
+    return {
+      top: share(0, 1, width, 1),
+      right: share(width - 2, 0, 1, height),
+      bottom: share(0, height - 2, width, 1),
+      left: share(1, 0, 1, height),
+    };
+  }, shot);
+  assert.ok(
+    Object.values(sides).every((share) => share >= 99),
+    `${engine}: the ring round a chat, in hundredths of each side: ${JSON.stringify(sides)}`,
+  );
+  await page.close();
+}
+
+async function readerGoesFirst(context, engine) {
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    window.addEventListener("scrollend", (event) => event.stopImmediatePropagation(), true);
+  });
+  const log = page.getByTestId("transcript");
+  /** Counts how often the page writes the log's place, which is how it asks for one again. */
+  const count = () =>
+    log.evaluate((node) => {
+      const place = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      window.__asked = 0;
+      Object.defineProperty(node, "scrollTop", {
+        get: () => place.get.call(node),
+        set: (value) => {
+          window.__asked += 1;
+          place.set.call(node, value);
+        },
+      });
+    });
+  await page.goto(`${url}/?preview=thinking&os=macos`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    const say = (events) =>
+      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail: events }));
+    window.__write = (lines) =>
+      say([ev.message("written-answer", "And one more.\n\n".repeat(lines))]);
+    say([ev.turnEnded("next"), ev.turnStarted("written"), ev.user("written-user", "Write on.")]);
+    window.__write(80);
+    window.__rests = false;
+    window.setInterval(() => window.__rests || window.__write(1), 50);
+  });
+  await count();
+  await page.evaluate(() => {
+    // Last of all that hear of it: what is written from here on is written after the reader.
+    for (const name of ["keydown", "wheel", "touchmove", "pointerdown"])
+      window.addEventListener(name, () => {
+        window.__asked = 0;
+      });
+  });
+  /**
+   * The reader lets go, and moves nothing yet, in the frame in which a picture in the last row has
+   * loaded: the list hears of its height before anything is rendered for the reader's press. Until
+   * 25 December 2026 it then went along by that height, and on a Mac asked for the place again.
+   */
+  const letsGo = async (what, type, init) => {
+    const went = await log.evaluate(
+      (node, [type, init]) =>
+        new Promise((done) => {
+          // By the words on the screen: rows above them that turn out higher move the place as well.
+          const words = () =>
+            -node.querySelector('[data-row-key*="written-answer"]').getBoundingClientRect().top;
+          requestAnimationFrame(() => {
+            const Kind = { wheel: WheelEvent, pointerdown: PointerEvent }[type] ?? Event;
+            const stood = words();
+            node.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, ...init }));
+            const last = [...node.querySelectorAll("[data-row-key]")].at(-1).firstElementChild;
+            last.style.paddingBottom = `${last.clientHeight + 60}px`;
+            setTimeout(() => done(words() - stood), 200);
+          });
+        }),
+      [type, init],
+    );
+    // By one it may: WebKit can answer an ask with its first step, a pixel beside the place.
+    assert.ok(Math.abs(went) <= 1, `${engine}: the chat goes on by ${went}px after ${what}`);
+  };
+  /**
+   * The same behind a stretch that came all at once, a list or some code. Its row then reached past
+   * the end of the list before it was measured, and what the list went too far by it still owed.
+   * Until 25 December 2026 the reader who let go paid it, with every line written after that.
+   */
+  const letsGoBehindALot = async (what, type, init) => {
+    const grown = await log.evaluate(async (node) => {
+      window.__rests = true;
+      const high = node.scrollHeight;
+      window.__write(20);
+      // The browser says where it stands in the frame after, WebKit in the one after that.
+      for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+      return node.scrollHeight - high;
+    });
+    assert.ok(grown > 600, `${engine}: twenty lines come at once, ${grown}px of them`);
+    await letsGo(`${what} behind a long stretch`, type, init);
+    await page.evaluate(() => {
+      window.__rests = false;
+    });
+  };
+  const latest = page.getByTestId("jump-latest");
+  for (const [what, act] of [
+    ["an arrow key", () => page.keyboard.press("ArrowUp")],
+    ["a page key", () => page.keyboard.press("PageUp")],
+    ["the wheel", () => letsGo("the wheel", "wheel", { deltaY: -1 })],
+    ["a finger", () => letsGo("a finger", "touchmove", {})],
+    ["the scroll bar", () => letsGo("the scroll bar", "pointerdown", { button: 0 })],
+    ["the wheel", () => letsGoBehindALot("the wheel", "wheel", { deltaY: -1 })],
+    ["a finger", () => letsGoBehindALot("a finger", "touchmove", {})],
+    ["the scroll bar", () => letsGoBehindALot("the scroll bar", "pointerdown", { button: 0 })],
+  ]) {
+    await log.press("End");
+    await latest.waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.__asked > 4);
+    await act();
+    await page.waitForTimeout(250);
+    assert.equal(
+      await page.evaluate(() => window.__asked),
+      0,
+      `${engine}: the chat asks for its old place after ${what}`,
+    );
+    assert.equal(await latest.count(), 1, `${engine}: the chat holds its end after ${what}`);
+  }
+  // An End pressed just before goes along with the key, and holds nobody either: the answer grows
+  // by a line twenty times a second, and the chat stands.
+  await log.press("End");
+  await latest.waitFor({ state: "detached" });
+  for (const key of ["PageUp", "End", "ArrowUp"]) await page.keyboard.press(key);
+  const stands = await log.evaluate(async (node) => {
+    let since = performance.now();
+    for (let last = -1, began = since; performance.now() - began < 5000; ) {
+      await new Promise(requestAnimationFrame);
+      if (node.scrollTop !== last) since = performance.now();
+      else if (performance.now() - since > 400) return true;
+      last = node.scrollTop;
+    }
+    return false;
+  });
+  assert.ok(stands, `${engine}: the chat holds its end after PageUp, End and an arrow key`);
+  assert.equal(
+    await latest.count(),
+    1,
+    `${engine}: no way back after PageUp, End and an arrow key`,
+  );
+
+  // The list puts itself right as rows come up that are higher or lower than was thought. While its
+  // reader moves it, it asks for none of that again: each ask would hold them back.
+  for (const [what, name, move] of [
+    ["the wheel", "wheel", () => page.mouse.wheel(0, -200)],
+    [
+      "a finger",
+      "touchmove",
+      () =>
+        log.evaluate((node) => {
+          node.dispatchEvent(new Event("touchmove", { bubbles: true }));
+          node.scrollBy(0, -200);
+        }),
+    ],
+    // One press, and the bar goes along with the hand: nothing but the press tells of the reader.
+    [
+      "the scroll bar",
+      "scroll",
+      (turn) =>
+        log.evaluate((node, turn) => {
+          if (turn === 0)
+            node.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+          node.scrollBy(0, -200);
+        }, turn),
+    ],
+  ]) {
+    await page.goto(`${url}/?preview=history&os=macos`);
+    await page.locator('[data-test-phase="live"]').waitFor();
+    await count();
+    // Nobody answers here, so it asks thirty times for the place it opened at. Those are over first.
+    await page.evaluate(async () => {
+      for (let still = 0, last = -1; still < 12; still += 1) {
+        await new Promise(requestAnimationFrame);
+        if (window.__asked !== last) still = 0;
+        last = window.__asked;
+      }
+      window.__asked = 0;
+    });
+    await log.evaluate((node, name) => {
+      const scrollTo = node.scrollTo.bind(node);
+      window.__righted = 0;
+      window.__held = 0;
+      node.scrollTo = (...place) => {
+        window.__righted += 1;
+        scrollTo(...place);
+      };
+      let moved = Number.NEGATIVE_INFINITY;
+      let before = 0;
+      const note = () => {
+        // A quarter of a second after the last of it the chat may ask again.
+        if (performance.now() - moved < 200) window.__held += window.__asked - before;
+        before = window.__asked;
+      };
+      const reader = () => {
+        note();
+        moved = performance.now();
+      };
+      window.addEventListener(name, reader, true);
+      const look = () => {
+        note();
+        requestAnimationFrame(look);
+      };
+      look();
+    }, name);
+    await log.hover();
+    for (let turn = 0; turn < 12; turn++) {
+      await move(turn);
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(300);
+    const { righted, held } = await page.evaluate(() => ({
+      righted: window.__righted,
+      held: window.__held,
+    }));
+    assert.ok(righted > 5, `${engine}: ${what} meets no row of another height (${righted})`);
+    assert.equal(held, 0, `${engine}: the chat holds ${what} back`);
+  }
+  await page.close();
+}
+
+// `[--server URL] [--engines chromium,webkit] [--part 1|2|3]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Part 1 is how a chat opens,
+// moves and finds; part 2 is every state of a chat, read for its accessibility; part 3 works through
+// what is in one. Without `--part`, all three run.
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: {
+    server: { type: "string" },
+    engines: { type: "string", default: engineList() },
+    part: { type: "string" },
+  },
 });
+if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
+  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
+const runs = (part) => values.part === undefined || values.part === part;
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/chat-browser");
-const url = values.server ?? "http://127.0.0.1:1457";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
+const server = await previewServer(values.server);
+const url = server.url;
 await mkdir(out, { recursive: true });
 
 /** The queue's waits (`?preview=queue-*`): the words its head says and the actions it offers. */
@@ -78,19 +2036,6 @@ const QUEUE_CASES = [
     action: "Recreate folder",
   },
 ];
-
-async function ready() {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (server?.exitCode !== null && server?.exitCode !== undefined) throw new Error(serverOutput);
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      /* Startup has not bound its port yet. */
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Preview did not start: ${serverOutput}`);
-}
 
 async function workingLifecycle(page, engine, theme) {
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "no-preference" });
@@ -164,33 +2109,8 @@ async function workingLifecycle(page, engine, theme) {
   // The reasoning around the calls is part of their stretch: none shows while it is closed.
   assert.equal(await thoughts.count(), 0, "reasoning showed outside its stretch");
   await group.focus();
-  await page.evaluate(() => {
-    window.__disclosureOverlaps = [];
-    const start = performance.now();
-    const sample = () => {
-      const rows = [...document.querySelectorAll("[data-row-key]")]
-        .map((node) => ({ key: node.dataset.rowKey, box: node.getBoundingClientRect() }))
-        .sort((a, b) => a.box.top - b.box.top);
-      for (let index = 1; index < rows.length; index++) {
-        const previous = rows[index - 1];
-        const next = rows[index];
-        if (previous.box.bottom > next.box.top + 1)
-          window.__disclosureOverlaps.push([previous.key, next.key]);
-      }
-      // rAF precedes ResizeObserver. Inspect after the frame's observer corrections, as painted.
-      if (performance.now() - start < 400) requestAnimationFrame(() => setTimeout(sample, 0));
-    };
-    requestAnimationFrame(() => setTimeout(sample, 0));
-  });
-  await page.keyboard.press("Enter");
+  await rowsGoAlong(page, () => page.keyboard.press("Enter"), "a stretch opens in Strict Mode");
   assert.equal(await group.getAttribute("aria-expanded"), "true");
-  await settled(page);
-  await page.waitForTimeout(180);
-  assert.deepEqual(
-    await page.evaluate(() => window.__disclosureOverlaps),
-    [],
-    "disclosure height changes overlapped neighboring virtual rows in Strict Mode",
-  );
   assert.equal(await page.locator('[data-test-turn-id="next"] [data-test-kind="tool"]').count(), 2);
   // Opened, the stretch lists its reasoning that has words, in order; the wordless blink has none.
   assert.deepEqual(
@@ -673,7 +2593,8 @@ async function hunkRevert(page, theme) {
 /**
  * Find in chat (missing features D): Ctrl+F opens a bar over the transcript that counts the
  * query in messages and answers, steps through the matches with Enter and Shift+Enter, highlights
- * them, and brings a match in a row the virtual list had not rendered into view.
+ * them, and brings a match in a row the virtual list had not rendered into view, as one under the
+ * fold of a long prompt or out of a code block's view.
  */
 async function findInChat(page, theme) {
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -740,6 +2661,293 @@ async function findInChat(page, theme) {
     const box = range.getBoundingClientRect();
     return box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
   });
+  /** The match find is at can be read: the part that holds its words is what lies there. */
+  const read = async (what) => {
+    const lies = () =>
+      page.evaluate(() => {
+        const range = [...(CSS.highlights.get("chat-find-current") ?? [])][0];
+        if (!range) return false;
+        const box = range.getBoundingClientRect();
+        const at = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        const words = range.commonAncestorContainer;
+        return !!at && (words.nodeType === Node.TEXT_NODE ? words.parentNode : words).contains(at);
+      });
+    for (let tries = 0; !(await lies()); tries++) {
+      assert.ok(tries < 40, `find is at a match nobody can read ${what}`);
+      await page.waitForTimeout(50);
+    }
+  };
+  // Ten lines of a long prompt show. A match among them leaves it folded, one further down opens it.
+  await page.goto(`${url}/?preview=long-prompt`);
+  const prompt = page.locator(".chat-user");
+  await page.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await page.keyboard.press("Control+f");
+  await field.fill("requirement");
+  await count.getByText("1 of 30", { exact: true }).waitFor();
+  await read("in the lines that show");
+  assert.equal(
+    await prompt.getAttribute("data-folded"),
+    "true",
+    "a match in view opens its prompt",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await count.getByText("30 of 30", { exact: true }).waitFor();
+  await read("under a prompt's fold");
+  assert.equal(await prompt.getAttribute("data-folded"), "false");
+  // A code block goes to a match at the end of a line it cuts off, and to one in a line further down.
+  await page.setViewportSize({ width: 700, height: 640 });
+  await page.goto(`${url}/?preview=rich-answer`);
+  await page.locator(".answer pre").first().waitFor();
+  await page.addStyleTag({ content: ".chat-app .answer pre { max-height: 60px }" });
+  await page.keyboard.press("Control+f");
+  await field.fill("): void {");
+  await count.getByText("1 of 1", { exact: true }).waitFor();
+  await read("to the side of its code block");
+  await field.fill("preventscroll");
+  await count.getByText("1 of 1", { exact: true }).waitFor();
+  await read("under what its code block shows");
+  await page.setViewportSize({ width: 960, height: 640 });
+}
+
+/**
+ * Find shows a match from the first frame it is asked for, and is done then: an answer that is still
+ * being written brings nothing back that the reader has folded or scrolled away meanwhile.
+ */
+async function findInALiveChat(context, engine) {
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${url}/?preview=thinking`);
+  await page.locator('[data-test-phase="live"]').waitFor();
+  await page.evaluate(paints);
+  await page.evaluate(async () => {
+    const { ev } = await import("/src/lib/chat/testing.ts");
+    window.say = (make) =>
+      window.dispatchEvent(new CustomEvent("ghost-preview-events", { detail: make(ev) }));
+  });
+  // The end of a chat: a long prompt, which shows its first ten lines, and a short answer under it.
+  await page.evaluate(() => {
+    const line = (_, at) => `Requirement ${at + 1}: ${at === 14 ? "the needle" : "a line"}.`;
+    window.say((ev) => [
+      ev.turnEnded("next"),
+      ev.turnStarted("asked"),
+      ev.user("asked-user", Array.from({ length: 60 }, line).join("\n")),
+      ev.message("asked-answer", "Done."),
+      ev.messageDone("asked-answer"),
+      ev.turnEnded("asked"),
+    ]);
+  });
+  const prompt = page.locator(".chat-user").last();
+  await prompt.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await settled(page);
+  await page.keyboard.press("Control+f");
+  const field = page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" });
+  await field.waitFor();
+  await page.evaluate(() => {
+    const log = document.querySelector('[data-testid="transcript"]');
+    const prompt = [...document.querySelectorAll(".chat-user")].at(-1);
+    window.shown = [];
+    const look = async () => {
+      while (window.shown.length < 20) {
+        await window.painted();
+        if (prompt.dataset.folded === "true") continue;
+        const view = log.getBoundingClientRect();
+        const match = [...(CSS.highlights?.get("chat-find-current") ?? [])][0];
+        const words = match?.getBoundingClientRect();
+        window.shown.push(!!words && words.top >= view.top && words.bottom <= view.bottom);
+      }
+    };
+    void look();
+  });
+  await field.fill("needle");
+  await page.waitForFunction(() => window.shown.length === 20);
+  assert.deepEqual(
+    [...new Set(await page.evaluate(() => window.shown))],
+    [true],
+    `${engine}: a match under a fold at the chat's end is out of view for a frame`,
+  );
+  // The next answer comes a few words at a time.
+  await page.evaluate(() => {
+    const code = `const first = call(${"argument, ".repeat(40)}haystack, ${"argument, ".repeat(40)});`;
+    window.say((ev) => [
+      ev.turnStarted("written"),
+      ev.user("written-user", "And the call?"),
+      ev.message("written-answer", `Here it is:\n\n\`\`\`ts\n${code}\n\`\`\`\n\nIt goes on. `),
+    ]);
+    window.setInterval(() => window.say((ev) => [ev.message("written-answer", "And on. ")]), 50);
+  });
+  const stays = async (read, first, what) => {
+    assert.deepEqual(await read(), first, `${engine}: ${what}`);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await read(), first, `${engine}: ${what}, and an answer brought it back`);
+  };
+  const asked = page.locator(".chat-user").filter({ hasText: "the needle" });
+  await asked.getByRole("button", { name: "Show less", exact: true }).click();
+  await stays(() => asked.getAttribute("data-folded"), "true", "a prompt is folded again");
+  await field.fill("haystack");
+  const block = page.locator(".answer pre").last();
+  await page.waitForFunction(() => [...document.querySelectorAll(".answer pre")].at(-1).scrollLeft);
+  await block.evaluate((part) => {
+    part.scrollLeft = 0;
+  });
+  await stays(() => block.evaluate((part) => part.scrollLeft), 0, "code is scrolled to its start");
+  await page.close();
+}
+
+/**
+ * WebKit before 17.2 (macOS 13, and 14 until December) draws no highlights: two sheets over the rows
+ * are cut to the words' boxes there, and go where the words go. What hides the words hides them too.
+ */
+async function findWithoutHighlights(context, engine) {
+  const page = await context.newPage();
+  if (engine === "chromium") await withoutCache(page);
+  await page.addInitScript(() => {
+    delete window.Highlight;
+    Object.defineProperty(CSS, "highlights", { value: undefined, configurable: true });
+  });
+  await page.goto(`${url}/?preview=settled`);
+  await page.getByTestId("prompt-text").first().waitFor();
+  const find = async (words, count) => {
+    await page.keyboard.press("Control+f");
+    await page.getByTestId("find-bar").getByRole("textbox", { name: "Find in chat" }).fill(words);
+    await page.getByTestId("find-count").getByText(count, { exact: true }).waitFor();
+  };
+  await find("chat", "1 of 5");
+  /** Where the shown match's sheet lies, where its word does, and how many boxes the others have. */
+  const marks = () =>
+    page.evaluate(() => {
+      const [every, shown] = document.querySelectorAll(".chat-find-sheet");
+      const words = document.querySelector("[data-testid=prompt-text]");
+      const walker = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.data.toLowerCase().indexOf("chat");
+        if (at < 0) continue;
+        range.setStart(node, at);
+        range.setEnd(node, at + 4);
+        break;
+      }
+      const box = (one) => {
+        const { left, top, width, height } = one.getBoundingClientRect();
+        return [left, top, width, height].map(Math.round);
+      };
+      return {
+        shown: shown && box(shown),
+        word: box(range),
+        others: every?.style.clipPath.match(/M/g)?.length ?? 0,
+      };
+    });
+  const lies = async (what) => {
+    // The frame that draws them again comes after the one that moved the words.
+    await page.waitForFunction(
+      () =>
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))),
+    );
+    const { shown, word, others } = await marks();
+    assert.deepEqual(shown, word, `${engine}: find's mark lies on its word ${what}`);
+    assert.equal(others, 4, `${engine}: the other matches are marked ${what}`);
+  };
+  await lies("once it is found");
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await lies("in a narrower window");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("find-bar").waitFor({ state: "detached" });
+  assert.equal(await page.locator(".chat-find-sheet").count(), 0);
+  // A match far up in a long chat is brought into view, words and mark.
+  await page.goto(`${url}/?preview=history`);
+  await page.locator('[data-test-turn-id="history-499"]').first().waitFor();
+  await find("review 260:", "1 of 1");
+  await page.waitForFunction(() => {
+    const box = document.querySelector(".chat-find-sheet[data-shown]")?.getBoundingClientRect();
+    const view = document.querySelector("[data-testid=transcript]")?.getBoundingClientRect();
+    return box && view && box.height > 0 && box.top >= view.top && box.bottom <= view.bottom;
+  });
+  /** Every sheet that is drawn, and what `room` shows of the first `word` in it, or null. */
+  const seen = (selector, word) =>
+    page.evaluate(
+      async ([selector, word]) => {
+        await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+        const room = [...document.querySelectorAll(selector)].find((part) =>
+          part.textContent.includes(word),
+        );
+        const { left, top, right, bottom } = room.getBoundingClientRect();
+        const walker = document.createTreeWalker(room, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.data.indexOf(word);
+          if (at < 0) continue;
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          break;
+        }
+        const box = range.getBoundingClientRect();
+        const cut = [
+          Math.max(left, box.left),
+          Math.max(top, box.top),
+          Math.min(right, box.right),
+          Math.min(bottom, box.bottom),
+        ].map(Math.round);
+        const sheets = [...document.querySelectorAll(".chat-find-sheet:not([hidden])")];
+        return {
+          room: [left, top, right, bottom].map(Math.round),
+          word: cut[2] > cut[0] && cut[3] > cut[1] ? cut : null,
+          drawn: sheets.map((one) => {
+            const at = one.getBoundingClientRect();
+            return [at.left, at.top, at.right, at.bottom].map(Math.round);
+          }),
+        };
+      },
+      [selector, word],
+    );
+  const within = ([left, top, right, bottom], room) =>
+    left >= room[0] - 1 && top >= room[1] - 1 && right <= room[2] + 1 && bottom <= room[3] + 1;
+  await page.goto(`${url}/?preview=long-prompt`);
+  await page.getByRole("button", { name: "Show all", exact: true }).waitFor();
+  await find("requirement", "1 of 30");
+  const folded = await seen(".chat-user-text", "Requirement");
+  assert.equal(folded.drawn.length, 2);
+  for (const sheet of folded.drawn)
+    assert.ok(within(sheet, folded.room), `${engine}: words under a prompt's fold are marked`);
+  await page.setViewportSize({ width: 480, height: 640 });
+  await page.goto(`${url}/?preview=rich-answer`);
+  await page.locator(".answer pre").first().waitFor();
+  await find("preventscroll", "1 of 1");
+  const code = page.locator(".answer pre").first();
+  /** Its diagrams come late and make room for themselves, which moves the words and then the marks. */
+  const settles = () =>
+    page.waitForFunction(async () => {
+      const rows = document.querySelector(".chat-virtual-rows");
+      const height = rows.scrollHeight;
+      for (let frame = 0; frame < 20; frame++) await new Promise(requestAnimationFrame);
+      const diagrams = [...document.querySelectorAll(".mermaid-block")];
+      const come = (one) => one.querySelector(".mermaid-diagram svg, .mermaid-problem") !== null;
+      return diagrams.every(come) && rows.scrollHeight === height;
+    });
+  const scrolls = async (when) => {
+    await settles();
+    for (const left of [0, 60, 120, 400]) {
+      await code.evaluate((part, to) => {
+        part.scrollLeft = to;
+      }, left);
+      const { word, drawn: marks } = await seen(".answer pre", "preventScroll");
+      assert.deepEqual(marks, word ? [word] : [], `${engine}: a mark stays as its code ${when}`);
+    }
+  };
+  await scrolls("scrolls");
+  // The words of an answer that is written can come with every frame: the marks are drawn all the
+  // same (GitHub's Mac, 26 December 2026: each change put the frame that draws them off again).
+  await page
+    .locator(".answer")
+    .first()
+    .evaluate((answer) => {
+      const words = answer.appendChild(document.createElement("p"));
+      const more = (now) => {
+        words.textContent = `${Math.round(now)} ms`;
+        requestAnimationFrame(more);
+      };
+      requestAnimationFrame(more);
+    });
+  await scrolls("scrolls while words come in");
+  await page.close();
 }
 
 /**
@@ -881,6 +3089,15 @@ async function richAnswer(page, theme) {
     );
     await request.fulfill({ response, body });
   });
+  let layoutComes;
+  const layout = new Promise((come) => {
+    layoutComes = come;
+  });
+  const layoutFile = /\/dagre-/;
+  await page.route(layoutFile, async (file) => {
+    await layout;
+    await file.continue();
+  });
   await page.goto(`${url}/?preview=rich-answer`);
   await page.evaluate(() => {
     window.__cspViolations = [];
@@ -894,14 +3111,41 @@ async function richAnswer(page, theme) {
   assert.equal(await ts.locator(".hljs-string").first().textContent(), '"row is not in the list"');
   await page.locator(".math-block .katex-display").waitFor();
   assert.ok((await page.locator(".math-inline .katex").count()) >= 3, "inline math is set");
+  // Mermaid draws in a box at the end of the page and waits for its layout there. The page is no
+  // higher than the window by it: what came into view then pushed the whole window up.
+  await page.locator('body > [id^="daura-diagram-"]').first().waitFor({ state: "attached" });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+    0,
+    "the page is higher than the window while a diagram is drawn",
+  );
+  layoutComes();
   const diagram = page.locator(".mermaid-block").filter({ hasText: "Reveal row" });
   await diagram.locator(".mermaid-diagram svg").waitFor();
   assert.match(await diagram.locator(".mermaid-diagram svg").textContent(), /Reveal row/);
-  assert.equal(await diagram.locator("script, foreignObject").count(), 0);
+  // One of its boxes has a link, which goes nowhere here: the box is drawn like the others.
+  assert.equal(await diagram.locator("script, foreignObject, .mermaid-diagram a").count(), 0);
+  // WebKit 16 rounds a box by its own attributes only.
+  assert.deepEqual(
+    await diagram
+      .locator(".node rect")
+      .evaluateAll((all) => [...new Set(all.map((box) => box.getAttribute("rx")))]),
+    ["8px"],
+  );
   await diagram.getByRole("button", { name: "Code", exact: true }).click();
   assert.match(await diagram.locator("pre code").textContent(), /flowchart LR/);
   await diagram.getByRole("button", { name: "Diagram", exact: true }).click();
   await diagram.locator(".mermaid-diagram svg").waitFor();
+  // A journey writes its words as HTML unless it is told otherwise, and draws none of them then.
+  const journey = page.locator(".mermaid-block").filter({ hasText: "Opening a chat" });
+  await journey.locator(".mermaid-diagram svg").waitFor();
+  const words = await journey
+    .locator(".mermaid-diagram svg text")
+    .evaluateAll((all) =>
+      all.filter((text) => text.getBoundingClientRect().width > 0).map((text) => text.textContent),
+    );
+  for (const step of ["Look", "Find the chat", "Click it", "Read", "See the last answer"])
+    assert.ok(words.includes(step), `a journey shows "${step}": ${words.join(", ")}`);
   // A diagram asking for ELK, which Ghost leaves out, shows its code and says why.
   const elk = page.locator(".mermaid-block").filter({ hasText: "layout: elk" });
   await elk.locator(".mermaid-problem").filter({ hasText: "ELK layout" }).waitFor();
@@ -911,6 +3155,7 @@ async function richAnswer(page, theme) {
     [],
   );
   await page.unroute(route);
+  await page.unroute(layoutFile);
   await settled(page);
   assert.deepEqual(
     (
@@ -1002,7 +3247,33 @@ async function planAndBuild(page) {
   const opus = chooser.locator('[data-picker-value="opus"]');
   assert.match(await opus.textContent(), /^Opus 5\.6/);
   await chooser.getByTestId("picker-more-models").click();
-  await chooser.locator('[data-picker-value="claude-opus-5-5"]').click();
+  // The wash of what is chosen slides over the models between, and a press there meanwhile is
+  // theirs: one pressed right after another was not taken.
+  const slid = await chooser.evaluate(async (menu) => {
+    const list = menu.querySelector(".chat-model-scroll").getBoundingClientRect();
+    const rows = [...menu.querySelectorAll("button[data-picker-value]")];
+    const next = rows.find((row) => row.dataset.pickerValue === "claude-opus-5-5");
+    next.click();
+    const taken = new Set();
+    let frames = 0;
+    for (let frame = 0; frame < 30; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (next.getAnimations({ subtree: true }).some((animation) => animation.id === "glide"))
+        frames++;
+      for (const row of rows) {
+        const box = row.getBoundingClientRect();
+        const middle = box.top + box.height / 2;
+        if (middle < list.top || middle > list.bottom) continue;
+        const pressed = document
+          .elementFromPoint(box.left + box.width / 2, middle)
+          ?.closest("button");
+        if (pressed !== row) taken.add(row.dataset.pickerValue);
+      }
+    }
+    return { frames, taken: [...taken] };
+  });
+  assert.ok(slid.frames > 0, "the wash of the chosen model does not slide");
+  assert.deepEqual(slid.taken, [], "the sliding wash took the presses of these models");
   await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.5" }).waitFor();
   await opus.click();
   await chooser.getByTestId("picker-current-model").filter({ hasText: "Opus 5.6" }).waitFor();
@@ -1141,6 +3412,22 @@ async function sidebarRail(page, engine, theme) {
   );
   assert.equal(await marks.last().getAttribute("aria-current"), "true");
   assert.equal(await page.getByTestId("chat-row").first().isVisible(), false, "rows in the rail");
+  // One column: the button that opens the sidebar again stood 8px beside it.
+  const middle = (part) =>
+    part.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return (box.left + box.right) / 2;
+    });
+  assert.equal(
+    await middle(page.getByRole("button", { name: "Expand sidebar", exact: true })),
+    await middle(marks.first()),
+    "the rail's button stands beside its column",
+  );
+  assert.equal(
+    await middle(page.locator(".chat-sidebar-footer-logo")),
+    await middle(marks.first()),
+    "the ghost stands beside the rail's column",
+  );
   // Its tip is the title, out over the pane: nothing in the rail clips it.
   const tip = (mark) =>
     mark.evaluate((node) => {
@@ -1188,13 +3475,14 @@ async function sidebarRail(page, engine, theme) {
       ?.startsWith("Try the new agent"),
   );
   assert.equal(await marks.count(), 5, "the chat left open stays in the rail");
-  // A short window shows the rows that fit whole, and none over the foot.
+  // A short window shows the rows that fit whole, and none over the foot. On a Mac, which
+  // Playwright's WebKit says it is, the column has the sidebar's button in it as well.
   await page.setViewportSize({ width: 960, height: 400 });
   await page.waitForFunction(
     () =>
       [...document.querySelectorAll(".chat-rail > li")].filter(
         (item) => getComputedStyle(item).display !== "none",
-      ).length === 4,
+      ).length === (document.documentElement.dataset.os === "macos" ? 2 : 3),
   );
   const fits = await page.evaluate(() => {
     const shown = [...document.querySelectorAll(".chat-rail > li")].filter(
@@ -1242,50 +3530,96 @@ function retryStrandedNavigation(page) {
   };
 }
 
+/**
+ * The animation frames a page asks for in a quarter of a second once it has come to rest, `most` of
+ * them allowed. An animation draws every frame, about fifteen, and never rests. What was just opened
+ * or closed settles first: on a Mac a list that was moved asks for its place for up to half a second
+ * (lib/askAgain.ts).
+ */
+async function framesAtRest(page, most = 0) {
+  let frames = 0;
+  for (let look = 0; look < 6; look += 1) {
+    await page.evaluate(() => {
+      window.__chatFrames = 0;
+    });
+    await page.waitForTimeout(250);
+    frames = await page.evaluate(() => window.__chatFrames);
+    if (frames <= most) break;
+  }
+  return frames;
+}
+
+/** A profile whose pages count their frames and copy into a clipboard of their own. */
+async function profile(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // The first page from a new server compiles the app, which took a slow Mac over half a minute.
+  context.setDefaultNavigationTimeout(60000);
+  context.on("page", retryStrandedNavigation);
+  await context.addInitScript(() => {
+    window.__chatFrames = 0;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (window.__clipboardFail) throw new Error("Synthetic clipboard denial");
+          window.__copiedText = text;
+        },
+      },
+    });
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((time) => {
+        window.__chatFrames++;
+        callback(time);
+      });
+  });
+  return context;
+}
+
 async function inspect(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const errors = [];
   const results = [];
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    context.on("page", retryStrandedNavigation);
-    await context.addInitScript(() => {
-      window.__chatFrames = 0;
-      Object.defineProperty(navigator, "clipboard", {
-        configurable: true,
-        value: {
-          writeText: async (text) => {
-            if (window.__clipboardFail) throw new Error("Synthetic clipboard denial");
-            window.__copiedText = text;
-          },
-        },
-      });
-      const request = window.requestAnimationFrame.bind(window);
-      window.requestAnimationFrame = (callback) =>
-        request((time) => {
-          window.__chatFrames++;
-          callback(time);
-        });
-    });
+    const context = await profile(browser);
     const page = await context.newPage();
     if (engine === "chromium") await withoutCache(page);
     retryStrandedNavigation(page);
-    // WebKit reports a ResizeObserver callback that changes layout again within its frame as an
-    // error event, and delivers the remaining notifications next frame. That is the spec's notice,
-    // not a fault (it failed main about half its runs on 2026-11-05); every other error counts.
-    page.on("pageerror", (error) => {
-      if (!error.message.startsWith("ResizeObserver loop")) errors.push(error.message);
-    });
-    for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
-    for (const theme of ["light", "dark"]) await toolDetails(page, theme);
-    for (const theme of ["light", "dark"]) await richAnswer(page, theme);
-    for (const theme of ["light", "dark"]) await nativeRewind(page, theme);
-    for (const theme of ["light", "dark"]) await reviewComments(page, theme);
-    for (const theme of ["light", "dark"]) await hunkRevert(page, theme);
-    for (const theme of ["light", "dark"]) await findInChat(page, theme);
-    for (const theme of ["light", "dark"]) await fileLinks(page, theme);
-    for (const theme of ["light", "dark"]) await sidebarRail(page, engine, theme);
-    for (const theme of ["light", "dark"]) {
+    uncaught(page, errors);
+    if (runs("1")) {
+      await chatsTakeTurns(context, engine);
+      await headerIsWhole(context, engine);
+      await headerHasRoom(context, engine);
+      await keysGoAhead(browser, engine);
+      await wordsWaitForTheirChat(context, engine);
+      await longChatOpens(context, engine);
+      await longChatMoves(context, engine);
+      await pressedLineStays(context, engine);
+      await chatInView(context, engine);
+      await ringIsWhole(context, engine);
+      await readerGoesFirst(context, engine);
+      await findWithoutHighlights(context, engine);
+      await findInALiveChat(context, engine);
+      await rowsMakeRoom(page);
+      assert.deepEqual(errors, [], "browser errors");
+      console.log(`${engine}: chats open, take turns, move and find`);
+    }
+    if (runs("3")) {
+      for (const theme of ["light", "dark"]) await workingLifecycle(page, engine, theme);
+      for (const theme of ["light", "dark"]) await toolDetails(page, theme);
+      for (const theme of ["light", "dark"]) await richAnswer(page, theme);
+      for (const theme of ["light", "dark"]) await nativeRewind(page, theme);
+      for (const theme of ["light", "dark"]) await reviewComments(page, theme);
+      for (const theme of ["light", "dark"]) await hunkRevert(page, theme);
+      for (const theme of ["light", "dark"]) await findInChat(page, theme);
+      for (const theme of ["light", "dark"]) await fileLinks(page, theme);
+      for (const theme of ["light", "dark"]) await sidebarRail(page, engine, theme);
+      assert.deepEqual(errors, [], "browser errors");
+      console.log(
+        `${engine}: a turn's working line, tool details, rich answers, rewind, comments, reverts, Find's marks, links and the sidebar's rail passed`,
+      );
+    }
+    for (const theme of runs("2") ? ["light", "dark"] : []) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       for (const mode of [
         "new",
@@ -1294,6 +3628,9 @@ async function inspect(engine, launcher) {
         "permission",
         "plan",
         "error",
+        // A chat that could not be opened, and one whose saved draft could not.
+        "refused",
+        "settled&unread",
         "diff",
         "recorded-thinking",
         "recorded-tools",
@@ -1304,7 +3641,10 @@ async function inspect(engine, launcher) {
       ]) {
         await page.goto(`${url}/?preview=${mode}`);
         await page
-          .locator(mode === "new" ? '[data-testid="new-chat"]' : '[data-test-phase="live"]')
+          .locator(
+            { new: '[data-testid="new-chat"]', refused: '[data-test-phase="failed"]' }[mode] ??
+              '[data-test-phase="live"]',
+          )
           .waitFor();
         await page.evaluate(() => document.fonts.ready);
         if (mode === "diff") {
@@ -1461,16 +3801,23 @@ async function inspect(engine, launcher) {
         }
         // Reduced motion and settled views must consume no continuous animation frames.
         await page.waitForTimeout(100);
-        await page.evaluate(() => {
-          window.__chatFrames = 0;
-        });
-        await page.waitForTimeout(250);
-        // Continuous animation draws every frame, about fifteen in 250ms. One frame is a single
-        // measurement (the virtual list reconciling after a running timer's text changed width).
-        const frames = await page.evaluate(() => window.__chatFrames);
+        // One frame is a single measurement (the virtual list reconciling after a running timer's
+        // text changed width).
+        const frames = await framesAtRest(page, 1);
         assert.ok(frames <= 1, `${mode}: ${frames} frames under reduced motion`);
       }
     }
+    if (runs("2")) {
+      assert.deepEqual(errors, [], "browser errors");
+      await writeFile(
+        resolve(out, `${engine}-accessibility.json`),
+        `${JSON.stringify(results, null, 2)}\n`,
+      );
+      const failures = results.filter((result) => result.violations.length > 0);
+      assert.deepEqual(failures, [], `${engine} accessibility violations`);
+      console.log(`${engine}: ${results.length} accessibility scans passed`);
+    }
+    if (!runs("3")) return;
 
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
 
@@ -1525,6 +3872,9 @@ async function inspect(engine, launcher) {
       boundary.every((frame) => Math.abs(frame.total - frame.height - frame.top) < 2),
       `${engine}: prompt boundary did not remain at the bottom`,
     );
+    const visited = await behindSettings(page);
+    assert.deepEqual(visited.first, visited.left, `${engine}: back from Settings at the end`);
+    assert.deepEqual(visited.later, visited.left, `${engine}: and it stays there`);
     const scrollSurface = page.getByTestId("transcript");
     await scrollSurface.hover();
     // WebKit on Linux animates a wheel's scroll, and the prompt returning as the end is left
@@ -1560,6 +3910,9 @@ async function inspect(engine, launcher) {
         prompt && Math.abs(prompt.getBoundingClientRect().top - log.getBoundingClientRect().top) < 3
       );
     });
+    const amid = await behindSettings(page);
+    assert.deepEqual(amid.first, amid.left, `${engine}: back from Settings while reading`);
+    assert.deepEqual(amid.later, amid.left, `${engine}: and the reader stays there`);
     // The dismissed prompt's coordinates can become its header again during the scroll.
     // Keep this real wheel gesture over the stable middle of the transcript instead.
     await scrollSurface.hover();
@@ -1640,6 +3993,56 @@ async function inspect(engine, launcher) {
       ],
       `${engine}: native smoke reader lost short-history rows`,
     );
+    // A slow machine draws the rows of a new place late: at eleven frames a second the native smoke
+    // run once read past three turns. Hold React's own work back, and the reader still reads all.
+    const late = await page.evaluate(async () => {
+      const { readFullTranscript } = await import("/src/lib/smokePage.ts");
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (...message) {
+        setTimeout(() => post.apply(this, message), 150);
+      };
+      try {
+        return (await readFullTranscript()).map((turn) => ({
+          prompt: turn.prompt,
+          items: turn.items,
+        }));
+      } finally {
+        MessagePort.prototype.postMessage = post;
+      }
+    });
+    assert.deepEqual(late, complete, `${engine}: the smoke reader read past rows drawn late`);
+    // A chat held at its end goes on there: twelve turns came while it was behind Settings, and the
+    // first frame shows the last of them, whole and in their places. (The view's upper edge can lie
+    // in the room between two rows: the first of them it shows then begins as far under it.)
+    const { first: grown, later: held } = await behindSettings(page, "auracode-preview-more");
+    assert.ok(
+      grown.below === 0 && grown.last && grown.rows[0][1] <= 8,
+      `${engine}: what came behind Settings is not all there: ${JSON.stringify(grown)}`,
+    );
+    assert.deepEqual([...new Set(grown.room)], [8], `${engine}: rows over one another`);
+    assert.deepEqual(held.rows, grown.rows, `${engine}: the first frame is what stays`);
+    // The list may go past rows of its own accord. Once it went from one end to the other, and the
+    // reader goes back for what it has not seen.
+    const prompts = await page.getByTestId("transcript").evaluate(async (node) => {
+      const { readFullTranscript } = await import("/src/lib/smokePage.ts");
+      const jump = () => {
+        if (node.scrollTop < 400) return;
+        node.removeEventListener("scroll", jump);
+        node.scrollTop = node.scrollHeight;
+      };
+      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
+      node.scrollTop = 0;
+      node.addEventListener("scroll", jump);
+      return (await readFullTranscript()).map((turn) => turn.prompt);
+    });
+    assert.deepEqual(
+      prompts,
+      [
+        ...complete.map((turn) => turn.prompt),
+        ...Array.from({ length: 12 }, (_, turn) => `/echo more-${turn + 1}`),
+      ],
+      `${engine}: the smoke reader left out what the list went past`,
+    );
     await page.getByTestId("composer-input").fill("Stay pinned after the prompt boundary");
     await page.getByTestId("composer-input").press("Enter");
     await page
@@ -1681,6 +4084,15 @@ async function inspect(engine, launcher) {
         `${engine}/${queue.mode}: both waiting messages listed`,
       );
     }
+    // A note sent from Annotate waits with its own words, after the typed ones, and with the marked
+    // part of the page as its picture. It stands on a card in the chat, and the queue has none.
+    await page.goto(`${url}/?preview=queue-notes`);
+    await page.getByRole("button", { name: "View Start free · Button", exact: true }).waitFor();
+    assert.deepEqual(
+      await page.getByTestId("queued-preview").allTextContents(),
+      ["Make this button bolder", "On the pricing page · One size smaller"],
+      `${engine}: the queue says what a note from Annotate says`,
+    );
     const calls = () => page.evaluate(() => window.queuePreview.calls());
     // Send now moves the next message on; the one behind it now waits for that turn.
     await page.goto(`${url}/?preview=queue-working`);
@@ -1923,6 +4335,33 @@ async function inspect(engine, launcher) {
     }
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
 
+    // The look for the agents ends when it ends, and somebody may be typing: the pill says what was
+    // found, and the words, the keyboard and a menu that is open stay as they were.
+    const message = page.getByTestId("composer-input");
+    for (const open of [false, true]) {
+      await page.goto(`${url}/?preview=settled&agents=lineup`);
+      await page.locator('[data-test-phase="live"]').waitFor();
+      if (open) await pill.locator("summary").click();
+      else {
+        await message.click();
+        await page.keyboard.type("Look at ");
+      }
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("ghost-preview-agent", {
+            detail: { id: "claude", availability: { state: "missing", reason: "Not installed." } },
+          }),
+        ),
+      );
+      await pill.locator('[data-testid="agent-pill"][data-state="missing"]').waitFor();
+      if (!open) await page.keyboard.type("the page");
+      assert.deepEqual(
+        [await pill.evaluate((menu) => menu.open), await message.inputValue()],
+        [open, open ? "" : "Look at the page"],
+        `${engine}: an agent found missing takes the keyboard`,
+      );
+    }
+
     // Switching the chat's agent is one step when nothing is under way: choose it on the pill
     // and it is done, with one line that says so and offers Preview and Undo. No review dialog,
     // no "Stop session to continue" (owner, 1 December 2026).
@@ -2151,9 +4590,22 @@ async function inspect(engine, launcher) {
       };
     });
     assert.ok(reading.id && reading.y !== undefined, "no reading anchor in large history");
-    await page.getByTestId("composer-input").fill("Append while I read earlier messages");
-    await page.getByTestId("composer-input").press("Enter");
-    await page.waitForTimeout(400);
+    // A turn that somebody else begins, on a phone or by a bot, leaves the reader where they are.
+    const added = await transcript.evaluate(async (node) => {
+      const { ev } = await import("/src/lib/chat/testing.ts");
+      const before = node.scrollHeight;
+      const detail = [
+        ev.turnStarted("elsewhere"),
+        ev.user("asked-elsewhere", "Append while they read earlier messages"),
+        ev.message("answered-elsewhere", "An answer to somebody else."),
+        ev.messageDone("answered-elsewhere"),
+        ev.turnEnded("elsewhere"),
+      ];
+      dispatchEvent(new CustomEvent("ghost-preview-events", { detail }));
+      await new Promise((done) => setTimeout(done, 400));
+      return node.scrollHeight - before;
+    });
+    assert.ok(added > 40, `no turn was added: the chat grew by ${added} px`);
     const readingAfter = await page
       .locator("[data-row-key]")
       .evaluateAll(
@@ -2166,16 +4618,31 @@ async function inspect(engine, launcher) {
       "a new turn moved the text being read",
     );
     await page.getByTestId("jump-latest").click();
-    await page
-      .getByText("This is a local UI preview. No prompt was sent to an agent.", { exact: true })
-      .waitFor();
+    await page.getByText("An answer to somebody else.", { exact: true }).waitFor();
     assert.ok(
       await transcript.evaluate((node) => document.activeElement === node),
       "jump to latest lost keyboard focus",
     );
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    // Their own message takes them to it, from however far up in however long a chat.
+    await toTop(transcript);
+    await page.getByTestId("jump-latest").waitFor();
+    await page.getByTestId("composer-input").fill("Append while I read earlier messages");
+    await page.getByTestId("composer-input").press("Enter");
+    await page
+      .getByText("This is a local UI preview. No prompt was sent to an agent.", { exact: true })
+      .waitFor();
+    await page.getByTestId("jump-latest").waitFor({ state: "detached" });
+    const own = page.locator('[data-test-kind="user"]', { hasText: "Append while I read earlier" });
+    assert.ok(
+      await own.evaluate((node) => {
+        const [message, pane] = [node, node.closest('[data-testid="transcript"]')].map((part) =>
+          part.getBoundingClientRect(),
+        );
+        return message.top >= pane.top && message.bottom <= pane.bottom;
+      }),
+      "a message sent from far up is out of its writer's sight",
+    );
+    await toTop(transcript);
     const firstLoaded = page.locator('[data-test-turn-id="history-250"][data-part="0"]');
     await firstLoaded.waitFor();
     await page.waitForTimeout(300);
@@ -2188,9 +4655,7 @@ async function inspect(engine, launcher) {
       beforePrepend && afterPrepend && Math.abs(beforePrepend.y - afterPrepend.y) < 3,
       "loading earlier history moved the text being read",
     );
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(transcript);
     await page.locator('[data-test-turn-id="history-0"]').first().waitFor();
     const revealed = await page.evaluate(async () => {
       const { revealTranscriptItem } = await import("/src/lib/smokePage.ts");
@@ -2199,9 +4664,7 @@ async function inspect(engine, launcher) {
     });
     assert.equal(revealed.connected, true, "older-item reveal returned a detached snapshot");
     assert.match(revealed.text ?? "", /Review 21:/);
-    await transcript.evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(transcript);
     await page.locator('[data-test-turn-id="history-0"]').first().waitFor();
     assert.ok(
       (await page.locator('[data-testid="segment"]').count()) < 30,
@@ -2229,9 +4692,7 @@ async function inspect(engine, launcher) {
     await page.goto(`${url}/?preview=history-question`);
     await page.getByTestId("question-input").fill("Keep this unsent answer");
     await page.getByTestId("composer-input").focus();
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     await page.waitForTimeout(300);
     assert.equal(
       await page.getByTestId("question-input").inputValue(),
@@ -2268,10 +4729,7 @@ async function inspect(engine, launcher) {
       .locator("details");
     await lastTool.locator("summary").click();
     await page.getByTestId("composer-input").focus();
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     // Unmounting follows the next layout pass; under load WebKit can take longer than a fixed sleep.
     await lastTool.waitFor({ state: "detached", timeout: 3000 }).catch(() => {});
     assert.equal(await lastTool.count(), 0, "old tool remained mounted");
@@ -2287,10 +4745,7 @@ async function inspect(engine, launcher) {
       null,
       "tool disclosure choice was forgotten",
     );
-    await page.getByTestId("transcript").evaluate((node) => {
-      node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
-      node.scrollTop = 0;
-    });
+    await toTop(page.getByTestId("transcript"));
     await group.waitFor();
     assert.equal(await group.getAttribute("aria-expanded"), "true");
     await page.getByTestId("transcript").evaluate((node) => {
@@ -2324,9 +4779,7 @@ async function inspect(engine, launcher) {
     for (const mode of ["partial-history", "partial-message"]) {
       await page.goto(`${url}/?preview=${mode}`);
       await page.locator('[data-test-phase="live"]').waitFor();
-      await page.getByTestId("transcript").evaluate((node) => {
-        node.scrollTop = 0;
-      });
+      await toTop(page.getByTestId("transcript"));
       const partial = page.getByText(/^Paragraph 40:/).first();
       await partial.waitFor();
       await page.waitForTimeout(300);
@@ -2534,7 +4987,24 @@ async function inspect(engine, launcher) {
     await page.locator('summary[aria-label="Add to message"]').click();
     await page.getByRole("button", { name: "Files and images", exact: true }).click();
     await page.getByText("interface-notes.md", { exact: true }).waitFor();
-    await page.getByTestId("composer-input").fill("Review @Sidebar");
+    // The list of files answers what is typed from its first letter on. It stands while the next
+    // one is looked up: it was empty between two letters, and Enter sent the message with half a
+    // name in it. And Enter takes a file of the word now typed, not the first of the one before.
+    const box = page.getByTestId("composer-input");
+    const files = ".composer-mentions button";
+    await box.fill("Review @s");
+    await page.locator(files).nth(2).waitFor();
+    assert.deepEqual(
+      await typeAtOnce(box, "Review @st", { ms: 60, rows: files }),
+      ["src/styles.css"],
+      "the files that still show what is typed did not stand while it was looked up",
+    );
+    await box.fill("Review @s");
+    await page.locator(files).nth(2).waitFor();
+    await typeAtOnce(box, "Review @styles", { key: "Enter" });
+    await page.getByRole("button", { name: "Remove mention src/styles.css" }).click();
+    assert.equal(await box.inputValue(), "Review ", "Enter did more than take the file");
+    await box.fill("Review @Sidebar");
     await page.getByRole("button", { name: "src/components/Sidebar.tsx", exact: true }).click();
     await page.getByRole("button", { name: "Changes", exact: true }).click();
     await page.getByRole("table", { name: "File line changes" }).waitFor();
@@ -2639,7 +5109,14 @@ async function inspect(engine, launcher) {
     await page.getByRole("button", { name: "Create fork", exact: true }).click();
     await page.locator(".chat-handoff").waitFor();
     await page.keyboard.press("Control+k");
-    await page.getByRole("combobox", { name: "Search and commands" }).fill("active");
+    const search = page.getByRole("combobox", { name: "Search and commands" });
+    await search.fill("active");
+    // The system corrects no field of one line (a Mac laid its offer over what was found).
+    assert.deepEqual(
+      await search.evaluate((node) => [node.spellcheck, node.getAttribute("autocorrect")]),
+      [false, "off"],
+      "Search is corrected as it is typed",
+    );
     await page.getByRole("option").filter({ hasText: "Make the sidebar" }).waitFor();
     await settled(page);
     const paletteScan = await new AxeBuilder({ page })
@@ -2658,7 +5135,35 @@ async function inspect(engine, launcher) {
     assert.equal(await current.count(), 1, "Ctrl+N opened New chat behind the palette");
     assert.equal(await folded(), foldedBefore, "Ctrl+\\ folded the sidebar behind the palette");
     await page.getByRole("combobox", { name: "Search and commands" }).waitFor();
-    await page.keyboard.press("Escape");
+    // Enter runs what is typed for, though the chats found for the words before stand first in the
+    // list until the answer is there: it opened the first of those chats.
+    await typeAtOnce(page.getByRole("combobox", { name: "Search and commands" }), "new chat", {
+      key: "Enter",
+    });
+    await current.waitFor({ state: "detached" });
+    await page.keyboard.press("Control+1");
+    await current.waitFor();
+    // Faster than Search is drawn, words and Enter run what they find once it is found; until 26
+    // December 2026 that Enter was lost. Enter alone runs nothing: nobody has seen the list yet.
+    assert.equal(
+      await enterAtOnce(page, "new chat"),
+      true,
+      "Search was drawn before the test typed",
+    );
+    await current.waitFor({ state: "detached" });
+    await page.locator(".command-palette").waitFor({ state: "detached" });
+    const drawn = page.locator("dialog.command-palette[open]:not([data-waits])");
+    for (const typed of [[""], ["sidebar", "sidebars", "sidebar"]]) {
+      assert.equal(await enterAtOnce(page, ...typed), true, "Search was drawn before that");
+      await drawn.waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(await drawn.count(), 1, "an Enter from before what is typed now ran something");
+      assert.equal(await current.count(), 0, "Enter in Search opened a chat nobody asked for");
+      await page.keyboard.press("Escape");
+      await drawn.waitFor({ state: "detached" });
+    }
+    await page.keyboard.press("Control+1");
+    await current.waitFor();
     // Ctrl+N opens New chat and Ctrl+1 to Ctrl+9 open the sidebar's chats in their order.
     await page.keyboard.press("Control+n");
     await current.waitFor({ state: "detached" });
@@ -2688,15 +5193,7 @@ async function inspect(engine, launcher) {
       for (const node of nodes) node.style.display = "none";
     });
     await page.waitForTimeout(150);
-    await page.evaluate(() => {
-      window.__chatFrames = 0;
-    });
-    await page.waitForTimeout(250);
-    assert.equal(
-      await page.evaluate(() => window.__chatFrames),
-      0,
-      "offscreen marks still animate",
-    );
+    assert.equal(await framesAtRest(page), 0, "offscreen marks still animate");
     await page.locator(live).evaluateAll((nodes) => {
       for (const node of nodes) node.style.removeProperty("display");
     });
@@ -2704,14 +5201,8 @@ async function inspect(engine, launcher) {
     await page.evaluate(() => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
-      window.__chatFrames = 0;
     });
-    await page.waitForTimeout(250);
-    assert.equal(
-      await page.evaluate(() => window.__chatFrames),
-      0,
-      "hidden document still animates",
-    );
+    assert.equal(await framesAtRest(page), 0, "hidden document still animates");
 
     // A plan waiting for review: the plan as prose, Accept plan, and Request changes, which
     // declines the plan with the note inside the refusal, so the agent keeps planning with it. The rest of the
@@ -2772,12 +5263,6 @@ async function inspect(engine, launcher) {
     );
     await page.screenshot({ path: resolve(out, `${engine}-minimum-window.png`) });
     assert.deepEqual(errors, [], "browser errors");
-    await writeFile(
-      resolve(out, `${engine}-accessibility.json`),
-      `${JSON.stringify(results, null, 2)}\n`,
-    );
-    const failures = results.filter((result) => result.violations.length > 0);
-    assert.deepEqual(failures, [], `${engine} accessibility violations`);
     // Recreate a reopened chat whose scroll height is final before its last row mounts.
     await page.setContent(`
       <div data-testid="transcript">
@@ -2805,7 +5290,7 @@ async function inspect(engine, launcher) {
     });
     assert.deepEqual(interrupted, [["interrupted", "message"]]);
     console.log(
-      `${engine}: ${results.length} accessibility scans, ${QUEUE_CASES.length} queue waits with their actions, recorded transcripts, idle prompt boundary and native smoke traversal, bounded 500-turn history and 1,000-tool turn, prepend/append anchors, draft/disclosure/focus retention, clipboard/folding/diff controls, motion and minimum window passed`,
+      `${engine}: ${QUEUE_CASES.length} queue waits with their actions, recorded transcripts, idle prompt boundary and native smoke traversal, bounded 500-turn history and 1,000-tool turn, prepend/append anchors, draft/disclosure/focus retention, clipboard/folding/diff controls, motion and minimum window passed`,
     );
   } finally {
     await browser.close();
@@ -2813,47 +5298,16 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!values.server) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1457", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
-  // Keep real workspace-to-header routing in the normal chat acceptance gate, on its owned server.
-  await new Promise((complete, reject) => {
-    const header = spawn(
-      process.execPath,
-      [
-        resolve(app, "scripts/check-header-labels.mjs"),
-        "--server",
-        url,
-        "--engines",
-        values.engines,
-      ],
-      { cwd: app, windowsHide: true, stdio: "inherit" },
-    );
-    header.once("error", reject);
-    header.once("exit", (code, signal) =>
-      code === 0 ? complete() : reject(new Error(`Header acceptance failed (${code ?? signal})`)),
-    );
-  });
 } catch (error) {
   // A page that never loads may be the dev server's doing (a reload, a failed transform): say
   // what it said last.
-  if (serverOutput) console.error(`The dev server's last output:\n${serverOutput}`);
+  if (server.said()) console.error(`The dev server's last output:\n${server.said()}`);
   throw error;
 } finally {
-  server?.kill();
+  server.close();
 }

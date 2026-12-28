@@ -1,16 +1,16 @@
 /**
  * Writes the desktop's drawings (apps/desktop/src/components/art/Drawings.tsx) for the iPhone app,
  * so the phone draws its empty screens in the same hand and never keeps a copy of its own:
- *   - Sources/GhostMarks/Drawings.generated.swift: each drawing's box, its lines as path data and
- *     its spot.
+ *   - Sources/GhostMarks/Drawings.generated.swift: each drawing's box, its lines behind the ghost
+ *     and before it as path data, and where the ghost is at home in it.
  *
  * The desktop draws a line clean and lets an SVG filter push it about (Boil: feTurbulence, then
  * feDisplacementMap), three takes shown in turn. The phone has no such filter, so this script
- * renders each drawing as the desktop does, takes its first take's lines, walks along each about
- * a unit at a time and moves every point as that take's filter moves the line: the same
+ * takes each drawing's lines as the desktop gives them to that filter, walks along each about a
+ * unit at a time and moves every point as the first take's filter moves the line: the same
  * turbulence (the SVG specification's own, with the take's seed, grain and octaves) and the same
- * reach. A drawing at rest on the desktop is that first take, and so is the phone's, which stands
- * still (nothing it shows is live).
+ * reach. A drawing at rest on the desktop is that first take, and so is the phone's, whose lines
+ * stand still once they are drawn (nothing it shows is live).
  *
  *   node apps/ios/scripts/write-drawings.mts          write the file
  *   node apps/ios/scripts/write-drawings.mts --check  fail when it is out of date (CI)
@@ -28,13 +28,16 @@ const SOURCE = "apps/desktop/src/components/art/Drawings.tsx";
 /** The drawings the phone draws, by the name it gives them, and the desktop's component. */
 const DRAWINGS = {
   agents: "AgentsDrawing",
+  bell: "BellDrawing",
   browser: "BrowserDrawing",
+  changes: "ChangesDrawing",
   chat: "ChatDrawing",
+  clock: "AutomationsDrawing",
   devices: "DevicesDrawing",
   folder: "FolderDrawing",
   notes: "NotesDrawing",
   phone: "PhoneDrawing",
-  plan: "PlanDrawing",
+  search: "SearchDrawing",
 } as const;
 
 /** The first take's filter, as Drawings.tsx and Boil.tsx set it. */
@@ -53,17 +56,19 @@ const ReactServer = await load("react-dom/server");
 // Static imports resolve before register-ts.mjs runs, so the drawings load afterwards.
 const drawings = await import(`../../desktop/src/components/art/Drawings.tsx`);
 
-// Boil's settings come from Drawings.tsx's one Drawing wrapper, and the line's weight from
-// art.css: read them, so a change there reaches the phone.
+// The box every drawing stands in and Boil's settings come from Drawings.tsx (its one Drawing
+// wrapper), the line's weight and how wide a drawing stands from art.css: read them, so a change
+// there reaches the phone.
 const source = readFileSync(repo(SOURCE), "utf8");
 const STYLES = "apps/desktop/src/art.css";
 const wobble = Number(/wobble=\{([\d.]+)\}/.exec(source)?.[1]);
 const grain = Number(/grain=\{([\d.]+)\}/.exec(source)?.[1]);
-const width = Number(
-  /stroke-width: var\(--line, ([\d.]+)\)/.exec(readFileSync(repo(STYLES), "utf8"))?.[1],
-);
-if (!(wobble > 0 && grain > 0 && width > 0))
-  throw new Error(`${SOURCE} and ${STYLES}: no wobble, grain or line weight`);
+const styles = readFileSync(repo(STYLES), "utf8");
+const line = Number(/stroke-width: var\(--line, ([\d.]+)\)/.exec(styles)?.[1]);
+const stands = Number(/\.drawing \{[^}]*?\n {2}width: (\d+)px;/.exec(styles)?.[1]);
+const page = /const PAGE = \[(\d+), (\d+)\] as const;/.exec(source)?.slice(1).map(Number);
+if (!(wobble > 0 && grain > 0 && line > 0 && stands > 0 && page?.length === 2))
+  throw new Error(`${SOURCE} and ${STYLES}: no wobble, grain, line weight, width or page`);
 
 interface Point {
   readonly x: number;
@@ -82,12 +87,14 @@ interface Subpath {
 
 /** Path data as subpaths of absolute lines and cubics; arcs become cubics. */
 function parse(d: string): Subpath[] {
-  const tokens = d.match(/[MmLlHhVvCcAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
-  const rest = d.replace(/[MmLlHhVvCcAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g, "");
+  const tokens = d.match(/[MmLlHhVvCcSsAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
+  const rest = d.replace(/[MmLlHhVvCcSsAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g, "");
   if (/[^\s,]/.test(rest)) throw new Error(`unsupported path data: ${d}`);
   const subpaths: Subpath[] = [];
   let current: Subpath | null = null;
   let at: Point = { x: 0, y: 0 };
+  /** The last curve's second handle, which a smooth curve mirrors; none after anything else. */
+  let handle: Point | null = null;
   let command = "";
   let i = 0;
   const number = () => {
@@ -121,6 +128,8 @@ function parse(d: string): Subpath[] {
     }
     const relative = command === command.toLowerCase();
     const base = relative ? at : { x: 0, y: 0 };
+    const mirrored = handle ? { x: 2 * at.x - handle.x, y: 2 * at.y - handle.y } : at;
+    handle = null;
     switch (command.toUpperCase()) {
       case "M": {
         at = { x: base.x + number(), y: base.y + number() };
@@ -151,6 +160,15 @@ function parse(d: string): Subpath[] {
         const to = { x: base.x + number(), y: base.y + number() };
         open().segments.push({ kind: "C", c1, c2, to });
         at = to;
+        handle = c2;
+        break;
+      }
+      case "S": {
+        const c2 = { x: base.x + number(), y: base.y + number() };
+        const to = { x: base.x + number(), y: base.y + number() };
+        open().segments.push({ kind: "C", c1: mirrored, c2, to });
+        at = to;
+        handle = c2;
         break;
       }
       case "A": {
@@ -419,15 +437,19 @@ function trace(d: string): string {
 
 interface Line {
   readonly tone: "plain" | "faded" | "ink";
-  readonly dashed: boolean;
+  /** Something made of paper: it is filled, and hides what is behind it. */
+  readonly sheet: boolean;
+  /** Its turn to draw itself as the drawing arrives. */
+  readonly turn: number;
   readonly path: string;
 }
 
-interface Spot {
+/** Where the ghost is: its top left corner and its width in the drawing's units, and its mood. */
+interface Haunt {
   readonly x: number;
   readonly y: number;
-  readonly radius: number;
-  readonly live: boolean;
+  readonly width: number;
+  readonly mood?: string;
 }
 
 interface Drawing {
@@ -435,8 +457,9 @@ interface Drawing {
   readonly doc: string;
   readonly width: number;
   readonly height: number;
-  readonly lines: Line[];
-  readonly spots: Spot[];
+  readonly behind: Line[];
+  readonly before: Line[];
+  readonly ghost: Haunt;
 }
 
 /** The desktop's own words on each drawing, its doc comment. */
@@ -460,60 +483,94 @@ function attributes(text: string): Record<string, string> {
   return out;
 }
 
-function read(name: string, component: string, words: Map<string, string>): Drawing {
-  const render = drawings[component];
-  if (typeof render !== "function") throw new Error(`${SOURCE} has no ${component}`);
-  const html: string = ReactServer.renderToStaticMarkup(React.createElement(render));
-  const take = /<svg class="boil-take" viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/.exec(html);
-  if (!take) throw new Error(`${component}: no take`);
-  const [minX, minY, width, height] = (take[1] as string).split(/\s+/).map(Number);
-  if (minX !== 0 || minY !== 0 || !(width && height))
-    throw new Error(`${component}: viewBox ${take[1]}`);
-  const group = /<g filter="[^"]*">([\s\S]*)<\/g>/.exec(take[2] as string);
-  if (!group) throw new Error(`${component}: no filtered group`);
-  const body = group[1] as string;
-  if (/<(?!path\b)\w/.test(body)) throw new Error(`${component}: the phone draws paths only`);
+/** What the phone knows how to draw a line in; a class beyond these is a mistake here. */
+const TONES = new Set(["", "ink", "faded"]);
+
+/** One layer of a drawing, as the desktop hands it to Boil, with every line traced. */
+function layer(component: string, content: unknown): Line[] {
+  const html: string = ReactServer.renderToStaticMarkup(
+    React.createElement(React.Fragment, null, content),
+  );
+  const paths = [...html.matchAll(/<path ([^>]*?)\s*\/?>(?:<\/path>)?/g)];
+  if (html.replace(/<path [^>]*?>(?:<\/path>)?/g, "") !== "")
+    throw new Error(`${component}: the phone draws paths only`);
   const lines: Line[] = [];
-  const spots: Spot[] = [];
-  for (const match of body.matchAll(/<path ([^>]*?)\s*\/?>(?:<\/path>)?/g)) {
+  let paper: string | undefined;
+  for (const match of paths) {
     const attrs = attributes(match[1] as string);
     const d = attrs.d;
-    if (!d) throw new Error(`${component}: a path without data`);
-    const classes = new Set((attrs.class ?? "").split(/\s+/).filter(Boolean));
-    for (const known of ["faded", "ink", "dot", "live", "dash"]) classes.delete(known);
-    if (classes.size > 0) throw new Error(`${component}: unknown class ${[...classes].join(" ")}`);
-    const kinds = new Set((attrs.class ?? "").split(/\s+/).filter(Boolean));
-    if (kinds.has("dot")) {
-      const points = parse(d).flatMap(walk);
-      const xs = points.map((p) => p.x);
-      const ys = points.map((p) => p.y);
-      const centre = {
-        x: (Math.min(...xs) + Math.max(...xs)) / 2,
-        y: (Math.min(...ys) + Math.max(...ys)) / 2,
-      };
-      const at = moved(centre);
-      spots.push({
-        x: Number(round(at.x)),
-        y: Number(round(at.y)),
-        radius: Number(round((Math.max(...xs) - Math.min(...xs)) / 2)),
-        live: kinds.has("live"),
-      });
+    const turn = Number(/^--i:(\d+)$/.exec(attrs.style ?? "")?.[1]);
+    if (!d || !Number.isInteger(turn)) throw new Error(`${component}: a path without data or turn`);
+    const kind = attrs.class ?? "";
+    if (paper !== undefined && (paper !== d || kind === "paper"))
+      throw new Error(`${component}: the phone's paper has a line round it`);
+    if (kind === "paper") {
+      paper = d;
       continue;
     }
+    if (!TONES.has(kind)) throw new Error(`${component}: unknown class ${kind}`);
     lines.push({
-      tone: kinds.has("ink") ? "ink" : kinds.has("faded") ? "faded" : "plain",
-      dashed: kinds.has("dash"),
+      tone: kind === "ink" ? "ink" : kind === "faded" ? "faded" : "plain",
+      sheet: paper === d,
+      turn,
       path: trace(d),
     });
+    paper = undefined;
   }
-  if (lines.length === 0) throw new Error(`${component}: no lines`);
+  if (paper !== undefined) throw new Error(`${component}: the phone's paper has a line round it`);
+  return lines;
+}
+
+function read(name: string, component: string, words: Map<string, string>): Drawing {
+  const drawing = drawings[component];
+  if (typeof drawing !== "function") throw new Error(`${SOURCE} has no ${component}`);
+  // A drawing is a plain function that answers with one Drawing element: what it holds, unmounted.
+  const {
+    size = page,
+    ghost,
+    behind,
+    children,
+  } = drawing().props as {
+    readonly size?: readonly number[];
+    readonly ghost?: Haunt;
+    readonly behind?: unknown;
+    readonly children?: unknown;
+  };
+  const [width, height] = size;
+  if (!(width && height)) throw new Error(`${component}: no size`);
+  if (!(ghost && ghost.width > 0)) throw new Error(`${component}: nobody is at home`);
+  if (ghost.mood !== undefined && !["idle", "wait", "asleep"].includes(ghost.mood))
+    throw new Error(`${component}: the phone's ghost knows no mood ${ghost.mood}`);
+  const layers = { behind: layer(component, behind), before: layer(component, children) };
+  if (layers.behind.length + layers.before.length === 0) throw new Error(`${component}: no lines`);
   const doc = words.get(component);
   if (!doc) throw new Error(`${component}: no doc comment in ${SOURCE}`);
-  return { name, doc, width, height, lines, spots };
+  return { name, doc, width, height, ghost, ...layers };
 }
 
 const words = docs();
 const all = Object.entries(DRAWINGS).map(([name, component]) => read(name, component, words));
+
+const layerSource = (name: "behind" | "before", ...doc: readonly string[]) => [
+  ...doc.map((line) => `    /// ${line}`),
+  `    var ${name}: [DrawingLine] {`,
+  "        switch self {",
+  ...all.flatMap((drawing) =>
+    drawing[name].length === 0
+      ? [`        case .${drawing.name}: []`]
+      : [
+          `        case .${drawing.name}:`,
+          "            [",
+          ...drawing[name].map(
+            ({ tone, sheet, turn, path }) =>
+              `                DrawingLine(tone: .${tone}, sheet: ${sheet}, turn: ${turn}, path: ${swiftString(path)}),`,
+          ),
+          "            ]",
+        ],
+  ),
+  "        }",
+  "    }",
+];
 
 const swift = [
   swiftHeader(SCRIPT, `${SOURCE} and ${STYLES}`, CHECK),
@@ -524,8 +581,8 @@ const swift = [
   "public enum GhostDrawing: String, CaseIterable, Sendable {",
   ...all.flatMap((drawing) => [`    /// ${drawing.doc}`, `    case ${drawing.name}`]),
   "",
-  "    /// The drawing's own box, in its units: its lines and spot are placed in it.",
-  "    public var viewBox: CGSize {",
+  "    /// The drawing's own box, in its units: its lines and the ghost are placed in it.",
+  "    var viewBox: CGSize {",
   "        switch self {",
   ...all.map(
     (drawing) =>
@@ -534,39 +591,29 @@ const swift = [
   "        }",
   "    }",
   "",
-  `    /// The weight of a drawing's line, in its units (art.css, the default of --line).`,
-  `    public static let lineWidth: CGFloat = ${width}`,
+  "    /// The weight of a drawing's line, in its units (art.css, the default of --line).",
+  `    static let lineWidth: CGFloat = ${line}`,
   "",
-  "    /// Its lines, in the order the desktop draws them, traced through the first take's wobble.",
-  "    public var lines: [DrawingLine] {",
-  "        switch self {",
-  ...all.flatMap((drawing) => [
-    `        case .${drawing.name}:`,
-    "            [",
-    ...drawing.lines.map(
-      (line) =>
-        `                DrawingLine(tone: .${line.tone}, dashed: ${line.dashed}, path: ${swiftString(line.path)}),`,
-    ),
-    "            ]",
-  ]),
-  "        }",
-  "    }",
+  "    /// How wide a drawing stands on an empty page, in points (art.css).",
+  `    public static let width: CGFloat = ${stands}`,
   "",
-  "    /// Its spot: one small solid circle in the theme's accent (green when it says something is",
-  "    /// connected).",
-  "    public var spots: [DrawingSpot] {",
+  "    /// Where the ghost is at home in it, and what it is up to.",
+  "    var ghost: DrawingGhost {",
   "        switch self {",
   ...all.map(
-    (drawing) =>
-      `        case .${drawing.name}: [${drawing.spots
-        .map(
-          (spot) =>
-            `DrawingSpot(x: ${spot.x}, y: ${spot.y}, radius: ${spot.radius}, live: ${spot.live})`,
-        )
-        .join(", ")}]`,
+    ({ name, ghost }) =>
+      `        case .${name}: DrawingGhost(x: ${ghost.x}, y: ${ghost.y}, width: ${ghost.width}, mood: .${ghost.mood ?? "idle"})`,
   ),
   "        }",
   "    }",
+  "",
+  ...layerSource(
+    "behind",
+    "Its lines behind the ghost, in the order the desktop draws them, traced through the first",
+    "take's wobble.",
+  ),
+  "",
+  ...layerSource("before", "Its lines before the ghost, in the same way."),
   "}",
   "",
 ].join("\n");

@@ -32,7 +32,7 @@ use ghost_process::{
     ResolvedEnv,
 };
 use ghost_protocol::session::{
-    Availability, ChatStatusUpdate, ChatSummary, HistoryItem, QueuedPrompt,
+    Availability, ChatStatusUpdate, ChatSummary, HistoryItem, QueuedPrompt, SessionLists,
 };
 use ghost_protocol::{
     Capabilities, EventBatch, GhostEvent, PermissionOption, PermissionOptionKind,
@@ -275,6 +275,11 @@ impl Harness {
                 .is_some_and(|update| update.status == status)
         })
         .await;
+    }
+
+    /// What the chat's pickers and slash menu show now.
+    pub async fn lists(&self, chat: &str) -> SessionLists {
+        self.manager.lists(chat).await.expect("the chat's lists")
     }
 
     /// Every stored event of the chat, oldest first, with its seq and turn.

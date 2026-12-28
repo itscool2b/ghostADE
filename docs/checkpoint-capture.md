@@ -150,11 +150,9 @@ Compare the same fixture and build profile against the base revision, without co
 or filesystem-heavy tests. These timings measure checkpoint completion and exclude provider
 latency. See [verification](verification.md) for the Windows/macOS gates.
 
-The manual `CI` workflow accepts `checkpoint_benchmarks: true` for a dedicated comparison run.
-This mode runs the identical fixtures against the chosen baseline and current source on Windows
-and macOS. It skips unrelated app/UI jobs and uses a separate
-concurrency group, so it does not cancel a normal verification run. Baseline sources, temporary
-profiles, and measurement logs stay outside the measured checkout. Artifacts retain raw logs,
+The `Checkpoint benchmarks` workflow (`.github/workflows/checkpoint-benchmarks.yml`), started by hand,
+runs the identical fixtures against the chosen baseline and current source on Windows and macOS.
+Baseline sources, temporary profiles, and measurement logs stay outside the measured checkout. Artifacts retain raw logs,
 normalized measurements, source revisions, fixture identities, and toolchain versions.
 Baseline and current builds use separate Cargo target directories. Before timing, the runner
 checks each executable's test list against its source and retains that list with the evidence.

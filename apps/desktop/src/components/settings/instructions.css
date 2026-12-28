@@ -161,8 +161,6 @@
 }
 
 .instructions-choices {
-  display: grid;
-  gap: var(--g-space-8);
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -229,8 +227,6 @@
 }
 
 .instructions-removals {
-  display: grid;
-  gap: var(--g-space-8);
   min-inline-size: 0;
   margin: 0;
   padding: var(--g-space-12) var(--g-space-16);
@@ -240,15 +236,20 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
+/* Floated, or it would lie on the card's edge instead of in it. */
 .instructions-removals > legend {
   float: left;
   width: 100%;
-  margin-bottom: var(--g-space-4);
+  margin-bottom: var(--g-space-12);
   padding: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-weight: var(--g-weight-medium);
+}
+
+.instructions-removals > .g-choices {
+  clear: both;
 }
 
 .instructions-removals label {
@@ -261,20 +262,11 @@
   cursor: pointer;
 }
 
-.instructions-review-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-12);
+/* The answers keep a clear step from the last thing said, as in every dialog. */
+.instructions-review + .g-dialog-actions {
+  margin-top: var(--g-space-16);
 }
 
-.instructions-review-error p {
-  flex: 1 1 240px;
-  margin: 0;
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
-}
 /* Describe the actual file policy before asking the user to choose it. */
 .instructions-mode-choice {
   padding: var(--g-space-16);

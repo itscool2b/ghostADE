@@ -1,4 +1,4 @@
-import { Keycap, Logo } from "@ghost/ui/graphite";
+import { Ghost, Keycap } from "@ghost/ui/graphite";
 import {
   ArrowLeft,
   BookOpen,
@@ -44,6 +44,7 @@ import { type DictationApi, dictationApi } from "../../lib/dictation";
 import type { GameStore } from "../../lib/game";
 import { GLOBAL, type InstructionsApi, instructionsApi } from "../../lib/instructions";
 import { revealDataDir } from "../../lib/ipc";
+import { keepInView } from "../../lib/keepInView";
 import { COPYRIGHT, OPERATOR, PRIVACY_URL, TERMS_URL } from "../../lib/legal";
 import type { MobileStore } from "../../lib/mobile";
 import { type ProfileApi, profileApi } from "../../lib/profiles";
@@ -63,6 +64,7 @@ import { PluginLibraryScreen } from "../library/PluginLibraryScreen";
 import { UniversalPlugins } from "../library/UniversalPlugins";
 import { MobileSettings } from "../mobile/MobileSettings";
 import { AgentsScreen } from "../setup/AgentsScreen";
+import { Awaited } from "../whole";
 import { DeleteDataDialog } from "./DeleteDataDialog";
 import { ExperimentsPage } from "./ExperimentsPage";
 import { FactoryPage } from "./FactoryPage";
@@ -73,6 +75,7 @@ import { ProfilePicker } from "./ProfilePicker";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { usePreferences } from "./preferences";
 import { RemotePanel } from "./RemotePanel";
+import { SettingsPane } from "./SettingsPane";
 import { Card, Row, Section, Switch } from "./SettingsRow";
 import {
   PAGE_GROUPS,
@@ -199,7 +202,7 @@ export function SettingsScreen({
   readonly info: AppInfo;
   readonly onBack: () => void;
   readonly onSetup: () => void;
-  /** Takes the tour: back to the chats, where the wing flies it. */
+  /** Takes the tour: back to the chats, where the ghost flies it. */
   readonly onTour?: () => void;
   readonly onDiagnostics: () => void;
   readonly setup?: SetupApi;
@@ -243,6 +246,8 @@ export function SettingsScreen({
 }) {
   const [page, setPage] = useState<Page>(initialPage);
   const [visited, setVisited] = useState<ReadonlySet<Page>>(() => new Set([initialPage]));
+  /** How often a page has been opened here. */
+  const [turned, setTurned] = useState(0);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ readonly entry: SettingEntry; readonly id: number } | null>(
     null,
@@ -325,40 +330,69 @@ export function SettingsScreen({
     setPage(next);
     setVisited((current) => (current.has(next) ? current : new Set([...current, next])));
     setFound(entry ? { entry, id: Date.now() } : null);
-    if (!entry)
-      requestAnimationFrame(() => {
-        main.current?.scrollTo({ top: 0 });
-        heading.current?.focus();
-      });
+    if (!entry) setTurned((times) => times + 1);
   };
+  // A page starts at its top with the keyboard on its title, from its first frame on: a frame later
+  // it would take the keyboard from a field somebody has reached by then.
+  useLayoutEffect(() => {
+    if (!turned) return;
+    main.current?.scrollTo({ top: 0 });
+    heading.current?.focus();
+  }, [turned]);
+  // In a low window the pages scroll: the open one's row is in view, and matches start at the first.
+  const pages = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    void page;
+    if (query) pages.current?.scrollTo({ top: 0 });
+    else pages.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+  }, [page, query]);
   // A search result opens its page with its row in view, marked a moment, and its control focused.
-  useEffect(() => {
-    if (!found) return;
-    const entry = found.entry;
-    const frame = requestAnimationFrame(() => {
-      const pane = main.current?.querySelector(`[data-settings-page="${entry.page}"]`);
-      const row = [...(pane?.querySelectorAll<HTMLElement>("[data-setting]") ?? [])].find(
-        (node) => node.dataset.setting === entry.title,
-      );
-      if (!row) {
-        main.current?.scrollTo({ top: 0 });
-        heading.current?.focus();
-        return;
-      }
-      row.scrollIntoView({ block: "center" });
-      row.dataset.found = "";
-      const control = row.querySelector<HTMLElement>(
-        "input:not([disabled]), select:not([disabled]), button:not([disabled])",
-      );
-      (control ?? heading.current)?.focus({ preventScroll: true });
-    });
-    const clear = window.setTimeout(() => {
-      for (const node of main.current?.querySelectorAll<HTMLElement>("[data-found]") ?? [])
-        delete node.dataset.found;
-    }, 1600);
+  // The row stays in view while the page fills in, and the keyboard goes on to its control once
+  // that can be used.
+  useLayoutEffect(() => {
+    const scroller = main.current;
+    const pane = found
+      ? scroller?.querySelector<HTMLElement>(`[data-settings-page="${found.entry.page}"]`)
+      : null;
+    if (!found || !scroller || !pane) return;
+    const title = heading.current;
+    let marked: HTMLElement | null = null;
+    let clear = 0;
+    let given = false;
+    const release = keepInView(
+      scroller,
+      pane,
+      () =>
+        [...pane.querySelectorAll<HTMLElement>("[data-setting]")].find(
+          (node) => node.dataset.setting === found.entry.title,
+        ) ?? null,
+      (row) => {
+        if (row !== marked) {
+          if (marked) delete marked.dataset.found;
+          marked = row;
+          row.dataset.found = "";
+          window.clearTimeout(clear);
+          clear = window.setTimeout(() => delete row.dataset.found, 1600);
+        }
+        const control = row.querySelector<HTMLElement>(
+          "input:not([disabled]), select:not([disabled]), button:not([disabled])",
+        );
+        // Later it goes on from the title only, or from a control that has gone.
+        const held = document.activeElement;
+        if (given && held !== title && held !== document.body) return;
+        (control ?? title)?.focus({ preventScroll: true });
+        given = true;
+      },
+    );
+    if (!given) {
+      scroller.scrollTo({ top: 0 });
+      title?.focus();
+      given = true;
+    }
     return () => {
-      cancelAnimationFrame(frame);
+      release();
       window.clearTimeout(clear);
+      if (marked) delete marked.dataset.found;
     };
   }, [found]);
   useEffect(() => {
@@ -464,15 +498,17 @@ export function SettingsScreen({
   const title = PAGE_LABELS[page];
   const pane = (id: Page, content: ReactNode) =>
     visited.has(id) ? (
-      <div key={id} className="settings-page" data-settings-page={id} hidden={page !== id}>
+      <SettingsPane key={id} id={id} hidden={page !== id}>
         {content}
-      </div>
+      </SettingsPane>
     ) : null;
   return (
     <div className="settings-shell g-root" data-os={info.os}>
-      <aside className="settings-sidebar" aria-label="Settings navigation">
+      <aside className="settings-sidebar" aria-label="Settings navigation" data-ghost-near="">
         <div className="settings-drag" data-tauri-drag-region="" />
-        <Logo size={32} className="settings-logo" />
+        <span className="settings-ghost">
+          <Ghost look="near" calm />
+        </span>
         <button type="button" className="settings-back" onClick={onBack}>
           <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
         </button>
@@ -501,7 +537,7 @@ export function SettingsScreen({
           />
         </div>
         {query ? (
-          <nav aria-label="Matching settings" className="settings-results">
+          <nav aria-label="Matching settings" className="settings-results" ref={pages}>
             {results.filter((entry) => offered(entry.page)).length ? (
               results
                 .filter((entry) => offered(entry.page))
@@ -527,7 +563,7 @@ export function SettingsScreen({
             )}
           </nav>
         ) : (
-          <nav aria-label="Settings sections">
+          <nav aria-label="Settings sections" data-glide="" ref={pages}>
             {PAGE_GROUPS.map((group, index) => (
               <Fragment key={group[0]}>
                 {index ? <hr /> : null}
@@ -564,7 +600,9 @@ export function SettingsScreen({
         <div className="settings-content">
           {page === "about" ? (
             <header className="settings-head settings-identity">
-              <Logo size={64} />
+              <span className="settings-identity-ghost">
+                <Ghost look />
+              </span>
               <div>
                 <h1 className="g-statement" ref={heading} tabIndex={-1}>
                   <span className="sr-only">About </span>Ghost ADE
@@ -655,7 +693,11 @@ export function SettingsScreen({
                 openOnLoad={instructionsOpenOnLoad}
               />
             ) : (
-              <p role="status">Loading instruction scope…</p>
+              <Awaited>
+                <p role="status" className="g-slow">
+                  Loading instruction scope…
+                </p>
+              </Awaited>
             ),
           )}
           {pane(

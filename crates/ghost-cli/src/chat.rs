@@ -192,6 +192,11 @@ impl<'a> ChatRun<'a> {
         logs::list(&self.headless.log_dir(&self.chat_id))
     }
 
+    /// Those of them that are not in `before`, once a start's has come ([`logs::appeared`]).
+    pub async fn new_logs(&self, before: &[PathBuf], limit: Duration) -> Vec<PathBuf> {
+        logs::appeared(&self.headless.log_dir(&self.chat_id), before, limit).await
+    }
+
     pub async fn send(&self, text: &str) -> Result<PromptAck, SessionError> {
         self.headless
             .manager

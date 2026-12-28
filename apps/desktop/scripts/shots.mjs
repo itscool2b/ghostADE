@@ -17,7 +17,7 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { chromium } from "./engines.mjs";
 
 const args = process.argv.slice(2);
 const checking = args.includes("--check");
@@ -301,6 +301,8 @@ const SURFACES = [
     },
   },
   { name: "whats-new", query: "preview=settled&whats-new=update" },
+  // The card of the update that brings Ghost's look: its picture, and the look one press away.
+  { name: "whats-new-look", query: "preview=settled&whats-new=look" },
   { name: "quit", query: "preview=settled&quit" },
   { name: "setup-welcome", query: "preview=setup", steps: onboarding(0) },
   { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
@@ -324,7 +326,7 @@ const SURFACES = [
     steps: async (page) => {
       await page.getByTestId("tour-topic-tools").click();
       await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
-      await page.locator('[data-testid="tour-wing"][data-settled]').waitFor();
+      await page.locator('[data-testid="tour-ghost"]:not([data-flying])').waitFor();
     },
   },
   ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),

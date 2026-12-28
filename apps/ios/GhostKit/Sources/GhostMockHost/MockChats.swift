@@ -7,6 +7,8 @@ public struct MockChat: Sendable {
     public var summary: WorkspaceChat
     public var events: [HistoryItem]
     public var pending: PermissionRequest?
+    /// A question or a form that waits for its answer.
+    public var question: UiRequest?
 
     var id: String { summary.chat.id }
 }
@@ -56,6 +58,118 @@ enum Script {
 
         The tests pass: **42 passed**, none failed.
         """
+
+    /// What an agent asked in two parts, one answered with its own choice and one in the person's words.
+    static let lines = UiRequest(
+        requestId: "q3",
+        prompt: .questions(
+            message: "Claude needs your input",
+            questions: [
+                UiQuestion(
+                    id: "length", header: "Length", question: "How long may a line be?",
+                    options: [
+                        UiQuestionOption(label: "One sentence", description: "What changed, and nothing else"),
+                        UiQuestionOption(label: "Two at most", description: "Room for why it changed"),
+                    ],
+                    multiSelect: false, allowFreeText: true),
+                UiQuestion(
+                    id: "versions", header: "Versions", question: "Which versions?",
+                    options: [
+                        UiQuestionOption(label: "The newest", description: ""),
+                        UiQuestionOption(label: "All of them", description: ""),
+                    ],
+                    multiSelect: true, allowFreeText: true),
+            ]))
+
+    /// What an agent asks before it begins, by the first words of the message it got: a server's form with a
+    /// field of every kind, a form of its own with a field beside its choices for another answer, or questions.
+    static func question(_ text: String, id: String) -> UiRequest? {
+        if text.hasPrefix("Set up the preview") {
+            return form("Set up the preview", source: "deploy", serversFields, id: id)
+        }
+        if text.hasPrefix("Set up the project") {
+            return form("Set up the project\n\nA few things I cannot guess.", source: nil, ownFields, id: id)
+        }
+        return text.hasPrefix("Tidy the versions") ? UiRequest(requestId: id, prompt: lines.prompt) : nil
+    }
+
+    private static func form(_ message: String, source: String?, _ fields: String, id: String) -> UiRequest {
+        let fields = try! JSONDecoder().decode(JSONValue.self, from: Data(fields.utf8))
+        return UiRequest(requestId: id, prompt: .form(message: message, source: source, fields: fields))
+    }
+
+    private static let serversFields = #"""
+        [
+          {"id": "name", "label": "Project name", "description": "Lowercase letters and dashes.", "required": true,
+           "kind": {"type": "text", "min_length": 2, "max_length": 40}},
+          {"id": "region", "label": "Region", "required": true,
+           "kind": {"type": "choice", "options": ["Ireland", "Virginia", "Tokyo"]}},
+          {"id": "copies", "label": "Copies",
+           "kind": {"type": "number", "integer": true, "minimum": 1, "maximum": 5, "default": 2}},
+          {"id": "memory", "label": "Memory in GB", "kind": {"type": "number", "minimum": 0.5}},
+          {"id": "offset", "label": "Hours from UTC", "kind": {"type": "number"}},
+          {"id": "tell", "label": "Email me when it is live", "description": "One message, and no more.",
+           "kind": {"type": "boolean"}},
+          {"id": "mail", "label": "Email", "kind": {"type": "text", "format": "email"}},
+          {"id": "hook",
+           "label": "Which address should it call once the preview is live and every one of its checks has passed?",
+           "kind": {"type": "text", "format": "uri"}},
+          {"id": "until", "label": "Take it down on", "kind": {"type": "text", "format": "date"}},
+          {"id": "at", "label": "Publish at",
+           "kind": {"type": "text", "format": "date_time", "default": "2026-11-05T08:30:00.000Z"}},
+          {"id": "watch", "label": "What should it watch?", "description": "One or two.", "required": true,
+           "kind": {"type": "choice", "options": ["Errors", "Load times", "Visits"], "multiple": true,
+                    "min_items": 1, "max_items": 2, "default": [0]}},
+          {"id": "words", "label": "Words for the team", "required": true,
+           "kind": {"type": "text",
+                    "default": "The preview is up.\nIt goes away on Friday.\n\nSay so if you need it longer."}}
+        ]
+        """#
+
+    private static let ownFields = #"""
+        [
+          {"id": "name", "label": "Project name", "description": "orbit", "required": true,
+           "kind": {"type": "text", "min_length": 2, "max_length": 20}},
+          {"id": "workers", "label": "How many workers?",
+           "kind": {"type": "number", "minimum": 1, "maximum": 8, "default": 2}},
+          {"id": "places", "label": "Which places?",
+           "kind": {"type": "choice", "options": ["Home", "Shop", "Other"], "multiple": true, "default": [0]}},
+          {"id": "places__other", "label": "Other answer", "description": "Another answer, added to those checked",
+           "kind": {"type": "text"}},
+          {"id": "tests", "label": "Write tests too", "kind": {"type": "boolean", "default": false}},
+          {"id": "notes", "label": "Anything else?", "required": true,
+           "kind": {"type": "text", "default": "Keep it small.\nThanks."}}
+        ]
+        """#
+
+    /// The turn of a message that sets off a question, up to it.
+    static func asks(_ question: UiRequest, turn: String, text: String) -> [GhostEvent] {
+        [
+            .turnStarted(turnId: turn, promptId: nil),
+            .userMessageDelta(messageId: "\(turn).u", text: text),
+            .messageDelta(messageId: "\(turn)-m1", text: "Before I begin, I need a few answers."),
+            .messageCompleted(messageId: "\(turn)-m1"),
+            .uiRequest(question),
+        ]
+    }
+
+    /// What comes after its answer.
+    static func answered(_ answer: UiAnswer?, turn: String) -> [GhostEvent] {
+        let went = if let answer { answer != .form(accept: false, values: .array([])) } else { false }
+        return [
+            .messageDelta(messageId: "\(turn)-m2", text: went ? "Thanks. All of it is set up." : "Then I leave it as it is."),
+            .messageCompleted(messageId: "\(turn)-m2"),
+            .turnEnded(turnId: turn, stopReason: .endTurn, usage: nil, durationMs: 4_000, recovered: false),
+        ]
+    }
+
+    /// The same in the input of Claude's call, by which its card is known to be the call's.
+    static let linesInput = JSONValue.object([
+        "questions": .array([
+            .object(["header": .string("Length"), "question": .string("How long may a line be?")]),
+            .object(["header": .string("Versions"), "question": .string("Which versions?")]),
+        ])
+    ])
 
     static func chats() -> [MockChat] {
         let fix = summary(
@@ -148,6 +262,18 @@ enum Script {
                         .userMessageDelta(messageId: "c3-t0.u", text: "Make every changelog line short and plain."),
                         .toolCall(
                             ToolCall(toolCallId: "c3-t1", kind: .read, title: "Read CHANGELOG.md", status: .completed)),
+                        .toolCall(
+                            ToolCall(
+                                toolCallId: "c3-ask", kind: .other, title: "Ask 2 questions", status: .completed,
+                                rawInput: linesInput, toolName: "AskUserQuestion")),
+                        .uiRequest(lines),
+                        .uiResolved(
+                            requestId: lines.requestId,
+                            answer: .questions(answers: [
+                                UiQuestionAnswer(questionId: "length", selected: [0], text: nil),
+                                UiQuestionAnswer(questionId: "versions", selected: [], text: "Everything since the summer"),
+                            ]),
+                            by: .user),
                         .messageDelta(messageId: "c3-m", text: "I shortened 14 lines. Before I commit, I want to run the linter."),
                         .messageCompleted(messageId: "c3-m"),
                         .toolCall(
@@ -199,27 +325,69 @@ enum Script {
         RemoteAgent(id: "grok", name: "Grok Build", available: false),
     ]
 
-    /// The turn a message starts: it reads, asks to run the tests, and finishes once answered.
-    static func turn(chat: String, number: Int, text: String) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
+    /// What the agent of a new turn asks to run.
+    static let command = """
+        cat > tests/login.test.ts <<'EOF'
+        import { expect, test } from "vitest";
+        import { submit } from "../src/login";
+
+        test("refuses an empty email", async () => {
+          expect(await submit("")).toBe("Enter your email address.");
+        });
+
+        test("refuses a name alone", async () => {
+          expect(await submit("sam")).toBe("Enter your email address.");
+        });
+
+        test("sends a whole address", async () => {
+          expect(await submit("sam@example.com")).toBe("Sent");
+        });
+        EOF
+        npm test
+        """
+
+    /// The turn a message starts: it thinks, reads, asks to run the tests, and finishes once answered.
+    /// It asks as Claude Code does, in its own words, with the command itself and how long it may take
+    /// in what it sends along, and offers the rule it would write. A refused run comes back as failed,
+    /// as an agent reports one.
+    static func turn(
+        chat: String, number: Int, text: String, refused: Bool = false
+    ) -> (before: [GhostEvent], request: PermissionRequest, after: [GhostEvent]) {
         let turn = "\(chat)-t\(number)"
+        let words = "Test the email check and run the suite"
         let request = PermissionRequest(
-            requestId: "\(turn)-p", toolCallId: "\(turn)-run", title: "Run `npm test`", kind: .execute,
+            requestId: "\(turn)-p", toolCallId: "\(turn)-run", title: words, kind: .execute,
+            rawInput: .object([
+                "command": .string(command), "description": .string(words), "timeout": .number(120_000),
+            ]),
             options: [
                 PermissionOption(optionId: "allow", kind: .allowOnce, label: "Allow once"),
+                PermissionOption(
+                    optionId: "always", kind: .allowAlways,
+                    label: "Always allow Bash(cat:*), Bash(npm test:*) in this project"),
                 PermissionOption(optionId: "reject", kind: .rejectOnce, label: "Reject"),
             ])
         let before: [GhostEvent] = [
             .turnStarted(turnId: turn, promptId: nil),
             .userMessageDelta(messageId: "\(turn).u", text: text),
+            .thoughtDelta(thoughtId: "\(turn)-th", text: "The handler sends whatever the field holds. A test first, then the check."),
+            .thoughtCompleted(thoughtId: "\(turn)-th", durationMs: 1_600),
             .messageDelta(messageId: "\(turn)-m1", text: "Looking at the **login form** now."),
             .messageCompleted(messageId: "\(turn)-m1"),
             .toolCall(ToolCall(toolCallId: "\(turn)-read", kind: .read, title: "Read src/login.ts", status: .completed)),
-            .toolCall(ToolCall(toolCallId: "\(turn)-run", kind: .execute, title: "Run `npm test`", status: .pending)),
+            .toolCall(ToolCall(toolCallId: "\(turn)-tests", kind: .read, title: "Read tests/setup.ts", status: .completed)),
+            .toolCall(ToolCall(toolCallId: "\(turn)-run", kind: .execute, title: words, status: .pending)),
             .permissionRequested(request),
         ]
+        let ran: ToolUpdate = refused
+            ? ToolUpdate(toolCallId: "\(turn)-run", status: .failed)
+            : ToolUpdate(toolCallId: "\(turn)-run", status: .completed, content: [.terminal(output: "12 passed\n", exitCode: 0, truncated: nil)])
+        let said = refused
+            ? "I left the tests as they are. The form checks the email before it submits."
+            : "Done. The form now checks the email before it submits:\n\n```ts\nif (!email.includes(\"@\")) return;\n```\n\nTry it with `a@b`."
         let after: [GhostEvent] = [
-            .toolUpdate(ToolUpdate(toolCallId: "\(turn)-run", status: .completed, content: [.terminal(output: "12 passed\n", exitCode: 0, truncated: nil)])),
-            .messageDelta(messageId: "\(turn)-m2", text: "Done. The form now checks the email before it submits:\n\n```ts\nif (!email.includes(\"@\")) return;\n```\n\nTry it with `a@b`."),
+            .toolUpdate(ran),
+            .messageDelta(messageId: "\(turn)-m2", text: said),
             .messageCompleted(messageId: "\(turn)-m2"),
             .turnEnded(turnId: turn, stopReason: .endTurn, usage: nil, durationMs: 4_000, recovered: false),
         ]

@@ -59,7 +59,7 @@ struct PendingImage {
 }
 
 async fn prepare_line(line: String, writer: Option<&dyn AttachmentWriter>) -> String {
-    let Ok(mut value) = serde_json::from_str::<Value>(&line) else {
+    let Ok(mut value) = crate::json_line::read(&line) else {
         return line;
     };
     let mut jobs = Vec::new();
@@ -274,6 +274,19 @@ mod tests {
         .await;
         assert!(path_only.contains("out.png"));
         assert_eq!(writer.0.lock().unwrap().len(), 8);
+    }
+
+    #[tokio::test]
+    async fn an_image_in_a_line_with_half_an_emoji_is_stored_like_any_other() {
+        let writer = Writer::default();
+        let output = prepare_line(
+            r#"{"content":[{"type":"text","text":"cut \ud83d"},{"type":"image","data":"aW1hZ2U="}]}"#
+                .into(),
+            Some(&writer),
+        )
+        .await;
+        assert!(!output.contains("aW1hZ2U="));
+        assert_eq!(*writer.0.lock().unwrap(), [b"image"]);
     }
 
     #[tokio::test]

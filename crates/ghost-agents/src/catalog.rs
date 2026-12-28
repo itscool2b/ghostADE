@@ -55,8 +55,10 @@ pub enum Recipe {
         version_args: &'static [&'static str],
         min_version: Option<&'static str>,
     },
-    /// A vendor-named executable with a protocol baseline and an optional major line boundary.
-    /// In particular, Cursor never probes an unrelated executable named `agent`.
+    /// A vendor-named executable from its protocol baseline on. In particular, Cursor never probes
+    /// an unrelated executable named `agent`. `major` is for a line that ends where another
+    /// connection begins, as OpenCode 1 does, and for nothing else: a bound to be safe shuts out
+    /// everybody on the day the next major comes out (Oh My Pi 19, 19 November 2026).
     QualifiedBinary {
         program: &'static str,
         args: &'static [&'static str],
@@ -304,7 +306,7 @@ fn build_catalog() -> Vec<AgentSpec> {
                 &[]
             },
             "1.4.3",
-            Some(1),
+            None,
         ),
         acp_binary(
             "cursor",
@@ -324,7 +326,7 @@ fn build_catalog() -> Vec<AgentSpec> {
             "grok",
             &["agent", "stdio"],
             "1.0.70",
-            Some(1),
+            None,
         ),
         acp_binary(
             "omp",
@@ -334,14 +336,14 @@ fn build_catalog() -> Vec<AgentSpec> {
             "omp",
             &["acp"],
             "18.12.6",
-            Some(18),
+            None,
         ),
         AgentSpec {
             connection: "OpenCode 1.x",
             ..acp_binary(
                 "opencode",
                 "OpenCode",
-                "OpenCode 1.x through ACP; qualified separately from 2.x.",
+                "OpenCode 1.x through ACP; 2.x and later have a connection of their own.",
                 "opencode",
                 "opencode",
                 &["acp"],
@@ -355,12 +357,12 @@ fn build_catalog() -> Vec<AgentSpec> {
             ..acp_binary(
                 "opencode-v2",
                 "OpenCode",
-                "OpenCode 2.x through ACP; qualified separately from 1.x.",
+                "OpenCode 2.x and later through ACP; 1.x has a connection of its own.",
                 "opencode-v2",
                 "opencode",
                 &["acp"],
                 "2.1.4",
-                Some(2),
+                None,
             )
         },
         AgentSpec {
@@ -381,7 +383,7 @@ fn build_catalog() -> Vec<AgentSpec> {
                 ],
                 version_args: &["--version"],
                 min_version: "1.4.7",
-                major: Some(1),
+                major: None,
             },
             startup_timeout: START_TIMEOUT,
             turns_survive_process: false,
@@ -442,7 +444,8 @@ fn build_catalog() -> Vec<AgentSpec> {
             startup_timeout: Duration::from_secs(5),
             turns_survive_process: false,
             daemons: Vec::new(),
-            last_verified: "auracode",
+            // A part of Ghost, so no release of it was ever tried apart.
+            last_verified: "",
         },
     ]
 }
@@ -726,6 +729,15 @@ mod tests {
         assert_eq!(mock.kind, DriverKind::Mock);
         assert_eq!(mock.recipe, Recipe::Builtin);
         assert_eq!(mock.startup_timeout, Duration::from_secs(5));
+        // Only what is built in has no release that was tried: the others say theirs, or why not.
+        for spec in catalog() {
+            assert_eq!(
+                spec.last_verified.is_empty(),
+                spec.recipe == Recipe::Builtin,
+                "{}",
+                spec.id
+            );
+        }
     }
 
     #[test]

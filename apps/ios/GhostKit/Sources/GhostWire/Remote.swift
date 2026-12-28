@@ -328,6 +328,20 @@ public struct InboxSnapshot: Codable, Hashable, Sendable {
         /// "permission" or "question".
         public var kind: String
         public var title: String
+        /// What a permission would run, where the title does not hold it word for word.
+        public var command: String?
+        /// This is not all of it: the request holds more than its title says, or the computer
+        /// shortened it. The chat has the rest. Nil from a computer before 0.30, which sent a
+        /// title alone and never said what stood behind it.
+        public var partial: Bool?
+        /// One thing a request holds, by the name its agent gives it.
+        public struct Named: Codable, Hashable, Sendable {
+            public var name: String
+            public var text: String
+        }
+        /// All that it holds beside its title and its command: then nothing is missing, whatever
+        /// `partial` says. Nil where it holds nothing more, or more than a card has room for.
+        public var rest: [Named]?
         public var options: [PermissionOption]?
         public var prompt: UiPrompt?
     }

@@ -87,7 +87,7 @@ impl std::fmt::Display for Missing {
                 "Ghost drives the simulator with Xcode {OLDEST_XCODE} or later, and this Mac has Xcode {version}. Update Xcode, then come back."
             ),
             Missing::License => {
-                write!(f, "Open Xcode once and accept its licence, then come back.")
+                write!(f, "Open Xcode once and accept its license, then come back.")
             }
             Missing::NoRuntime => write!(
                 f,

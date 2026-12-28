@@ -45,7 +45,8 @@ let package = Package(
             name: "GhostStore", dependencies: ["GhostWire", "GhostCrypto", "GhostClient"], swiftSettings: strict),
         // The desktop's themes, generated from `packages/ui/src/graphite/themes.ts`.
         .target(name: "GhostTheme", swiftSettings: strict),
-        // Ghost's own marks: the agent tile, the pixel loader, the agents' logos and the fonts.
+        // Ghost's own marks: the ghost, still and alive, the drawings, the agent tile, the pixel
+        // loader, the agents' logos and the fonts.
         .target(
             name: "GhostMarks",
             dependencies: ["GhostTheme"],

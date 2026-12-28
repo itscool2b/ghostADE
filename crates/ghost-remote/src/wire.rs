@@ -921,12 +921,32 @@ pub struct Asked {
     /// What it asks, as the agent wrote it: a permission's title, a question's message (a
     /// grouped prompt's first question).
     pub title: String,
+    /// What a permission would run, where the title does not hold it word for word
+    /// ([`crate::command`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Whether this is not all of it: the request was cut to travel, or it holds more than its
+    /// title and its command say. The rest is in the chat. It can be answered all the same. Always
+    /// said: a computer before 0.30 sends a title alone, also of a request that would run a
+    /// command, so an app takes silence for not knowing.
+    pub partial: bool,
+    /// All that it holds beside them, where a card has room for that ([`crate::command::rest`]).
+    /// Then this is all of it: `partial` stays for an app that does not read this yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rest: Option<Vec<Named>>,
     /// A permission's options.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<PermissionOption>>,
     /// A question's prompt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<UiPrompt>,
+}
+
+/// One thing a permission holds, by the name its agent gives it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -1534,7 +1554,13 @@ mod tests {
                     request: Some(Asked {
                         id: "r1".into(),
                         kind: "permission",
-                        title: "Run `npm test`".into(),
+                        title: "Run the tests".into(),
+                        command: Some("npm test".into()),
+                        partial: true,
+                        rest: Some(vec![Named {
+                            name: "cwd".into(),
+                            text: "/w".into(),
+                        }]),
                         options: Some(vec![PermissionOption {
                             option_id: "allow".into(),
                             kind: PermissionOptionKind::AllowOnce,
@@ -1549,6 +1575,9 @@ mod tests {
                         id: "q1".into(),
                         kind: "question",
                         title: "Deploy now?".into(),
+                        command: None,
+                        partial: false,
+                        rest: None,
                         options: None,
                         prompt: Some(UiPrompt::Confirm {
                             message: "Deploy now?".into(),
@@ -1597,11 +1626,12 @@ mod tests {
             serde_json::json!({
                 "asking": [
                     { "chat_id": "c1", "request": {
-                        "id": "r1", "kind": "permission", "title": "Run `npm test`",
+                        "id": "r1", "kind": "permission", "title": "Run the tests", "command": "npm test",
+                        "partial": true, "rest": [{ "name": "cwd", "text": "/w" }],
                         "options": [{ "option_id": "allow", "kind": "allow_once", "label": "Allow once" }],
                     } },
                     { "chat_id": "c2", "request": {
-                        "id": "q1", "kind": "question", "title": "Deploy now?",
+                        "id": "q1", "kind": "question", "title": "Deploy now?", "partial": false,
                         "prompt": { "type": "confirm", "message": "Deploy now?" },
                     } },
                     { "chat_id": "c3", "request": null },

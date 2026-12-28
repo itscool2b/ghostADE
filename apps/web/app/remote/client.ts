@@ -36,6 +36,7 @@ import {
   withTasks,
 } from "../../../desktop/src/lib/chat/transcript";
 import { Channel, decode, encode, importSecret, randomBytes } from "./channel";
+import { keepLook } from "./lastLook";
 import {
   type DraftValue,
   type MessageAttachments,
@@ -305,6 +306,8 @@ export class RemoteClient {
 
   #set(patch: Partial<State>) {
     this.#state = { ...this.#state, ...patch };
+    // The next opening begins with the first of them, and in its look.
+    if (patch.hosts) keepLook(lookOf(patch.hosts[0]?.look));
     for (const listener of this.#listeners) listener();
   }
 

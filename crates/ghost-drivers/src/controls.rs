@@ -34,9 +34,9 @@ pub fn choice(value: &str, name: &str) -> ConfigChoice {
 }
 pub fn workflow(current: &str) -> ConfigOption {
     let mut execute = choice("execute", "Execute");
-    execute.description = Some("Run with the remembered native access setting. Leaving Plan requires implementation approval.".into());
+    execute.description = Some("Starts right away, with the access you chose.".into());
     let mut plan = choice("plan", "Plan");
-    plan.description = Some("Use the harness native planning workflow. Access remains separate; implementation requires your approval.".into());
+    plan.description = Some("Plans first and waits for your OK.".into());
     select(WORKFLOW, "Workflow", current, vec![execute, plan])
 }
 

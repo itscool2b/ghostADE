@@ -5,7 +5,9 @@ import { errorMessage } from "../../lib/errors";
 import { pluginsApi as nativePluginsApi, type PluginsApi } from "../../lib/plugins/api";
 import { PluginLibraryLoader } from "../../lib/plugins/loading";
 import { customizeTransport, type TerminalTransport } from "../../lib/terminal";
+import { SearchDrawing } from "../art/Drawings";
 import { Empty, Notice, Section } from "../settings/SettingsRow";
+import { useWhole } from "../whole";
 import { AgentRows, type OpenAgent } from "./AgentCustomize";
 import "./library.css";
 import "./plugin-library.css";
@@ -86,6 +88,7 @@ export function PluginLibraryScreen({
   useEffect(() => {
     void load(false);
   }, [api]);
+  useWhole(!loading);
   const Container = embedded ? "section" : "main";
   return (
     <Container
@@ -122,13 +125,12 @@ export function PluginLibraryScreen({
           action={
             <button
               type="button"
-              className="g-button g-button-ghost g-button-icon"
-              aria-label="Look for agents again"
-              title="Look for agents again"
+              className="g-button g-button-outline g-button-28"
               onClick={() => void load(true)}
               disabled={loading || busy !== null}
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              <RefreshCw size={14} aria-hidden="true" />
+              Refresh
             </button>
           }
         >
@@ -145,10 +147,12 @@ export function PluginLibraryScreen({
               onAgents={onAgents}
             />
           ) : loading ? (
-            <Notice role="status">Looking for your agents…</Notice>
+            <Notice role="status" className="g-slow">
+              Looking for your agents…
+            </Notice>
           ) : (
-            <Empty title="Nothing to show">
-              Look for agents again with the button beside Your agents.
+            <Empty title="Nothing to show" art={<SearchDrawing />}>
+              Refresh looks for your agents again.
             </Empty>
           )}
         </Section>

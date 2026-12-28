@@ -202,7 +202,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "mobile_screenshot",
-            "description": "See the screen as it is drawn. Use it to check layout, colours and visuals; read text with mobile_snapshot. Says the picture's size, which is what x and y for mobile_tap and mobile_swipe are measured in.",
+            "description": "See the screen as it is drawn. Use it to check layout, colors and visuals; read text with mobile_snapshot. Says the picture's size, which is what x and y for mobile_tap and mobile_swipe are measured in.",
             "inputSchema": nothing()
         },
         {
@@ -304,7 +304,7 @@ pub fn run_helper() {
         if line.len() as u64 > super::REQUEST_LIMIT {
             continue;
         }
-        let Ok(input) = serde_json::from_str::<Value>(&line) else {
+        let Ok(input) = ghost_drivers::json_line::read(&line) else {
             continue;
         };
         // Notifications (no id) need no answer.

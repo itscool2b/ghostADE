@@ -1,7 +1,10 @@
 //! Native Claude content and bounded metadata reduction. Control and turn lifecycle stay in
 //! the driver. Account, hooks, signatures and other opaque protocol fields never enter events.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 use ghost_protocol::session::{ConfigCategory, ConfigChoice, ConfigKind, ConfigOption};
 use ghost_protocol::{
@@ -122,6 +125,8 @@ pub struct Translator {
     main_stop_reason: Option<String>,
     /// Subagents and background commands, which outlive turns.
     tasks: Tasks,
+    /// Where this chat's Claude keeps its plans, where that is known.
+    plans: Option<PathBuf>,
 }
 
 impl Default for Translator {
@@ -146,7 +151,18 @@ impl Translator {
             seen_frames: HashSet::new(),
             main_stop_reason: None,
             tasks: Tasks::default(),
+            plans: None,
         }
+    }
+
+    /// The folder this chat's Claude keeps its settings in: its plans are in there.
+    pub(super) fn with_config_dir(mut self, folder: Option<PathBuf>) -> Self {
+        self.plans = folder.map(|folder| folder.join("plans"));
+        self
+    }
+
+    pub(super) fn plans(&self) -> Option<&Path> {
+        self.plans.as_deref()
     }
 
     /// Call after closing the preceding turn's blocks. Tools are kept for late tool results.
@@ -206,7 +222,8 @@ impl Translator {
         {
             return events;
         }
-        if self.tasks.subagent(frame, shown, &mut events) {
+        let plans = self.plans.as_deref();
+        if self.tasks.subagent(frame, shown, plans, &mut events) {
             return events;
         }
         match family {
@@ -381,7 +398,7 @@ impl Translator {
         }
         block.partial_json.push_str(partial);
         // Keep incomplete JSON visible as a string; replace it with the object as soon as it parses.
-        let input = serde_json::from_str(&block.partial_json)
+        let input = crate::json_line::read(&block.partial_json)
             .unwrap_or_else(|_| Value::String(block.partial_json.clone()));
         if let Some(tool) = self.tools.values_mut().find(|tool| tool.id == block.id) {
             tool.input_dirty = true;
@@ -518,7 +535,7 @@ impl Translator {
                 || input.is_some_and(|input| tool.input.as_ref() != Some(input))
             {
                 let mut update = empty_update(tool.id.clone());
-                update.title = Some(tool_title(name, input));
+                update.title = Some(tool_title(name, input, self.plans.as_deref()));
                 update.kind = Some(tool_kind(name));
                 update.tool_name = Some(name.to_owned());
                 update.raw_input = input.cloned();
@@ -536,7 +553,7 @@ impl Translator {
         events.push(GhostEvent::ToolCall(ToolCall {
             tool_call_id: id.clone(),
             kind: tool_kind(name),
-            title: tool_title(name, input),
+            title: tool_title(name, input, self.plans.as_deref()),
             status: ToolStatus::InProgress,
             locations: tool_locations(input),
             raw_input: input.cloned(),
@@ -708,8 +725,9 @@ const MAX_SUBJECT_CHARS: usize = 120;
 
 /// How a call reads in the transcript. The agent's own description wins; Claude's built-in tools
 /// that carry none are titled from their input ("Read main.rs", "Search for useState"), and any
-/// other tool keeps its name. The full path stays in the call's locations and raw input.
-pub(super) fn tool_title(name: &str, input: Option<&Value>) -> String {
+/// other tool keeps its name. The full path stays in the call's locations and raw input. `plans`
+/// is the folder Claude keeps its own plans in.
+pub(super) fn tool_title(name: &str, input: Option<&Value>, plans: Option<&Path>) -> String {
     if let Some(description) = input
         .and_then(|input| string(input, "description"))
         .map(str::trim)
@@ -717,7 +735,7 @@ pub(super) fn tool_title(name: &str, input: Option<&Value>) -> String {
     {
         return truncate(description, MAX_DESCRIPTION_CHARS);
     }
-    builtin_title(name, input).map_or_else(
+    builtin_title(name, input, plans).map_or_else(
         || truncate(name, MAX_NAME_CHARS),
         |title| truncate(&title, MAX_DESCRIPTION_CHARS),
     )
@@ -725,30 +743,71 @@ pub(super) fn tool_title(name: &str, input: Option<&Value>) -> String {
 
 /// A built-in tool's title from its input, or `None` when the input does not say enough yet (a
 /// call streams `{}` first and its input later).
-fn builtin_title(name: &str, input: Option<&Value>) -> Option<String> {
+pub(super) fn builtin_title(
+    name: &str,
+    input: Option<&Value>,
+    plans: Option<&Path>,
+) -> Option<String> {
     let field = |key: &str| {
         input
             .and_then(|input| string(input, key))
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
+    let file = |verb: &str| {
+        let path = field("file_path")?;
+        // The app counts and lists what was changed by these words (toolWords.ts).
+        Some(if is_plan(path, plans) {
+            format!("{verb} the plan")
+        } else {
+            format!("{verb} {}", file_name(path))
+        })
+    };
     Some(match name {
-        "Read" => format!("Read {}", file_name(field("file_path")?)),
-        "Edit" | "MultiEdit" => format!("Edit {}", file_name(field("file_path")?)),
-        "Write" => format!("Write {}", file_name(field("file_path")?)),
+        "Read" => file("Read")?,
+        "Edit" | "MultiEdit" => file("Edit")?,
+        "Write" => file("Write")?,
         "NotebookEdit" => format!("Edit {}", file_name(field("notebook_path")?)),
         "Grep" => format!("Search for {}", subject(field("pattern")?)),
         "Glob" => format!("Find {}", subject(field("pattern")?)),
         "LS" => format!("List {}", file_name(field("path")?)),
         "WebFetch" => format!("Fetch {}", host(field("url")?)?),
         "WebSearch" => format!("Search the web for {}", subject(field("query")?)),
-        "ToolSearch" => format!("Search tools for {}", subject(field("query")?)),
-        "Bash" | "PowerShell" => command_line(field("command")?),
+        "ToolSearch" => match field("query")?.strip_prefix("select:") {
+            Some(names) => {
+                let names = names.split(',').filter(|name| !name.trim().is_empty());
+                counted("Load", "tool", names.count())?
+            }
+            None => format!("Search tools for {}", subject(field("query")?)),
+        },
+        "AskUserQuestion" => {
+            let questions = input?.get("questions")?.as_array()?;
+            counted("Ask", "question", questions.len())?
+        }
+        "Bash" | "PowerShell" => crate::shell::first_line(field("command")?),
         "TodoWrite" => "Update the to-do list".to_owned(),
         "EnterPlanMode" => "Enter plan mode".to_owned(),
         "ExitPlanMode" => "Exit plan mode".to_owned(),
         _ => return None,
     })
+}
+
+/// "Ask a question", "Load 3 tools"; `None` for none of them.
+fn counted(verb: &str, noun: &str, count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(format!("{verb} a {noun}")),
+        count => Some(format!("{verb} {count} {noun}s")),
+    }
+}
+
+/// Whether a file is a plan Claude Code keeps for itself (`~/.claude/plans/a-quiet-owl.md`). Its
+/// name is made of chance words, which say nothing to a reader. One in the project's own folder is
+/// a file like any other, a `.claude/plans` there too.
+fn is_plan(path: &str, plans: Option<&Path>) -> bool {
+    let path = Path::new(path);
+    plans.is_some_and(|plans| path.parent() == Some(plans))
+        && path.extension().is_some_and(|kind| kind == "md")
 }
 
 /// The last component of a Unix or Windows path ("src/main.rs" reads "main.rs").
@@ -769,20 +828,6 @@ fn subject(text: &str) -> String {
         format!("{cut}…")
     } else {
         cut
-    }
-}
-
-/// A command's first line, with an ellipsis when more lines follow (a script, a heredoc).
-fn command_line(command: &str) -> String {
-    let mut lines = command
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty());
-    let first = lines.next().unwrap_or_default();
-    if lines.next().is_some() {
-        format!("{first} …")
-    } else {
-        first.to_owned()
     }
 }
 
@@ -1262,7 +1307,11 @@ mod tests {
         // Claude Code's PowerShell tool runs commands, as Bash does.
         assert_eq!(tool_kind("PowerShell"), ToolKind::Execute);
         assert_eq!(
-            tool_title("PowerShell", Some(&json!({"command": "Get-ChildItem"}))),
+            tool_title(
+                "PowerShell",
+                Some(&json!({"command": "Get-ChildItem"})),
+                None
+            ),
             "Get-ChildItem"
         );
     }
@@ -1555,6 +1604,7 @@ mod tests {
 
     #[test]
     fn builtin_tools_are_titled_from_their_input() {
+        let plans = Path::new("/home/me/.claude/plans");
         let long = "x".repeat(MAX_SUBJECT_CHARS + 10);
         for (name, input, title) in [
             (
@@ -1621,32 +1671,100 @@ mod tests {
             ),
             ("TodoWrite", json!({"todos":[]}), "Update the to-do list"),
             ("ExitPlanMode", json!({"plan":"Ship it"}), "Exit plan mode"),
+            (
+                "Write",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md","content":""}),
+                "Write the plan",
+            ),
+            (
+                "Edit",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md","old_string":"a","new_string":"b"}),
+                "Edit the plan",
+            ),
+            // A project may keep plans of its own in a folder of the same name.
+            (
+                "Write",
+                json!({"file_path":"/home/me/repo/.claude/plans/feature.md","content":""}),
+                "Write feature.md",
+            ),
+            (
+                "Read",
+                json!({"file_path":"/repo/plans/a-quiet-owl.md"}),
+                "Read a-quiet-owl.md",
+            ),
+            (
+                "Read",
+                json!({"file_path":"/home/me/.claude/plans/owl/notes.txt"}),
+                "Read notes.txt",
+            ),
+            (
+                "Read",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.json"}),
+                "Read a-quiet-owl.json",
+            ),
+            (
+                "AskUserQuestion",
+                json!({"questions":[{"question":"Which color?"}]}),
+                "Ask a question",
+            ),
+            (
+                "AskUserQuestion",
+                json!({"questions":[{"question":"Which color?"},{"question":"Which size?"}]}),
+                "Ask 2 questions",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"select:AskUserQuestion"}),
+                "Load a tool",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"select:Read, Edit,Grep,"}),
+                "Load 3 tools",
+            ),
+            (
+                "ToolSearch",
+                json!({"query":"notebook jupyter"}),
+                "Search tools for notebook jupyter",
+            ),
         ] {
-            assert_eq!(tool_title(name, Some(&input)), title, "{name} {input}");
+            assert_eq!(
+                tool_title(name, Some(&input), Some(plans)),
+                title,
+                "{name} {input}"
+            );
         }
+        // Where Claude keeps its plans is not guessed at.
+        let owl = json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md","content":""});
+        assert_eq!(
+            tool_title("Write", Some(&owl), None),
+            "Write a-quiet-owl.md"
+        );
         // The agent's own words win over the derived title.
         assert_eq!(
             tool_title(
                 "Bash",
-                Some(&json!({"command":"ls -la","description":"List the project files"}))
+                Some(&json!({"command":"ls -la","description":"List the project files"})),
+                None
             ),
             "List the project files"
         );
         assert_eq!(
             tool_title(
                 "Task",
-                Some(&json!({"description":"Explore the repo","prompt":"..."}))
+                Some(&json!({"description":"Explore the repo","prompt":"..."})),
+                None
             ),
             "Explore the repo"
         );
         // A long pattern is cut on one line; the input keeps the whole of it.
-        let cut = tool_title("Grep", Some(&json!({ "pattern": long })));
+        let cut = tool_title("Grep", Some(&json!({ "pattern": long })), None);
         assert_eq!(
             cut,
             format!("Search for {}…", "x".repeat(MAX_SUBJECT_CHARS))
         );
         assert_eq!(
-            tool_title("WebSearch", Some(&json!({"query":"first\nsecond"}))),
+            tool_title("WebSearch", Some(&json!({"query":"first\nsecond"})), None),
             "Search the web for first…"
         );
         // Input still streaming ({}), missing or blank fields, and other tools keep the name.
@@ -1655,41 +1773,70 @@ mod tests {
             ("Grep", Some(json!({"pattern":"  "}))),
             ("WebFetch", Some(json!({"url":"https:///path"}))),
             ("Glob", None),
+            ("AskUserQuestion", Some(json!({"questions":[]}))),
+            ("ToolSearch", Some(json!({"query":"select:"}))),
             ("mcp__github__create_issue", Some(json!({"title":"Bug"}))),
         ] {
-            assert_eq!(tool_title(name, input.as_ref()), name);
+            assert_eq!(tool_title(name, input.as_ref(), None), name);
         }
     }
 
     #[test]
-    fn a_streamed_call_is_retitled_once_its_input_commits() {
+    fn a_streamed_input_with_half_an_emoji_is_an_object_like_any_other() {
         let mut translator = Translator::new();
-        let mut events = Vec::new();
-        for frame in [
-            stream(
-                "m",
-                json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"g","name":"Grep","input":{}}}),
-            ),
-            stream(
-                "m",
-                json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"pattern\":\"useState\"}"}}),
-            ),
-            committed(
-                "m",
-                json!([{"type":"tool_use","id":"g","name":"Grep","input":{"pattern":"useState"}}]),
+        translator.ingest(&stream(
+            "m",
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Bash","input":{}}}),
+        ));
+        let events = translator.ingest(&stream(
+            "m",
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"echo \\ud83d\"}"}}),
+        ));
+        assert!(
+            matches!(events.as_slice(), [GhostEvent::ToolUpdate(update)]
+                if update.raw_input == Some(json!({"command":"echo \u{fffd}"}))),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_streamed_call_is_retitled_once_its_input_commits() {
+        for (name, input, title) in [
+            ("Grep", json!({"pattern":"useState"}), "Search for useState"),
+            (
+                "Write",
+                json!({"file_path":"/home/me/.claude/plans/a-quiet-owl.md"}),
+                "Write the plan",
             ),
         ] {
-            events.extend(translator.ingest(&frame));
+            let mut translator = Translator::new().with_config_dir(Some("/home/me/.claude".into()));
+            let mut events = Vec::new();
+            for frame in [
+                stream(
+                    "m",
+                    json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"g","name":name,"input":{}}}),
+                ),
+                stream(
+                    "m",
+                    json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":input.to_string()}}),
+                ),
+                committed(
+                    "m",
+                    json!([{"type":"tool_use","id":"g","name":name,"input":input}]),
+                ),
+            ] {
+                events.extend(translator.ingest(&frame));
+            }
+            let titles = events
+                .iter()
+                .filter_map(|event| match event {
+                    GhostEvent::ToolCall(call) => Some(call.title.as_str()),
+                    GhostEvent::ToolUpdate(update) => update.title.as_deref(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(titles, [name, title]);
         }
-        let titles = events
-            .iter()
-            .filter_map(|event| match event {
-                GhostEvent::ToolCall(call) => Some(call.title.as_str()),
-                GhostEvent::ToolUpdate(update) => update.title.as_deref(),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(titles, ["Grep", "Search for useState"]);
     }
 
     #[test]

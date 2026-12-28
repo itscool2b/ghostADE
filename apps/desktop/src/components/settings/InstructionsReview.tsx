@@ -10,6 +10,7 @@ import { errorMessage } from "../../lib/errors";
 import { fileByKey, type InstructionsApi } from "../../lib/instructions";
 import { DiffBlock } from "../chat/DiffBlock";
 import { Modal } from "../chat/Modal";
+import { Notice } from "./SettingsRow";
 
 export interface ReviewChoice {
   readonly id: string;
@@ -149,27 +150,36 @@ export function ReviewDialog({
   const title = review?.title ?? choose?.title ?? "Review changes";
   const writes = review?.files.filter((file) => file.action !== "keep").length ?? 0;
   return (
-    <Modal title={title} size="lg" onClose={close} closeDisabled={applying}>
+    <Modal
+      title={title}
+      size="lg"
+      className="g-dialog-stepped"
+      waits={current !== null && review === null && error === null}
+      onClose={close}
+      closeDisabled={applying}
+    >
       <div className="instructions-review" data-testid="instructions-review">
         {choose ? (
           <fieldset className="instructions-choices">
             <legend className="instructions-lead">{choose.sentence}</legend>
-            {choose.choices.map((option) => (
-              <label key={option.id} className="g-choice">
-                <input
-                  type="radio"
-                  name={choiceName}
-                  value={option.id}
-                  checked={choice === option.id}
-                  disabled={busy}
-                  onChange={() => setChoice(option.id)}
-                />
-                <span className="g-choice-text">
-                  <strong className="g-choice-name">{option.label}</strong>
-                  {option.detail ? <span className="g-choice-line">{option.detail}</span> : null}
-                </span>
-              </label>
-            ))}
+            <div className="g-choices">
+              {choose.choices.map((option) => (
+                <label key={option.id} className="g-choice">
+                  <input
+                    type="radio"
+                    name={choiceName}
+                    value={option.id}
+                    checked={choice === option.id}
+                    disabled={busy}
+                    onChange={() => setChoice(option.id)}
+                  />
+                  <span className="g-choice-text">
+                    <strong className="g-choice-name">{option.label}</strong>
+                    {option.detail ? <span className="g-choice-line">{option.detail}</span> : null}
+                  </span>
+                </label>
+              ))}
+            </div>
           </fieldset>
         ) : null}
         {review ? (
@@ -216,24 +226,26 @@ export function ReviewDialog({
             {review.optional_removals.length > 0 ? (
               <fieldset className="instructions-removals">
                 <legend>Remove, with a backup</legend>
-                {review.optional_removals.map((key) => (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      checked={remove.includes(key)}
-                      disabled={busy}
-                      onChange={(event) => {
-                        const on = event.currentTarget.checked;
-                        setRemove((list) =>
-                          on ? [...list, key] : list.filter((item) => item !== key),
-                        );
-                      }}
-                    />
-                    <span className="settings-mono">
-                      {(snapshot && fileByKey(snapshot, key)?.path) ?? key}
-                    </span>
-                  </label>
-                ))}
+                <div className="g-choices">
+                  {review.optional_removals.map((key) => (
+                    <label key={key}>
+                      <input
+                        type="checkbox"
+                        checked={remove.includes(key)}
+                        disabled={busy}
+                        onChange={(event) => {
+                          const on = event.currentTarget.checked;
+                          setRemove((list) =>
+                            on ? [...list, key] : list.filter((item) => item !== key),
+                          );
+                        }}
+                      />
+                      <span className="settings-mono">
+                        {(snapshot && fileByKey(snapshot, key)?.path) ?? key}
+                      </span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
             ) : null}
             {review.notes.map((note) => (
@@ -243,23 +255,28 @@ export function ReviewDialog({
             ))}
           </>
         ) : busy ? (
-          <p className="instructions-review-note" role="status">
+          <p className="instructions-review-note g-slow" role="status">
             Preparing the review…
           </p>
         ) : null}
         {error ? (
-          <div className="instructions-review-error" role="alert">
-            <p className="ui-error">{error}</p>
-            {stale || current ? (
-              <button
-                className="g-button g-button-outline g-button-28"
-                type="button"
-                onClick={() => setAttempt((value) => value + 1)}
-              >
-                Review again
-              </button>
-            ) : null}
-          </div>
+          <Notice
+            tone="danger"
+            role="alert"
+            action={
+              stale || current ? (
+                <button
+                  className="g-button g-button-outline g-button-28"
+                  type="button"
+                  onClick={() => setAttempt((value) => value + 1)}
+                >
+                  Review again
+                </button>
+              ) : null
+            }
+          >
+            <p>{error}</p>
+          </Notice>
         ) : null}
       </div>
       <div className="g-dialog-actions">

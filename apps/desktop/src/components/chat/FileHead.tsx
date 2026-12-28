@@ -1,5 +1,6 @@
 import { CopyButton } from "@ghost/ui/graphite";
 import type { ReactNode } from "react";
+import { seen } from "../../lib/chat/asked";
 import { fileIcon, OpenFileButton } from "./FileLink";
 
 /** Where a path's folder ends: after its last slash, either way round. */
@@ -9,10 +10,10 @@ function folderEnd(path: string): number {
 
 /**
  * A path as the transcript sets one, wherever it names a file: its folder quiet, its name in
- * full ink, and the line after it when there is one.
+ * full ink, and the line after it when there is one. No character of it goes unseen.
  */
 export function PathText({
-  path,
+  path: sent,
   line = null,
   fallback = "",
 }: {
@@ -21,6 +22,7 @@ export function PathText({
   /** What shows when there is no name (a document, not a file). */
   readonly fallback?: string;
 }) {
+  const path = seen(sent);
   const end = folderEnd(path);
   return (
     <span className="chat-diff-path" title={path || undefined}>

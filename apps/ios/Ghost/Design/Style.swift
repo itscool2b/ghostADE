@@ -12,37 +12,53 @@ struct GhostStyle: Equatable {
     var window: Color
     var pane: Color
     var raised: Color
-    var surface: Color
-    // Lines.
+    /// A row of a grouped list on the pane. A list draws no edge around its rows, so they are a
+    /// step of their own away from it.
+    var row: Color
+    // A card on the pane, and the line around it: `.card()` draws both.
+    var card: Color
+    var cardEdge: Color
+    // Lines. The rim is the edge of what asks something.
     var line: Color
     var lineStrong: Color
+    var rimStrong: Color
     // Ink, strongest first.
     var fg1: Color
     var fg2: Color
     var fg3: Color
     var fg4: Color
-    // Actions.
+    // Actions: the button that acts is ink, in every theme of Ghost's own.
     var primary: Color
     var onPrimary: Color
-    /// "Volt": what needs the person.
+    /// The accent as words: a link, and what a row of a list does when it is pressed.
     var accent: Color
-    var accentTint: Color
-    // Status, the same in every theme.
+    /// The accent as a dot, a caret, a tick or a thin line: what goes on, and what waits for the
+    /// person.
+    var accentLine: Color
+    /// Send, and the arrow on it.
+    var accentFill: Color
+    var onAccent: Color
+    /// A switch that is on.
+    var switchOn: Color
+    /// The one chosen among several, and the edge around it.
+    var chosen: Color
+    var chosenRim: Color
+    // Status, as words and as a dot or a tick. The same in every theme but a classic.
     var green: Color
+    var greenLine: Color
     var red: Color
+    var redLine: Color
     var redTint: Color
     var amber: Color
-    var amberTint: Color
+    var amberLine: Color
     // The sent message.
     var paper: Color
     var onPaper: Color
     // Code.
     var codeBackground: Color
     var codeText: Color
-    // Ink at fixed strengths over any layer.
-    var card: Color
+    /// Ink at a fixed strength over any layer: a field, a choice, a fold.
     var control: Color
-    var selected: Color
 
     var scheme: ColorScheme { dark ? .dark : .light }
 
@@ -80,16 +96,19 @@ extension GhostStyle {
         let p = Palettes.palette(theme, dark: dark)
         return GhostStyle(
             theme: theme, dark: dark,
-            window: Color(p.window), pane: Color(p.pane), raised: Color(p.raised),
-            surface: Color(p.surface2),
-            line: Color(p.line), lineStrong: Color(p.lineStrong),
+            window: Color(p.window), pane: Color(p.pane), raised: Color(p.raised), row: Color(p.row),
+            card: Color(p.card), cardEdge: Color(p.cardEdge),
+            line: Color(p.line), lineStrong: Color(p.lineStrong), rimStrong: Color(p.rimStrong),
             fg1: Color(p.fg1), fg2: Color(p.fg2), fg3: Color(p.fg3), fg4: Color(p.fg4),
             primary: Color(p.primary), onPrimary: Color(p.onPrimary),
-            accent: Color(p.accent), accentTint: Color(p.accentTint),
-            green: Color(p.green), red: Color(p.red), redTint: Color(p.redTint),
-            amber: Color(p.amber), amberTint: Color(p.amberTint),
+            accent: Color(p.accent), accentLine: Color(p.accentLine),
+            accentFill: Color(p.accentFill), onAccent: Color(p.onAccent), switchOn: Color(p.switchOn),
+            chosen: Color(p.chosen), chosenRim: Color(p.chosenRim),
+            green: Color(p.green), greenLine: Color(p.greenLine),
+            red: Color(p.red), redLine: Color(p.redLine), redTint: Color(p.redTint),
+            amber: Color(p.amber), amberLine: Color(p.amberLine),
             paper: Color(p.paper), onPaper: Color(p.onPaper),
             codeBackground: Color(p.codeBackground), codeText: Color(p.codeText),
-            card: Color(p.inkCard), control: Color(p.inkControl), selected: Color(p.inkSelected))
+            control: Color(p.inkControl))
     }
 }

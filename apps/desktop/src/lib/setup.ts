@@ -6,26 +6,79 @@ import {
   type DetectedEditors,
   type GeneralPreferences,
   type SetupAction,
+  type SetupSnapshot,
 } from "../bindings";
 import { applySetupAppearance } from "./appearance";
 import { applyStepsPreference } from "./chat/stepsPreference";
 import { DEFAULT_FACTORY } from "./factory";
 import { agentsList, settle } from "./ipc";
 
-async function withAppearance(result: ReturnType<typeof commands.setupSnapshot>) {
-  const snapshot = await settle(result);
-  applySetupAppearance(snapshot.preferences);
+export interface SetupApi {
+  readonly snapshot: () => Promise<SetupSnapshot>;
+  readonly apply: (revision: number, action: SetupAction) => Promise<SetupSnapshot>;
+  /**
+   * What was last read or saved in this window: a page starts from it and reads again, so its
+   * switches do not move by themselves a moment after it opens.
+   */
+  readonly last?: () => SetupSnapshot | null;
+}
+
+let last: SetupSnapshot | null = null;
+
+function wear(snapshot: SetupSnapshot): SetupSnapshot {
+  last = snapshot;
+  void applySetupAppearance(snapshot.preferences);
   applyStepsPreference(snapshot.preferences);
   return snapshot;
 }
 
-export const setupApi = {
-  snapshot: () => withAppearance(commands.setupSnapshot()),
-  apply: (revision: number, action: SetupAction) =>
-    withAppearance(commands.setupApply(revision, action)),
+export const setupApi: SetupApi = {
+  snapshot: async () => {
+    const snapshot = await settle(commands.setupSnapshot());
+    // Nothing has been saved since: what the window shows may be a choice on its way to the disk.
+    if (last?.preferences.revision === snapshot.preferences.revision) return snapshot;
+    return wear(snapshot);
+  },
+  apply: async (revision, action) => wear(await settle(commands.setupApply(revision, action))),
+  last: () => last,
 };
-export type SetupApi = typeof setupApi;
 export { setMotionPreference };
+
+/** What is saved, as far as this window knows: what a page has read, or what another has since. */
+export function newest(
+  api: Pick<SetupApi, "last">,
+  known: SetupSnapshot | null,
+): SetupSnapshot | null {
+  const seen = api.last?.() ?? null;
+  if (!known || !seen) return known ?? seen;
+  return seen.preferences.revision > known.preferences.revision ? seen : known;
+}
+
+/**
+ * Saves one change over what is saved now. Preferences are saved against a revision, and each page
+ * that changes one knows only its own, so this takes the newest the window has seen. A save that
+ * another change overtook (a setting flipped in the same moment) reads again and tries once more; one
+ * that fails with nothing saved in between has failed.
+ *
+ * `known` is what the page has read. `again` hears what was read again before the second try: a page
+ * that shows a choice ahead of its save puts it back over that.
+ */
+export async function saveChange(
+  api: Pick<SetupApi, "snapshot" | "apply" | "last">,
+  action: SetupAction,
+  known: SetupSnapshot | null = null,
+  again: (now: SetupSnapshot) => void = () => {},
+): Promise<SetupSnapshot> {
+  const { revision } = (newest(api, known) ?? (await api.snapshot())).preferences;
+  try {
+    return await api.apply(revision, action);
+  } catch (failure) {
+    const now = await api.snapshot().catch(() => null);
+    if (!now || now.preferences.revision === revision) throw failure;
+    again(now);
+    return api.apply(now.preferences.revision, action);
+  }
+}
 
 /**
  * What Settings' General page lists: the detected agents, the models one has reported, and the

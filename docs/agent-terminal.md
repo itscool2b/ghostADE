@@ -84,8 +84,10 @@ and stopping need no answer.
 | Auto-edit, Ask, or a plan on anything less than Full access | Ghost's card: Run or Don't run |
 
 The card is Ghost's own (`ghost-terminal-…` request ids), answered through the same path as the
-agent's requests, on the desktop or the phone, and never sent to the agent. Dismissing it is
-Don't run, and the agent is told not to run the command another way. Claude Code starts with
+agent's requests, on the desktop or the phone, and never sent to the agent. The id also says whose
+words the card's input holds: only there is `text` what would be typed, and `command` what already
+runs in that terminal (`crates/ghost-remote/src/command.rs`). Dismissing it is Don't run, and the
+agent is told not to run the command another way. Claude Code starts with
 `--allowedTools mcp__ghost_terminal`, so it does not ask a second time.
 
 Plan mode asks rather than refusing: a plan often needs a read-only command (the tests, a build),

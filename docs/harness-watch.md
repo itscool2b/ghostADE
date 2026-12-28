@@ -13,6 +13,7 @@ no key for any agent** and reaches no real model, so it costs nothing and cannot
 |---|---|---|---|
 | Grok Build | `@xai-official/grok@latest` (npm) | What its ACP server advertises (`initialize` only: its model cannot be replaced, so no turn runs) | `.github/harness/contract-grok.json` |
 | Pi | `@earendil-works/pi-coding-agent@latest` (npm, without install scripts, as Ghost installs it) | The RPC commands Ghost sends, a text turn and a turn that writes a file, against the scripted model; that Ghost's session extension registers; and Ghost's approvals and Plan mode in that Pi | `.github/harness/contract-pi.json`, and the facts in `pi-control.mjs` |
+| Oh My Pi | `@oh-my-pi/pi-coding-agent@latest` (npm, with Bun, which runs it) | What its ACP server advertises, a text turn, a turn that writes a file and one that is stopped, a form of each kind its `ask` tool makes with the answers Ghost gives, and a plan refined and then approved, all against the scripted model | `.github/harness/contract-omp.json` |
 
 ## Pi: two whole turns for nothing
 
@@ -48,6 +49,33 @@ node .github/scripts/pi-control.mjs --entry <path to pi's dist/bundle/cli.js>   
 Recorded on 1 December 2026 with Pi 1.7.0. Pi 1.0.2, the version Ghost was built against, differs
 from it by two added fields only (`agent_settled.aborted`, `tool_execution_end.durationMs`): the
 same commands answer with the same keys, and both turns stream the same events in the same order.
+
+## Oh My Pi: what it asks, word for word
+
+Ghost refuses a request it cannot show whole, so what this agent asks is the part that breaks.
+`omp-contract.mjs` starts the same scripted model, names it as a provider in an agent folder made
+for the run (`PI_CODING_AGENT_DIR`), and opens `omp acp` as Ghost's driver does. The prompts script
+the model's own calls (`Call these tools in turn: …`), so Oh My Pi asks one of each form its `ask`
+tool can make: a choice with a field for another answer, a form of every kind of field, and a deck
+of yes or no. In its plan mode it writes a plan and submits it, which there is a command in its
+shell (`propose <plan>`) and no tool. Each request is a fact word for word (`asks`), and so is what
+the model hears of every answer (`hears`) and where the turn ended (`after`).
+
+The answers are the ones Ghost's cards make. A test of the driver
+(`crates/ghost-drivers/src/acp/callbacks_tests.rs`) reads this same contract, shows every request in
+it and makes each of those answers, so neither half can change alone.
+
+Run it by hand against any Oh My Pi (nothing of your own is read or written):
+
+```sh
+node .github/scripts/omp-contract.mjs --program <path to omp> --against .github/harness/contract-omp.json
+```
+
+Recorded on 26 December 2026 with Oh My Pi 19.8.14. Version 19 came out on 19 November 2026 and
+changed what `ask` sends. Ghost accepted only 18, said "Unavailable" to everybody who had updated,
+and once let in it would have refused most of the new forms: found five weeks later, by reading its
+source. That is why it is watched, and why no agent of the catalog has a highest version any more
+but OpenCode's first line, which is a connection of its own.
 
 ## Grok Build: what it checks, and what it cannot
 

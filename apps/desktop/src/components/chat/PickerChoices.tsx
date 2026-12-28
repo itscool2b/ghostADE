@@ -102,6 +102,7 @@ export function PickerChoices({
   return (
     <fieldset
       className={lines ? "picker-choices picker-choices-lines" : "picker-choices"}
+      data-glide=""
       aria-label={label}
       onKeyDown={movePickerFocus}
     >

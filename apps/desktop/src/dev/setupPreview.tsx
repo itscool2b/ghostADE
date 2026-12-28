@@ -1,5 +1,5 @@
 /** Synthetic UI harness. This module is loaded only by the development preview entry point. */
-import { StrictMode, useRef, useState } from "react";
+import { type ReactNode, StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentEntry, ProjectSummary, SetupSnapshot } from "../bindings";
 import { ProjectDialog } from "../components/chat/ProjectDialog";
@@ -24,10 +24,17 @@ import { installFixture } from "./installFixture";
 import { FakeMobile, mobileStatus } from "./mobileFixture";
 import { remoteFixture } from "./remoteFixture";
 
-const install = installFixture();
+// `?ends=ready` and `?ends=broken`: an installer started here ends, and Refresh finds what it left.
+const install = installFixture((id, availability) => {
+  const at = agents.findIndex((entry) => entry.id === id);
+  const agent = agents[at];
+  if (agent) agents[at] = { ...agent, availability };
+});
 
 const params = new URLSearchParams(location.search);
 const missing = params.has("missing");
+// `?found=9` finds that many of the nine, for the picture at its fullest.
+const found = params.get("found");
 // `?broken` shows Cursor found but unusable, so the calm failure state can be seen.
 const broken = params.has("broken");
 const agents: AgentEntry[] = [
@@ -40,7 +47,7 @@ const agents: AgentEntry[] = [
   "omp",
   "opencode",
   "pi",
-].map((id, index) => ({
+].map((id, index, all) => ({
   id,
   name:
     [
@@ -58,7 +65,7 @@ const agents: AgentEntry[] = [
   availability:
     broken && id === "cursor"
       ? { state: "broken", reason: "The cursor-agent found here did not report a version." }
-      : missing || !["claude", "codex", "pi"].includes(id)
+      : missing || !(found ? all.slice(0, Number(found)) : ["claude", "codex", "pi"]).includes(id)
         ? { state: "missing", reason: "Not installed in this fixture." }
         : {
             state: "ready",
@@ -155,10 +162,15 @@ const setConnection = (agentId: string, connection: string | null) => {
   agent.launch = option?.launch ?? agent.launch;
 };
 // `?detect` resolves one agent per detection poll, so rows can be seen settling one by one.
+// `?detect=up` begins with the last one, so each that is found takes its place before the others. It
+// waits for the picture they fly into: on a slow computer most would be found before that is open.
 let resolved = params.has("detect") ? 0 : agents.length;
+const upward = params.get("detect") === "up";
 const detected = (): AgentEntry[] =>
   agents.map((agent, index) =>
-    index < resolved ? agent : { ...agent, availability: { state: "checking" } },
+    (upward ? agents.length - 1 - index : index) < resolved
+      ? agent
+      : { ...agent, availability: { state: "checking" } },
   );
 // `?update=fail`: the vendor's command fails and leaves output behind. Otherwise Update finds the
 // newer release installed. Nothing here runs a command.
@@ -188,12 +200,13 @@ const transport = new FakeTransport({
   accounts: createAccountsFixture(["Work"]),
   agentsList: async () => {
     const value = detected();
-    resolved = Math.min(agents.length, resolved + 1);
+    if (!upward || document.querySelector(".setup-map"))
+      resolved = Math.min(agents.length, resolved + 1);
     return value;
   },
   agentsRefresh: async () => {
     resolved = agents.length;
-    return agents;
+    return [...agents];
   },
   agentSetConnection: async (agentId, connection) => {
     setConnection(agentId, connection);
@@ -289,8 +302,12 @@ const api: SetupApi = {
     return value;
   },
   apply: async (revision, action) => {
-    if (sessionStorage.getItem("fail-setup") === "yes")
-      throw new Error("Synthetic storage is full. Setup was not saved.");
+    // An answer over the bridge never comes within the press that asked for it. `slow-setup` is how
+    // many ms this one takes.
+    await new Promise((done) => setTimeout(done, Number(sessionStorage.getItem("slow-setup"))));
+    const fail = sessionStorage.getItem("fail-setup");
+    if (fail === "once") sessionStorage.removeItem("fail-setup");
+    if (fail) throw new Error("Synthetic storage is full. Setup was not saved.");
     if (revision !== stored.preferences.revision) throw new Error("Setup changed in another view.");
     const next = structuredClone(stored);
     if (action.type === "visit") next.preferences.step = action.step;
@@ -367,7 +384,8 @@ const projectModels = (agentId: string) =>
       ])
     : Promise.reject(new Error("not listed"));
 
-function Preview() {
+/** Setup, and what it opens when it is done: a word that it is, or the window (firstRunPreview.tsx). */
+export function SetupWindow({ next }: { readonly next?: ReactNode }) {
   const demo = useRef(false);
   const [view, setView] = useState(
     mode === "agents" || mode === "agents-installing"
@@ -406,12 +424,14 @@ function Preview() {
     );
   if (view === "done")
     return (
-      <main className="setup-shell">
-        <h1>Workspace ready</h1>
-        <button type="button" onClick={() => setView("agents")}>
-          Agents
-        </button>
-      </main>
+      next ?? (
+        <main className="setup-shell">
+          <h1>Workspace ready</h1>
+          <button type="button" onClick={() => setView("agents")}>
+            Agents
+          </button>
+        </main>
+      )
     );
   if (view === "demo")
     return (
@@ -470,7 +490,7 @@ export function mountSetupPreview(container: HTMLElement): void {
   createRoot(container).render(
     <StrictMode>
       <InstallApiContext.Provider value={install}>
-        <Preview />
+        <SetupWindow />
       </InstallApiContext.Provider>
     </StrictMode>,
   );

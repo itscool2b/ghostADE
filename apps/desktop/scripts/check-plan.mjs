@@ -9,37 +9,18 @@
  * Usage: node scripts/check-plan.mjs [--server URL] [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder from "./audit.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
-  options: { server: { type: "string" }, engines: { type: "string", default: "chromium,webkit" } },
+  options: { server: { type: "string" }, engines: { type: "string", default: engineList() } },
 });
-const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// The fixture suite hands its own server over in CHECK_URL; alone, this check starts one.
-const given = values.server ?? process.env.CHECK_URL;
-const url = given ?? "http://127.0.0.1:1465";
-const require = createRequire(import.meta.url);
-let server;
-let serverOutput = "";
-
-async function ready() {
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    try {
-      if ((await fetch(url)).ok) return;
-    } catch {
-      // Not up yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  throw new Error(`The preview server did not start.\n${serverOutput}`);
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 async function agentControls(page, url) {
   for (const [connection, plan, levels] of [
@@ -91,7 +72,7 @@ async function agentControls(page, url) {
         .waitFor();
       assert.equal(await controls.getAttribute("data-test-effective"), target, connection);
     } else {
-      await mode.getByText("Native Plan mode is not available on this connection.").waitFor();
+      await mode.getByText("This agent offers no Plan mode in Ghost.").waitFor();
       assert.equal(await mode.getByRole("button", { name: /^Plan/ }).count(), 0, connection);
       await page.keyboard.press("Escape");
     }
@@ -127,7 +108,7 @@ async function inspect(engine, launcher) {
       const page = await context.newPage();
       patience(page, 12000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const what = (text) => `${engine} ${theme}: ${text}`;
       const waiting = page.locator('[data-kind="plan-approval"][data-resolved="false"]').first();
       const answered = page.locator('[data-kind="plan-approval"][data-resolved="true"]').first();
@@ -141,8 +122,18 @@ async function inspect(engine, launcher) {
       await waiting.getByRole("heading", { name: "Keep the active chat visible" }).waitFor();
       const text = await waiting.textContent();
       assert.match(text, /Claude Code's plan · 3 steps/, what("whose plan, and how much"));
-      for (const gone of ["Plan ready for review", "ExitPlanMode", "Allow once"])
+      for (const gone of [
+        "Plan ready for review",
+        "ExitPlanMode",
+        "Exiting plan mode",
+        "Allow once",
+      ])
         assert.ok(!text.includes(gone), what(`no "${gone}"`));
+      assert.equal(
+        await page.getByText(/exit(ing|ed)? ?plan ?mode/i).count(),
+        0,
+        what("the tool a plan is handed in with is a step beside it"),
+      );
       assert.equal(
         await waiting.evaluate((node) => node.classList.contains("chat-block")),
         false,
@@ -193,6 +184,41 @@ async function inspect(engine, launcher) {
       );
       await page.keyboard.press("Escape");
       await reader.waitFor({ state: "detached" });
+
+      // What the agent wants allowed with a long plan stands in view over the answers, in the
+      // smallest window too, and leaves the plan room to be read.
+      await page.setViewportSize({ width: 960, height: 640 });
+      await page.goto(`${url}/?preview=plan&longPlan&allows`);
+      const beside = waiting.getByTestId("plan-beside");
+      await beside.getByText("Accepting the plan accepts this too.").waitFor();
+      assert.match(await beside.textContent(), /allowedPrompts.*run the desktop's checks/);
+      // The card has come in: until then it is a step lower, and half clear.
+      await page.waitForFunction(() => {
+        const card = document.querySelector('[data-kind="plan-approval"][data-resolved="false"]');
+        const { opacity, transform } = getComputedStyle(card);
+        return opacity === "1" && ["none", "matrix(1, 0, 0, 1, 0, 0)"].includes(transform);
+      });
+      const [read, comes, foot] = await waiting.evaluate((card) =>
+        [".chat-plan-body", ".chat-plan-beside", ".chat-plan-foot"].map((part) => {
+          const { top, bottom } = card.querySelector(part).getBoundingClientRect();
+          return { top: Math.round(top), bottom: Math.round(bottom) };
+        }),
+      );
+      assert.ok(
+        read.bottom - read.top > 100 &&
+          read.bottom <= comes.top &&
+          comes.bottom <= foot.top &&
+          foot.bottom <= 640,
+        what(`a plan with what comes with it: ${JSON.stringify({ read, comes, foot })}`),
+      );
+      assert.deepEqual(
+        (await new AxeBuilder({ page }).include('[data-kind="plan-approval"]').analyze())
+          .violations,
+        [],
+        what("a plan with what comes with it"),
+      );
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open();
 
       // Edit: the plan's own text. Nothing can be answered until it differs; Escape puts it back.
       await waiting.getByRole("button", { name: "Edit" }).click();
@@ -321,7 +347,18 @@ async function inspect(engine, launcher) {
       // Rejecting a role change must never approve a different model or
       // change the planning model after the workflow itself was refused.
       await page.goto(`${url}/?preview=plan&roles=1&refuse=model`);
-      await waiting.getByRole("button", { name: /Accept and build with/ }).click();
+      const build = waiting.getByRole("button", { name: /Accept and build with/ });
+      await build.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForFunction(() =>
+        document
+          .getAnimations()
+          .every(
+            (one) => one.playState !== "running" || one.effect?.getTiming().iterations === Infinity,
+          ),
+      );
+      const pressed = await build.boundingBox();
+      await build.click();
       await page
         .locator(
           '[data-testid="plan-build-error"],[data-kind="plan-approval"][data-resolved="true"]',
@@ -333,6 +370,11 @@ async function inspect(engine, launcher) {
         await waiting.getByTestId("plan-build-error").textContent(),
         /refused this model/,
       );
+      // The failure stands over the buttons: under them it lay on the card's rim, and pushed up
+      // the very button that was pressed.
+      assert.deepEqual(await build.boundingBox(), pressed, what("a failure moves the buttons"));
+      const said = await waiting.getByTestId("plan-build-error").boundingBox();
+      assert.ok(said.y + said.height < pressed.y, what("the failure is under the buttons"));
       await page.goto(`${url}/?preview=settled&roles=1&refuse=workflow`);
       await page.locator(".chat-workflow-popover > summary").first().click();
       await page
@@ -445,24 +487,11 @@ async function inspect(engine, launcher) {
 }
 
 try {
-  if (!given) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1465", "--strictPort"],
-      { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        serverOutput = (serverOutput + data).slice(-8192);
-      });
-  }
-  await ready();
   for (const engine of values.engines.split(",")) {
     const launcher = { chromium, webkit }[engine];
     assert.ok(launcher, `Unsupported engine: ${engine}`);
     await inspect(engine, launcher);
   }
 } finally {
-  server?.kill();
+  server.close();
 }

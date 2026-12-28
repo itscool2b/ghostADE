@@ -5,79 +5,36 @@
  *
  *   node scripts/check-delete-data.mjs [--server URL] [--engines chromium,webkit]
  *
- * Without --server it starts its own Vite on 127.0.0.1:1426 (strictPort) and stops it after.
+ * Without --server it starts a server of its own (preview-server.mjs) and stops it after.
  * Screenshots go to target/delete-data-browser/<engine>-<state>.png.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
   },
 });
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/delete-data-browser");
-const require = createRequire(import.meta.url);
 
-// Dialogs lift in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
-
-let server = null;
-let output = "";
-const url = values.server ?? "http://127.0.0.1:1426";
-if (!values.server) {
-  const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-  server = spawn(
-    process.execPath,
-    [vite, "--host", "127.0.0.1", "--port", "1426", "--strictPort"],
-    { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      output = (output + data).slice(-8192);
-    });
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 let audits = 0;
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let attempt = 0; attempt < 150; attempt++) {
-    // Our own server must be the one answering: another worktree's Vite may hold the port.
-    if (server && server.exitCode !== null)
-      throw new Error(
-        /in use/i.test(output)
-          ? "Port 1426 is in use by another dev server. Wait for it to stop and run again."
-          : output,
-      );
-    if (server && !/ready in/i.test(output)) {
-      await new Promise((done) => setTimeout(done, 100));
-      continue;
-    }
-    try {
-      ready = (await fetch(`${url}/?preview=delete-data`)).ok;
-    } catch {
-      /* The server is starting. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, `The dev server did not answer at ${url}. ${output}`);
   // Windows lets a second server bind the same port; make sure this checkout's page answers.
   const main = await (await fetch(`${url}/src/main.tsx`)).text();
   assert.ok(
@@ -96,8 +53,9 @@ try {
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.deleteDataFixture.calls());
       const dialog = () => page.getByRole("dialog", { name: "Delete all Ghost data" });
       const audit = async (state) => {
@@ -248,5 +206,5 @@ try {
   }
   console.log(`${audits} axe audits, no violations`);
 } finally {
-  server?.kill();
+  server.close();
 }

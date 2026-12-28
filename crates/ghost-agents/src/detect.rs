@@ -1155,6 +1155,9 @@ impl Detector {
         let Some(spec) = self.connection_for(id) else {
             return unavailable("This agent is not in the catalog.".into());
         };
+        if matches!(spec.recipe, Recipe::Builtin) {
+            return unavailable("It is a part of Ghost and is updated with it.".into());
+        }
         // Answered at once while it updates: detection waits for the update to end.
         if live.is_updating(crate::installation::provider_namespace(spec.id)) {
             return unavailable(crate::maintenance::MaintenanceError::AlreadyRunning.to_string());

@@ -135,6 +135,19 @@ the image before checksums are computed. Both the extracted update and the mount
 pass signature, team, identifier, version, architecture, stapling and Gatekeeper checks.
 Only a successful Mac run establishes notarization. The manual Build workflow stays ad hoc.
 
+The disk image opens as a window of its own: the app, an arrow and Applications over the ghost
+(`bundle.macOS.dmg` in `tauri.conf.json`, drawn by `app-icons.mjs`). The Finder lays it out from an
+AppleScript of Tauri's, which Tauri leaves away where `CI` is set. `apps/desktop/scripts/disk-image.mjs`
+asks for it there too, in Build and in Publish, ends a Finder that has not answered in two minutes,
+and packages an app whose image failed once more without the layout. After a change to the window or
+its picture, open an image of the Build workflow on a Mac and look at it in light and in dark.
+
+A Mac's app carries its icon twice: `icon.icns` for macOS up to 15, and `icons/Ghost.icon`, the same
+icon in layers, for 26 and newer (`tauri.macos.conf.json`). Tauri has Xcode compile the layers into
+`Assets.car`, which takes Xcode 26 or newer. With an older one Tauri leaves them out and goes on, and
+macOS then shades the ghost and frames every small icon, so `disk-image.mjs` ends a build on CI that
+has no such Xcode, and `verify-macos.sh` asks both the update and the installer for the layers.
+
 ### Windows publisher signing
 
 Set the repository Actions secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and
@@ -211,7 +224,9 @@ build, an old preview build) report `disabled` and say to install from the downl
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is
   `whats-new.json` in the data folder: the version that wrote it and the changes it knew, by pull
   request. A first setup records without a card; a copy from before the card (0.16.1 or earlier)
-  counts from what 0.16.1 listed (`src/lib/whatsNewBefore.ts`). Nothing is fetched or sent.
+  counts from what 0.16.1 listed (`src/lib/whatsNewBefore.ts`). Coming to the version that brought
+  the present look (`NEW_LOOK` in `src/lib/whatsNew.ts`, 0.30.0) from any earlier one, the card opens
+  on a picture of it and offers the look and the new tour. Nothing is fetched or sent.
 - **No updater permission is granted to the webview.** Every decision, request, bound and check is
   in Rust.
 
@@ -298,20 +313,8 @@ bash .github/scripts/export-bindings.sh check target/final-bindings
 pnpm lint
 pnpm typecheck
 pnpm test
-pnpm --filter @ghost/desktop check:chat
-pnpm --filter @ghost/desktop check:settings
-pnpm --filter @ghost/desktop check:setup
-pnpm --filter @ghost/desktop check:fixtures
-pnpm --filter @ghost/desktop exec node scripts/check-setup-actions.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-profile-status.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-chat-auth.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-library.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-folder-resolution.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-repository-publication.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-workspace-removal.mjs
-pnpm --filter @ghost/desktop exec node scripts/check-agent-installations.mjs
+pnpm --filter @ghost/desktop checks        # every browser check of the app and the site
 pnpm --filter @ghost/web test:release
-pnpm --filter @ghost/web test:browser
 pnpm --filter @ghost/desktop tauri build --debug --no-bundle
 ```
 
@@ -321,11 +324,11 @@ vendor account:
 
 ```sh
 # macOS
-bash .github/scripts/run-smoke.sh target/debug/auracode all
+bash .github/scripts/run-smoke.sh target/debug/ghost all
 # Windows, from the existing Git Bash runner
 bash .github/scripts/run-smoke.sh target/debug/ghost.exe all
-# Linux, on a virtual display when there is no desktop session
-xvfb-run -a -s "-screen 0 1440x900x24" bash .github/scripts/run-smoke.sh target/debug/auracode all
+# Linux, on a display and a session bus of its own when there is no desktop session
+xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- bash .github/scripts/run-smoke.sh target/debug/ghost all
 ```
 
 The native harness covers real webview, IPC, actor, transcript, restart and quit paths. It does not
@@ -333,13 +336,13 @@ prove vendor compatibility, packaged installation or independent external WebDri
 its result JSON and logs. The settings browser gate also runs Git reviews, setup, profile
 controls, explicit steering and missing-transcript recovery in Chromium and WebKit. Those use synthetic commands and do not replace native acceptance.
 
-The final CI keeps each browser gate bounded and checks that every desktop acceptance script is
-reachable directly or through an aggregator. Leave `refresh_bindings` off for the final gate after
-committing exact generated output. The unsigned Build workflow separately refuses stale bindings
-before compiling the frontend and does not request updater signing material.
+CI's full run holds each browser check to a limit of its own and proves that every acceptance script of
+the app and the site is in its list ([verification](verification.md)). The unsigned Build workflow
+separately refuses stale bindings before compiling the frontend and does not request updater signing
+material.
 
-The same Windows Rust job then runs an independent external WebDriver check against its embedded
-debug app, using the built-in mock agent and an isolated disposable profile. It pins `tauri-driver`
+The Windows job that builds the app then runs an independent external WebDriver check against that
+embedded debug app, using the built-in mock agent and an isolated disposable profile. It pins `tauri-driver`
 2.1.0 and downloads Microsoft Edge Driver for the installed WebView2 runtime, validates its Microsoft
 signature and version, and records the version/hash evidence. Ambiguous or missing runtimes fail
 qualification instead of installing or updating browser software. The test performs real external

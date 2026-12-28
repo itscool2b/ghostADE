@@ -103,6 +103,16 @@
   height: auto;
 }
 
+/* Mermaid draws in a box at the end of the page, for as long as its layout takes to load. In the
+ * page's flow that box makes the page higher than the window, and whatever comes into view then
+ * pushes the whole window up. */
+body > [id^="daura-diagram-"] {
+  position: fixed;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .mermaid-views {
   display: inline-flex;
   gap: var(--g-space-2);
@@ -123,7 +133,7 @@
 }
 
 .mermaid-views > button[aria-pressed="true"] {
-  background-color: var(--g-glass-control-active);
+  background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }
 

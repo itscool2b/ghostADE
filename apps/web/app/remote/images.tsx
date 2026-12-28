@@ -71,9 +71,22 @@ function LocalPhoto({ file }: { file: File }) {
 }
 
 export function PhotoStrip({ draft, value }: { draft: Draft; value: DraftValue }) {
-  if (!value.files.length) return null;
+  const strip = useRef<HTMLUListElement>(null);
+  const count = value.files.length;
+  const had = useRef(count);
+  useEffect(() => {
+    // One that was just added comes into sight: on a small screen a sheet's buttons would cover it.
+    if (count > had.current)
+      strip.current?.lastElementChild?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      });
+    had.current = count;
+  }, [count]);
+  if (!count) return null;
   return (
-    <ul className="remote-photos" aria-label="Attached images">
+    <ul ref={strip} className="remote-photos" aria-label="Attached images">
       {value.files.map((file, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the same file may be selected twice
         <li key={`${file.name}:${file.lastModified}:${index}`}>

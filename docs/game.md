@@ -66,7 +66,8 @@ picture turn that into something the agent can act on. Godot games only, for now
   message box. The message carries the person's words, then the node (its path in the running
   game), the scene file and the line where it is defined, the script that drives it (its own,
   or the nearest above it), where it is in the picture, and a picture with it outlined. Esc
-  gives the pointer back, and the game runs again if it ran before.
+  closes the note, then gives the pointer back, wherever the keyboard is, and never reaches the
+  agent; the game runs again if it ran before.
 - **The last 15 seconds.** What the person just played, as a filmstrip of twelve small
   pictures, with or without words. The run is kept under a name (r1, r2, ...; the last eight of
   a chat) and the message tells the agent to play it again with `game_replay`: the game starts

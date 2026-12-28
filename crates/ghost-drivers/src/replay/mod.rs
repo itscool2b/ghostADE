@@ -228,6 +228,7 @@ pub fn setup_from_start(start: &Value) -> Result<SessionSetup, String> {
         native_start,
         autonomy,
         desired,
+        expected_model: start["expected_model"].as_str().map(str::to_owned),
         timings: DriverTimings::STANDARD,
         client_version: REPLAY_CLIENT_VERSION.into(),
     })
@@ -645,6 +646,16 @@ mod tests {
         assert_eq!(setup.agent_folder, REPLAY_FOLDER);
         assert_eq!(setup.launch.args, ["acp"]);
         assert_eq!(setup.native_start, NativeStartOptions::default());
+        assert_eq!(setup.expected_model, None);
+        let mut expecting = setup;
+        expecting.expected_model = Some("p:b".into());
+        assert_eq!(
+            setup_from_start(&expecting.start_note("x"))
+                .expect("round trip")
+                .expected_model
+                .as_deref(),
+            Some("p:b")
+        );
         assert!(setup_from_start(&serde_json::json!({"dialect": "x"})).is_err());
     }
 

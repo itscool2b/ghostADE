@@ -58,16 +58,27 @@ async fn terminal_only_users_get_current_claude_choices_without_a_chat_or_prompt
             "request_id":request["request_id"], "subtype":"success",
             "response":{"models":[
                 {"value":"default","displayName":"Default","supportsEffort":true,"supportedEffortLevels":["high"]},
-                {"value":"opus","displayName":"Opus 5.6"}
+                {"value":"opus","displayName":"Opus 5.6","supportsEffort":true,"supportedEffortLevels":["max"]}
             ]}
         }
     }).to_string())).unwrap();
+    // The model of the person's own Claude settings, which the list says nothing of.
+    let context = query(&mut agent).await;
+    assert_eq!(context["request"]["subtype"], "get_context_usage");
+    reply(
+        &agent,
+        json!({
+            "type":"control_response","response":{
+                "request_id":context["request_id"], "subtype":"success","response":{"model":"opus"}
+            }
+        }),
+    );
     assert!(agent.from_client.recv().await.is_none(), "no prompt");
     read.await.unwrap();
     assert_eq!(rig.manager.reported_models("claude")[1].name, "Opus 5.6");
     assert_eq!(
         rig.manager.reported_thinking("claude", None)[1].value,
-        "high"
+        "max"
     );
     rig.manager.ensure_models("claude").await;
     assert_eq!(rig.spawner.controls().len(), 1);
@@ -101,6 +112,15 @@ async fn codex_reads_all_pages_or_none_and_never_starts_a_thread() {
                 }]}}),
             );
         }
+        if !repeated {
+            // One of the person's own Codex settings, which is not the list's.
+            let config = query(&mut agent).await;
+            assert_eq!(config["method"], "config/read");
+            reply(
+                &agent,
+                json!({"id":config["id"],"result":{"config":{"model":"first"}}}),
+            );
+        }
         assert!(agent.from_client.recv().await.is_none());
         read.await.unwrap();
         let models = rig.manager.reported_models("codex");
@@ -111,6 +131,9 @@ async fn codex_reads_all_pages_or_none_and_never_starts_a_thread() {
         } else {
             assert_eq!(models.len(), 2);
             assert_eq!(models[1].value, "last");
+            let shared = rig.manager.shared();
+            let catalog = shared.catalogs.get("codex").expect("a catalog");
+            assert_eq!(catalog.default_model(), Some("first"));
             assert_eq!(
                 rig.manager.reported_thinking("codex", None)[1].value,
                 "high"

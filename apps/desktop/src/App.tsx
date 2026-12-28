@@ -1,6 +1,6 @@
 import type { AgentBrandId, OrbState } from "@ghost/ui";
 import { MotionConfig } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppInfo, InstructionsTarget, StressConfig } from "./bindings";
 import { ChatsScreen } from "./components/chat/ChatsScreen";
 import { Dashboard } from "./components/dashboard/Dashboard";
@@ -13,6 +13,7 @@ import { Onboarding } from "./components/setup/Onboarding";
 import { WhatsNewCard } from "./components/whatsNew/WhatsNew";
 import type { AppStore } from "./lib/chat/appStore";
 import type { Transport } from "./lib/chat/transport";
+import { composing } from "./lib/composing";
 import { errorMessage } from "./lib/errors";
 import { installFocusReturn, restoreFocusSoon } from "./lib/focusReturn";
 import { useStream } from "./lib/hooks";
@@ -29,6 +30,7 @@ import { runChatSmoke } from "./lib/smokeChat";
 import { setNoticeSoundsAvailable, subscribeNoticeSounds } from "./lib/sounds";
 import { activityOf } from "./lib/stream";
 import { DEFAULT_STRESS } from "./lib/stress";
+import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "./lib/tour/stops";
 import { updatesApi } from "./lib/updates";
 import { loadWhatsNew, markSeen, type WhatsNew } from "./lib/whatsNew";
 import type { WorkspaceStore } from "./lib/workspace";
@@ -112,7 +114,7 @@ export function App({
         (event.metaKey || event.ctrlKey) &&
         event.key === "," &&
         !event.altKey &&
-        !event.isComposing &&
+        !composing(event) &&
         !event.defaultPrevented &&
         !document.querySelector('dialog[open], [role="dialog"]')
       ) {
@@ -128,11 +130,13 @@ export function App({
     document.addEventListener("keydown", openSettings);
     return () => document.removeEventListener("keydown", openSettings);
   }, [view, settingsReturn]);
+  // What the chats are asked to do. They do each once, however often they come back (lib/once.ts).
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
-  // The tour: asked for from Settings, and offered by a wing that flies in when setup ends.
-  const [tourRequest, setTourRequest] = useState<{ id: string }>();
-  const [fromSetup, setFromSetup] = useState(false);
+  // The tour: asked for from Settings and What's new, and offered by the ghost, which flies in as
+  // setup ends.
+  const [tourRequest, setTourRequest] = useState<TourRequest>();
+  const [tourOccasion, setTourOccasion] = useState<TourOccasion>(WINDOW_OPENED);
   useEffect(
     () =>
       subscribeNativeNavigation((id) => {
@@ -209,11 +213,14 @@ export function App({
   }, []);
 
   // The material behind the window; with none, CSS paints the opaque base (see styles.css). Left
-  // unset while loading, so the page never fades from one to the other.
+  // unset while loading, so the page never fades from one to the other: until then it paints no
+  // ground at all (ui-tokens.css), and it takes its own with its first content, never a frame later.
   const glass =
     boot.status === "ready" ? boot.info.glass : boot.status === "loading" ? null : "none";
-  useEffect(() => {
-    if (glass !== null) document.documentElement.dataset.glass = glass;
+  useLayoutEffect(() => {
+    if (glass === null) return;
+    document.documentElement.dataset.glass = glass;
+    delete document.documentElement.dataset.opening;
   }, [glass]);
 
   // What's new: after an update the window opens on what changed since the version the person had
@@ -240,6 +247,14 @@ export function App({
       live = false;
     };
   }, [launchType, setUp]);
+
+  const closeWhatsNew = () => {
+    setWhatsNew(null);
+    // A record that could not be saved shows the card again on the next launch.
+    markSeen().catch((error: unknown) =>
+      console.error("Ghost: could not record what's new as seen", error),
+    );
+  };
 
   // Sounds stay silent until the app info says this window may make them (Linux without
   // GStreamer's plugins may not).
@@ -358,7 +373,7 @@ export function App({
         restart={restartSetup}
         onDone={() => {
           setRestartSetup(false);
-          setFromSetup(true);
+          setTourOccasion({ fromSetup: true });
           setView("chats");
         }}
         onDemo={() => setNewChatRequest({ id: String(Date.now()), agent: "mock" })}
@@ -378,7 +393,7 @@ export function App({
             newChatRequest={newChatRequest}
             offersTour={info.launch.type === "normal" && whatsNew === null}
             tourRequest={tourRequest}
-            tourArrive={fromSetup}
+            tourOccasion={tourOccasion}
             app={chats}
             transport={transport}
             info={info}
@@ -441,12 +456,13 @@ export function App({
           <WhatsNewCard
             found={whatsNew}
             onClose={() => {
-              setWhatsNew(null);
+              closeWhatsNew();
               restoreFocusSoon();
-              // A record that could not be saved shows the card again on the next launch.
-              markSeen().catch((error: unknown) =>
-                console.error("Ghost: could not record what's new as seen", error),
-              );
+            }}
+            // "Take the new tour" is the tour, and not the list of its chapters.
+            onTour={() => {
+              closeWhatsNew();
+              setTourRequest({ id: String(Date.now()), topic: "intro" });
             }}
           />
         ) : null}

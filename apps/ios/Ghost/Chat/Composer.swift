@@ -5,6 +5,7 @@ import SwiftUI
 /// queues the message, and Stop sits beside it.
 struct Composer: View {
     @Environment(\.style) private var style
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var text: String
     @Binding var photos: [PickedPhoto]
     /// The photo library and the camera, presented by the screen.
@@ -13,6 +14,9 @@ struct Composer: View {
     let running: Bool
     let waiting: Bool
     let enabled: Bool
+    /// A message is on its way. The next one can be written meanwhile: a box that cannot be written in gives
+    /// the keyboard away, and it went down and came back with every message.
+    let sending: Bool
     /// The computer takes photos with a message.
     var offersPhotos = false
     /// "Opus 5.5 · High", when the computer lets the person choose.
@@ -22,6 +26,12 @@ struct Composer: View {
     var onChip: () -> Void = {}
     @FocusState private var focused: Bool
     @Namespace private var glass
+
+    private var hint: String {
+        running
+            ? dynamicTypeSize.hint("Add to the queue", or: "Queue")
+            : dynamicTypeSize.hint("Message the agent", or: "Message")
+    }
 
     private var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && photos.isEmpty }
 
@@ -50,7 +60,7 @@ struct Composer: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if !photos.isEmpty {
-                        PhotoStrip(photos: $photos)
+                        PhotoStrip(photos: $photos).disabled(sending)
                     }
                     HStack(alignment: .bottom, spacing: 8) {
                         if offersPhotos {
@@ -59,25 +69,28 @@ struct Composer: View {
                                 .padding(.leading, 4)
                                 .padding(.bottom, 1)
                         }
-                        TextField(running ? "Add to the queue" : "Message the agent", text: $text, axis: .vertical)
+                        TextField(hint, text: $text, axis: .vertical)
                             .ghostFont(.composer)
                             .foregroundStyle(style.fg1)
+                            .tint(style.accentLine)
                             .lineLimit(1...6)
                             .focused($focused)
                             .submitLabel(.return)
                             .padding(.leading, offersPhotos ? 0 : 16)
                             .padding(.vertical, 11)
                             .accessibilityLabel("Message")
+                            .growingField()
                         if running {
-                            // As on the desktop: Stop is the filled button while the box is empty;
-                            // once there is a message to queue, Queue is, and Stop is glass.
+                            // As on the desktop: Stop is the filled button while the box is empty,
+                            // in ink; once there is a message to queue, Queue is, and Stop is glass. So it
+                            // is while the agent waits: the answer is the button that acts.
                             Button(action: onStop) {
                                 Image(systemName: "stop.fill")
                                     .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(empty ? style.onPrimary : style.fg1)
+                                    .foregroundStyle(empty && !waiting ? style.onPrimary : style.fg1)
                                     .frame(width: 36, height: 36)
                             }
-                            .answerStyle(acts: empty)
+                            .answerStyle(acts: empty && !waiting)
                             .disabled(!enabled)
                             .buttonBorderShape(.circle)
                             .glassEffectID("stop", in: glass)
@@ -86,16 +99,17 @@ struct Composer: View {
                             .padding(.trailing, empty ? 5 : 0)
                         }
                         if !running || !empty {
+                            // Send is the one button in the theme's accent: the ghost's blue in Ghost.
                             Button(action: onSend) {
                                 Image(systemName: "arrow.up")
                                     .font(.body.weight(.bold))
-                                    .foregroundStyle(style.onPrimary)
+                                    .foregroundStyle(style.onAccent)
                                     .frame(width: 36, height: 36)
                             }
                             .buttonStyle(.glassProminent)
                             .buttonBorderShape(.circle)
-                            .tint(style.primary)
-                            .disabled(empty || !enabled)
+                            .tint(style.accentFill)
+                            .disabled(empty || sending || !enabled)
                             .glassEffectID("send", in: glass)
                             .accessibilityLabel(running ? "Queue" : "Send")
                             .padding(.trailing, 5)
@@ -127,13 +141,15 @@ struct WorkingLine: View {
         TimelineView(.periodic(from: since, by: 1)) { context in
             let seconds = max(0, Int(context.date.timeIntervalSince(since)))
             HStack(spacing: 8) {
-                Circle()
-                    .fill(style.fg2)
-                    .frame(width: 7, height: 7)
-                    // Only the dot's light breathes; nothing around it moves with it.
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in
-                        dot.opacity(reduceMotion ? 1 : (seconds % 2 == 0 ? 1 : 0.35))
-                    }
+                WorkMark {
+                    Circle()
+                        .fill(style.accentLine)
+                        .frame(width: 7, height: 7)
+                        // Only the dot's light breathes; nothing around it moves with it.
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9)) { dot in
+                            dot.opacity(reduceMotion ? 1 : (seconds % 2 == 0 ? 1 : 0.35))
+                        }
+                }
                 Text(activity).lineLimit(1).truncationMode(.middle)
                 if seconds >= 1 {
                     Text(elapsedWords(Int64(seconds) * 1000))

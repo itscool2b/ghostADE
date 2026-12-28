@@ -137,7 +137,12 @@ export function AccessPicker({
           <strong>Access level</strong>
           <p>Controls the permissions used by this agent.</p>
         </header>
-        <fieldset className="picker-choices" aria-label="Access level" onKeyDown={movePickerFocus}>
+        <fieldset
+          className="picker-choices"
+          data-glide=""
+          aria-label="Access level"
+          onKeyDown={movePickerFocus}
+        >
           {choices.map((choice) => (
             <button
               key={choice.value}
@@ -171,7 +176,7 @@ export function AccessPicker({
         {!choices.length ? (
           <p className="chat-picker-empty">
             {listed
-              ? "This connection does not offer access controls."
+              ? "This agent offers no access controls in Ghost."
               : "Access controls load when the agent starts."}
           </p>
         ) : null}
@@ -210,9 +215,14 @@ export function AccessPicker({
       >
         <header className="chat-control-heading">
           <strong>Working mode</strong>
-          <p>Use the agent's native planning workflow.</p>
+          <p>Whether the agent plans first or starts right away.</p>
         </header>
-        <fieldset className="picker-choices" aria-label="Working mode" onKeyDown={movePickerFocus}>
+        <fieldset
+          className="picker-choices"
+          data-glide=""
+          aria-label="Working mode"
+          onKeyDown={movePickerFocus}
+        >
           {workflow?.choices?.map((choice) => (
             <button
               key={choice.value}
@@ -237,7 +247,11 @@ export function AccessPicker({
                 <strong>
                   {planning && choice.value === "execute" ? "Approve and execute" : choice.name}
                 </strong>
-                <small>{choice.description}</small>
+                <small>
+                  {planning && choice.value === "execute"
+                    ? "Leaves Plan mode. Your next message starts the work."
+                    : choice.description}
+                </small>
               </span>
               {workflow?.effective === choice.value ? (
                 <Check size={14} aria-label="Selected" />
@@ -248,21 +262,19 @@ export function AccessPicker({
         {!workflow?.choices?.length ? (
           <p className="chat-picker-empty">
             {listed
-              ? "Native Plan mode is not available on this connection."
+              ? "This agent offers no Plan mode in Ghost."
               : "Modes load when the agent starts."}
           </p>
         ) : null}
         {workflow?.note ? <p className="chat-picker-note">{workflow?.note}</p> : null}
-        {status === "running" ? (
+        {!workflow?.choices?.length ? null : status === "running" ? (
           <p className="chat-picker-note">Change mode after the current turn finishes.</p>
-        ) : null}
-        {waiting && workflow?.choices?.length ? (
+        ) : waiting ? (
           <p className="chat-picker-note">{APPLIES_AT_START}</p>
-        ) : null}
-        {status === "starting" && workflow?.choices?.length ? (
+        ) : status === "starting" ? (
           <p className="chat-picker-note">Change mode once the agent has started.</p>
         ) : null}
-        {transitionBlocked ? (
+        {transitionBlocked && workflow?.choices?.length ? (
           <p className="chat-picker-note">
             Resolve pending requests and queued messages before changing mode.
           </p>

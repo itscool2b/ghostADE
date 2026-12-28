@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectEnvEntry, ProjectEnvironment } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import {
@@ -65,7 +65,8 @@ export function VariableForm({
   const nameField = useRef<HTMLInputElement>(null);
   const valueField = useRef<HTMLInputElement>(null);
   // Replacing starts in the value; adding with a value already there (a pasted key) in the name.
-  useEffect(() => {
+  // The dialog shows the form once the project is read: it has the keyboard from its first frame.
+  useLayoutEffect(() => {
     (replacing ? valueField : nameField).current?.focus();
   }, [replacing]);
   const dirty = value !== "" || (!replacing && name.trim() !== "");
@@ -226,7 +227,12 @@ export function VariableDialog({
   }, [api, projectId]);
   const existing = environment?.entries.map((entry) => entry.name) ?? [];
   return (
-    <Modal title={`Add a variable or secret to ${projectName}`} size="md" onClose={onClose}>
+    <Modal
+      title={`Add a variable or secret to ${projectName}`}
+      size="md"
+      waits={environment === null && error === null}
+      onClose={onClose}
+    >
       <div className="project-variable-dialog" data-testid="variable-dialog">
         <p className="project-variable-lead">
           Agents in {projectName} get it in their shells. A secret's value is never shown again, and
@@ -237,7 +243,7 @@ export function VariableDialog({
             {environment.unavailable}
           </p>
         ) : environment === null && error === null ? (
-          <p className="project-variable-lead" role="status" aria-busy="true">
+          <p className="project-variable-lead g-slow" role="status" aria-busy="true">
             Reading the project's variables
           </p>
         ) : (

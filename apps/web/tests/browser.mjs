@@ -1,37 +1,82 @@
 // The built site in owned headless browsers. Requests to anything but the local server are refused.
+// Every pass in every engine, one after another; `browser.mjs webkit moving` runs one by itself, and
+// `browser.mjs webkit looks` or `moves` one half, as CI does.
 import assert from "node:assert/strict";
 import { access, mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import {
-  handoffTurns,
+  AGENTS,
+  agentsChosen,
+  agentsShown,
+  agentsTapped,
+  agentsTurn,
+  nameOf,
+  roster,
+} from "./agents.mjs";
+import { filmFits, filmLessens, filmPlays, filmStands } from "./film.mjs";
+import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
+import {
+  crowdLives,
+  ghostComes,
+  ghostFollows,
+  ghostsRest,
+  HERO,
   headingClear,
-  releasesTurn,
-  storiesPlay,
-  storiesRest,
-  until,
-  wingsElsewhere,
-  wingsFly,
-  wingsRest,
-} from "./drawn.mjs";
+  heroVisits,
+  questionsRead,
+  twirlsUnderWords,
+} from "./ghost.mjs";
+import {
+  cardsLevel,
+  closeWhole,
+  facesFetched,
+  fieldsBlue,
+  ghostsBoxed,
+  hiddenUndrawn,
+  linesHold,
+  neverEnlarged,
+  nothingBig,
+  partsFit,
+  typeHolds,
+} from "./look.mjs";
+import { bring, changes, eventually, hide, PATIENT, REST, settled, toTop, until } from "./page.mjs";
+import {
+  downloadLives,
+  linksMoved,
+  pageStirs,
+  placesTaken,
+  railFollows,
+  thanksGlad,
+  zeroStrays,
+} from "./pages.mjs";
+import {
+  answerGiven,
+  answerWaits,
+  chapterKept,
+  chaptersLinked,
+  chaptersStand,
+  chaptersTold,
+  handoffTurns,
+  libraryPlays,
+  libraryRests,
+  scenesAsPrinted,
+  scenesRest,
+  trustPlays,
+  windowPlays,
+} from "./stories.mjs";
 
-// Graphite settles a control's colours over 300ms when its state changes; audit the settled page.
-// A frame later: WebKit calls a transition finished before it has drawn its end.
-const settled = async (page) => {
-  await page.waitForFunction(() =>
-    document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
-  );
-  await page.evaluate(
-    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-  );
-};
-
-/** Marketing pages stay black under both system appearances. */
-const PAGE = "rgb(0, 0, 0)";
+/** The site is white under both system appearances. Only the phone's page turns dark with a system. */
+const PAGE = "rgb(255, 255, 255)";
+const DARK = "rgb(8, 9, 11)";
 const pageColour = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+const ready = (page) =>
+  page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
 
 const audit = async (page, where, include) => {
   let builder = new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]);
@@ -44,210 +89,14 @@ const audit = async (page, where, include) => {
   );
 };
 
-async function roster(page, selected) {
-  const group = page.getByRole("radiogroup", { name: "Agents Ghost runs" });
-  assert.equal(await group.getByRole("radio").count(), 10);
-  assert.equal(await group.locator(".sample:visible").count(), 1);
-  if (selected) assert.equal(await group.locator("input:checked").getAttribute("value"), selected);
-  assert.ok(
-    await group.locator("label").evaluateAll((labels) => {
-      const boxes = labels.map((l) => l.getBoundingClientRect());
-      return boxes.every(
-        (b, i) =>
-          b.left >= 0 &&
-          b.right <= innerWidth + 0.5 &&
-          b.height >= 44 &&
-          boxes.every(
-            (a, j) =>
-              i === j ||
-              a.right <= b.left ||
-              a.left >= b.right ||
-              a.bottom <= b.top ||
-              a.top >= b.bottom,
-          ),
-      );
-    }),
-    "Every agent is reachable without overlap",
-  );
-}
-
-async function checkHeaderActions(page) {
-  const buttons = page.locator(".nav-end > .btn");
-  assert.equal(await buttons.count(), 2);
-  for (const button of await buttons.all()) {
-    for (const hover of [false, true]) {
-      if (hover) await button.hover();
-      else await page.mouse.move(0, 0);
-      await settled(page);
-      const paint = await button.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return [style.color, style.backgroundColor, style.boxShadow].join(" ");
-      });
-      const colors = [...paint.matchAll(/rgba?\((\d+), (\d+), (\d+)/g)];
-      assert.ok(colors.length >= 2);
-      for (const [, r, g, b] of colors) {
-        assert.ok(r === g && g === b, `Header actions stay monochrome (${paint})`);
-      }
-    }
-  }
-  await page.mouse.move(0, 0);
-}
-
-async function checkButtonMotion(page, reduced) {
-  const button = page.locator(".hero-actions .btn-primary");
-  await settled(page);
-  const rest = await button.boundingBox();
-  // Press near the old edge. A shrinking link must still receive the pointer release.
-  const x = rest.x + rest.width - 1;
-  const y = rest.y + rest.height / 2;
-  await page.mouse.move(x, y);
-  await settled(page);
-  const hover = await button.boundingBox();
-  await page.mouse.down();
-  await settled(page);
-  const pressed = await button.boundingBox();
-  assert.ok(
-    await button.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [x, y]),
-  );
-  await page.mouse.move(0, 0);
-  await page.mouse.up();
-  await settled(page);
-  assert.deepEqual(await button.boundingBox(), rest);
-  if (reduced) {
-    assert.deepEqual(hover, rest);
-    assert.deepEqual(pressed, rest);
-  } else {
-    assert.ok(hover.y < rest.y && pressed.width < rest.width);
-    const transitions = await button.evaluate((el) => getComputedStyle(el).transitionProperty);
-    assert.match(transitions, /translate/);
-    assert.match(transitions, /scale/);
-  }
-}
-
-/** Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load. */
-async function decoded(photo) {
-  await until(photo.page(), (el) => el.complete, await photo.elementHandle(), "a picture loads");
-  await photo.evaluate((el) => el.decode());
-}
-
 /**
- * Another size for a page that is open, and its pictures along with it. One that has a file for
- * phones keeps its old shape until the file for the new width is in, and a lazy one asks for it only
- * once it is near: on a slow machine the page then moved between a press and its release. A page
- * opened at a width has every picture's place from the start.
+ * Another size for a page that is open. Every picture has its shape from the markup, so the page
+ * stands as soon as it is laid out, whatever file a picture goes on to fetch for its new size.
  */
-async function resize(page, width, height = 900) {
-  await page.setViewportSize({ width, height });
-  await until(
-    page,
-    () =>
-      [...document.querySelectorAll("picture > source")].every((source) => {
-        const photo = source.parentElement.querySelector("img");
-        photo.loading = "eager";
-        const file = matchMedia(source.media).matches ? source.srcset : photo.getAttribute("src");
-        return photo.complete && photo.currentSrc.endsWith(file);
-      }),
-    null,
-    `the pictures for ${width}px`,
-  );
-}
-
-async function workspace(page) {
-  const views = page.locator(".feature-option");
-  assert.equal(await views.count(), 7);
-  for (const view of await views.all()) {
-    await view.locator("input").check();
-    assert.equal(await page.locator(".feature-screen:visible").count(), 1);
-    assert.ok(await view.locator(".feature-caption").isVisible());
-    const img = view.locator("img");
-    assert.ok(await img.isVisible());
-    await img.scrollIntoViewIfNeeded();
-    await decoded(img);
-    assert.ok(
-      await img.evaluate((el) => el.alt && el.naturalWidth === Number(el.getAttribute("width"))),
-    );
-    assert.ok(
-      await img.evaluate((el) => {
-        const frame = el.closest("figure").getBoundingClientRect();
-        const photo = el.getBoundingClientRect();
-        return ["left", "top", "right", "bottom"].every(
-          (edge) => Math.abs(frame[edge] - photo[edge]) < 1,
-        );
-      }),
-      `the complete pane fits its frame: ${await img.getAttribute("src")}`,
-    );
-  }
-  await views.first().locator("input").check();
-  await views.first().locator("input").press("ArrowDown");
-  assert.ok(await views.nth(1).locator("img").isVisible());
-  await views.nth(1).locator("input").press("ArrowUp");
-  assert.ok(await views.first().locator("img").isVisible());
-}
-
-async function openTour(page) {
-  const panels = page.locator("main details.expand:not([open]) > summary");
-  await panels.evaluateAll((items) => {
-    for (const summary of items) summary.click();
-  });
-  // Chromium can still report the native details content as hidden until the next paint.
-  await page.locator("#all-agents").waitFor({ state: "visible" });
-}
-async function checkOpening(page) {
-  const metrics = await page.evaluate(() => {
-    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const mark = bounds(".hero-wing");
-    const heading = bounds(".hero-copy");
-    const facts = bounds(".capabilities");
-    const image = bounds(".handoff-window img");
-    const frame = bounds(".handoff-window");
-    return {
-      center: (mark.left + mark.right) / 2 - innerWidth / 2,
-      gap: Math.min(mark.left - heading.right, facts.left - mark.right),
-      inset: [image.left - frame.left, frame.bottom - image.bottom],
-      margin: frame.left,
-      width: innerWidth,
-    };
-  });
-  const label = JSON.stringify(metrics);
-  assert.ok(metrics.margin >= 23 && metrics.inset.every((x) => Math.abs(x) < 1), label);
-  assert.ok(Math.abs(metrics.center) < 1 && metrics.gap >= -1, label);
-}
+const resize = (page, width, height = 900) => page.setViewportSize({ width, height });
 
 const sideways = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-
-/** Start near the top of the phone, with a tall disclosure open above the one being pressed. */
-const chooseSecond = async (page, selector, position = 170) => {
-  const rows = page.locator(selector);
-  if (!(await rows.first().evaluate((row) => row.open))) {
-    await rows.first().locator("summary").click();
-    await settled(page);
-  }
-  const second = rows.nth(1).locator("summary");
-  await second.evaluate(
-    (head, y) =>
-      window.scrollBy({ top: head.getBoundingClientRect().top - y, behavior: "instant" }),
-    position,
-  );
-  await second.click();
-  await rows.first().locator(".faq-answer").waitFor({ state: "hidden" });
-  await page.waitForFunction(
-    (selector) => {
-      const [first, second] = document.querySelectorAll(selector);
-      const head = second.querySelector("summary");
-      const box = head.getBoundingClientRect();
-      return (
-        !first.open &&
-        second.open &&
-        document.activeElement === head &&
-        box.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom &&
-        box.bottom <= window.innerHeight
-      );
-    },
-    selector,
-    { timeout: 3000 },
-  );
-};
 
 /**
  * Scrolls the whole page through the window, so every lazy picture loads and every block arrives.
@@ -279,18 +128,30 @@ const travel = async (page) => {
   );
 };
 
-/**
- * Brings a part to the middle of the window, or the page back to its top, at once. The page's own
- * scrolling glides, and no check here rides that glide: a check wants its part in the window now,
- * not after a journey whose length depends on the machine. What a glide itself owes, that it
- * reaches its part, has a check of its own (glideTo).
- */
-const bring = (page, selector) =>
-  page.evaluate(
-    (part) => document.querySelector(part).scrollIntoView({ block: "center", behavior: "instant" }),
-    selector,
+/** Every block that arrives has arrived. */
+const arrived = (page) =>
+  until(
+    page,
+    () =>
+      [...document.querySelectorAll("[data-reveal]")].every((block) =>
+        block.hasAttribute("data-revealed"),
+      ),
+    null,
+    "every block arrives",
+  ).catch(async () =>
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [...document.querySelectorAll("[data-reveal]:not([data-revealed])")].map(
+          (block) =>
+            `${block.tagName.toLowerCase()}.${[...block.classList].join(".")} at ${Math.round(
+              block.getBoundingClientRect().top + window.scrollY,
+            )}px`,
+        ),
+      ),
+      [],
+      "blocks that never arrived",
+    ),
   );
-const toTop = (page) => page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
 
 /**
  * Glides to a part the way the page's own scrolling does, and says where the page came to rest:
@@ -316,76 +177,335 @@ const glideTo = (page, selector) =>
     selector,
   );
 
-/** Responsive alternatives with display:none have no viewport in which to arrive. */
-const arrived = (page) =>
-  page
-    .waitForFunction(() =>
-      [...document.querySelectorAll("[data-reveal]:not([data-revealed])")].every(
-        (block) => block.matches(".sheet") && !block.getClientRects().length,
-      ),
-    )
-    .catch(async () =>
-      assert.deepEqual(
-        await page.evaluate(() =>
-          [...document.querySelectorAll("[data-reveal]:not([data-revealed])")]
-            .filter((block) => !block.matches(".sheet") || block.getClientRects().length)
-            .map(
-              (block) =>
-                `${block.tagName.toLowerCase()}.${[...block.classList].join(".")} at ${Math.round(
-                  block.getBoundingClientRect().top + window.scrollY,
-                )}px`,
-            ),
-        ),
-        [],
-        "blocks that never arrived",
-      ),
-    );
+/* ------------------------------------------------------------------------------ the opening */
 
 /**
- * Every picture on the page has loaded, has at least two of its own pixels for each it takes up,
- * and has words for those who cannot see it. A later picture in a story waits unseen until its
- * turn; the menu's picture and the other agents' feet say nothing their radios do not.
+ * The opening: the statement's two sentences, each whole, beside each other or on a phone one under
+ * the other, and the app stand in the middle of the page, the one button is on the first screen, and
+ * the app's window is as wide as the page's column, so its sides stand under the bar's.
  */
-async function picturesLoaded(page) {
-  const photos = page.locator("main img:not(.feature-screen img)");
-  for (const photo of await photos.all()) {
-    const source = await photo.getAttribute("src");
-    const waits = await photo.evaluate((el) => !!el.closest(".before-after > figure ~ figure"));
-    assert.ok(waits || (await photo.isVisible()), source);
-    await photo.scrollIntoViewIfNeeded();
-    await decoded(photo);
-    assert.deepEqual(
-      await photo.evaluate((img) => ({
-        loaded: img.complete && img.naturalWidth > 0,
-        sharp: img.naturalWidth >= img.width * 2,
-        told:
-          img.alt.length > 30 ||
-          (img.alt === "" &&
-            !!img.closest('[aria-hidden="true"], [role="radiogroup"], .handoff-foot')),
-      })),
-      { loaded: true, sharp: true, told: true },
-      source,
-    );
-  }
-}
-async function inspectFrame(page) {
-  const frames = page.locator(".reel input");
-  assert.equal(await frames.count(), 4);
-  await frames.first().focus();
-  await page.keyboard.press("ArrowRight");
-  assert.ok(await frames.nth(1).isChecked());
-  await page.locator(".reel label").last().click();
-  assert.ok(await frames.last().isChecked());
+async function checkOpening(page) {
+  const seen = await page.evaluate(() => {
+    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const page = document.documentElement.clientWidth;
+    const lines = [...document.querySelectorAll(".hero-line")].map((line) => {
+      const words = [...line.children].map((word) => word.getBoundingClientRect());
+      return {
+        left: Math.min(...words.map((word) => word.left)),
+        right: Math.max(...words.map((word) => word.right)),
+        top: words[0].top,
+        // On one line, whatever the width: every word of it starts at the same height.
+        whole: words.every((word) => Math.abs(word.top - words[0].top) < 1),
+      };
+    });
+    const [first, second] = lines;
+    const beside = Math.abs(first.top - second.top) < 1;
+    const rows = beside ? [{ left: first.left, right: second.right }] : lines;
+    const app = bounds(".hero-window .app");
+    const column = bounds(".hero-copy");
+    const off = ({ left, right }) => (left + right - page) / 2;
+    return {
+      lines: lines.length,
+      whole: lines.every((line) => line.whole),
+      beside: beside === page >= 540,
+      middle: [...rows.map(off), off(app)],
+      inside: Math.min(...lines.flatMap((line) => [line.left, page - line.right])),
+      margin: app.left,
+      below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
+      column: [app.left - column.left, column.right - app.right].map(Math.round),
+    };
+  });
+  const label = JSON.stringify(seen);
   assert.ok(
-    await page
-      .locator(".reel label")
-      .evaluateAll((labels) => labels.every((label) => label.getBoundingClientRect().height >= 44)),
+    seen.lines === 2 && seen.whole && seen.beside,
+    `the statement is one line, and on a phone two ${label}`,
+  );
+  // The word spaces and the statement's tight letters leave the middle a few pixels off.
+  assert.ok(
+    seen.middle.every((off) => Math.abs(off) < 6),
+    `the opening is centered ${label}`,
+  );
+  assert.ok(seen.inside >= 0, `the statement is on the page ${label}`);
+  assert.ok(seen.margin >= 19, `the app keeps to the page's margin ${label}`);
+  assert.ok(seen.below > 0, `the button is on the first screen ${label}`);
+  assert.deepEqual(
+    seen.column.map(Math.abs),
+    [0, 0],
+    `the window is as wide as the page's column ${label}`,
   );
 }
+
+async function checkButtonMotion(page, reduced) {
+  const button = page.locator(".hero-actions .btn-primary");
+  await opened(page);
+  await settled(page);
+  const rest = await button.boundingBox();
+  // Press near the old edge. A shrinking link must still receive the pointer release.
+  const x = rest.x + rest.width - 1;
+  const y = rest.y + rest.height / 2;
+  await page.mouse.move(x, y);
+  await settled(page);
+  const hover = await button.boundingBox();
+  await page.mouse.down();
+  await settled(page);
+  const pressed = await button.boundingBox();
+  assert.ok(
+    await button.evaluate((el, [x, y]) => el.contains(document.elementFromPoint(x, y)), [x, y]),
+  );
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await eventually(
+    page,
+    async () => isDeepStrictEqual(await button.boundingBox(), rest),
+    "a button let go is as it was",
+  );
+  if (reduced) {
+    assert.deepEqual(hover, rest);
+    assert.deepEqual(pressed, rest);
+  } else {
+    assert.ok(hover.y < rest.y && pressed.width < rest.width);
+    const transitions = await button.evaluate((el) => getComputedStyle(el).transitionProperty);
+    assert.match(transitions, /translate/);
+    assert.match(transitions, /scale/);
+  }
+}
+
+/** The opening has played: its words, its button and its window have come up. */
+const opened = (page) =>
+  until(
+    page,
+    () =>
+      document
+        .querySelector(".hero")
+        .getAnimations({ subtree: true })
+        .every(
+          ({ animationName, playState }) =>
+            !/^(?:hero|word)-/.test(animationName ?? "") || playState === "finished",
+        ),
+    null,
+    "the opening has played",
+  );
+
+/* ---------------------------------------------------------------------------------- the bar */
+
+/**
+ * The bar's two buttons are ink and white. Under the pointer the filled one takes a lighter ink, and
+ * the quiet one the pale step of the ghost's blue.
+ */
+async function checkHeaderActions(page) {
+  const buttons = page.locator(".nav-end > .btn");
+  assert.equal(await buttons.count(), 2);
+  for (const button of await buttons.all()) {
+    for (const hover of [false, true]) {
+      if (hover) await button.hover();
+      else await page.mouse.move(0, 0);
+      await settled(page);
+      const { quiet, words, ground, step } = await button.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const channels = (colour) => (colour.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+        const probe = document.createElement("i");
+        probe.style.color = "var(--s-step)";
+        el.append(probe);
+        const step = channels(getComputedStyle(probe).color);
+        probe.remove();
+        return {
+          quiet: el.classList.contains("btn-quiet"),
+          words: channels(style.color),
+          ground: channels(style.backgroundColor),
+          step,
+        };
+      });
+      const paint = JSON.stringify({ quiet, hover, words, ground });
+      const grey = (channels) => Math.max(...channels) - Math.min(...channels) < 24;
+      assert.ok(words.length === 3 && ground.length === 3, paint);
+      assert.ok(grey(words), `the bar's words are ink or white ${paint}`);
+      if (quiet && hover) assert.deepEqual(ground, step, paint);
+      else assert.ok(grey(ground), `the bar's buttons are ink and white ${paint}`);
+    }
+  }
+  await page.mouse.move(0, 0);
+}
+
+/**
+ * One page never shows two filled buttons (owner, 24 December 2026): wherever the reader is, there
+ * is one in the window, and never a second. The bar's own takes over where the page has none. On a
+ * phone the bar has no room for it.
+ */
+async function oneFilled(page, where, least = 1) {
+  const filled = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".btn-primary")]
+        .filter((button) => {
+          const { top, bottom } = button.getBoundingClientRect();
+          const under = button.closest(".site-nav") ? 0 : 56;
+          return (
+            button.checkVisibility({ visibilityProperty: true }) &&
+            bottom > under &&
+            top < window.innerHeight
+          );
+        })
+        .map((button) => button.textContent.trim()),
+    );
+  const { height } = page.viewportSize();
+  const end = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+  for (let top = 0; ; top += Math.round(height / 2)) {
+    const to = Math.min(top, end);
+    await page.evaluate((to) => window.scrollTo({ top: to, behavior: "instant" }), to);
+    let seen = [];
+    await eventually(
+      page,
+      async () => {
+        seen = await filled();
+        return seen.length <= 1 && seen.length >= least;
+      },
+      where,
+    ).catch(() => assert.fail(`filled buttons ${where} at ${to}px: ${seen.join(", ") || "none"}`));
+    if (to === end) return;
+  }
+}
+
+/** The bar's own ground: its colour, and whether it is there. */
+const ground = (page) =>
+  page.locator(".site-nav").evaluate((nav) => {
+    const under = getComputedStyle(nav, "::before");
+    return `${under.backgroundColor} ${Number.parseFloat(under.opacity)}`;
+  });
+const groundIs = (page, colour, opacity, where) =>
+  until(
+    page,
+    (wanted) => {
+      const under = getComputedStyle(document.querySelector(".site-nav"), "::before");
+      return `${under.backgroundColor} ${Number.parseFloat(under.opacity)}` === wanted;
+    },
+    `${colour} ${opacity}`,
+    `the bar ${where}`,
+  );
+
+/**
+ * The bar stays at the top. At the page's top it has no ground of its own; it takes the page's white
+ * once the page has moved.
+ */
+async function checkBar(page) {
+  const main = page.getByRole("navigation", { name: "Main" });
+  assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Changelog", "FAQ"]);
+  const product = main.locator("summary").first();
+  await product.press("Enter");
+  assert.equal(await main.locator(".nav-group[open] a").count(), 6);
+  assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
+  await page.keyboard.press("Escape");
+  assert.equal(await main.locator("details[open]").count(), 0);
+  await product.evaluate((el) => el.blur());
+  await main.locator("summary").last().hover();
+  await main.locator(".nav-panel:visible").waitFor();
+  await page.mouse.move(0, 0);
+  await main.locator(".nav-panel:visible").waitFor({ state: "hidden" });
+  const bar = await page.locator(".site-nav").evaluate((nav) => {
+    const { top, height } = nav.getBoundingClientRect();
+    return { top, height, position: getComputedStyle(nav).position };
+  });
+  assert.deepEqual(bar, { top: 0, height: 56, position: "sticky" });
+  await groundIs(page, PAGE, 0, "is clear at the page's top");
+  await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
+  await groundIs(page, PAGE, 1, "is white over the page");
+  assert.equal(
+    await page.locator(".site-nav").evaluate((nav) => nav.getBoundingClientRect().top),
+    0,
+    "the bar is still at the top after a scroll",
+  );
+  // The opening's own button is out of sight, so the bar's is the one that is filled.
+  await page.locator(".nav-cta.btn-primary").waitFor();
+  await checkHeaderActions(page);
+  await toTop(page);
+  await groundIs(page, PAGE, 0, "is clear again at the top");
+  await page.locator(".nav-cta.btn-quiet").waitFor();
+}
+
+/* ---------------------------------------------------------------------------- the questions */
+
+/** Start near the top of the phone, with a tall disclosure open above the one being pressed. */
+const chooseSecond = async (page, selector, position = 170) => {
+  const rows = page.locator(selector);
+  if (!(await rows.first().evaluate((row) => row.open))) {
+    await rows.first().locator("summary").click();
+    await settled(page);
+  }
+  const second = rows.nth(1).locator("summary");
+  await second.evaluate(
+    (head, y) =>
+      window.scrollBy({ top: head.getBoundingClientRect().top - y, behavior: "instant" }),
+    position,
+  );
+  await second.click();
+  await rows.first().locator(".faq-answer").waitFor({ state: "hidden" });
+  await until(
+    page,
+    (selector) => {
+      const [first, second] = document.querySelectorAll(selector);
+      const head = second.querySelector("summary");
+      const box = head.getBoundingClientRect();
+      return (
+        !first.open &&
+        second.open &&
+        document.activeElement === head &&
+        box.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom &&
+        box.bottom <= window.innerHeight
+      );
+    },
+    selector,
+    "the question that was pressed stays under the hand",
+  );
+};
+
+/**
+ * Whatever is too low for a finger on this phone. What is pressed may be larger than what is seen
+ * (a box of its own over or under it); a link in running text and an agent's name in its sentence
+ * keep to their line, and the link that skips to the content is the keyboard's.
+ */
+const tooSmall = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("button, a[href], label, summary")]
+      .filter(
+        (one) =>
+          one.checkVisibility({ visibilityProperty: true }) &&
+          !one.closest("[aria-hidden=true], .skip") &&
+          !(one.matches("a, .name") && getComputedStyle(one).display === "inline"),
+      )
+      .filter((one) => {
+        const grown = ["::before", "::after"].some((part) => {
+          const box = getComputedStyle(one, part);
+          return (
+            box.content !== "none" &&
+            box.position === "absolute" &&
+            Number.parseFloat(box.height) >= 43.5
+          );
+        });
+        return !grown && one.getBoundingClientRect().height < 43.5;
+      })
+      .map((one) => one.getAttribute("aria-label") ?? one.textContent.trim()),
+  );
+
+/**
+ * What would still wait for a script or a scroll to be seen. Only the question on the phone's sheet
+ * has gone for good by the end of its scene.
+ */
+const waiting = (page, kinds = "[data-reveal], .word-in, .ink, [data-part]") =>
+  page.evaluate(
+    (kinds) =>
+      [...document.querySelectorAll(kinds)]
+        .filter((element) => !element.closest(".r-sheet"))
+        .filter((element) => Number.parseFloat(getComputedStyle(element).opacity) < 1)
+        .map((element) => element.className.baseVal ?? element.className),
+    kinds,
+  );
+
+/* -------------------------------------------------------------------------------- the server */
 
 const root = resolve(fileURLToPath(new URL("../build/client/", import.meta.url)));
 const headerText = await readFile(join(root, "_headers"), "utf8");
 const csp = headerText.match(/Content-Security-Policy: ([^\n]+)/)[1];
+const { release } = JSON.parse(
+  await readFile(new URL("../app/release-catalog.json", import.meta.url), "utf8"),
+);
 const mime = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -436,826 +556,1212 @@ const server = createServer(async (request, response) => {
     response.end("Not found\n");
   }
 });
+const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.meta.url));
+
+/* -------------------------------------------------------------------------------- the passes */
+
+/** Every installer has its link, by its name and to its own counted address. */
+async function installersLinked(page) {
+  for (const download of release?.downloads ?? [])
+    assert.equal(
+      await page
+        .getByRole("link", { name: `Download ${download.label}`, exact: true })
+        .getAttribute("href"),
+      `/get/v${release.version}/${download.file}`,
+    );
+}
+
+/** The home page where motion is not welcome: all of it there, still, and every control working. */
+async function still({ open, base, name }) {
+  const { page, failures } = await open({ reducedMotion: "reduce", colorScheme: "dark" });
+  // The site is always white: pinned on the root, with no switch and nothing read from storage.
+  await page.addInitScript(() => localStorage.setItem("auracode-appearance", "dark"));
+  await page.goto(base);
+  await ready(page);
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+  assert.equal(await page.getByLabel("Appearance").count(), 0);
+  assert.equal(await pageColour(page), PAGE);
+  await checkOpening(page);
+  await checkBar(page);
+  // The desktop links must clear both actions from the first desktop width.
+  for (const width of [881, 920, 1024, 1132, 1280, 1440]) {
+    await resize(page, width, 1000);
+    const room = await page.locator(".nav-github").evaluate((action) => {
+      const links = document.querySelector(".nav-links").getBoundingClientRect();
+      return action.getBoundingClientRect().left - links.right;
+    });
+    assert.ok(room >= 8, `Download has ${room}px of clearance at ${width}px`);
+    await checkOpening(page);
+  }
+  await travel(page);
+  await toTop(page);
+  await settled(page);
+  await page.screenshot({ path: join(artifacts, `${name}-home.png`), fullPage: true });
+  await checkButtonMotion(page, true);
+  await page.reload();
+  await ready(page);
+  // One statement opens the page, its words in the markup, with one thing to do and one line.
+  await page.getByRole("heading", { level: 1, name: "Many agents. One window." }).waitFor();
+  await toTop(page);
+  assert.equal(await page.locator(".hero-actions a:visible").count(), 1);
+  assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/download");
+  assert.match(
+    await page.locator(".byo .sr-only").textContent(),
+    /^Bring your own subscription: (?:[\w ]+, )+[\w ]+\.$/,
+  );
+  assert.equal(await page.locator(".plan[data-now]").count(), 0, "the sentence stands by itself");
+  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
+    "Getting started",
+    "Working with agents",
+    "Privacy and security",
+  ]);
+  assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
+  assert.equal(await page.locator(".close .btn-primary").count(), 1);
+  assert.equal(await page.locator(".library li").count(), 12);
+  assert.equal(await page.locator(".night-card").count(), 3);
+  await travel(page);
+  await toTop(page);
+  await settled(page);
+  await audit(page, "the home page");
+  // How it looks, in the window the owner looks at it in, in a laptop's and in the lowest.
+  await typeHolds(page);
+  await fieldsBlue(page);
+  await ghostsBoxed(page);
+  await hiddenUndrawn(page);
+  await facesFetched(page, "the home page");
+  for (const [width, height, windows] of [
+    [1142, 1272, 1],
+    [1440, 900, 1],
+    [1280, 720, 1.25],
+  ]) {
+    await resize(page, width, height);
+    await partsFit(page, windows);
+    await nothingBig(page);
+    await cardsLevel(page);
+    await linesHold(page);
+    await closeWhole(page);
+  }
+  // And in a small one, whose scroll bar takes its room from the page.
+  await resize(page, 585, 810);
+  await closeWhole(page);
+  await resize(page, 1440, 1000);
+  await toTop(page);
+  // This Windows WebKit harness does not expose OS full-keyboard-access settings.
+  // Chromium verifies Tab order; WebKit verifies the same link's explicit focus and activation.
+  if (name === "webkit") await page.getByRole("link", { name: "Skip to content" }).focus();
+  else await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Skip to content");
+  await page.keyboard.press("Enter");
+  assert.equal(new URL(page.url()).hash, "#main");
+  await page.evaluate(() => document.activeElement?.blur());
+
+  await agentsChosen(page);
+  await agentsShown(page);
+
+  // Every picture to look at: a window for each agent, and the eight the film stands on.
+  assert.equal(await page.locator("main img:not([aria-hidden] img)").count(), AGENTS.length + 8);
+  assert.match(
+    await page.locator('.film-still[data-still="browser"]').getAttribute("alt"),
+    /Annotate.*Cadence.*Download/,
+  );
+  assert.match(await page.locator("#about-browser").textContent(), /Annotate sends/);
+  assert.deepEqual(
+    await page.getByRole("button", { name: /pause|play/i }).allTextContents(),
+    [],
+    "nothing offers to play or to pause",
+  );
+
+  // Nothing waits unseen, and nothing moves: every part has its ghost, and every scene its end.
+  assert.deepEqual(await waiting(page), [], "nothing waits unseen");
+  assert.deepEqual(
+    await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((animation) => animation.playState === "running")
+        .map((animation) => animation.animationName ?? animation.transitionProperty),
+    ),
+    [],
+    "nothing moves",
+  );
+  await ghostsRest(page, await (await page.request.get(base)).text());
+  await oneFilled(page, "on the home page");
+  await libraryRests(page);
+  await scenesRest(page);
+  await chaptersStand(page);
+  await answerWaits(page);
+  await handoffTurns(page);
+  await filmFits(page, "at its end");
+  await filmStands(page);
+  await audit(page, "the film where nothing moves", ".features");
+
+  // The questions open on the first answer and keep one open at a time.
+  const questions = page.locator("details.faq-item");
+  assert.equal(await page.locator("details.faq-item[open]").count(), 1);
+  assert.equal(await questions.first().getAttribute("open"), "");
+  await questions.nth(1).locator("summary").click();
+  await until(
+    page,
+    () => document.querySelectorAll("details.faq-item[open]").length === 1,
+    null,
+    "one answer at a time",
+  );
+  assert.equal(await questions.nth(1).getAttribute("open"), "");
+  await page.locator(".close summary").click();
+  await page.locator(".systems").waitFor();
+  await installersLinked(page);
+  await settled(page);
+  await audit(page, "every installer", ".close");
+  // The stored value is left as it was: the site keeps no appearance of its own.
+  assert.equal(await page.evaluate(() => localStorage.getItem("auracode-appearance")), "dark");
+  assert.deepEqual(failures, []);
+
+  // Beside the page as it was printed, every scene says the same.
+  const small = { viewport: { width: 1142, height: 900 }, reducedMotion: "reduce" };
+  const awake = await open(small);
+  const printed = await open({ ...small, javaScriptEnabled: false });
+  await Promise.all([awake, printed].map((each) => each.page.goto(base)));
+  await ready(awake.page);
+  await scenesAsPrinted(awake.page, printed.page);
+  assert.deepEqual([...awake.failures, ...printed.failures], []);
+  if (name === "chromium") await endsBesideABar(base);
+}
+
+/** The end of the page beside a scroll bar that takes room, which only Chromium shows without a screen. */
+async function endsBesideABar(base) {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1142, height: 1272 } });
+    await page.goto(base);
+    await ready(page);
+    assert.ok(
+      await page.evaluate(() => window.innerWidth > document.documentElement.clientWidth),
+      "the scroll bar takes room",
+    );
+    await closeWhole(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The home page on phones: the same, one thing under another, with its menu. */
+async function phone({ open, base, name }) {
+  const { page, failures } = await open({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 3,
+    reducedMotion: "reduce",
+    colorScheme: "dark",
+  });
+  await page.goto(base);
+  await ready(page);
+  await checkOpening(page);
+  assert.ok(await sideways(page), "the home page scrolls sideways at 390px");
+  // Before any picture of the whole page: Playwright's takes the finger away from a phone.
+  assert.deepEqual(await tooSmall(page), [], "small for a finger");
+  // A measure in ch used to change by a line when the page's face arrived on a slow phone.
+  const moved = await page.locator(".byo").evaluate((lead) => {
+    const app = document.querySelector(".hero-window");
+    const top = () => app.getBoundingClientRect().top + window.scrollY;
+    const loaded = top();
+    lead.style.fontFamily = "system-ui";
+    const fallback = top();
+    lead.style.removeProperty("font-family");
+    return Math.abs(loaded - fallback);
+  });
+  assert.ok(moved < 1, "the app stays in place when the line over it changes font");
+  await agentsTapped(page);
+  await filmFits(page, "on a phone");
+  await filmStands(page);
+  await chaptersStand(page);
+  await handoffTurns(page);
+  await ghostsRest(page, await (await page.request.get(base)).text());
+  await travel(page);
+  await toTop(page);
+  await page.screenshot({
+    path: join(artifacts, `${name}-phone.png`),
+    fullPage: true,
+    scale: "css",
+  });
+  await typeHolds(page);
+  await nothingBig(page);
+  await fieldsBlue(page);
+  await linesHold(page);
+  await chooseSecond(page, ".faq-item");
+  await page.evaluate(() => document.activeElement?.blur());
+  assert.equal(await page.locator(".nav-cta").isVisible(), false);
+
+  // The menu is a solid sheet under the bar, over whatever the page shows behind it.
+  await page.evaluate(() => {
+    const features = document.querySelector("#features");
+    const top = features.getBoundingClientRect().top + window.scrollY + 400;
+    window.scrollTo({ top, behavior: "instant" });
+  });
+  const button = page.locator(".nav-menu-button");
+  const menu = page.getByRole("navigation", { name: "Menu" });
+  await button.click();
+  await menu.waitFor();
+  assert.deepEqual(await menu.locator(":scope > a").allTextContents(), [
+    "Changelog",
+    "FAQ",
+    "GitHub",
+  ]);
+  await menu.locator("summary").first().click();
+  assert.equal(await menu.getByRole("link", { name: "Features" }).count(), 1);
+  await menu.locator("summary").first().click();
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".nav-sheet")
+      .getAnimations()
+      .every((animation) => animation.playState === "finished"),
+  );
+  await settled(page);
+  await audit(page, "the phone menu", ".nav-sheet");
+  const cover = await page.locator(".nav-sheet").evaluate((sheet) => {
+    const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 140);
+    return {
+      colour: getComputedStyle(sheet).backgroundColor,
+      foot: sheet.getBoundingClientRect().bottom >= window.innerHeight - 1,
+      covers: sheet.contains(hit),
+    };
+  });
+  assert.deepEqual(cover, { colour: PAGE, foot: true, covers: true }, "the menu covers the page");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".nav-menu-button:focus").count(), 1);
+  // Focus beyond the sheet must reveal the page underneath. WebKit here skips links on Tab.
+  await button.click();
+  await page.locator(".nav-sheet > .btn").focus();
+  if (name === "webkit") await page.locator(".hero-actions .btn-primary").focus();
+  else await page.keyboard.press("Tab");
+  assert.equal(await page.locator(".nav-menu[open]").count(), 0);
+  assert.equal(await page.locator("main :focus").count(), 1);
+  // A link to a part of this page closes the menu and goes there.
+  await button.click();
+  await menu.getByRole("link", { name: "FAQ" }).click();
+  await menu.waitFor({ state: "hidden" });
+  assert.equal(new URL(page.url()).hash, "#faq");
+  await toTop(page);
+
+  // The narrowest phones still in use: nothing may scroll sideways at 320px either.
+  await resize(page, 320, 640);
+  assert.ok(await sideways(page), "the home page scrolls sideways at 320px");
+  assert.ok(
+    await page
+      .locator(".hero-line")
+      .evaluateAll((lines) =>
+        lines.every(
+          (line) => line.offsetHeight <= Number.parseFloat(getComputedStyle(line).lineHeight) + 2,
+        ),
+      ),
+    "each line of the statement keeps to itself",
+  );
+  await roster(page);
+  await linesHold(page);
+  await travel(page);
+  await settled(page);
+  await audit(page, "the home page at 320px");
+  for (const title of await page.locator(".hero-title, .close .title, #agents-title").all()) {
+    const fits = await title.evaluate((element) => {
+      const style = getComputedStyle(element);
+      const size = parseFloat(style.fontSize);
+      const line = parseFloat(style.lineHeight);
+      element.style.fontSize = `${size * 2}px`;
+      element.style.lineHeight = `${line * 2}px`;
+      const column = element.closest(".wrap");
+      return element.scrollWidth <= column.clientWidth;
+    });
+    assert.ok(fits, `fits with enlarged text: ${await title.textContent()}`);
+  }
+  assert.deepEqual(failures, []);
+
+  // The densest screens there are: a Galaxy at its full resolution, the largest iPhone, and a desk's.
+  for (const [width, height, deviceScaleFactor] of [
+    [412, 915, 3.5],
+    [440, 956, 3],
+    [1440, 900, 3],
+  ]) {
+    const phone = width < 600;
+    const dense = await open({
+      viewport: { width, height },
+      deviceScaleFactor,
+      isMobile: phone,
+      hasTouch: phone,
+      reducedMotion: "reduce",
+    });
+    await dense.page.goto(base);
+    await ready(dense.page);
+    await neverEnlarged(dense.page, `${width}px wide with ${deviceScaleFactor} dots to a point`);
+    assert.deepEqual(dense.failures, []);
+    await dense.page.context().close();
+  }
+}
+
+/** The pages beside the home page, at the narrowest width. */
+async function pages({ open, base, name }) {
+  const { page, failures } = await open({
+    viewport: { width: 320, height: 640 },
+    reducedMotion: "reduce",
+    colorScheme: "dark",
+  });
+  const holds = async (what) => {
+    assert.equal(await pageColour(page), PAGE, what);
+    assert.ok(await sideways(page), `${what} scrolls sideways at 320px`);
+    await settled(page);
+    await audit(page, what);
+  };
+  // The changelog page is built from CHANGELOG.md: by month, newest first, every change with
+  // a link to its pull request, and it holds at the narrowest width.
+  await page.goto(base);
+  await ready(page);
+  await page.goto(`${base}/changelog`);
+  await page.getByRole("heading", { name: "Changelog.", level: 1, exact: true }).waitFor();
+  const changes = await page.locator(".change").count();
+  assert.ok(changes > 100, "the changelog lists its changes");
+  assert.equal(await page.locator(".change a.change-pull").count(), changes);
+  assert.match(await page.locator(".release-month h2").first().textContent(), /20\d\d/);
+  await holds("the changelog page");
+  // A different fragment was visited on home. It must not restore that scroll position
+  // over this jump. Choose by keyboard, then return and jump again.
+  await page.locator(".month-menu summary").click();
+  const monthLink = page.locator(".month-menu a").nth(1);
+  // The URL changes first. Wait for the router to finish positioning its destination.
+  const belowBar = () =>
+    until(
+      page,
+      () => {
+        const top = document.getElementById(location.hash.slice(1))?.getBoundingClientRect().top;
+        return top >= 56 && top < 260;
+      },
+      null,
+      "the month comes in under the bar",
+    );
+  await monthLink.press("Enter");
+  await page.waitForURL(/#month-\d{4}-\d{2}$/);
+  await belowBar();
+  const month = page.locator(".release-month h2").nth(1);
+  assert.ok(await month.evaluate((heading) => document.activeElement === heading), "month focus");
+  await page.locator(".month-return").nth(1).click();
+  await page.waitForURL(/#months$/);
+  await belowBar();
+  await monthLink.click();
+  await page.waitForURL(/#month-\d{4}-\d{2}$/);
+  await belowBar();
+  // The Ghost Plus pages, which the Worker serves only where accounts are on: the two plans,
+  // and where Stripe's Checkout comes back to. Both hold at the narrowest width.
+  await page.goto(`${base}/plus`);
+  await page.getByRole("heading", { name: "Ghost Plus.", exact: true }).waitFor();
+  assert.deepEqual(await page.locator(".tier h3").allTextContents(), ["Free", "Ghost Plus"]);
+  await holds("the Ghost Plus page");
+  await page.setViewportSize({ width: 744, height: 900 });
+  for (const line of ["h3", ".tier-price strong", ".places", ".ticks"]) {
+    const [free, plus] = await page
+      .locator(`.tier > ${line}, .tier > * > ${line}`)
+      .evaluateAll((both) => both.map((one) => Math.round(one.getBoundingClientRect().top)));
+    assert.equal(free, plus, `${line} of the two plans stand on one line`);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`${base}/plus/done`);
+  await page.getByRole("heading", { name: "Thank you. Now go back to Ghost." }).waitFor();
+  await holds("the page after Checkout");
+  await page.goto(`${base}/download`);
+  // The download page follows the committed catalog: its installers once one is published,
+  // and three disabled buttons until then.
+  const soon = page.getByRole("button", { name: "Installer coming soon" });
+  if (release) {
+    assert.ok((await page.locator(".installer .btn-primary").count()) <= 1);
+    await installersLinked(page);
+    assert.equal(await soon.count(), 0);
+  } else {
+    assert.equal(await soon.count(), 3);
+  }
+  await holds("the download page");
+  for (const path of ["privacy", "terms", "third-party-notices"]) {
+    await page.goto(`${base}/${path}`);
+    await page.getByRole("heading", { level: 1 }).waitFor();
+    await holds(`the ${path} page`);
+  }
+  // A page that is not there: the site's page saying so, served with status 404, which comes
+  // to life as what the router finds at that address (nothing), without an error.
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const missing = await page.goto(`${base}/no-such-page`);
+    assert.equal(missing.status(), 404);
+    await page
+      .getByRole("heading", { level: 1, name: "This page does not exist. It may have moved." })
+      .waitFor();
+    await ready(page);
+    assert.equal(await page.title(), "Page not found · Ghost");
+    assert.equal(await page.getByRole("link", { name: "Go home" }).getAttribute("href"), "/");
+    await holds(`the 404 page at ${width}px`);
+    await page.screenshot({ path: join(artifacts, `${name}-404-${width}.png`) });
+  }
+  assert.deepEqual(failures, []);
+}
+
+/**
+ * Nothing goes on where nobody can see it: no animation runs in a part that is out of the window,
+ * and no script draws or changes anything there. In a hidden tab that is the whole page.
+ */
+async function restsUnseen(page, where) {
+  const stirs = () =>
+    page.evaluate(
+      (within) =>
+        new Promise((done) => {
+          const said = new Set();
+          const nameOf = (node) => node.className.baseVal ?? node.className;
+          const unseen = (node) => {
+            if (document.hidden) return true;
+            const part = node.closest("section, footer") ?? node;
+            const { top, bottom } = part.getBoundingClientRect();
+            return bottom < 0 || top > window.innerHeight;
+          };
+          const watch = new MutationObserver((changes) => {
+            for (const { target, attributeName } of changes) {
+              const node = target instanceof Element ? target : target.parentElement;
+              if (node && unseen(node)) said.add(`${attributeName ?? "words"} of ${nameOf(node)}`);
+            }
+          });
+          watch.observe(document.body, {
+            subtree: true,
+            attributes: true,
+            characterData: true,
+            childList: true,
+          });
+          setTimeout(() => {
+            watch.disconnect();
+            for (const { playState, timeline, effect, animationName } of document.getAnimations())
+              if (
+                playState === "running" &&
+                timeline === document.timeline &&
+                unseen(effect.target)
+              )
+                said.add(`${animationName ?? "a transition"} on ${nameOf(effect.target)}`);
+            done([...said]);
+          }, within);
+        }),
+      2 * REST,
+    );
+  let left = [];
+  await eventually(
+    page,
+    async () => {
+      left = await stirs();
+      return left.length === 0;
+    },
+    where,
+  ).catch(() => assert.deepEqual(left, [], where));
+}
+
+/**
+ * Opens the home page in motion. A page whose scripts have not come alive four seconds after its
+ * first one ran gives up its motion (the root loses "js") and shows everything whole. A starved
+ * machine can do that to one load, and these passes are about the motion: it loads again until the
+ * page has kept it. A page that is late three times running is late for its readers too, and fails.
+ */
+async function comeAlive(page, base) {
+  await page.goto(base);
+  let kept = false;
+  for (let load = 0; load < 3 && !kept; load += 1) {
+    if (load > 0) await page.reload();
+    await ready(page);
+    kept = await page.evaluate(() => document.documentElement.classList.contains("js"));
+  }
+  assert.ok(kept, "the page's scripts come alive in time for it to keep its motion");
+  await page.locator("main[data-thread]").waitFor();
+}
+
+/**
+ * The home page in motion, under a system that asks for dark: it is white all the same, one ghost
+ * goes along with the reader, and the opening, the agents and the close live. Two readers at once,
+ * as each has to wait for what goes on by itself.
+ */
+async function moving({ open, base, name }) {
+  const wide = {
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+    colorScheme: "dark",
+  };
+  const other = await open(wide);
+  const { page, failures } = await open(wide);
+  await Promise.all([
+    (async () => {
+      await comeAlive(other.page, base);
+      await agentsTurn(other.page);
+      await ghostFollows(other.page);
+    })(),
+    (async () => {
+      await comeAlive(page, base);
+      await openingLives(page, name);
+      await heroVisits(page);
+      await crowdLives(page);
+      await everythingArrives(page);
+    })(),
+  ]);
+  assert.deepEqual([...failures, ...other.failures], []);
+}
+
+/** The opening as it comes and stands, at every width of a desktop, and the first things to press. */
+async function openingLives(page, name) {
+  assert.equal(await pageColour(page), PAGE);
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+  await page.screenshot({ path: join(artifacts, `${name}-moving-top.png`) });
+  await checkButtonMotion(page, false);
+  // The plans roll through the sentence by themselves and hold under the pointer.
+  await page.locator(".plan[data-now]").waitFor();
+  await page.locator(".byo").hover();
+  const plan = await page.locator(".plan[data-now]").textContent();
+  await page.waitForTimeout(3000);
+  assert.equal(await page.locator(".plan[data-now]").textContent(), plan, "a plan holds");
+  await page.mouse.move(0, 0);
+  // It stands the same whatever the width, before and after a scroll.
+  for (const width of [1024, 1132, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await checkOpening(page);
+    await page.evaluate(() => window.scrollTo({ top: 200, behavior: "instant" }));
+    await checkOpening(page);
+    await toTop(page);
+  }
+  // A block that takes focus arrives at once, however far from the window it is: the keyboard
+  // gets to a control before the scroll has brought its block in, and the browser shows what
+  // takes focus only just inside the window.
+  const waits = await page.evaluateHandle(() => {
+    const control = (block) =>
+      [...block.querySelectorAll("a[href], button, input")].find((one) =>
+        one.checkVisibility({ visibilityProperty: true }),
+      );
+    const block = [...document.querySelectorAll("[data-reveal]:not([data-revealed])")]
+      .filter((block) => block.getBoundingClientRect().top > window.innerHeight)
+      .findLast(control);
+    control(block).focus({ preventScroll: true });
+    return block;
+  });
+  assert.ok(
+    await waits.evaluate((block) => block.hasAttribute("data-revealed")),
+    "a block that takes focus arrives",
+  );
+  await page.evaluate(() => document.activeElement.blur());
+}
+
+/** A reader who goes down the page once has seen all of it. */
+async function everythingArrives(page) {
+  await travel(page);
+  assert.ok(await sideways(page), "the moving home page scrolls sideways at its foot");
+  await arrived(page);
+  await settled(page);
+  // A scene that was left while it played waits for the reader to come back.
+  assert.deepEqual(
+    await waiting(page, "[data-reveal], .word-in, .ink"),
+    [],
+    "nothing is left unseen",
+  );
+}
+
+/** The home page in motion: everything on it that tells itself, and what a reader can do to it. */
+async function stories({ open, base }) {
+  const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
+  // Three readers at once, one of them with a phone: each of them has to wait for scenes to play.
+  const one = await open(wide);
+  const other = await open(wide);
+  const small = await open({ ...wide, viewport: { width: 390, height: 844 } });
+  await Promise.all([
+    (async () => {
+      await comeAlive(one.page, base);
+      await chaptersTold(one.page);
+      await chapterKept(one.page);
+      await handoffTurns(one.page);
+      await chaptersLinked(one.page, base);
+    })(),
+    (async () => {
+      await comeAlive(other.page, base);
+      await trustPlays(other.page);
+      await questionsRead(other.page);
+      await libraryPlays(other.page, base);
+      await answerGiven(other.page);
+    })(),
+    (async () => {
+      await comeAlive(small.page, base);
+      await twirlsUnderWords(small.page);
+    })(),
+  ]);
+  assert.deepEqual([...one.failures, ...other.failures, ...small.failures], []);
+}
+
+/**
+ * The film, while two other readers wait for theirs: one watches the opening's window, and one has a
+ * screen of twice the dots, on which every picture of the app is sharp all the same.
+ */
+async function film({ open, base }) {
+  const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
+  const one = await open(wide);
+  const other = await open(wide);
+  const fine = await open({ ...wide, deviceScaleFactor: 2, reducedMotion: "reduce" });
+  await Promise.all([
+    (async () => {
+      await comeAlive(one.page, base);
+      await filmPlays(one.page);
+      await filmFits(one.page, "as it plays");
+    })(),
+    (async () => {
+      await comeAlive(other.page, base);
+      await windowPlays(other.page);
+    })(),
+    (async () => {
+      await fine.page.goto(base);
+      await ready(fine.page);
+      await agentsShown(fine.page);
+      await filmStands(fine.page);
+    })(),
+  ]);
+  assert.deepEqual([...one.failures, ...other.failures, ...fine.failures], []);
+}
+
+/**
+ * The same page at every width, and what it does when it is not looked at and when somebody asks
+ * for less motion while it moves.
+ */
+async function sizes({ open, base, name }) {
+  const { page, failures } = await open({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+    colorScheme: "light",
+  });
+  await comeAlive(page, base);
+  for (const width of [2560, 1440, 1024, 744, 390, 320]) {
+    await resize(page, width);
+    await toTop(page);
+    await ghostComes(page, HERO);
+    await bring(page, "#agents .reel");
+    await roster(page);
+    assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
+    for (const part of [
+      "agents",
+      "handoff",
+      "factory",
+      "remote",
+      "features",
+      "trust",
+      "faq",
+      "close",
+    ])
+      await headingClear(page, `#${part}-title`);
+    await filmFits(page, `at ${width}px`);
+  }
+  await resize(page, 390, 844);
+  await toTop(page);
+  await ghostComes(page, HERO);
+  await page.screenshot({ path: join(artifacts, `${name}-moving-phone.png`) });
+  await filmLessens(page);
+  await chooseSecond(page, ".faq-item", 105);
+
+  await resize(page, 1440);
+  await travel(page);
+  await arrived(page);
+  await page.mouse.move(0, 0);
+  // What is out of sight rests, and so does the whole page in a hidden tab.
+  await restsUnseen(page, "what goes on over the page's foot");
+  for (const part of ["#handoff", ".film"]) {
+    await bring(page, part);
+    await hide(page, true);
+    await restsUnseen(page, `what goes on in a hidden tab at ${part}`);
+    await hide(page, false);
+    assert.ok(
+      await changes(page, `${part}, ${part} *`, null, PATIENT),
+      `${part} goes on once the tab is back`,
+    );
+  }
+  await toTop(page);
+  await restsUnseen(page, "what goes on under the page's top");
+  await settled(page);
+  await audit(page, "the home page with motion");
+  await bring(page, ".close-actions");
+  await page.screenshot({ path: join(artifacts, `${name}-moving-end.png`) });
+
+  // Somebody asks for less motion while all of it moves: it stops, whole.
+  await toTop(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await until(
+    page,
+    () => !document.getAnimations().some((animation) => animation.playState === "running"),
+    null,
+    "all of it stops",
+  );
+  await ghostsRest(page, await (await page.request.get(base)).text());
+  assert.deepEqual(await waiting(page), [], "nothing waits unseen once it is still");
+  assert.deepEqual(failures, []);
+}
+
+/** The home page is walked at every size, the others at the ones that change how they are laid out. */
+const ADDRESSES = [
+  "download",
+  "changelog",
+  "privacy",
+  "terms",
+  "third-party-notices",
+  "plus",
+  "plus/done",
+  "404",
+  "remote",
+];
+const WIDTHS = new Set([320, 390, 744, 844, 1024, 1280, 1440, 3840]);
+
+/**
+ * Every page in every window, at rest. Each is opened once for a finger and once for a pointer, and
+ * then turned and resized, as a phone is turned and a window is dragged.
+ */
+async function windows({ open, base, name }) {
+  const found = {};
+  /** Lying down, an iPhone keeps 47 to 62px at both sides for its camera. Only Chromium plays one. */
+  const lying = async () => {
+    const { page, failures } = await open({
+      reducedMotion: "reduce",
+      hasTouch: true,
+      isMobile: true,
+    });
+    const strip = 62;
+    const phone = await page.context().newCDPSession(page);
+    const insets = { left: strip, right: strip, top: 0, bottom: 21 };
+    await phone.send("Emulation.setSafeAreaInsetsOverride", { insets });
+    for (const address of ["", ...ADDRESSES]) {
+      await page.goto(`${base}/${address}`);
+      await ready(page);
+      for (const [width, height] of [
+        [667, 375],
+        [844, 390],
+        [956, 440],
+      ]) {
+        await resize(page, width, height);
+        await settled(page);
+        for (const words of await besideCamera(page, strip)) {
+          found[words] ??= [];
+          found[words].push(`beside the camera of /${address} at ${width} by ${height}`);
+        }
+      }
+    }
+    assert.deepEqual(failures, []);
+  };
+  const walk = async (addresses, hand) => {
+    const { page, failures } = await open({
+      reducedMotion: "reduce",
+      ...(hand === "finger" && { hasTouch: true, isMobile: true }),
+    });
+    const sizes = hand === "finger" ? TOUCHED : POINTED;
+    for (const address of addresses) {
+      await page.goto(`${base}/${address}`);
+      await ready(page);
+      for (const [width, height] of address ? sizes.filter(([w]) => WIDTHS.has(w)) : sizes) {
+        await resize(page, width, height);
+        await settled(page);
+        for (const fault of await misfits(page)) {
+          found[fault] ??= [];
+          found[fault].push(`/${address} at ${width} by ${height}, with a ${hand}`);
+        }
+      }
+    }
+    assert.deepEqual(failures, []);
+  };
+  await Promise.all([
+    walk([""], "finger"),
+    walk([""], "pointer"),
+    walk(ADDRESSES, "finger"),
+    walk(ADDRESSES, "pointer"),
+    ...(name === "chromium" ? [lying()] : []),
+  ]);
+  assert.deepEqual(found, {}, "everything stands in its place in every window");
+}
+
+/**
+ * A page that opens in its middle, at a link's part or where a reload puts the reader back, stands
+ * there from its first frame on: nothing on screen waits for a script, comes in or moves. What lies
+ * below still arrives as the reader comes to it.
+ */
+async function opensMidway({ page }, base, part) {
+  await page.addInitScript(() => {
+    window.shown = [];
+    let began;
+    const look = (now) => {
+      // Five seconds from the first frame on: a busy machine is long in coming to it.
+      began ??= now;
+      // The page is there to its end, and the reader has been put where they belong.
+      if (document.querySelector("#download") && window.scrollY > 100) {
+        const here = [...document.querySelectorAll("[data-reveal]")].filter((block) => {
+          const { top, bottom } = block.getBoundingClientRect();
+          return bottom > 80 && top < window.innerHeight - 10;
+        });
+        const waits = here
+          .flatMap((block) => [block, ...block.querySelectorAll(".word-in, .reel-row")])
+          .filter((one) => {
+            const { opacity, translate } = getComputedStyle(one);
+            return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
+          });
+        window.shown.push([Math.round(window.scrollY), waits.map((one) => one.className)]);
+      }
+      if (now - began < 5000) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  const stood = async (what) => {
+    await ready(page);
+    await page.waitForTimeout(REST);
+    const shown = await page.evaluate(() => window.shown);
+    assert.ok(shown.length > 5, `${what}: ${shown.length} frames`);
+    assert.deepEqual([...new Set(shown.flatMap(([, waits]) => waits))], [], `${what}: it waits`);
+    // The page's face may still come after the jump and move what lies over the part by a line.
+    const places = [...new Set(shown.map(([place]) => place))];
+    assert.ok(places.length <= 2, `${what}: it moves: ${places}`);
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const left = [...document.querySelectorAll("[data-reveal]:not([data-revealed])")];
+        return {
+          above: left.filter((block) => block.getBoundingClientRect().bottom < 0).length,
+          below: left.some((block) => block.getBoundingClientRect().top > window.innerHeight),
+        };
+      }),
+      { above: 0, below: true },
+      `${what}: only what lies below still arrives`,
+    );
+  };
+  await page.goto(`${base}/#${part}`);
+  await stood(`a link to #${part}`);
+  await page.evaluate(() => {
+    history.replaceState(history.state, "", location.pathname);
+    window.scrollBy({ top: 40, behavior: "instant" });
+  });
+  await page.waitForTimeout(REST);
+  await page.reload();
+  await stood(`a reload at #${part}`);
+}
+
+/**
+ * A glide reaches the part it set out for, and the page then stands. On a page just opened the
+ * blocks on the way arrive as the glide passes them, rising into place by transform. WebKit's
+ * scroll anchoring followed such a block as if the layout had moved: it crept the page after it
+ * stopped and ended a glide part of the way, until the page opted out of anchoring (base.css). On
+ * macOS that needed a pointer in the page, so there is one.
+ */
+async function glide({ open, base }) {
+  const wide = { viewport: { width: 1440, height: 900 }, reducedMotion: "no-preference" };
+  const { page, failures } = await open(wide);
+  await comeAlive(page, base);
+  await page.mouse.move(40, 450);
+  await page.mouse.move(0, 0);
+  const rested = await glideTo(page, ".library");
+  await toTop(page);
+  await bring(page, ".library");
+  const listAt = await page.evaluate(() => Math.round(window.scrollY));
+  assert.ok(Math.abs(listAt - rested) <= 2, `the glide lands on the list: ${rested}, ${listAt}`);
+  const parts = ["agents", "handoff", "trust"];
+  const others = await Promise.all(parts.map(() => open(wide)));
+  await Promise.all(others.map((other, at) => opensMidway(other, base, parts[at])));
+  assert.deepEqual([...failures, ...others.flatMap((other) => other.failures)], []);
+}
+
+/** Who comes, as their browser names itself, by the system a Download names: a phone's has none. */
+const VISITORS = {
+  Windows:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  macOS:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15",
+  Linux: "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0",
+  none: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+};
+
+/**
+ * What a page has to say about a Download, and what stands beside it: the words on screen, where they
+ * are and how much room they take.
+ */
+const downloadsStand = (page) =>
+  page
+    .locator(".nav-end > *, .hero-actions .btn, .page-act > *, .footer-call > *")
+    .evaluateAll((all) =>
+      all
+        .filter((one) => one.checkVisibility())
+        .map((one) => {
+          const { left, top, width, height } = one.getBoundingClientRect();
+          const box = [left, top + window.scrollY, width, height];
+          return [one.innerText.trim(), ...box.map((side) => side.toFixed(1))].join(" ");
+        }),
+    );
+
+/**
+ * Nothing moves as the scripts come. They are held back until the page has been drawn: by then a
+ * Download names the visitor's system already, and it and what stands beside it have the words and
+ * the place that they keep once the page runs. Each width has a page of its own, as Playwright's
+ * Firefox hangs when a page that waits for its scripts gets another size.
+ */
+async function waking({ open, base }) {
+  const wake = async (system, width) => {
+    const { page, failures } = await open({
+      viewport: { width, height: 900 },
+      userAgent: VISITORS[system],
+      reducedMotion: "reduce",
+    });
+    let scripts;
+    await page.route(/\.js$/, (route) => scripts.then(() => route.fallback()));
+    for (const [path, unnamed] of [
+      ["", "Download Ghost"],
+      ["download", "Choose your installer"],
+      // The foot has a button of its own under a page that has none.
+      ["changelog", "Download Ghost"],
+    ]) {
+      const where = `/${path} at ${width}px, with ${system === "none" ? "a phone" : system}`;
+      let come;
+      scripts = new Promise((go) => {
+        come = go;
+      });
+      await page.goto(`${base}/${path}`, { waitUntil: "commit" });
+      await until(
+        page,
+        () =>
+          document.querySelector(".footer-base") &&
+          document.fonts.status === "loaded" &&
+          [...document.fonts].some(
+            ({ family, status }) => /Timeless Sans/.test(family) && status === "loaded",
+          ),
+        null,
+        `${where} is drawn, in its own letters`,
+      );
+      const drawn = await downloadsStand(page);
+      assert.equal(await page.locator("html[data-ready]").count(), 0, "it has no scripts yet");
+      const words = release && system !== "none" ? `Download for ${system}` : unnamed;
+      const said = drawn.filter((one) => one.startsWith(`${words} `)).length;
+      // In a wide window the bar names the system too. It never says more than Download without one.
+      const most = width > 1023 && words.startsWith("Download for") ? 2 : 1;
+      assert.equal(said, most, `${where} says "${words}": ${drawn.join(" | ")}`);
+      come();
+      await ready(page);
+      await settled(page);
+      assert.deepEqual(await downloadsStand(page), drawn, `${where} stands as it was drawn`);
+    }
+    assert.deepEqual(failures, []);
+  };
+  await Promise.all([
+    wake("Windows", 1440),
+    wake("Windows", 390),
+    wake("macOS", 1440),
+    wake("macOS", 390),
+    wake("Linux", 1440),
+    wake("none", 390),
+    wakesLate({ open, base }),
+  ]);
+}
+
+/**
+ * The home page on a slow phone or a busy computer: its scripts come after the four seconds in which it
+ * keeps its motion. It stays whole, and what is no motion works as it does everywhere: the bar, its
+ * menus, and the row of agents, which no transition of its own drags behind the script.
+ */
+async function wakesLate({ open, base }) {
+  const { page, failures } = await open({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+  });
+  let come;
+  const scripts = new Promise((go) => {
+    come = go;
+  });
+  await page.route(/\.js$/, (route) => scripts.then(() => route.fallback()));
+  await page.goto(base, { waitUntil: "commit" });
+  await until(
+    page,
+    () =>
+      document.querySelector(".footer-base") &&
+      !document.documentElement.classList.contains("js") &&
+      !document.documentElement.hasAttribute("data-ready"),
+    null,
+    "a page that waits too long for its scripts gives its motion up",
+  );
+  await groundIs(page, PAGE, 1, "has its line while nothing would take the page's white away");
+  const row = () =>
+    page.locator(".reel-row").evaluate((el) => getComputedStyle(el).transitionProperty);
+  assert.equal(await row(), "transform", "without a script the row finds its own way");
+  come();
+  await ready(page);
+  await groundIs(page, PAGE, 0, "is clear at the top once the scripts are there");
+  assert.notEqual(await row(), "transform", "the script moves the row, and nothing else does");
+  const position = () =>
+    page.locator(".site-nav").evaluate((nav) => getComputedStyle(nav).position);
+  await page.getByRole("navigation", { name: "Main" }).locator("summary").first().press("Enter");
+  assert.equal(await position(), "sticky", "a menu that is open leaves the bar where it is");
+  await groundIs(page, PAGE, 1, "has the page's white behind an open menu");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
+  await groundIs(page, PAGE, 1, "is white over a page that came late");
+  assert.deepEqual(failures, []);
+}
+
+/** The pages beside the home page, in motion: one ghost lives on each, and one button is filled. */
+async function others({ open, base }) {
+  const { page, failures } = await open({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+  });
+  await downloadLives(page, base);
+  await railFollows(page, base);
+  await placesTaken(page, base);
+  await thanksGlad(page, base);
+  for (const path of ["download", "changelog", "plus", "plus/done", "privacy", "no-such-page"]) {
+    await page.goto(`${base}/${path}`);
+    await ready(page);
+    // The download page's own button is the only one it has, and the bar has none beside it.
+    await oneFilled(page, `on /${path}`, path === "download" ? 0 : 1);
+    await toTop(page);
+    await hide(page, true);
+    await eventually(page, async () => !(await pageStirs(page, 2 * REST)), `/${path} rests unseen`);
+    await hide(page, false);
+  }
+  await zeroStrays(page, base);
+  await linksMoved(page, base);
+  assert.deepEqual(failures, []);
+}
+
+/** The page as it was printed: without scripts everything is there, and most of it still works. */
+async function scriptless({ open, base }) {
+  const { page, failures } = await open({
+    viewport: { width: 1440, height: 1000 },
+    javaScriptEnabled: false,
+    colorScheme: "dark",
+  });
+  await page.goto(base);
+  assert.equal(await pageColour(page), PAGE, "white needs no script, under a dark system");
+  assert.equal(await page.locator(".footer-top").getAttribute("href"), "#main");
+  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.equal(await page.locator("details.faq-item[open]").count(), 1);
+  await opened(page);
+  await checkOpening(page);
+  // Scroll-linked ink follows the reader without a script; a script is waited for nowhere.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.deepEqual(await waiting(page), [], "nothing waits for a script to arrive");
+  assert.equal(
+    await page.locator("main :is(.replay, .chapter-again, .r-again):visible").count(),
+    0,
+    "nothing offers what it cannot do",
+  );
+  assert.ok(await page.locator(".r-ask button").isDisabled(), "nor does the question");
+  for (const width of [1440, 390]) {
+    await resize(page, width, 1000);
+    await roster(page, "claude-code");
+    assert.ok(await sideways(page), `without scripts it scrolls sideways at ${width}px`);
+  }
+  await resize(page, 1440, 1000);
+  await nameOf(page, "grok").click();
+  await roster(page, "grok");
+  await chaptersStand(page);
+  await handoffTurns(page);
+  await filmStands(page);
+  await page.locator(".close summary").click();
+  await page.locator(".systems").waitFor();
+  await installersLinked(page);
+  await resize(page, 390, 844);
+  await filmFits(page, "on a phone without scripts");
+  await filmStands(page);
+  await toTop(page);
+  await page.locator(".nav-menu-button").click();
+  assert.equal(
+    await page.locator(".nav-sheet").evaluate((sheet) => sheet.offsetWidth),
+    await page.evaluate(() => window.innerWidth),
+  );
+  await page.locator(".nav-sheet summary").first().click();
+  await page.locator('.nav-sheet a[href="/#features"]').click();
+  await page.waitForURL("**/#features");
+  const title = await page.locator("#features-title").boundingBox();
+  assert.ok(title.y >= 0 && title.y + title.height <= 844, "Features is in view");
+  const sheet = await page.locator(".nav-sheet").boundingBox();
+  assert.ok(sheet.y + sheet.height < 0, "the open menu has scrolled away");
+  // Two pages cannot do anything without scripts, and say so.
+  for (const path of ["admin", "remote"]) {
+    await page.goto(`${base}/${path}`);
+    await page.getByText(/This page needs JavaScript/).waitFor();
+    assert.equal(await page.locator(".script-loading").isVisible(), false, path);
+  }
+  for (const [scheme, colour] of [
+    ["dark", DARK],
+    ["light", PAGE],
+  ]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    assert.equal(
+      await page.locator(".remote").evaluate((el) => getComputedStyle(el).backgroundColor),
+      colour,
+      `the phone's page before it knows a computer follows a ${scheme} system`,
+    );
+  }
+  await page.goto(`${base}/download`);
+  // Without scripts the page names every system, and every installer once one is published.
+  for (const system of ["Windows", "macOS", "Linux"])
+    await page.getByRole("heading", { name: system, exact: true }).waitFor();
+  await installersLinked(page);
+  // And a page that is not there says so without one.
+  await page.goto(`${base}/no-such-page`);
+  await page
+    .getByRole("heading", { level: 1, name: "This page does not exist. It may have moved." })
+    .waitFor();
+  assert.deepEqual(failures, []);
+}
+
+/** No pass takes this long, on the slowest of GitHub's Macs either. One that does hangs. */
+const LONGEST = 5 * 60_000;
+const hangs = (what) =>
+  new Promise((_, fail) => {
+    setTimeout(() => fail(new Error(`${what} hangs`)), LONGEST).unref();
+  });
+
+const ENGINES = { chromium, webkit, firefox };
+/** The page as it stands, and the page as it moves: a step each in CI, about as long as each other. */
+const HALVES = {
+  looks: { still, phone, pages, sizes, windows, scriptless },
+  moves: { moving, stories, film, glide, waking, others },
+};
+const PASSES = { ...HALVES.looks, ...HALVES.moves };
+const [engineAsked, passAsked] = process.argv.slice(2);
+assert.ok(!engineAsked || ENGINES[engineAsked], `no such engine: ${engineAsked}`);
+assert.ok(!passAsked || PASSES[passAsked] || HALVES[passAsked], `no such pass: ${passAsked}`);
+
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
-const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.meta.url));
 await mkdir(artifacts, { recursive: true });
 try {
-  for (const [name, engine] of [
-    ["chromium", chromium],
-    ["webkit", webkit],
-  ]) {
-    if (process.argv[2] && process.argv[2] !== name) continue;
-    const browser = await engine.launch({ headless: true });
-    try {
-      const context = await browser.newContext({
-        viewport: { width: 1440, height: 1000 },
-        reducedMotion: "reduce",
-        colorScheme: "dark",
-      });
-      const page = await context.newPage();
-      const failures = [];
-      page.on("pageerror", (error) => failures.push(error.message));
-      // Any error counts, a failed hydration's included; the 404 page's own status is not one.
-      page.on("console", (message) => {
-        if (message.type() === "error" && !/status of 404/.test(message.text()))
-          failures.push(message.text());
-      });
-      await page.route("**/*", (route) => {
-        const url = route.request().url();
-        if (!url.startsWith(base)) return route.abort();
-        return route.continue();
-      });
-      await page.addInitScript(() => localStorage.setItem("auracode-appearance", "light"));
-      await page.goto(base);
-      const handoff = page.locator(".handoff-window > .shot img").first();
-      assert.ok(await handoff.isVisible());
-      assert.match(await handoff.getAttribute("alt"), /Claude Code has answered/);
-      assert.match(
-        await page.locator('.handoff-window img[src$="handoff-codex.webp"]').getAttribute("alt"),
-        /handed on.*Preview.*undo/,
-      );
-      assert.equal(await page.locator("#factory .shot").count(), 5);
-      // The site is always dark: pinned on the root, with no switch and nothing read from
-      // storage (the stored value above asks for light and changes nothing).
-      assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
-      assert.equal(await page.getByLabel("Appearance").count(), 0);
-      assert.equal(await pageColour(page), PAGE);
-      await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
-      await checkOpening(page);
-      // The bar stays at the top as the page scrolls, opaque.
-      const main = page.getByRole("navigation", { name: "Main" });
-      assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Changelog", "FAQ"]);
-      const product = main.locator("summary").first();
-      await product.press("Enter");
-      assert.equal(await main.locator(".nav-group[open] a").count(), 6);
-      await page.keyboard.press("Escape");
-      assert.equal(await main.locator("details[open]").count(), 0);
-      await product.evaluate((el) => el.blur());
-      await main.locator("summary").last().hover();
-      await main.locator(".nav-panel:visible").waitFor();
-      await page.mouse.move(0, 0);
-      for (const link of await page.locator(".capabilities a").all()) {
-        await link.hover();
-        assert.ok(await link.locator(".capability-detail").isVisible());
-      }
-      await page.mouse.move(0, 0);
-      const bar = await page.locator(".site-nav").evaluate((nav) => {
-        const box = nav.getBoundingClientRect();
-        return {
-          top: box.top,
-          height: box.height,
-          position: getComputedStyle(nav).position,
-          colour: getComputedStyle(nav).backgroundColor,
-        };
-      });
-      assert.equal(bar.position, "sticky", "the bar stays at the top");
-      assert.equal(bar.top, 0);
-      assert.equal(bar.height, 64);
-      assert.equal(bar.colour, PAGE, "the bar is opaque");
-      await page.evaluate(() => window.scrollTo(0, 2400));
-      assert.equal(
-        await page.locator(".site-nav").evaluate((nav) => nav.getBoundingClientRect().top),
-        0,
-        "the bar is still at the top after a scroll",
-      );
-      await page.locator(".nav-cta.btn-primary").waitFor();
-      await checkHeaderActions(page);
-      // The desktop links must clear both actions from the first desktop width.
-      for (const width of [881, 920, 1024, 1132, 1280, 1440]) {
-        await page.setViewportSize({ width, height: 1000 });
-        const room = await page.locator(".nav-github").evaluate((action) => {
-          const links = document.querySelector(".nav-links").getBoundingClientRect();
-          return action.getBoundingClientRect().left - links.right;
+  for (const [name, engine] of Object.entries(ENGINES)) {
+    if (engineAsked && engineAsked !== name) continue;
+    for (const [pass, run] of Object.entries(HALVES[passAsked] ?? PASSES)) {
+      if (PASSES[passAsked] && passAsked !== pass) continue;
+      const browser = await engine.launch({ headless: true });
+      const began = Date.now();
+      const pages = [];
+      /** A page of its own, which may ask no other server for anything and must report no error. */
+      const open = async (options) => {
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 1000 },
+          ...options,
+          // Playwright's Firefox has touch, and no phone's viewport.
+          ...(name === "firefox" && { isMobile: undefined }),
         });
-        assert.ok(room >= 8, `Download has ${room}px of clearance at ${width}px`);
-        if (width >= 1024) {
-          await checkOpening(page);
-          const buttons = await page
-            .locator(".hero-actions a")
-            .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().top));
-          assert.equal(buttons[0], buttons[1], `The actions share a row at ${width}px`);
-        }
-      }
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await travel(page);
-
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await settled(page);
-      await page.screenshot({ path: join(artifacts, `${name}-home-dark.png`), fullPage: true });
-      await checkButtonMotion(page, true);
-      await page.reload();
-      // One statement opens the page, its words in the markup.
-      await page.getByRole("heading", { level: 1, name: "Many agents. One window." }).waitFor();
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await settled(page);
-      await page.locator(".site-nav[data-body-action]").waitFor();
-      assert.equal(await page.locator(".nav-cta.btn-quiet").isVisible(), true);
-      await checkHeaderActions(page);
-      assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
-      const strip = page.getByRole("navigation", { name: "Supported coding agents" });
-      const agents = await page
-        .locator(".choice input")
-        .evaluateAll((els) => els.map((el) => el.value));
-      assert.equal(await strip.getByRole("link").count(), agents.length);
-      assert.deepEqual(
-        await strip
-          .locator(".agent-lap:first-child [data-agent]")
-          .evaluateAll((els) => els.map((el) => el.dataset.agent)),
-        agents.filter((id) => id !== "generic"),
-      );
-      assert.equal(await strip.getByRole("button").count(), 0);
-      // Three releases at least: the newest two wait for their signed installers (Shipped.tsx).
-      const releases = await page.locator(".release").count();
-      assert.ok(releases >= 3);
-      assert.equal(await page.locator(".releases a").count(), releases);
-      assert.equal(await page.locator(".announcement").getAttribute("href"), "/#shipped");
-      assert.equal(await page.locator(".extras .explore-art").count(), 3);
-      assert.equal(await page.locator("#faq summary:visible").count(), 10);
-      assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
-        "Getting started",
-        "Working with agents",
-        "Privacy and security",
-      ]);
-      const prose = await page
-        .locator("#factory .story-copy p")
-        .evaluate((el) => getComputedStyle(el).fontWeight);
-      assert.equal(prose, "450");
-      assert.equal(
-        await page.locator(".hero-actions .btn-primary").getAttribute("href"),
-        "/download",
-      );
-      assert.equal(await page.locator(".get .btn-primary").count(), 1);
-      await audit(page, "the home page");
-      // This Windows WebKit harness does not expose OS full-keyboard-access settings.
-      // Chromium verifies Tab order; WebKit verifies the same link's explicit focus and activation.
-      if (name === "webkit") await page.getByRole("link", { name: "Skip to content" }).focus();
-      else await page.keyboard.press("Tab");
-      assert.equal(
-        await page.evaluate(() => document.activeElement?.textContent),
-        "Skip to content",
-      );
-      await page.keyboard.press("Enter");
-      assert.equal(new URL(page.url()).hash, "#main");
-      await page.evaluate(() => document.activeElement?.blur());
-      await strip.getByRole("link", { name: "Antigravity" }).press("Enter");
-      await page.locator("#all-agents:visible").waitFor();
-      await roster(page, "antigravity");
-      await page.locator('.choice input[value="claude-code"]').check();
-      // Every section uses real pictures, with a description or a decorative copy.
-      await openTour(page);
-      assert.equal(await page.locator("main img").count(), 19 + 3 + releases);
-      const annotation = page.locator('.feature-option img[src="/product/browser.webp"]');
-      assert.match(await annotation.getAttribute("alt"), /Annotate.*Cadence.*hover.*Download/);
-      assert.match(
-        await page.locator('.feature-option[data-id="browser"] .feature-caption').textContent(),
-        /Click Annotate/,
-      );
-      await annotation.scrollIntoViewIfNeeded();
-      await decoded(annotation);
-      assert.ok(await annotation.evaluate((picture) => picture.naturalWidth >= picture.width * 2));
-      assert.equal(await page.locator("canvas").count(), 0);
-      assert.deepEqual(await page.getByRole("button", { name: /pause|play/i }).allTextContents(), [
-        "Play Rooftop",
-      ]);
-      assert.equal(await page.locator('.handoff-window[aria-hidden="true"]').count(), 0);
-      assert.match(await handoff.evaluate((img) => img.currentSrc), /\/handoff\.webp$/);
-      await inspectFrame(page);
-      const demo = page.locator(".rooftop");
-      await demo.getByRole("button", { name: "Play Rooftop" }).click();
-      const run = demo.getByRole("button", { name: "Start run" });
-      await run.waitFor();
-      await audit(page, "Rooftop waiting for input", ".rooftop");
-      await run.press("Space");
-      await demo.getByRole("button", { name: "Pause" }).click();
-      await demo.getByRole("button", { name: "Resume" }).waitFor();
-      await demo.getByRole("button", { name: "Close game" }).click();
-      await demo.locator("button:focus").waitFor();
-      assert.equal(await demo.locator("canvas").count(), 0);
-      const agent = (id) => page.locator(`.choice input[value="${id}"]`);
-      await agent("claude-code").focus();
-      await page.keyboard.press("ArrowRight");
-      await roster(page, "codex");
-      await agent("generic").click();
-      await agent("hermes").hover();
-      await roster(page, "generic");
-      await agent("claude-code").click();
-      await page.mouse.move(0, 0);
-      await page.evaluate(() => document.activeElement?.blur());
-      // The FAQ opens on its first answer and keeps one open at a time.
-      assert.equal(await page.locator("details.faq-item[open]").count(), 1);
-      assert.equal(await page.locator("details.faq-item").first().getAttribute("open"), "");
-      await page.locator("details.faq-item summary").nth(1).click();
-      await page.waitForFunction(
-        () => document.querySelectorAll("details.faq-item[open]").length === 1,
-      );
-      assert.equal(await page.locator("details.faq-item").nth(1).getAttribute("open"), "");
-      await workspace(page);
-      await picturesLoaded(page);
-      await settled(page);
-      await audit(page, "expanded workspace", ".features");
-      // Under reduced motion every drawing rests whole.
-      const still = await page.evaluate(() => ({
-        details: document.querySelectorAll(".feature-library :is(#memory,#worktrees)").length,
-        hidden: [...document.querySelectorAll("[data-reveal], .word-in, .boil-take, .boil .dot")]
-          .filter(
-            (element) =>
-              getComputedStyle(element).opacity !== "1" &&
-              !element.matches(".boil-take + .boil-take"),
-          )
-          .map((element) => element.className.baseVal ?? element.className),
-        // A drawing rests on its first take, whole: no line is still waiting to be drawn.
-        undrawn: [...document.querySelectorAll(".boil-take:first-of-type :is(path, use)")].filter(
-          (line) => Number.parseFloat(getComputedStyle(line).strokeDashoffset) !== 0,
-        ).length,
-      }));
-      assert.equal(still.details, 2);
-      assert.deepEqual(still.hidden, [], "nothing waits unseen");
-      assert.equal(still.undrawn, 0, "every drawing is drawn whole");
-      assert.equal(await page.locator(".transfer article:visible").count(), 2);
-      // The wing, diagrams and desktop rest on the page.
-      assert.equal(await page.locator(".plate, .plate-flood").count(), 0);
-      const html = await (await page.request.get(base)).text();
-      await wingsRest(page, html);
-      await storiesRest(page);
-      await handoffTurns(page);
-      await releasesTurn(page);
-      assert.equal(await page.locator(".thread-sketch:visible").count(), 2);
-      assert.equal(await page.locator(".replay").isVisible(), false);
-      assert.equal(await page.locator(".feature-library li").count(), 11);
-      assert.equal(await page.locator(".scene-art .scene-drawing:visible").count(), 1);
-      assert.equal(await page.locator(".trust-art:visible").count(), 3);
-      assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
-      const players = page.locator('use[href="#skyhop-player"]');
-      assert.ok((await players.count()) > 0);
-      assert.ok(await players.evaluateAll((uses) => uses.every((use) => use.closest("#games"))));
-
-      await page.locator(".handoff-window").scrollIntoViewIfNeeded();
-      await checkOpening(page);
-      await page
-        .locator(".handoff-window")
-        .screenshot({ path: join(artifacts, `${name}-handoff.png`) });
-      await page.evaluate(() => document.activeElement?.blur());
-      await resize(page, 390, 844);
-      await page.locator(".handoff-window").scrollIntoViewIfNeeded();
-      assert.match(await handoff.evaluate((img) => img.currentSrc), /\/handoff-detail\.webp$/);
-      await page
-        .locator(".handoff-window")
-        .screenshot({ path: join(artifacts, `${name}-handoff-mobile.png`) });
-      await page.screenshot({ path: join(artifacts, `${name}-mobile.png`), fullPage: true });
-      assert.ok(await sideways(page));
-      await settled(page);
-      // A measure in ch used to change by a line when Geist arrived on a slow phone.
-      const stable = await page.locator(".byo").evaluate((lead) => {
-        const frame = document.querySelector(".handoff-window");
-        const top = () => frame.getBoundingClientRect().top + window.scrollY;
-        const loaded = top();
-        lead.style.fontFamily = "system-ui";
-        const fallback = top();
-        lead.style.removeProperty("font-family");
-        return Math.abs(loaded - fallback) < 1;
-      });
-      assert.ok(stable, "the display stays in place when the lead changes font at 390px");
-      await roster(page, "claude-code");
-      await agent("cursor").click();
-      await roster(page, "cursor");
-      for (const value of ["terminal", "browser"]) {
-        const part = page.locator(`.feature-option[data-id="${value}"]`);
-        await part.locator("input").check();
-        const text = await part.locator(".feature-caption").boundingBox();
-        const box = await part.locator(".feature-screen").boundingBox();
-        assert.ok(text.y >= box.y + box.height - 1 && box.x >= 0 && box.x + box.width <= 390);
-      }
-      await chooseSecond(page, ".faq-item");
-      await page.evaluate(() => document.activeElement?.blur());
-      assert.equal(await page.locator(".nav-cta").isVisible(), false);
-      // The phone menu is a solid sheet under the bar, over whatever the page shows behind it.
-      await page.evaluate(() => {
-        const features = document.querySelector("#features");
-        window.scrollTo(0, features.getBoundingClientRect().top + window.scrollY + 400);
-      });
-      await page.locator(".nav-menu-button").click();
-      await page.getByRole("navigation", { name: "Menu" }).waitFor();
-      const menu = page.getByRole("navigation", { name: "Menu" });
-      assert.deepEqual(await menu.locator(":scope > a").allTextContents(), [
-        "Changelog",
-        "FAQ",
-        "GitHub",
-      ]);
-      await menu.locator("summary").first().click();
-      assert.equal(await menu.getByRole("link", { name: "Features" }).count(), 1);
-      await menu.locator("summary").first().click();
-      await page.waitForFunction(() =>
-        document
-          .querySelector(".nav-sheet")
-          .getAnimations()
-          .every((animation) => animation.playState === "finished"),
-      );
-      await settled(page);
-      await audit(page, "the phone menu", ".nav-sheet");
-      assert.equal(
-        await page
-          .locator(".nav-sheet")
-          .evaluate((sheet) => getComputedStyle(sheet).backgroundColor),
-        "rgb(10, 10, 10)",
-        "the phone menu is solid",
-      );
-      // And it covers the page from under the bar to the screen's foot.
-      const cover = await page.locator(".nav-sheet").evaluate((sheet) => {
-        const box = sheet.getBoundingClientRect();
-        const hit = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 140);
-        return { bottom: box.bottom, height: window.innerHeight, covers: sheet.contains(hit) };
-      });
-      assert.ok(cover.bottom >= cover.height - 1, "the phone menu reaches the screen's foot");
-      assert.ok(cover.covers, "the phone menu covers the page");
-
-      await page.keyboard.press("Escape");
-      await page.getByRole("navigation", { name: "Menu" }).waitFor({ state: "hidden" });
-      assert.equal(await page.locator(".nav-menu-button:focus").count(), 1);
-      // Focus beyond the sheet must reveal the page underneath. WebKit here skips links on Tab.
-      await page.locator(".nav-menu-button").click();
-      await page.locator(".nav-sheet > .btn").focus();
-      if (name === "webkit") await page.locator(".hero-actions .btn-primary").focus();
-      else await page.keyboard.press("Tab");
-      assert.equal(await page.locator(".nav-menu[open]").count(), 0);
-      assert.equal(await page.locator("main :focus").count(), 1);
-      // A link to a part of this page closes the menu and goes there.
-      await page.locator(".nav-menu-button").click();
-      await page
-        .getByRole("navigation", { name: "Menu" })
-        .getByRole("link", { name: "FAQ" })
-        .click();
-      await page.getByRole("navigation", { name: "Menu" }).waitFor({ state: "hidden" });
-      assert.equal(new URL(page.url()).hash, "#faq");
-      await page.evaluate(() => window.scrollTo(0, 0));
-      // The narrowest phones still in use: nothing may scroll sideways at 320px either.
-      await page.setViewportSize({ width: 320, height: 640 });
-      assert.ok(await sideways(page), "the home page scrolls sideways at 320px");
-      assert.ok(
-        await page
-          .locator(".hero-title")
-          .evaluate(
-            (el) => el.offsetHeight <= 2 * Number.parseFloat(getComputedStyle(el).lineHeight) + 1,
-          ),
-      );
-      await roster(page);
-      await settled(page);
-      await audit(page, "the home page at 320px");
-      for (const title of await page.locator(".hero-title,.close .title,#agents-title").all()) {
-        const fits = await title.evaluate((element) => {
-          const style = getComputedStyle(element);
-          const size = parseFloat(style.fontSize);
-          const line = parseFloat(style.lineHeight);
-          element.style.fontSize = `${size * 2}px`;
-          element.style.lineHeight = `${line * 2}px`;
-          const column = element.closest(".wrap");
-          return element.scrollWidth <= column.clientWidth;
+        const page = await context.newPage();
+        pages.push(page);
+        const failures = [];
+        page.on("pageerror", (error) => failures.push(error.message));
+        // Any error counts, a failed hydration's included; the 404 page's own status is not one.
+        page.on("console", (message) => {
+          if (message.type() === "error" && !/status of 404/.test(message.text()))
+            failures.push(message.text());
         });
-        assert.ok(fits, `fits with enlarged text: ${await title.textContent()}`);
-      }
-      // The changelog page is built from CHANGELOG.md: by month, newest first, every change with
-      // a link to its pull request, and it holds at the narrowest width.
-      await page.goto(`${base}/changelog`);
-      await page.getByRole("heading", { name: "Changelog.", level: 1, exact: true }).waitFor();
-      const changes = await page.locator(".change").count();
-      assert.ok(changes > 100, "the changelog lists its changes");
-      assert.equal(await page.locator(".change a.change-pull").count(), changes);
-      assert.match(await page.locator(".release-month h2").first().textContent(), /20\d\d/);
-      assert.ok(await sideways(page), "the changelog scrolls sideways at 320px");
-      await settled(page);
-      await audit(page, "the changelog page");
-      // A different fragment was visited on home. It must not restore that scroll position
-      // over this jump. Choose by keyboard, then return and jump again.
-      await page.locator(".month-menu summary").click();
-      const monthLink = page.locator(".month-menu a").nth(1);
-      // The URL changes first. Wait for the router to finish positioning its destination.
-      const belowBar = () =>
-        page.waitForFunction(
-          () => {
-            const top = document
-              .getElementById(location.hash.slice(1))
-              ?.getBoundingClientRect().top;
-            return top >= 56 && top < 260;
-          },
-          null,
-          { timeout: 3000 },
+        await page.route("**/*", (route) =>
+          route.request().url().startsWith(base) ? route.continue() : route.abort(),
         );
-      await monthLink.press("Enter");
-      await page.waitForURL(/#month-\d{4}-\d{2}$/);
-      await belowBar();
-      const month = page.locator(".release-month h2").nth(1);
-      assert.ok(
-        await month.evaluate((heading) => document.activeElement === heading),
-        "month focus",
-      );
-      await page.locator(".month-return").nth(1).click();
-      await page.waitForURL(/#months$/);
-      await belowBar();
-      await monthLink.click();
-      await page.waitForURL(/#month-\d{4}-\d{2}$/);
-      await belowBar();
-      // The Ghost Plus pages, which the Worker serves only where accounts are on: the two plans,
-      // and where Stripe's Checkout comes back to. Both hold at the narrowest width.
-      await page.goto(`${base}/plus`);
-      await page.getByRole("heading", { name: "Ghost Plus.", exact: true }).waitFor();
-      assert.equal(await page.locator(".plans thead th").count(), 2);
-      assert.equal(await page.locator(".plans tbody tr:last-child td").count(), 2);
-      assert.ok(await sideways(page), "the Ghost Plus page scrolls sideways at 320px");
-      await settled(page);
-      await audit(page, "the Ghost Plus page");
-      await page.setViewportSize({ width: 768, height: 900 });
-      const prices = await page
-        .locator(".plans tbody tr:last-child td")
-        .evaluateAll((prices) => prices.map((price) => price.getBoundingClientRect().top));
-      assert.equal(prices[0], prices[1], "plan prices line up");
-      await page.setViewportSize({ width: 320, height: 640 });
-      await page.goto(`${base}/plus/done`);
-      await page.getByRole("heading", { name: "Thank you. Now go back to Ghost." }).waitFor();
-      assert.ok(await sideways(page), "the page after Checkout scrolls sideways at 320px");
-      await settled(page);
-      await audit(page, "the page after Checkout");
-      await page.goto(`${base}/download`);
-      // The download page follows the committed catalog: its installers once one is published,
-      // and three disabled buttons until then.
-      const { release } = JSON.parse(
-        await readFile(new URL("../app/release-catalog.json", import.meta.url), "utf8"),
-      );
-      const waiting = page.getByRole("button", { name: "Installer coming soon" });
-      if (release) {
-        assert.ok((await page.locator(".installer .btn-primary").count()) <= 1);
-        for (const download of release.downloads)
-          assert.equal(
-            await page
-              .getByRole("link", { name: `Download ${download.label}`, exact: true })
-              .getAttribute("href"),
-            `/get/v${release.version}/${download.file}`,
-          );
-        assert.equal(await waiting.count(), 0);
-        assert.ok(await sideways(page), "the download page scrolls sideways at 320px");
-        await settled(page);
-        await audit(page, "the download page");
-      } else {
-        assert.equal(await waiting.count(), 3);
+        return { page, failures };
+      };
+      try {
+        await Promise.race([run({ open, base, name }), hangs(`${name} ${pass}`)]);
+        console.log(`${name} ${pass}: passed in ${Math.round((Date.now() - began) / 1000)} s`);
+      } catch (error) {
+        for (const [at, page] of pages.entries())
+          await page
+            .screenshot({ path: join(artifacts, `${name}-${pass}-failed${at || ""}.png`) })
+            .catch(() => undefined);
+        throw error;
+      } finally {
+        await browser.close();
       }
-      for (const path of ["privacy", "terms", "third-party-notices"]) {
-        await page.goto(`${base}/${path}`);
-        await page.getByRole("heading", { level: 1 }).waitFor();
-        assert.equal(await pageColour(page), PAGE, path);
-        assert.ok(await sideways(page), `the ${path} page scrolls sideways at 320px`);
-        await settled(page);
-        await audit(page, `the ${path} page`);
-      }
-      // A page that is not there: the site's page saying so, served with status 404, which comes
-      // to life as what the router finds at that address (nothing), without an error.
-      for (const width of [1440, 320]) {
-        await page.setViewportSize({ width, height: 900 });
-        const missing = await page.goto(`${base}/no-such-page`);
-        assert.equal(missing.status(), 404);
-        await page
-          .getByRole("heading", { level: 1, name: "This page does not exist. It may have moved." })
-          .waitFor();
-        await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
-        assert.equal(await page.title(), "Page not found · Ghost");
-        assert.equal(await page.getByRole("link", { name: "Go home" }).getAttribute("href"), "/");
-        assert.ok(await sideways(page), `the 404 page scrolls sideways at ${width}px`);
-        await settled(page);
-        await audit(page, `the 404 page at ${width}px`);
-        await page.screenshot({ path: join(artifacts, `${name}-404-${width}.png`) });
-      }
-      // The stored value is left as it was: the site keeps no appearance of its own.
-      assert.equal(await page.evaluate(() => localStorage.getItem("auracode-appearance")), "light");
-      assert.deepEqual(failures, []);
-      // Full motion, under a system that asks for light: the page is dark all the same, the words
-      // sharpen in, the paper feeds and the wing draws
-      // itself, and nothing errors or scrolls sideways.
-      const moving = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
-        reducedMotion: "no-preference",
-        colorScheme: "light",
-      });
-      const motion = await moving.newPage();
-      const motionFailures = [];
-      motion.on("pageerror", (error) => motionFailures.push(error.message));
-      motion.on("console", (message) => {
-        if (message.type() === "error") motionFailures.push(message.text());
-      });
-      await motion.route("**/*", (route) =>
-        route.request().url().startsWith(base) ? route.continue() : route.abort(),
-      );
-      await motion.addInitScript(() => {
-        // Observe the studio's own context. Creating a second one can evict the
-        // first, and WebKit can return an object with no usable drawing buffer.
-        const getContext = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function (...args) {
-          const context = getContext.apply(this, args);
-          if (args[0] === "webgl2")
-            window.studioContext = !context
-              ? "missing"
-              : context.isContextLost()
-                ? "lost"
-                : "ready";
-          return context;
-        };
-      });
-      await motion.goto(base);
-      // A page whose scripts have not come alive four seconds after its first one ran gives up its
-      // motion (the root loses "js") and shows everything whole. A starved machine can do that to
-      // one load, and this pass is about the motion: it loads again until the page has kept it. A
-      // page that is late three times running is late for its readers too, and fails here.
-      let kept = false;
-      for (let load = 0; load < 3 && !kept; load += 1) {
-        if (load > 0) await motion.reload();
-        await motion.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
-        kept = await motion.evaluate(() => document.documentElement.classList.contains("js"));
-      }
-      assert.ok(kept, "the page's scripts come alive in time for it to keep its motion");
-
-      await motion.locator(".hero-wing .wing[data-drawn][data-flying]").waitFor();
-      assert.equal(await pageColour(motion), PAGE);
-      assert.equal(await motion.locator("html").getAttribute("data-theme"), "dark");
-      await checkButtonMotion(motion, false);
-      // The 3D scene is far down, in a fold: a reader at the top of the page never fetches it.
-      assert.equal(await motion.evaluate(() => window.studioContext), undefined);
-      assert.equal(await motion.locator(".agent-strip button").count(), 0);
-      const lap = motion.locator(".agent-lap").first();
-      await motion.locator(".agent-window").hover();
-      assert.equal(await lap.evaluate((row) => getComputedStyle(row).animationPlayState), "paused");
-      await motion.mouse.move(0, 0);
-      await motion.waitForFunction(() =>
-        document
-          .querySelector(".agent-lap")
-          .getAnimations()
-          .some((animation) => animation.playState === "running"),
-      );
-      const summary = motion.locator(".agents .expand > summary");
-      await summary.click();
-      await motion.locator("#all-agents").waitFor({ state: "visible" });
-      await roster(motion, "claude-code");
-      await summary.click();
-      await motion.locator("#all-agents").waitFor({ state: "hidden" });
-      await toTop(motion);
-      // No element collides with the central mark after a scroll or resize.
-      for (const width of [1024, 1132, 1280, 1366, 1440]) {
-        await motion.setViewportSize({ width, height: 900 });
-        await checkOpening(motion);
-        await motion.evaluate(() => window.scrollTo({ top: 260, behavior: "instant" }));
-
-        await checkOpening(motion);
-        await toTop(motion);
-
-        await checkOpening(motion);
-      }
-      await openTour(motion);
-      await roster(motion, "claude-code");
-      await motion.locator('.choice input[value="pi"]').click();
-      await roster(motion, "pi");
-      assert.ok((await motion.locator("canvas").count()) <= 1);
-      await bring(motion, ".feature-grid");
-
-      await roster(motion, "pi");
-      // A block that takes focus arrives at once, however far from the window it is: the keyboard
-      // gets to a control before the scroll has brought its block in, and the browser shows what
-      // takes focus only just inside the window.
-      const blocksOf = () =>
-        motion.evaluate(() => {
-          const arrivals = [];
-          for (
-            let block = document.querySelector(".close-actions a").closest("[data-reveal]");
-            block;
-            block = block.parentElement?.closest("[data-reveal]") ?? null
-          )
-            arrivals.push(block.hasAttribute("data-revealed"));
-          return arrivals;
-        });
-      assert.deepEqual(await blocksOf(), [false], "the close waits below the window");
-      await motion.evaluate(() =>
-        document.querySelector(".close-actions a").focus({ preventScroll: true }),
-      );
-      assert.deepEqual(await blocksOf(), [true], "a block that takes focus arrives");
-      await motion.evaluate(() => document.activeElement.blur());
-      await motion.waitForTimeout(1200);
-      await motion.screenshot({ path: join(artifacts, `${name}-motion-hero.png`) });
-      await wingsFly(motion);
-      await storiesPlay(motion);
-      await handoffTurns(motion);
-      await releasesTurn(motion);
-      for (const width of [1440, 2560, 1024, 768, 390, 320]) {
-        await resize(motion, width);
-        await toTop(motion);
-        await roster(motion);
-        assert.ok(await sideways(motion), `the moving home page scrolls sideways at ${width}px`);
-        await headingClear(motion);
-      }
-      await resize(motion, 1440);
-      await workspace(motion);
-      await bring(motion, '[data-model="game"]');
-      await motion.waitForFunction(() => window.studioContext);
-      const contextState = await motion.evaluate(() => window.studioContext);
-      const webgl = contextState === "ready";
-      const drawing = motion.locator(".scene-art .scene-drawing");
-      if (!webgl) {
-        assert.equal(await motion.locator("[data-painted],canvas.studio").count(), 0);
-        assert.equal(await drawing.isVisible(), true);
-        assert.equal(await motion.locator(".replay").isVisible(), false);
-        // WebKit reports the loss at creation as a console error. Allow only that one.
-        const loss = motionFailures.indexOf("WebGL: context lost.");
-        if (name === "webkit" && contextState === "lost" && loss !== -1)
-          motionFailures.splice(loss, 1);
-      } else {
-        assert.equal(await motion.locator('canvas.studio[aria-hidden="true"]').count(), 1);
-        const replay = motion.getByRole("button", { name: "Replay jump" });
-        await motion.locator('[data-model="game"][data-painted]').waitFor({ state: "attached" });
-        await inspectFrame(motion);
-        await replay.click();
-        assert.equal(await motion.locator(".reel input:checked").count(), 0);
-
-        assert.equal(await motion.locator("canvas.studio").count(), 1);
-        await motion.locator("#games").evaluate((el) => (el.closest("details").open = false));
-        await bring(motion, ".close-actions");
-        await motion.locator("canvas.studio").waitFor({ state: "hidden" });
-        await motion.locator("#games").evaluate((el) => (el.closest("details").open = true));
-      }
-      await travel(motion);
-      assert.ok(await sideways(motion), "the moving home page scrolls sideways at its foot");
-      await arrived(motion);
-      await motion.waitForFunction(() =>
-        [...document.querySelectorAll(".trust-art .boil-take path[pathLength]")].every(
-          (line) => Number.parseFloat(getComputedStyle(line).strokeDashoffset) === 0,
-        ),
-      );
-
-      await motion.evaluate(() => {
-        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      assert.ok(await motion.evaluate(() => document.documentElement.hasAttribute("data-hidden")));
-      await motion.evaluate(() => {
-        delete document.hidden;
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      await motion.waitForFunction(
-        () =>
-          !document.documentElement.hasAttribute("data-hidden") &&
-          document
-            .getAnimations()
-            .every(
-              (animation) =>
-                animation.playState !== "running" ||
-                !(animation instanceof CSSAnimation) ||
-                (animation.animationName !== "boil" &&
-                  animation.effect.getComputedTiming().iterations !== Infinity),
-            ),
-        null,
-        { timeout: 6000 },
-      );
-      await roster(motion, "pi");
-      await motion.mouse.move(0, 0);
-      await motion.waitForTimeout(1600);
-      await audit(motion, "the home page with motion, under a light system");
-      await bring(motion, ".close-actions");
-      await motion.screenshot({ path: join(artifacts, `${name}-motion-end.png`) });
-      await resize(motion, 390, 844);
-      await toTop(motion);
-      await motion.waitForTimeout(600);
-      await motion.screenshot({ path: join(artifacts, `${name}-motion-mobile.png`) });
-      assert.ok(await sideways(motion), "the moving home page scrolls sideways at 390px");
-      if (webgl) {
-        await motion
-          .locator("canvas.studio")
-          .evaluate((canvas) => canvas.dispatchEvent(new Event("webglcontextlost")));
-        assert.equal(await motion.locator("[data-painted],canvas.studio").count(), 0);
-        assert.equal(await motion.locator(".replay").isVisible(), false);
-        assert.equal(await drawing.isVisible(), true);
-      }
-      await toTop(motion);
-      await chooseSecond(motion, ".faq-item", 105);
-      await motion.locator(".choice").first().hover();
-      await motion.emulateMedia({ reducedMotion: "reduce" });
-      await motion.waitForFunction(
-        () => !document.getAnimations().some((effect) => effect.playState === "running"),
-        null,
-        { timeout: 1500 },
-      );
-      await wingsRest(motion, html);
-      assert.deepEqual(motionFailures, []);
-      // A glide reaches the part it set out for, and the page then stands. On a page just opened
-      // the blocks on the way arrive as the glide passes them, rising into place by transform.
-      // WebKit's scroll anchoring followed such a block as if the layout had moved: it crept the
-      // page after it stopped and ended a glide part of the way, until the page opted out of
-      // anchoring (base.css). On macOS that needed a pointer in the page, so there is one.
-      const gliding = await moving.newPage();
-      await gliding.route("**/*", (route) =>
-        route.request().url().startsWith(base) ? route.continue() : route.abort(),
-      );
-      await gliding.goto(base);
-      await gliding.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
-      await gliding.mouse.move(40, 450);
-      await gliding.mouse.move(0, 0);
-      const rested = await glideTo(gliding, ".releases");
-      await toTop(gliding);
-      await bring(gliding, ".releases");
-      const chapterAt = await gliding.evaluate(() => Math.round(window.scrollY));
-      assert.ok(Math.abs(chapterAt - rested) <= 2, "the glide lands on the releases");
-      await wingsElsewhere(gliding, base);
-      await moving.close();
-      const nojs = await browser.newContext({ javaScriptEnabled: false, colorScheme: "light" });
-      const staticPage = await nojs.newPage();
-      // Native agent selection and feature groups also work without scripts.
-      await staticPage.goto(base);
-      assert.equal(await staticPage.locator(".agent-lap:visible").count(), 1);
-      assert.equal(await staticPage.locator(".agent-strip button").count(), 0);
-      assert.equal(await staticPage.locator(".footer-top").getAttribute("href"), "#main");
-      assert.equal(await staticPage.locator("#faq summary:visible").count(), 10);
-      await openTour(staticPage);
-      for (const width of [1440, 390]) {
-        await resize(staticPage, width);
-        await roster(staticPage, "claude-code");
-      }
-      await resize(staticPage, 1440);
-      await checkOpening(staticPage);
-      await staticPage.locator('.choice input[value="grok"]').click();
-      await roster(staticPage, "grok");
-      await workspace(staticPage);
-      assert.equal(await staticPage.locator("canvas").count(), 0);
-      assert.equal(
-        await staticPage.evaluate(
-          () =>
-            [
-              ...document.querySelectorAll(
-                "[data-reveal], .word-in, .boil-take:first-of-type, .boil .dot",
-              ),
-            ].filter((element) => getComputedStyle(element).opacity !== "1").length,
-        ),
-        0,
-        "nothing waits for a script to arrive",
-      );
-      assert.equal(await staticPage.locator(".transfer .thread-sketch:visible").count(), 2);
-      assert.ok(await staticPage.locator(".hero-wing .wing").isVisible());
-      await handoffTurns(staticPage);
-      await releasesTurn(staticPage);
-      assert.equal(
-        await staticPage.locator(".goal-press:visible, .answer-press:visible").count(),
-        0,
-      );
-      assert.equal(await staticPage.locator("details.faq-item[open]").count(), 1);
-      await resize(staticPage, 390, 844);
-      // Check the destination without depending on animation frames in a script-free context.
-      await staticPage.emulateMedia({ reducedMotion: "reduce" });
-      await toTop(staticPage);
-      await staticPage.locator(".nav-menu-button").click();
-      assert.equal(
-        await staticPage.locator(".nav-sheet").evaluate((sheet) => sheet.offsetWidth),
-        await staticPage.evaluate(() => window.innerWidth),
-      );
-      await staticPage.locator(".nav-sheet summary").first().click();
-      await staticPage.locator('.nav-sheet a[href="/#features"]').click();
-      await staticPage.waitForURL("**/#features");
-      const title = await staticPage.locator("#features-title").boundingBox();
-      assert.ok(title.y >= 0 && title.y + title.height <= 844, "Features is in view");
-      await inspectFrame(staticPage);
-      assert.equal(await staticPage.locator(".rooftop").isVisible(), false);
-      const sheet = await staticPage.locator(".nav-sheet").boundingBox();
-      assert.ok(sheet.y + sheet.height < 0, "the open menu has scrolled away");
-      for (const path of ["admin", "remote"]) {
-        await staticPage.goto(`${base}/${path}`);
-        await staticPage.getByText(/This page needs JavaScript/).waitFor();
-        assert.equal(await staticPage.locator(".script-loading").isVisible(), false, path);
-        if (path === "remote") {
-          assert.equal(
-            await staticPage
-              .locator(".remote")
-              .evaluate((el) => getComputedStyle(el).backgroundColor),
-            "rgb(19, 18, 17)",
-            "the unpaired recovery screen stays dark under a light system",
-          );
-        }
-      }
-      await staticPage.goto(`${base}/download`);
-      // Without scripts the page names every system, and every installer once one is published.
-      for (const name of ["Windows", "macOS", "Linux"])
-        await staticPage.getByRole("heading", { name, exact: true }).waitFor();
-      if (release)
-        for (const download of release.downloads)
-          assert.equal(
-            await staticPage
-              .getByRole("link", { name: `Download ${download.label}`, exact: true })
-              .getAttribute("href"),
-            `/get/v${release.version}/${download.file}`,
-          );
-      // The appearance needs no script: dark, under a system that asks for light.
-      assert.equal(await pageColour(staticPage), PAGE);
-      // And a page that is not there says so without one.
-      await staticPage.goto(`${base}/no-such-page`);
-      await staticPage
-        .getByRole("heading", { level: 1, name: "This page does not exist. It may have moved." })
-        .waitFor();
-      await nojs.close();
-      await context.close();
-      console.log(
-        `${name}: dark, responsive, motion and stillness, no-JS, agents, 404, keyboard and accessibility passed`,
-      );
-    } finally {
-      await browser.close();
     }
   }
 } finally {

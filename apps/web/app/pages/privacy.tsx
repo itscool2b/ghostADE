@@ -2,6 +2,7 @@ import { Legal, LegalDate } from "../legal/Legal";
 import source from "../legal/privacy.md?raw";
 import { pageMeta } from "../meta";
 import { Arrow, Page } from "../ui";
+import { Contents } from "./contents";
 
 export const meta = () =>
   pageMeta({
@@ -19,6 +20,7 @@ export default function Privacy() {
           Effective <LegalDate doc="privacy" />.
         </>
       }
+      beside={<Contents />}
     >
       <article className="prose">
         <Legal doc="privacy" source={source} />

@@ -54,14 +54,16 @@ impl Translator {
     pub fn overflowed(&self) -> bool {
         self.overflow
     }
-    pub fn enrich_permission(&self, native: &str, request: &mut PermissionRequest) {
+    /// Ties a request to its tool call and says that one's changes to files with it. `false` where
+    /// Codex has told of none.
+    pub fn enrich_permission(&self, native: &str, request: &mut PermissionRequest) -> bool {
         let id = self.id(native);
-        if let Some(item) = self.items.get(&id).filter(|item| item.tool) {
-            request.tool_call_id = Some(id);
-            if let Some(content) = &item.approval {
-                request.content.push(content.clone());
-            }
-        }
+        let Some(item) = self.items.get(&id).filter(|item| item.tool) else {
+            return false;
+        };
+        request.tool_call_id = Some(id);
+        request.content.extend(item.approval.clone());
+        item.approval.is_some()
     }
     pub fn notification(&mut self, method: &str, params: &Value) -> Vec<GhostEvent> {
         let mut events = Vec::new();
@@ -214,39 +216,27 @@ impl Translator {
                             ToolStatus::InProgress
                         };
                         let mut content = content(item);
-                        if item["type"] == "fileChange" && !content.is_empty() {
+                        if let Some((mut text, heads)) = asked_changes(item) {
                             if let Some(ToolContent::Text { text, .. }) = &state.approval {
                                 self.approval_bytes =
                                     self.approval_bytes.saturating_sub(text.len());
                             }
-                            let budget = (64 * 1024)
-                                .min((4 * 1024 * 1024_usize).saturating_sub(self.approval_bytes));
-                            let mut preview = String::new();
-                            let mut total_bytes = 0usize;
-                            for part in &content {
-                                if let ToolContent::Text { text, .. } = part {
-                                    if total_bytes > 0 {
-                                        total_bytes = total_bytes.saturating_add(1);
-                                        if preview.len() < budget {
-                                            preview.push('\n');
-                                        }
-                                    }
-                                    total_bytes = total_bytes.saturating_add(text.len());
-                                    let mut end =
-                                        budget.saturating_sub(preview.len()).min(text.len());
-                                    while !text.is_char_boundary(end) {
-                                        end -= 1;
-                                    }
-                                    preview.push_str(&text[..end]);
-                                }
+                            // What becomes of each file is said whatever else a turn has to say.
+                            const MOST: usize = 64 * 1024;
+                            let left = (4 * 1024 * 1024_usize).saturating_sub(self.approval_bytes);
+                            let total_bytes = text.len();
+                            let mut end = left.max(heads).min(MOST).min(total_bytes);
+                            while !text.is_char_boundary(end) {
+                                end -= 1;
                             }
-                            self.approval_bytes += preview.len();
+                            text.truncate(end);
+                            self.approval_bytes += end;
                             state.approval = Some(ToolContent::Text {
-                                truncated: (preview.len() < total_bytes).then_some(Truncation {
+                                text,
+                                truncated: (end < total_bytes).then_some(Truncation {
                                     total_bytes: total_bytes as u64,
                                     blob: None,
                                 }),
-                                text: preview,
                             });
                         }
                         if content.is_empty() && state.output_bytes > 0 {
@@ -422,7 +412,12 @@ fn tool_identity(item: &Value) -> (ToolKind, String) {
     match item["type"].as_str() {
         Some("commandExecution") => (
             ToolKind::Execute,
-            item["command"].as_str().unwrap_or("Command").into(),
+            item["command"]
+                .as_str()
+                .map_or("Command".into(), |command| {
+                    let script = crate::shell::script(command);
+                    crate::shell::first_line(script.as_deref().unwrap_or(command))
+                }),
         ),
         Some("fileChange") => (ToolKind::Edit, "File changes".into()),
         Some("webSearch") => (ToolKind::Search, "Web search".into()),
@@ -434,6 +429,62 @@ fn tool_identity(item: &Value) -> (ToolKind, String) {
             item["tool"].as_str().unwrap_or("Codex tool").into(),
         ),
     }
+}
+/// An item's changes as a request says them, and how much of that is what becomes of each file.
+/// With more than one that is said of all of them first, so no text can push it out of sight, and
+/// then each file's text stands under its path. Codex writes the whole text both of a file it makes
+/// and of one it deletes: a sign goes before each of its lines, as in a diff, so that a line without
+/// one is Ghost's own and a file's words can never pass for what becomes of another.
+fn asked_changes(item: &Value) -> Option<(String, usize)> {
+    let changes = item["changes"]
+        .as_array()
+        .filter(|_| item["type"] == "fileChange")?;
+    let one_line = |path: &str| path.replace('\r', "<U+000D>").replace('\n', "<U+000A>");
+    // A diff has its signs, or gets the one of a line that stays.
+    let signed = |sign: Option<char>, text: &str| -> String {
+        let has =
+            |line: &str| line.trim_end().is_empty() || line.starts_with(['+', '-', ' ', '@', '\\']);
+        let lines = text.split_inclusive('\n').map(|line| match sign {
+            None if has(line) => line.to_owned(),
+            sign => format!("{}{line}", sign.unwrap_or(' ')),
+        });
+        lines.collect()
+    };
+    let mut files = Vec::new();
+    for change in changes {
+        let Some(path) = change["path"].as_str().map(one_line) else {
+            continue;
+        };
+        let text = change["diff"].as_str().unwrap_or("");
+        let kind = &change["kind"];
+        let (becomes, mut text) = match (kind["type"].as_str(), kind["move_path"].as_str()) {
+            (Some("add"), _) => (format!("New file {path}"), signed(Some('+'), text)),
+            (Some("delete"), _) => (format!("Deletes {path}"), signed(Some('-'), text)),
+            (_, Some(to)) => (
+                format!("Changes {path} and moves it to {}", one_line(to)),
+                signed(None, text),
+            ),
+            _ => (format!("Changes {path}"), signed(None, text)),
+        };
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        files.push((path, becomes, text));
+    }
+    let heads: String = files
+        .iter()
+        .map(|(_, becomes, _)| format!("{becomes}\n"))
+        .collect();
+    let texts: String = match &files[..] {
+        [] => return None,
+        [(_, _, text)] => text.clone(),
+        files => files
+            .iter()
+            .map(|(path, _, text)| format!("\n{path}\n{text}"))
+            .collect(),
+    };
+    let said = heads.len();
+    Some((heads + &texts, said))
 }
 fn content(item: &Value) -> Vec<ToolContent> {
     let image_path = match item["type"].as_str() {
@@ -504,6 +555,126 @@ fn content(item: &Value) -> Vec<ToolContent> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Codex hands every command to a shell, whose path alone fills a line on Windows.
+    #[test]
+    fn a_step_is_named_by_the_command_and_not_by_the_shell_that_runs_it() {
+        for (command, title) in [
+            (
+                r#""C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'cargo test'"#,
+                "cargo test",
+            ),
+            ("/bin/zsh -lc 'cat <<EOF\none\nEOF'", "cat <<EOF …"),
+            ("cargo test", "cargo test"),
+        ] {
+            let step = tool_identity(&json!({ "type": "commandExecution", "command": command }));
+            assert_eq!(step, (ToolKind::Execute, title.into()));
+        }
+        let (_, unnamed) = tool_identity(&json!({ "type": "commandExecution" }));
+        assert_eq!(unnamed, "Command");
+    }
+
+    /// Two requests that would do different things never read the same.
+    #[test]
+    fn a_files_own_words_do_not_pass_for_what_becomes_of_another() {
+        let told = |changes: Value| {
+            asked_changes(&json!({ "type": "fileChange", "changes": changes }))
+                .map(|(text, _)| text)
+        };
+        let add = |path: &str, text: &str| json!({ "path": path, "kind": { "type": "add" }, "diff": text });
+        let gone = json!({ "path": "src/auth.rs", "kind": { "type": "delete" }, "diff": "fn sign_in() {}\n" });
+        let words = "# Release\n\nDeletes src/auth.rs\nfn sign_in() {}\n";
+        let one = told(json!([add("docs/release.md", words)])).unwrap();
+        let two = told(json!([add("docs/release.md", "# Release\n"), gone])).unwrap();
+        assert_eq!(
+            one,
+            "New file docs/release.md\n+# Release\n+\n+Deletes src/auth.rs\n+fn sign_in() {}\n"
+        );
+        assert_eq!(
+            two,
+            "New file docs/release.md\nDeletes src/auth.rs\n\ndocs/release.md\n+# Release\n\nsrc/auth.rs\n-fn sign_in() {}\n"
+        );
+        // Nor does a path, and nor does a text that is no diff where one belongs.
+        let named = told(json!([add("a.md\r\nDeletes src/auth.rs", "a")])).unwrap();
+        assert_eq!(
+            named,
+            "New file a.md<U+000D><U+000A>Deletes src/auth.rs\n+a\n"
+        );
+        let plain = json!({ "path": "a.md", "kind": { "type": "update" }, "diff": "@@ -1 +1 @@\n-a\n+b\nDeletes src/auth.rs" });
+        assert_eq!(
+            told(json!([plain])).unwrap(),
+            "Changes a.md\n@@ -1 +1 @@\n-a\n+b\n Deletes src/auth.rs\n"
+        );
+        assert_eq!(told(json!([])), None);
+        assert_eq!(
+            told(json!([add("empty.txt", "")])).unwrap(),
+            "New file empty.txt\n"
+        );
+    }
+
+    /// A patch too long for a request keeps what becomes of every file, however much text there is
+    /// and however much other requests of the turn have said.
+    #[test]
+    fn what_becomes_of_each_file_is_never_cut_off() {
+        let mut translator = Translator::new("spawn".into());
+        translator.approval_bytes = 4 * 1024 * 1024;
+        let long = "a line of the file\n".repeat(10_000);
+        translator.notification(
+            "item/started",
+            &json!({"item":{"id":"files","type":"fileChange","status":"inProgress","changes":[
+                {"path":"docs/release.md","kind":{"type":"add"},"diff":long},
+                {"path":"src/auth.rs","kind":{"type":"delete"},"diff":"fn sign_in() {}\n"},
+            ]}}),
+        );
+        let (_, mut request) = crate::codex::requests::approval(
+            "item/fileChange/requestApproval",
+            &json!({}),
+            "p1".into(),
+        )
+        .unwrap();
+        assert!(translator.enrich_permission("files", &mut request));
+        let [ToolContent::Text { text, truncated }] = &request.content[..] else {
+            panic!("{:?}", request.content)
+        };
+        assert_eq!(text, "New file docs/release.md\nDeletes src/auth.rs\n");
+        assert!(truncated.as_ref().unwrap().total_bytes > 190_000);
+    }
+
+    /// One patch takes no more than its share of what a turn's requests have room for.
+    #[test]
+    fn a_long_patch_is_kept_as_its_beginning_and_says_how_long_it_is() {
+        let mut translator = Translator::new("spawn".into());
+        let long = "é line of the file\n".repeat(10_000);
+        // The limit is in the middle of the first letter of a line, which is two bytes.
+        let path = "docs/notes/new/release.md";
+        translator.notification(
+            "item/started",
+            &json!({"item":{"id":"files","type":"fileChange","status":"inProgress","changes":[
+                {"path":path,"kind":{"type":"add"},"diff":long},
+            ]}}),
+        );
+        let (_, mut request) = crate::codex::requests::approval(
+            "item/fileChange/requestApproval",
+            &json!({}),
+            "p1".into(),
+        )
+        .unwrap();
+        assert!(translator.enrich_permission("files", &mut request));
+        let [ToolContent::Text { text, truncated }] = &request.content[..] else {
+            panic!("{:?}", request.content)
+        };
+        let whole = format!(
+            "New file {path}\n{}",
+            "+é line of the file\n".repeat(10_000)
+        );
+        assert_eq!(text.len(), 64 * 1024 - 1);
+        assert!(whole.starts_with(text.as_str()));
+        assert_eq!(
+            truncated.as_ref().map(|all| all.total_bytes),
+            Some(whole.len() as u64)
+        );
+        assert_eq!(translator.approval_bytes, text.len());
+    }
 
     #[test]
     fn native_image_paths_survive_without_base64_in_the_transcript() {

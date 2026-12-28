@@ -10,9 +10,12 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
 
 export async function checkComposerFollow(browser, url, engine) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  patience(page);
   try {
     await page.goto(`${url}/?preview=streaming`);
     const field = page.getByRole("textbox", { name: "Message" });
@@ -74,11 +77,11 @@ export async function checkComposerFollow(browser, url, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  const { checkEngines } = await import("./engines.mjs");
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkComposerFollow(browser, process.env.CHECK_URL ?? "http://localhost:1448", engine);
+      await checkComposerFollow(browser, await previewUrl(), engine);
       console.log(`${engine}: typing while a turn streams keeps the transcript still`);
     } finally {
       await browser.close();

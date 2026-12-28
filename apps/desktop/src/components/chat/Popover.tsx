@@ -6,8 +6,8 @@ import { focusPickerChoice } from "./PickerChoices";
  * swaps the platform tooltip for Graphite's (4.6): a small surface-3 label that fades in after
  * 500ms of hover. `onOpenChange` lets a parent follow the open state.
  *
- * The panel rises in as it opens and settles out as it closes (motion.css); focus moves at once,
- * and with reduced motion it simply closes.
+ * The panel grows out of its button as it opens and goes back toward it as it closes (motion.css);
+ * focus moves at once, and with reduced motion it simply opens and closes.
  */
 export function Popover({
   label,
@@ -104,6 +104,7 @@ export function Popover({
       ref={root}
       className={`chat-popover ${className}`}
       onToggle={(event) => {
+        if (event.currentTarget.open) placeByButton(event.currentTarget);
         setOpen(event.currentTarget.open);
         onOpenChange?.(event.currentTarget.open);
       }}
@@ -122,6 +123,51 @@ export function Popover({
       </section>
     </details>
   );
+}
+
+/** What stays clear between a panel that opens down and the window's foot. */
+const ROOM_KEPT = 24;
+
+/** The same over a panel that opens up, and the least it is given: it scrolls. */
+const ROOM_KEPT_ABOVE = 8;
+const ROOM_LEAST = 160;
+
+/** Where what is drawn in `panel` is cut off at its top: by the window, or by a pane around it. */
+function ceiling(panel: HTMLElement): number {
+  for (let around = panel.parentElement; around; around = around.parentElement)
+    if (getComputedStyle(around).overflowY !== "visible")
+      return Math.max(0, around.getBoundingClientRect().top);
+  return 0;
+}
+
+/**
+ * The panel's origin is its button's middle, or the edge of the panel nearest to it.
+ * `--popover-room` is the height left under the button, for a panel that opens down to stay in, and
+ * `--popover-above` the height over the panel's foot, for one that opens up.
+ */
+function placeByButton(details: HTMLDetailsElement): void {
+  const button = details.querySelector(":scope > summary")?.getBoundingClientRect();
+  const panel = details.querySelector<HTMLElement>(":scope > .chat-popover-panel");
+  if (!button || !panel) return;
+  const room = Math.floor(window.innerHeight - button.bottom - ROOM_KEPT);
+  panel.style.setProperty("--popover-room", `${room}px`);
+  // Where the panel is laid out, not where its own arrival draws it.
+  let [left, top] = [panel.offsetLeft, panel.offsetTop];
+  if (panel.offsetParent) {
+    const ground = panel.offsetParent.getBoundingClientRect();
+    left += ground.left + panel.offsetParent.clientLeft;
+    top += ground.top + panel.offsetParent.clientTop;
+  }
+  const foot = top + panel.offsetHeight;
+  if (foot <= button.bottom) {
+    const above = Math.max(ROOM_LEAST, Math.floor(foot - ceiling(panel) - ROOM_KEPT_ABOVE));
+    panel.style.setProperty("--popover-above", `${above}px`);
+    top = foot - panel.offsetHeight;
+  }
+  const within = (value: number, size: number) => Math.round(Math.min(Math.max(value, 0), size));
+  const x = within(button.left + button.width / 2 - left, panel.offsetWidth);
+  const y = within(button.top + button.height / 2 - top, panel.offsetHeight);
+  panel.style.transformOrigin = `${x}px ${y}px`;
 }
 
 function closing(details: HTMLDetailsElement): boolean {

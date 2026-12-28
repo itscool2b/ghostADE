@@ -13,6 +13,7 @@ import {
 import { KeysDrawing } from "../art/Drawings";
 import { RowMenu } from "../RowMenu";
 import { Card, Empty, Fold, Notice, Section } from "../settings/SettingsRow";
+import { Awaited } from "../whole";
 import { savedWords, VariableForm } from "./VariableForm";
 
 /** What the tab's form is doing: nothing, adding a variable, or replacing one's value. */
@@ -158,9 +159,12 @@ export function VariablesTab({
         </button>
       </Notice>
     ) : (
-      <p className="project-panel-quiet" role="status" aria-busy="true">
-        Reading the variables
-      </p>
+      // The page waits for these too: their count is on the tab.
+      <Awaited>
+        <p className="project-panel-quiet g-slow" role="status" aria-busy="true">
+          Reading the variables
+        </p>
+      </Awaited>
     );
 
   const now = Date.now();

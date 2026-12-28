@@ -3,6 +3,7 @@ import "../styles.css";
 import "../ui-tokens.css";
 import "../shell.css";
 import "../components/setup/setup.css";
+import "./alone";
 import { createRoot } from "react-dom/client";
 import type { AgentInstallations as Installations } from "../bindings";
 import { AgentInstallations } from "../components/setup/AgentInstallations";

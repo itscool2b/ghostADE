@@ -1,10 +1,11 @@
 public import CoreGraphics
 public import SwiftUI
 
-/// Reads SVG path data into a SwiftUI `Path`. It takes the commands the stored marks and the wing
-/// use, M L H V C Z and their relative forms, with SVG's number grammar (signs, leading dots,
-/// exponents, numbers run together as in `l.2.4`), commas or whitespace between numbers, and
-/// repeated arguments (after M they are lines). Anything else is an error, never a guess.
+/// Reads SVG path data into a SwiftUI `Path`. It takes the commands the stored marks, the ghost and
+/// its lettering use, M L H V C Q Z and their relative forms, with SVG's number grammar (signs,
+/// leading dots, exponents, numbers run together as in `l.2.4`), commas or whitespace between
+/// numbers, and repeated arguments (after M they are lines). Anything else is an error, never a
+/// guess.
 public enum SVGPathParser {
     /// Why path data was refused, and where.
     public struct Failure: Error, Sendable, Equatable, CustomStringConvertible {
@@ -19,17 +20,24 @@ public enum SVGPathParser {
     public enum Command: Sendable, Equatable {
         case move(CGPoint)
         case line(CGPoint)
+        case quad(to: CGPoint, control: CGPoint)
         case curve(to: CGPoint, control1: CGPoint, control2: CGPoint)
         case close
     }
 
     /// The path data as a `Path`.
     public static func path(_ data: String) throws -> Path {
+        try path(commands(data))
+    }
+
+    /// Drawing steps as a `Path`.
+    public static func path(_ commands: [Command]) -> Path {
         var path = Path()
-        for command in try commands(data) {
+        for command in commands {
             switch command {
             case .move(let point): path.move(to: point)
             case .line(let point): path.addLine(to: point)
+            case .quad(let to, let control): path.addQuadCurve(to: to, control: control)
             case .curve(let to, let control1, let control2): path.addCurve(to: to, control1: control1, control2: control2)
             case .close: path.closeSubpath()
             }
@@ -84,6 +92,11 @@ public enum SVGPathParser {
                 let y = try reader.number()
                 current = CGPoint(x: current.x, y: relative ? current.y + y : y)
                 commands.append(.line(current))
+            case ascii("q"):
+                let control = point(try reader.number(), try reader.number())
+                let to = point(try reader.number(), try reader.number())
+                current = to
+                commands.append(.quad(to: to, control: control))
             case ascii("c"):
                 let c1 = point(try reader.number(), try reader.number())
                 let c2 = point(try reader.number(), try reader.number())

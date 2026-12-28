@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Availability } from "../../bindings";
+import { agentVersion } from "../../lib/format";
 import { type InstallApi, InstallApiContext, installApi } from "../../lib/setup-actions/api";
 import type { AgentInstallReview } from "../../lib/setup-actions/bindings";
 import type { TerminalTransport } from "../../lib/terminal";
@@ -17,7 +18,8 @@ export function installVerdict(
   found: Availability | undefined,
 ): SheetVerdict {
   if (found?.state === "ready") {
-    return { ok: true, message: `${found.version ?? agentName} is ready. Sign in is next.` };
+    const version = found.version ? ` ${agentVersion(agentName, found.version)}` : "";
+    return { ok: true, message: `${agentName}${version} is ready. Sign in is next.` };
   }
   if (exitCode !== 0) {
     return {
@@ -54,6 +56,7 @@ export function InstallAgent({
   ariaLabel,
   className = "g-button g-button-outline g-button-28",
   onError,
+  onSheet,
 }: {
   readonly agentId: string;
   readonly agentName: string;
@@ -68,6 +71,12 @@ export function InstallAgent({
   readonly className?: string;
   /** Where a failed review is reported; without it the reason shows under the button. */
   readonly onError?: (message: string) => void;
+  /**
+   * Its sheet opened or closed. Whoever shows this only for a missing agent keeps it while the
+   * sheet is open: the installation itself makes the agent there, and the sheet would go with its
+   * button before it has said how it went.
+   */
+  readonly onSheet?: (open: boolean) => void;
 }) {
   const provided = useContext(InstallApiContext);
   const api = given ?? provided ?? installApi;
@@ -82,8 +91,20 @@ export function InstallAgent({
   const attempts = useRef(0);
   // Whether the finished installation was already checked, so closing does not detect again.
   const checked = useRef(false);
-  const latest = useRef({ availability, onRefresh });
-  latest.current = { availability, onRefresh };
+  const latest = useRef({ availability, onRefresh, onSheet });
+  latest.current = { availability, onRefresh, onSheet };
+  const sheet = review !== null;
+  // Told of a change only. "Closed" said as this appears had the agent's menu close and take the
+  // keyboard, from somebody who was typing.
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current === sheet) return;
+    told.current = sheet;
+    latest.current.onSheet?.(sheet);
+  }, [sheet]);
+  // Called once React has drawn what was there when it was set.
+  const [drawn, setDrawn] = useState<{ tell: () => void } | null>(null);
+  useEffect(() => drawn?.tell(), [drawn]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -124,20 +145,22 @@ export function InstallAgent({
     } catch {
       refreshed = false;
     }
-    // The row draws what detection found before this reads it.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The row draws what detection found before this reads it. WebKit before 26 let a timer go
+    // first, and an agent that had just been installed was called one Ghost cannot start.
+    await new Promise<void>((tell) => setDrawn({ tell }));
     checked.current = true;
     return installVerdict(agentName, exitCode, refreshed, latest.current.availability);
   };
 
   return (
     <>
+      {/* Off, but still focusable: the sheet gives the keyboard back to the button it came from. */}
       <button
         type="button"
         className={className}
-        disabled={pending}
+        aria-disabled={pending || undefined}
         aria-label={ariaLabel}
-        onClick={open}
+        onClick={pending ? undefined : open}
       >
         {pending ? "Preparing…" : label}
       </button>

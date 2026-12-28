@@ -83,7 +83,8 @@ export function DeleteDataDialog({
     <Modal
       title={review?.scope === "data_folder" ? "Delete this data folder" : "Delete all Ghost data"}
       size="md"
-      className="delete-data-dialog"
+      className="delete-data-dialog g-dialog-stepped"
+      waits={phase === "loading" && review === null}
       closeDisabled={busy}
       onClose={onClose}
     >
@@ -142,7 +143,7 @@ export function DeleteDataBody({
     return (
       <div className="delete-data" data-testid="delete-data">
         {phase === "loading" ? (
-          <p className="delete-data-lead" role="status">
+          <p className="delete-data-lead g-slow" role="status">
             Reading what Ghost keeps on this device…
           </p>
         ) : null}

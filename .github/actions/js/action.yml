@@ -1,0 +1,29 @@
+# Node.js, pnpm and the workspace's packages, the same in every job that needs them.
+#
+# Nothing here is kept between runs. A copy of pnpm's store took GitHub's Macs 80 to 110 seconds to
+# fetch, where installing without one takes 50; on Linux and Windows it saved five. Each branch and tag
+# kept a copy of its own, and by 27 December 2026 they were 24 of the repository's 27 caches, had
+# filled its 10 GB and pushed Publish's builds out.
+name: JavaScript
+description: Node.js, pnpm and the workspace's packages
+inputs:
+  packages:
+    description: Whether pnpm and the packages are wanted too, or Node.js alone
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Set up pnpm
+      if: inputs.packages == 'true'
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        # On a Mac, Node up to 24.22.1 dies of a fetch whose connection is reset (nodejs/undici#6075).
+        node-version: ">=24.22.2 <25"
+
+    - name: Install JS dependencies
+      if: inputs.packages == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

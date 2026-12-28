@@ -95,7 +95,7 @@ final class AppModel {
         do {
             try backend.computers.paired(
                 credential, hostName: mock.hostName, site: "https://onghost.dev",
-                look: Look(theme: "claude", appearance: "dark"), features: ["pickers", "inbox", "search"])
+                look: Look(theme: "aura", appearance: "system"), features: ["pickers", "inbox", "search"])
         } catch {
             demoLog.error("the demo did not pair: \(String(describing: error), privacy: .public)")
         }

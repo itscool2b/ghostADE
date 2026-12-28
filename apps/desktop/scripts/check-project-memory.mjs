@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import AxeBuilder from "./audit.mjs";
 import { choose, labels } from "./choose.mjs";
 import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /**
  * Project memory is a short brief, a list of notes and one switch, with no history, proposals or
@@ -23,7 +25,7 @@ export async function checkProjectMemory(browser, url, out, engine) {
     const page = await context.newPage();
     patience(page, 12000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const editor = page.getByRole("textbox", { name: "Markdown", exact: true });
     const save = page.getByRole("button", { name: "Save", exact: true });
     const discard = page.getByRole("button", { name: "Discard", exact: true });
@@ -309,13 +311,13 @@ export async function checkProjectMemory(browser, url, out, engine) {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
-  const out = resolve("target/project-memory-browser");
+  const { checkEngines } = await import("./engines.mjs");
+  const out = fileURLToPath(new URL("../../../target/project-memory-browser", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
-      await checkProjectMemory(browser, process.argv[2] ?? "http://127.0.0.1:1464", out, engine);
+      await checkProjectMemory(browser, process.argv[2] ?? (await previewUrl()), out, engine);
       console.log(`${engine}: project memory browser fixtures passed`);
     } finally {
       await browser.close();

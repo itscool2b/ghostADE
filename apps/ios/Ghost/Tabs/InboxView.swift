@@ -1,6 +1,7 @@
 import LocalAuthentication
 import GhostClient
 import GhostMarks
+import GhostTranscript
 import GhostWire
 import SwiftUI
 
@@ -177,16 +178,23 @@ struct StateBanner: View {
     var body: some View {
         switch computer.phase {
         case .away:
-            Label {
-                Text("\(computer.hostName.isEmpty ? "Your computer" : computer.hostName) is not answering. Open Ghost there, and check it is awake and online. This connects by itself when it is back.")
-            } icon: {
-                Image(systemName: "moon.zzz")
+            HStack(spacing: 14) {
+                // The computer is away, and the ghost sleeps until it is back.
+                LivingGhost(.asleep)
+                    .frame(width: 44, height: 44 / GhostLogo.aspectRatio)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(computer.hostName.isEmpty ? "Your computer" : computer.hostName) is not answering")
+                        .ghostFont(.rowTitle)
+                        .foregroundStyle(style.fg1)
+                    Text("Open Ghost there, and check it is awake and online. This connects by itself when it is back.")
+                        .ghostFont(.meta)
+                        .foregroundStyle(style.fg2)
+                }
             }
-            .ghostFont(.meta)
-            .foregroundStyle(style.fg1)
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.amberTint, in: .rect(cornerRadius: 16))
+            .card()
+            .accessibilityElement(children: .combine)
         case .ended(let reason, let refused):
             VStack(alignment: .leading, spacing: 12) {
                 Text(reason).ghostFont(.meta).foregroundStyle(style.fg1)
@@ -200,7 +208,7 @@ struct StateBanner: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.redTint, in: .rect(cornerRadius: 16))
+            .failureCard()
         default:
             if let problem = computer.problem {
                 Text(problem).ghostFont(.meta).foregroundStyle(style.red)
@@ -226,7 +234,8 @@ struct RequestCard: View {
         let ask = computer.asking(chat.chat.id)?.request
         VStack(alignment: .leading, spacing: 12) {
             Button(action: open) {
-                ChatRow(chat: chat, project: computer.project(chat.projectId)?.name)
+                // Two points of room make its two lines the 44 a finger needs.
+                ChatRow(chat: chat, project: computer.project(chat.projectId)?.name, inset: 2)
             }
             .buttonStyle(.plain)
             if let ask {
@@ -234,7 +243,13 @@ struct RequestCard: View {
                 Text(ask.kind == "permission" ? "Waiting on you" : "A question for you")
                     .ghostFont(.ui(13, weight: .medium))
                     .foregroundStyle(style.fg1)
-                InlineCode(text: ask.title)
+                if ask.kind == "permission" {
+                    let rest = askedRest(ask)
+                    AskedView(request: request(ask), rest: rest.rows, missing: rest.missing)
+                } else {
+                    // The chat has the rest of a long one, and its answers.
+                    Text(seen(ask.title)).ghostFont(.prose).foregroundStyle(style.fg1).lineLimit(12)
+                }
                 if ask.kind == "permission", let options = ask.options, !options.isEmpty {
                     // Side by side at the usual text sizes; one per row once text grows, so no
                     // answer is ever cut short.
@@ -257,13 +272,18 @@ struct RequestCard: View {
             }
         }
         .padding(14)
-        .background(style.raised, in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(style.lineStrong, lineWidth: 1))
+        .askingCard()
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
     }
 
+    /// What a permission asks, as the chat's own card holds it.
+    private func request(_ ask: InboxSnapshot.Request) -> PermissionRequest {
+        let input = ask.command.map { JSONValue.object(["command": .string($0)]) }
+        return PermissionRequest(requestId: ask.id, title: ask.title, rawInput: input, options: [])
+    }
+
     private func choices(_ ask: InboxSnapshot.Request, _ options: [PermissionOption], fit: Bool) -> some View {
-        ForEach(options.prefix(4)) { option in
+        ForEach(options) { option in
             Button {
                 Task { await answer(ask, option.optionId) }
             } label: {
@@ -271,24 +291,25 @@ struct RequestCard: View {
                     if answering == option.optionId {
                         ProgressView()
                     } else {
-                        Text(option.label)
+                        Text(seen(option.label))
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: fit, vertical: true)
                     }
                 }
                 .ghostFont(.ui(14, weight: .medium))
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(option.kind == .allowOnce ? style.onPrimary : style.fg1)
+                .onButton(filled: option.kind == .allowOnce)
             }
             // One filled answer per card, Allow once, as on the desktop.
             .answerStyle(acts: option.kind == .allowOnce)
+            .answerShape()
             .disabled(answering != nil)
         }
     }
 
     private func answer(_ ask: InboxSnapshot.Request, _ option: String) async {
-        let allows = ask.options?.first { $0.optionId == option }?.kind.allows ?? false
-        if allows, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
+        let rejects = ask.options?.rejects(option) ?? false
+        if !rejects, model.settings.faceIdToApprove, !(await Authenticator.confirm("Allow what the agent asks")) {
             return
         }
         answering = option
@@ -302,22 +323,6 @@ struct RequestCard: View {
     }
 }
 
-/// A command or a path, set as code.
-struct InlineCode: View {
-    @Environment(\.style) private var style
-    let text: String
-    var body: some View {
-        Text(text.replacingOccurrences(of: "`", with: ""))
-            .ghostFont(.code)
-            .foregroundStyle(style.codeText)
-            .lineLimit(4)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.codeBackground, in: .rect(cornerRadius: 10))
-    }
-}
-
 /// A row while the first overview is on its way.
 struct SkeletonRow: View {
     @Environment(\.style) private var style
@@ -326,7 +331,7 @@ struct SkeletonRow: View {
             RoundedRectangle(cornerRadius: 7).fill(style.control).frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 6) {
                 RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 190, height: 12)
-                RoundedRectangle(cornerRadius: 4).fill(style.card).frame(width: 120, height: 10)
+                RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 120, height: 10)
             }
         }
         .padding(.vertical, 12)
@@ -342,7 +347,7 @@ struct EmptyInbox: View {
     @Binding var newWork: Bool
     var body: some View {
         EmptyState(
-            drawing: .chat, title: "Nothing needs you",
+            drawing: .bell, title: "Nothing needs you",
             line: "No agent is working or waiting. Start one from here.",
             actionTitle: "New chat"
         ) { newWork = true }

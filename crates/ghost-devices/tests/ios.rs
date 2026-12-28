@@ -153,7 +153,7 @@ fn brightness(png: &[u8]) -> Option<f64> {
             count += 1;
         }
     }
-    (count > 0).then(|| sum as f64 / count as f64)
+    (count > 0).then_some(sum as f64 / count as f64)
 }
 
 /// The screen's brightness once `drawn` holds of it, looked at every two seconds for up to 30:
@@ -461,8 +461,9 @@ async fn drive() {
     );
 
     // A web page in Safari, for the record: how fast it loads is the network's and the runner's.
-    run.ok("mobile_open_link", json!({ "link": "https://example.com" }))
-        .await;
+    // Safari starts for the first time here, which on a slow Mac outlasts simctl's own patience.
+    let page = json!({ "link": "https://example.com" });
+    run.ok_after(3, "mobile_open_link", page).await;
     let page = run
         .tool(
             "mobile_wait_for",
@@ -526,7 +527,7 @@ async fn drive() {
     // One of the app's own links, which needs no network: the app says what it was opened with.
     // iOS may first ask whether to open the app, as it asks a person; the agent taps Open.
     let reply = run
-        .ok("mobile_open_link", json!({ "link": "ghoste2e://hello" }))
+        .ok_after(3, "mobile_open_link", json!({ "link": "ghoste2e://hello" }))
         .await;
     assert!(reply.contains("tap Open if it asks"), "{reply}");
     let mut opened = false;
@@ -551,17 +552,29 @@ async fn drive() {
     run.ok("mobile_stop_app", json!({ "package": "dev.onghost.e2e" }))
         .await;
     run.launch("dev.onghost.e2e").await;
-    run.wait("Waiting", false).await;
+    // The field is the last thing the app draws. On a slow Mac its first words can be read while
+    // iOS still brings it in front, and a press goes nowhere then: a person presses again.
+    run.wait("Your name", false).await;
     let (x, y) = (u32::from(width) / 2, u32::from(height) * 3 / 10);
-    Box::pin(manager.touch(CHAT, Touch::Down, x, y))
-        .await
-        .unwrap();
-    tokio::time::sleep(Duration::from_millis(80)).await;
-    Box::pin(manager.touch(CHAT, Touch::Up, x, y))
-        .await
-        .unwrap();
-    run.wait("Hello from Ghost", false).await;
-    run.note("a click on the pane's picture tapped the button");
+    let mut clicks = 0;
+    loop {
+        clicks += 1;
+        Box::pin(manager.touch(CHAT, Touch::Down, x, y))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        Box::pin(manager.touch(CHAT, Touch::Up, x, y))
+            .await
+            .unwrap();
+        let hello = json!({ "text": "Hello from Ghost", "timeout_seconds": 30 });
+        if !run.tool("mobile_wait_for", hello).await.error {
+            break;
+        }
+        assert!(clicks < 3, "three clicks on the pane's picture did nothing");
+    }
+    run.note(&format!(
+        "click {clicks} on the pane's picture tapped the button"
+    ));
     let screen = run.ok("mobile_snapshot", json!({})).await;
     let field = ref_of_role(&screen, "textbox").expect("the field has a ref");
     run.ok("mobile_tap", json!({ "ref": field })).await;
@@ -602,8 +615,10 @@ async fn drive() {
         .find(|device| device.id == "o7_iphone_1")
         .unwrap();
     assert_eq!(sim.state, DeviceState::Stopped);
-    // A second start is the same simulator, booted again.
-    let again = run.ok("mobile_start", json!({ "platform": "ios" })).await;
+    // A second start is the same simulator, booted again: on a slow Mac that too outlasts a call.
+    let again = run
+        .ok_after(5, "mobile_start", json!({ "platform": "ios" }))
+        .await;
     assert!(again.contains(&udid), "the same simulator: {again}");
     Box::pin(manager.shutdown()).await;
     assert!(

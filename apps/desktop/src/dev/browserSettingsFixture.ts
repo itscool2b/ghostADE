@@ -51,6 +51,7 @@ export function createBrowserSettingsFixture(status: Partial<BrowserStatus> = {}
     zoom: refuse,
     devtools: refuse,
     focus: refuse,
+    takeKeyboard: refuse,
     annotate: refuse,
     pickAt: refuse,
     suggest: async () => [],

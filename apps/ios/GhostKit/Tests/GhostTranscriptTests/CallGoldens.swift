@@ -129,6 +129,7 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "toolDisplayStatus":
         return .string(
             toolDisplayStatus(try a[0].arg(ToolItem.self), end: try a[1].optional(TurnEnd.self), live: try a[2].flag).rawValue)
+    case "outcome": return .string(outcome(try a[0].arg(PermissionItem.self)).rawValue)
     case "hasProcess": return .bool(hasProcess(try a[0].arg(SessionStatus.self)))
     case "stopReasonLabel": return .string(stopReasonLabel(try a[0].arg(TurnEnd.self)))
     case "shownThought": return .bool(shownThought(try a[0].arg(ThoughtItem.self), thinking: try a[1].flag))
@@ -141,6 +142,15 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "parseTitle": return try .golden(parseTitle(try a[0].text, kind: try a[1].arg(ToolKind.self)))
     case "toolsSummary": return .string(toolsSummary(try a[0].arg([GroupedTool].self)))
     case "groupResult": return try .golden(groupResult(try a[0].arg([GroupedTool].self)))
+
+    // chat/asked.ts
+    case "asked": return try .golden(asked(try a[0].arg(PermissionRequest.self)))
+    case "askedContent": return try .golden(askedContent(try a[0].arg(PermissionRequest.self)))
+    case "askedPrompt": return try .golden(askedPrompt(try a[0].arg(UiPrompt.self)))
+    case "askedParts":
+        let parts = askedParts(try a[0].text)
+        return .array([.string(parts.asked), .golden(parts.rest)])
+    case "seen": return .string(seen(try a[0].text))
 
     // chat/toolDetails.ts
     case "toolInput": return try .golden(toolInput(try a[0].arg(ToolItem.self)))
@@ -166,9 +176,12 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "permissionResolutionLabel":
         return .string(
             permissionResolutionLabel(try a[0].arg(PermissionResolution.self), options: try a[1].arg([PermissionOption].self)))
-    case "answerLabel": return .string(answerLabel(try a[0].arg(UiAnswer.self), prompt: try a[1].arg(UiPrompt.self)))
-    case "questionResolutionLabel":
-        return .string(questionResolutionLabel(try a[0].arg(QuestionResolution.self), prompt: try a[1].arg(UiPrompt.self)))
+    case "settledQuestion":
+        // The writer ran in UTC, or in the zone it says.
+        return try .golden(
+            settledQuestion(
+                try a[0].arg(UiPrompt.self), try a[1].optional(QuestionResolution.self),
+                timeZone: try zone(a.count > 2 ? a[2] : .string("UTC"))))
     case "isStartFailure": return .bool(isStartFailure(try a[0].arg(ErrorKind.self)))
     case "errorActions":
         let context = a[1]
@@ -195,6 +208,7 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
         let drafts = try a[1].map(QuestionDraft.self)
         return try questionsAnswer(try a[0].arg([UiQuestion].self), Dictionary(drafts.map { ($0.key, $0.value) }) { $1 })
             .map(JSONValue.golden) ?? .null
+    case "saysNone": return .bool(saysNone(try a[0].text))
     case "chooseQuestionOption":
         return try .golden(
             chooseQuestionOption(try a[0].arg(UiQuestion.self), try a[1].arg(QuestionDraft.self), try a[2].int))
@@ -212,6 +226,12 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
         return try .goldenMap(initialDrafts(try a[1].arg([UiField].self), timeZone: try zone(a[0]))) { try json($0) }
     case "pickChoice":
         return try json(pickChoice(try a[0].arg(UiField.self), try a[1].optional(FieldDraft.self), try a[2].int))
+    case "changeField":
+        return try .goldenMap(
+            changeField(
+                try a[0].arg([UiField].self), try a[1].map(FieldDraft.self), try a[2].text,
+                try a[3].arg(FieldDraft.self))
+        ) { try json($0) }
     case "acceptsFormat":
         return .bool(acceptsFormat(try a[1].arg(UiTextFormat.self), try a[2].text, timeZone: try zone(a[0])))
     case "localDateTime": return .string(localDateTime(try a[1].text, timeZone: try zone(a[0])))
@@ -240,6 +260,8 @@ func call(_ fn: String, _ a: [JSONValue]) throws -> JSONValue {
     case "numberLines": return try .golden(numberLines(try a[0].arg([DiffLine].self)))
     case "changeParts": return try .golden(changeParts(try a[0].arg([NumberedLine].self), context: try a[1].int))
     case "splitLines": return .array(splitLines(try a[0].text).map(JSONValue.string))
+    case "unseenChange":
+        return unseenChange(try a[0].optional(String.self), try a[1].text).map(JSONValue.string) ?? .null
     case "diffLinesSummary":
         let result = diffLines(try a[0].text, try a[1].text)
         return .object([

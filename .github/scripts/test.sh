@@ -363,15 +363,19 @@ test_lint_passes_this_repositorys_workflows() {
   assert_out "every action is pinned, no runner label floats"
 }
 
-# Integration and final verification are deliberately dispatched by the owner or agent. A routine
-# commit, push, PR update or schedule must not spend another cross-platform verification batch.
-test_ci_runs_only_when_dispatched() {
-  local triggers
+# A pull request is opened once its work is finished, and what is merged has to be green as a whole:
+# that starts the full run, or somebody does by hand. A commit or a push to a branch starts none.
+test_ci_runs_for_a_pull_request_or_by_hand() {
+  local triggers name
   triggers="$(sed -n '/^on:/,/^[^[:space:]#]/p' "$scripts/../workflows/ci.yml" | tr -d '\r')"
-  printf '%s\n' "$triggers" | grep -q '^  workflow_dispatch:' || fail "CI needs manual dispatch"
-  if printf '%s\n' "$triggers" | grep -Eq '^  (push|pull_request|pull_request_target|schedule):'; then
-    fail "CI must not run automatically for each change or on a schedule"
+  for name in pull_request workflow_dispatch; do
+    printf '%s\n' "$triggers" | grep -q "^  $name:" || fail "CI does not start on $name"
+  done
+  if printf '%s\n' "$triggers" | grep -Eq '^  (push|pull_request_target|schedule):'; then
+    fail "CI must not run for each push or on a schedule"
   fi
+  # An input could leave a part out, and a run that did would look like a green one.
+  if printf '%s\n' "$triggers" | grep -q 'inputs:'; then fail "CI takes no inputs"; fi
 }
 
 # --- check-open-pr.sh ----------------------------------------------------------------------------
@@ -1307,6 +1311,60 @@ test_smoke_agent_is_refused_under_ci() {
   chat_app
   run run-smoke.sh "$tmp/app" chat
   assert_status 0
+}
+
+# --- install-browsers.sh -------------------------------------------------------------------------
+
+# A `pnpm` whose first $1 tries end as $2 says, `stuck` or `failed`; the ones after them install.
+fake_pnpm() {
+  cat >"$tmp/bin/pnpm" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_TRIES"
+[ "$(wc -l <"$FAKE_TRIES")" -le "$FAKE_BAD" ] || exit 0
+[ "$FAKE_END" = stuck ] || exit 7
+sleep 60 &
+echo $! >"$FAKE_TRIES.child"
+wait
+EOF
+  chmod +x "$tmp/bin/pnpm"
+  : >"$tmp/tries"
+  export FAKE_TRIES="$tmp/tries" FAKE_BAD=$1 FAKE_END=$2 INSTALL_SECONDS=1
+}
+
+tries() {
+  wc -l <"$tmp/tries" | tr -d ' '
+}
+
+test_browsers_are_installed_in_one_try() {
+  fake_pnpm 0 failed
+  run install-browsers.sh @ghost/desktop chromium webkit
+  assert_status 0
+  assert_eq "--filter @ghost/desktop exec playwright install --with-deps chromium webkit" \
+    "$(cat "$tmp/tries")" "what is installed"
+}
+
+test_browsers_a_try_that_is_stuck_ends_with_all_it_started() {
+  fake_pnpm 1 stuck
+  run install-browsers.sh @ghost/web firefox
+  assert_status 0
+  assert_out "::warning::The browsers were not there in time (try 1 of 3)."
+  assert_eq 2 "$(tries)" "the number of tries"
+  if kill -0 "$(cat "$tmp/tries.child")" 2>/dev/null; then fail "a stuck download goes on"; fi
+}
+
+test_browsers_are_given_up_after_three_tries() {
+  fake_pnpm 9 failed
+  run install-browsers.sh @ghost/web firefox
+  assert_status 1
+  assert_eq 3 "$(tries)" "the number of tries"
+  assert_out "::error::The browsers could not be installed in three tries."
+}
+
+test_browsers_need_a_package_and_an_engine() {
+  fake_pnpm 0 failed
+  run install-browsers.sh @ghost/web
+  assert_status 1
+  assert_eq 0 "$(tries)" "the number of tries"
 }
 
 # --- Runner. -------------------------------------------------------------------------------------

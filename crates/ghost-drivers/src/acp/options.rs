@@ -178,7 +178,7 @@ impl OptionModel {
             if let ConfigKind::Select { choices, .. } = &mut workflow.kind {
                 choices.retain(|c| c.value == "plan");
             }
-            workflow.description = Some("Native Plan is active. The prior execution access is unknown; use the native harness to choose it explicitly.".into());
+            workflow.description = Some("The agent is planning, and which access it had before is not known. Choose it in the agent itself.".into());
             self.controls.push(Entry {
                 option: workflow,
                 route: Route::NativeControl,

@@ -6,20 +6,22 @@
  * Usage: node scripts/check-plugin-library.mjs [--server URL]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import { parseArgs } from "node:util";
+import AxeBuilder from "./audit.mjs";
+import { insideWell } from "./edges.mjs";
+import { checkEngines } from "./engines.mjs";
 import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/plugin-library-browser");
-const given = process.argv.indexOf("--server");
-const url = given > 0 ? process.argv[given + 1] : "http://127.0.0.1:1426";
-const require = createRequire(import.meta.url);
+const { values } = parseArgs({ options: { server: { type: "string" } } });
+const server = await previewServer(values.server);
+const url = server.url;
 
 /** Audits once every finite animation has ended, as the other checks do. */
 async function audit(page, what) {
@@ -97,6 +99,7 @@ async function checkLibrary(page, engine) {
     .getByText("Type /mcp for MCP servers or /plugin for plugins.", { exact: false })
     .waitFor();
   await terminal.getByText("Changes here are Claude Code's own.", { exact: false }).waitFor();
+  await insideWell(page, ".agent-terminal-view", engine);
   // What the keyboard types goes to the program, and only that.
   assert.equal(
     await page.evaluate(() => document.activeElement?.closest(".agent-terminal-view") !== null),
@@ -133,7 +136,7 @@ async function checkLibrary(page, engine) {
   }
 
   // Looking for agents again reads them again.
-  await page.getByRole("button", { name: "Look for agents again" }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.waitForFunction(() => window.pluginsFixture.calls.includes("snapshot:true"));
 
   // A listing that failed, or an update that waits, does not show on this page.
@@ -145,37 +148,9 @@ async function checkLibrary(page, engine) {
   }
 }
 
-let server;
-let output = "";
 try {
   await mkdir(out, { recursive: true });
-  if (given < 0) {
-    const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-    server = spawn(
-      process.execPath,
-      [vite, "--host", "127.0.0.1", "--port", "1426", "--strictPort"],
-      {
-        cwd: app,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    for (const stream of [server.stdout, server.stderr])
-      stream.on("data", (data) => {
-        output = (output + data).slice(-8192);
-      });
-    let ready = false;
-    for (let attempt = 0; attempt < 150 && !ready; attempt++) {
-      if (server.exitCode !== null) throw new Error(output);
-      ready = await fetch(`${url}/?preview=plugins`).then(
-        (response) => response.ok,
-        () => false,
-      );
-      if (!ready) await new Promise((done) => setTimeout(done, 100));
-    }
-    assert.ok(ready, output);
-  }
-  for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+  for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
       const context = await browser.newContext({
@@ -189,7 +164,7 @@ try {
       const page = await context.newPage();
       patience(page, 10000);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       await checkLibrary(page, engine);
       assert.deepEqual(errors, []);
       console.log(
@@ -200,5 +175,5 @@ try {
     }
   }
 } finally {
-  server?.kill();
+  server.close();
 }

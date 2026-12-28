@@ -1,10 +1,11 @@
-public import CoreGraphics
-public import GhostTheme
+import CoreGraphics
+import GhostTheme
 public import SwiftUI
 
-/// A line of a drawing: its path in the drawing's own units, and how it is inked.
-public struct DrawingLine: Sendable, Equatable {
-    public enum Tone: Sendable, Equatable {
+/// A line of a drawing: its path in the drawing's own units, how it is inked, and when it draws
+/// itself.
+struct DrawingLine: Sendable, Equatable {
+    enum Tone: Sendable, Equatable {
         /// The drawing's line: the theme's ink a step back from the words beside it.
         case plain
         /// What the eye should land on: the ink of the words.
@@ -13,82 +14,126 @@ public struct DrawingLine: Sendable, Equatable {
         case faded
     }
 
-    public let tone: Tone
-    /// A line not yet made (a link that is off), drawn in dashes.
-    public let dashed: Bool
+    let tone: Tone
+    /// It goes round something made of paper, which hides what is behind it.
+    let sheet: Bool
+    /// Its turn as the drawing arrives.
+    let turn: Int
     /// Path data that `SVGPathParser` reads.
-    public let path: String
-
-    public init(tone: Tone, dashed: Bool, path: String) {
-        self.tone = tone
-        self.dashed = dashed
-        self.path = path
-    }
+    let path: String
 }
 
-/// A drawing's spot: a small solid circle, the drawing's one colour.
-public struct DrawingSpot: Sendable, Equatable {
-    public let x: CGFloat
-    public let y: CGFloat
-    public let radius: CGFloat
-    /// Lit: it says something is connected, in green.
-    public let live: Bool
-
-    public init(x: CGFloat, y: CGFloat, radius: CGFloat, live: Bool) {
-        self.x = x
-        self.y = y
-        self.radius = radius
-        self.live = live
-    }
+/// Where a drawing's ghost is at home, its top left corner and its width in the drawing's own
+/// units, and what it is up to.
+struct DrawingGhost: Sendable, Equatable {
+    let x: CGFloat
+    let y: CGFloat
+    let width: CGFloat
+    let mood: GhostMood
 }
 
-/// One of the desktop's drawings in its hand-drawn line (Drawings.tsx, through
-/// `write-drawings.mts`): the theme's ink a step back from the words, the part to look at in the
-/// words' ink, and one spot in the theme's accent. It stands still, as the desktop's do at rest,
-/// and is hidden from VoiceOver: the words beside it say what it shows.
+/// One of the desktop's drawings (Drawings.tsx, through `write-drawings.mts`): the thing a page is
+/// about in its hand-drawn line, and the ghost at home in it, the one spot of colour. As it
+/// arrives its lines draw themselves once, each in its turn, and the ghost rises into its place
+/// from behind them. After that only the ghost moves, and it only looks about and blinks. Under
+/// Reduce Motion the drawing is there, complete and still. It is hidden from VoiceOver: the words
+/// beside it say what it shows.
 public struct HandDrawing: View {
-    @Environment(\.ghostPalette) private var palette
     private let drawing: GhostDrawing
+    @State private var arrived: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(_ drawing: GhostDrawing) {
+        self.init(drawing, arrived: false)
+    }
+
+    /// With `arrived` it is complete from its first frame.
+    init(_ drawing: GhostDrawing, arrived: Bool) {
         self.drawing = drawing
+        _arrived = State(initialValue: arrived)
     }
 
     public var body: some View {
         let box = drawing.viewBox
-        let lines = drawing.lines.compactMap { line in
-            (try? SVGPathParser.path(line.path)).map { (line, $0) }
-        }
-        let spots = drawing.spots
-        let ink = Color(palette.fg1)
-        let plain = Color(palette.fg3)
-        let accent = Color(palette.accent)
-        let green = Color(palette.green)
-        Canvas { context, size in
-            let k = min(size.width / box.width, size.height / box.height)
-            let place = CGAffineTransform(
-                a: k, b: 0, c: 0, d: k,
-                tx: (size.width - box.width * k) / 2, ty: (size.height - box.height * k) / 2)
-            for (line, path) in lines {
-                let color: Color =
-                    switch line.tone {
-                    case .plain: plain
-                    case .ink: ink
-                    case .faded: plain.opacity(0.4)
-                    }
-                let style = StrokeStyle(
-                    lineWidth: GhostDrawing.lineWidth * k, lineCap: .round, lineJoin: .round,
-                    dash: line.dashed ? [2 * k, 5 * k] : [])
-                context.stroke(path.applying(place), with: .color(color), style: style)
-            }
-            for spot in spots {
-                let rect = CGRect(
-                    x: spot.x - spot.radius, y: spot.y - spot.radius,
-                    width: spot.radius * 2, height: spot.radius * 2)
-                context.fill(Path(ellipseIn: rect.applying(place)), with: .color(spot.live ? green : accent))
+        GeometryReader { area in
+            let scale = min(area.size.width / box.width, area.size.height / box.height)
+            ZStack(alignment: .topLeading) {
+                lines(drawing.behind, scale: scale)
+                ghost(scale: scale)
+                lines(drawing.before, scale: scale)
             }
         }
         .aspectRatio(box.width / box.height, contentMode: .fit)
         .accessibilityHidden(true)
+        .onAppear { arrived = true }
+    }
+
+    private var there: Bool { arrived || reduceMotion }
+
+    private func lines(_ lines: [DrawingLine], scale: CGFloat) -> some View {
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            DrawnLine(line: line, scale: scale, there: there, still: reduceMotion)
+        }
+    }
+
+    /// The ghost comes up once most of the lines stand, with a little spring to it.
+    private func ghost(scale: CGFloat) -> some View {
+        let home = drawing.ghost
+        let width = home.width * scale
+        let height = width / GhostLogo.aspectRatio
+        return LivingGhost(home.mood, calm: true)
+            .frame(width: width, height: height)
+            .opacity(there ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12).delay(0.54), value: there)
+            .offset(y: there ? 0 : height * 0.55)
+            .animation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.2).delay(0.54), value: there)
+            .offset(x: home.x * scale, y: home.y * scale)
+    }
+}
+
+/// A line that draws itself in its turn, over the paper it goes round, if there is any. The paper is
+/// there as its line goes round it.
+private struct DrawnLine: View {
+    let line: DrawingLine
+    let scale: CGFloat
+    let there: Bool
+    let still: Bool
+    @Environment(\.ghostPalette) private var palette
+
+    var body: some View {
+        // Read here, once for the drawing, and not again for every frame of the line's way.
+        let trace = Trace(line: (try? SVGPathParser.path(line.path)) ?? Path(), scale: scale)
+        let turn = Double(line.turn) * 0.11
+        ZStack {
+            if line.sheet {
+                trace.fill(Color(palette.overlay))
+                    .opacity(there ? 1 : 0)
+                    .animation(still ? nil : .easeOut(duration: 0.24).delay(turn), value: there)
+            }
+            trace.trim(from: 0, to: there ? 1 : 0)
+                .stroke(
+                    ink,
+                    style: StrokeStyle(lineWidth: GhostDrawing.lineWidth * scale, lineCap: .round, lineJoin: .round))
+                .animation(
+                    still ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.9).delay(turn), value: there)
+        }
+    }
+
+    private var ink: Color {
+        switch line.tone {
+        case .plain: Color(palette.fg3)
+        case .ink: Color(palette.fg1)
+        case .faded: Color(palette.fg3).opacity(0.4)
+        }
+    }
+}
+
+/// A line of a drawing at the size it is drawn, from the top left.
+private struct Trace: Shape {
+    let line: Path
+    let scale: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        line.applying(CGAffineTransform(scaleX: scale, y: scale))
     }
 }

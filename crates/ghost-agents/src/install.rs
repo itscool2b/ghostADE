@@ -32,6 +32,7 @@ use ghost_process::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::complaint::complaint;
 use crate::launch::LaunchError;
 use crate::{INSTALL_CHECK_TIMEOUT, INSTALL_TIMEOUT};
 
@@ -254,11 +255,11 @@ pub(crate) async fn install(job: InstallJob) -> Result<PathBuf, LaunchError> {
         || check.exit.and_then(|exit| exit.code) != Some(0)
         || !printed.contains(job.version)
     {
-        let line = first_line(&check.stderr_tail)
-            .or_else(|| first_line(&printed))
+        let line = complaint(&check.stderr_tail)
+            .or_else(|| complaint(&printed))
             .map_or_else(
                 || "it printed no version".to_owned(),
-                |line| redactor.redact_text(&line).into_owned(),
+                |line| redactor.redact_text(line).chars().take(300).collect(),
             );
         return Err(failed(format!("the adapter did not start ({line}).")));
     }
@@ -408,14 +409,7 @@ fn npm_error_line(stderr: &str) -> Option<String> {
         .map(str::trim)
         .find(|line| line.starts_with("npm error") || line.starts_with("npm ERR!"))
         .map(str::to_owned)
-        .or_else(|| first_line(stderr))
-}
-
-fn first_line(text: &str) -> Option<String> {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(|line| line.chars().take(300).collect())
+        .or_else(|| complaint(stderr).map(|line| line.chars().take(300).collect()))
 }
 
 fn now_millis() -> i64 {

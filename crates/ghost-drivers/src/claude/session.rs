@@ -12,14 +12,15 @@ use ghost_process::{
 };
 use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigValue};
 use ghost_protocol::{
-    AutoAnswer, Autonomy, AutonomyState, Capabilities, ErrorKind, GhostEvent, LimitKind,
-    LimitSeverity, LimitWindow, NoticeLevel, PermissionOption, PermissionOptionKind,
-    PermissionRequest, StopReason, UsageInfo,
+    AutoAnswer, Autonomy, AutonomyState, CHOICE_CHARS, Capabilities, ErrorKind, GhostEvent,
+    LimitKind, LimitSeverity, LimitWindow, NoticeLevel, PermissionOption, PermissionOptionKind,
+    PermissionRequest, StopReason, ToolContent, UsageInfo,
 };
 use ghost_protocol::{UiAnswer, UiPrompt, UiQuestion, UiQuestionOption, UiRequest};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
+    path::Path,
     sync::Arc,
     time::Duration,
 };
@@ -275,6 +276,11 @@ fn model_metadata<'a>(init: &'a Value, model: &str) -> Option<&'a Value> {
                 .iter()
                 .find(|entry| entry["resolvedModel"].as_str() == Some(model))
         })
+}
+fn takes_effort(model: &Value, effort: &str) -> bool {
+    model["supportedEffortLevels"]
+        .as_array()
+        .is_some_and(|levels| levels.iter().any(|level| level.as_str() == Some(effort)))
 }
 fn model_identity<'a>(init: &'a Value, model: &'a str) -> &'a str {
     model_metadata(init, model)
@@ -615,8 +621,48 @@ impl Session {
             }
             _ => chosen,
         };
+        if !next.is_empty() {
+            self.observed_model = Some(next.to_owned());
+        }
         if !next.is_empty() && self.model != next {
             self.select_model(next);
+        }
+    }
+    /// What to list while neither the user nor Claude has named a model: the one the chat shows
+    /// already, which its list's `default` need not be. It costs no thinking level chosen for the
+    /// chat: a model without that level is not expected.
+    fn expected_model(&self) -> Option<&str> {
+        let expected = self.setup.expected_model.as_deref()?;
+        let model = model_metadata(&self.init, expected)?;
+        match self.setup.desired.get("effort") {
+            Some(ConfigValue::Choice { value: effort })
+                if effort != translate::DEFAULT_EFFORT && !takes_effort(model, effort) =>
+            {
+                None
+            }
+            _ => Some(expected),
+        }
+    }
+    /// Before the first turn's init, Claude names the model it will run only in its answer about
+    /// the context. Its own settings may choose another than the list's `default`, which stands for
+    /// the model until then: a chat that ran Fable said Opus. A thinking level chosen without a
+    /// model was chosen for this one, so it stays. A model that was only expected so far is listed
+    /// again: now it is Claude's own word.
+    fn starting_model(&mut self, model: Option<&str>) {
+        let Some(model) = model.filter(|model| !model.is_empty()) else {
+            return;
+        };
+        if self.observed_model.is_some() {
+            return;
+        }
+        self.observed_model = Some(model.to_owned());
+        let effort = self.effort.clone();
+        let moved = self.apply_model(model);
+        if moved && !self.setup.desired.contains_key("model") {
+            self.effort = effort;
+        }
+        if moved || self.setup.expected_model.is_some() {
+            self.options();
         }
     }
     fn select_model(&mut self, model: &str) {
@@ -748,7 +794,10 @@ impl Session {
             });
         } else if !dirty {
             match kind {
-                TelemetryKind::Context => self.emit_usage(translate::context_usage(payload), None),
+                TelemetryKind::Context => {
+                    self.emit_usage(translate::context_usage(payload), None);
+                    self.starting_model(payload["model"].as_str());
+                }
                 TelemetryKind::Usage => {
                     self.emit_usage(translate::result_usage(&payload["session"]), None);
                     let windows = usage_limits(payload);
@@ -848,10 +897,7 @@ impl Session {
         if effort == translate::DEFAULT_EFFORT {
             return Ok(json!({"subtype":"apply_flag_settings","settings":{"effortLevel":null}}));
         }
-        let model = model_metadata(&self.init, &self.model);
-        if !model
-            .and_then(|m| m["supportedEffortLevels"].as_array())
-            .is_some_and(|levels| levels.iter().any(|l| l.as_str() == Some(effort)))
+        if !model_metadata(&self.init, &self.model).is_some_and(|model| takes_effort(model, effort))
         {
             return Err(error(
                 ErrorKind::ProtocolError,
@@ -1348,7 +1394,7 @@ impl Session {
                 }
                 if !reason.is_empty() {
                     self.notice(format!(
-                        "{reason} It was cancelled; finish it in Claude Code's own terminal if you need it."
+                        "{reason} It was canceled; finish it in Claude Code's own terminal if you need it."
                     ));
                 }
             }
@@ -1417,12 +1463,7 @@ impl Session {
             );
             return;
         }
-        let title = request["title"]
-            .as_str()
-            .or(request["description"].as_str())
-            .or(request["display_name"].as_str())
-            .unwrap_or("Claude asks for permission")
-            .to_owned();
+        let title = called(&request, self.translator.plans());
         let mut options = vec![
             PermissionOption {
                 option_id: "allow".into(),
@@ -1435,16 +1476,24 @@ impl Session {
                 label: "Deny".into(),
             },
         ];
+        let mut content = Vec::new();
         if request["suppress_always_allow_rule"] != true
             && let Some(suggestions) = request["permission_suggestions"].as_array()
         {
             for (i, suggestion) in suggestions.iter().enumerate() {
                 if suggestion["type"] == "addRules" && suggestion["behavior"] == "allow" {
+                    let (label, more) = lasting(suggestion, &request);
                     options.push(PermissionOption {
                         option_id: format!("always:{i}"),
                         kind: PermissionOptionKind::AllowAlways,
-                        label: "Always allow this rule".into(),
+                        label,
                     });
+                    // Two answers may differ in where one rule would hold.
+                    let more = more.map(|text| ToolContent::Text {
+                        text,
+                        truncated: None,
+                    });
+                    content.extend(more.filter(|more| !content.contains(more)));
                 }
             }
         }
@@ -1463,7 +1512,7 @@ impl Session {
             title,
             kind,
             raw_input: request.get("input").cloned(),
-            content: vec![],
+            content,
             locations: vec![],
             options,
             truncated: None,
@@ -1614,7 +1663,9 @@ impl Session {
                     (None, Some(desired)) => desired,
                     (None, None) => payload["model"]
                         .as_str()
-                        .map_or_else(|| "default".into(), str::to_owned),
+                        .or_else(|| self.expected_model())
+                        .unwrap_or("default")
+                        .to_owned(),
                 };
                 for key in [
                     "pending_permission_requests",
@@ -1990,6 +2041,91 @@ impl Session {
     }
 }
 
+/// What a request is called: Claude's own title for it, a command by what Claude says it is for or
+/// by itself, and any other tool as its call reads in the transcript ("Write a.txt") or by its name.
+/// Claude's words for such a tool may be a file's name and no more, and nobody could tell from them
+/// what would be done with it. What a command is for stands in its input too, and for PowerShell
+/// nowhere else.
+fn called(request: &Value, plans: Option<&Path>) -> String {
+    fn words_of(value: &Value) -> Option<&str> {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+    let said = |key: &str| words_of(&request[key]);
+    let (tool, words) = (said("tool_name").unwrap_or_default(), said("description"));
+    if let Some(title) = said("title") {
+        return title.into();
+    }
+    let input = &request["input"];
+    if let ("Bash" | "PowerShell", Some(command)) = (tool, input["command"].as_str()) {
+        let words = words.or_else(|| words_of(&input["description"]));
+        return words.unwrap_or(command).into();
+    }
+    if let Some(title) = translate::builtin_title(tool, request.get("input"), plans) {
+        return title;
+    }
+    match (said("display_name").or(said("tool_name")), words) {
+        (Some(name), Some(words)) if !words.starts_with(name) => format!("{name}: {words}"),
+        (name, words) => words
+            .or(name)
+            .unwrap_or("Claude asks for permission")
+            .into(),
+    }
+}
+
+/// The answer that lasts, by the rule Claude suggests and where it would hold, and what there is to
+/// read beside it where the rule is too long for an answer ([`CHOICE_CHARS`]): where it holds is
+/// never what gives way. One that names no rule as Claude writes them stays unnamed: nothing here
+/// is guessed.
+fn lasting(suggestion: &Value, request: &Value) -> (String, Option<String>) {
+    let named = |rule: &Value| {
+        let tool = rule["toolName"].as_str().filter(|tool| !tool.is_empty())?;
+        match &rule["ruleContent"] {
+            Value::Null => Some(tool.to_owned()),
+            Value::String(only) if only.is_empty() => Some(tool.to_owned()),
+            Value::String(only) => Some(format!("{tool}({only})")),
+            _ => None,
+        }
+    };
+    let rules = suggestion["rules"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let names = rules.iter().map(named).collect::<Option<Vec<_>>>();
+    let Some(names) = names.filter(|names| !names.is_empty()) else {
+        return ("Always allow this rule".into(), None);
+    };
+    let label = |what: &str| match suggestion["destination"].as_str() {
+        Some("session") => format!("Allow {what} for this session"),
+        Some("localSettings" | "projectSettings") => format!("Always allow {what} in this project"),
+        Some("userSettings") => format!("Always allow {what} in every project"),
+        Some(other) => format!("Always allow {what} ({other})"),
+        None => format!("Always allow {what}"),
+    };
+    let chars = |text: &str| text.chars().count();
+    let all = names.join(", ");
+    let whole = label(&all);
+    if chars(&whole) <= CHOICE_CHARS {
+        return (whole, None);
+    }
+    // The request says its command in full. A rule that is that command, to the letter, allows it
+    // and nothing else, unless a `*` in it stands for anything.
+    let itself = matches!(rules, [rule] if rule["ruleContent"].is_string()
+        && rule["ruleContent"] == request["input"]["command"]
+        && rule["toolName"] == request["tool_name"]);
+    let more = match &names[..] {
+        _ if itself && !all.contains('*') => return (label("this command"), None),
+        // Written out again, a long command would leave itself no room in the request.
+        _ if itself => "The rule is this command, and every * in it stands for anything.".into(),
+        [rule] => format!("The rule in full:\n{rule}"),
+        rules => format!("The rules in full:\n{}", rules.join("\n")),
+    };
+    let room = CHOICE_CHARS.saturating_sub(chars(&label("…")));
+    let start: String = all.chars().take(room).collect();
+    (label(&format!("{}…", start.trim_end())), Some(more))
+}
+
 fn parse_questions(input: &Value) -> Option<Vec<UiQuestion>> {
     let items = input["questions"].as_array()?;
     if items.is_empty() || items.len() > 4 {
@@ -2108,6 +2244,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         log_command(&process.log, command);
     }
     let rule_files = super::rules::sources(&setup);
+    let translator = translate::Translator::with_prefix(&process.spawn_id)
+        .with_config_dir(super::rules::config_dir(&setup));
     let mut s = Session {
         sink: process.io.stdin,
         log: process.log,
@@ -2118,7 +2256,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         next_id: 0,
         pending: BTreeMap::new(),
         approvals: BTreeMap::new(),
-        translator: translate::Translator::with_prefix(&process.spawn_id),
+        translator,
         outbox: early,
         held,
         init: Value::Null,
@@ -2286,6 +2424,58 @@ mod metadata_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_says_what_would_be_done() {
+        let file = json!({"file_path":"C:\\work\\a.txt","content":""});
+        let ask = |tool: &str, name: &str, words: &str, input: &Value| json!({"tool_name":tool,"display_name":name,"description":words,"input":input});
+        let command = json!({"command":"touch a.txt\ntouch b.txt"});
+        let remote = json!({"command":"rm -rf build","host":"db1"});
+        for (request, title) in [
+            // As Claude Code sends them: its words are the same whether it would read or write.
+            (ask("Write", "Write", "a.txt", &file), "Write a.txt"),
+            (ask("Read", "Read", "a.txt", &file), "Read a.txt"),
+            (
+                ask("Bash", "Bash", "Create two files", &command),
+                "Create two files",
+            ),
+            (
+                ask("Bash", "Bash", " ", &command),
+                "touch a.txt\ntouch b.txt",
+            ),
+            (
+                json!({"tool_name":"PowerShell","display_name":"PowerShell","input":{"command":"ni a.txt","description":" Create a file "}}),
+                "Create a file",
+            ),
+            (
+                ask("Bash", "Bash", "Nothing to run", &json!({})),
+                "Bash: Nothing to run",
+            ),
+            // Another tool's command runs somewhere else.
+            (
+                ask(
+                    "mcp__prod__run",
+                    "prod - run (MCP)",
+                    "Run it over SSH",
+                    &remote,
+                ),
+                "prod - run (MCP): Run it over SSH",
+            ),
+            (
+                ask("Skill", "Skill", "Skill review", &json!({})),
+                "Skill review",
+            ),
+            (ask("Edit", "", "a.txt", &json!({})), "Edit: a.txt"),
+            (ask("mcp__docs__find", "", "", &remote), "mcp__docs__find"),
+            (
+                json!({"title":"Claude wants to read a.txt","tool_name":"Read","description":"a.txt","input":file}),
+                "Claude wants to read a.txt",
+            ),
+            (json!({"title":" "}), "Claude asks for permission"),
+        ] {
+            assert_eq!(called(&request, None), title, "{request}");
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn resetting_effort_sends_null_and_reports_default_after_an_explicit_choice() {

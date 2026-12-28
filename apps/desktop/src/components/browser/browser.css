@@ -28,7 +28,9 @@
 
 .browser-resizer:is(:hover, :focus-visible, [data-dragging]) {
   background-color: var(--g-line-strong);
-  outline: none;
+  /* What high contrast draws in place of the line. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .browser-resizer:is(:focus-visible, [data-dragging]) {
@@ -88,14 +90,26 @@
 }
 
 .browser-tab:hover {
-  background-color: var(--g-glass-control-hover);
+  background-color: var(--g-glass-control);
   color: var(--g-fg-1);
 }
 
+/* The open tab wears the wash of what is chosen, which slides (glide.ts). */
+.browser-tab::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .browser-tab[data-active] {
-  background-color: var(--g-glass-raised);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: transparent;
   color: var(--g-fg-1);
+}
+
+.browser-tab[data-active]::before {
+  background-color: var(--g-chosen);
 }
 
 .browser-tab-button {
@@ -219,6 +233,14 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
+/* High contrast draws neither: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-address:has(.browser-address-input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .browser-address-mark {
   display: inline-flex;
   flex: none;
@@ -279,8 +301,12 @@
   cursor: default;
 }
 
+/* What Enter opens. */
 .browser-suggestion[aria-selected="true"] {
-  background-color: var(--g-glass-selected);
+  /* What high contrast draws in place of the fill. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-color: var(--g-chosen);
 }
 
 .browser-suggestion-mark {
@@ -339,8 +365,8 @@
 }
 
 .browser-annotate[aria-pressed="true"] {
-  background-color: var(--g-glass-raised);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  background-color: var(--g-chosen);
+  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
   color: var(--g-fg-1);
 }
 
@@ -394,6 +420,7 @@
   margin-left: var(--g-space-4);
 }
 
+/* With less room the way out is what stays: the picking explains itself. */
 @container pick-help (max-width: 46ch) {
   .browser-pick-keys .browser-pick-levels {
     display: none;
@@ -401,7 +428,7 @@
 }
 
 @container pick-help (max-width: 28ch) {
-  .browser-pick-keys .browser-pick-escape {
+  .browser-pick-keys .browser-pick-how {
     display: none;
   }
 }
@@ -419,6 +446,11 @@
 .ui-pane.browser-panel {
   animation: none;
   container: browser / inline-size;
+}
+
+/* It holds the focus while its page has the keyboard: nothing to show. */
+.ui-pane.browser-panel:focus {
+  outline: none;
 }
 
 /* The menu opens down from its round trigger, as the chat's menu does. */
@@ -446,7 +478,6 @@
   padding: var(--g-space-4);
   gap: 0;
   transform-origin: 100% 0;
-  animation-name: chat-menu-in;
 }
 
 .browser-menu .browser-menu-actions {
@@ -497,6 +528,13 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
+/* Until there is a page of somebody's in it, the pane has no window in the window: Ghost's own words
+   and lists stand on the pane itself. */
+.browser-page:has(> :is(.browser-start, .browser-history, .browser-empty)) {
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .browser-picture {
   position: absolute;
   inset: 0;
@@ -535,7 +573,7 @@
   width: 20px;
   height: 20px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   color: var(--g-bg);
   font-size: var(--g-text-meta);
   font-weight: var(--g-weight-semibold);
@@ -557,7 +595,6 @@
   position: absolute;
   inset: 0;
   overflow: auto;
-  background-color: var(--g-surface-1);
 }
 
 .browser-start-inner {
@@ -566,19 +603,21 @@
   gap: var(--g-space-16);
   max-width: 520px;
   margin: 0 auto;
-  padding: var(--g-space-48) var(--g-space-24) var(--g-space-32);
+  padding: var(--g-space-40) var(--g-space-24) var(--g-space-32);
 }
 
 .browser-start-title {
   margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-title);
-  font-weight: var(--g-weight-semibold);
+  font-weight: var(--g-weight-medium);
   line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
 }
 
+/* The line belongs to the title over it, so it stands closer than the parts of the page do. */
 .browser-start-lead {
-  margin: 0;
+  margin: calc(var(--g-space-12) * -1) 0 0;
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -591,8 +630,8 @@
   padding: var(--g-space-12) var(--g-space-16);
   border: 0;
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-1);
   font: inherit;
   text-align: left;
@@ -643,11 +682,12 @@
   line-height: var(--g-leading-ui);
 }
 
+/* The pages stand on the heading's own edge: their rows reach past it on either side. */
 .browser-start-recent ul {
   display: flex;
   flex-direction: column;
   gap: var(--g-space-2);
-  margin: 0;
+  margin: 0 calc(-1 * var(--g-space-12));
   padding: 0;
   list-style: none;
 }
@@ -704,16 +744,21 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  background-color: var(--g-surface-1);
 }
 
+/* The field starts under the tabs and the close button stands under the pane's own. */
 .browser-history-bar {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-12);
+  padding: var(--g-space-12) var(--g-space-2);
   border-bottom: 1px solid var(--g-glass-rim);
+}
+
+/* It stands two pixels from the pane's edge: that is all the room its ring has. */
+.browser-history-bar > .g-button:focus-visible {
+  outline-offset: 0;
 }
 
 .browser-history-search {
@@ -734,6 +779,14 @@
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-history-search:has(.browser-history-field:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .browser-history-field {
   flex: 1;
   min-width: 0;
@@ -752,7 +805,7 @@
 .browser-history-scroll {
   flex: 1;
   min-height: 0;
-  padding: var(--g-space-4) var(--g-space-8) var(--g-space-16);
+  padding: var(--g-space-4) var(--g-space-8) var(--g-space-16) var(--g-space-6);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -772,7 +825,7 @@
   z-index: 1;
   margin: 0;
   padding: var(--g-space-12) var(--g-space-8) var(--g-space-6);
-  background-color: var(--g-surface-1);
+  background-color: var(--ui-pane-fill);
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   font-weight: var(--g-weight-semibold);
@@ -876,7 +929,7 @@
 }
 
 .browser-clear-choice > input {
-  margin-top: var(--g-space-4);
+  margin-top: var(--g-space-2);
 }
 
 .browser-clear-text {
@@ -975,7 +1028,7 @@
   width: 18px;
   height: 18px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   color: var(--g-bg);
   font-size: var(--g-text-meta);
   font-weight: var(--g-weight-semibold);
@@ -1010,6 +1063,14 @@
 
 .browser-note-field:focus-visible {
   outline: none;
+}
+
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .browser-note-field:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 
 .browser-note-field::placeholder {

@@ -1,0 +1,296 @@
+/*
+ * The agents (home/Agents.tsx), as Venice sets the names of those it works for: one statement in the
+ * page's largest letters, over one row of windows. The names are solid and never move. The checked
+ * radio says whose turn it is: that name is blue, its line stands under the names, and the row has
+ * moved its window to the middle, so all of it works without scripts.
+ */
+.agents {
+  /* Which window stands in the middle. */
+  --at: 0;
+  position: relative;
+  /* The room for the shade of the window above it (home.css) is a part of what is between them. */
+  padding-top: calc(var(--s-section) - var(--sp-8));
+}
+/* A link to this part or the next brings it so far up that the shade over it is gone under the bar. */
+.agents,
+.agents + section,
+.agents + section .chapter-anchor {
+  scroll-margin-top: calc(-1 * var(--sp-7));
+}
+.agents:has(.name:nth-child(2) :checked) {
+  --at: 1;
+}
+.agents:has(.name:nth-child(3) :checked) {
+  --at: 2;
+}
+.agents:has(.name:nth-child(4) :checked) {
+  --at: 3;
+}
+.agents:has(.name:nth-child(5) :checked) {
+  --at: 4;
+}
+.agents:has(.name:nth-child(6) :checked) {
+  --at: 5;
+}
+.agents:has(.name:nth-child(7) :checked) {
+  --at: 6;
+}
+.agents:has(.name:nth-child(8) :checked) {
+  --at: 7;
+}
+.agents:has(.name:nth-child(9) :checked) {
+  --at: 8;
+}
+
+.roll {
+  /*
+   * As large as a part's heading, and less in a low window, so the names and the row are seen at once.
+   * No row of names is so full that it breaks elsewhere in the letters that stand in for the page's own.
+   */
+  --t-8: clamp(26px, min(3vw, 4.6vh), 38px);
+  /* The plate under a white mark is the ink of the letters it stands with. */
+  --g-brand-plate: var(--s-ink);
+  color: var(--s-ink);
+  font-family: var(--s-display);
+  font-size: var(--t-8);
+  line-height: var(--l-6);
+  font-weight: var(--s-heavy);
+  font-variation-settings: var(--s-cut);
+  letter-spacing: var(--s-tracking-8);
+}
+.roll h2 {
+  font: inherit;
+  letter-spacing: inherit;
+  text-wrap: balance;
+}
+/* No line ends with one name on its own. */
+.roll-names {
+  text-wrap: balance;
+}
+.name {
+  /* What is between a mark and its name, and what a name has over the space after it. */
+  --near: 0.17em;
+  --apart: 0.12em;
+  position: relative;
+  margin-right: var(--apart);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Its maker's mark, as tall as the capitals and a hair more. */
+.name-mark {
+  position: relative;
+  display: inline-block;
+  width: 0.78em;
+  height: 0.78em;
+  margin-right: var(--near);
+  vertical-align: -0.03em;
+}
+.agent-tile {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 22%;
+}
+.name:has(:checked),
+.name[data-aim] {
+  color: var(--s-mark);
+}
+/* While a hand is on the names, the one under it is the one. */
+.roll-names[data-aimed] .name:not([data-aim]) {
+  color: inherit;
+}
+.name:has(:focus-visible) {
+  border-radius: var(--r-md);
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+
+/* One cell for all nine lines, as tall as the longest of them. */
+.about {
+  /* It arrives after the names. */
+  --i: 2;
+  display: grid;
+  margin-top: var(--sp-5);
+}
+.about p {
+  --on: 0;
+  grid-area: 1 / 1;
+  max-width: 600px;
+  color: var(--s-soft);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  text-wrap: pretty;
+  visibility: hidden;
+}
+/* How it signs in is said first, and in ink. */
+.about b {
+  color: var(--s-ink);
+  font-weight: inherit;
+}
+.agents:has(.name:nth-child(1) :checked) .about p:nth-child(1),
+.agents:has(.name:nth-child(2) :checked) .about p:nth-child(2),
+.agents:has(.name:nth-child(3) :checked) .about p:nth-child(3),
+.agents:has(.name:nth-child(4) :checked) .about p:nth-child(4),
+.agents:has(.name:nth-child(5) :checked) .about p:nth-child(5),
+.agents:has(.name:nth-child(6) :checked) .about p:nth-child(6),
+.agents:has(.name:nth-child(7) :checked) .about p:nth-child(7),
+.agents:has(.name:nth-child(8) :checked) .about p:nth-child(8),
+.agents:has(.name:nth-child(9) :checked) .about p:nth-child(9) {
+  --on: 1;
+  visibility: visible;
+}
+
+/*
+ * From one side of the screen to the other, three windows of it seen at a time. A window is as wide
+ * as its pictures were taken for, and less where the screen is narrow or low (the pictures' `sizes`
+ * in home/Agents.tsx say the same). Every measure is a multiple of 4px, a whole number of pixels on
+ * every screen, so the letters in the pictures stay as sharp as they are.
+ */
+.reel {
+  --wide: min(84vw, clamp(420px, 78vh, 600px));
+  --w: var(--wide);
+  --gap: var(--sp-6);
+  --step: calc(var(--w) + var(--gap));
+  position: relative;
+  margin-top: var(--sp-10);
+  /* The windows' shade ends here: none of it falls on the part below. */
+  padding-bottom: var(--sp-8);
+  container-type: inline-size;
+  overflow-x: clip;
+  touch-action: pan-y pinch-zoom;
+}
+.reel-row {
+  --side: calc((100cqw - var(--w)) / 2);
+  display: flex;
+  gap: var(--gap);
+  width: max-content;
+  padding-left: var(--side);
+  transform: translateX(calc(var(--step) * var(--at) * -1));
+}
+/*
+ * Safari before 18.2 knows round(), and counts one inside another as nothing: the row stood half a
+ * screen to the right. It has the plain measures above, told apart by what came with 18.2.
+ */
+@supports (scrollbar-width: thin) and (width: round(down, 1px, 1px)) {
+  .reel {
+    --w: round(down, var(--wide), 4px);
+  }
+  .reel-row {
+    --side: round(down, (100cqw - var(--w)) / 2, 4px);
+  }
+}
+/*
+ * The row goes round: before the first window stand the last ones, and after the last the first. Three
+ * are enough on each side for the widest screens.
+ */
+.agents:not(:has(.name:nth-child(n + 4) :checked)) .reel-window:nth-last-child(-n + 3) {
+  translate: calc(var(--step) * -9) 0;
+}
+.agents:has(.name:nth-child(n + 7) :checked) .reel-window:nth-child(-n + 3) {
+  translate: calc(var(--step) * 9) 0;
+}
+.reel-window {
+  flex: none;
+  width: var(--w);
+  border-radius: var(--r-md);
+  background: var(--m-window);
+  box-shadow: var(--m-pop);
+  cursor: pointer;
+  user-select: none;
+  will-change: transform;
+}
+.reel-window :is(picture, img) {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+}
+.reel[data-dragged] .reel-window {
+  cursor: grabbing;
+}
+/* The ghost sits on the upper edge of the window in the middle, its hem a little over it. */
+.agents-perch {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% - var(--sp-1));
+  left: calc(50% + var(--w) * 0.24);
+  width: 56px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .name {
+    transition: color var(--d-fast) var(--s-swift);
+  }
+  /* Not before the first turn: the page as it opens stands still. */
+  .roll-names[data-turned] .name:has(:checked) .name-mark {
+    animation: name-hop var(--d-soft) var(--s-out);
+  }
+  /* A line comes up, and the one before it is gone at once. */
+  .about p {
+    opacity: var(--on);
+    translate: 0 calc((1 - var(--on)) * var(--sp-3));
+    transition:
+      opacity calc(var(--on) * var(--d-swap)) var(--s-out),
+      translate calc(var(--on) * var(--d-swap)) var(--s-out);
+  }
+  /* The row is moved by a script (home/reel.ts); without one it finds its own way. */
+  html:not(.js, [data-ready]) .reel-row {
+    transition: transform 800ms var(--s-glide);
+  }
+  /* It rolls in as the reader comes to it. */
+  html[data-ready] .reel[data-reveal] .reel-row {
+    translate: var(--sp-52) 0;
+  }
+  html[data-ready] .reel[data-revealed] .reel-row {
+    translate: none;
+    transition: translate var(--d-arrive) var(--s-expo);
+  }
+}
+@keyframes name-hop {
+  35% {
+    translate: 0 -0.16em;
+    rotate: -7deg;
+  }
+}
+
+@media (max-width: 1023px) {
+  .reel {
+    margin-top: var(--sp-14);
+  }
+  .agents-perch {
+    left: auto;
+    right: calc(50% - var(--w) / 2 + var(--sp-6));
+  }
+}
+/* A phone has the app's upright windows. */
+@media (max-width: 599px) {
+  .reel {
+    --wide: min(84vw, 62vh);
+  }
+}
+@media (max-width: 743px) {
+  .reel {
+    --gap: var(--sp-3);
+  }
+  .about p {
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+}
+
+/*
+ * High contrast has no blue for the name that is chosen, and no shadow for its window: there the
+ * name is filled, as what is chosen is, and the window has an edge.
+ */
+@media (forced-colors: active) {
+  .reel-window {
+    outline: 1px solid ButtonBorder;
+  }
+  .name:has(:checked) {
+    border-radius: var(--r-xs);
+    background-color: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}

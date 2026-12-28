@@ -4,7 +4,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FileMention, SearchResults } from "../../bindings";
 import type { Transport } from "../../lib/chat/transport";
 import { composerDraft } from "../../lib/composerDraft";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
+import { holdsWords } from "../../lib/typed";
 import { Modal } from "./Modal";
 
 export interface PaletteCommand {
@@ -22,6 +24,14 @@ export function commandMatches(command: PaletteCommand, query: string): boolean 
   if (command.searchOnly && query.trim() === "") return false;
   return `${command.title} ${command.detail}`.toLowerCase().includes(query.toLowerCase());
 }
+/** What a search found, and what was asked for it. */
+interface Found extends SearchResults {
+  readonly ask: string;
+  readonly files: readonly FileMention[];
+}
+const NOTHING = { chats: [], projects: [], files: [] };
+/** A search waits for the keys to pause so long. */
+const TYPING_MS = 120;
 type Result = {
   id: string;
   title: string;
@@ -48,48 +58,50 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Scope>("All");
   const [archived, setArchived] = useState(false);
-  const [data, setData] = useState<SearchResults>({ chats: [], projects: [] });
-  const [files, setFiles] = useState<FileMention[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<Found>({ ...NOTHING, ask: "" });
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
+  /** Entered before anything was there to run: what it asks for runs with the answer to it. */
+  const entered = useRef<string | null>(null);
   const listId = useId();
   useEffect(() => {
     input.current?.focus();
   }, []);
+  const ask = JSON.stringify([scope === "Files" && chatId, archived, query]);
+  const answered = found.ask === ask;
+  const busy = !answered && scope !== "Commands";
+  const searched = useRef(query);
   useEffect(() => {
-    let stale = false;
-    setBusy(true);
     setError(null);
-    setData({ chats: [], projects: [] });
-    setFiles([]);
-    const timer = setTimeout(() => {
-      const work =
+    if (scope === "Commands") return;
+    let stale = false;
+    const answer = (rows: Partial<Found>) => {
+      if (!stale) setFound({ ...NOTHING, ...rows, ask });
+    };
+    const typing = searched.current !== query;
+    searched.current = query;
+    const search = () => {
+      const work: Promise<Partial<Found>> | undefined =
         scope === "Files"
-          ? chatId && transport.composer
-            ? transport.composer.mentions(chatId, query).then((value) => {
-                if (!stale) setFiles(value);
-              })
-            : Promise.resolve()
-          : scope === "Commands"
-            ? Promise.resolve()
-            : (transport.search?.search(query, archived).then((value) => {
-                if (!stale) setData(value);
-              }) ?? Promise.resolve());
-      void work
-        .catch((error) => {
-          if (!stale) setError(errorMessage(error));
-        })
-        .finally(() => {
-          if (!stale) setBusy(false);
-        });
-    }, 120);
+          ? chatId
+            ? transport.composer?.mentions(chatId, query).then((files) => ({ files }))
+            : undefined
+          : transport.search?.search(query, archived);
+      void (work ?? Promise.resolve({})).then(answer, (failure) => {
+        answer({});
+        if (!stale) setError(errorMessage(failure));
+      });
+    };
+    const timer = setTimeout(search, typing ? TYPING_MS : 0);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [query, scope, archived, chatId, transport]);
+  }, [ask, query, scope, archived, chatId, transport]);
+  // Until the answer to what is typed is there, only what shows it stands: Enter once opened a
+  // chat of the search before (lib/typed.ts).
+  const stands = (...shown: (string | null)[]) => answered || holdsWords(shown.join(" "), query);
   const mention = (path: string) => {
     if (!chatId || !transport.composer) return;
     const draft = composerDraft(chatId, transport.composer);
@@ -107,43 +119,52 @@ export function CommandPalette({
   };
   const results: Result[] = [
     ...(scope === "All" || scope === "Chats"
-      ? data.chats.map(
-          (chat): Result => ({
-            id: `chat:${chat.id}`,
-            title: chat.title,
-            detail: chat.snippet ?? `${chat.project}${chat.archived ? " · Archived" : ""}`,
-            kind: "chat",
-            run: () => {
-              onChat(chat.id);
-              onClose();
-            },
-          }),
-        )
+      ? found.chats
+          .filter(
+            (chat) =>
+              (archived || !chat.archived) && stands(chat.title, chat.project, chat.snippet),
+          )
+          .map(
+            (chat): Result => ({
+              id: `chat:${chat.id}`,
+              title: chat.title,
+              detail: chat.snippet ?? `${chat.project}${chat.archived ? " · Archived" : ""}`,
+              kind: "chat",
+              run: () => {
+                onChat(chat.id);
+                onClose();
+              },
+            }),
+          )
       : []),
     ...(onProject && (scope === "All" || scope === "Projects")
-      ? data.projects.map(
-          (project): Result => ({
-            id: `project:${project.id}`,
-            title: project.name,
-            detail: "Its page: overview, chats, variables and settings",
-            kind: "project",
-            run: () => {
-              onProject(project.id);
-              onClose();
-            },
-          }),
-        )
+      ? found.projects
+          .filter((project) => stands(project.name))
+          .map(
+            (project): Result => ({
+              id: `project:${project.id}`,
+              title: project.name,
+              detail: "Its page: overview, chats, variables and settings",
+              kind: "project",
+              run: () => {
+                onProject(project.id);
+                onClose();
+              },
+            }),
+          )
       : []),
     ...(scope === "Files"
-      ? files.map(
-          (file): Result => ({
-            id: `file:${file.path}`,
-            title: file.path,
-            detail: "Add a file mention to the current draft",
-            kind: "file",
-            run: () => mention(file.path),
-          }),
-        )
+      ? found.files
+          .filter((file) => stands(file.path))
+          .map(
+            (file): Result => ({
+              id: `file:${file.path}`,
+              title: file.path,
+              detail: "Add a file mention to the current draft",
+              kind: "file",
+              run: () => mention(file.path),
+            }),
+          )
       : []),
     ...(scope === "All" || scope === "Commands"
       ? commands
@@ -167,6 +188,12 @@ export function CommandPalette({
   useEffect(() => {
     document.getElementById(rowId(current))?.scrollIntoView({ block: "nearest" });
   }, [current, results.length]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once, as the answer to it is there.
+  useEffect(() => {
+    if (busy || entered.current !== ask) return;
+    entered.current = null;
+    results[current]?.run();
+  }, [busy, ask]);
   const scopes: Scope[] = [
     "All",
     "Chats",
@@ -180,6 +207,8 @@ export function CommandPalette({
       size="lg"
       className="command-palette"
       scroll="own"
+      // The chats stand before the commands: drawn without them, the list went down as they came.
+      waits={found.ask === ""}
       onClose={onClose}
     >
       <div className="palette-input">
@@ -197,11 +226,12 @@ export function CommandPalette({
           maxLength={128}
           value={query}
           onChange={(event) => {
+            entered.current = null;
             setQuery(event.currentTarget.value);
             setActive(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (composing(event.nativeEvent)) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
               if (results.length)
@@ -211,12 +241,16 @@ export function CommandPalette({
                 );
             } else if (event.key === "Enter") {
               event.preventDefault();
-              results[current]?.run();
+              // What is seen runs. Before there is anything to see, the words say what is meant, and
+              // without a word nothing is.
+              const seen = !event.currentTarget.closest("[data-waits]") && results[current];
+              if (seen) seen.run();
+              else if (busy && query.trim()) entered.current = ask;
             }
           }}
         />
       </div>
-      <section className="palette-scopes" aria-label="Search scope">
+      <section className="palette-scopes" data-glide="" aria-label="Search scope">
         {scopes.map((value) => (
           <button
             key={value}
@@ -249,6 +283,7 @@ export function CommandPalette({
       ) : null}
       <div
         className="palette-results"
+        data-glide=""
         id={listId}
         role="listbox"
         aria-label="Search results"

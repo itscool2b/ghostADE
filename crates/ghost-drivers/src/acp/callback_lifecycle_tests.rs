@@ -227,8 +227,14 @@ async fn unsupported_omp_forms_and_foreign_sessions_cannot_approve() {
         json!({"jsonrpc":"2.0","id":id,"method":"elicitation/create","params":{
         "mode":"form","sessionId":session,"message":"Input","requestedSchema":{"type":"object","properties":{"value":{"type":kind}}}}})
     };
-    h.send(form(1, SESSION, "number"));
-    assert_eq!(h.line().await["error"]["code"], codes::INVALID_PARAMS);
+    h.send(form(1, SESSION, "object"));
+    let refused = h.line().await;
+    assert_eq!(refused["error"]["code"], codes::INVALID_PARAMS);
+    // The agent passes these words on to its model, which can ask in another way.
+    assert_eq!(
+        refused["error"]["message"],
+        "The form has a kind of field Ghost cannot show."
+    );
     h.send(form(2, "different-session", "boolean"));
     assert_eq!(h.line().await["result"], json!({"action":"cancel"}));
     let (tx, rx) = oneshot::channel();

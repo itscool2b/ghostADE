@@ -20,6 +20,7 @@ import {
   clickInView,
   clickWhenEnabled,
   describeSegment,
+  expectTranscriptLeftAt,
   firstDifference,
   one,
   pressEnter,
@@ -31,7 +32,9 @@ import {
   StepError,
   setValue,
   sleep,
+  type TranscriptPlace,
   text,
+  transcriptAtRest,
   waitFor,
 } from "./smokePage";
 
@@ -262,7 +265,7 @@ export const SEGMENTS = {
     "message",
   ]),
   reject: turn(PROMPTS.reject, "end_turn", [
-    "tool:execute:failed",
+    "tool:execute:declined",
     "permission:user:reject",
     "message",
   ]),
@@ -709,15 +712,15 @@ async function createChat(): Promise<string> {
 }
 
 /**
- * The start screen is the Ghost wing (LaunchArt.tsx), drawn in the page: the solid wing has its
- * outline and stands at a size on screen in the real WebView.
+ * The start screen is the ghost (LaunchArt.tsx), drawn in the page: it has its outline and stands
+ * at a size on screen in the real WebView.
  */
-async function startScreenWing(figure: HTMLElement): Promise<void> {
-  await waitFor("the start screen's wing to be drawn", () => {
-    const solid = figure.querySelector<SVGSVGElement>(".launch-art-solid");
-    const outline = solid?.querySelector(".wing-body")?.getAttribute("d") ?? "";
+async function startScreenGhost(figure: HTMLElement): Promise<void> {
+  await waitFor("the start screen's ghost to be drawn", () => {
+    const solid = figure.querySelector<SVGSVGElement>(".drawn-ghost-solid");
+    const outline = solid?.querySelector(".g-ghost-body")?.getAttribute("d") ?? "";
     const box = solid?.getBoundingClientRect();
-    return outline.length > 0 && box !== undefined && box.width > 40 && box.height > 10
+    return outline.length > 0 && box !== undefined && box.width > 40 && box.height > 40
       ? solid
       : null;
   });
@@ -728,13 +731,13 @@ async function startScreenWing(figure: HTMLElement): Promise<void> {
  * for an agent that cannot run here, its row under Other agents with the reason.
  */
 async function agentOption(agentId: string): Promise<{ disabled: boolean; text: string }> {
-  // Launch shows the start screen's wing, and the sidebar's New chat opens the form.
+  // Launch shows the start screen's ghost, and the sidebar's New chat opens the form.
   const opening = await waitFor(
     "the start screen or New chat",
     () => one("new-chat") ?? one("launch-art"),
   );
   if (opening.dataset.testid === "launch-art") {
-    await startScreenWing(opening);
+    await startScreenGhost(opening);
     await clickWhenEnabled("the sidebar's New chat", () => one("new-chat-button"));
   }
   const form = await waitFor("the New chat screen", () => one("new-chat"));
@@ -801,6 +804,7 @@ async function returnToRetainedChat(
   chatId: string,
   input: HTMLTextAreaElement,
   draft: string,
+  place: TranscriptPlace,
 ): Promise<void> {
   click(
     namedButton(
@@ -818,6 +822,7 @@ async function returnToRetainedChat(
       document.querySelector('aside[aria-label="Settings navigation"]') === null
     );
   });
+  await expectTranscriptLeftAt(place);
   if (one("composer-input") !== input || input.value !== draft) {
     throw new StepError("Settings navigation replaced the composer or lost its unsent draft");
   }
@@ -832,6 +837,7 @@ async function settingsCustomize(chatId: string, appearance: "light" | "dark"): 
   setValue(input, draft);
   try {
     return await withAppearanceRestored(setupApi, async () => {
+      const place = await transcriptAtRest();
       const navigation = await openSettings();
       const sections = () =>
         navigation.querySelector('nav[aria-label="Settings sections"]') ?? navigation;
@@ -874,8 +880,8 @@ async function settingsCustomize(chatId: string, appearance: "light" | "dark"): 
           throw new StepError(`Settings' ${label} lost the selected appearance`);
         }
       }
-      await returnToRetainedChat(chatId, input, draft);
-      return `${appearance}: Appearance saved natively, and Customize, Instructions and Project memory opened in Settings with heading focus; chat ${chatId}, session and draft stayed mounted`;
+      await returnToRetainedChat(chatId, input, draft, place);
+      return `${appearance}: Appearance saved natively, and Customize, Instructions and Project memory opened in Settings with heading focus; chat ${chatId}, session and draft stayed mounted, and the transcript came back where it stood`;
     });
   } finally {
     if (input.isConnected) setValue(input, previousDraft);
@@ -889,6 +895,7 @@ async function customizeScopes(chatId: string): Promise<string> {
   const draft = "Unsent scoped Instructions draft";
   setValue(input, draft);
   try {
+    const place = await transcriptAtRest();
     // The command palette carries this chat's exact scope through the real App callback.
     click(
       one("chat-list")?.querySelector('[aria-keyshortcuts="Control+K Meta+K"]') ?? null,
@@ -909,7 +916,7 @@ async function customizeScopes(chatId: string): Promise<string> {
       "the exact chat Instructions scope",
       () => fieldValue(destination, "Applies to") === `chat:${chatId}`,
     );
-    await returnToRetainedChat(chatId, input, draft);
+    await returnToRetainedChat(chatId, input, draft, place);
 
     const workspace = await settle(
       commands.workspaceSnapshot({ include_archived: false, project_id: null }),
@@ -943,7 +950,7 @@ async function customizeScopes(chatId: string): Promise<string> {
       "the exact project folder Instructions scope",
       () => fieldValue(destination, "Applies to") === `folder:${folder.id}`,
     );
-    await returnToRetainedChat(chatId, input, draft);
+    await returnToRetainedChat(chatId, input, draft, place);
     return "the chat command, and a folder's Instructions on the project page's Settings tab, opened Settings' Instructions on their exact scope, with destination focus and the unsent chat draft retained";
   } finally {
     if (input.isConnected) setValue(input, previousDraft);

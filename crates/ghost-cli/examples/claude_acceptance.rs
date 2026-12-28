@@ -606,6 +606,7 @@ async fn execute(mut args: Args) -> Result<(), String> {
             native_start: args.native_start(),
             autonomy: Autonomy::Ask,
             desired,
+            expected_model: None,
             timings: DriverTimings::STANDARD,
             client_version: env!("CARGO_PKG_VERSION").into(),
         };

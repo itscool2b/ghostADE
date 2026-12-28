@@ -64,6 +64,25 @@ pub(super) fn asked_by_person(tab_id: &str, url: &str) -> bool {
     })
 }
 
+/// Whether the window's keys go to this page: to its own window, or to one the engine has in it.
+pub(super) fn has_keyboard(webview: &wry::WebView) -> bool {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo, IsChild};
+    let mut window = windows::Win32::Foundation::HWND::default();
+    let mut thread = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..GUITHREADINFO::default()
+    };
+    // SAFETY: the controller is alive as long as its webview, both structures are this function's
+    // own, and the size says how large the second is. The window calls only read.
+    unsafe {
+        webview.controller().ParentWindow(&mut window).is_ok()
+            && GetGUIThreadInfo(GetCurrentThreadId(), &mut thread) != 0
+            && !thread.hwndFocus.is_null()
+            && (thread.hwndFocus == window.0 || IsChild(window.0, thread.hwndFocus) != 0)
+    }
+}
+
 /// A tab's page closed: its unanswered requests go with it.
 pub(super) fn forget(tab_id: &str) {
     ASKED.with_borrow_mut(|asked| asked.remove(tab_id));

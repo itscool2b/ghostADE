@@ -21,7 +21,7 @@ cd "$repo"
 
 counts=${GHOST_CHECKPOINT_BENCH_COUNTS:-1000,10000,20000}
 warm=${GHOST_CHECKPOINT_BENCH_WARM:-1}
-baseline_ref=${CHECKPOINT_BASELINE_REF:-af499cd05684df8d2f08e48af21d268b522862f7}
+baseline_ref=${CHECKPOINT_BASELINE_REF:-origin/main}
 [[ $counts =~ ^[1-9][0-9]*(,[1-9][0-9]*){0,2}$ ]] ||
   die 'fixture sizes must be one to three comma-separated positive integers'
 IFS=, read -r -a sizes <<< "$counts"

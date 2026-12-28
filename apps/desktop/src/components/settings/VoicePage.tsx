@@ -13,6 +13,7 @@ import {
 import type { SpeechApi } from "../../lib/speech";
 import { RecordingTime, Wave } from "../chat/Dictation";
 import "../chat/dictation.css";
+import { useWhole } from "../whole";
 import { LargerModel } from "./LargerModel";
 import type { Preferences } from "./preferences";
 import { ReadAloudSettings } from "./ReadAloudSettings";
@@ -65,6 +66,7 @@ export function VoicePage({
       shown.current = false;
     };
   }, [read]);
+  useWhole(model !== null);
   const larger =
     api.larger && model !== null && model !== "failed" && model.installed && model.supported
       ? model.larger.available
@@ -184,7 +186,7 @@ export function MicrophoneTest({ api }: { readonly api: DictationApi }) {
           <button
             ref={finish}
             type="button"
-            className="g-button g-button-primary g-button-icon chat-send"
+            className="g-button g-button-accent g-button-icon chat-send"
             aria-label="Finish the test"
             title="Finish (Enter)"
             aria-disabled={state.state !== "listening" || undefined}

@@ -5,83 +5,37 @@
  *
  *   node scripts/check-instructions.mjs [--server URL] [--engines chromium,webkit]
  *
- * Without --server it starts its own Vite on 127.0.0.1:1426 (strictPort) and stops it after.
+ * Without --server it starts a server of its own (preview-server.mjs) and stops it after.
  * Screenshots go to target/instructions-browser/<engine>-<state>.png.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { choose } from "./choose.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 const { values } = parseArgs({
   options: {
     server: { type: "string" },
-    engines: { type: "string", default: "chromium,webkit" },
+    engines: { type: "string", default: engineList() },
   },
 });
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(app, "../../target/instructions-browser");
-const require = createRequire(import.meta.url);
 
-// Dialogs fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
-
-let server = null;
-let output = "";
-const url = values.server ?? "http://127.0.0.1:1426";
-if (!values.server) {
-  const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-  server = spawn(
-    process.execPath,
-    [vite, "--host", "127.0.0.1", "--port", "1426", "--strictPort"],
-    {
-      cwd: app,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      output = (output + data).slice(-8192);
-    });
-}
+const server = await previewServer(values.server);
+const url = server.url;
 
 let audits = 0;
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let attempt = 0; attempt < 150; attempt++) {
-    // Our own server must be the one answering: another worktree's Vite may hold the port.
-    if (server && server.exitCode !== null)
-      throw new Error(
-        /in use/i.test(output)
-          ? "Port 1426 is in use by another dev server. Wait for it to stop and run again."
-          : output,
-      );
-    if (server && !/ready in/i.test(output)) {
-      await new Promise((done) => setTimeout(done, 100));
-      continue;
-    }
-    try {
-      ready = (await fetch(`${url}/?preview=instructions`)).ok;
-    } catch {
-      /* The server is starting. */
-    }
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, `The dev server did not answer at ${url}. ${output}`);
   const launchers = { chromium, webkit };
   for (const engine of values.engines.split(",")) {
     const browser = await launchers[engine].launch({ headless: true });
@@ -94,8 +48,9 @@ try {
         new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
       );
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const calls = () => page.evaluate(() => window.instructionsFixture.calls());
       const audit = async (state) => {
         await settled(page);
@@ -203,6 +158,41 @@ try {
       await page.getByText(/are copied into each new worktree chat/).waitFor();
       assert.equal(await copies.isChecked(), true, "and on again");
 
+      // Another scope: what stands there until its files are read is the last one's, and takes
+      // nothing. (A change reviewed in that moment was written into the other project's file.)
+      await page.goto(`${url}/?preview=instructions&late`);
+      const written = page.getByLabel("Text of AGENTS.md");
+      await written.fill("For the first project.");
+      await page.evaluate(() => window.lateAnswers.hold());
+      await choose(page.getByRole("combobox", { name: "Applies to" }), { label: "Website" });
+      const taken = (control) =>
+        control.click({ trial: true, timeout: 250 }).then(
+          () => true,
+          () => false,
+        );
+      assert.deepEqual(
+        await Promise.all([
+          taken(review),
+          taken(written),
+          taken(page.getByRole("radio", { name: "Agent-specific files" })),
+        ]),
+        [false, false, false],
+        "nothing can be used while another scope is read",
+      );
+      await page.getByText("Reading instruction files…", { exact: true }).waitFor();
+      await page.evaluate(() => window.lateAnswers.release());
+      await page.waitForFunction(() => !document.querySelector(".instructions [inert]"));
+      assert.equal(await review.isDisabled(), true, "the draft stays with its own scope");
+      await written.fill("For the website.");
+      await review.click();
+      await dialog("Save AGENTS.md").waitFor();
+      assert.deepEqual(
+        (await calls()).filter((call) => call.startsWith("for:")).at(-1),
+        "for:folder:site",
+        "a review is for the scope that is chosen",
+      );
+      await page.keyboard.press("Escape");
+
       // Per agent: files as tabs; an untracked file joins new worktree chats or is committed alone.
       await open("instructions-per-agent");
       await page.getByRole("tab", { name: "CLAUDE.md" }).click();
@@ -250,6 +240,16 @@ try {
         "keeping the override is the default",
       );
       await audit("conflict-review");
+      // The set's label lies in its card. (WebKit lays it across the edge when the set is a grid.)
+      const label = await page
+        .getByText("Remove, with a backup", { exact: true })
+        .evaluate((element) => {
+          const [line, card] = [element, element.closest("fieldset")].map((one) =>
+            one.getBoundingClientRect(),
+          );
+          return [line.top - card.top, line.left - card.left].map(Math.round);
+        });
+      assert.deepEqual(label, [12, 16], "the label of what can be removed lies in its card");
       await page.getByRole("checkbox", { name: "AGENTS.override.md" }).check();
       await page.locator('[data-action="remove"]').waitFor();
       await page.getByRole("button", { name: "Apply", exact: true }).click();
@@ -303,5 +303,5 @@ try {
   }
   console.log(`check-instructions: ${audits} axe scans, 0 violations`);
 } finally {
-  server?.kill();
+  server.close();
 }

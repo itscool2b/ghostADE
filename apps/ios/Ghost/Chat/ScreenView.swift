@@ -36,8 +36,8 @@ struct ScreenView: View {
                                 Image(uiImage: image)
                                     .resizable()
                                     .frame(width: fit.width * zoom, height: fit.height * zoom)
-                                    .clipShape(.rect(cornerRadius: 12))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(style.line))
+                                    .clipShape(.rect(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(style.line))
                                     .padding(.horizontal, 16)
                                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
                                     .accessibilityLabel(kind == .browser ? "The chat's browser tab" : "The chat's device")
@@ -71,7 +71,11 @@ struct ScreenView: View {
                         .foregroundStyle(style.fg3)
                     }
                     Spacer()
-                    Toggle("Keep it fresh", isOn: $live).toggleStyle(.switch).fixedSize().ghostFont(.small)
+                    Toggle("Keep it fresh", isOn: $live)
+                        .toggleStyle(.switch)
+                        .tint(style.switchOn)
+                        .fixedSize()
+                        .ghostFont(.small)
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)

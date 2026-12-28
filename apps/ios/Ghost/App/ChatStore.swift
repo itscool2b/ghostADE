@@ -8,11 +8,26 @@ import GhostWire
 /// gets a new id. A manual retry of an unchanged draft retains the previous one.
 @Observable
 final class ChatDraft {
-    var text = "" { didSet { if text != oldValue { id = UUID(); problem = nil } } }
+    var text = "" { didSet { if text != oldValue { id = UUID(); problem = nil; sent?.change(to: text) } } }
     var photos: [PickedPhoto] = [] { didSet { if photos != oldValue { id = UUID(); problem = nil } } }
     var problem: String?
     var sending = false
+    /// The message on its way, which stays in the box until the computer has it.
+    @ObservationIgnored var sent: SentWords?
     private(set) var id = UUID()
+    /// What was filled in for each form that still waits.
+    @ObservationIgnored private var forms: [String: FilledIn] = [:]
+
+    func form(_ request: String, _ fields: [UiField]) -> FilledIn {
+        if let form = forms[request], form.fields == fields { return form }
+        let form = FilledIn(fields)
+        forms[request] = form
+        return form
+    }
+
+    fileprivate func settled(_ event: GhostEvent) {
+        if case .uiResolved(let request, _, _) = event { forms[request] = nil }
+    }
 }
 
 /// One open chat: its history and live events folded by the desktop's own reducer, what the person
@@ -196,6 +211,7 @@ final class ChatStore {
         expected = attach.nextSeq
         transcript = Transcript.empty(cut: cut).applying(entries).withTasks(attach.snapshot.tasks ?? [])
         load = .open
+        for item in attach.history.items { draft.settled(item.event) }
         settleSending()
         let waiting = early
         early.removeAll()
@@ -225,6 +241,7 @@ final class ChatStore {
                 snapshot?.chat.status = info.status
             }
             if case .turnStarted = event { turnStartedAt = .now }
+            draft.settled(event)
             snapshot?.updateQueue(event, at: Int64(Date().timeIntervalSince1970 * 1000))
             if case .promptLifecycle(let prompt, let state, _, _) = event,
                 state == .cancelled || state == .failed {
@@ -290,7 +307,8 @@ final class ChatStore {
     /// Keep text and photos in the draft until the computer takes the message.
     func send() async -> Bool {
         guard ready, !draft.sending else { return false }
-        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let written = draft.text
+        let text = written.trimmingCharacters(in: .whitespacesAndNewlines)
         let photos = draft.photos
         guard !text.isEmpty || !photos.isEmpty else { return false }
         if let tooMany = PickedPhoto.overBudget(photos) {
@@ -301,18 +319,21 @@ final class ChatStore {
         let entry = Sending(text: text, earlierTurns: Set(transcript.segments.compactMap(\.turnId)), photos: photos)
         let messageId = computer.features.contains("message_ids_v1") ? id : nil
         draft.sending = true
+        draft.sent = SentWords(written)
         draft.problem = nil
-        defer { draft.sending = false }
+        defer {
+            draft.sending = false
+            draft.sent = nil
+        }
         var ids: [String] = []
         defer { computer.releaseUploads(ids) }
         do {
             ids = photos.isEmpty ? [] : try await computer.upload(photos)
             let op = RemoteOp.send(chatId, text: text, attachments: ids).identified(by: messageId)
             let ack = try await computer.connection.send(op, as: PromptAck.self, timeout: .act)
-            if draft.id == id {
-                draft.text = ""
-                draft.photos = []
-            }
+            // What came into the box while it went is the next message.
+            if let sent = draft.sent { draft.text = sent.remains(of: draft.text) }
+            draft.photos.removeAll(where: photos.contains)
             var accepted = entry
             accepted.promptId = ack.promptId
             accepted.queued = ack.queued
@@ -347,13 +368,18 @@ final class ChatStore {
         }
     }
 
-    func answer(_ request: String, _ answer: UiAnswer?) async {
-        guard ready, answering.insert(request).inserted else { return }
+    /// Says whether the answer went, or is on its way already. Why it did not is the chat's `problem`.
+    @discardableResult
+    func answer(_ request: String, _ answer: UiAnswer?) async -> Bool {
+        guard ready, answering.insert(request).inserted else { return true }
         defer { answering.remove(request) }
+        problem = nil
         do {
             try await computer.connection.perform(.answer(chatId, request: request, answer: answer), timeout: .act)
+            return true
         } catch {
             problem = (error as? LocalizedError)?.errorDescription
+            return false
         }
     }
 

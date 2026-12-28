@@ -154,6 +154,16 @@ public func steeringState(_ item: UserItem, settled: Bool) -> SteeringState? {
     return settled && state == .pending ? .unconfirmed : state
 }
 
+/// What stands under a message sent while a turn ran. One that the turn took reads as any other.
+public func steeringWords(_ state: SteeringState?) -> String? {
+    switch state {
+    case nil, .accepted: nil
+    case .pending: "Steering the turn"
+    case .rejected: "The agent did not take this mid-turn"
+    case .unconfirmed: "Delivery unconfirmed"
+    }
+}
+
 public struct MessageItem: Sendable, Hashable, Codable {
     public var key: String
     public var text: String

@@ -13,7 +13,7 @@ import {
 } from "../../lib/chat/plan";
 import type { PermissionItem } from "../../lib/chat/transcript";
 import { PermissionCard } from "./PermissionCard";
-import { longPlanBlob, planApproval, planFromStored } from "./PlanCard";
+import { longPlanBlob, planApproval, withStored } from "./PlanCard";
 
 const request = (overrides: Partial<PermissionRequest> = {}): PermissionRequest => ({
   request_id: "exit-plan",
@@ -58,6 +58,60 @@ describe("a plan waiting for review", () => {
     expect(
       planApproval(request({ options: [{ option_id: "a", kind: "allow_once", label: "A" }] })),
     ).toBeNull();
+  });
+
+  it("says what comes with the plan, and where the agent keeps it", () => {
+    const plan = "# Ship it\n\n1. Build the picker";
+    const note = (text: string) => ({ type: "text" as const, text, truncated: null });
+    const ask = request({
+      raw_input: {
+        plan,
+        planFilePath: "/home/me/plans/ship-it.md",
+        allowedPrompts: [{ tool: "Bash", prompt: "run the tests" }],
+      },
+      // Some agents send the plan as a note too.
+      content: [note(plan), note("It takes a day.")],
+    });
+    const approval = planApproval(ask);
+    expect(approval?.beside.map(({ key, text }) => [key, text])).toEqual([
+      ["allowedPrompts", '[{"tool":"Bash","prompt":"run the tests"}]'],
+      ["note", "It takes a day."],
+    ]);
+    expect(approval?.file).toBe("/home/me/plans/ship-it.md");
+    const card = (resolved: string | null, from = ask) =>
+      renderToStaticMarkup(
+        <PermissionCard
+          item={item(from, resolved)}
+          request={undefined}
+          onRespond={() => {}}
+          agentName="Claude Code"
+          blobs={new Map()}
+          onLoadBlob={() => {}}
+        />,
+      );
+    const waiting = card(null);
+    expect(waiting).toContain("Accepting the plan accepts this too.");
+    expect(waiting).toContain("<dt>allowedPrompts</dt>");
+    expect(waiting).toContain("Claude Code keeps the plan in /home/me/plans/ship-it.md.");
+    expect(waiting).not.toContain("<dt>plan");
+    // A plan alone has nothing beside it, and one that is answered is folded with all of it.
+    for (const html of [card(null, request()), card("allow")])
+      expect(html).not.toContain("plan-beside");
+  });
+
+  it("writes out what nobody would see in a plan", () => {
+    const html = renderToStaticMarkup(
+      <PermissionCard
+        item={item(request({ raw_input: { plan: "# Ship \u202eit\n\n1. Build\u200b it" } }))}
+        request={undefined}
+        onRespond={() => {}}
+        blobs={new Map()}
+        onLoadBlob={() => {}}
+      />,
+    );
+    expect(html).toContain("Ship &lt;U+202E&gt;it");
+    expect(html).toContain("Build&lt;U+200B&gt; it");
+    expect(html).not.toMatch(/[\u202e\u200b]/);
   });
 
   it("presents the plan as a document: its title, whose it is, its prose and its answers", () => {
@@ -314,7 +368,7 @@ describe("a plan too long for its event", () => {
   });
   const stored = JSON.stringify({
     type: "permission_requested",
-    ...request({ raw_input: { plan: long } }),
+    ...request({ raw_input: { plan: long, allowedPrompts: [{ tool: "Bash", prompt: "test" }] } }),
   });
   const blob = (text: string, eof: boolean) =>
     new Map([
@@ -341,9 +395,10 @@ describe("a plan too long for its event", () => {
     expect(longPlanBlob(request())).toBeNull();
     expect(longPlanBlob({ ...cut, kind: "execute" })).toBeNull();
     expect(longPlanBlob({ ...cut, truncated: null })).toBeNull();
-    expect(planFromStored(stored)).toBe(long);
-    expect(planFromStored("{")).toBeNull();
-    expect(planFromStored(JSON.stringify({ raw_input: { command: "ls" } }))).toBeNull();
+    expect(planApproval(withStored(cut, stored))?.plan).toBe(long);
+    for (const other of ["{", "null", "{}"]) expect(withStored(cut, other)).toEqual(cut);
+    const command = JSON.stringify({ raw_input: { command: "ls" } });
+    expect(planApproval(withStored(cut, command))).toBeNull();
   });
 
   it("waits for the plan instead of showing a tool's cut-off input", () => {
@@ -359,6 +414,7 @@ describe("a plan too long for its event", () => {
     expect(html).toContain('data-kind="plan-approval"');
     expect(html).toMatch(/<h3[^>]*class="chat-plan-title g-statement"[^>]*>Long plan<\/h3>/);
     expect(html).toContain("400 steps");
+    expect(html).toContain("<dt>allowedPrompts</dt>");
     expect(html).not.toContain("_auracode_truncated");
   });
 });

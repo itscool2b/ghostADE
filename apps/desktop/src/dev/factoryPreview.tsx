@@ -22,6 +22,7 @@ import { CoordinatorTeam } from "../components/factory/CoordinatorTeam";
 import { SoftwareFactory } from "../components/factory/SoftwareFactory";
 import { useCoordinationMembers } from "../lib/coordinator";
 import { COORDINATOR_CHAT, fakeCoordinator, PROJECT_ID, WORKER_CHATS } from "./coordinatorFixture";
+import { late } from "./late";
 
 const MINUTE = 60_000;
 const params = new URLSearchParams(location.search);
@@ -166,7 +167,7 @@ const SENT: Record<string, readonly { text: string; origin?: PromptOrigin }[]> =
 
 // Made once, outside React: a development render calls a state initializer twice, and the
 // check reads this one through `window.coordinatorFixture`.
-const api = fakeCoordinator(kind);
+const api = late(fakeCoordinator(kind));
 
 function Preview() {
   // Open from the start unless asked otherwise, on the project or, with `&task`, to give a task.

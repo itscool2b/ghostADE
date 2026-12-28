@@ -35,102 +35,107 @@ struct PickersSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if offersAccounts { accountSection }
-                if let choices {
-                    if !choices.models.isEmpty {
-                        Picker("Model", selection: binding(choices.model, set: setModel)) {
-                            if !choices.models.contains(where: { $0.value == choices.model }) {
-                                Text(choices.model ?? "Default").tag(choices.model ?? "")
-                            }
-                            ForEach(choices.models) { Text($0.name).tag($0.value) }
-                        }
-                        .disabled(changingAccount || changingAgent)
-                    }
-                    if !choices.thinking.isEmpty {
-                        Picker("Thinking", selection: binding(choices.thinkingLevel, set: setThinking)) {
-                            if !choices.thinking.contains(where: { $0.value == choices.thinkingLevel }) {
-                                Text(choices.thinkingLevel ?? "Default").tag(choices.thinkingLevel ?? "")
-                            }
-                            ForEach(choices.thinking) { Text($0.name).tag($0.value) }
-                        }
-                        .disabled(changingAccount || changingAgent)
-                    }
-                    if choices.models.isEmpty, choices.thinking.isEmpty {
-                        Text("\(chat.agentName) offers no choice of model here. It may list them once it has started.")
-                            .ghostFont(.meta)
-                            .foregroundStyle(style.fg3)
-                    }
-                } else if failure == nil {
-                    HStack {
-                        PixelLoader(size: 14, tempo: .thinking)
-                        Text("Asking the computer.").foregroundStyle(style.fg3)
-                    }
-                }
-                if let access = choices?.access, !access.isEmpty {
-                    Section {
-                        Picker("Access", selection: Binding(
-                            get: { choices?.accessMode ?? "" },
-                            set: { value in
-                                guard let choice = access.first(where: { $0.value == value }) else { return }
-                                if Self.rank(value) > Self.rank(choices?.accessMode ?? "ask") {
-                                    loosening = choice
-                                } else {
-                                    setAccess(choice)
+                Group {
+                    if offersAccounts { accountSection }
+                    if let choices {
+                        if !choices.models.isEmpty {
+                            Picker("Model", selection: binding(choices.model, set: setModel)) {
+                                if !choices.models.contains(where: { $0.value == choices.model }) {
+                                    Text(choices.model ?? "Default").tag(choices.model ?? "")
                                 }
-                            })) {
-                            ForEach(access) { Text($0.name).tag($0.value) }
-                        }
-                    } footer: {
-                        Text("What the agent may do without asking you first. Loosening it asks before it applies.")
-                    }
-                }
-                Section {
-                    ForEach((computer.overview?.agents ?? []).filter { $0.available || $0.id == chat.agentId }) { option in
-                        Button {
-                            agent = option.id
-                            account = nil
-                            said = nil
-                        } label: {
-                            HStack(spacing: 10) {
-                                AgentMark(agent: option.id, size: 24)
-                                Text(option.name + (option.id == chat.agentId ? " (now)" : ""))
-                                    .foregroundStyle(style.fg1)
-                                Spacer()
-                                if (agent ?? chat.agentId) == option.id {
-                                    Image(systemName: "checkmark").foregroundStyle(style.accent)
-                                }
+                                ForEach(choices.models) { Text($0.name).tag($0.value) }
                             }
+                            .disabled(changingAccount || changingAgent)
                         }
-                    }
-                } header: {
-                    Text("Agent")
-                } footer: {
-                    if let agent, agent != chat.agentId {
-                        let name = computer.agentName(agent)
-                        Text(
-                            switching
-                                ? "\(chat.agentName) is still working. Wait for this turn to finish."
-                                : "Continue with \(name). It receives context from this chat. Your earlier messages stay available.")
-                    }
-                }
-                if let agent, agent != chat.agentId {
-                    Button {
-                        Task { await switchAgent(agent) }
-                    } label: {
+                        if !choices.thinking.isEmpty {
+                            Picker("Thinking", selection: binding(choices.thinkingLevel, set: setThinking)) {
+                                if !choices.thinking.contains(where: { $0.value == choices.thinkingLevel }) {
+                                    Text(choices.thinkingLevel ?? "Default").tag(choices.thinkingLevel ?? "")
+                                }
+                                ForEach(choices.thinking) { Text($0.name).tag($0.value) }
+                            }
+                            .disabled(changingAccount || changingAgent)
+                        }
+                        if choices.models.isEmpty, choices.thinking.isEmpty {
+                            Text("\(chat.agentName) offers no choice of model here. It may list them once it has started.")
+                                .ghostFont(.meta)
+                                .foregroundStyle(style.fg3)
+                        }
+                    } else if failure == nil {
                         HStack {
-                            Text(busy ? "Switching" : "Switch to \(computer.agentName(agent))")
-                            if busy { Spacer(); ProgressView() }
+                            PixelLoader(size: 14, tempo: .thinking)
+                            Text("Asking the computer.").foregroundStyle(style.fg3)
                         }
                     }
-                    .disabled(switching)
+                    if let access = choices?.access, !access.isEmpty {
+                        Section {
+                            Picker("Access", selection: Binding(
+                                get: { choices?.accessMode ?? "" },
+                                set: { value in
+                                    guard let choice = access.first(where: { $0.value == value }) else { return }
+                                    if Self.rank(value) > Self.rank(choices?.accessMode ?? "ask") {
+                                        loosening = choice
+                                    } else {
+                                        setAccess(choice)
+                                    }
+                                })) {
+                                ForEach(access) { Text($0.name).tag($0.value) }
+                            }
+                        } footer: {
+                            Text("What the agent may do without asking you first. Loosening it asks before it applies.")
+                        }
+                    }
+                    Section {
+                        ForEach((computer.overview?.agents ?? []).filter { $0.available || $0.id == chat.agentId }) { option in
+                            Button {
+                                agent = option.id
+                                account = nil
+                                said = nil
+                            } label: {
+                                HStack(spacing: 10) {
+                                    AgentMark(agent: option.id, size: 24)
+                                    Text(option.name + (option.id == chat.agentId ? " (now)" : ""))
+                                        .foregroundStyle(style.fg1)
+                                    Spacer()
+                                    if (agent ?? chat.agentId) == option.id {
+                                        Image(systemName: "checkmark").foregroundStyle(style.accentLine)
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Agent")
+                    } footer: {
+                        if let agent, agent != chat.agentId {
+                            let name = computer.agentName(agent)
+                            Text(
+                                switching
+                                    ? "\(chat.agentName) is still working. Wait for this turn to finish."
+                                    : "Continue with \(name). It receives context from this chat. Your earlier messages stay available.")
+                        }
+                    }
+                    if let agent, agent != chat.agentId {
+                        Button {
+                            Task { await switchAgent(agent) }
+                        } label: {
+                            HStack {
+                                Text(busy ? "Switching" : "Switch to \(computer.agentName(agent))")
+                                if busy { Spacer(); ProgressView() }
+                            }
+                        }
+                        .tint(style.accent)
+                        .disabled(switching)
+                    }
+                    if let said {
+                        Text(said).ghostFont(.meta).foregroundStyle(style.fg3)
+                    }
+                    if let failure {
+                        Text(failure).ghostFont(.meta).foregroundStyle(style.red)
+                        Button("Refresh choices") { Task { await load() } }.tint(style.accent)
+                    }
                 }
-                if let said {
-                    Text(said).ghostFont(.meta).foregroundStyle(style.fg3)
-                }
-                if let failure {
-                    Text(failure).ghostFont(.meta).foregroundStyle(style.red)
-                    Button("Refresh choices") { Task { await load() } }
-                }
+                .listRowBackground(style.row)
+                .listRowSeparatorTint(style.line)
             }
             .disabled(busy || computer.phase != .ready)
             .interactiveDismissDisabled(busy)
@@ -195,6 +200,7 @@ struct PickersSheet: View {
                     Button("Switch account") {
                         change(.switchAccount(chat.id, accountId: account), kind: .account, to: account)
                     }
+                    .tint(style.accent)
                     .disabled(switching)
                 }
             } footer: {
@@ -208,7 +214,7 @@ struct PickersSheet: View {
             DisclosureGroup("Saved Claude accounts") {
                 Text(accountHint ?? "Add another Claude account in Settings on the computer.")
                     .ghostFont(.meta).foregroundStyle(style.fg3)
-                Button("Check again") { Task { await load() } }
+                Button("Check again") { Task { await load() } }.tint(style.accent)
             }
         }
     }

@@ -4,13 +4,16 @@
  * commands". Off, it says what stopped and shows neither, while how terminals draw their text (the
  * font and size, this device's choice) stays on the page and survives a reload. Axe passes on and
  * off, in both appearances.
- * Usage: node scripts/check-terminal-settings.mjs (CHECK_URL defaults to http://localhost:1426).
+ * Usage: node scripts/check-terminal-settings.mjs (CHECK_URL names a server to use).
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
+import { patience } from "./patience.mjs";
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /** What agents can do with the terminal, as the page says it, in its order. */
 const TOOLS = [
@@ -23,14 +26,6 @@ const TOOLS = [
   "See the project's variable names",
 ];
 
-// A switch settles its colours; audit once every finite transition has ended.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
-
 export async function checkTerminalSettings(browser, url, engine) {
   for (const appearance of ["light", "dark"]) {
     const context = await browser.newContext({
@@ -40,8 +35,9 @@ export async function checkTerminalSettings(browser, url, engine) {
     });
     try {
       const page = await context.newPage();
+      patience(page);
       const errors = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      uncaught(page, errors);
       const audit = async (label) => {
         await settled(page);
         const { violations } = await new AxeBuilder({ page }).analyze();
@@ -133,15 +129,11 @@ export async function checkTerminalSettings(browser, url, engine) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  const { checkEngines } = await import("./engines.mjs");
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkTerminalSettings(
-        browser,
-        process.env.CHECK_URL ?? "http://localhost:1426",
-        engine,
-      );
+      await checkTerminalSettings(browser, await previewUrl(), engine);
       console.log(
         `${engine}: the Terminal page on and off, its tools, its text and accessibility passed`,
       );

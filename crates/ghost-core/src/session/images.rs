@@ -108,16 +108,39 @@ impl SessionManager {
         context: ChatImageContext,
     ) -> Result<MessageMedia, SessionError> {
         let parts = self.image_parts(chat_id, context.clone()).await?;
-        let images = parts
+        let blobs: Vec<Option<PathBuf>> = parts
             .images
             .iter()
+            .map(|part| match part {
+                PromptPart::Image { blob, .. } => {
+                    crate::chatstore::blobs::path(self.deps().store.attachment_dir(), blob)
+                }
+                _ => None,
+            })
+            .collect();
+        let sizes = if blobs.is_empty() {
+            Vec::new()
+        } else {
+            self.deps()
+                .rt
+                .spawn_blocking(move || {
+                    let size = |path: Option<PathBuf>| path.as_deref().and_then(picture_size);
+                    blobs.into_iter().map(size).collect()
+                })
+                .await
+                .map_err(|_| invalid("The message images could not be read."))?
+        };
+        let images = sizes
+            .into_iter()
             .enumerate()
-            .map(|(index, _)| ChatImage {
+            .map(|(index, size): (usize, Option<(u32, u32)>)| ChatImage {
                 source: ChatImageSource::Message {
                     context: context.clone(),
                     index: index as u32,
                 },
                 name: "Image".into(),
+                width: size.map(|(width, _)| width),
+                height: size.map(|(_, height)| height),
             })
             .collect();
         Ok(MessageMedia {
@@ -212,6 +235,21 @@ impl SessionManager {
             .await
             .map_err(|_| invalid("The image preview could not be prepared."))?
     }
+}
+
+/// How large a saved picture is, by the first bytes of its file alone. It only says how much room to
+/// keep, so nothing is decoded or checked here: `preview` does both before anything is shown.
+fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+        .filter(|(width, height)| *width > 0 && *height > 0)
 }
 
 pub(super) fn preview(bytes: &[u8], full: bool) -> Result<ChatImagePreview, SessionError> {
@@ -400,6 +438,35 @@ mod tests {
         assert_eq!((large.width, large.height), (2048, 1024));
         assert!(preview(b"<svg><script>alert(1)</script></svg>", false).is_err());
         assert!(preview(b"not an image", false).is_err());
+    }
+
+    #[test]
+    fn a_saved_picture_says_its_size_before_it_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, format) in [
+            ("png", image::ImageFormat::Png),
+            ("jpeg", image::ImageFormat::Jpeg),
+        ] {
+            let mut bytes = Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(1600, 900)
+                .write_to(&mut bytes, format)
+                .unwrap();
+            // The head alone is enough: what follows it is never read here.
+            let whole = bytes.into_inner();
+            let path = dir.path().join(name);
+            std::fs::write(&path, &whole[..whole.len() / 2]).unwrap();
+            assert_eq!(picture_size(&path), Some((1600, 900)), "{name}");
+        }
+        std::fs::write(dir.path().join("words"), "not an image").unwrap();
+        for name in ["words", "missing", "."] {
+            assert_eq!(picture_size(&dir.path().join(name)), None, "{name}");
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(dir.path().join("png"), &link).unwrap();
+            assert_eq!(picture_size(&link), None);
+        }
     }
 
     #[test]

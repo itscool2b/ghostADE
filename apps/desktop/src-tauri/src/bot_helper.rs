@@ -101,7 +101,7 @@ pub fn run() {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
-        let Ok(message) = serde_json::from_str::<Value>(line.trim()) else {
+        let Ok(message) = ghost_drivers::json_line::read(line.trim()) else {
             continue;
         };
         // A notification gets no answer.

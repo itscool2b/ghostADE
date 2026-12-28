@@ -68,6 +68,11 @@
   }
 }
 
+/* The row of pills cuts what reaches over it. */
+.chat-task-pill:focus-visible {
+  outline-offset: -2px;
+}
+
 button.chat-task-pill:active {
   background-color: var(--g-glass-control-active);
   transition-duration: var(--g-dur-micro);
@@ -129,11 +134,11 @@ button.chat-task-pill:active {
 }
 
 .chat-task-mark[data-status="completed"] {
-  color: var(--g-green);
+  color: var(--g-green-line);
 }
 
 .chat-task-mark[data-status="failed"] {
-  color: var(--g-red);
+  color: var(--g-red-line);
 }
 
 /* ---------- More than three: one pill and its list ---------- */
@@ -209,7 +214,7 @@ button.chat-task-pill:active {
 }
 
 .chat-task-menu-item[aria-current="true"] {
-  background-color: var(--g-glass-control);
+  background-color: var(--g-chosen);
 }
 
 /* ---------- A transcript call's Open action ---------- */
@@ -255,7 +260,7 @@ button.chat-task-pill:active {
   color: var(--g-fg-1);
   font-size: var(--g-text-heading);
   line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-semibold);
+  font-weight: var(--g-weight-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -437,6 +442,6 @@ button.chat-task-pill:active {
   gap: var(--g-space-8);
   padding: var(--g-space-12) var(--g-space-16);
   border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-card);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }

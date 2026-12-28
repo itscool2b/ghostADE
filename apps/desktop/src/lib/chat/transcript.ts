@@ -20,6 +20,7 @@ import type {
   ToolUpdate,
   Truncation,
   UiAnswer,
+  UiPrompt,
   UiRequest,
   UsageInfo,
   Value,
@@ -723,8 +724,11 @@ export function hasProcess(status: SessionStatus): boolean {
   }
 }
 
-/** What a tool's status mark shows: its own status, or `stopped` when nothing will finish it. */
-export type ToolDisplayStatus = ToolStatus | "stopped";
+/**
+ * What a tool's status mark shows: its own status, `stopped` when nothing will finish it, or
+ * `declined` when the person refused it.
+ */
+export type ToolDisplayStatus = ToolStatus | "stopped" | "declined";
 
 /**
  * A tool still pending or running shows as stopped when its turn ended cancelled, interrupted or
@@ -746,6 +750,228 @@ export function toolDisplayStatus(
     default:
       return tool.status;
   }
+}
+
+/** What became of a closed request: the agent may go on, it was refused, or neither. */
+export function outcome({ request, resolution }: PermissionItem): "allowed" | "refused" | "closed" {
+  if (resolution === null || !["user", "auto"].includes(resolution.by)) return "closed";
+  const { decision } = resolution;
+  if (decision.type === "cancelled") return resolution.by === "user" ? "refused" : "closed";
+  const chosen = request.options.find(({ option_id }) => option_id === decision.option_id)?.kind;
+  if (chosen === "allow_once" || chosen === "allow_always") return "allowed";
+  return chosen === "reject_once" || chosen === "reject_always" ? "refused" : "closed";
+}
+
+/**
+ * The calls among a turn's items that the person refused. Their agents report them as failed, and
+ * nothing failed. A call may ask more than once: its last answer is what became of it.
+ */
+function refusedCalls(items: readonly Item[]): ReadonlySet<string> {
+  const calls = new Set<string>();
+  for (const item of items) {
+    if (item.kind !== "permission" || item.resolution === null) continue;
+    const call = item.request.tool_call_id;
+    if (call === null) continue;
+    if (item.resolution.by === "user" && outcome(item) === "refused") calls.add(call);
+    else calls.delete(call);
+  }
+  return calls;
+}
+
+/** One value of a call's input. */
+function inputOf(value: Value | null | undefined, key: string): Value | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value[key] ?? null)
+    : null;
+}
+
+/** What a call asks the person, as far as its input says it. */
+interface Asked {
+  readonly words: string | null;
+  /** The form that Oh My Pi writes, or the beginning of an input that was too long to keep. */
+  readonly page: string | null;
+  readonly cut: boolean;
+  /** It is Oh My Pi's, with a form of its own. */
+  readonly form: boolean;
+  /** It says at its end that this form was never shown. */
+  readonly unshown: boolean;
+}
+
+/** The words of a JSON string, as an agent wrote it; `null` where it is none. */
+function unquoted(json: string | undefined): string | null {
+  try {
+    return json === undefined ? null : JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a call asks the person, who gets a card for it; `null` where it is no such call. The name of
+ * Claude's tool is its own. "ask" is Oh My Pi's, and may be anybody's, a server's or an extension's:
+ * its input tells, a page since version 19 and a list of questions before.
+ */
+function askedBy({ toolName, rawInput, content }: ToolItem): Asked | null {
+  if (toolName !== "AskUserQuestion" && toolName !== "ask") return null;
+  const cut = inputOf(rawInput, "_auracode_truncated") === true;
+  const page = inputOf(rawInput, cut ? "preview" : "html");
+  const questions = inputOf(rawInput, "questions");
+  const own = cut
+    ? typeof page === "string" && /^\{"(html|questions)":/.test(page)
+    : typeof page === "string" || Array.isArray(questions);
+  if (toolName === "ask" && !own) return null;
+  const text = typeof page === "string" ? page : null;
+  const first = Array.isArray(questions) ? inputOf(questions[0], "question") : null;
+  // A list that is cut says its first question all the same, unless that is what was too long.
+  const kept = cut ? /"question":("(?:[^"\\]|\\.)*")/.exec(text ?? "")?.[1] : undefined;
+  const form = toolName === "ask" && text !== null && (!cut || text.startsWith('{"html":'));
+  // What a form gave stands in its result as JSON, from the start of a line, and what was closed
+  // says so. Anything else is why it was refused.
+  const [said] = content;
+  const shown = said?.type !== "text" || /^\{|cancel|interrupt/m.test(said.text);
+  return {
+    words: typeof first === "string" ? first : unquoted(kept),
+    page: text,
+    cut,
+    form,
+    unshown: form && !shown,
+  };
+}
+
+/** The letters and digits of a text: a page writes the rest of it in many ways. */
+const letters = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** A letter that a page writes by its name or its number: `f&uuml;r`. */
+const CODED = /&#?\w+;/g;
+
+/** Whether a page holds a card's first line: in what is read on it, or in what a field is called. */
+function holds(page: string, words: string): boolean {
+  // The numbers of a list are nowhere in its page.
+  const lines = words.split("\n").map((line) => letters(line.replace(/^\s*\d+[.)]\s/, "")));
+  const line = lines.find(Boolean) ?? "";
+  // A list to choose from may stand within the sentence that asks, and is no part of it.
+  const spoken = page.replace(/<(select|textarea)\b[\s\S]*?<\/\1>/gi, "").replace(/<[^>]*>/g, "");
+  const places = [letters(spoken.replace(CODED, "")), letters(page)];
+  if (places.some((place) => place.includes(line))) return true;
+  // What it writes so is told by the letters around it, where they are most of the line.
+  const plain = (text: string) => text.replace(/[^ -~]+/g, "");
+  return (
+    page.search(CODED) !== -1 &&
+    plain(line).length * 2 > line.length &&
+    places.some((place) => plain(place).includes(plain(line)))
+  );
+}
+
+/** A call that asks the person something, and the card of a question, each where it stands. */
+interface Call extends Asked {
+  readonly at: number;
+  readonly id: string;
+  readonly over: boolean;
+  readonly failed: boolean;
+}
+interface Card {
+  readonly at: number;
+  readonly first: string;
+  readonly waits: boolean;
+  /** It was closed without an answer. */
+  readonly closed: boolean;
+}
+
+/** How well a call fits a card: 0 where it is another's. */
+function fits({ words, page, cut, failed, unshown }: Call, { first, closed }: Card): number {
+  // Nothing fails of what was answered, nor while the card waits: that call has had no card.
+  if (failed && !closed) return 0;
+  if (words !== null) {
+    if (words === first) return 3;
+    // The core cuts a long question for its card, and says so.
+    return first.endsWith("…") && words.startsWith(first.slice(0, -1)) ? 2 : 0;
+  }
+  if (page !== null && holds(page, first)) return 2;
+  // Where it was cut the words may stand further down.
+  return page === null || (cut && !unshown) ? 1 : 0;
+}
+
+/** The first words of a card that a call can have asked for; `null` where it is nobody's call. */
+function firstOf(prompt: UiPrompt): string | null {
+  switch (prompt.type) {
+    case "questions":
+      return prompt.questions[0]?.question ?? "";
+    // Oh My Pi's form, when it is one field to write in, or all of them at once.
+    case "input":
+      return prompt.message;
+    // An MCP server's says whose it is.
+    case "form":
+      return prompt.source === null ? (prompt.fields[0]?.label ?? "") : null;
+    default:
+      return null;
+  }
+}
+
+/** The newest of those that fit best; nothing where none does. */
+function bestOf<T>(all: readonly T[], fit: (one: T) => number): T | undefined {
+  const best = Math.max(0, ...all.map(fit));
+  return best === 0 ? undefined : all.findLast((one) => fit(one) === best);
+}
+
+/**
+ * The calls among a turn's items whose card stands beside them: the question, or the plan and what
+ * became of it. A line for the call as well would say it twice, once by the tool's own name.
+ *
+ * A question does not name its call, so what they ask tells which it is: of two at once each has
+ * its own, one that was refused stays a step, and an MCP server's form or link is nobody's. An
+ * agent asks again where its first try was refused, so the newest call is it. Claude says its call
+ * and then asks. Oh My Pi's form asks and then says its call, unless other calls of the same message
+ * come first: it says all of them at once, and runs them in turn.
+ */
+function cardedCalls(items: readonly Item[]): ReadonlySet<string> {
+  const carded = new Set<string>();
+  const calls: Call[] = [];
+  const cards: Card[] = [];
+  items.forEach((item, at) => {
+    if (item.kind === "tool") {
+      const asked = askedBy(item);
+      const failed = item.status === "failed";
+      const over = failed || item.status === "completed";
+      if (asked !== null) calls.push({ ...asked, at, id: item.id, over, failed });
+    }
+    if (item.kind === "question") {
+      const first = firstOf(item.request.prompt);
+      const waits = item.resolution === null;
+      if (first !== null)
+        cards.push({ at, first, waits, closed: item.resolution?.answer === null });
+    }
+    if (item.kind === "permission" && item.request.tool_call_id !== null)
+      carded.add(item.request.tool_call_id);
+  });
+  const pair = (call: Call | undefined, card: Card | undefined) => {
+    if (call === undefined || card === undefined) return;
+    calls.splice(calls.indexOf(call), 1);
+    cards.splice(cards.indexOf(card), 1);
+    carded.add(call.id);
+  };
+  /** Gives a call the card that stood there when it was said. */
+  const lookBack = (call: Call, fit: typeof fits) =>
+    pair(
+      call,
+      bestOf(cards, (card) => (card.at < call.at ? fit(call, card) : 0)),
+    );
+  // Forms first, for it may have tried a list of questions before, as it asked until version 19.
+  const forms = calls.filter(({ form, unshown }) => form && !unshown);
+  // None is over while its card waits, and none runs on once that has its answer.
+  const inStep = (call: Call, card: Card) => (call.over === card.waits ? 0 : fits(call, card));
+  for (const call of forms) lookBack(call, inStep);
+  for (const card of [...cards])
+    pair(
+      bestOf(calls, (call) => (forms.includes(call) ? inStep(call, card) : 0)),
+      card,
+    );
+  for (const card of [...cards])
+    pair(
+      bestOf(calls, (call) => (!call.form && call.at < card.at ? fits(call, card) : 0)),
+      card,
+    );
+  for (const call of [...calls]) lookBack(call, fits);
+  return carded;
 }
 
 /** Why a turn ended, as its footer says it. */
@@ -830,6 +1056,8 @@ function itemsOf(model: Transcript, segment: Segment, live: boolean): Item[] {
 }
 
 function renderSegment(segment: Segment, items: readonly Item[], live: boolean): RenderedSegment {
+  const refused = refusedCalls(items);
+  const carded = cardedCalls(items);
   return {
     key: segment.key,
     turnId: segment.turnId,
@@ -837,14 +1065,20 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
     plan: segment.plan,
     usage: segment.usage,
     end: segment.end,
-    items: items.map(
-      (item): RenderedItem =>
-        item.kind === "tool"
-          ? { ...item, display: toolDisplayStatus(item, segment.end, live) }
-          : item.kind === "thought"
-            ? { ...item, thinking: thinkingNow(item, segment.end, live) }
-            : item,
-    ),
+    items: items.flatMap((item): RenderedItem[] => {
+      if (item.kind === "thought")
+        return [{ ...item, thinking: thinkingNow(item, segment.end, live) }];
+      if (item.kind !== "tool") return [item];
+      const display =
+        item.status === "failed" && refused.has(item.id)
+          ? "declined"
+          : toolDisplayStatus(item, segment.end, live);
+      // It gets a card of its own, as the plan does that Claude hands in. While such a call runs
+      // its card is on its way, and the working line is there.
+      const running = display === "pending" || display === "in_progress";
+      const hasCard = item.toolName === "ExitPlanMode" || askedBy(item) !== null;
+      return hasCard && (running || carded.has(item.id)) ? [] : [{ ...item, display }];
+    }),
   };
 }
 

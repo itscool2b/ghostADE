@@ -8,7 +8,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::Machine;
+use common::{Machine, ended};
 use ghost_cli::args::{Scenario, SmokeArgs};
 use ghost_cli::headless::Headless;
 use ghost_cli::out::Out;
@@ -205,7 +205,7 @@ async fn unsupported_permission_smoke_skips_without_changing_mode_or_prompting()
             .iter()
             .any(|command| matches!(command, LoggedCommand::SetAutonomy { .. }))
     );
-    assert!(headless.shutdown().await.saved);
+    assert!(ended(&headless).await.saved);
 }
 
 struct QueueObserver(tokio::sync::mpsc::UnboundedSender<()>);
@@ -285,7 +285,7 @@ async fn smoke_tracks_the_next_prompt_until_native_run_idle() {
         2,
         "both prompts reached the driver exactly once"
     );
-    assert!(headless.shutdown().await.saved);
+    assert!(ended(&headless).await.saved);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -326,5 +326,5 @@ async fn smoke_removes_its_queued_prompt_when_native_work_never_becomes_idle() {
     .expect("the force-stopped driver retires without another shutdown");
     assert_eq!(prompt_count(&handle), 1);
     assert!(!headless.manager.has_live_sessions());
-    assert!(headless.shutdown().await.saved);
+    assert!(ended(&headless).await.saved);
 }

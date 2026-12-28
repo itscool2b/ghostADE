@@ -45,6 +45,11 @@ const SAVE_DELAY: Duration = Duration::from_millis(300);
 /// interval, or on the first read of a saved list in a new process.
 const MODEL_FRESHNESS: Duration = Duration::from_secs(15 * 60);
 
+/// What an agent's list calls whatever it starts on when nothing is chosen (Claude Code's
+/// `default`). It names no model: the agent's own settings may choose another than the one the list
+/// describes there.
+pub(crate) const UNNAMED_MODEL: &str = "default";
+
 /// Compare the exact executable and version (including the adapter version) without saving a
 /// user's path. Driver-reported versions need not name the same thing as the CLI's version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,7 +195,7 @@ impl SessionManager {
             .prepare_launch(&spec, tokio::sync::mpsc::unbounded_channel().0)
             .await
             .ok()?;
-        let options = ghost_drivers::model_discovery::read(
+        let offered = ghost_drivers::model_discovery::read(
             spec.kind,
             launch,
             shared.deps.env.get().await,
@@ -202,9 +207,11 @@ impl SessionManager {
         book.record(
             spec.id,
             spec.agent,
-            &options,
+            &offered.options,
             Some(&source),
-            Report::Discovery,
+            Report::Discovery {
+                names_model: offered.names_model,
+            },
         );
         probe.failed = None;
         Some(())
@@ -217,8 +224,13 @@ impl SessionManager {
 }
 
 enum Report {
-    Session { shows_default: bool },
-    Discovery,
+    Session {
+        shows_default: bool,
+    },
+    /// `names_model`: the agent said which model it starts on (`Offered::names_model`).
+    Discovery {
+        names_model: bool,
+    },
 }
 
 impl State {
@@ -382,8 +394,9 @@ impl Catalogs {
         .cloned()
     }
 
-    /// Records what a running agent of `connection` listed. `shows_default`: these are the first
-    /// lists of a start that chose no model, so their model is the one the agent starts on.
+    /// Records what a running agent of `connection` listed. `shows_default`: these are lists of a
+    /// start that chose no model, before its first turn, so their model is the one the agent
+    /// starts on.
     pub(super) fn learn(
         &self,
         connection: &str,
@@ -426,24 +439,26 @@ impl Catalogs {
         if !state.matches(connection, source) {
             return;
         }
-        let shows_default = match report {
-            Report::Session { shows_default } => shows_default,
-            // A live chat may have won the race. It knows the actual account and native controls.
-            Report::Discovery if state.recent(connection) => return,
-            Report::Discovery => true,
-        };
+        // A live chat may have won the race. It knows the actual account and native controls.
+        if matches!(report, Report::Discovery { .. }) && state.recent(connection) {
+            return;
+        }
         state
             .confirmed
             .insert(connection.to_owned(), tokio::time::Instant::now());
         let known = state.current(connection);
+        let kept = known
+            .and_then(Catalog::default_model)
+            .filter(|value| choices.iter().any(|choice| choice.value == *value));
+        let shows_default = match report {
+            Report::Session { shows_default } => shows_default,
+            // The list alone does not say which model that is, and a chat may have.
+            Report::Discovery { names_model } => names_model || kept.is_none(),
+        };
         let default = if shows_default && !current.is_empty() {
             current.clone()
         } else {
-            known
-                .and_then(Catalog::default_model)
-                .filter(|value| choices.iter().any(|choice| choice.value == *value))
-                .unwrap_or_default()
-                .to_owned()
+            kept.unwrap_or_default().to_owned()
         };
         let mut efforts = known.map(|known| known.efforts.clone()).unwrap_or_default();
         if !current.is_empty() {
@@ -453,7 +468,7 @@ impl Catalogs {
         efforts.retain(|value, _| choices.iter().any(|choice| choice.value == *value));
         // A metadata query reports models only. A live session supplies all controls.
         let controls = match report {
-            Report::Discovery => known
+            Report::Discovery { .. } => known
                 .map(|catalog| catalog.controls.clone())
                 .unwrap_or_default(),
             Report::Session { .. } => options
@@ -748,7 +763,7 @@ mod tests {
                 "agent",
                 &lists("tiny", None),
                 None,
-                Report::Discovery,
+                Report::Discovery { names_model: true },
             )
         };
         discover();
@@ -760,6 +775,48 @@ mod tests {
         tokio::time::advance(MODEL_FRESHNESS).await;
         discover();
         assert_eq!(book.get("agent").unwrap().default_model(), Some("tiny"));
+    }
+
+    /// Where the query could not say which model the agent starts on, a chat that ran without a
+    /// choice knows. A name the agent no longer lists is forgotten all the same, and one that the
+    /// agent says itself is the newest there is.
+    #[tokio::test(start_paused = true)]
+    async fn a_query_that_names_no_model_keeps_the_one_a_chat_named() {
+        let models = |current: &str, values: &[&str]| {
+            vec![select("model", ConfigCategory::Model, current, values)]
+        };
+        let book = read();
+        let discover = |values: &[&str], names_model| {
+            book.record(
+                "agent",
+                "agent",
+                &models("default", values),
+                None,
+                Report::Discovery { names_model },
+            );
+        };
+        let default = || {
+            book.get("agent")
+                .and_then(|catalog| catalog.default_model().map(str::to_owned))
+        };
+        let all = ["default", "smart", "tiny"];
+        discover(&all, false);
+        assert_eq!(default().as_deref(), Some("default"));
+        for (listed, names_model, after) in [
+            (&all[..], false, "smart"),
+            (&["default", "tiny"], false, "default"),
+            (&all, true, "default"),
+        ] {
+            book.learn("agent", "agent", &models("smart", &all), true, None);
+            assert_eq!(default().as_deref(), Some("smart"));
+            tokio::time::advance(MODEL_FRESHNESS).await;
+            discover(listed, names_model);
+            assert_eq!(
+                default().as_deref(),
+                Some(after),
+                "{listed:?} {names_model}"
+            );
+        }
     }
 
     #[test]

@@ -1,10 +1,17 @@
 import { ArrowDown, ArrowUp, Pencil, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { QueuedPrompt } from "../../bindings";
-import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
+import {
+  type MessageCard,
+  mayHaveAttachments,
+  messageWords,
+  presentMessage,
+} from "../../lib/chat/messageMedia";
 import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
+import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { MakeRoom } from "../MakeRoom";
 import { ChatImageTile, useMessageMedia } from "./ChatImages";
 import { fileIcon } from "./FileLink";
 
@@ -14,10 +21,20 @@ function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
     automated === null ? { type: "queued", prompt_id: row.prompt_id } : undefined,
     row.preview,
   );
-  const { prose, cards } = presentMessage(row.preview, media, true);
+  // What was marked on a page is a picture here too, named by what was selected.
+  const marked = (media?.annotations ?? []).flatMap(({ label, image }): MessageCard[] => {
+    const picture = image === null ? undefined : media?.images[image];
+    return picture ? [{ type: "image", image: { ...picture, name: label } }] : [];
+  });
+  const attached = presentMessage(row.preview, media, true).cards;
+  const cards = [...marked, ...attached];
+  const waiting = automated === null && pending && mayHaveAttachments(row.preview);
   const words =
-    automated ?? (pending && mayHaveAttachments(row.preview) ? "Loading attachments…" : prose);
-  const names = cards.map((card) => (card.type === "file" ? card.name : card.image.name));
+    automated ?? (waiting ? "Loading attachments…" : messageWords(row.preview, media, true));
+  const names = [
+    ...(media?.annotations ?? []).map(({ label }) => label),
+    ...attached.map((card) => (card.type === "file" ? card.name : card.image.name)),
+  ];
   return (
     <span className="chat-queue-preview">
       {cards.slice(0, 3).map((card, index) => {
@@ -33,6 +50,7 @@ function QueuedPreview({ row }: { readonly row: QueuedPrompt }) {
       })}
       {cards.length > 3 ? <span className="ui-muted">+{cards.length - 3}</span> : null}
       <span
+        className={waiting ? "g-slow" : undefined}
         title={[words, ...names].filter(Boolean).join("\n")}
         data-testid="queued-preview"
         data-ghost={automated === null ? undefined : ""}
@@ -240,6 +258,11 @@ export function QueueList({
           ) : null}
         </span>
       </div>
+      <MakeRoom
+        list={list}
+        parts=".chat-queue > li"
+        order={queue.map((row) => row.prompt_id).join()}
+      />
       {queue.length > 0 ? (
         <ul className="chat-queue" ref={list}>
           {queue.map((row, index) => (
@@ -326,6 +349,13 @@ export function QueueList({
                     >
                       Send
                     </button>
+                  ) : row === heldHead && heldCount > 1 && onSendNow ? (
+                    <span
+                      className="g-button g-button-24 chat-queue-send chat-queue-send-room"
+                      aria-hidden="true"
+                    >
+                      Send
+                    </span>
                   ) : null}
                   <button
                     type="button"
@@ -402,7 +432,7 @@ export function QueueEditor({
         readOnly={saving}
         onChange={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
+          if (composing(event.nativeEvent)) return;
           if (event.key === "Escape") {
             // Esc here only closes the editor; it never reaches the chat, where it stops a turn.
             event.preventDefault();

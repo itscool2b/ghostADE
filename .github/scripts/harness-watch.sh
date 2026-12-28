@@ -13,6 +13,8 @@
 #   pi    its RPC mode is asked the commands Ghost sends and given two turns against the
 #         scripted model on this machine (pi-contract.mjs): no key, nothing spent. Then Ghost's
 #         control extension is run in it, answering approvals and a plan (pi-control.mjs).
+#   omp   its ACP server is given turns against the same scripted model, and answers to a form of
+#         each kind it can ask and to a plan (omp-contract.mjs).
 # It writes what each step printed to /evidence and exits 0 whenever it got that far: the job
 # outside reads the evidence.
 set -uo pipefail
@@ -33,6 +35,13 @@ pi)
   BIN=pi
   # As Ghost installs it: Pi needs none of its packages' install scripts.
   INSTALL=(--ignore-scripts)
+  ACP=()
+  ;;
+omp)
+  PACKAGE="@oh-my-pi/pi-coding-agent"
+  BIN=omp
+  # Its program is a script that Bun runs.
+  INSTALL=(bun@latest)
   ACP=()
   ;;
 *)
@@ -92,6 +101,14 @@ if [ "$AGENT" = pi ]; then
   if [ "$status" = 0 ] && [ "$control" != 0 ]; then
     status=$control
   fi
+elif [ "$AGENT" = omp ]; then
+  echo "::group::contract"
+  node "$REPO/.github/scripts/omp-contract.mjs" --program "$program" \
+    --against "$REPO/.github/harness/contract-$AGENT.json" --write "$EVIDENCE/contract.json" \
+    --log "$EVIDENCE/protocol.jsonl" |
+    tee "$EVIDENCE/contract.txt"
+  status=${PIPESTATUS[0]}
+  echo "::endgroup::"
 else
   echo "::group::probe"
   if ! node "$REPO/.github/scripts/acp-probe.mjs" --out "$EVIDENCE/probe.jsonl" --wait 60000 --     "$program" "${ACP[@]}" 2>&1 | tee "$EVIDENCE/probe.txt"; then

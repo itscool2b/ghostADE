@@ -1,11 +1,10 @@
+import type { GhostHandle } from "@ghost/ui/graphite";
 import { useCallback, useRef } from "react";
-import { type Platform, usePlatform } from "../platform";
-import { GitHubMark, REPOSITORY } from "../repo";
-import { SectionLink } from "../ui";
-import { announcement } from "./Shipped";
-import { AGENT_OPTIONS, AgentGlyph } from "./Sprite";
+import { ForSystem, type Platform } from "../platform";
+import { AppWindow } from "./AppWindow";
+import { HeroGhost } from "./HeroGhost";
 import { Subscriptions } from "./Subscriptions";
-import { Wing, type WingHandle } from "./Wing";
+import { Words } from "./Words";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -40,99 +39,58 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
   );
 }
 
-const capabilities = [
-  ["Switch agents mid-chat", " and take your messages, commands and edits with you.", "#agents"],
-  ["Run agents in parallel", " with a separate Git worktree for each chat.", "#factory"],
-  ["Review every change", " from the desktop or a paired phone.", "#remote"],
-] as const;
-
-function AgentStrip() {
+/**
+ * The one filled button of a view: Ghost for the visitor's own system, once that is known. It is not
+ * dragged as a link is: Firefox keeps a link pressed in after a drag, until the next click.
+ */
+export function DownloadAction() {
   return (
-    <nav className="agent-strip" aria-label="Supported coding agents" data-zone="">
-      <div className="agent-window">
-        <div className="agent-track">
-          {/* A second lap covers the seam. Only the first is in the reading and tab order. */}
-          {[false, true].map((repeat) => (
-            <div className="agent-lap" key={String(repeat)} aria-hidden={repeat || undefined}>
-              {AGENT_OPTIONS.map(({ id, label }) => (
-                <SectionLink
-                  href="#all-agents"
-                  key={id}
-                  tabIndex={repeat ? -1 : undefined}
-                  onClick={() =>
-                    document
-                      .querySelector<HTMLInputElement>(`input[name="agent"][value="${id}"]`)
-                      ?.click()
-                  }
-                >
-                  <AgentGlyph agent={id} size={32} />
-                  {id === "generic" ? "Any ACP agent" : label}
-                </SectionLink>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    </nav>
+    <a className="btn btn-primary btn-lg" href="/download" draggable={false}>
+      <ForSystem>
+        {(platform) => (
+          <>
+            {platform && <SystemGlyph platform={platform} />}
+            {platform ? `Download for ${platform}` : "Download Ghost"}
+          </>
+        )}
+      </ForSystem>
+    </a>
   );
 }
 
-export function DownloadActions() {
-  const platform = usePlatform();
-  return (
-    <>
-      <a className="btn btn-primary btn-lg" href="/download">
-        {platform && <SystemGlyph platform={platform} />}
-        {platform ? `Download for ${platform}` : "Download Ghost"}
-      </a>
-      <a className="btn btn-quiet btn-lg" href={REPOSITORY}>
-        <GitHubMark />
-        GitHub
-      </a>
-    </>
-  );
-}
+/** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
+const GLANCE = 1.4;
 
-/** How long the wing keeps its eyes on a plan that has just rolled in, in seconds. */
-const GLANCE = 1.1;
-
+/**
+ * The opening, laid out as Aside's: the statement in one line, one line under it, one button, and the
+ * app at work on the white page. The ghost comes and goes from behind the app's window.
+ */
 export function Hero() {
-  const wing = useRef<WingHandle>(null);
-  const glance = useCallback((line: Element) => wing.current?.watch(line, GLANCE), []);
+  const ghost = useRef<GhostHandle>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
   return (
-    <section className="hero wrap" id="top" aria-labelledby="hero-title">
-      <SectionLink className="announcement" href="#shipped">
-        <span>{announcement}</span>
-        <span className="btn btn-quiet btn-sm">
-          See what’s new <span aria-hidden="true">›</span>
-        </span>
-      </SectionLink>
-      <div className="hero-grid">
-        <div className="hero-copy">
-          <h1 id="hero-title" className="hero-title">
-            Many agents.
-            <br /> One window.
-          </h1>
-          <Subscriptions onRoll={glance} />
-          <div className="hero-actions">
-            <DownloadActions />
-          </div>
+    <section className="hero" id="top" aria-labelledby="hero-title">
+      <div className="wrap hero-copy">
+        <h1 id="hero-title" className="hero-title">
+          <span className="hero-line">
+            <Words text="Many agents." />
+          </span>{" "}
+          <span className="hero-line">
+            <Words text="One window." from={2} />
+          </span>
+        </h1>
+        <Subscriptions onRoll={glance} />
+        <div className="hero-actions">
+          <DownloadAction />
         </div>
-        <div className="hero-wing" aria-hidden="true">
-          <Wing ref={wing} />
-        </div>
-        <nav aria-label="What Ghost does" className="capabilities">
-          {capabilities.map(([title, copy, url]) => (
-            <SectionLink href={url} key={url}>
-              {title}
-              <span className="capability-detail">
-                <span>{copy}</span>
-              </span>
-            </SectionLink>
-          ))}
-        </nav>
       </div>
-      <AgentStrip />
+      <div className="hero-stage" ref={stage}>
+        <HeroGhost ghost={ghost} stage={stage} />
+        <div className="wrap hero-window">
+          <AppWindow />
+        </div>
+      </div>
     </section>
   );
 }

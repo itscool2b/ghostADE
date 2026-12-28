@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   chatActivity,
   lastToolKind,
@@ -17,14 +18,17 @@ import {
 } from "../../lib/chat/activity";
 import type { ChatState } from "../../lib/chat/chatStore";
 import { findMatches, highlightRanges } from "../../lib/chat/find";
+import { bringIntoSight, foldOver } from "../../lib/chat/findInSight";
+import { findMarks } from "../../lib/chat/findMarks";
 import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
 import { type RenderedItem, renderCache } from "../../lib/chat/transcript";
 import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
 import { workingContext, workingSince } from "../../lib/chat/working";
 import { formatDuration } from "../../lib/format";
 import { useStickToBottom } from "../../lib/hooks";
-import type { StickToBottom } from "../../lib/stick";
+import type { LogMoves, LogView, StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
+import { Hold, useHeld } from "../whole";
 import { type DisclosureChoices, DisclosureMemory } from "./DisclosureMemory";
 import { FindBar } from "./FindBar";
 import { ToolGroup } from "./ToolGroup";
@@ -43,6 +47,12 @@ interface Reveal {
 /** Each a little longer than its glide (--g-dur-glide 240ms, --g-dur-panel 180ms). */
 const OPEN_MS = 300;
 const CLOSE_MS = 240;
+/**
+ * So many rows of a fold or a stretch glide, about a tall window of them. They begin and end with no
+ * height, so a thousand would all be in view, and drawn, at once; the rest are there or gone with
+ * the press.
+ */
+const GLIDING_ROWS = 40;
 
 type RenderedTool = Extract<RenderedItem, { kind: "tool" }>;
 type RenderedThought = Extract<RenderedItem, { kind: "thought" }>;
@@ -72,25 +82,35 @@ export function mergeThoughts(work: readonly WorkItem[]): RenderedThought | unde
   };
 }
 
-/** What each kind of row usually measures, so the rows below hold still while it is measured. */
+/** About how tall words are: a line for every so many letters. */
+const wordsHeight = (text: string, letters: number): number =>
+  24 * Math.max(1, Math.ceil(text.length / letters));
+/** A prompt in its bubble, which folds a long one. */
+const promptHeight = (text: string): number => Math.min(292, 32 + wordsHeight(text, 75));
+
+/**
+ * What each kind of row usually measures, so the rows below hold still while it is measured, and as
+ * many are drawn at once as the view has room for.
+ */
 function estimateOf(item: RenderedItem, grouped: boolean): number {
   switch (item.kind) {
     case "user":
-      return 88;
+      return promptHeight(item.text);
     case "message":
-      return 160;
+      return wordsHeight(item.text, 100);
     case "tool":
-      return grouped ? 24 : 28;
     case "thought":
-      return 28;
+      return grouped ? 24 : 28;
     case "permission":
+      // An answered one is a line; a plan stays the card it was.
+      return item.resolution === null || item.request.kind === "switch_mode" ? 124 : 28;
     case "question":
-      return 180;
+      return item.resolution === null || item.request.prompt.type === "notify" ? 124 : 28;
     case "error":
-      return 120;
+      return 144;
     case "notice":
     case "gap":
-      return 32;
+      return 24;
   }
 }
 
@@ -128,6 +148,11 @@ export function Transcript({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const keepStepsOpen = useKeepStepsOpen();
   const [reveals, setReveals] = useState<ReadonlyMap<string, Reveal>>(() => new Map());
+  const glide = (key: string, kind: Reveal["kind"]) => {
+    if (prefersReducedMotion()) return;
+    const until = performance.now() + (kind === "open" ? OPEN_MS : CLOSE_MS);
+    setReveals((current) => new Map(current).set(key, { kind, until }));
+  };
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const segments = useMemo(() => render(state.transcript, live), [render, state.transcript, live]);
   // Find in chat: the query, the match shown, and a count of requests to bring it into view.
@@ -149,8 +174,9 @@ export function Transcript({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef<StickToBottom | null>(null);
   const captureHistory = useRef<(() => void) | null>(null);
-  const [pinned, setPinned] = useState(true);
-  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setPinned);
+  const moves = useRef<LogMoves | null>(null);
+  const [view, setView] = useState<LogView>("end");
+  const followRef = useStickToBottom<HTMLDivElement>(state.transcript, stick, setView, moves);
   const scrollRef = useCallback(
     (node: HTMLDivElement | null) => {
       scroller.current = node;
@@ -158,6 +184,13 @@ export function Transcript({
     },
     [followRef],
   );
+  // Their own words go in at the end, and take whoever sent them there, however far up they read.
+  const said = useRef(state.said);
+  useLayoutEffect(() => {
+    if (said.current === state.said) return;
+    said.current = state.said;
+    moves.current?.goTo("end");
+  }, [state.said]);
   const first = segments[0];
   const last = segments.at(-1);
   const status = state.session?.status ?? state.chat?.status ?? "stopped";
@@ -165,6 +198,11 @@ export function Transcript({
   const chatAgentId = state.chat?.agent_id ?? "generic";
   const chatAgentName = state.session?.agent_name ?? state.chat?.agent_name ?? "Agent";
   const at = typeof performance === "undefined" ? 0 : performance.now();
+  /** Which way a disclosure glides just now. */
+  const gliding = (key: string): Reveal["kind"] | undefined => {
+    const reveal = reveals.get(key);
+    return reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
+  };
   // The turn still running at the end: its tail row shows the working line.
   const tailTurn =
     last !== undefined &&
@@ -245,6 +283,10 @@ export function Transcript({
       fold !== null &&
       ((folds.get(segment.key) ?? keepStepsOpen) ||
         (current?.folded === true && current.segmentKey === segment.key));
+    const foldKey = JSON.stringify([segment.key, "work"]);
+    const foldMoving = gliding(foldKey);
+    /** Where its rows begin while they glide. */
+    let folded = -1;
     const addItem = (
       index: number,
       item: RenderedItem,
@@ -283,7 +325,7 @@ export function Transcript({
       if (!item) continue;
       if (fold !== null && index === fold.from) {
         rows.push({
-          key: JSON.stringify([segment.key, "work"]),
+          key: foldKey,
           estimate: 32,
           prompt,
           content: (
@@ -291,14 +333,25 @@ export function Transcript({
               label={workedLabel(fold.steps, segment.end?.durationMs ?? null, formatDuration)}
               open={foldOpen}
               agentName={agentName}
-              onToggle={() => setFolds((current) => new Map(current).set(segment.key, !foldOpen))}
+              onToggle={() => {
+                setFolds((current) => new Map(current).set(segment.key, !foldOpen));
+                glide(foldKey, foldOpen ? "close" : "open");
+              }}
             />
           ),
         });
-        if (!foldOpen) {
+        // Closing, its rows stay a moment to glide their height away.
+        if (!foldOpen && foldMoving !== "close") {
           index = fold.to - 1;
           continue;
         }
+        folded = rows.length;
+      }
+      if (folded >= 0 && index === fold?.to) {
+        const inside = rows.splice(folded);
+        for (const [at, row] of inside.entries())
+          if (at < GLIDING_ROWS) rows.push(foldMoving ? { ...row, reveal: foldMoving } : row);
+          else if (foldOpen) rows.push(row);
       }
       if (
         (item.kind === "permission" || item.kind === "question") &&
@@ -368,8 +421,7 @@ export function Transcript({
       // A failing command can return pages of output. Its header shows the reason immediately.
       // Never move the remaining work off screen as a side effect of a status change.
       const expanded = ownsFocus || (choice?.open ?? (failed && keepStepsOpen));
-      const reveal = reveals.get(key);
-      const moving = reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
+      const moving = gliding(key);
       rows.push({
         key,
         estimate: 28,
@@ -385,10 +437,7 @@ export function Transcript({
             }
             onToggle={() => {
               setGroups((current) => new Map(current).set(key, { phase, open: !expanded }));
-              if (prefersReducedMotion()) return;
-              const kind = expanded ? "close" : "open";
-              const until = performance.now() + (expanded ? CLOSE_MS : OPEN_MS);
-              setReveals((current) => new Map(current).set(key, { kind, until }));
+              glide(key, expanded ? "close" : "open");
             }}
           />
         ),
@@ -398,9 +447,11 @@ export function Transcript({
       if (expanded || moving === "close")
         work.forEach((entry, offset) => {
           if (entry.kind === "thought" && (entry.thinking || entry.text.trim() === "")) return;
+          const glides = offset < GLIDING_ROWS;
+          if (!expanded && !glides) return;
           addItem(index + offset, entry, {
             bare: entry.kind === "tool" && tools.length === 1,
-            reveal: expanded ? (moving === "open" ? "open" : undefined) : "close",
+            reveal: glides ? moving : undefined,
           });
         });
       index += work.length - 1;
@@ -451,7 +502,7 @@ export function Transcript({
   if (sending !== null)
     rows.push({
       key: `sending:${sending.prompt_id}`,
-      estimate: 72,
+      estimate: promptHeight(sending.text),
       arrive: false,
       content: (
         <div
@@ -500,7 +551,8 @@ export function Transcript({
         />
       ),
     });
-  if (segments.length === 0 && state.phase === "live" && pendingLabel === null)
+  const empty = segments.length === 0 && state.phase === "live" && pendingLabel === null;
+  if (empty)
     rows.push({
       key: "empty",
       estimate: 200,
@@ -538,18 +590,16 @@ export function Transcript({
     );
   }, [focusedGroupKey, focusedGroupPhase]);
   const [promptHost, setPromptHost] = useState<HTMLDivElement | null>(null);
-  const findNonce = find?.nonce;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce asks for the match again.
+  // A message's pictures and files are known a moment after its words, and stand over them.
+  const { waits, hold } = useHeld();
+  // Paints the matches that are rendered, and says where the one shown is.
+  const paintFind = useRef<(() => Range | null) | null>(null);
   useLayoutEffect(() => {
     const element = scroller.current;
-    const registry = typeof CSS === "undefined" ? undefined : CSS.highlights;
-    if (!registry || typeof Highlight === "undefined") return;
-    const clear = () => {
-      registry.delete("chat-find");
-      registry.delete("chat-find-current");
-    };
-    if (!element || !query.trim() || matches.length === 0) {
-      clear();
+    if (!element) return;
+    const marks = findMarks(element);
+    if (!query.trim() || matches.length === 0) {
+      marks.clear();
       return;
     }
     const rowsWith = new Set(matches.map((match) => match.rowKey));
@@ -566,40 +616,59 @@ export function Transcript({
         if (current?.rowKey === key)
           shownRange = ranges[Math.min(current.occurrence, ranges.length - 1)] ?? null;
       }
-      registry.set("chat-find", new Highlight(...all));
-      if (shownRange) registry.set("chat-find-current", new Highlight(shownRange));
-      else registry.delete("chat-find-current");
+      marks.paint(all, shownRange);
       return shownRange;
     };
-    const shownRange = paint();
-    // The row is in view; bring the words themselves there, a long answer's included.
-    const frame = requestAnimationFrame(() => {
-      const range = paint() ?? shownRange;
-      if (!range) return;
-      const box = range.getBoundingClientRect();
-      const view = element.getBoundingClientRect();
-      if (box.top < view.top + 48 || box.bottom > view.bottom - 48)
-        element.scrollTop += box.top - view.top - view.height / 2 + box.height / 2;
-    });
+    paint();
+    paintFind.current = paint;
     let pending = 0;
-    const observer = new MutationObserver(() => {
-      cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => void paint());
-    });
+    // A frame that was asked for stays: an answer whose words come with every frame would put it
+    // off for as long as it is written.
+    const again = () => {
+      pending ||= requestAnimationFrame(() => {
+        pending = 0;
+        paint();
+      });
+    };
+    const observer = new MutationObserver(again);
     observer.observe(element, { childList: true, subtree: true, characterData: true });
+    const leave = marks.follow(again);
     return () => {
-      cancelAnimationFrame(frame);
       cancelAnimationFrame(pending);
       observer.disconnect();
-      clear();
+      leave();
+      marks.clear();
+      paintFind.current = null;
     };
-  }, [query, matches, current, findNonce]);
+  }, [query, matches, current]);
+  // Once for each request, the row is in view and its words are brought there, a long answer's
+  // included. An answer that goes on being written asks for nothing: what the reader folds or
+  // scrolls meanwhile stays theirs.
+  const findNonce = find?.nonce;
+  const matched = current !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce is the request.
+  useLayoutEffect(() => {
+    if (!matched) return;
+    const frame = requestAnimationFrame(() => {
+      const element = scroller.current;
+      let range = paintFind.current?.() ?? null;
+      const fold = range && foldOver(range);
+      if (fold) {
+        flushSync(() => fold.click());
+        range = paintFind.current?.() ?? null;
+      }
+      if (!element || !range) return;
+      const by = bringIntoSight(range, element);
+      if (fold || by !== 0) moves.current?.goTo(element.scrollTop + by);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [matched, findNonce]);
   const closeFind = () => {
     setFind(null);
     scroller.current?.focus({ preventScroll: true });
   };
   return (
-    <div className="chat-transcript-shell">
+    <div className="chat-transcript-shell" data-waits={waits ? "" : undefined}>
       <div ref={setPromptHost} />
       {find ? (
         <FindBar
@@ -619,39 +688,46 @@ export function Transcript({
           focusRequest={findRequest}
         />
       ) : null}
-      <div
-        ref={scrollRef}
-        className="chat-transcript"
-        role="log"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: Scroll regions need keyboard navigation and a focus target after jumping to latest.
-        tabIndex={0}
-        aria-label="Transcript"
-        data-testid="transcript"
-      >
-        <DisclosureMemory.Provider value={disclosures}>
-          <VirtualRows
-            promptHost={promptHost}
-            rows={rows}
-            leading={leading}
-            scroller={scroller}
-            stick={stick}
-            historyRevision={state.historyRevision}
-            historyError={state.earlierError}
-            captureHistory={captureHistory}
-            focusedKey={focusedKey}
-            onFocusKey={setFocusedKey}
-            revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
-          />
-        </DisclosureMemory.Provider>
+      <div className="chat-transcript-frame">
+        <div
+          ref={scrollRef}
+          className="chat-transcript"
+          data-empty={empty ? "" : undefined}
+          role="log"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Scroll regions need keyboard navigation and a focus target after jumping to latest.
+          tabIndex={0}
+          aria-label="Transcript"
+          data-testid="transcript"
+        >
+          <Hold.Provider value={hold}>
+            <DisclosureMemory.Provider value={disclosures}>
+              <VirtualRows
+                promptHost={promptHost}
+                running={tailTurn !== null}
+                rows={rows}
+                leading={leading}
+                scroller={scroller}
+                stick={stick}
+                historyRevision={state.historyRevision}
+                historyError={state.earlierError}
+                captureHistory={captureHistory}
+                moves={moves}
+                focusedKey={focusedKey}
+                onFocusKey={setFocusedKey}
+                revealRow={current && find ? { key: current.rowKey, nonce: find.nonce } : null}
+              />
+            </DisclosureMemory.Provider>
+          </Hold.Provider>
+        </div>
       </div>
-      {!pinned ? (
+      {view === "away" ? (
         <button
           type="button"
           className="chat-latest"
           data-testid="jump-latest"
           onClick={() => {
             scroller.current?.focus({ preventScroll: true });
-            stick.current?.pin();
+            moves.current?.goTo("end");
           }}
         >
           <span aria-hidden="true">↓</span> Latest

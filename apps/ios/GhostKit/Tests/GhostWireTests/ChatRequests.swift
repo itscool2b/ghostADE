@@ -23,6 +23,30 @@ import Testing
     #expect(RemoteOp.close.identified(by: id) == .close)
 }
 
+@Test func aRequestInTheInboxSaysWhatItWouldRunAndWhetherThatIsAll() throws {
+    let json = #"""
+        {"asking":[
+          {"chat_id":"a","request":{"id":"p1","kind":"permission","title":"Clear the cache",
+            "command":"rm -rf /tmp/`whoami`/cache","partial":true,"rest":[{"name":"cwd","text":"/w"}],
+            "options":[]}},
+          {"chat_id":"b","request":{"id":"p2","kind":"permission","title":"Run `ls`","options":[]}}]}
+        """#
+    let asks = try JSONDecoder().decode(InboxSnapshot.self, from: Data(json.utf8)).asking.compactMap(\.request)
+    #expect(asks.map(\.command) == ["rm -rf /tmp/`whoami`/cache", nil])
+    #expect(asks.map(\.partial) == [true, nil])
+    #expect(asks.map { $0.rest?.map { "\($0.name): \($0.text)" } } == [["cwd: /w"], nil])
+}
+
+@Test func onlyADeclineOrARefusalLetsNothingHappen() throws {
+    let kinds = ["allow_once", "allow_always", "reject_once", "reject_always", "allow_for_an_hour"]
+    let json = kinds.map { #"{"option_id":"\#($0)","kind":"\#($0)","label":"L"}"# }.joined(separator: ",")
+    let options = try JSONDecoder().decode([PermissionOption].self, from: Data("[\(json)]".utf8))
+    #expect(kinds.filter { options.rejects($0) } == ["reject_once", "reject_always"])
+    #expect(options.last?.kind == .other)
+    #expect(options.rejects(nil))
+    #expect(!options.rejects("gone"))
+}
+
 @Test func aPreviewUsesItsChatAndMessageAndRejectsActiveFormats() throws {
     let read = RemoteOp.messageImages("c", context: .turn("turn-1"))
     let image = RemoteOp.image("c", source: .message(.turn("turn-1"), 0), full: true)

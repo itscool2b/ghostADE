@@ -28,6 +28,13 @@ async fn capabilities_do_not_run_authentication_or_updates() {
     let missing = detector.maintenance("not-installed").await;
     assert!(!missing.auth_status);
     assert!(missing.update_unavailable.is_some());
+    // What is built in has no installation that could be "not ready".
+    let demo = detector.maintenance("mock").await;
+    assert!(!demo.auth_status && !demo.login_available);
+    assert_eq!(
+        demo.update_unavailable.as_deref(),
+        Some("It is a part of Ghost and is updated with it.")
+    );
 }
 
 #[tokio::test]

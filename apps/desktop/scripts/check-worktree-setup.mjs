@@ -2,16 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { patience } from "./patience.mjs";
-
-// Sheets fade in and controls settle their colours; audit only once every finite animation ends.
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { previewUrl } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
+import { whole } from "./whole.mjs";
 
 export async function checkWorktreeSetup(browser, url, out, engine) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -19,8 +14,8 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
     const page = await context.newPage();
     patience(page, 12000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    const prepare = async (scenario = "") => {
+    uncaught(page, errors);
+    const prepare = async (scenario = "", saved = async () => {}) => {
       await page.goto(`${url}/?preview=worktree-setup&case=${scenario}`);
       await page
         .getByLabel("Files to copy", { exact: true })
@@ -35,6 +30,7 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
         true,
       );
       await page.getByRole("button", { name: "Save setup", exact: true }).click();
+      await saved();
       await page.getByRole("button", { name: "Review setup", exact: true }).click();
       await page.getByRole("region", { name: "Review worktree setup" }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.setupCalls), ["save", "review"]);
@@ -64,24 +60,28 @@ export async function checkWorktreeSetup(browser, url, out, engine) {
     await page.getByRole("button", { name: "Copy reviewed files" }).click();
     await page.getByText("Copied 1 file.", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Open setup terminal" }).count(), 0);
+    // In the smallest window each step ends with the next one in view: saved, reviewed, copied.
+    await page.setViewportSize({ width: 960, height: 640 });
+    await prepare("", async () => {
+      await whole(page.getByText("Setup saved on this device.", { exact: true }));
+      await whole(page.getByRole("button", { name: "Review setup", exact: true }));
+    });
+    await whole(page.getByRole("button", { name: "Copy reviewed files" }));
+    await page.getByRole("button", { name: "Copy reviewed files" }).click();
+    await whole(page.getByRole("button", { name: "Open setup terminal" }));
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const { chromium, webkit } = await import("playwright");
+  const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/settings-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
-  for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      await checkWorktreeSetup(
-        browser,
-        process.env.CHECK_URL ?? "http://localhost:1426",
-        out,
-        engine,
-      );
+      await checkWorktreeSetup(browser, await previewUrl(), out, engine);
       console.log(`${engine}: explicit setup review, terminal and partial recovery passed`);
     } finally {
       await browser.close();

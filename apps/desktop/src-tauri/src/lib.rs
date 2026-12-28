@@ -148,6 +148,7 @@ pub fn run() {
     }
     #[cfg(target_os = "macos")]
     {
+        macos::leave_typing_alone();
         builder = builder
             .menu(macos::app_menu)
             .on_menu_event(macos::on_menu_event);
@@ -230,7 +231,13 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     let os = os::OsInfo::detect();
     let plan = glass::plan(os.os, os.version, launch.no_glass);
     let webview_data = launch.webview_data_dir(booted.data_dir.as_deref());
-    let glass = match create_window(app, &plan, launch.is_smoke(), webview_data.as_deref()) {
+    let glass = match create_window(
+        app,
+        &plan,
+        os.version,
+        launch.is_smoke(),
+        webview_data.as_deref(),
+    ) {
         Ok(glass) => glass,
         Err(error) => {
             tracing::error!(%error, "Ghost could not create its window");
@@ -350,10 +357,11 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
 fn create_window(
     app: &tauri::App,
     plan: &GlassPlan,
+    version: Option<os::OsVersion>,
     smoke: bool,
     webview_data: Option<&std::path::Path>,
 ) -> Result<GlassEffect, Box<dyn std::error::Error>> {
-    let error = match window::create_main(app, plan, smoke, webview_data) {
+    let error = match window::create_main(app, plan, version, smoke, webview_data) {
         Ok(_) => return Ok(plan.effect),
         Err(error) => error,
     };
@@ -361,7 +369,7 @@ fn create_window(
     match plan.opaque_fallback(webview_runtime.is_ok()) {
         Some(opaque) => {
             tracing::error!(%error, "could not create the window with glass; retrying opaque");
-            window::create_main(app, &opaque, smoke, webview_data)?;
+            window::create_main(app, &opaque, version, smoke, webview_data)?;
             Ok(opaque.effect)
         }
         None => {
@@ -409,6 +417,16 @@ fn on_event(app: &tauri::AppHandle, event: RunEvent) {
         } => {
             if let Some(window) = app.get_webview_window(&label) {
                 appearance::repaint(app, &window, theme);
+            }
+        }
+        #[cfg(windows)]
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::ScaleFactorChanged { scale_factor, .. },
+            ..
+        } if label == window::MAIN_WINDOW => {
+            if let Some(window) = app.get_webview_window(&label) {
+                window::wear_icons(&window, scale_factor);
             }
         }
         #[cfg(target_os = "macos")]
@@ -544,6 +562,50 @@ mod macos {
 
     pub const QUIT_MENU_ID: &str = "auracode-quit";
 
+    /// What WebKit does to typed text by itself on a Mac: two hyphens become a dash, straight quotes
+    /// curly ones, and a word is put right with the next space.
+    const REWRITES: [&str; 3] = [
+        "WebAutomaticDashSubstitutionEnabled",
+        "WebAutomaticQuoteSubstitutionEnabled",
+        "WebAutomaticSpellingCorrectionEnabled",
+    ];
+
+    /// What the system does on top of that: two spaces become a period and one. Markdown and code mean
+    /// both of them.
+    const PERIOD: &str = "NSAutomaticPeriodSubstitutionEnabled";
+
+    /// Leaves what is typed in the window as it was typed: a command keeps its `--flag`, code its
+    /// quotes and a name its letters. A misspelled word is still underlined, and what the person
+    /// turns on in a field's own menu (Substitutions, Spelling) is kept and counts for more than
+    /// this. WebKit reads it once, so it comes before the first page.
+    ///
+    /// The period has no switch of its own there, and the system's setting is written down as on for
+    /// many who never chose it, so in this window it is off whatever that says.
+    #[allow(unsafe_code)]
+    pub fn leave_typing_alone() {
+        use objc2_foundation::{
+            NSArgumentDomain, NSDictionary, NSMutableDictionary, NSNumber, NSString, NSUserDefaults,
+        };
+
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let keys = REWRITES.map(NSString::from_str);
+        let off = NSNumber::new_bool(false);
+        let settings =
+            NSDictionary::from_slices(&keys.each_ref().map(|key| &**key), &[(*off).as_ref(); 3]);
+        // SAFETY: the keys are strings and each value a number, as a stored switch is. It stands
+        // for this run only and is written nowhere.
+        unsafe { defaults.registerDefaults(&settings) };
+        // SAFETY: the same, among what the app was started with, which counts for more than what is
+        // written down anywhere.
+        unsafe {
+            let given = NSMutableDictionary::dictionaryWithDictionary(
+                &defaults.volatileDomainForName(NSArgumentDomain),
+            );
+            given.insert(&*NSString::from_str(PERIOD), (*off).as_ref());
+            defaults.setVolatileDomain_forName(&given, NSArgumentDomain);
+        }
+    }
+
     pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let menu = Menu::default(app)?;
         let Some(MenuItemKind::Submenu(app_menu)) = menu.items()?.into_iter().next() else {
@@ -571,6 +633,35 @@ mod macos {
     pub fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         if event.id() == QUIT_MENU_ID {
             app.exit(0);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use objc2_foundation::{NSString, NSUserDefaults};
+
+        #[test]
+        fn typed_text_stays_as_typed_until_the_person_says_otherwise() {
+            super::leave_typing_alone();
+            let defaults = NSUserDefaults::standardUserDefaults();
+            for key in super::REWRITES.map(NSString::from_str) {
+                assert!(
+                    defaults.objectForKey(&key).is_some(),
+                    "{key} is the system's"
+                );
+                assert!(!defaults.boolForKey(&key), "{key} is on");
+            }
+        }
+
+        #[test]
+        fn two_spaces_stay_two_spaces_whatever_is_written_down() {
+            let defaults = NSUserDefaults::standardUserDefaults();
+            let period = NSString::from_str(super::PERIOD);
+            defaults.setBool_forKey(true, &period);
+            super::leave_typing_alone();
+            let on = defaults.boolForKey(&period);
+            defaults.removeObjectForKey(&period);
+            assert!(!on, "a period comes of two spaces");
         }
     }
 }

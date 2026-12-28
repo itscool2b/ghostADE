@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import type { AppInfo } from "../bindings";
 import { errorMessage } from "../lib/errors";
@@ -109,7 +110,7 @@ export function DataPath({
       </code>
       <button
         type="button"
-        className={prominent ? "g-button g-button-28" : "g-button g-button-ghost g-button-28"}
+        className={`g-button g-button-28 ${prominent ? "g-button-outline" : "g-button-ghost"}`}
         onClick={() => {
           setProblem(null);
           revealDataDir().catch((error: unknown) => setProblem(errorMessage(error)));
@@ -138,9 +139,9 @@ export function Notices({
     <ul className="notices" aria-label="Notices">
       {children}
       {notices.map((notice) => (
-        <li key={notice} className="notice">
-          <span className="notice-mark" aria-hidden="true" />
-          <span className="notice-text">{notice}</span>
+        <li key={notice} className="g-notice notice">
+          <Info size={16} aria-hidden="true" />
+          <div className="notice-text">{notice}</div>
         </li>
       ))}
     </ul>

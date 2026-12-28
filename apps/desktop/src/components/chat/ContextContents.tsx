@@ -22,6 +22,7 @@ import type { ComposerTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
 import { agentVersion, formatDuration } from "../../lib/format";
+import { useLasting } from "../../lib/hooks";
 import { PlanDrawing } from "../art/Drawings";
 import { AccountUsageMeters } from "../setup/AccountUsageMeters";
 
@@ -87,6 +88,8 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // The file that was open stays until the next one is in, unless that takes long.
+  const slow = useLasting(loading);
   const fileLines = file?.text?.split("\n", 2001) ?? [];
   const touched = useMemo(() => {
     const paths = new Map<string, string>();
@@ -138,10 +141,12 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
   }, [api, state.chatId, query]);
   useEffect(() => {
     void revision;
-    setFile(null);
     setError(null);
     setMessage(null);
-    if (!path || !api?.file) return;
+    if (!path || !api?.file) {
+      setFile(null);
+      return;
+    }
     let stale = false;
     setLoading(true);
     void api
@@ -150,7 +155,9 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
         if (!stale) setFile(value);
       })
       .catch((error) => {
-        if (!stale) setError(errorMessage(error));
+        if (stale) return;
+        setFile(null);
+        setError(errorMessage(error));
       })
       .finally(() => {
         if (!stale) setLoading(false);
@@ -212,7 +219,7 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
           </p>
         ) : null}
       </section>
-      {loading ? (
+      {slow ? (
         <p role="status" className="context-hint">
           Opening file…
         </p>
@@ -222,7 +229,7 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
           {error}
         </p>
       ) : null}
-      {file ? (
+      {file && !slow ? (
         <section className="context-file-preview" aria-label="Read-only file preview">
           <header>
             <strong title={file.path}>{file.path.split("/").at(-1)}</strong>

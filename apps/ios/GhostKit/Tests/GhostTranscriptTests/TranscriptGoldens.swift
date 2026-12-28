@@ -160,7 +160,7 @@ private func derived(_ rendered: [RenderedSegment]) throws -> JSONValue {
             try rendered.map { segment in
                 let called = segment.items.compactMap { item -> GroupedTool? in
                     guard case .tool(let tool, let display) = item.content else { return nil }
-                    return GroupedTool(toolKind: tool.toolKind, display: display)
+                    return GroupedTool(tool, display: display)
                 }
                 return called.isEmpty ? .null : .array([.string(toolsSummary(called)), try .golden(groupResult(called))])
             }),

@@ -1,0 +1,295 @@
+/*
+ * Chapters (home/Chapters.tsx): a list to choose from, and one stage with the chosen one's scene.
+ * The radios do it, so it works without scripts. All the words are there all the time and nothing
+ * moves when another is chosen; the old scene is gone in the frame the new one stands there.
+ */
+.chapters {
+  --chapter-ink: var(--s-ink);
+  --chapter-soft: var(--s-soft);
+  --chapter-line: var(--s-line);
+  --chapter-bar: var(--s-mark);
+  position: relative;
+}
+/* Where a link to a chapter goes: the beginning of its part. */
+.chapter-anchor {
+  position: absolute;
+  top: 0;
+}
+.chapter-anchor:focus {
+  outline: none;
+}
+.chapter-list {
+  display: grid;
+}
+.chapter {
+  position: relative;
+}
+.chapter + .chapter {
+  margin-top: var(--sp-4);
+}
+/* The line over a chapter. Over the chosen one it fills in step with the scene. */
+.chapter-bar {
+  display: block;
+  height: 2px;
+  margin-bottom: var(--sp-3);
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--chapter-line);
+}
+.chapter-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chapter-bar);
+  transform-origin: 0 50%;
+  opacity: 0;
+}
+.chapter:has(:checked) .chapter-bar i {
+  opacity: 1;
+}
+.chapter h3 {
+  color: var(--chapter-ink);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  font-weight: var(--s-heavy);
+  letter-spacing: var(--s-tracking);
+  text-wrap: balance;
+}
+.chapter p {
+  color: var(--chapter-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+/* All of it is the button, down to the next one. */
+.chapter label::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--sp-4));
+  cursor: pointer;
+}
+.chapter:last-child label::after {
+  bottom: 0;
+}
+/* Once more, at the end of its line: for the one that was chosen and has come to its end. */
+.chapter:has(> .chapter-again) h3 {
+  padding-right: var(--sp-10);
+}
+.chapter-again {
+  position: absolute;
+  top: calc(2px + var(--sp-3) + var(--l-0) / 2);
+  right: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--s-stage);
+  color: var(--chapter-ink);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 -50%;
+}
+.chapter-again[data-on] {
+  opacity: 1;
+  visibility: visible;
+}
+.chapter-again:hover {
+  background: var(--s-chosen);
+}
+.chapter:has(> :focus-visible),
+[data-keys] > .chapter:has(> :focus) {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--s-focus);
+  outline-offset: var(--sp-2);
+}
+.chapter-scenes {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.chapter-scene {
+  grid-area: 1 / 1;
+  min-width: 0;
+  visibility: hidden;
+}
+:where(.chapters:has(.chapter:nth-child(1) > :checked)) .chapter-scene:nth-child(1),
+:where(.chapters:has(.chapter:nth-child(2) > :checked)) .chapter-scene:nth-child(2),
+:where(.chapters:has(.chapter:nth-child(3) > :checked)) .chapter-scene:nth-child(3) {
+  visibility: visible;
+}
+@supports not selector(:has(a)) {
+  .chapter-scene:first-child {
+    visibility: visible;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .chapter:hover {
+    --chapter-line: var(--chapter-hover, var(--s-line-strong));
+  }
+}
+/* High contrast paints over the lines, which say what is chosen: there the chosen one is thick. */
+@media (forced-colors: active) {
+  .chapter-bar {
+    forced-color-adjust: none;
+    background: linear-gradient(CanvasText 0 0) center / 100% 1px no-repeat;
+  }
+  .chapter-bar i {
+    background: CanvasText;
+  }
+  .chapter-again {
+    border: 1px solid ButtonBorder;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chapter-bar {
+    transition: background-color var(--d-fast) var(--s-swift);
+  }
+  .chapter-bar i {
+    transition:
+      scale var(--for, 0ms) linear,
+      opacity var(--d-fast) var(--s-swift);
+  }
+  html.js .chapter-bar i {
+    scale: var(--to, 0) 1;
+  }
+  .chapter-again {
+    transition:
+      opacity var(--d-base) var(--s-swift),
+      visibility var(--d-base),
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .chapter-again:active {
+    scale: 0.92;
+  }
+  .chapter-again .glyph {
+    transition: rotate var(--d-slow) var(--s-expo);
+  }
+  .chapter-again:hover .glyph {
+    rotate: -60deg;
+  }
+}
+
+/*
+ * A part on one screen: its words and chapters at one side, its stage at the other, both from the
+ * same line to the same line. Every scene is white cards on the one ground, with the same margin.
+ */
+.split {
+  --stage-pad: var(--sp-5);
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--sp-10) clamp(var(--sp-10), 5vw, var(--sp-20));
+  padding-top: var(--s-section);
+}
+.split-copy {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--sp-8);
+}
+.split-copy > .chapter-list {
+  align-content: space-between;
+}
+.split-copy .title {
+  --t-7: clamp(26px, 2.4vw, 32px);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
+}
+.split-copy .lead {
+  margin-top: var(--sp-3);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
+  text-wrap: balance;
+}
+.split-stage {
+  position: relative;
+  min-height: 440px;
+  box-sizing: border-box;
+  padding: var(--stage-pad);
+  border-radius: var(--r-stage);
+  background: var(--s-stage);
+}
+.split-stage > .chapter-scenes {
+  height: 100%;
+}
+.split-mirrored {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+.split-mirrored > .split-copy {
+  order: 2;
+}
+/* A link to it brings it so far up that nothing of the part above is left under the bar. */
+.split-mirrored,
+.split-mirrored .chapter-anchor {
+  scroll-margin-top: calc(-1 * var(--sp-7));
+}
+/* The ghost sits on the stage's rim, its hem over the edge. */
+.split-perch {
+  position: absolute;
+  z-index: 3;
+  right: var(--sp-10);
+  bottom: calc(100% - 14px);
+  width: 60px;
+}
+.split-mirrored .split-perch {
+  right: auto;
+  left: var(--sp-10);
+}
+@media (max-width: 1023px) {
+  /* The words, the stage, and what it can show under it. */
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-10);
+  }
+  .split-copy {
+    display: contents;
+  }
+  /* Between the two there is room for the ghost, whatever the last line of the words does. */
+  .split-stage {
+    order: 1;
+    margin-top: var(--sp-8);
+  }
+  .split-mirrored .split-perch {
+    right: var(--sp-12);
+    left: auto;
+  }
+  .split .chapter-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 var(--sp-6);
+    order: 2;
+  }
+  /* Three abreast: their texts begin on one line, whatever their titles take. */
+  .split .chapter {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    margin-top: 0;
+  }
+}
+@media (max-width: 743px) {
+  .split {
+    gap: var(--sp-8);
+  }
+  .split-stage {
+    --stage-pad: var(--sp-3);
+    min-height: 0;
+    margin-top: var(--sp-4);
+  }
+  .split .chapter-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-4);
+  }
+  .split .chapter {
+    display: block;
+    grid-row: auto;
+  }
+  .split .split-perch {
+    right: var(--sp-6);
+    bottom: calc(100% - 11px);
+    width: 52px;
+  }
+}

@@ -1,5 +1,5 @@
 import { GitBranch, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   CommitPreview,
   CommitResult,
@@ -23,6 +23,8 @@ import type {
 import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
 import { type GitWorkspaceApi, sameFolder, withoutVerbatimPrefix } from "../../lib/gitWorkspace";
+import { bringIntoView } from "../../lib/hooks";
+import { Last } from "../../lib/last";
 import type { ProjectToolsApi } from "../../lib/projectTools";
 import type { WorktreeSetupApi } from "../../lib/worktreeSetup";
 import { RowMenu } from "../RowMenu";
@@ -91,6 +93,14 @@ function applyLabel(preview: Preview): string {
   }
 }
 
+/**
+ * What came of a change stands over the forms, and what went wrong over all of it: the dialog is
+ * read from its top again, wherever the review that was answered had been scrolled to.
+ */
+const fromTheTop: RefCallback<HTMLElement> = (element) => {
+  element?.parentElement?.scrollIntoView({ block: "start" });
+};
+
 function commitCount(count: number): string {
   return `${count} ${count === 1 ? "commit" : "commits"}`;
 }
@@ -138,6 +148,15 @@ function Repository({ workspace }: { readonly workspace: GitWorkspace }) {
   );
 }
 
+/**
+ * What was last read of a chat's repository. Git takes half a second to answer on Windows: opened
+ * again, the dialog stands there as it was, nothing in it can be pressed until the new answer is in.
+ */
+const lastRead = new Last<{
+  readonly workspace: GitWorkspace;
+  readonly worktrees: ManagedWorktree[];
+}>(8);
+
 export function GitDialog({
   chatId,
   title,
@@ -172,10 +191,11 @@ export function GitDialog({
   /** Stops the chats Rust named as in a change's way ("Stop these chats"). */
   readonly folderBusy?: Pick<FolderBusyApi, "stop">;
 }) {
-  const [workspace, setWorkspace] = useState<GitWorkspace | null>(null);
+  const [before] = useState(() => lastRead.get(api, chatId));
+  const [workspace, setWorkspace] = useState<GitWorkspace | null>(before?.workspace ?? null);
   const [initialBranch, setInitialBranch] = useState("main");
   const [initialized, setInitialized] = useState(false);
-  const [worktrees, setWorktrees] = useState<ManagedWorktree[]>([]);
+  const [worktrees, setWorktrees] = useState<ManagedWorktree[]>(before?.worktrees ?? []);
   const [error, setError] = useState<string | null>(null);
   // Other chats working in a folder this change rewrites: the review stays until they stop.
   const [inTheWay, setInTheWay] = useState<FolderBlockers | null>(null);
@@ -207,7 +227,9 @@ export function GitDialog({
   const [revision, setRevision] = useState(0);
   const alive = useRef(false);
   const acting = useRef(false);
+  // The newest of the reads and actions, whose answer counts, and the read that has none yet.
   const request = useRef(0);
+  const reading = useRef<number | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -215,22 +237,33 @@ export function GitDialog({
       request.current++;
     };
   }, []);
-  useEffect(() => {
+  // Read as it opens, after each action and whenever the agent starts or ends: what it did in
+  // between is not in the last answer. Before the frame, so nothing old can be pressed meanwhile.
+  useLayoutEffect(() => {
     void revision;
+    void live;
     const current = ++request.current;
+    reading.current = current;
     setLoading(true);
     void Promise.allSettled([api.inspect(chatId), api.list(chatId)]).then(([inspection, owned]) => {
       if (!alive.current || current !== request.current) return;
+      reading.current = null;
       if (inspection.status === "fulfilled") setWorkspace(inspection.value);
       else {
         setWorkspace(null);
         setError((current) => current ?? errorMessage(inspection.reason));
       }
       if (owned.status === "fulfilled") setWorktrees(owned.value);
-      else setError((current) => current ?? errorMessage(owned.reason));
+      else {
+        setWorktrees([]);
+        setError((current) => current ?? errorMessage(owned.reason));
+      }
+      if (inspection.status === "fulfilled" && owned.status === "fulfilled")
+        lastRead.set(api, chatId, { workspace: inspection.value, worktrees: owned.value });
+      else lastRead.forget(api, chatId);
       setLoading(false);
     });
-  }, [api, chatId, revision]);
+  }, [api, chatId, revision, live]);
   const run = async (action: () => Promise<void>) => {
     if (acting.current) return;
     acting.current = true;
@@ -248,7 +281,9 @@ export function GitDialog({
       acting.current = false;
       if (alive.current) {
         setBusy(false);
-        setLoading(false);
+        // It took the place of a read, and none has begun since: that is asked for again.
+        if (reading.current !== null && reading.current !== request.current)
+          setRevision((value) => value + 1);
       }
     }
   };
@@ -429,7 +464,8 @@ export function GitDialog({
     <Modal
       title="Git workspace"
       size="lg"
-      className="git-dialog"
+      className="git-dialog g-dialog-stepped"
+      waits={loading && !workspace && !error}
       closeDisabled={busy}
       onClose={() => {
         if (!busy) onClose();
@@ -453,12 +489,13 @@ export function GitDialog({
           </div>
         ) : null}
         {error ? (
-          <p role="alert" className="git-warning">
+          <p ref={fromTheTop} role="alert" className="git-warning">
             {error}
           </p>
         ) : null}
         {inTheWay && preview ? (
           <FolderBusy
+            ref={fromTheTop}
             blockers={inTheWay}
             api={folderBusy}
             onStopped={() => {
@@ -467,7 +504,11 @@ export function GitDialog({
             }}
           />
         ) : null}
-        {loading ? <p role="status">Reading repository state…</p> : null}
+        {loading && !workspace ? (
+          <p role="status" className="g-slow">
+            Reading repository state…
+          </p>
+        ) : null}
         {workspace ? <Repository workspace={workspace} /> : null}
         {initialized ? (
           <p role="status" className="git-note">
@@ -484,7 +525,12 @@ export function GitDialog({
             onBack={() => setSetupTree(null)}
           />
         ) : preview ? (
-          <section className="git-review" aria-label="Review Git operation">
+          // Come back with chats in its way, it leaves the view to their names, over it.
+          <section
+            ref={inTheWay ? null : bringIntoView}
+            className="git-review"
+            aria-label="Review Git operation"
+          >
             <h3>{reviewTitle(preview)}</h3>
             {preview.type === "commit" ? (
               <>
@@ -677,6 +723,53 @@ export function GitDialog({
           </section>
         ) : (
           <>
+            {result ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Git result">
+                <h3>{result.error ? "Recovery needs attention" : "Workspace updated"}</h3>
+                {result.error ? <p role="alert">{result.error}</p> : null}
+                <p>{result.recovery}</p>
+                <p className="git-path">{result.worktree.path}</p>
+                {result.commit ? <code>{result.commit}</code> : null}
+              </section>
+            ) : null}
+            {committed ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Commit result">
+                <h3>Committed on {committed.branch}</h3>
+                <code>{committed.commit}</code>
+                {committed.warning ? (
+                  <p className="git-warning" role="status">
+                    {committed.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {pushed ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Push result">
+                <h3>
+                  {pushed.created ? "Created" : "Pushed"} {pushed.remote}/{pushed.target}
+                </h3>
+                <p className="git-path">{pushed.head}</p>
+                {pushed.warning ? (
+                  <p className="git-warning" role="status">
+                    {pushed.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {pullRequest ? (
+              <section ref={fromTheTop} className="git-result" aria-label="Pull request result">
+                <h3>{pullRequest.created ? "Pull request created" : "Pull request ready"}</h3>
+                <a href={pullRequest.url} rel="noreferrer">
+                  Open on GitHub
+                </a>
+                <p className="git-path">{pullRequest.head_commit}</p>
+                {pullRequest.warning ? (
+                  <p className="git-warning" role="status">
+                    {pullRequest.warning}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
             {!workspace && !loading ? (
               <section className="git-section">
                 <h3>Initialize a repository</h3>
@@ -834,6 +927,7 @@ export function GitDialog({
             {prDraft ? (
               <form
                 className="git-section"
+                ref={bringIntoView}
                 aria-label="Prepare pull request"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -1021,57 +1115,14 @@ export function GitDialog({
             ) : null}
           </>
         )}
-        {result ? (
-          <section className="git-result" aria-label="Git result">
-            <h3>{result.error ? "Recovery needs attention" : "Workspace updated"}</h3>
-            {result.error ? <p role="alert">{result.error}</p> : null}
-            <p>{result.recovery}</p>
-            <p className="git-path">{result.worktree.path}</p>
-            {result.commit ? <code>{result.commit}</code> : null}
-          </section>
-        ) : null}
-        {committed ? (
-          <section className="git-result" aria-label="Commit result">
-            <h3>Committed on {committed.branch}</h3>
-            <code>{committed.commit}</code>
-            {committed.warning ? (
-              <p className="git-warning" role="status">
-                {committed.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-        {pushed ? (
-          <section className="git-result" aria-label="Push result">
-            <h3>
-              {pushed.created ? "Created" : "Pushed"} {pushed.remote}/{pushed.target}
-            </h3>
-            <p className="git-path">{pushed.head}</p>
-            {pushed.warning ? (
-              <p className="git-warning" role="status">
-                {pushed.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
-        {pullRequest ? (
-          <section className="git-result" aria-label="Pull request result">
-            <h3>{pullRequest.created ? "Pull request created" : "Pull request ready"}</h3>
-            <a href={pullRequest.url} rel="noreferrer">
-              Open on GitHub
-            </a>
-            <p className="git-path">{pullRequest.head_commit}</p>
-            {pullRequest.warning ? (
-              <p className="git-warning" role="status">
-                {pullRequest.warning}
-              </p>
-            ) : null}
-          </section>
-        ) : null}
       </div>
       <footer className="git-footer">
         <span role="status">
-          {busy ? "Finishing Git operation…" : "Your index is checked again before changes apply."}
+          {busy
+            ? "Finishing Git operation…"
+            : loading && workspace
+              ? "Reading repository state…"
+              : "Your index is checked again before changes apply."}
         </span>
         <button
           type="button"

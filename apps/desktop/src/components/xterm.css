@@ -1,0 +1,29 @@
+/*
+ * What every terminal shares (xterm.ts): the docked panel's, a terminal chat's, the one in a sheet
+ * and an agent's own in Customize. The rest of a terminal is xterm's own sheet and its theme.
+ */
+
+/* All the room its well has inside its padding: the box xterm fits its rows and columns to. */
+.xterm-host {
+  min-width: 0;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+}
+
+/*
+ * The bar is drawn by xterm, a square block of 14px. It is the thin round one of every other
+ * scroller here (styles.css, Scrollbars), in the middle of that lane.
+ */
+.xterm-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+  box-sizing: border-box;
+  border: 5px solid transparent;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-line-strong);
+  background-clip: padding-box;
+}
+
+.xterm-host .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:is(:hover, .active) {
+  border-width: 4px;
+  background-color: var(--g-fg-3);
+}

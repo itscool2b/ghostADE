@@ -1019,9 +1019,7 @@ async fn error_cards_keep_the_end_of_a_long_stderr_tail() {
 #[tokio::test(start_paused = true)]
 async fn auth_mid_turn_stops_process_then_retry_resends() {
     let auth = AuthPrompt {
-        message:
-            "Demo needs you to sign in. Run the command below in a terminal, then press Retry."
-                .into(),
+        message: "Demo needs you to sign in.".into(),
         commands: vec![AuthCommand {
             label: "Sign in".into(),
             argv: vec!["demo".into(), "login".into()],

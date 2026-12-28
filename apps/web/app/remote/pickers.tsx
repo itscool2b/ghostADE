@@ -133,7 +133,7 @@ export function ChatPickers({
     ) : null;
   return (
     <Sheet busy={busy} onClose={onClose}>
-      {(titleId) => (
+      {(titleId, leave) => (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -145,7 +145,7 @@ export function ChatPickers({
           <p className="remote-hint">
             Model and thinking changes apply to this chat as you choose them.
           </p>
-          <div className="g-card">
+          <div className="g-card remote-pickers">
             <div className="g-card-row remote-picker-row">
               <label htmlFor={`${ids}-agent`}>Agent</label>
               <select
@@ -249,16 +249,21 @@ export function ChatPickers({
           <div className="remote-dialog-actions">
             <button
               type="button"
-              className="g-button g-button-outline g-button-44"
+              // The one filled button, until there is a switch to make.
+              className={
+                handoff || changing
+                  ? "g-button remote-button remote-quiet"
+                  : "g-button g-button-primary remote-button"
+              }
               disabled={busy}
-              onClick={onClose}
+              onClick={leave}
             >
               Done
             </button>
             {handoff || changing ? (
               <button
                 type="submit"
-                className="g-button g-button-primary g-button-44"
+                className="g-button g-button-primary remote-button"
                 disabled={locked || running || (handoff && !next?.available)}
               >
                 {busy

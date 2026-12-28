@@ -5,12 +5,13 @@
 use super::*;
 use crate::{
     backend::{Action, Diff, Outcome, PictureOf, PrChecks, PullRequest},
+    command::{self, Command},
     push::{Env, Prefs, Scope},
     registry::{ActivityToken, By, Push},
     render::{self, Waiting},
     wire::{
         ArchivedChats, Asked, Asking, Brief, ChangedFile, ChangedFiles, Facts, FileDiff, Inbox,
-        MAX_INBOX, Night, PullRequestFacts, PullRequestNote, QueuedEntry, Recent,
+        MAX_INBOX, Named, Night, PullRequestFacts, PullRequestNote, QueuedEntry, Recent,
         RecentPullRequest, SearchHit, SearchHits, TaskEntry, TaskList, TaskStarted, Usage, Working,
     },
 };
@@ -149,6 +150,14 @@ async fn page(
 fn asked(request: Waiting) -> Asked {
     match request {
         Waiting::Permission(request) => Asked {
+            command: command::beside(request.title.clone(), Command::of(&request))
+                .1
+                .map(|command| command.cut(usize::MAX)),
+            partial: command::partial(&request),
+            rest: command::rest(&request).map(|held| {
+                let named = held.into_iter().map(|(name, text)| Named { name, text });
+                named.collect()
+            }),
             id: request.request_id,
             kind: "permission",
             title: request.title,
@@ -159,6 +168,9 @@ fn asked(request: Waiting) -> Asked {
             id: request.request_id,
             kind: "question",
             title: render::question(&request.prompt),
+            command: None,
+            partial: false,
+            rest: None,
             options: None,
             prompt: Some(request.prompt),
         },

@@ -211,13 +211,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -539,13 +539,13 @@
               {
                 "value": "execute",
                 "name": "Execute",
-                "description": "Run with the remembered native access setting. Leaving Plan requires implementation approval.",
+                "description": "Starts right away, with the access you chose.",
                 "group": null
               },
               {
                 "value": "plan",
                 "name": "Plan",
-                "description": "Use the harness native planning workflow. Access remains separate; implementation requires your approval.",
+                "description": "Plans first and waits for your OK.",
                 "group": null
               }
             ]
@@ -895,7 +895,7 @@
             {
               "option_id": "always:0",
               "kind": "allow_always",
-              "label": "Always allow this rule"
+              "label": "Always allow Bash(touch aura-perm.txt && ls -la aura-perm.txt) in this project"
             }
           ],
           "truncated": null
@@ -1651,7 +1651,7 @@
         "request": {
           "request_id": "c87b1baf-c174-406f-a665-778a889a3e76",
           "tool_call_id": "toolu_017ohCmA85cLbibKjwBLTY5x",
-          "title": "aura-perm.txt",
+          "title": "Write aura-perm.txt",
           "kind": null,
           "raw_input": {
             "file_path": "<CWD>\\aura-perm.txt",

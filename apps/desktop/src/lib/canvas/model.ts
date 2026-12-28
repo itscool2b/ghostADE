@@ -114,7 +114,7 @@ export interface Box {
   readonly h: number;
 }
 
-/** A text element's box: Geist runs about 0.56em wide per character. */
+/** A text element's box: the interface's face runs about 0.56em wide per character. */
 export function textBox(element: Extract<Element, { kind: "text" }>): Box {
   const size = TEXT_SIZE[element.width];
   const lines = element.text.split("\n");

@@ -37,6 +37,7 @@ import {
   useAgentAccounts,
 } from "../../lib/agentAccounts";
 import { installsHere } from "../../lib/agentInstall";
+import { DEMO } from "../../lib/chat/agentLineup";
 import { Select } from "../Select";
 import { AgentAccounts, AgentUsage } from "./AgentAccounts";
 import { AgentInstallations } from "./AgentInstallations";
@@ -377,6 +378,8 @@ export function AgentRow({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState(false);
+  // The installation's sheet stays until it is closed, whatever detection finds behind it.
+  const [installing, setInstalling] = useState(false);
   // A failed Update offers its command in Ghost's terminal, where its output shows.
   const [updateTerminal, setUpdateTerminal] = useState(false);
   const updateExit = useRef<number | null>(null);
@@ -502,23 +505,23 @@ export function AgentRow({
   // Both were rows with nothing to press (owner, 1 December 2026). Beside the list the reason
   // and the choice are already in view, under the action's own place.
   const primary: "install" | "guide" | "why" | "update" | "signin" | null =
-    phase === "missing"
-      ? installable
-        ? "install"
-        : guide
+    installing || (phase === "missing" && installable)
+      ? "install"
+      : phase === "missing"
+        ? guide
           ? "guide"
           : null
-      : phase === "broken"
-        ? pane
-          ? null
-          : "why"
-        : phase === "checking"
-          ? null
-          : updating || (canUpdate && newer)
-            ? "update"
-            : phase === "signin" && canSignIn
-              ? "signin"
-              : null;
+        : phase === "broken"
+          ? pane
+            ? null
+            : "why"
+          : phase === "checking"
+            ? null
+            : updating || (canUpdate && newer)
+              ? "update"
+              : phase === "signin" && canSignIn
+                ? "signin"
+                : null;
   const disabled = busy !== null || updating;
   const primaryButton =
     primary === "install" ? (
@@ -531,6 +534,7 @@ export function AgentRow({
         ariaLabel={`Install ${agent.name}`}
         className="g-button g-button-outline g-button-28"
         onError={setError}
+        onSheet={setInstalling}
       />
     ) : primary === "guide" ? (
       <a
@@ -905,10 +909,12 @@ export function AgentRow({
     );
   }
   // Setup's roster: the row keeps its one action in reach (Install or Sign in without opening
-  // it) and opens under itself, its other actions in its details.
+  // it) and opens under itself, its other actions in its details. The hint names the agent's tile
+  // in setup's picture, which comes forward while its row is under the pointer.
   return (
     <li
       className="agent-row g-enter"
+      data-hint={`agent-${agent.id}`}
       data-phase={phase}
       data-open={open || undefined}
       style={style}
@@ -991,7 +997,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
   );
 }
 
-function AgentDetail({
+export function AgentDetail({
   agent,
   maintenance,
   updateLine,
@@ -1077,7 +1083,7 @@ function AgentDetail({
         />
       ) : null}
       {children}
-      {agent.id !== "demo" ? <AgentInstallations agentId={agent.id} onChanged={onRefresh} /> : null}
+      {agent.id !== DEMO ? <AgentInstallations agentId={agent.id} onChanged={onRefresh} /> : null}
     </div>
   );
 }

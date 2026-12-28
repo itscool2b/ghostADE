@@ -3,9 +3,7 @@ public import SwiftUI
 
 /// The colour of a loader's lit head cell; the trail stays grey.
 public enum LoaderTone: String, CaseIterable, Sendable {
-    /// fg-1, white in dark.
-    case neutral
-    /// The theme's accent (volt).
+    /// The theme's accent, as its lines and dots have it: working is what it is for.
     case accent
     case green
     case red
@@ -28,7 +26,7 @@ public struct PixelLoader: View {
     /// A loader in a square box of `size` points (8 to 128; cells grow with it). Without a
     /// `label` it is decorative.
     public init(
-        size: CGFloat = 12, tempo: LoaderTempo = .tool, tone: LoaderTone = .neutral, animated: Bool = true,
+        size: CGFloat = 12, tempo: LoaderTempo = .tool, tone: LoaderTone = .accent, animated: Bool = true,
         label: String? = nil
     ) {
         self.size = size
@@ -62,7 +60,7 @@ public struct PixelLoader: View {
     }
 
     /// A cell's colour at a brightness level (graphite.css `.g-px-*`): line-strong at rest, fg-4,
-    /// fg-3, then fg-1 or the tone for the head.
+    /// fg-3, then the tone for the head.
     nonisolated static func cellColor(level: Int, tone: LoaderTone, palette: Palette) -> RGBA {
         switch level {
         case ...0: return palette.lineStrong
@@ -70,8 +68,7 @@ public struct PixelLoader: View {
         case 2: return palette.fg3
         default:
             switch tone {
-            case .neutral: return palette.fg1
-            case .accent: return palette.accent
+            case .accent: return palette.accentLine
             case .green: return palette.green
             case .red: return palette.red
             }

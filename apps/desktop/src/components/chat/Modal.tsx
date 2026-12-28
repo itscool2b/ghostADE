@@ -1,6 +1,17 @@
 import { X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
+import { markEdges } from "../../lib/edges";
+import { Hold, useHeld } from "../whole";
+import { DialogPlace } from "./dialogPlace";
 
 /** The dialog widths (visual-language 4.6): sm 440, md 560, lg 760. */
 export type ModalSize = "sm" | "md" | "lg";
@@ -23,9 +34,29 @@ export function showDialog(node: HTMLDialogElement): void {
 }
 
 /**
+ * Where a dialog stands while it is open (dialogPlace.ts), once it is drawn. `stands` is the first
+ * render's: it reads what it needs from refs.
+ */
+export function usePlace(
+  dialog: RefObject<HTMLElement | null>,
+  drawn = true,
+  stands?: () => void,
+): DialogPlace {
+  const [place] = useState(() => new DialogPlace(dialog, stands));
+  useLayoutEffect(() => {
+    if (!drawn) return;
+    place.settle();
+    window.addEventListener("resize", place.settle);
+    return () => window.removeEventListener("resize", place.settle);
+  }, [place, drawn]);
+  return place;
+}
+
+/**
  * The one dialog shell (visual-language 4.6, 6.19): Graphite's `.g-dialog` on a native modal
  * `<dialog>`, the title and a close button on the first line, the rest in its scrolling body.
- * Native focus containment and Escape handling; it portals outside the app root.
+ * Native focus containment and Escape handling; it portals outside the app root. It is drawn once
+ * its first answers are there (whole.tsx), and holds its top while it is open (dialogPlace.ts).
  */
 export function Modal({
   title,
@@ -36,6 +67,7 @@ export function Modal({
   closeLabel = "Close",
   closeDisabled = false,
   scroll = "body",
+  waits = false,
 }: {
   readonly title: string;
   readonly onClose: () => void;
@@ -51,9 +83,15 @@ export function Modal({
    * then takes the children as they are.
    */
   readonly scroll?: "body" | "own";
+  /** What it opens with is still being read: it is not drawn yet, for a moment at most. */
+  readonly waits?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
+  const held = useHeld(!waits);
+  // A dialog that lays out its own room (the palette, a plan) has its place from its style.
+  const placed = scroll === "body";
+  const place = usePlace(dialog, placed && !held.waits);
   useEffect(() => {
     const node = dialog.current;
     // The control it opened from gets focus back when it goes. A <dialog> closed in place does
@@ -61,18 +99,22 @@ export function Modal({
     // leaves focus on nothing, and the keyboard would start again from the top of the window.
     const active = document.activeElement;
     const opener = active instanceof HTMLElement && active !== document.body ? active : null;
-    if (node) showDialog(node);
+    if (node) {
+      showDialog(node);
+      if (placed) place.settle();
+    }
     return () => {
       node?.close();
       const now = document.activeElement;
       const lost = now === null || now === document.body || (node?.contains(now) ?? false);
       if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [place, placed]);
   return createPortal(
     <dialog
       ref={dialog}
       className={dialogClassName(size, className)}
+      data-waits={held.waits ? "" : undefined}
       aria-labelledby={label}
       onKeyDown={(event) => {
         if (event.key === "Escape") event.stopPropagation();
@@ -88,57 +130,70 @@ export function Modal({
         </h2>
         <DialogClose label={closeLabel} onClick={onClose} disabled={closeDisabled} />
       </header>
-      {scroll === "body" ? <DialogBody>{children}</DialogBody> : children}
+      <Hold.Provider value={held.hold}>
+        {scroll === "body" ? <DialogBody onRows={place.changed}>{children}</DialogBody> : children}
+      </Hold.Provider>
     </dialog>,
     document.body,
   );
 }
+
+/** A dialog body's action row, as Graphite holds it: the body's last row, or its form's. */
+const FOOT =
+  ":scope > :is(.g-dialog-actions, footer):last-child, :scope > :last-child > :is(.g-dialog-actions, footer):last-child";
 
 /**
  * Everything in a dialog under its title (Graphite's `.g-dialog-body`): what scrolls when the
  * dialog is taller than the window, with its action row (its last row, or its form's) held at the
  * foot. It marks which of its edges has more of it behind, for the hairline there.
  */
-/** A dialog body's action row, as Graphite holds it: the body's last row, or its form's. */
-const FOOT =
-  ":scope > :is(.g-dialog-actions, footer):last-child, :scope > :last-child > :is(.g-dialog-actions, footer):last-child";
-
-export function DialogBody({ children }: { readonly children: ReactNode }) {
+export function DialogBody({
+  children,
+  onRows,
+}: {
+  readonly children: ReactNode;
+  /** What it holds has changed size: the dialog finds its place (`usePlace`). */
+  readonly onRows?: () => void;
+}) {
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = body.current;
-    if (!node) return;
+    const dialog = node?.parentElement;
+    if (!node || !dialog) return;
     const update = () => {
-      // What the keyboard brings into view stops above the held action row, not under it.
-      const foot = node.querySelector<HTMLElement>(FOOT);
-      node.style.scrollPaddingBottom = foot ? `${foot.offsetHeight}px` : "";
-      node.toggleAttribute("data-above", node.scrollTop > 0);
-      node.toggleAttribute(
-        "data-below",
-        node.scrollHeight - node.scrollTop - node.clientHeight > 1,
-      );
+      // On its way to another height, it is measured where it arrives.
+      if (dialog.hasAttribute("data-gliding")) return;
+      markEdges(node, node.querySelector<HTMLElement>(FOOT));
     };
-    // The body's own size and its rows' (a step, an error, a list that grows) move its edges.
-    const sizes = new ResizeObserver(update);
+    // Its rows (a step, an error, a list that grows) and the window move its edges. Its own size
+    // follows from those, and is not watched: the dialog changes it from here, before the frame.
+    const sizes = new ResizeObserver(() => {
+      onRows?.();
+      update();
+    });
     const watch = () => {
       sizes.disconnect();
-      sizes.observe(node);
       for (const row of node.children) sizes.observe(row);
     };
     const rows = new MutationObserver(() => {
       watch();
       update();
     });
+    const arrived = new MutationObserver(update);
     watch();
     update();
     rows.observe(node, { childList: true });
+    arrived.observe(dialog, { attributeFilter: ["data-gliding"] });
+    window.addEventListener("resize", update);
     node.addEventListener("scroll", update, { passive: true });
     return () => {
       node.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      arrived.disconnect();
       rows.disconnect();
       sizes.disconnect();
     };
-  }, []);
+  }, [onRows]);
   return (
     <div ref={body} className="g-dialog-body">
       {children}

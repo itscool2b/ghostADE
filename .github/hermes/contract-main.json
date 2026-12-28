@@ -1,9 +1,10 @@
 {
   "agent": "hermes-agent",
-  "recordedWith": "0.23.5",
+  "recordedWith": "1.0.8",
   "facts": [
     "capability: loadSession",
     "capability: promptCapabilities.image",
+    "capability: sessionCapabilities.close",
     "capability: sessionCapabilities.fork",
     "capability: sessionCapabilities.list",
     "capability: sessionCapabilities.resume",

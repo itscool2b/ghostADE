@@ -644,7 +644,7 @@ async fn run_process(
                 if let Some(event) = out.pop_front() { permit.send(event); }
             }
             item = stdout.next(), if !eof && !full => match item {
-                Some(StdoutItem::Line(line)) if failed.is_none() => match serde_json::from_str::<Value>(&line) {
+                Some(StdoutItem::Line(line)) if failed.is_none() => match crate::json_line::read(&line) {
                     Ok(value) => {
                         if family == Family::Agy && value["event"] == "init" {
                             match value["conversation_id"].as_str().filter(|id| uuid::Uuid::parse_str(id).is_ok()) {

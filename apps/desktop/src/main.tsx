@@ -7,6 +7,7 @@ import "./context-panel.css";
 import "./diagnostics.css";
 import "./motion.css";
 import "./art.css";
+import { glideChosen } from "@ghost/ui/graphite";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -19,9 +20,13 @@ import { installDraftQuit } from "./lib/draftQuit";
 import { cancelDemoStream, inTauri, startDemoStream } from "./lib/ipc";
 import { readLaunchLists } from "./lib/launchCache";
 import { acceptLegal } from "./lib/legal";
+import { leaveLinesAsTyped } from "./lib/oneLine";
 import { installProfileEvents } from "./lib/profiles";
+import { keepRingsForKeys } from "./lib/quietFocus";
+import { keepBarRoom } from "./lib/scrollBar";
 import { StreamStore } from "./lib/session";
 import { setMotionPreference, setupApi } from "./lib/setup";
+import { watchPresses } from "./lib/turn";
 import { WorkspaceStore, workspaceApi } from "./lib/workspace";
 
 // The platform before the first paint: type weights are tuned per platform (tokens.css), and a
@@ -33,6 +38,14 @@ import { WorkspaceStore, workspaceApi } from "./lib/workspace";
     preview ?? (/Mac/.test(agent) ? "macos" : /Windows/.test(agent) ? "windows" : "linux");
 }
 initializeAppearance();
+keepBarRoom();
+// Only the app inside its window waits for the profile's look (ui-tokens.css): App ends it there.
+if (!inTauri() || (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")))
+  delete document.documentElement.dataset.opening;
+watchPresses();
+keepRingsForKeys();
+glideChosen();
+leaveLinesAsTyped();
 installProfileEvents();
 const store = new StreamStore({ start: startDemoStream, cancel: cancelDemoStream });
 const chats = new AppStore(tauriTransport);
@@ -40,13 +53,28 @@ const workspace = new WorkspaceStore(workspaceApi);
 installDraftQuit();
 installQuitQuestion();
 
+/** Whether this page is one of the previews the browser checks look at (`dev/`). */
+const isPreview = import.meta.env.DEV && new URLSearchParams(location.search).has("preview");
+/**
+ * A preview begins with its typefaces in place, as the app's window does (lib/ready.ts keeps that
+ * hidden until they are). What opens at once would otherwise be laid out in the system's face first
+ * and stand where that face put it.
+ */
+const previewFaces = (): Promise<false> =>
+  Promise.all(
+    ['1em "Timeless Sans"', '1em "Geist Mono Variable"'].map((face) => document.fonts.load(face)),
+  ).then(
+    () => false,
+    () => false,
+  );
+
 const container = document.getElementById("root");
 // The native window stays hidden until App paints. Resolve the active profile's appearance first,
 // including after a profile switch reload; an unavailable profile uses the system theme. Beside
 // it, read the sidebar this profile last showed (two small files, never the database), so the
 // first frame the window shows already holds the person's projects and chats.
 const appearanceReady =
-  inTauri() && !(import.meta.env.DEV && new URLSearchParams(location.search).has("preview"))
+  inTauri() && !isPreview
     ? installProfileEvents()
         .then(() => Promise.all([setupApi.snapshot().catch(() => null), readLaunchLists()]))
         .then(([setup, lists]) => {
@@ -63,16 +91,18 @@ const appearanceReady =
           );
         })
         .catch(() => false)
-    : Promise.resolve(false);
+    : isPreview
+      ? previewFaces()
+      : Promise.resolve(false);
 void appearanceReady.then((setUp) => {
   if (container) {
-    if (import.meta.env.DEV && new URLSearchParams(location.search).has("preview")) {
+    if (import.meta.env.DEV && isPreview) {
       const mode = new URLSearchParams(location.search).get("preview");
       // A preview stands for a copy that accepted the current Terms of Service and Privacy
       // Policy; `&legal=new` shows the notice a copy that never did sees (lib/legal.ts).
       if (new URLSearchParams(location.search).get("legal") === "new")
         localStorage.removeItem("o7.legal.accepted");
-      else if (mode !== "setup") acceptLegal();
+      else if (mode !== "setup" && mode !== "first-run") acceptLegal();
       if (new URLSearchParams(location.search).has("glass"))
         void import("./dev/glassPreview").then(({ emulateGlass }) => emulateGlass());
       if (new URLSearchParams(location.search).has("quit"))
@@ -114,6 +144,26 @@ void appearanceReady.then((setUp) => {
       else if (mode === "tour")
         void import("./dev/tourPreview").then(({ mountTourPreview }) =>
           mountTourPreview(container),
+        );
+      else if (mode === "first-run")
+        void import("./dev/firstRunPreview").then(({ mountFirstRunPreview }) =>
+          mountFirstRunPreview(container),
+        );
+      else if (mode === "film")
+        void import("./dev/filmPreview").then(({ mountFilmPreview }) =>
+          mountFilmPreview(container),
+        );
+      else if (mode === "agent-windows")
+        void import("./dev/agentWindowsPreview").then(({ mountAgentWindowsPreview }) =>
+          mountAgentWindowsPreview(container),
+        );
+      else if (mode === "scenes")
+        void import("./dev/scenesPreview").then(({ mountScenesPreview }) =>
+          mountScenesPreview(container),
+        );
+      else if (mode === "ghost")
+        void import("./dev/ghostPreview").then(({ mountGhostPreview }) =>
+          mountGhostPreview(container),
         );
       else if (mode === "agent-marks")
         void import("./dev/agentMarksPreview").then(({ mountAgentMarksPreview }) =>

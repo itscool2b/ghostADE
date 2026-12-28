@@ -17,16 +17,17 @@
 
 .repository-publisher h3 {
   color: var(--g-fg-1);
-  font-size: var(--g-text-heading);
-  line-height: var(--g-leading-heading);
-  font-weight: var(--g-weight-semibold);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
 }
 
 .repository-publisher .setup-field {
   margin: 0;
 }
 
-.repository-publisher form > .g-button {
+/* As wide as its words, in the dialog's column too. */
+.repository-publisher-open {
   justify-self: start;
 }
 
@@ -49,6 +50,7 @@
 
 .repository-publisher dd {
   color: var(--g-fg-1);
+  line-height: var(--g-leading-ui);
   overflow-wrap: anywhere;
 }
 
@@ -65,11 +67,13 @@
   margin-top: var(--g-space-4);
 }
 
+/* One row at the end of every step: the way out at its start, the step's own at its end. */
 .repository-publisher footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--g-space-8);
+  margin-top: var(--g-space-4);
 }
 
 .repository-publisher-result {
@@ -78,6 +82,5 @@
 }
 
 .repository-publisher-close {
-  justify-self: start;
-  margin-left: calc(var(--g-space-12) * -1);
+  margin-inline: calc(var(--g-space-12) * -1) auto;
 }

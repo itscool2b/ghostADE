@@ -127,6 +127,12 @@ export interface ChatState {
   readonly controlSaving: SessionControlChange | null;
   readonly requests: ReadonlyMap<string, RequestState>;
   readonly blobs: ReadonlyMap<string, BlobState>;
+  /**
+   * How often the person's words went to the agent from here: sent, steered, or let out of the
+   * queue. Not words that wait behind a turn. Each takes them to the chat's end, where their words
+   * are (Transcript.tsx).
+   */
+  readonly said: number;
   /** The last failed send, shown under the composer. */
   readonly sendError: string | null;
   /** The last failed header, queue or picker action. */
@@ -150,6 +156,12 @@ export const EARLIER_MAX_PAGES = 128;
 
 /** A new `revision` refetches the lists after this long without another one. */
 export const LISTS_DEBOUNCE_MS = 200;
+
+/**
+ * A chat that opens is drawn once, with its model and the rest its pickers say: its lists are asked
+ * for together with it, and it waits this long at most for them once it is there itself.
+ */
+export const LISTS_WAIT_MS = 150;
 
 /** A change answered with lists that do not show it yet stays shown at most this long. */
 export const OPTION_HOLD_MS = 1500;
@@ -211,6 +223,7 @@ function initialState(chatId: string): ChatState {
     controlSaving: null,
     requests: new Map(),
     blobs: new Map(),
+    said: 0,
     sendError: null,
     actionError: null,
   };
@@ -302,6 +315,8 @@ export class ChatStore {
   #attachedEntries = 0;
   #beforeSeq: number | null = null;
   #closed = false;
+  /** The first attach, while the view is open: it is one, whoever asks for it. */
+  #opening: Promise<void> | null = null;
 
   #listsTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -360,15 +375,17 @@ export class ChatStore {
 
   readonly getSnapshot = (): ChatState => this.#state;
 
-  /** Opens the view: the first attach. */
+  /** Opens the view: the first attach. A store opened ahead of its view (ahead.ts) is open. */
   open(): Promise<void> {
     this.#closed = false;
-    return this.#attach();
+    this.#opening ??= this.#attach();
+    return this.#opening;
   }
 
   /** Closes the view (unmount): detaches and stops every timer. */
   close(): void {
     this.#closed = true;
+    this.#opening = null;
     this.#generation += 1;
     this.#clearTimers();
     const subscription = this.#subscriptionId;
@@ -455,13 +472,18 @@ export class ChatStore {
       controlSaving: null,
       optionsSaving: new Map(),
     });
+    // A chat that joins again keeps its lists in view and asks for new ones once it is back.
+    const opening = this.#state.chat === null;
     let attached: ChatAttach;
+    let lists: Promise<void> | null = null;
     try {
-      attached = await this.#transport.attach(
+      const joining = this.#transport.attach(
         this.chatId,
         (frame) => this.#onFrame(generation, frame),
         () => this.#onEnd(generation),
       );
+      if (opening) lists = this.#refreshLists();
+      attached = await joining;
     } catch (error) {
       if (generation !== this.#generation) return;
       this.#attaching = false;
@@ -473,8 +495,13 @@ export class ChatStore {
       this.#transport.detach(attached.subscription_id).catch(() => undefined);
       return;
     }
-    this.#attaching = false;
     this.#subscriptionId = attached.subscription_id;
+    if (lists !== null) {
+      await atMost(lists, LISTS_WAIT_MS);
+      // Closed or joined again meanwhile: whoever did that has dropped this subscription.
+      if (generation !== this.#generation || this.#closed) return;
+    }
+    this.#attaching = false;
     const switching =
       this.#state.chat != null && this.#state.chat.agent_id !== attached.snapshot.chat.agent_id;
     this.#applyAttach(attached);
@@ -483,7 +510,9 @@ export class ChatStore {
     for (const frame of buffered) {
       if (!this.#applyFrame(frame)) return;
     }
-    const refreshed = this.#refreshLists();
+    // Lists that came with the chat are the chat's own, unless it changed between the two answers.
+    const current = opening && this.#state.lists?.revision === attached.snapshot.session.revision;
+    const refreshed = current ? null : this.#refreshLists();
     if (this.#endedWhileAttaching) this.#lost();
     // Build with must select from the new agent's catalog after a handoff.
     if (switching) await refreshed;
@@ -491,6 +520,7 @@ export class ChatStore {
 
   #applyAttach(attached: ChatAttach): void {
     const { snapshot, history } = attached;
+    const before = this.#state.chat?.agent_id ?? snapshot.chat.agent_id;
     this.#cut = history.cut_turn_id;
     this.#beforeSeq = history.before_seq;
     this.#entries = pageEntries(history);
@@ -508,7 +538,7 @@ export class ChatStore {
       phase: "live",
       attachError: null,
       chat: snapshot.chat,
-      lists: this.#state.chat?.agent_id === snapshot.chat.agent_id ? this.#state.lists : null,
+      lists: before === snapshot.chat.agent_id ? this.#state.lists : null,
       session: snapshot.session,
       openTurnId: snapshot.open_turn_id,
       queue: snapshot.queue,
@@ -999,6 +1029,8 @@ export class ChatStore {
         this.#state.queue.every((row) => row.prompt_id === ack.prompt_id)
       ) {
         await this.sendNow(ack.prompt_id);
+      } else if (!ack.queued || this.#state.openTurnId === null) {
+        this.#said();
       }
       this.#set({ ...this.#state, sendError: null });
       return true;
@@ -1006,6 +1038,10 @@ export class ChatStore {
       this.#set({ ...this.#state, sendError: errorMessage(error) });
       return false;
     }
+  }
+
+  #said(): void {
+    this.#set({ ...this.#state, said: this.#state.said + 1 });
   }
 
   /** Steer only the turn the user saw. No fallback to sending or queuing a prompt. */
@@ -1042,6 +1078,7 @@ export class ChatStore {
         ...(context?.annotations?.length ? { annotations: context.annotations } : {}),
       });
       const accepted = answer.state === "accepted";
+      if (accepted) this.#said();
       this.#set({
         ...this.#state,
         sendError: accepted
@@ -1167,7 +1204,10 @@ export class ChatStore {
   }
 
   resumeQueue(): Promise<void> {
-    return this.#act(() => this.#transport.resumeQueue(this.chatId));
+    return this.#act(async () => {
+      await this.#transport.resumeQueue(this.chatId);
+      this.#said();
+    });
   }
 
   /**
@@ -1178,6 +1218,7 @@ export class ChatStore {
     const request = this.#queueRequest();
     try {
       this.#queueChanged(await this.#transport.sendNow(this.chatId, promptId), request);
+      this.#said();
     } catch (error) {
       this.#queueActionFailed(promptId, error, request);
     }
@@ -1374,6 +1415,17 @@ export class ChatStore {
 
 function pageEntries(page: HistoryPage): Entry[] {
   return page.items.map((item) => ({ seq: item.seq, turnId: item.turn_id, event: item.event }));
+}
+
+/** Settles with `work`, which never fails, or after `ms` when it takes longer. */
+export function atMost(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void work.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 function without<V>(map: ReadonlyMap<string, V>, key: string): ReadonlyMap<string, V> {

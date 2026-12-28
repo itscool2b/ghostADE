@@ -14,7 +14,9 @@ import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
 import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
 import { steeringState, type UserItem } from "../../lib/chat/transcript";
+import { laidOut } from "../../lib/laidOut";
 import { Answer } from "../Markdown";
+import { useWhole } from "../whole";
 import { MessageImages, useMessageMedia } from "./ChatImages";
 import { CopyAction } from "./CopyAction";
 import { useDisclosure } from "./DisclosureMemory";
@@ -44,12 +46,15 @@ export function UserMessage({
   );
   const { prose, cards } = useMemo(() => presentMessage(item.text, media), [item.text, media]);
   const awaitingCards = pending && mayHaveAttachments(item.text);
+  useWhole(!awaitingCards);
   const hasAttachments = cards.length > 0 || !!media?.annotations.length;
   const [expanded, setExpanded] = useDisclosure(item.key, "prompt", false);
   const [long, setLong] = useState(() => item.text.split("\n").length > 12);
   const measure = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
-    const update = () => setLong(node.scrollHeight > 252);
+    const update = () => {
+      if (laidOut(node)) setLong(node.scrollHeight > 252);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -98,7 +103,7 @@ export function UserMessage({
       {item.text || !item.memory ? (
         <div className="chat-user-row">
           {awaitingCards ? (
-            <span className="ui-muted" role="status">
+            <span className="ui-muted g-slow" role="status">
               Loading attachments…
             </span>
           ) : null}

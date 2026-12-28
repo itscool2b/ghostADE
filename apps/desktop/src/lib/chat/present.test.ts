@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ConfigOption, PermissionOption } from "../../bindings";
+import type { ConfigOption, PermissionOption, UiAnswer, UiField, UiPrompt } from "../../bindings";
 import {
-  answerLabel,
   authCommandText,
   contextLabel,
   costLabel,
@@ -15,9 +14,10 @@ import {
   orderedOptions,
   pendingLabel,
   permissionResolutionLabel,
-  questionResolutionLabel,
+  settledQuestion,
   shortAgo,
   slashQuery,
+  statusMore,
   statusWord,
   tokensLabel,
 } from "./present";
@@ -50,25 +50,415 @@ describe("resolved cards", () => {
     expect(label("system", null)).toBe("Closed when the agent stopped");
     expect(label("other", null)).toBe("Closed");
     expect(label("user", "unknown-option")).toBe("You chose: unknown-option");
+    // An answer reads as its button did.
+    const options = [{ ...OPTIONS[0], label: "Allow \u202eit" } as PermissionOption];
+    const decision = { type: "selected" as const, option_id: "allow" };
+    expect(permissionResolutionLabel({ decision, by: "user" }, options)).toBe(
+      "You chose: Allow <U+202E>it",
+    );
+  });
+});
+
+describe("a question that no longer waits", () => {
+  const select: UiPrompt = { type: "select", message: "Which?", options: ["Red", "Green"] };
+  const confirm: UiPrompt = { type: "confirm", message: "Sure?" };
+  const questions: UiPrompt = {
+    type: "questions",
+    message: "Claude needs your input",
+    questions: [
+      {
+        id: "q0",
+        header: "Color",
+        question: "Which color?",
+        options: [
+          { label: "Red", description: "" },
+          { label: "Green", description: "" },
+        ],
+        multi_select: false,
+        allow_free_text: true,
+      },
+      {
+        id: "q1",
+        header: "Sizes",
+        question: "",
+        options: [
+          { label: "Small", description: "" },
+          { label: "Large", description: "" },
+        ],
+        multi_select: true,
+        allow_free_text: true,
+      },
+    ],
+  };
+  const field = (id: string, kind: UiField["kind"]): UiField => ({
+    id,
+    label: `The ${id}`,
+    description: null,
+    required: false,
+    kind,
+  });
+  const form: UiPrompt = {
+    type: "form",
+    message: "Where to deploy?",
+    source: "ships",
+    fields: [
+      field("name", {
+        type: "text",
+        format: null,
+        min_length: null,
+        max_length: null,
+        default: null,
+      }),
+      field("count", {
+        type: "number",
+        integer: true,
+        minimum: null,
+        maximum: null,
+        default: null,
+      }),
+      field("dry", { type: "boolean", default: null }),
+      field("places", {
+        type: "choice",
+        options: ["Home", "Away"],
+        multiple: true,
+        min_items: null,
+        max_items: null,
+        default: [],
+      }),
+    ],
+  };
+  const link: UiPrompt = {
+    type: "link",
+    message: "Finish signing in.",
+    source: "ships",
+    url: "https://ships.example.com/in",
+  };
+  const by = (prompt: UiPrompt, answer: UiAnswer | null) =>
+    settledQuestion(prompt, { answer, by: "user" });
+
+  it("says what was answered, then what was asked", () => {
+    expect(by(select, { type: "select", index: 1 })).toEqual({
+      words: "You answered: Green",
+      title: "Which?",
+      over: null,
+      source: null,
+      address: null,
+      rows: [{ asked: "Which?", answer: "Green" }],
+    });
+    expect(by(select, { type: "select", index: 5 }).words).toBe("You answered: Choice 6");
+    expect(by(confirm, { type: "confirm", yes: true }).words).toBe("You answered: Yes");
+    expect(by(confirm, { type: "confirm", yes: false }).words).toBe("You answered: No");
+    const input: UiPrompt = { type: "input", message: "Name?", placeholder: null };
+    expect(by(input, { type: "input", text: "orbit" }).words).toBe("You answered: orbit");
   });
 
-  it("show a question's answer, or who closed it", () => {
-    const select = { type: "select" as const, message: "Which?", options: ["Red", "Green"] };
+  it("names each part of several with the answer it got", () => {
+    const answers = (sizes: number[], text: string | null): UiAnswer => ({
+      type: "questions",
+      // In any order: each is known by its id.
+      answers: [
+        { question_id: "q1", selected: sizes, text },
+        { question_id: "q0", selected: [1], text: null },
+      ],
+    });
+    expect(by(questions, answers([0, 1], "Huge"))).toEqual({
+      words: "You answered: Green · Small, Large, Huge",
+      // One without words of its own goes by its heading.
+      title: "Which color? Sizes",
+      over: null,
+      source: null,
+      address: null,
+      rows: [
+        { asked: "Which color?", answer: "Green" },
+        { asked: "Sizes", answer: "Small, Large, Huge" },
+      ],
+    });
+    expect(by(questions, answers([4], null)).rows[1]?.answer).toBe("Choice 5");
+    expect(settledQuestion(questions, { answer: null, by: "agent" })).toMatchObject({
+      words: "Withdrawn by the agent",
+      rows: [
+        { asked: "Which color?", answer: null },
+        { asked: "Sizes", answer: null },
+      ],
+    });
+    expect(settledQuestion({ ...questions, questions: [] }, null).title).toBe(
+      "Claude needs your input",
+    );
+  });
+
+  it("keeps an agent's own words over its questions, whose parts may be mere names", () => {
+    const approve: UiPrompt = {
+      type: "questions",
+      message: "Approve the plan?",
+      questions: [
+        { ...(questions.type === "questions" && questions.questions[0]), question: "value" },
+      ],
+    } as UiPrompt;
     expect(
-      questionResolutionLabel({ answer: { type: "select", index: 1 }, by: "user" }, select),
-    ).toBe("You answered: Green");
-    expect(questionResolutionLabel({ answer: null, by: "user" }, select)).toBe("Dismissed");
-    expect(questionResolutionLabel({ answer: null, by: "agent" }, select)).toBe(
-      "Withdrawn by the agent",
+      by(approve, {
+        type: "questions",
+        answers: [{ question_id: "q0", selected: [1], text: null }],
+      }),
+    ).toMatchObject({
+      words: "You answered: Green",
+      title: "Approve the plan?",
+      over: "Approve the plan?",
+      rows: [{ asked: "value", answer: "Green" }],
+    });
+    // What a driver writes where the agent said nothing stands over nothing, nor does a blank
+    // title (Cursor's), nor how many they are (Oh My Pi's until December 2026).
+    const drivers = ["Claude", "Codex", "Cursor", "Oh My Pi"].map((it) => `${it} needs your input`);
+    for (const message of [...drivers, "", " \n", "Answer 2 questions", "Answer 12 questions"])
+      expect(by({ ...approve, message }, null)).toMatchObject({ title: "value", over: null });
+    for (const message of ["Pi Pi needs your input", "Answer two questions", "Answer 2 questions."])
+      expect(by({ ...approve, message }, null)).toMatchObject({ title: message, over: message });
+  });
+
+  it("says one question once, whichever way its agent sent it", () => {
+    const one = (message: string, question: string, more = 0) =>
+      by(
+        {
+          type: "questions",
+          message,
+          questions: [question, ...Array.from({ length: more }, () => "And?")].map((words, at) => ({
+            id: at === 0 ? "value" : `q${at}`,
+            header: "",
+            question: words,
+            options: [{ label: "Approve", description: "" }],
+            multi_select: false,
+            allow_free_text: false,
+          })),
+        },
+        { type: "questions", answers: [{ question_id: "value", selected: [0], text: null }] },
+      );
+    const plan = "Approve the plan?\n\n1. The table";
+    // The same words over it and in it, those and its short name, or only what its field goes by.
+    for (const [question, asked] of [
+      [plan, plan],
+      [`${plan}\n\nPlan`, `${plan}\n\nPlan`],
+      ["value", plan],
+    ] as const)
+      expect(one(plan, question)).toMatchObject({
+        words: "You answered: Approve",
+        title: asked,
+        over: null,
+        rows: [{ asked, answer: "Approve" }],
+      });
+    // A field's name is all there is where nothing else says anything.
+    expect(one("Claude needs your input", "value")).toMatchObject({ title: "value", over: null });
+    // Of several each has its own words, under what stands over them all.
+    expect(one("value", "value", 1)).toMatchObject({
+      title: "value",
+      over: "value",
+      rows: [{ asked: "value" }, { asked: "And?" }],
+    });
+    expect(one(plan, "value", 1)).toMatchObject({ over: plan, rows: [{ asked: "value" }, {}] });
+  });
+
+  it("says that nothing was sent where the answer was empty", () => {
+    const input: UiPrompt = { type: "input", message: "Name?", placeholder: null };
+    const empty = by(input, { type: "input", text: " \n" });
+    expect(empty.words).toBe("You left it empty");
+    expect(empty.rows).toEqual([{ asked: "Name?", answer: null }]);
+    expect(settledQuestion(input, { answer: { type: "input", text: "" }, by: "auto" }).words).toBe(
+      "Left empty",
     );
-    expect(questionResolutionLabel({ answer: null, by: "system" }, select)).toBe(
-      "Closed when the agent stopped",
+    // A part that was left empty is no part of what was answered.
+    const values = [
+      { id: "name", value: { type: "text" as const, text: "orbit" } },
+      { id: "places", value: { type: "choices" as const, selected: [] } },
+    ];
+    const some = by(form, { type: "form", accept: true, values });
+    expect(some.words).toBe("You answered: orbit");
+    expect(some.rows.at(-1)).toEqual({ asked: "The places", answer: null });
+    const blank = [{ id: "name", value: { type: "text" as const, text: "" } }];
+    expect(by(form, { type: "form", accept: true, values: blank })).toMatchObject({
+      words: "You left it empty",
+      rows: [{ answer: null }, { answer: null }, { answer: null }, { answer: null }],
+    });
+    const answers = [
+      { question_id: "q0", selected: [0], text: " " },
+      { question_id: "q1", selected: [], text: "" },
+    ];
+    expect(by(questions, { type: "questions", answers })).toMatchObject({
+      words: "You answered: Red",
+      rows: [
+        { asked: "Which color?", answer: "Red" },
+        { asked: "Sizes", answer: null },
+      ],
+    });
+  });
+
+  it("reads a form field by field, under what it was for", () => {
+    const sent = by(form, {
+      type: "form",
+      accept: true,
+      values: [
+        { id: "name", value: { type: "text", text: "orbit" } },
+        { id: "count", value: { type: "number", number: 3 } },
+        { id: "dry", value: { type: "boolean", value: false } },
+        { id: "places", value: { type: "choices", selected: [1, 0] } },
+      ],
+    });
+    expect(sent).toEqual({
+      words: "You answered: orbit · 3 · No · Away, Home",
+      title: "Where to deploy?",
+      over: "Where to deploy?",
+      source: "ships",
+      address: null,
+      rows: [
+        { asked: "The name", answer: "orbit" },
+        { asked: "The count", answer: "3" },
+        { asked: "The dry", answer: "No" },
+        { asked: "The places", answer: "Away, Home" },
+      ],
+    });
+    // Sent with nothing filled in, and not sent at all.
+    const none = by(form, { type: "form", accept: true, values: [] });
+    expect(none.words).toBe("You left it empty");
+    expect(none.rows.map((row) => row.answer)).toEqual([null, null, null, null]);
+    const values = [{ id: "name", value: { type: "text" as const, text: "orbit" } }];
+    const declined = by(form, { type: "form", accept: false, values });
+    expect(declined.words).toBe("You declined");
+    expect(declined.rows[0]?.answer).toBeNull();
+    // A choice this copy does not know goes by its place.
+    const far = [{ id: "places", value: { type: "choices" as const, selected: [0, 6] } }];
+    expect(by(form, { type: "form", accept: true, values: far }).words).toBe(
+      "You answered: Home, Choice 7",
     );
-    const confirm = { type: "confirm" as const, message: "Sure?" };
-    expect(answerLabel({ type: "confirm", yes: true }, confirm)).toBe("Yes");
-    expect(answerLabel({ type: "confirm", yes: false }, confirm)).toBe("No");
-    expect(answerLabel({ type: "input", text: "blue" }, confirm)).toBe("blue");
-    expect(answerLabel({ type: "select", index: 5 }, select)).toBe("Choice 6");
+  });
+
+  it("tells an answer of one's own with its group's choices", () => {
+    const words = {
+      type: "text" as const,
+      format: null,
+      min_length: null,
+      max_length: null,
+      default: null,
+    };
+    const places = (options: string[]): UiPrompt => ({
+      ...form,
+      fields: [
+        field("places", {
+          type: "choice",
+          options,
+          multiple: true,
+          min_items: null,
+          max_items: null,
+          default: [],
+        }),
+        { ...field("places__other", words), label: "Other answer" },
+        field("notes", words),
+      ],
+    });
+    const prompt = places(["Home", "Shop", "Other"]);
+    const answer = (selected: number[] | null, own: string | null): UiAnswer => ({
+      type: "form",
+      accept: true,
+      values: [
+        ...(selected === null
+          ? []
+          : [{ id: "places", value: { type: "choices" as const, selected } }]),
+        ...(own === null
+          ? []
+          : [{ id: "places__other", value: { type: "text" as const, text: own } }]),
+      ],
+    });
+    for (const [selected, own, told] of [
+      // It stands for "Other", which is not said beside it.
+      [[0, 2], "Garage", "Home, Garage"],
+      [[2], "Garage", "Garage"],
+      [[1], "Garage", "Shop, Garage"],
+      [null, "Garage", "Garage"],
+      // That word is the answer where nothing is written.
+      [[2], " ", "Other"],
+      [[0, 2], null, "Home, Other"],
+      [[], null, null],
+      [null, null, null],
+    ] as const)
+      expect(by(prompt, answer(selected && [...selected], own)).rows).toEqual([
+        { asked: "The places", answer: told },
+        { asked: "The notes", answer: null },
+      ]);
+    expect(by(prompt, answer([0, 2], "Garage")).words).toBe("You answered: Home, Garage");
+    // Not sent, it was given nothing.
+    const declined = { ...answer([0], "Garage"), accept: false } as UiAnswer;
+    expect(by(prompt, declined).rows.map((row) => row.answer)).toEqual([null, null]);
+    // Without a choice that stands for it, it is a field like any other.
+    expect(by(places(["Home", "Shop"]), answer([0], "Garage")).rows).toEqual([
+      { asked: "The places", answer: "Home" },
+      { asked: "Other answer", answer: "Garage" },
+      { asked: "The notes", answer: null },
+    ]);
+  });
+
+  it("reads a day and a moment as people write them", () => {
+    const told = (format: "date" | "date_time" | "email" | null, text: string) => {
+      const kind = { type: "text" as const, min_length: null, max_length: null, default: null };
+      const prompt: UiPrompt = { ...form, fields: [field("when", { ...kind, format })] };
+      const values = [{ id: "when", value: { type: "text" as const, text } }];
+      return by(prompt, { type: "form", accept: true, values }).rows[0]?.answer;
+    };
+    expect(told("date", "2026-12-26")).toBe("Dec 26, 2026");
+    expect(told("date", "2027-01-05")).toBe("Jan 5, 2027");
+    // Sent as a moment, read in local time.
+    for (const [hour, minute, time] of [
+      [0, 0, "12:00 AM"],
+      [9, 5, "9:05 AM"],
+      [12, 30, "12:30 PM"],
+      [23, 59, "11:59 PM"],
+    ] as const) {
+      const moment = new Date(2026, 11, 26, hour, minute).toISOString();
+      expect(told("date_time", moment)).toBe(`Dec 26, 2026, ${time}`);
+    }
+    // What is no date, or was asked for as something else, stays as it was typed.
+    for (const text of ["2026-13-01", "2026-00-01", "soon", "12026-12-26"])
+      expect(told("date", text)).toBe(text);
+    expect(told("date_time", "soon")).toBe("soon");
+    expect(told(null, "2026-12-26")).toBe("2026-12-26");
+    expect(told("email", "2026-12-26")).toBe("2026-12-26");
+  });
+
+  it("says that a link was opened, and which", () => {
+    expect(by(link, { type: "confirm", yes: true })).toEqual({
+      words: "Opened in the browser",
+      title: "Finish signing in.",
+      over: "Finish signing in.",
+      source: "ships",
+      address: "https://ships.example.com/in",
+      rows: [],
+    });
+    expect(by(link, { type: "confirm", yes: false }).words).toBe("You declined");
+    // Its address is read as it was while it waited.
+    const hidden = { ...link, url: "https://ships.example.com/\u202eni" };
+    expect(by(hidden, { type: "confirm", yes: true }).address).toBe(
+      "https://ships.example.com/<U+202E>ni",
+    );
+  });
+
+  it("says whose doing it was where nobody here answered", () => {
+    const words = (...end: Parameters<typeof settledQuestion>) => settledQuestion(...end).words;
+    expect(words(select, { answer: null, by: "user" })).toBe("Dismissed");
+    expect(words(select, { answer: null, by: "agent" })).toBe("Withdrawn by the agent");
+    expect(words(select, { answer: null, by: "turn" })).toBe("Closed when the turn ended");
+    expect(words(select, { answer: null, by: "system" })).toBe("Closed when the agent stopped");
+    expect(words(select, { answer: { type: "select", index: 0 }, by: "auto" })).toBe(
+      "Answered: Red",
+    );
+    expect(words(select, null)).toBe("No longer waiting for an answer");
+  });
+
+  it("has the agent's words as they were read, and the person's own as they typed them", () => {
+    const hidden: UiPrompt = { ...select, message: "Which \u202eone?", options: ["Red \u202eone"] };
+    expect(by(hidden, { type: "select", index: 0 })).toMatchObject({
+      words: "You answered: Red <U+202E>one",
+      title: "Which <U+202E>one?",
+    });
+    const input: UiPrompt = { type: "input", message: "Name?", placeholder: null };
+    expect(by(input, { type: "input", text: "\u200fblue" }).words).toBe("You answered: \u200fblue");
+    expect(by(input, { type: "input", text: " two\n lines " }).rows[0]?.answer).toBe(
+      " two\n lines ",
+    );
   });
 });
 
@@ -140,6 +530,14 @@ describe("words for protocol values", () => {
     expect(statusWord("running")).toBe("Working");
     expect(statusWord("auth_required")).toBe("Sign-in needed");
     expect(statusWord("cancelling")).toBe("Stopping the turn");
+    // What a session says of itself goes on from the word, and never says it twice.
+    const said = (status: "starting" | "stopping", detail: string) =>
+      statusWord(status) + statusMore(statusWord(status), detail);
+    expect(said("starting", "Starting Claude Code")).toBe("Starting Claude Code");
+    expect(said("stopping", "Stopping")).toBe("Stopping");
+    expect(said("starting", "Resuming the earlier session")).toBe(
+      "Starting · Resuming the earlier session",
+    );
     expect(folderStateLabel("ok")).toBeNull();
     expect(folderStateLabel("missing")).toBe("folder missing");
     expect(folderStateLabel("not_allowed")).toBe("folder not allowed");

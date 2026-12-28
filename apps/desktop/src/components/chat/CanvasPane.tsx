@@ -1005,7 +1005,7 @@ export function CanvasPane({
               </button>
             ))}
           </fieldset>
-          <fieldset className="canvas-group canvas-inks" aria-label="Colour">
+          <fieldset className="canvas-group canvas-inks" aria-label="Color">
             {INKS.map((name) => (
               <button
                 key={name}
@@ -1230,7 +1230,9 @@ export function CanvasPane({
             className="canvas-editor"
             aria-label="Text on the canvas"
             value={editing.value}
-            rows={Math.max(1, editing.value.split("\n").length)}
+            // Its size where the engine does not follow the words by itself (canvas.css).
+            rows={editing.value.split("\n").length}
+            cols={Math.max(...editing.value.split("\n").map((line) => line.length)) + 2}
             style={
               {
                 left: view.x + editing.at.x * view.zoom,

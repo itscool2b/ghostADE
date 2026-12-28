@@ -52,19 +52,23 @@ struct TonightView: View {
                         // action stays a plain row.
                         if let snapshot, snapshot.queued.isEmpty {
                             EmptyState(
-                                drawing: .plan, title: "Nothing queued",
+                                drawing: .clock, title: "Nothing queued",
                                 line: "Queue a task and \(computer.hostName) starts it tonight.",
                                 actionTitle: "Queue a task", actionImage: "moon.stars"
                             ) { queueing = true }
                             .listRowSeparator(.hidden)
                         } else {
-                            Button("Queue a task", systemImage: "moon.stars") { queueing = true }
-                                .ghostFont(.ui(15, weight: .medium))
+                            Button { queueing = true } label: {
+                                RowLabel(
+                                    title: "Queue a task", systemImage: "moon.stars", ink: style.fg1,
+                                    font: .ui(15, weight: .medium))
+                            }
                         }
                     } header: {
                         GroupTitle(title: "Queued", count: snapshot?.queued.isEmpty == false ? snapshot?.queued.count : nil)
                     }
                     .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(style.line)
                     if let tasks = snapshot?.tasks, !tasks.isEmpty {
                         Section {
                             ForEach(tasks) { task in
@@ -89,6 +93,7 @@ struct TonightView: View {
                             GroupTitle(title: "Handed over", count: tasks.count)
                         }
                         .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(style.line)
                     }
                     if let failure {
                         Text(failure).ghostFont(.meta).foregroundStyle(style.red).listRowBackground(Color.clear)

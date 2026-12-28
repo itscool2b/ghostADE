@@ -10,6 +10,10 @@ that changes the app adds its own line in the same pull request; see "Changelog"
 [docs/developing-in-ghost.md](docs/developing-in-ghost.md). `node .github/scripts/check-changelog.mjs`
 checks the format, and with `--dates` checks each day against the time GitHub says it merged.
 
+## 2026-12-27
+
+- Ghost has a new look, and a ghost of its own. The icon is that ghost on white, light mode is true white, the font is new, and a new tour lets you try things as it goes. Requests show the whole command before you allow it, and you can fill in an agent's form from your phone. Fixed: Search on Mac and Linux, Home and End in long chats, Escape in Annotate stopping the agent, a Mac changing what you type, Oh My Pi 19, and the deb and rpm packages on a fresh Linux. If you had the old default theme, Gruvbox Dark, you now have Ghost's, still dark. What's new can undo that, and every other theme stays. ([#306](https://github.com/itscool2b/ghostADE/pull/306))
+
 ## 2026-12-22
 
 - Model lists refresh when an agent updates. Ghost now shows new choices like Opus 5.6 without interrupting a turn. If you use Terminal, exit the agent when you're done and choose Start again to load its latest models. ([#304](https://github.com/itscool2b/ghostADE/pull/304))

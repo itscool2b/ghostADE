@@ -4,6 +4,7 @@ import {
   AppWindow,
   ArrowLeft,
   ArrowRight,
+  Check,
   Code,
   Copy,
   Crosshair,
@@ -52,10 +53,12 @@ import {
   shownAddress,
   tabName,
 } from "../../lib/browser";
-import { covered } from "../../lib/browserOcclusion";
+import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
+import { useModeEscape } from "../../lib/hooks";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
+import { MakeRoom } from "../MakeRoom";
 import { AddressBar, type AddressBarHandle } from "./AddressBar";
 import { AnnotationComposer } from "./AnnotationComposer";
 import { ClearDataDialog } from "./ClearDataDialog";
@@ -121,6 +124,8 @@ interface Notice {
   readonly url?: string;
   /** `outside`: another program's link to open there; `popup`: a window to open as a tab. */
   readonly action?: "outside" | "popup";
+  /** A note that went to the chat, said where the chat cannot show it. */
+  readonly sent?: boolean;
 }
 
 /**
@@ -162,6 +167,7 @@ export function BrowserPanel({
   const page = useRef<HTMLDivElement>(null);
   const address = useRef<AddressBarHandle>(null);
   const panel = useRef<HTMLElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<"page" | "history">("page");
   const [clearing, setClearing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -178,9 +184,11 @@ export function BrowserPanel({
   const live = Boolean(tab?.url) && !tab?.crashed;
   const annotating = tab?.annotating === true;
   const picking = annotating || note !== null;
+  /** The page is the picker's: no note stands in front of it. */
+  const choosing = annotating && note === null && !frozen;
   const instructions = note
     ? "Shift-click to add an element. Esc closes the note."
-    : "Click an element or drag over an area. Use the up and down arrows to pick the parent or child. Esc stops annotating.";
+    : "Click an element or drag over an area. The up and down arrows go to its parent or child, and Enter picks it. Esc stops annotating.";
 
   const fail = useCallback((error: unknown) => setFailure(errorMessage(error)), []);
   useEffect(() => {
@@ -243,6 +251,34 @@ export function BrowserPanel({
     }, 80);
   }, []);
   holdRef.current = frozen || note !== null;
+  // While Annotate picks, the keyboard is the page's: its script takes the arrows, Enter and Esc.
+  // Left in Ghost's own window they were the chat's, and Esc stopped the agent instead. It is handed
+  // over only when the person began Annotate in this window: a page can ask for Annotate by itself,
+  // and must not get what they are typing in the chat. (With the shortcut really pressed in the
+  // page, the page has the keyboard already.) A page that is coming back, its note just closed,
+  // takes it once it is on screen, for a hidden view takes none; whoever is back in the chat by
+  // then keeps it.
+  const begunHere = useRef(false);
+  const handover = useRef(false);
+  // The keyboard was asked back for what is open in front of the page.
+  const asked = useRef(false);
+  const giveKeyboard = useCallback(
+    (id: string) => {
+      handover.current = false;
+      const at = document.activeElement;
+      if (!at || at === document.body || panel.current?.contains(at))
+        store.api.focus(id).catch(() => {});
+    },
+    [store],
+  );
+  useEffect(() => {
+    if (!choosing || !tabId || !begunHere.current) return;
+    if (shown.current.tab === tabId && shown.current.visible) giveKeyboard(tabId);
+    else handover.current = true;
+    return () => {
+      handover.current = false;
+    };
+  }, [choosing, tabId, giveKeyboard]);
   useEffect(() => {
     if (!tabId) return;
     let frame = 0;
@@ -302,11 +338,29 @@ export function BrowserPanel({
       const last = shown.current;
       if (last.tab !== tabId || !sameRect(last.rect, rect) || last.visible !== visible) {
         shown.current = { tab: tabId, rect, visible };
-        store.api.place(tabId, rect, visible).catch(() => {
-          // The next frame tries again.
-          shown.current = { tab: null, rect: null, visible: false };
-        });
+        store.api.place(tabId, rect, visible).then(
+          () => {
+            if (visible && handover.current) giveKeyboard(tabId);
+          },
+          () => {
+            // The next frame tries again.
+            shown.current = { tab: null, rect: null, visible: false };
+          },
+        );
       }
+      // A page keeps the keyboard when it is hidden, and what the person types into the note in
+      // front of it would be lost. So what has the focus in front of the page asks for the
+      // keyboard, once. News that only passes by has no focus, and typing in the page goes on.
+      const wants = rect !== null && !visible && (noteRef.current !== null || focusFloats());
+      if (wants && !asked.current)
+        store.api.takeKeyboard().then(
+          (had) => {
+            // The pick was made in the page, so the page goes on with the keyboard after its note.
+            if (had && noteRef.current) begunHere.current = true;
+          },
+          () => {},
+        );
+      asked.current = wants;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -317,7 +371,7 @@ export function BrowserPanel({
       cover.current = "clear";
       void store.api.place(tabId, null, false).catch(() => {});
     };
-  }, [tabId, live, view, store]);
+  }, [tabId, live, view, store, giveKeyboard]);
 
   // ------------------------------------------------------------------ actions
 
@@ -332,6 +386,13 @@ export function BrowserPanel({
     },
     [tab, chatId, store, fail],
   );
+
+  // The address bar is done with. Ghost's own focus rests on the pane, for from nothing it would
+  // return to the bar (focusReturn.ts), and the page takes the keyboard where there is one.
+  const leaveBar = () => {
+    panel.current?.focus({ preventScroll: true });
+    if (tab?.url) void store.api.focus(tab.id).catch(() => {});
+  };
 
   const newTab = useCallback(() => {
     setView("page");
@@ -357,20 +418,25 @@ export function BrowserPanel({
     [chat, tab, chatId, store, fail],
   );
 
-  const toggleAnnotate = useCallback(() => {
-    if (!tab || !live) return;
-    setNote(null);
-    setNoteError(null);
-    setFrozen(false);
-    store.api
-      .annotate(
-        tab.id,
-        !annotating,
-        themeColor("--g-volt", "rgb(59, 130, 246)"),
-        themeColor("--g-bg", "rgb(255, 255, 255)"),
-      )
-      .catch(fail);
-  }, [tab, live, annotating, store, fail]);
+  const toggleAnnotate = useCallback(
+    (asked: "here" | "by the page" = "here") => {
+      if (!tab || !live) return;
+      begunHere.current = asked === "here" && !annotating;
+      setNote(null);
+      setNoteError(null);
+      setFrozen(false);
+      releasePicture();
+      store.api
+        .annotate(
+          tab.id,
+          !annotating,
+          themeColor("--g-volt", "rgb(59, 130, 246)"),
+          themeColor("--g-bg", "rgb(255, 255, 255)"),
+        )
+        .catch(fail);
+    },
+    [tab, live, annotating, store, fail, releasePicture],
+  );
 
   // Leaving the panel (or the chat) ends Annotate.
   useEffect(
@@ -413,6 +479,7 @@ export function BrowserPanel({
             switch (event.action) {
               case "address":
                 address.current?.focus();
+                store.api.takeKeyboard().catch(() => {});
                 return;
               case "new-tab":
                 newTab();
@@ -424,7 +491,7 @@ export function BrowserPanel({
                 onClose();
                 return;
               case "annotate":
-                toggleAnnotate();
+                toggleAnnotate("by the page");
                 return;
               case "next-tab":
                 cycle(1);
@@ -476,7 +543,9 @@ export function BrowserPanel({
     return () => window.clearTimeout(clear);
   }, [notice]);
 
-  // The browser's shortcuts while the panel is open and the window has the keyboard.
+  // The browser's shortcuts while the panel is open and the window has the keyboard. On the
+  // document, so they come before the chat's own on the window: Ctrl+Shift+D is Annotate in here
+  // and the Device pane everywhere else.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
@@ -492,7 +561,13 @@ export function BrowserPanel({
       } else if (modifier && !event.altKey && !event.shiftKey && key === "w" && inside && tab) {
         event.preventDefault();
         closeTab(tab.id);
-      } else if (modifier && event.shiftKey && key === "d" && inside) {
+      } else if (
+        modifier &&
+        event.shiftKey &&
+        !event.altKey &&
+        key === "d" &&
+        (inside || picking)
+      ) {
         event.preventDefault();
         toggleAnnotate();
       } else if (inside && tab && ((modifier && key === "r") || event.key === "F5")) {
@@ -506,9 +581,9 @@ export function BrowserPanel({
         store.api.go(tab.id, "forward").catch(fail);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [tab, newTab, closeTab, toggleAnnotate, store, fail]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [tab, picking, newTab, closeTab, toggleAnnotate, store, fail]);
 
   // ------------------------------------------------------------------ the note
 
@@ -518,6 +593,12 @@ export function BrowserPanel({
     setFrozen(false);
     releasePicture();
   }, [releasePicture]);
+
+  // One step at a time: the note, then Annotate. A note on its way holds the key until it is gone.
+  useModeEscape(panel, picking, () => {
+    if (!noteRef.current) toggleAnnotate();
+    else if (!sending) closeNote();
+  });
 
   const deliver = async (text: string, how: "send" | "add") => {
     const current = noteRef.current;
@@ -548,6 +629,9 @@ export function BrowserPanel({
       if (how === "add") {
         if (narrow) onClose();
         else if (placement.full) onPlacement({ full: false });
+      } else if (full) {
+        // The chat is out of sight, so its new message says nothing here.
+        setNotice({ key: Date.now(), text: `Sent to ${agentName}.`, sent: true });
       }
     } catch (error) {
       setNoteError(errorMessage(error));
@@ -604,6 +688,7 @@ export function BrowserPanel({
     <aside
       ref={panel}
       className="ui-pane browser-panel"
+      tabIndex={-1}
       aria-label="Browser"
       data-testid="browser-panel"
       data-full={full ? "" : undefined}
@@ -612,8 +697,9 @@ export function BrowserPanel({
       {!full ? (
         <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
-      <div className="browser-tabs-row">
-        <div className="browser-tabs" role="tablist" aria-label="Tabs">
+      <MakeRoom list={strip} order={tabs.map((entry) => entry.id).join()} />
+      <div ref={strip} className="browser-tabs-row">
+        <div className="browser-tabs" data-glide="" role="tablist" aria-label="Tabs">
           {tabs.map((entry) => (
             <TabButton
               key={entry.id}
@@ -631,6 +717,7 @@ export function BrowserPanel({
         <button
           type="button"
           className="g-button g-button-ghost g-button-icon g-button-28"
+          data-room=""
           aria-label="New tab"
           title="New tab (Ctrl+T)"
           onClick={newTab}
@@ -649,7 +736,9 @@ export function BrowserPanel({
           aria-hidden="true"
         >
           <span className="browser-pick-keys">
-            <span>{note ? "Shift-click to add" : "Click or drag"}</span>
+            <span className="browser-pick-how">
+              {note ? "Shift-click to add" : "Click or drag"}
+            </span>
             {!note ? (
               <span className="browser-pick-levels">
                 <Keycap>↑</Keycap> Parent
@@ -733,10 +822,11 @@ export function BrowserPanel({
           url={tab?.url ?? null}
           loading={tab?.loading ?? false}
           store={store}
-          onOpen={openInput}
-          onLeave={() => {
-            if (tab?.url) void store.api.focus(tab.id).catch(() => {});
+          onOpen={(input) => {
+            openInput(input);
+            leaveBar();
           }}
+          onLeave={leaveBar}
           autoFocus={tab !== null && tab.url === null}
         />
         {target ? (
@@ -748,12 +838,12 @@ export function BrowserPanel({
             title={
               live
                 ? annotating
-                  ? "Stop annotating (Esc in the page)"
+                  ? "Stop annotating (Esc)"
                   : "Annotate: pick part of the page and tell the agent what to change (Ctrl+Shift+D)"
                 : "Open a page to annotate it"
             }
             disabled={!live}
-            onClick={toggleAnnotate}
+            onClick={() => toggleAnnotate()}
           >
             <span className="browser-annotate-icon" aria-hidden="true">
               <SquareDashedMousePointer size={15} />
@@ -911,6 +1001,10 @@ export function BrowserPanel({
         className="browser-page"
         data-testid="browser-page"
         data-frozen={picture !== null || frozen ? "" : undefined}
+        // The held page is a picture to point at: pressing it leaves the keyboard in the note.
+        onMouseDown={(event) => {
+          if (note && !(event.target as Element).closest(".browser-note")) event.preventDefault();
+        }}
         onClick={pickOnPicture}
       >
         {view === "history" ? (
@@ -1038,6 +1132,8 @@ export function BrowserPanel({
             <ExternalLink size={14} aria-hidden="true" />
           ) : notice.action === "popup" ? (
             <AppWindow size={14} aria-hidden="true" />
+          ) : notice.sent ? (
+            <Check size={14} aria-hidden="true" />
           ) : (
             <Download size={14} aria-hidden="true" />
           )}
@@ -1106,7 +1202,7 @@ function TabButton({
 }) {
   const name = tabName(tab);
   return (
-    <div className="browser-tab" data-active={active ? "" : undefined}>
+    <div className="browser-tab" data-room="" data-active={active ? "" : undefined}>
       <button
         type="button"
         role="tab"
@@ -1221,6 +1317,7 @@ function BrowserDivider({
     <hr
       ref={handle}
       className="browser-resizer"
+      data-tour="browser-divider"
       tabIndex={0}
       aria-label="Resize the browser"
       title="Drag to resize. Double-click to split evenly."

@@ -997,7 +997,7 @@ impl Session {
                         None => {
                             self.send(ui::response(&frame, None));
                             self.notice(
-                                "Pi requested an unsupported, oversized or malformed dialog; it was cancelled.",
+                                "Pi requested an unsupported, oversized or malformed dialog; it was canceled.",
                             );
                             return;
                         }
@@ -1016,7 +1016,7 @@ impl Session {
                 {
                     self.send(ui::response(&frame, None));
                     self.notice(
-                        "Pi exceeded the pending dialog limit; the new dialog was cancelled.",
+                        "Pi exceeded the pending dialog limit; the new dialog was canceled.",
                     );
                     return;
                 }
@@ -1096,7 +1096,7 @@ impl Session {
             "setTitle" | "set_editor_text" => {}
             _ => {
                 self.send(ui::response(&frame, None));
-                self.notice("Pi requested an unknown extension interaction; it was cancelled.");
+                self.notice("Pi requested an unknown extension interaction; it was canceled.");
             }
         }
     }

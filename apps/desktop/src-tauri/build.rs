@@ -4,6 +4,9 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=GHOST_UPDATER_CHANNEL");
+    // The icons are in the program itself: tauri-build puts Windows' into its resources and says
+    // nothing of it to Cargo, which would go on linking the old ones.
+    println!("cargo:rerun-if-changed=icons");
     match env::var("GHOST_UPDATER_CHANNEL").as_deref() {
         Err(env::VarError::NotPresent) | Ok("stable" | "staging") => {}
         _ => panic!("GHOST_UPDATER_CHANNEL must be stable or staging"),

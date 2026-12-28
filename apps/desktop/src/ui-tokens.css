@@ -10,12 +10,8 @@
 @import "@ghost/ui/graphite.css";
 /* Desktop themes, Ghost's colorways and one per agent: palettes over these tokens (themes.ts). */
 @import "@ghost/ui/themes.css";
-@import "@ghost/ui/desktop-fonts.css";
 
 :root {
-  /* Use the desktop font's default glyphs. */
-  font-feature-settings: normal;
-
   /* The window frame. The sidebar narrows to the rail when collapsed. */
   --ui-sidebar-width: 256px;
   --ui-rail-width: 56px;
@@ -25,6 +21,12 @@
   --ui-pane-inset: var(--g-space-8);
   /* The transcript's lead column: marks and chevrons centre on x 12, words start at x 24 (6.4). */
   --ui-gutter: 24px;
+  /*
+   * The room a scroll bar takes from what scrolls: measured before the first paint, 12px on Windows
+   * and nothing where the bar lies over the content (lib/scrollBar.ts). A scroller whose bar may
+   * come while it is open has `scrollbar-gutter: stable` and this much less padding on that side.
+   */
+  --ui-bar: 0px;
 
   /* Over the window's material wherever a screen leaves it showing. */
   --ui-window-tint: var(--g-window-tint);
@@ -56,19 +58,13 @@
   --ui-tray-fill: var(--g-surface-1);
 
   /*
-   * Paper and the ink on it, for the sent message: in dark a soft step of the theme's ink over the
-   * pane (10%, quieter than the Grok Bot app's 18, so a long thread is not striped with grey
-   * blocks), with the ink itself for the words. Set here, on the root, because the block redefines
-   * the text tokens for what sits inside it.
+   * Paper and the ink on it, for the sent message: what you said is yours, so it wears a wash of the
+   * theme's mark over the pane (light blue in Ghost's own, grey in a theme with no colour), with the
+   * ink itself for the words. Set here, on the root, because the block redefines the text tokens for
+   * what sits inside it.
    */
-  --ui-paper: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
-
-  /*
-   * A card, as the Grok Bot app draws one: a faint fill of the theme's ink, a 16px radius, no rim
-   * and no shadow. Grouped settings rows, transcript cards, the dashboard's cards and the like.
-   */
-  --ui-card-flat: var(--g-glass-card);
 
   /* A quiet disclosure chevron, as a mask so it takes any colour. */
   --ui-chevron: var(--g-chevron);
@@ -86,12 +82,31 @@
 }
 
 /*
+ * A Mac's window has its three lights in the band, up to 78px from the edge (71 before macOS 26).
+ * The rail is as wide as they are, so none stands on the pane's corner.
+ */
+:root[data-os="macos"] {
+  --ui-rail-width: 92px;
+}
+
+/*
  * The window: opaque, it is the --g-window colour; on a material it is clear, and the body's tint
  * (styles.css) keeps text readable over whatever the desktop shows. More specific than Graphite's
  * .g-root, which would otherwise paint over the glass.
  */
 :root.g-root {
   background-color: var(--g-window);
+}
+
+/*
+ * Opening, and opening again (another profile), the page paints no ground of its own until it knows
+ * its look (App.tsx): the window's stands there, which the shell has already painted in the
+ * profile's theme (window.rs), so neither a black nor a white frame comes first. A dark page would
+ * have the engine lay its own near black under it instead, so until then it is a light one.
+ */
+:root.g-root[data-opening] {
+  color-scheme: light !important;
+  background-color: transparent;
 }
 
 :root.g-root:is(
@@ -103,12 +118,9 @@
   background-color: transparent;
 }
 
-/*
- * The sent message in light: the same soft step of ink as in dark, a little fainter on white (7%),
- * with the ink for its words. Solid black blocks (the Grok Bot app's own) striped a long thread.
- */
+/* The sent message in light: the same wash, a little fainter on white. */
 :root[data-theme="light"] {
-  --ui-paper: color-mix(in srgb, var(--g-fg-1) 7%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-accent-line) 11%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
   /* On white panes the first surface is white too; the tray takes the next step. */
   --ui-tray-fill: var(--g-surface-2);
@@ -145,4 +157,11 @@
 :root[data-paint="cpu"] {
   --ui-pane-shadow: none;
   --ui-pane-outline: 1px solid var(--g-ring-layer);
+}
+
+/* High contrast draws no shadow at all: there too a pane keeps its edge as an outline. */
+@media (forced-colors: active) {
+  :root {
+    --ui-pane-outline: 1px solid var(--g-line);
+  }
 }

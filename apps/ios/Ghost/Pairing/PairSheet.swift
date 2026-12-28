@@ -60,11 +60,12 @@ struct PairSheet: View {
                     .foregroundStyle(style.fg3)
                 TextField("iPhone", text: $name)
                     .ghostFont(.composer)
+                    .tint(style.accentLine)
                     .textInputAutocapitalization(.words)
                     .submitLabel(.done)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 46)
-                    .background(style.control, in: .rect(cornerRadius: 12))
+                    .background(style.control, in: .rect(cornerRadius: 14))
             }
             .padding(.top, 20)
         } actions: {
@@ -97,26 +98,50 @@ private struct SheetStack<Words: View, Actions: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
+            // What scrolls gives way, never what stands under it: its words were cut to one line.
             VStack(alignment: .leading, spacing: spacing) { actions }
+                .layoutPriority(1)
         }
     }
 }
 
-/// The pairing as it happens: each step turns from a loader into a check, then the computer.
+/// The pairing as it happens: each step turns from a loader into a check, then the computer. One
+/// ghost waits over all of it, sleeps while the computer does not answer, and is glad at the end.
 private struct Progress: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
     let store: ComputerStore
     let onDone: () -> Void
     let onScanAgain: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var cue = GhostCue()
+
+    private var paired: Bool {
+        if store.isPaired, case .ready = store.phase { true } else { false }
+    }
+
+    private var mood: GhostMood {
+        switch store.phase {
+        case .away: .asleep
+        case .ended: .idle
+        case .connecting, .ready: paired ? .idle : .wait
+        }
+    }
 
     var body: some View {
-        if case .ended(let reason, _) = store.phase {
-            failed(reason)
-        } else if store.isPaired, case .ready = store.phase {
-            done
-        } else {
-            steps
+        VStack(alignment: .leading, spacing: 14) {
+            LivingGhost(mood, cue: cue)
+                .frame(width: 48, height: 48 / GhostLogo.aspectRatio)
+            if case .ended(let reason, _) = store.phase {
+                failed(reason)
+            } else if paired {
+                done
+            } else {
+                steps
+            }
+        }
+        .onChange(of: paired) { _, paired in
+            if paired { cue.cheer() }
         }
     }
 
@@ -140,11 +165,10 @@ private struct Progress: View {
 
     private var done: some View {
         SheetStack(spacing: 12) {
-            AgentMark(agent: "Ghost", state: .done, size: 44, label: "Paired")
             Text("Paired with \(store.hostName)")
                 .ghostFont(.statement)
                 .foregroundStyle(style.fg1)
-            Text("Its chats are on this iPhone now. Nothing more to pair: this iPhone opens them without another code.")
+            Text("Its chats are on this iPhone now, and open here without another code.")
                 .ghostFont(.prose)
                 .foregroundStyle(style.fg2)
             if model.pastedLink {
@@ -154,19 +178,15 @@ private struct Progress: View {
                     model.pastedLink = false
                 }
             }
+            // Large text scrolls with the words, so the buttons keep their place under it.
+            if model.push.status == .notDetermined, dynamicTypeSize.isAccessibilitySize {
+                knowing.padding(.top, 12)
+            }
         } actions: {
             if model.push.status == .notDetermined {
                 // Asked once, here, when it means something: the computer can now say when an
                 // agent waits.
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Know when an agent needs you", systemImage: "bell.badge")
-                        .ghostFont(.rowTitle)
-                        .foregroundStyle(style.fg1)
-                    Text("A notification when a chat waits on you, finishes or fails. \(store.hostName) seals what it says for this iPhone alone.")
-                        .ghostFont(.meta)
-                        .foregroundStyle(style.fg3)
-                }
-                .padding(.bottom, 8)
+                if !dynamicTypeSize.isAccessibilitySize { knowing.padding(.bottom, 8) }
                 ProminentButton(title: "Turn on notifications", systemImage: "bell") {
                     Task {
                         await model.push.turnOn()
@@ -179,6 +199,18 @@ private struct Progress: View {
             }
         }
         .sensoryFeedback(.success, trigger: store.isPaired)
+    }
+
+    /// What turning notifications on is for.
+    private var knowing: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Know when an agent needs you", systemImage: "bell.badge")
+                .ghostFont(.rowTitle)
+                .foregroundStyle(style.fg1)
+            Text("A notification when a chat waits on you, finishes or fails. \(store.hostName) seals what it says for this iPhone alone.")
+                .ghostFont(.meta)
+                .foregroundStyle(style.fg3)
+        }
     }
 
     private func failed(_ reason: String) -> some View {
@@ -207,7 +239,7 @@ private struct Step: View {
                 if done {
                     Image(systemName: "checkmark")
                         .font(.footnote.weight(.bold))
-                        .foregroundStyle(style.green)
+                        .foregroundStyle(style.greenLine)
                         .transition(.scale.combined(with: .opacity))
                 } else {
                     PixelLoader(size: 16, tempo: .thinking)

@@ -55,6 +55,7 @@ function inputFiles() {
     "pnpm-lock.yaml",
     "third-party/overrides.json",
     "third-party/models.json",
+    "third-party/fonts.json",
     "apps/desktop/scripts/dictation-models.mjs",
   ];
   for (const folder of ["apps", "crates", "packages"]) {
@@ -309,10 +310,30 @@ export function collect() {
       file(scrcpyLicense, `https://github.com/Genymobile/scrcpy/blob/v${scrcpy.version}/LICENSE`),
     ],
   });
+  // The font the app and the website are set in (packages/ui/src/fonts), which no package carries.
+  // Its maker lets it travel in a repository with a copy of their contract beside it.
+  for (const [name, font] of Object.entries(json(join(root, "third-party/fonts.json")))) {
+    for (const entry of font.files)
+      if (digest(readFileSync(join(root, entry.file))) !== entry.sha256)
+        throw new Error(`The bundled font ${name} changed: review third-party/fonts.json`);
+    const text = readFileSync(join(root, font.license_file), "utf8");
+    if (digest(text) !== font.license_sha256)
+      throw new Error(`The license of the font ${name} changed: review third-party/fonts.json`);
+    add({
+      ecosystem: "bundled",
+      name: font.name,
+      version: font.version,
+      license: font.license,
+      source: font.source,
+      distributions: ["desktop", "web"],
+      targets: [],
+      files: [file(text, font.license_source)],
+    });
+  }
   return {
     version: 1,
     scope:
-      "Locked production dependency closure, excluding dev/build dependencies and procedural macro executables. transcribe.cpp's vendored sources, the bundled dictation models and the bundled scrcpy server are explicitly included. Linker-level and installer SDK qualification is separate.",
+      "Locked production dependency closure, excluding dev/build dependencies and procedural macro executables. transcribe.cpp's vendored sources, the bundled dictation models, the bundled scrcpy server and the bundled font are explicitly included. Linker-level and installer SDK qualification is separate.",
     inputs: inputFiles(),
     records: [...records.values()].sort((a, b) =>
       `${a.ecosystem}/${a.name}/${a.version}`.localeCompare(

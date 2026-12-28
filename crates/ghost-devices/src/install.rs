@@ -191,7 +191,7 @@ pub async fn plan(client: &reqwest::Client, host: Host, need: Need) -> Result<Pl
     }
     let license = license
         .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| Error::Protocol("Google's index did not include its licence.".into()))?;
+        .ok_or_else(|| Error::Protocol("Google's index did not include its license.".into()))?;
     Ok(Plan { items, license })
 }
 

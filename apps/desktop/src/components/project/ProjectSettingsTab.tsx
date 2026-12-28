@@ -14,6 +14,7 @@ import { inTauri } from "../../lib/ipc";
 import { generalApi } from "../../lib/setup";
 import type { WorkspaceStore } from "../../lib/workspace";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
+import { FolderDrawing } from "../art/Drawings";
 import { projectName } from "../chat/ChatList";
 import { Modal } from "../chat/Modal";
 import { WorkspaceRemovalDialog } from "../chat/WorkspaceRemovalDialog";
@@ -21,6 +22,7 @@ import { WorktreeRecoveryList, worktreesToReview } from "../chat/WorktreeRecover
 import { RowMenu, type RowMenuItem } from "../RowMenu";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { FolderResolver } from "../setup/FolderResolver";
+import { useWhole } from "../whole";
 import {
   ProjectDefaultsCard,
   type ProjectDraft,
@@ -51,6 +53,37 @@ export function draftChanged(project: ProjectSummary, draft: ProjectDraft): bool
   );
 }
 
+/**
+ * The worktrees a project kept. Its page asks for them as it opens, so that its Settings tab has
+ * them when it is chosen: read by the tab itself, they came between its folders and its removal.
+ */
+export function useKeptWorktrees(
+  projectId: string,
+  api: WorktreeRecoveryApi = worktreeRecoveryApi,
+) {
+  const [revision, setRevision] = useState(0);
+  const [records, setRecords] = useState<ManagedWorktree[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void revision;
+    let current = true;
+    api.list(projectId).then(
+      (records) => {
+        if (!current) return;
+        setRecords(records);
+        setError(null);
+      },
+      (failure) => {
+        if (current) setError(errorMessage(failure));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [projectId, api, revision]);
+  return { api, records, error, again: () => setRevision((value) => value + 1) };
+}
+
 /** A folder's line on its row: where it is here, or why it is not. */
 function folderDetail(folder: ProjectFolder) {
   if (folder.unavailable_reason)
@@ -71,7 +104,7 @@ export function ProjectSettingsTab({
   transport,
   agents,
   models = generalApi.models,
-  recoveryApi = worktreeRecoveryApi,
+  kept,
   profileId,
   onLocated,
   onInstructions,
@@ -83,7 +116,7 @@ export function ProjectSettingsTab({
   readonly agents: readonly AgentEntry[] | null;
   /** The models an agent has listed, for the default model. Rejects when it has listed none. */
   readonly models?: (agentId: string) => Promise<ConfigChoice[]>;
-  readonly recoveryApi?: WorktreeRecoveryApi;
+  readonly kept: ReturnType<typeof useKeptWorktrees>;
   readonly profileId?: string;
   /** A folder was found, or a removed one came back: its chats are listed again. */
   readonly onLocated?: () => Promise<void>;
@@ -110,31 +143,11 @@ export function ProjectSettingsTab({
   const [removal, setRemoval] = useState<{ readonly target: WorkspaceRemovalTarget | null } | null>(
     null,
   );
-  const [worktrees, setWorktrees] = useState<ManagedWorktree[]>([]);
-  const [recoveryRevision, setRecoveryRevision] = useState(0);
-  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  useWhole(kept.records !== null || kept.error !== null);
 
   useEffect(() => {
     onDirty?.(unsaved ? "Your changes to this project's settings are not saved." : null);
   }, [onDirty, unsaved]);
-
-  useEffect(() => {
-    void recoveryRevision;
-    let current = true;
-    recoveryApi.list(project.id).then(
-      (records) => {
-        if (!current) return;
-        setWorktrees(records);
-        setRecoveryError(null);
-      },
-      (failure) => {
-        if (current) setRecoveryError(errorMessage(failure));
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [project.id, recoveryApi, recoveryRevision]);
 
   const save = async () => {
     if (saving || !unsaved || !draft.name.trim()) return;
@@ -175,7 +188,7 @@ export function ProjectSettingsTab({
 
   const folders = project.folders;
   const review = worktreesToReview(
-    worktrees,
+    kept.records ?? [],
     state.data ? new Set(state.data.chats.map((entry) => entry.chat.id)) : null,
   );
   const addButton = (
@@ -277,7 +290,12 @@ export function ProjectSettingsTab({
         action={folders.length > 0 ? addButton : null}
       >
         {folders.length === 0 ? (
-          <Empty title="No folders" testId="project-settings-no-folders" action={addButton}>
+          <Empty
+            title="No folders"
+            art={<FolderDrawing />}
+            testId="project-settings-no-folders"
+            action={addButton}
+          >
             Add the folder this project's code lives in, and its chats can start there.
           </Empty>
         ) : (
@@ -300,9 +318,9 @@ export function ProjectSettingsTab({
           </Card>
         )}
       </Section>
-      {recoveryError !== null ? (
+      {kept.error !== null ? (
         <Notice tone="danger" role="alert">
-          <p>Couldn't read the worktrees this project kept. {recoveryError}</p>
+          <p>Couldn't read the worktrees this project kept. {kept.error}</p>
         </Notice>
       ) : null}
       {review.length > 0 ? (
@@ -312,9 +330,9 @@ export function ProjectSettingsTab({
         >
           <WorktreeRecoveryList
             records={review}
-            api={recoveryApi}
+            api={kept.api}
             heading={false}
-            onChanged={() => setRecoveryRevision((value) => value + 1)}
+            onChanged={kept.again}
           />
         </Section>
       ) : null}
@@ -339,7 +357,7 @@ export function ProjectSettingsTab({
           >
             <button
               type="button"
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               data-testid="project-settings-removed"
               onClick={() => setRemoval({ target: null })}
             >

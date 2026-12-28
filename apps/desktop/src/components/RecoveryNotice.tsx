@@ -1,3 +1,4 @@
+import { Info } from "lucide-react";
 import { useState } from "react";
 import { type DismissState, dismiss, SHOWN } from "../lib/dismiss";
 import { acknowledgeRecovery } from "../lib/ipc";
@@ -54,13 +55,13 @@ export function RecoveryNoticeView({
   if (state.status === "dismissed") return null;
   const busy = state.status === "dismissing";
   return (
-    <li className="notice">
-      <span className="notice-mark" aria-hidden="true" />
+    <li className="g-notice notice">
+      <Info size={16} aria-hidden="true" />
       <div className="notice-body">
         <span className="notice-text">{message}</span>
         <button
           type="button"
-          className="g-button g-button-ghost g-button-28 notice-action"
+          className="g-button g-button-outline g-button-28 notice-action"
           disabled={busy}
           onClick={onDismiss}
         >

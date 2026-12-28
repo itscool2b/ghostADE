@@ -102,7 +102,9 @@
           "tool_call_id": "019a0000-0001-7000-8000-000000000001.call_t",
           "title": "Run cargo test",
           "kind": "execute",
-          "raw_input": null,
+          "raw_input": {
+            "command": "cargo test"
+          },
           "content": [],
           "locations": [],
           "options": [

@@ -22,6 +22,9 @@ import {
 import { hasProcess, type Transcript } from "../../lib/chat/transcript";
 import type { ComposerTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
+import { useLasting } from "../../lib/hooks";
+import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
 import { DiffBlock, type HunkChange } from "./DiffBlock";
@@ -193,17 +196,23 @@ export function ChangesPanel({
   }, [api, chatId, scope, status, revision]);
 
   const checkpoint = snapshot?.checkpoint;
+  // The file that was open stays until the next one is in, unless that takes long.
+  const opening = useLasting(path !== null && diff?.path !== path && error === null);
   useEffect(() => {
     let stale = false;
-    setDiff(null);
-    if (!checkpoint || !path) return;
+    if (!checkpoint || !path) {
+      setDiff(null);
+      return;
+    }
     void api
       .diff(chatId, checkpoint.id, path)
       .then((value) => {
         if (!stale) setDiff(value);
       })
       .catch((error) => {
-        if (!stale) setError(errorMessage(error));
+        if (stale) return;
+        setDiff(null);
+        setError(errorMessage(error));
       });
     return () => {
       stale = true;
@@ -381,7 +390,7 @@ export function ChangesPanel({
       return [
         {
           id: segment.turnId,
-          label: prompt?.kind === "user" ? prompt.text.slice(0, 70) : "Earlier turn",
+          label: prompt?.kind === "user" ? cutAt(prompt.text, 70) : "Earlier turn",
           text: prompt?.kind === "user" ? prompt.text : "",
         },
       ];
@@ -434,6 +443,7 @@ export function ChangesPanel({
         </h2>
         <div
           className="context-panel-tabs"
+          data-glide=""
           role="tablist"
           aria-label="Chat context"
           onKeyDown={(event) => {
@@ -530,8 +540,8 @@ export function ChangesPanel({
               </Select>
             </label>
             <div className="changes-panel-scroll">
-              {busy ? (
-                <p className="changes-empty" role="status">
+              {busy && !snapshot ? (
+                <p className="changes-empty g-slow" role="status">
                   Reading changes…
                 </p>
               ) : null}
@@ -559,7 +569,7 @@ export function ChangesPanel({
                     they are.
                   </p>
                   {nativeBusy ? (
-                    <p className="changes-empty" role="status">
+                    <p className="changes-empty g-slow" role="status">
                       Asking {agentName} which files it changed…
                     </p>
                   ) : null}
@@ -586,12 +596,15 @@ export function ChangesPanel({
                 </section>
               ) : null}
               {!busy && checkpoint && snapshot?.files.length === 0 ? (
-                <p className="changes-empty">
-                  No file changes since this checkpoint.
-                  {scope && onEditFrom ? (
-                    <EditThisMessage onEdit={() => onEditFrom(scope)} />
-                  ) : null}
-                </p>
+                <div className="changes-empty changes-none" data-boil-host="">
+                  <ChangesDrawing />
+                  <p>
+                    No file changes since this checkpoint.
+                    {scope && onEditFrom ? (
+                      <EditThisMessage onEdit={() => onEditFrom(scope)} />
+                    ) : null}
+                  </p>
+                </div>
               ) : null}
               {checkpoint?.warnings.length ? (
                 <details className="changes-warnings">
@@ -601,7 +614,7 @@ export function ChangesPanel({
                   ))}
                 </details>
               ) : null}
-              <div className="changes-file-list">
+              <div className="changes-file-list" data-glide="">
                 {snapshot?.files.map((file) => (
                   <div key={file.path} data-selected={file.path === path}>
                     <input
@@ -627,7 +640,7 @@ export function ChangesPanel({
                   </div>
                 ))}
               </div>
-              {diff ? (
+              {diff && !opening ? (
                 diff.binary ? (
                   <p className="changes-empty">
                     Binary file.{" "}
@@ -675,13 +688,13 @@ export function ChangesPanel({
                       }
                       key={`${checkpoint?.id}:${diff.path}`}
                       path={diff.path}
-                      oldText={diff.before ?? ""}
+                      oldText={diff.before}
                       newText={diff.after ?? ""}
                       disclosureKey={`changes:${chatId}:${checkpoint?.id}:${diff.path}`}
                     />
                   </>
                 )
-              ) : path && !error ? (
+              ) : opening ? (
                 <p className="changes-empty" role="status">
                   Opening file diff…
                 </p>

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { checkEngines } from "../../desktop/scripts/engines.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = resolve(app, "../..");
@@ -79,10 +79,10 @@ try {
   run(process.execPath, [router, "build"], { ...env, GHOST_RELEASE_STAGE: stage }, app);
   const html = await readFile(join(app, "build/client/download/index.html"), "utf8");
   const home = await readFile(join(app, "build/client/index.html"), "utf8");
-  assert.match(home, /data-preview="chat"/);
-  assert.match(home, /Comfortable chat text/);
-  assert.ok(home.includes('href="/changelog#change-301"'));
   const catalog = JSON.parse(await readFile(join(stage, "downloads.json"), "utf8"));
+  // The home page is whole, and every installer of this release is on it as well.
+  for (const part of ["agents", "handoff", "remote", "features", "trust", "faq", "download"])
+    assert.ok(home.includes(`id="${part}"`), part);
   assert.match(html, /Staging preview/);
   assert.doesNotMatch(html, /Installer coming soon|Not published/);
   // Both platform checks can pass while Linux still has only updater signatures.
@@ -104,7 +104,8 @@ try {
     );
   assert.match(html, /&lt;script&gt;not executable&lt;\/script&gt;/);
   for (const download of catalog.release.downloads) {
-    assert.ok(html.includes(`href="/get/staging-v${catalog.release.version}/${download.file}"`));
+    const link = `href="/get/staging-v${catalog.release.version}/${download.file}"`;
+    assert.ok(html.includes(link) && home.includes(link), download.label);
     assert.ok(html.includes(download.sha256));
   }
   const build = join(app, "build/client");
@@ -135,7 +136,7 @@ try {
   const base = `http://127.0.0.1:${server.address().port}`;
   // Inspect the already rendered document with scripting disabled. No request leaves this test.
   try {
-    for (const [engine, launcher] of Object.entries({ chromium, webkit })) {
+    for (const [engine, launcher] of checkEngines()) {
       const browser = await launcher.launch();
       try {
         const context = await browser.newContext({

@@ -25,6 +25,8 @@ describe("a call's line", () => {
     expect(search("stopped").verb).toBe("Search for");
     expect(toolPhrase("Write todo.md", "edit", "completed").verb).toBe("Wrote");
     expect(toolPhrase("Find **/*.tsx", "search", "completed").verb).toBe("Found");
+    expect(toolPhrase("Ask 2 questions", "other", "completed").verb).toBe("Asked");
+    expect(toolPhrase("Ask 2 questions", "other", "in_progress").verb).toBe("Asking");
   });
 
   it("sets code in mono and words in sans", () => {
@@ -65,6 +67,33 @@ describe("a call's line", () => {
       object: "git status",
       literal: true,
     });
+    expect(toolPhrase("`echo \\`date\\``", "execute", "completed").object).toBe("echo `date`");
+  });
+
+  it("knows a command by how it starts, PowerShell's too", () => {
+    const ran = (title: string) => toolPhrase(title, "execute", "completed");
+    for (const command of [
+      "Get-ChildItem -Recurse -Filter *.snap |",
+      "Get-Date",
+      "$env:CI = 1",
+      "& .\\build.ps1",
+      "FOO=bar make",
+      "C:\\tools\\rg.exe TODO",
+      '"C:\\Program Files\\Git\\bin\\git.exe" status',
+      '"./my scripts/check.sh"',
+    ])
+      expect(ran(command)).toEqual({ verb: "Ran", object: command, literal: true });
+    for (const words of [
+      "Type-check the app",
+      "E-Mail the team",
+      "Re-Run the tests",
+      "Sidebar tests",
+      '"Save" stays pressed',
+      "C: is full",
+      "I'll look",
+      "A = B",
+    ])
+      expect(ran(words)).toEqual({ verb: null, object: words, literal: false });
   });
 
   it("keeps a title without a verb as it is", () => {
@@ -116,6 +145,37 @@ describe("a stretch of calls", () => {
     );
   });
 
+  it("counts what Claude Code does for itself as what it is", () => {
+    const call = (toolKind: ToolKind, toolName: string, title: string): GroupedTool => ({
+      toolKind,
+      display: "completed",
+      toolName,
+      title,
+    });
+    const plan = call("edit", "Write", "Write the plan");
+    const search = call("search", "ToolSearch", "Load a tool");
+    expect(toolsSummary([plan, search])).toBe("Wrote the plan and looked up tools");
+    expect(toolsSummary([plan, call("edit", "Edit", "Edit the plan")])).toBe(
+      "Wrote the plan 2 times",
+    );
+    // Beside what it did to the folder, which is counted as before.
+    const work = [call("edit", "Edit", "Edit a.ts"), call("search", "Grep", "Search for a")];
+    expect(toolsSummary([search, plan, ...work, search])).toBe(
+      "Looked up tools 2 times, wrote the plan, edited 1 file and searched for 1 pattern",
+    );
+    // A plan of the project's own is a file, and reading Claude's is no writing it.
+    expect(
+      toolsSummary([
+        call("edit", "Write", "Write plan.md"),
+        call("read", "Read", "Read the plan"),
+        call("edit", "write_file", "Write the plan"),
+      ]),
+    ).toBe("Edited 2 files and read 1 file");
+    expect(toolsSummary([plan, { ...search, display: "pending" }])).toBe(
+      "Writing the plan and looking up tools",
+    );
+  });
+
   it("is in the progressive while any call runs", () => {
     expect(toolsSummary(tools(["read", "completed"], ["read", "in_progress"]))).toBe(
       "Reading 2 files",
@@ -140,5 +200,20 @@ describe("a stretch of calls", () => {
       tone: "quiet",
     });
     expect(groupResult(tools(["read", "completed"]))).toEqual({ text: "Done", tone: "quiet" });
+  });
+
+  it("says what the person declined, after what failed and before what was stopped", () => {
+    expect(groupResult(tools(["edit", "declined"]))).toEqual({
+      text: "Declined",
+      tone: "declined",
+    });
+    expect(groupResult(tools(["edit", "declined"], ["read", "stopped"]))).toEqual({
+      text: "1 declined",
+      tone: "declined",
+    });
+    expect(groupResult(tools(["edit", "declined"], ["read", "failed"]))).toEqual({
+      text: "1 failed",
+      tone: "failed",
+    });
   });
 });

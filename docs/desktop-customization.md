@@ -51,6 +51,7 @@ Ghost keeps a separate list for each agent connection on this device. When Ghost
 - **Chat** keeps the running agent's choices. After an update to the same executable, Ghost can resume a visible chat once the agent is idle, its queue is empty and it supports resuming that session. If the agent cannot resume, start a new chat to use the new models. Choosing another executable in Settings leaves the current process alone.
 - **Terminal** runs the agent's own interface. When you finish your work, exit the agent and choose **Start again** to load the installed version.
 - **Settings, project defaults and Plan and build** can ask Claude Code, Codex and Pi for models without sending a prompt or creating a conversation. Ghost checks on first use and on the next read after 15 minutes, even if the version stays the same. ACP agents supply their choices when a chat starts. Ghost waits for a real session.
+- **The model shown when nothing is chosen** is the one the agent will run, which need not be the default its list marks: somebody's own Claude or Codex settings may choose another. Ghost asks for it right after the list (Claude Code names it in `get_context_usage`, Codex in `config/read`), for two seconds at most. A chat shows the model it ran last until its agent names one, and what the agent says is kept for the next start.
 
 ## Plugins and MCP servers
 

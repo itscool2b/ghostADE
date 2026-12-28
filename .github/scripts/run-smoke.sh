@@ -23,7 +23,9 @@
 # scenario it was asked for, and exit code 0. A crash after a passing report, a report lost on the
 # way out, a doubled report, or a report for another scenario all fail. Each chat check is printed.
 #
-# Usage: run-smoke.sh <app executable> [stream|chat|all]   (Linux needs a display: use xvfb-run)
+# Usage: run-smoke.sh <app executable> [stream|chat|all]
+# Linux needs a display and a session bus: `xvfb-run dbus-run-session --` before it gives both. Without
+# the bus every launch waits most of a minute for one.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 

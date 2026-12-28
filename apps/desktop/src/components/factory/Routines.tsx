@@ -2,7 +2,8 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { CoordinatorRoutine, CoordinatorSnapshot } from "../../bindings";
 import { everyWords, type ProjectCoordination, ROUTINE_PRESETS } from "../../lib/coordinator";
-import { ago } from "../../lib/plugins/format";
+import { ago, ahead } from "../../lib/plugins/format";
+import { AutomationsDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { Card, Empty, Section, Switch } from "../settings/SettingsRow";
@@ -36,7 +37,7 @@ export function Routines({
       }
     >
       {snapshot.routines.length === 0 ? (
-        <Empty title="No routines">
+        <Empty title="No routines" art={<AutomationsDrawing />}>
           Ask the coordinator to keep watching something, or add one here.
         </Empty>
       ) : (
@@ -51,7 +52,7 @@ export function Routines({
                     {routine.enabled
                       ? snapshot.paused
                         ? " · waits while the project is paused"
-                        : ` · next ${ago(routine.next_at)}`
+                        : ` · next ${ahead(routine.next_at)}`
                       : " · off"}
                     {routine.last_at ? ` · last ran ${ago(routine.last_at)}` : ""}
                   </span>
@@ -177,11 +178,11 @@ function RoutineDialog({
             {coordination.error ?? "The routine was not saved."}
           </p>
         ) : null}
-        <div className="g-dialog-actions factory-form-actions">
+        <div className="g-dialog-actions">
           {routine ? (
             <button
               type="button"
-              className="g-button g-button-ghost factory-danger"
+              className="g-button g-button-ghost g-dialog-end"
               disabled={coordination.busy}
               onClick={async () => {
                 if (await coordination.apply({ type: "routine_delete", id: routine.id })) onClose();
@@ -190,7 +191,6 @@ function RoutineDialog({
               <Trash2 size={14} aria-hidden="true" /> Remove
             </button>
           ) : null}
-          <span className="factory-space" />
           <button type="button" className="g-button g-button-ghost" onClick={onClose}>
             Cancel
           </button>

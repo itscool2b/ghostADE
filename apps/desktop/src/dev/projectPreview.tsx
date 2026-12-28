@@ -5,7 +5,8 @@
  * project with no chats, `&case=error` fails its overview, `&case=loading` never answers,
  * `&case=unavailable` has no secure storage for variables, `&case=bare` has no colour, no
  * defaults and no folders. `&factory` turns Software Factory on, with a coordinator and two
- * workers here. `?preview=project-settings` is the Settings tab with a worktree to review.
+ * workers here. `?preview=project-settings` is the Settings tab with a worktree to review, and
+ * `kept` keeps that worktree for any other tab.
  * Variables and settings live in the page only, and secrets are never returned, as the core does.
  */
 import { StrictMode, useState, useSyncExternalStore } from "react";
@@ -31,6 +32,7 @@ import type { ProjectTab } from "../lib/projectTabs";
 import { WorkspaceStore } from "../lib/workspace";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
+import { CORE_MS, LATE, late } from "./late";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -216,7 +218,7 @@ export function envOf(kind: string | null, projectId = "project-ghost"): Project
     /^(PATH|HOME|USERPROFILE|SYSTEMROOT|COMSPEC|NODE_OPTIONS|BASH_ENV|CLAUDE_ENV_FILE)$|^(LD_|DYLD_|GHOST_|O7_|AURACODE_)/i;
   return {
     read: async () => {
-      await new Promise((done) => setTimeout(done, 150));
+      await new Promise((done) => setTimeout(done, LATE ? CORE_MS : 150));
       return read();
     },
     set: async (_project, entries) => {
@@ -247,7 +249,7 @@ function overviewApiOf(kind: string | null, overview: ProjectOverview): ProjectO
   return {
     read: async () => {
       if (kind === "loading") return new Promise(() => {});
-      await new Promise((done) => setTimeout(done, 250));
+      await new Promise((done) => setTimeout(done, LATE ? CORE_MS : 250));
       if (kind === "error") throw new Error("Ghost's database is not available: the disk is full.");
       return overview;
     },
@@ -419,11 +421,29 @@ export function mountProjectPreview(container: HTMLElement) {
     subscribe: () => () => {},
     getSnapshot: () => state,
   } as unknown as AppStore;
-  const recoveryApi: WorktreeRecoveryApi = {
+  const recoveryApi: WorktreeRecoveryApi = late({
     ...worktreeRecoveryApi,
-    list: async () => (settingsPage ? [RETAINED] : []),
+    list: async () => (settingsPage || params.has("kept") ? [RETAINED] : []),
     open: async () => {},
-  };
+    preview: async (_id, action) => ({
+      token: "recovery-review",
+      worktree: RETAINED,
+      action,
+      folder: {
+        root: RETAINED.path,
+        branch: RETAINED.branch,
+        head: RETAINED.base_commit,
+        files: [],
+        blockers: [],
+        has_submodules: false,
+        is_linked_worktree: true,
+      },
+      target: null,
+      destination: RETAINED.path,
+      warnings: ["All retained files stay in place."],
+      expires_at: Date.now() + 600_000,
+    }),
+  });
   const tab = settingsPage ? "Settings" : (TABS[params.get("tab") ?? ""] ?? "Overview");
   container.style.height = "100vh";
   createRoot(container).render(

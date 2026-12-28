@@ -13,7 +13,7 @@ const tool = (
   key: string,
   toolKind: "read" | "edit" | "delete" | "move" | "execute" = "read",
   path = "src/App.tsx",
-  display: "completed" | "failed" = "completed",
+  display: "completed" | "failed" | "declined" = "completed",
 ): RenderedItem =>
   ({
     kind: "tool",
@@ -21,7 +21,7 @@ const tool = (
     id: key,
     toolKind,
     title: `${toolKind} ${path}`,
-    status: display,
+    status: display === "declined" ? "failed" : display,
     locations: [{ path, line: null }],
     rawInput: null,
     toolName: null,
@@ -133,7 +133,7 @@ describe("the Worked for fold", () => {
     expect(workFold(segment([user("u"), tool("t"), message("a", "  ")]))).toBeNull();
   });
 
-  it("lists the files the turn changed, once each, without failed calls or reads", () => {
+  it("lists the files the turn changed, once each, without failed or declined calls or reads", () => {
     const turn = segment([
       user("u"),
       tool("r", "read", "README.md"),
@@ -141,10 +141,27 @@ describe("the Worked for fold", () => {
       tool("e2", "edit", "src/chat.css"),
       tool("e3", "edit", "src/App.tsx"),
       tool("x", "edit", "src/broken.ts", "failed"),
+      tool("n", "edit", "src/refused.ts", "declined"),
       tool("d", "delete", "old.txt"),
       message("a"),
     ]);
     expect(changedFiles(turn)).toEqual(["src/App.tsx", "src/chat.css", "old.txt"]);
+  });
+
+  it("counts no plan the agent wrote for itself among them", () => {
+    // The driver knows where Claude keeps them, which may be anywhere, and says so in the title.
+    const own = "/Users/me/accounts/work/plans/a-quiet-owl.md";
+    const call = (id: string, toolName: string, title: string, path: string) =>
+      ({ ...tool(id, "edit", path), toolName, title }) as RenderedItem;
+    // A file of the person's own, wherever it is and whatever it is called.
+    const theirs = "/Users/me/orbit/.claude/plans/feature.md";
+    const turn = segment([
+      call("a", "Write", "Write the plan", own),
+      call("b", "Edit", "Edit the plan", own),
+      call("c", "Write", "Write feature.md", theirs),
+      call("d", "write_file", "Write the plan", "the plan"),
+    ]);
+    expect(changedFiles(turn)).toEqual([theirs, "the plan"]);
   });
 
   it("says how long the work took and how many steps it was", () => {

@@ -17,6 +17,7 @@ use super::{
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
+    command::seen,
     render::{self, Limits, Waiting},
     wire::Overview,
 };
@@ -919,11 +920,6 @@ async fn answer(
 /// A question's answer from a bot's words: the choice they name, or the words themselves where
 /// the question takes any.
 fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
-    let named = |options: &[&str]| {
-        options
-            .iter()
-            .position(|option| option.trim().eq_ignore_ascii_case(text))
-    };
     match prompt {
         UiPrompt::Input { .. } => Ok(UiAnswer::Input {
             text: text.to_owned(),
@@ -935,14 +931,14 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
         },
         UiPrompt::Select { options, .. } => {
             let options: Vec<&str> = options.iter().map(String::as_str).collect();
-            named(&options)
+            choice_named(&options, text)
                 .map(|index| UiAnswer::Select {
                     index: index as u32,
                 })
                 .ok_or_else(|| {
                     Answer::failed(format!(
                         "Answer with one of the choices, word for word: {}",
-                        options.join("; ")
+                        seen(&options.join("; "))
                     ))
                 })
         }
@@ -977,12 +973,25 @@ fn in_words(prompt: &UiPrompt, text: &str) -> Result<UiAnswer, Answer> {
     }
 }
 
+/// The choice that a bot's words name, as it is or as the bot read it: a character that nobody
+/// sees is written out there ([`seen`]). That one is recommended is said behind its name, which it
+/// is without that too.
+fn choice_named(choices: &[&str], text: &str) -> Option<usize> {
+    let is = |name: &str| name.eq_ignore_ascii_case(text) || seen(name).eq_ignore_ascii_case(text);
+    let whole = choices.iter().position(|choice| is(choice.trim()));
+    whole.or_else(|| {
+        choices.iter().position(|choice| {
+            let name = choice.trim().strip_suffix("(Recommended)");
+            name.is_some_and(|name| is(name.trim_end()))
+        })
+    })
+}
+
 fn one_answer(question: &UiQuestion, line: &str) -> Result<UiQuestionAnswer, Answer> {
-    let chosen = question
-        .options
-        .iter()
-        .position(|option| option.label.trim().eq_ignore_ascii_case(line));
-    match chosen {
+    let choices: Vec<&str> = (question.options.iter())
+        .map(|option| option.label.as_str())
+        .collect();
+    match choice_named(&choices, line) {
         Some(index) => Ok(UiQuestionAnswer {
             question_id: question.id.clone(),
             selected: vec![index as u32],
@@ -995,11 +1004,11 @@ fn one_answer(question: &UiQuestion, line: &str) -> Result<UiQuestionAnswer, Ans
         }),
         None => Err(Answer::failed(format!(
             "\"{}\" takes one of its choices, word for word: {}",
-            question.question,
+            seen(&question.question),
             question
                 .options
                 .iter()
-                .map(|option| option.label.as_str())
+                .map(|option| seen(&option.label))
                 .collect::<Vec<_>>()
                 .join("; ")
         ))),
@@ -1468,6 +1477,44 @@ mod tests {
             "{}",
             refused.text
         );
+        // A choice is named as the bot reads it, with what nobody sees written out: of two that
+        // look the same, the one it names.
+        let alike = UiPrompt::Select {
+            message: "Delete it?".into(),
+            options: vec!["No".into(), "N\u{200b}o".into()],
+        };
+        for (text, index) in [("no", 0), ("N<U+200B>o", 1), ("N\u{200b}o", 1)] {
+            assert_eq!(
+                in_words(&alike, text).unwrap(),
+                UiAnswer::Select { index },
+                "{text}"
+            );
+        }
+        let refused = in_words(&alike, "Yes").unwrap_err();
+        assert!(refused.text.contains("No; N<U+200B>o"), "{}", refused.text);
+        // That one is recommended is no part of its name, unless another goes by that name.
+        let advised = UiPrompt::Select {
+            message: "Which?".into(),
+            options: ["Postgres (Recommended)", "SQLite (Recommended)", "SQLite"]
+                .map(String::from)
+                .to_vec(),
+        };
+        for (text, index) in [
+            ("postgres", 0),
+            ("Postgres (Recommended)", 0),
+            ("SQLite", 2),
+            ("SQLite (Recommended)", 1),
+        ] {
+            assert_eq!(
+                in_words(&advised, text).unwrap(),
+                UiAnswer::Select { index },
+                "{text}"
+            );
+        }
+        // Where a question takes any words, those that name a choice are that choice.
+        let one = question("a", &["Red (Recommended)", "Blue"], true);
+        let answer = one_answer(&one, "Red").unwrap();
+        assert_eq!((answer.selected, answer.text), (vec![0], None));
 
         let questions = UiPrompt::Questions {
             message: "Two things".into(),
@@ -1505,6 +1552,17 @@ mod tests {
                 .unwrap_err()
                 .text
                 .contains("Red; Blue")
+        );
+        // They read as everything else does, with what nobody sees written out.
+        let mut hidden = question("a", &["Re\u{200b}d", "Blue"], false);
+        hidden.question = "Which\u{202e} one?".into();
+        let hidden = UiPrompt::Questions {
+            message: "One thing".into(),
+            questions: vec![hidden],
+        };
+        assert_eq!(
+            in_words(&hidden, "green").unwrap_err().text,
+            "\"Which<U+202E> one?\" takes one of its choices, word for word: Re<U+200B>d; Blue"
         );
         // What needs its owner at the computer is not answered from afar.
         let link = UiPrompt::Link {

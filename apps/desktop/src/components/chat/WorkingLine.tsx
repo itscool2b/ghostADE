@@ -10,6 +10,7 @@ import {
   type WorkingContext,
   workingVerb,
 } from "../../lib/chat/working";
+import { send } from "../../lib/send";
 
 /** What the tail of a running turn shows in place of its footer. */
 export type LiveTail =
@@ -150,7 +151,7 @@ export function WorkingLine({
     if (still || !after || before === null || Math.abs(before - width) < 0.5) return;
     const duration = tokenMs(after, "--g-dur-glide");
     if (duration <= 0 || typeof after.animate !== "function") return;
-    after.animate([{ transform: `translateX(${before - width}px)` }, { transform: "none" }], {
+    send(after, [{ transform: `translateX(${before - width}px)` }, { transform: "none" }], {
       duration,
       easing: getComputedStyle(after).getPropertyValue("--g-ease").trim() || "ease-out",
     });

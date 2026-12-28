@@ -4,6 +4,7 @@
  */
 import { useCallback, useSyncExternalStore } from "react";
 import type { LineHunk } from "../../bindings";
+import { cutAt } from "../format";
 
 /** A comment on one line of a changed file, by its line number in the new or the old text. */
 export interface DiffComment {
@@ -26,14 +27,14 @@ const LISTED_FILES = 20;
 
 export function excerptOf(line: string): string {
   const trimmed = line.trim();
-  return trimmed.length > EXCERPT_CHARS ? `${trimmed.slice(0, EXCERPT_CHARS)}…` : trimmed;
+  return trimmed.length > EXCERPT_CHARS ? `${cutAt(trimmed, EXCERPT_CHARS)}…` : trimmed;
 }
 
 /** The start of a message, enough to recognize it: its first line, cut at a word. */
 export function quoteStart(text: string): string {
   const line = (text.trim().split("\n")[0] ?? "").trim();
   if (line.length <= QUOTE_CHARS) return line;
-  const cut = line.slice(0, QUOTE_CHARS);
+  const cut = cutAt(line, QUOTE_CHARS);
   const space = cut.lastIndexOf(" ");
   return `${(space > QUOTE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }

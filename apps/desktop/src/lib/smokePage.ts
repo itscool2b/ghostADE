@@ -305,20 +305,130 @@ function atBottom(transcript: HTMLElement): boolean {
   return transcript.scrollTop + transcript.clientHeight >= transcript.scrollHeight - 2;
 }
 
-/** The scroll offset can reach the bottom before React mounts the last virtual row. */
+/** A row of the virtual list that is on the page: its place in the list, and where it stands. */
+export interface DrawnRow {
+  readonly index: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+const rowsInView = (rows: readonly DrawnRow[], top: number, bottom: number): number[] =>
+  rows.filter((row) => row.bottom > top && row.top < bottom).map((row) => row.index);
+
+/**
+ * Whether every row that belongs between `top` and `bottom` is drawn. The list keeps a few rows
+ * beyond each edge of its view, so the view is whole when the rows in it follow one another and
+ * each edge has its neighbor or the list's own end.
+ */
+export function rowsFillView(
+  rows: readonly DrawnRow[],
+  count: number,
+  top: number,
+  bottom: number,
+): boolean {
+  if (count === 0) return true;
+  const drawn = new Set(rows.map((row) => row.index));
+  const inView = rowsInView(rows, top, bottom);
+  if (inView.length === 0) return false;
+  const first = Math.min(...inView);
+  const last = Math.max(...inView);
+  for (let index = Math.max(0, first - 1); index <= Math.min(count - 1, last + 1); index++)
+    if (!drawn.has(index)) return false;
+  return true;
+}
+
+/** The rows on the page, and how many the list has. */
+function drawnRows(transcript: HTMLElement): { rows: DrawnRow[]; count: number } {
+  const list = one("virtual-transcript", transcript);
+  const rows = [...(list?.querySelectorAll<HTMLElement>("[data-row-key]") ?? [])];
+  return {
+    count: Number(list?.dataset.rowCount) || 0,
+    rows: rows.map((row) => {
+      const box = row.getBoundingClientRect();
+      return { index: Number(row.dataset.index), top: box.top, bottom: box.bottom };
+    }),
+  };
+}
+
+function viewIsDrawn(transcript: HTMLElement): boolean {
+  const { rows, count } = drawnRows(transcript);
+  if (count === 0) return true;
+  const view = transcript.getBoundingClientRect();
+  if (atBottom(transcript) && !rows.some((row) => row.index === count - 1)) return false;
+  return rowsFillView(rows, count, view.top, view.bottom);
+}
+
+/** The first row that has not been read: `count` once all have. */
+export function firstUnread(read: Iterable<number>, count: number): number {
+  const known = new Set(read);
+  let index = 0;
+  while (index < count && known.has(index)) index += 1;
+  return index;
+}
+
+/**
+ * Waits until the rows in view are drawn, and opens the stretches of work among them. The scroll
+ * offset moves at once, and React draws the rows of the new place later: two frames were enough
+ * until a Linux runner drew eleven a second, and the sweep went past three turns it never saw.
+ */
 async function waitForTranscriptRows(transcript: HTMLElement): Promise<void> {
+  const drawn = () => viewIsDrawn(transcript);
   await waitForPaint();
+  await waitFor("the transcript to draw the rows in view", drawn);
   const closed = all("tool-group", transcript).filter(
     (node) => node.getAttribute("aria-expanded") === "false",
   );
+  if (closed.length === 0) return;
   for (const group of closed) group.click();
-  if (closed.length) await waitForPaint();
-  await waitFor("the final virtual transcript row to render", () => {
-    if (!atBottom(transcript)) return true;
-    const list = one("virtual-transcript", transcript);
-    const count = Number(list?.dataset.rowCount);
-    return !count || !!list?.querySelector(`[data-row-key][data-index="${count - 1}"]`);
-  });
+  await waitFor("the stretches of work in view to open", () =>
+    closed.every((group) => !group.isConnected || group.getAttribute("aria-expanded") === "true"),
+  );
+  await waitForPaint();
+  await waitFor("the transcript to draw the rows of an opened stretch", drawn);
+}
+
+/** Where the transcript stands, and where its end is. */
+export interface TranscriptPlace {
+  readonly top: number;
+  readonly end: number;
+}
+
+function placeOf(transcript: HTMLElement | null): TranscriptPlace {
+  if (!transcript) throw new StepError("the transcript is not on the page");
+  return { top: transcript.scrollTop, end: transcript.scrollHeight - transcript.clientHeight };
+}
+
+const samePlace = (a: TranscriptPlace, b: TranscriptPlace): boolean =>
+  Math.abs(a.top - b.top) <= 2 && Math.abs(a.end - b.end) <= 2;
+
+const inWords = ({ top, end }: TranscriptPlace): string =>
+  `${Math.round(top)} of ${Math.round(end)}`;
+
+/** Where the transcript has come to rest: in one place at two looks, with its rows drawn. */
+export async function transcriptAtRest(): Promise<TranscriptPlace> {
+  const transcript = one("transcript");
+  let place = placeOf(transcript);
+  for (let look = 0; look < 100; look++) {
+    await waitForPaint();
+    const now = placeOf(transcript);
+    if (transcript && samePlace(now, place) && viewIsDrawn(transcript)) return now;
+    place = now;
+  }
+  throw new StepError(`the transcript does not come to rest: it stands at ${inWords(place)}`);
+}
+
+/**
+ * Settings hides the chats and does not close them (App.tsx). The first frame after it shows the
+ * transcript as it was left, with its rows drawn.
+ */
+export async function expectTranscriptLeftAt(place: TranscriptPlace): Promise<void> {
+  await waitForPaint();
+  const transcript = one("transcript");
+  const now = placeOf(transcript);
+  if (transcript && samePlace(now, place) && viewIsDrawn(transcript)) return;
+  throw new StepError(
+    `the transcript was left at ${inWords(place)} and came back at ${inWords(now)}, its rows not all drawn or in another place`,
+  );
 }
 
 /** Finds an actionable item by walking the loaded history, including offscreen virtual rows. */
@@ -346,7 +456,11 @@ export async function revealTranscriptItem(prompt: string, kind: string): Promis
   throw new StepError(`the loaded history for "${prompt}" shows no ${kind}`);
 }
 
-/** Walks the real scroll surface and opens groups before reading a complete DOM snapshot. */
+/**
+ * Walks the real scroll surface and opens groups before reading a complete DOM snapshot. The list
+ * may go past rows as it puts right where it stands. Then it goes back for them, as a reader would,
+ * and says so when it cannot find them.
+ */
 export async function readFullTranscript(): Promise<SegmentView[]> {
   const transcript = one("transcript");
   if (!transcript) return [];
@@ -364,10 +478,19 @@ export async function readFullTranscript(): Promise<SegmentView[]> {
           element: row.cloneNode(true) as HTMLElement,
         });
     }
-    if (atBottom(transcript)) break;
+    const { rows, count } = drawnRows(transcript);
+    const { top, bottom } = transcript.getBoundingClientRect();
+    const read = [...pieces.values()].map((piece) => piece.index);
+    const unread = firstUnread(read, count);
+    const passed = unread < Math.min(count, ...rowsInView(rows, top, bottom));
+    if (atBottom(transcript) && !passed) break;
     if (page === 999)
-      throw new StepError("the transcript did not reach its end in 1,000 scroll steps");
-    transcript.scrollTop += Math.max(100, transcript.clientHeight * 0.7);
+      throw new StepError(
+        passed
+          ? `the transcript goes past row ${unread + 1} of its ${count} and never shows it`
+          : "the transcript did not reach its end in 1,000 scroll steps",
+      );
+    transcript.scrollTop += Math.max(100, transcript.clientHeight * 0.7) * (passed ? -0.5 : 1);
   }
   const snapshot = document.createElement("div");
   const content = document.createElement("div");

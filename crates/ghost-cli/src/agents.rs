@@ -74,7 +74,9 @@ pub fn render(env: &EnvStatus, agents: &[AgentEntry]) -> Vec<String> {
             ));
         }
         lines.push(format!("  starts as: {}", agent.launch));
-        lines.push(format!("  last verified with: {}", agent.last_verified));
+        if !agent.last_verified.is_empty() {
+            lines.push(format!("  last verified with: {}", agent.last_verified));
+        }
     }
     lines
 }

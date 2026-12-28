@@ -164,7 +164,9 @@ export function useDictation({
       const current = controller.getSnapshot();
       if (current.state === "idle") return;
       event.preventDefault();
-      event.stopImmediatePropagation();
+      // Nothing below hears it. The window's own listeners do: the chat counts this press as taken,
+      // so a second one straight after it does not stop the agent (lib/chat/turnEscape.ts).
+      event.stopPropagation();
       if (current.state === "failed") controller.dismiss();
       else cancel();
     };
@@ -351,7 +353,7 @@ export function DictationBar({ dictation }: { readonly dictation: DictationView 
             ? "Listening"
             : state.state === "finishing"
               ? "Finishing"
-              : "Cancelling dictation"}
+              : "Canceling dictation"}
       </span>
       <button
         type="button"
@@ -368,7 +370,7 @@ export function DictationBar({ dictation }: { readonly dictation: DictationView 
       <button
         ref={finish}
         type="button"
-        className="g-button g-button-primary g-button-icon chat-send"
+        className="g-button g-button-accent g-button-icon chat-send"
         aria-label="Finish dictation"
         title="Finish and add the words to your draft (Enter)"
         aria-disabled={waiting || undefined}

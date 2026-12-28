@@ -47,6 +47,7 @@ struct SearchView: View {
                     GroupTitle(title: "Recent")
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparatorTint(style.line)
             }
             ForEach(model.computers) { computer in
                 let local = matches(computer)
@@ -79,6 +80,7 @@ struct SearchView: View {
                         if model.computers.count > 1 { GroupTitle(title: computer.hostName) }
                     }
                     .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(style.line)
                 }
             }
         }
@@ -88,14 +90,15 @@ struct SearchView: View {
         .navigationTitle("Search")
         .overlay {
             if nothing {
-                if query.isEmpty {
-                    EmptyState(
-                        drawing: scope.drawing, title: scope.empty,
-                        line: scope == .archived ? "Archived chats show here." : nil)
-                } else {
-                    EmptyState(
-                        drawing: .notes, title: "No results for \u{201C}\(query)\u{201D}",
-                        line: "Check the spelling or try a new search.")
+                // Over the keyboard there is little room for large text. It is measured as wide as it gets to be:
+                // left to itself, every text is taken for one line.
+                GeometryReader { room in
+                    ViewThatFits(in: .vertical) {
+                        empty(bare: false).frame(width: room.size.width)
+                        empty(bare: true).frame(width: room.size.width)
+                        ScrollView { empty(bare: true) }
+                    }
+                    .frame(width: room.size.width, height: room.size.height)
                 }
             }
         }
@@ -120,6 +123,18 @@ struct SearchView: View {
                     archived[computer.hostId] = page.chats
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func empty(bare: Bool) -> some View {
+        if query.isEmpty {
+            EmptyState(
+                drawing: scope.drawing, title: scope.empty,
+                line: scope == .archived ? "Archived chats show here." : nil, bare: bare)
+        } else {
+            EmptyState(
+                drawing: .search, title: "No results for \u{201C}\(query)\u{201D}",
+                line: "Check the spelling or try a new search.", bare: bare)
         }
     }
 
@@ -189,8 +204,9 @@ enum SearchScope: String, CaseIterable, Identifiable {
     /// The desktop's drawing an empty list of this kind is drawn with.
     var drawing: GhostDrawing {
         switch self {
-        case .all, .needsYou: .chat
+        case .all: .chat
         case .working: .agents
+        case .needsYou: .bell
         case .archived: .notes
         }
     }

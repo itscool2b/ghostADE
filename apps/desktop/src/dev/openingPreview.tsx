@@ -1,7 +1,7 @@
 /**
  * Development-only fixture of the sidebar while the app opens (`?preview=opening`). No native
  * command and no database: the two lists are invented and answer after `&late=<ms>` (600 when
- * absent). `&kept` starts from lists kept from the last launch, as lib/launchCache.ts hands them
+ * absent, and with `held` once the check lets them: late.ts). `&kept` starts from lists kept from the last launch, as lib/launchCache.ts hands them
  * over; one of their chats is gone from the database's own answer and one is new, so the checks
  * can watch the kept rows give way. `&fail` makes every read fail until Retry is pressed, and
  * `&empty` answers with no project and no chat, as a new profile does.
@@ -17,6 +17,7 @@ import { chatSummary, FakeTransport } from "../lib/chat/testing";
 import { CommandError } from "../lib/ipc";
 import { launchChats, launchWorkspace } from "../lib/launchCache";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
+import { due } from "./late";
 
 const project = (id: string, name: string): ProjectSummary => ({
   id,
@@ -128,21 +129,17 @@ function Opening({
 
 export function mountOpeningPreview(container: HTMLElement) {
   const params = new URLSearchParams(location.search);
-  const late = Number(params.get("late") ?? 600);
+  const late = params.get("late") === "held" ? undefined : Number(params.get("late") ?? 600);
   let failing = params.has("fail");
-  const after = <T,>(value: T): Promise<T> =>
-    new Promise((resolve, reject) => {
-      setTimeout(() => {
-        if (failing) {
-          reject(
-            new CommandError(
-              "storage_unavailable",
-              "Ghost's database is not available: The disk is full.",
-            ),
-          );
-        } else resolve(value);
-      }, late);
-    });
+  const after = async <T,>(value: T): Promise<T> => {
+    await due(late);
+    if (failing)
+      throw new CommandError(
+        "storage_unavailable",
+        "Ghost's database is not available: The disk is full.",
+      );
+    return value;
+  };
   // `&empty`: a new profile, whose database answers with no project and no chat.
   const empty = params.has("empty");
   // The reads the stores repeat by themselves keep failing too: only Retry lets one through.

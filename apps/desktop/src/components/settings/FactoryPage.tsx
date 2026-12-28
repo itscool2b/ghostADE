@@ -15,6 +15,8 @@ import {
   ruleWords,
 } from "../../lib/factory";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
+import { AgentsDrawing } from "../art/Drawings";
+import { useWhole } from "../whole";
 import { PreferencesError } from "./GeneralPanel";
 import type { Preferences } from "./preferences";
 import { RouteDialog } from "./RouteDialog";
@@ -97,6 +99,7 @@ export function FactoryPage({
       live = false;
     };
   }, [routes, revision]);
+  useWhole(agents !== null && (resolved !== null || unresolved !== null));
   const disabled = !prefs.saved;
   const ready = routableAgents(agents);
   const editingRule = editing ? (factory.routes[editing] ?? null) : null;
@@ -190,9 +193,14 @@ export function FactoryPage({
           <Empty
             title="No agent is ready"
             testId="settings-factory-no-agents"
+            art={<AgentsDrawing />}
             action={
               onAgents ? (
-                <button type="button" className="g-button g-button-outline" onClick={onAgents}>
+                <button
+                  type="button"
+                  className="g-button g-button-primary g-button-28"
+                  onClick={onAgents}
+                >
                   Open Agents
                 </button>
               ) : undefined
@@ -209,7 +217,7 @@ export function FactoryPage({
                   key={agent.id}
                   title={agent.name}
                   setting={`agent:${agent.id}`}
-                  mark={<AgentMark agent={agent.id} size={16} />}
+                  mark={<AgentMark agent={agent.id} size={20} />}
                   detail={allowed ? undefined : "Left out: only a rule of yours puts work on it."}
                 >
                   <Switch

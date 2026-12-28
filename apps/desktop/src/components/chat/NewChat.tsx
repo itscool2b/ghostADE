@@ -1,4 +1,5 @@
-import { AgentMark, PixelLoader, Wing } from "@ghost/ui/graphite";
+import { usePrefersReducedMotion } from "@ghost/ui";
+import { AgentMark, Ghost, type GhostHandle, PixelLoader } from "@ghost/ui/graphite";
 import {
   ArrowUp,
   Check,
@@ -28,8 +29,6 @@ import type {
   ChatSummary,
   FolderMatches,
   ManagedWorktree,
-  WorktreeChatPlan,
-  WorktreeChatResult,
 } from "../../bindings";
 import { agentLineup } from "../../lib/chat/agentLineup";
 import { agentChoice, type NewChatDraft } from "../../lib/chat/appStore";
@@ -38,7 +37,9 @@ import { chosenMatch, projectSourceFolder } from "../../lib/chat/newChatContext"
 import { WorktreeChoice } from "../../lib/chat/worktreeChoice";
 import { type ChatInterface, chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { type StagingTransport, stagingApi } from "../../lib/composer";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
+import { fitsItself, fitTextarea } from "../../lib/fitTextarea";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { sameFolder } from "../../lib/gitWorkspace";
@@ -54,12 +55,28 @@ import { FolderBusy } from "./FolderBusy";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
 import { needsRecovery, WorktreeRecoveryList, worktreesToReview } from "./WorktreeRecoveryList";
-import "../tour/wing.css";
 import "./new-chat.css";
 import { Select } from "../Select";
 
 const noSubscribe = () => () => {};
 const emptyWorkspace = () => EMPTY_WORKSPACE;
+
+/** How fast the ghost comes up from the start screen, in pixels a second, and for how long, in ms. */
+const RISE = { speed: 420, time: 340 } as const;
+/** Whether the ghost is on its way here from the start screen (flyGhost). */
+const ghostFlies = () =>
+  typeof document !== "undefined" && document.documentElement.hasAttribute("data-ghost-flight");
+
+/** How fast an example is written into the message box, in ms a letter. */
+const LETTER_MS = 28;
+
+/** The first prompt while the tour shows it (components/tour): an example, and nothing is sent. */
+export interface PromptRehearsal {
+  /** What is written into an empty box, once the tour stands at it. */
+  readonly example: string | null;
+  /** Send was pressed, or Enter. */
+  readonly onSend: () => void;
+}
 
 /** The download consent sentence of an agent whose first start downloads its adapter. */
 export function downloadNote(agent: AgentEntry): string | null {
@@ -202,12 +219,14 @@ export function NewChat({
   folderBusy = folderBusyApi,
   loginTransport,
   attachmentsApi = stagingApi,
+  rehearsal,
 }: {
   readonly agents: readonly AgentEntry[] | null;
   readonly refreshing: boolean;
   readonly draft: NewChatDraft;
   readonly onRefreshAgents: () => void;
-  readonly onCreated: (chat: ChatSummary) => void;
+  /** The chat is made. This page stays as it was sent until the promise settles. */
+  readonly onCreated: (chat: ChatSummary) => void | Promise<void>;
   readonly workspace?: WorkspaceStore;
   readonly worktreeApi?: WorktreeChatApi;
   readonly recoveryApi?: WorktreeRecoveryApi;
@@ -216,6 +235,8 @@ export function NewChat({
   /** The terminal an agent's sign-in runs in; previews give a synthetic one. */
   readonly loginTransport?: TerminalTransport;
   readonly attachmentsApi?: StagingTransport;
+  /** The tour stands here and shows how a first prompt goes. */
+  readonly rehearsal?: PromptRehearsal;
 }) {
   const state = useSyncExternalStore(draft.subscribe, draft.getSnapshot, draft.getSnapshot);
   const organization = useSyncExternalStore(
@@ -442,19 +463,68 @@ export function NewChat({
   const messageBox = useRef<HTMLTextAreaElement>(null);
   const starting = state.creating || worktree.creating || submitting;
   const context = useComposerContext(undefined, attachmentsApi, terminalMode || starting);
-  const hasMessage = !terminalMode && (message.trim() !== "" || context.attachments.length > 0);
+  /** The files as they were sent, on the page until the chat they went to takes its place. */
+  const [sent, setSent] = useState<typeof context | null>(null);
+  const files = sent ?? context;
+  const hasMessage = !terminalMode && (message.trim() !== "" || files.attachments.length > 0);
   // The box takes the keyboard as the page opens, so typing starts at once.
   useEffect(() => {
     messageBox.current?.focus({ preventScroll: true });
   }, []);
+  // The box grows with its words, up to 240px (new-chat.css). Where the engine cannot do that by
+  // itself, as WebKit before macOS 26, it is sized here.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The words change its height after React commits them.
+  useLayoutEffect(() => {
+    if (messageBox.current && !fitsItself()) fitTextarea(messageBox.current, 64, 240);
+  }, [message, terminalMode]);
+  // In the tour an example writes itself into an empty box, and goes again with the tour if it was
+  // left as it is. From the first letter you type the words are yours.
+  const example = useRef<string | null>(null);
+  const written = rehearsal?.example ?? null;
+  const reduced = usePrefersReducedMotion();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Once for each example.
+  useEffect(() => {
+    if (written === null || messageBox.current?.value !== "") return;
+    const write = (letters: number) => {
+      example.current = written.slice(0, letters);
+      setMessage(example.current);
+    };
+    write(reduced ? written.length : 1);
+    const timer = setInterval(() => {
+      const letters = example.current?.length ?? written.length;
+      if (letters < written.length) write(letters + 1);
+      else clearInterval(timer);
+    }, LETTER_MS);
+    return () => {
+      clearInterval(timer);
+      if (example.current !== null) setMessage("");
+      example.current = null;
+    };
+  }, [written]);
+  // From the start screen the ghost is carried up here; from anywhere else it rises into place with
+  // the rest of the page (new-chat.css). Either way it is set down.
+  const ghost = useRef<GhostHandle>(null);
+  const [flown] = useState(ghostFlies);
+  useEffect(() => {
+    if (flown) ghost.current?.carry(0, -RISE.speed);
+    const landing = setTimeout(
+      () => {
+        ghost.current?.carry(0, 0);
+        ghost.current?.land();
+      },
+      flown ? RISE.time : 0,
+    );
+    return () => clearTimeout(landing);
+  }, [flown]);
   // Every way a chat is made ends here: it opens as chosen, Chat for agents without a terminal,
   // and a chat that opens as Chat sends the words it was started with (its view sends them, and
   // keeps them in its message box if they cannot go).
-  const created = (chat: ChatSummary) => {
+  const created = async (chat: ChatSummary) => {
     const opensIn = terminalSupported(chat.agent_id, agents) ? interfaceChoice : "chat";
     chatInterfaces.set(chat.id, opensIn);
     if (opensIn === "chat") {
       holdFirstMessage(chat.id, message, { files: context.attachments, api: attachmentsApi });
+      setSent(context);
       // The new chat now owns the selection. Do not release those ids on unmount.
       context.consume({
         text: "",
@@ -462,7 +532,8 @@ export function NewChat({
         mentions: [],
       });
     }
-    onCreated(chat);
+    await onCreated(chat);
+    setSent(null);
   };
   // Rust reviews the worktree for the chosen agent, or the first one that can run until one is.
   const reviewAgent = selected?.id ?? available[0]?.id ?? null;
@@ -472,10 +543,6 @@ export function NewChat({
   // Leaving New chat drops every review on its way.
   useEffect(() => () => folderChoice.target(null, null), [folderChoice]);
   const worktreeMode = worktree.kind === "git" && worktree.options.mode === "worktree";
-  // Rust persisted setup admission before exposing the chat. Its normal composer remains usable.
-  const madeWorktree = (result: WorktreeChatResult, _plan: WorktreeChatPlan) => {
-    created(result.chat.chat);
-  };
   const choiceState = (agent: AgentEntry): ChoiceState =>
     agent.availability.state === "checking"
       ? "detecting"
@@ -541,11 +608,13 @@ export function NewChat({
       ),
   );
   const selectedState = selected ? choiceState(selected) : null;
-  const startLabel = hasMessage
-    ? "Start chat and send"
-    : terminalMode
-      ? "Open terminal"
-      : "Start chat";
+  const startLabel = starting
+    ? "Starting…"
+    : hasMessage
+      ? "Start chat and send"
+      : terminalMode
+        ? "Open terminal"
+        : "Start chat";
   return (
     <form
       className="new-chat"
@@ -553,11 +622,21 @@ export function NewChat({
       data-testid="new-chat"
       onSubmit={(event) => {
         event.preventDefault();
+        if (rehearsal) {
+          rehearsal.onSend();
+          return;
+        }
         if (!canCreate || (busy && !allowBusy) || submitted.current) return;
         if (!workspace) {
-          void draft.create().then((chat) => {
-            if (chat) created(chat);
-          });
+          submitted.current = true;
+          setSubmitting(true);
+          void draft
+            .create()
+            .then((chat) => (chat ? created(chat) : undefined))
+            .finally(() => {
+              submitted.current = false;
+              setSubmitting(false);
+            });
           return;
         }
         const agentId = state.agentId;
@@ -599,7 +678,7 @@ export function NewChat({
               // A folder first reviewed by this Create shows its worktree before making one.
               if (added) return null;
               const result = await folderChoice.create(decision.plan);
-              return { type: "worktree" as const, result, plan: decision.plan };
+              return { type: "worktree" as const, result };
             }
             const checked = await workspace.api.preview(destination);
             setPreview(checked);
@@ -611,27 +690,25 @@ export function NewChat({
             });
             return { type: "local" as const, entry };
           })
-          .then((outcome) => {
+          .then(async (outcome) => {
+            const made = outcome.ok ? outcome.value : null;
+            // Rust persisted a worktree's setup admission before exposing its chat.
+            if (made)
+              await created(made.type === "local" ? made.entry.chat : made.result.chat.chat);
             submitted.current = false;
             setSubmitting(false);
-            if (!outcome.ok) {
-              setCreateError(outcome.error);
-              return;
-            }
-            const made = outcome.value;
-            if (made?.type === "local") created(made.entry.chat);
-            else if (made?.type === "worktree") madeWorktree(made.result, made.plan);
+            if (!outcome.ok) setCreateError(outcome.error);
           });
       }}
     >
       {/*
-       * The wing, alive (it blinks and watches the pointer), over one line in two tones: "New
-       * chat" in ink and where it starts in grey (owner, 26 November 2026: "wayyyy sexier, wayyyy
-       * sleeker"). The message box's own words say what to do, so no sentence repeats them.
+       * The ghost, alive (it floats, blinks and watches the pointer), over one line in two tones:
+       * "New chat" in ink and where it starts in grey (owner, 26 November 2026: "wayyyy sexier,
+       * wayyyy sleeker"). The message box's own words say what to do, so no sentence repeats them.
        */}
       <header className="new-chat-hero">
-        <div className="new-chat-wing">
-          <Wing look />
+        <div className="new-chat-ghost" data-flown={flown ? "" : undefined}>
+          <Ghost ref={ghost} look />
         </div>
         <h1 className="new-chat-title">
           <Words text="New chat" />
@@ -647,10 +724,15 @@ export function NewChat({
        * Type first (owner, 17 November 2026): the message box leads, as the Grok Bot app's new
        * chat does, with the agent, the folder and Chat or Terminal as chips under the words.
        */}
-      <div className="new-chat-card" data-layout="type-first" {...context.drop}>
+      <div
+        className="new-chat-card"
+        data-layout="type-first"
+        data-tour={terminalMode ? undefined : "first-message"}
+        {...context.drop}
+      >
         {!terminalMode ? (
           <ChatImagesProvider chatId="" api={attachmentsApi.images}>
-            <ContextChips context={context} readOnly={starting} />
+            <ContextChips context={files} readOnly={starting} />
           </ChatImagesProvider>
         ) : null}
         {terminalMode ? (
@@ -663,17 +745,19 @@ export function NewChat({
             ref={messageBox}
             className="new-chat-message"
             data-testid="new-chat-message"
-            data-tour="first-message"
             aria-label="First message"
             placeholder={selected ? `Ask ${selected.name} to…` : "What should the agent do?"}
             rows={3}
             value={message}
             readOnly={starting}
             onPaste={context.onPaste}
-            onChange={(event) => setMessage(event.currentTarget.value)}
+            onChange={(event) => {
+              example.current = null;
+              setMessage(event.currentTarget.value);
+            }}
             onKeyDown={(event) => {
               // Enter sends, as in a chat; Shift+Enter starts a new line.
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+              if (event.key !== "Enter" || event.shiftKey || composing(event.nativeEvent)) return;
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}
@@ -869,14 +953,17 @@ export function NewChat({
             </button>
             <button
               type="submit"
-              className="g-button g-button-primary new-chat-start"
+              className="g-button g-button-accent new-chat-start"
               data-testid="new-chat-create"
               data-with-message={hasMessage ? "" : undefined}
-              disabled={!canCreate || (busy && !allowBusy)}
+              disabled={!rehearsal && (!canCreate || (busy && !allowBusy))}
               aria-label={startLabel}
-              title={hasMessage ? `${startLabel} (Enter)` : undefined}
+              title={hasMessage && !starting ? `${startLabel} (Enter)` : undefined}
             >
-              {starting ? (
+              {starting && hasMessage ? (
+                // The disc has no room for the word its name says.
+                <PixelLoader size={16} tempo="tool" />
+              ) : starting ? (
                 "Starting…"
               ) : hasMessage ? (
                 <ArrowUp size={16} strokeWidth={2.25} aria-hidden="true" />

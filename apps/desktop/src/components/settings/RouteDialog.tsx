@@ -49,7 +49,7 @@ export function RouteDialog({
   const agentName = offered.find((entry) => entry.id === agent)?.name ?? agent ?? "";
   const label = KIND_LABELS[kind];
   return (
-    <Modal title={label} size="md" onClose={onClose}>
+    <Modal title={label} size="md" className="g-dialog-stepped" onClose={onClose}>
       <form
         className="settings-route"
         data-testid="settings-route-dialog"

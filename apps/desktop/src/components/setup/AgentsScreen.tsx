@@ -53,7 +53,8 @@ function useConnectAgents(agents: readonly AgentEntry[] | null) {
 
 /**
  * Setup's roster: what this computer has first; the agents it lacks fold into one row until
- * asked. Rows resolve in place as detection finishes.
+ * asked. Rows resolve in place as detection finishes. Setup's own picture beside it says who is
+ * joined to Ghost (SetupMap.tsx).
  */
 export function AgentRoster({
   agents,
@@ -74,35 +75,30 @@ export function AgentRoster({
   // down among them.
   const present = agents.filter((agent) => !folded.includes(agent));
   const shown = everyAgent ? [...present, ...folded] : present;
-  const { connect, onPhase } = useConnectAgents(agents);
   return (
-    <>
-      {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
-      <ul className="agent-list" data-compact="">
-        {shown.map((agent, index) => (
-          <AgentRow
-            key={agent.id}
-            agent={agent}
-            transport={transport}
-            onRefresh={onRefresh}
-            index={index}
-            onPhase={onPhase}
-          />
-        ))}
-        {folded.length > 0 ? (
-          <li className="agent-list-more">
-            <button
-              type="button"
-              aria-expanded={everyAgent}
-              onClick={() => setEveryAgent(!everyAgent)}
-            >
-              {everyAgent ? "Hide the agents not installed" : `Show ${folded.length} not installed`}
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-          </li>
-        ) : null}
-      </ul>
-    </>
+    <ul className="agent-list" data-compact="">
+      {shown.map((agent, index) => (
+        <AgentRow
+          key={agent.id}
+          agent={agent}
+          transport={transport}
+          onRefresh={onRefresh}
+          index={index}
+        />
+      ))}
+      {folded.length > 0 ? (
+        <li className="agent-list-more">
+          <button
+            type="button"
+            aria-expanded={everyAgent}
+            onClick={() => setEveryAgent(!everyAgent)}
+          >
+            {everyAgent ? "Hide the agents not installed" : `Show ${folded.length} not installed`}
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </li>
+      ) : null}
+    </ul>
   );
 }
 
@@ -249,6 +245,7 @@ export function AgentsScreen({
       <div className="agents-split">
         <ul
           className="agent-list"
+          data-glide=""
           // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: ARIA in HTML lets a list be a tablist; each row is a tab.
           role="tablist"
           aria-orientation="vertical"
@@ -266,6 +263,12 @@ export function AgentsScreen({
         />
       </div>
     );
+  const joined =
+    connect.length > 0 ? (
+      <div className="agents-joined">
+        <AgentConnect agents={connect} />
+      </div>
+    ) : null;
   // The page is a section like any other: its heading with the one action, the count as its line,
   // then the list beside the agent open.
   const section = (
@@ -283,7 +286,7 @@ export function AgentsScreen({
   if (embedded)
     return (
       <div className="agents-page" data-embedded="" data-setting="Agents">
-        {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
+        {joined}
         {section}
       </div>
     );
@@ -304,7 +307,7 @@ export function AgentsScreen({
           <h1 className="g-statement">Agents</h1>
           <p className="settings-head-lead">{PAGE_LEADS.agents}</p>
         </header>
-        {connect.length > 0 ? <AgentConnect agents={connect} /> : null}
+        {joined}
         {section}
       </div>
     </main>

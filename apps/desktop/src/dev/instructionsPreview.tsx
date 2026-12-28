@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import type { AppInfo } from "../bindings";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
 import { createInstructionsFixture, type InstructionsScenario } from "./instructionsFixture";
+import { late } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { createSetupFixture } from "./setupFixture";
 
@@ -48,6 +49,7 @@ const blocked = () => alert("This is a development-only fixture. Nothing else op
 export function mountInstructionsPreview(container: HTMLElement, mode: string): void {
   const scenario = SCENARIOS[mode] ?? "universal";
   const fixture = createInstructionsFixture(scenario);
+  const instructions = late(fixture.api);
   window.instructionsFixture = { calls: fixture.calls };
   createRoot(container).render(
     <StrictMode>
@@ -55,7 +57,7 @@ export function mountInstructionsPreview(container: HTMLElement, mode: string): 
         profiles={oneProfile}
         info={info}
         initialPage="instructions"
-        instructions={fixture.api}
+        instructions={instructions}
         setup={createSetupFixture()}
         instructionsTarget={
           scenario === "drift" ? { type: "global" } : { type: "folder", folder_id: "app" }

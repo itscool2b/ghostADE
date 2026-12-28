@@ -1,7 +1,7 @@
 import { Wordmark } from "@ghost/ui/graphite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { usePlatform } from "./platform";
+import { ForSystem, usePlatform } from "./platform";
 import { GitHubMark, REPOSITORY } from "./repo";
 import { SectionLink } from "./ui";
 
@@ -21,7 +21,7 @@ const groups = [
         title: "Tools",
         links: [
           ["Features", "/#features"],
-          ["Games", "/#games"],
+          ["Mobile testing", "/#phone"],
           ["Remote access", "/#remote"],
         ],
       },
@@ -33,8 +33,8 @@ const groups = [
       {
         title: "Learn",
         links: [
-          ["Recently shipped", "/#shipped"],
           ["Security", "/#trust"],
+          ["Privacy", "/privacy"],
           ["Changelog", "/changelog"],
         ],
       },
@@ -134,7 +134,7 @@ export function SiteHeader() {
     if (!header || typeof IntersectionObserver === "undefined") return;
     // The installer list only marks a primary file after it knows the visitor's platform.
     if (path === "/download" && !platform) return;
-    const actions = document.querySelectorAll("main .btn-primary");
+    const actions = document.querySelectorAll("main .btn-primary, .footer-call .btn");
     if (!actions.length) {
       setInBody(false);
       return;
@@ -175,27 +175,50 @@ export function SiteHeader() {
       document.addEventListener(type, close, { signal: controller.signal });
     return () => controller.abort();
   }, []);
+  // At the head of the home page the bar has no line under it until the page has moved.
+  const bare = path === "/";
+  useEffect(() => {
+    const header = bar.current;
+    if (!header || !bare) return;
+    const moved = () => header.toggleAttribute("data-moved", window.scrollY > 24);
+    moved();
+    window.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", moved);
+      header.removeAttribute("data-moved");
+    };
+  }, [bare]);
   return (
-    <header ref={bar} className="site-nav" data-body-action={inBody ? "" : undefined}>
+    <header
+      ref={bar}
+      className="site-nav"
+      data-bare={bare ? "" : undefined}
+      data-body-action={inBody ? "" : undefined}
+    >
       <div className="wrap nav-bar">
         <a className="nav-home" href="/" aria-label="Ghost home">
-          <Wordmark size={18} />
+          <Wordmark size={17} />
         </a>
         <Navigation path={path} />
         <div className="nav-end">
-          <a className="btn btn-quiet nav-github" href={REPOSITORY}>
+          <a className="btn btn-quiet nav-github" href={REPOSITORY} draggable={false}>
             <GitHubMark />
             GitHub
           </a>
           <a
             className={`btn ${quiet ? "btn-quiet" : "btn-primary"} nav-cta`}
             href="/download"
+            draggable={false}
             aria-current={here ? "page" : undefined}
           >
             {/* One flex item, so the button's gap does not open beside the word space. */}
             <span>
               Download
-              {platform ? <span className="nav-cta-for"> for {platform}</span> : null}
+              <ForSystem>
+                {(platform) =>
+                  platform && <span className="nav-cta-for">{` for ${platform}`}</span>
+                }
+              </ForSystem>
             </span>
           </a>
           <details className="nav-menu" ref={menu}>

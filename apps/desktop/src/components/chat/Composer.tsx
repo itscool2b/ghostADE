@@ -4,10 +4,13 @@ import type { FileMention, SessionStatus, SlashCommand } from "../../bindings";
 import { matchingCommands, slashQuery } from "../../lib/chat/present";
 import { composerPlaceholder } from "../../lib/chat/queueWait";
 import type { ComposerContext, ComposerTransport } from "../../lib/composer";
+import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
+import { holdsWords } from "../../lib/typed";
+import { type Pasted, takeTyping } from "../../lib/typing";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -21,6 +24,7 @@ import {
 import { movePickerFocus } from "./PickerChoices";
 import { closePopover, Popover } from "./Popover";
 import { SlashMenu } from "./SlashMenu";
+import { TypingAgain } from "./TypingAgain";
 
 /**
  * The message box: Enter sends, Shift+Enter starts a new line; Send, and Stop while a turn runs or
@@ -162,23 +166,53 @@ ${value}`
     if (variableWasOpen.current && !variableOpen) input.current?.focus();
     variableWasOpen.current = variableOpen;
   }, [variableOpen]);
-  const [mentionItems, setMentionItems] = useState<FileMention[]>([]);
+  const offerVariable = (pasted: string) => {
+    const shape = variables ? secretShape(pasted) : null;
+    if (shape) setPastedKey({ shape, pasted });
+  };
+  // Whoever was writing in the chat that made way for this one goes on writing here.
+  const takePaste = useRef<(paste: Pasted) => void>(null);
+  takePaste.current = ({ text, files }) => {
+    offerVariable(text);
+    context.addFiles(files);
+  };
+  useLayoutEffect(() => {
+    if (context.ready && chatId && input.current)
+      return takeTyping(chatId, input.current, (paste) => takePaste.current?.(paste));
+  }, [context.ready, chatId]);
+  const [mentionsFound, setMentionsFound] = useState<{
+    readonly chat: string;
+    readonly query: string;
+    readonly items: readonly FileMention[];
+  } | null>(null);
   const [mentionError, setMentionError] = useState<string | null>(null);
   const mentionQuery =
     !menuClosed && contextApi ? text.match(/(?:^|\s)@([^\s]*)$/)?.[1] : undefined;
+  // Until the answer to the last letter is there, the files that still show what is typed stand:
+  // the list does not blink, and Enter takes none that was found for something else (lib/typed.ts).
+  const mentionItems =
+    mentionQuery !== undefined && mentionsFound && mentionsFound.chat === chatId
+      ? mentionsFound.items.filter(
+          (item) => mentionsFound.query === mentionQuery || holdsWords(item.path, mentionQuery),
+        )
+      : [];
   useEffect(() => {
-    setMentionItems([]);
     setMentionError(null);
-    if (!contextApi || !chatId || mentionQuery === undefined) return;
+    if (!contextApi || !chatId || mentionQuery === undefined) {
+      setMentionsFound(null);
+      return;
+    }
     let disposed = false;
     const timer = window.setTimeout(() => {
       void contextApi
         .mentions(chatId, mentionQuery)
         .then((items) => {
-          if (!disposed) setMentionItems(items);
+          if (!disposed) setMentionsFound({ chat: chatId, query: mentionQuery, items });
         })
         .catch((error) => {
-          if (!disposed) setMentionError(errorMessage(error));
+          if (disposed) return;
+          setMentionsFound(null);
+          setMentionError(errorMessage(error));
         });
     }, 120);
     return () => {
@@ -186,33 +220,39 @@ ${value}`
       window.clearTimeout(timer);
     };
   }, [contextApi, chatId, mentionQuery]);
-  // The box grows with the draft, and with dictated words still in its ghost, up to 240px; with
-  // the canvas open, up to 120px, so a long draft scrolls instead of shrinking the drawing.
+  const steerable = onSteer !== undefined && status === "running";
+  const liveFirst = preferSteer && steerable;
+  const hint = context.annotations.length
+    ? "Add a message (optional)"
+    : liveFirst
+      ? "Steer the coordinator…"
+      : composerPlaceholder(status, agentName);
+  // The box grows with the draft, with dictated words still in its ghost, and, while it is empty,
+  // with its hint, up to 240px; with the canvas open, up to 120px, so a long draft scrolls instead
+  // of shrinking the drawing.
   const fitMax = canvas?.open ? 120 : 240;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The value and the ghost change scrollHeight after React commits them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The value, the hint and the ghost change scrollHeight after React commits them.
   useLayoutEffect(() => {
     const field = input.current;
     if (!field) return;
     const ghost = ghostNode.current;
     fitTextarea(field, 48, fitMax, () => ghost?.scrollHeight ?? 0);
     if (ghost) revealDictation(ghost, field);
-  }, [text, dictation?.layout, fitMax]);
+  }, [text, hint, dictation?.layout, fitMax]);
   const fieldId = useId();
   const menuId = useId();
   const mentionId = useId();
   const query = slashQuery(text);
   const matches = query === null || menuClosed ? [] : matchingCommands(commands, query);
   const menuOpen = matches.length > 0;
-  const mentionOpen = mentionItems.length > 0 && mentionQuery !== undefined;
+  const mentionOpen = mentionItems.length > 0;
   const empty =
     text.trim() === "" &&
     !context.attachments.length &&
     !context.mentions.length &&
     !context.annotations.length;
   const working = status === "running" || status === "starting";
-  const steerable = onSteer !== undefined && status === "running";
 
-  const liveFirst = preferSteer && steerable;
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
     if (sending || dictating || context.busy || blocked || empty) return;
     if (steer && (!onSteer || status !== "running")) return;
@@ -244,7 +284,7 @@ ${value}`
   const chooseMention = (item: FileMention): void => {
     context.addMention(item.path);
     setText((value) => value.replace(/@[^\s]*$/, ""));
-    setMentionItems([]);
+    setMentionsFound(null);
     setActive(0);
     input.current?.focus();
   };
@@ -319,21 +359,11 @@ ${value}`
           disabled={!context.ready}
           readOnly={dictating}
           onBlur={() => void context.flush()}
-          placeholder={
-            context.annotations.length
-              ? "Add a message (optional)"
-              : liveFirst
-                ? "Steer the coordinator…"
-                : composerPlaceholder(status, agentName)
-          }
+          placeholder={hint}
           title="Enter sends, Shift+Enter adds a line, / lists commands, @ mentions a file"
           aria-controls={mentionOpen ? mentionId : menuOpen ? menuId : undefined}
           onPaste={(event) => {
-            if (variables) {
-              const pasted = event.clipboardData?.getData("text/plain") ?? "";
-              const shape = secretShape(pasted);
-              if (shape) setPastedKey({ shape, pasted });
-            }
+            offerVariable(event.clipboardData?.getData("text/plain") ?? "");
             context.onPaste(event);
           }}
           onChange={(event) => {
@@ -343,7 +373,7 @@ ${value}`
             setActive(0);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (composing(event.nativeEvent)) return;
             // While dictating, the draft is the dictation's: Enter finishes it, as on its button.
             if (dictating) {
               if (event.key === "Enter" && !event.shiftKey) {
@@ -395,7 +425,7 @@ ${value}`
                 return;
               }
             }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();
             }
@@ -458,7 +488,15 @@ ${value}`
           {context.error ?? mentionError ?? error}
         </span>
       ) : null}
-      {context.saveError ? (
+      {context.saveError && !context.ready ? (
+        <TypingAgain
+          chat={chatId}
+          className="g-button g-button-28 chat-composer-retry"
+          onClick={() => void context.retrySave()}
+        >
+          Retry
+        </TypingAgain>
+      ) : context.saveError ? (
         <button
           type="button"
           className="g-button g-button-28 chat-composer-retry"
@@ -662,7 +700,7 @@ export function SendControls({
       ) : null}
       <button
         type="button"
-        className="g-button g-button-primary g-button-icon chat-send"
+        className="g-button g-button-accent g-button-icon chat-send"
         data-testid="composer-send"
         disabled={disabled}
         onClick={onSend}
@@ -695,9 +733,9 @@ export function SendControls({
 }
 
 /**
- * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the white
+ * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the solid
  * circle while the message box is empty, and steps back to a soft one once there is a message to
- * queue, so the white circle is always the next thing Enter does.
+ * queue, so the solid circle is always the next thing Enter does.
  */
 export function StopButton({
   status,

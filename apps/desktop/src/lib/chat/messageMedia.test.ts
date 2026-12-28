@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageMedia } from "../../bindings";
-import { messageSummary, presentMessage } from "./messageMedia";
+import { messageSummary, messageWords, presentMessage } from "./messageMedia";
 
 const image = { name: "Image", source: { type: "attachment" as const, id: "one" } };
 const literal = "📷\n\n[Image: literal.png]\n\nAttached file: foo\nmine";
@@ -52,5 +52,28 @@ describe("saved attachment cards", () => {
     const shown = presentMessage(literal + suffix + "\n\nFix it", annotated);
     expect(shown.prose).toBe(literal);
     expect(shown.cards).toHaveLength(2);
+  });
+  it("says the notes from Annotate where their cards have no room", () => {
+    const selection = { label: "Start free · Button", details: "one", image: 0 };
+    const sent = (typed: string, ...notes: string[]): MessageMedia => ({
+      images: [image],
+      annotations: notes.map((note) => ({ ...selection, note })),
+      typed_units: typed.length,
+    });
+    expect(messageWords("\n\nMake it bolder", sent("", "Make it bolder"))).toBe("Make it bolder");
+    expect(messageWords("Here\n\nBolder\n\nSmaller", sent("Here", "Bolder", "Smaller"))).toBe(
+      "Here · Bolder · Smaller",
+    );
+    // A selection without a note has no words of its own: the row falls back on what was selected.
+    expect(messageWords("\n\nBrowser selection", sent("", ""))).toBe("");
+    // The queue's preview can end inside a note, and says the words it has once.
+    expect(messageWords("Here\n\nMake it bo", sent("Here", "Make it bolder"), true)).toBe(
+      "Here\n\nMake it bo",
+    );
+    // Until the cards are known, and in a message without any, the text is what it is.
+    expect(messageWords("\n\nMake it bolder", null)).toBe("Make it bolder");
+    expect(messageWords("Two\n\nparagraphs", { images: [], annotations: [] })).toBe(
+      "Two\n\nparagraphs",
+    );
   });
 });

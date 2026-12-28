@@ -28,5 +28,4 @@ appearances and writes captures to `target/questions-browser/`.
 The layout probe also opens `questions&case=mixed#request` and
 `questions&case=group#question-step`. On 2 November 2026, all 24 request views passed across both
 engines and appearances at 1440x900 and 960x640 over the worst glass backdrop. These are browser
-fixtures, not native window or live-agent acceptance evidence. Halo still awaits the owner's
-visual lock.
+fixtures, not native window or live-agent acceptance evidence.

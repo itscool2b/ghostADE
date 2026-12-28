@@ -4,24 +4,34 @@ import { useLocation } from "react-router";
 import { useReducedMotion } from "./motion";
 import { openDestination } from "./ui";
 
+/** Links to parts the home page no longer has, as they stand in old posts, and where they go now. */
+const MOVED = { "#shipped": "/changelog", "#themes": "/#colorways", "#rooftop": "/#games" };
+
 /**
- * Inline boot script, the first thing in <head>. It marks the page as scripted so a picture that
- * plays on arrival may wait for it, and removes the mark again if the app never hydrates, so
- * nothing stays hidden. The build hashes it into the static CSP (scripts/headers.mjs).
+ * Inline boot script, the first thing in <head>. It sends an old link on before anything is drawn.
+ * It writes the visitor's desktop system on the root, so what names it does so from the first frame
+ * (platform.tsx); a phone or a tablet has none. It marks the page as scripted so a picture that
+ * plays on arrival may wait for it, and removes the mark again if the app never hydrates, so nothing
+ * stays hidden. The build hashes it into the static CSP (scripts/headers.mjs).
  */
-export const BOOT_SCRIPT =
-  '(function(){var d=document.documentElement;if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();';
+export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=location,m=l.pathname==="/"&&${JSON.stringify(MOVED)}[l.hash];if(m)l.replace(m);var a=navigator.userAgent,s=/Android|iPhone|iPad|iPod/.test(a)?"":/Windows/.test(a)?"Windows":/Macintosh|Mac OS X/.test(a)?"macOS":/Linux|X11/.test(a)?"Linux":"";if(s)d.dataset.system=s;if(!("IntersectionObserver"in window))return;d.classList.add("js");setTimeout(function(){if(!d.hasAttribute("data-ready"))d.classList.remove("js")},4000)})();`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
+/** As much of a page as Safari's floating bar can lie over on an iPhone, below the window's own height. */
+const UNDER_BAR = 120;
+
 /**
- * The page-wide motion layer (docs/design/visual-language.md, Motion):
- * - arrivals: a block marked [data-reveal] is marked [data-revealed] once it enters (at once under
- *   reduced motion), so the artwork can start drawing. A
- *   block that takes focus arrives then too, wherever it is;
- * - zones: [data-zone] sections hold their ambient loops while offscreen, and the page holds them
- *   all while its tab is hidden ([data-hidden] on the root).
- * The wing is ink on the page (home/Wing.tsx). The game's jump, in 3D, draws in home/studio.ts.
+ * What every page does once its scripts have come:
+ * - a link to a part that is folded opens it;
+ * - arrivals (docs/design/visual-language.md, Motion): a block marked [data-reveal] is marked
+ *   [data-revealed] once it enters, or at once under reduced motion. A block that takes focus
+ *   arrives then too, wherever it is. Until the scripts come the page stands as it is printed,
+ *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
+ *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
+ *   What the reader has gone past has arrived as well, and stands there on the way back up;
+ * - as a page's foot comes in, the ground behind the page takes the foot's colour (base.css), unless
+ *   the window's scroll bar takes room of its own: its track shows that ground.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
@@ -36,42 +46,33 @@ export function Enhancements() {
     }
   }, [hash]);
   useEffect(() => {
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-model]"));
-    if (!nodes.length || reduced || matchMedia(REDUCED).matches) return;
-    if (typeof IntersectionObserver === "undefined") return;
-    const device = navigator as Navigator & {
-      deviceMemory?: number;
-      connection?: { saveData?: boolean };
-    };
-    if (device.connection?.saveData || (device.deviceMemory && device.deviceMemory <= 2)) return;
-    let gone = false;
-    let dispose: (() => void) | undefined;
-    // Its library is larger than all the other scripts together, so it comes only once the fold the
-    // scene is in, open or not, is a screen away.
-    const near = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        near.disconnect();
-        import("./home/studio")
-          .then(({ mountStudio }) => {
-            if (!gone) dispose = mountStudio(nodes);
-          })
-          .catch(() => {
-            /* Static artwork is already visible. */
-          });
-      },
-      { rootMargin: "100% 0px" },
-    );
-    for (const node of nodes) near.observe(node.closest("details") ?? node);
-    return () => {
-      near.disconnect();
-      gone = true;
-      dispose?.();
-    };
-  }, [reduced]);
+    const root = document.documentElement;
+    // A scroll-driven animation would do it too, but in Chromium the page's words then lose the
+    // screen's subpixels.
+    const place = () =>
+      root.toggleAttribute(
+        "data-at-foot",
+        window.innerWidth <= root.clientWidth &&
+          // A page hardly higher than its window shows its foot from the start: at its top the ground is
+          // the page's own all the same.
+          window.scrollY * 2 > root.scrollHeight - window.innerHeight &&
+          // The first of the two: under the home page the foot begins with the close.
+          (document.querySelector(".close-field, .site-footer")?.getBoundingClientRect().top ??
+            Number.POSITIVE_INFINITY) <
+            window.innerHeight + UNDER_BAR,
+      );
+    place();
+    window.addEventListener("scroll", place, { passive: true });
+    return () => window.removeEventListener("scroll", place);
+  }, []);
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute("data-ready", "");
+    if (!root.hasAttribute("data-ready")) {
+      for (const block of document.querySelectorAll("[data-reveal]"))
+        if (block.getBoundingClientRect().top < window.innerHeight)
+          block.removeAttribute("data-reveal");
+      root.setAttribute("data-ready", "");
+    }
 
     const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
     let observer: IntersectionObserver | null = null;
@@ -86,7 +87,8 @@ export function Enhancements() {
         (entries) => {
           for (const entry of entries) if (entry.isIntersecting) arrive(entry.target);
         },
-        { threshold: 0.14, rootMargin: "0px 0px -8% 0px" },
+        // As far up as any page goes: all that is above the window counts as seen.
+        { threshold: 0.14, rootMargin: "99999px 0px -8% 0px" },
       );
       for (const target of targets) observer.observe(target);
     }
@@ -129,27 +131,11 @@ export function Enhancements() {
       onScroll();
     }
 
-    // Zones with ambient motion (the drawings and punched paper) hold it while
-    // offscreen, and the whole page holds it while its tab is hidden.
-    let zones: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== "undefined") {
-      zones = new IntersectionObserver((entries) => {
-        for (const entry of entries)
-          entry.target.toggleAttribute("data-off", !entry.isIntersecting);
-      });
-      for (const zone of document.querySelectorAll("[data-zone]")) zones.observe(zone);
-    }
-    const onVisibility = () => root.toggleAttribute("data-hidden", document.hidden);
-    onVisibility();
-    document.addEventListener("visibilitychange", onVisibility);
-
     return () => {
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("focusin", onFocus);
       cancelAnimationFrame(frame);
       observer?.disconnect();
-      zones?.disconnect();
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [reduced]);
   return null;

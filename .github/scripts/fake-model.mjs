@@ -20,12 +20,18 @@
 // | `Count from 1 to 300` | the numbers, one a line, slowly enough to interrupt |
 // | `What was the last number you wrote` | the last number of the last answer in the conversation |
 // | `Which files did you create` | `aura-perm.txt and aura-auto.txt` |
+// | `Call these tools in turn: ` and a list | each call of it, one after the other, then `done` |
 // | anything else | `ok` |
 //
 // A tool's result (the newest message is the tool's) is answered `done`. The file-writing tool and
 // its argument names are read from the request's own tool list, never assumed: an agent that
 // renames them still gets a valid call. A request with no such tool gets `ok`, so a side request
 // (a title, a summary) that quotes a prompt never receives a tool call it cannot run.
+//
+// The list is JSON on one line, a call by its tool's name and what goes into it, in the order its
+// schema names its arguments: `[["write", "notes.md", "# Notes"], ["ask", "<form>…</form>"]]`.
+// "write" is the file-writing tool, whatever it is called. What the request offers no tool for is
+// run in its shell, as an agent may offer it there: Oh My Pi's plan mode has `propose <plan>`.
 
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -87,6 +93,54 @@ export function offers(tools, name) {
   return Array.isArray(tools) && tools.some((tool) => functionOf(tool)?.name === name);
 }
 
+/** What a prompt begins that scripts its own calls (omp-contract.mjs). */
+export const IN_TURN = "Call these tools in turn: ";
+
+/** One word of a shell's command. */
+function quoted(word) {
+  return /^[\w./:-]+$/.test(word) ? word : `'${word.replaceAll("'", () => "'\\''")}'`;
+}
+
+/** A call of the script by the names of the request's own tools, or null when it has no such tool. */
+function callOf(tools, [name, ...values]) {
+  if (name === "write") {
+    const tool = writeTool(tools);
+    if (!tool) return null;
+    return { name: tool.name, args: { [tool.pathKey]: values[0], [tool.contentKey]: values[1] } };
+  }
+  const offered = (Array.isArray(tools) ? tools : []).map(functionOf);
+  const tool = offered.find((fn) => fn?.name === name);
+  if (!tool && offered.some((fn) => fn?.name === "bash"))
+    return { name: "bash", args: { command: [name, ...values].map(quoted).join(" ") } };
+  const names = Object.keys(tool?.parameters?.properties ?? {});
+  if (names.length < values.length) return null;
+  return { name, args: Object.fromEntries(values.map((value, at) => [names[at], value])) };
+}
+
+/**
+ * The calls the turn's prompt scripts and how many of them have run, or null when it scripts none.
+ * An agent may put a message of its own after the prompt, so the whole turn is looked through.
+ */
+function scripted(messages) {
+  let ran = 0;
+  for (const message of [...messages].reverse()) {
+    if (message?.role === "tool") ran += 1;
+    // An answer without a call ended the turn before.
+    else if (message?.role === "assistant" && !message.tool_calls?.length) return null;
+    else if (message?.role === "user") {
+      const [, list] = textOf(message.content).split(IN_TURN);
+      if (!list) continue;
+      try {
+        return { calls: JSON.parse(list.split("\n")[0]), ran };
+      } catch {
+        // A side request that quotes the beginning of it.
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
 /** The last whole number in `text`, or null. */
 export function lastNumber(text) {
   const numbers = text.match(/\d+/g);
@@ -99,6 +153,11 @@ export function lastNumber(text) {
  */
 export function decide(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
+  const script = scripted(messages);
+  if (script && script.ran < script.calls.length) {
+    const tool = callOf(body?.tools, script.calls[script.ran]);
+    return tool ? { rule: "in-turn", tool } : { rule: "in-turn-no-tool", text: "ok" };
+  }
   const last = messages[messages.length - 1];
   if (last?.role === "tool" || last?.role === "function")
     return { rule: "tool-result", text: "done" };

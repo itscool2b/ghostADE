@@ -7,6 +7,7 @@ import "../styles.css";
 import "../ui-tokens.css";
 import "../chat.css";
 import "../shell.css";
+import "./alone";
 import { createRoot } from "react-dom/client";
 import { RemoteLight } from "../components/chat/RemoteLight";
 import { SidebarFooter } from "../components/chat/SidebarFooter";

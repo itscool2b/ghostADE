@@ -10,7 +10,7 @@ public import GhostWire
 /// A verb's past and progressive forms, by its base form.
 private let forms: [String: (past: String, progressive: String)] = [
     "add": ("added", "adding"), "analyze": ("analyzed", "analyzing"),
-    "apply": ("applied", "applying"), "build": ("built", "building"),
+    "apply": ("applied", "applying"), "ask": ("asked", "asking"), "build": ("built", "building"),
     "call": ("called", "calling"), "check": ("checked", "checking"),
     "clean": ("cleaned", "cleaning"), "clone": ("cloned", "cloning"),
     "commit": ("committed", "committing"), "compare": ("compared", "comparing"),
@@ -48,12 +48,38 @@ private let forms: [String: (past: String, progressive: String)] = [
 /// Words a verb carries along before its object ("Search for x", "Search the web for x").
 private let particles = ["the web for", "tools for", "for", "up"]
 
-/// `/^[a-z./~][^\s]*(?:\s|$)/`: a shell command as agents title one, starting like a program or a
-/// path, never a sentence. After the first character the rest always matches (a run of non-space
-/// ends at a space or at the end), so only the first character decides.
+/// `COMMAND`: a shell command as agents title one. It starts like a program, a path, a variable or one
+/// of PowerShell's commands (`Get-ChildItem`), never a sentence ("E-Mail the team"). A run of
+/// non-space ends at a space or at the end by itself, so where the expression has such a run, what
+/// stands before it decides.
 private func looksLikeCommand(_ text: Units) -> Bool {
     guard let first = text.first else { return false }
-    return JS.isAsciiLower(first) || first == 0x2E || first == 0x2F || first == 0x7E
+    // `[a-z./~$&]\S*`
+    if JS.isAsciiLower(first) || "./~$&".utf16.contains(first) { return true }
+    func isSlash(_ unit: UInt16) -> Bool { unit == 0x2F || unit == 0x5C }
+    // `(?:\s|$)`
+    func ends(at index: Int) -> Bool { index == text.count || JS.isSpace(text[index]) }
+    // `"[^"]*[\\/][^"]*"`
+    if first == 0x22 {
+        let close = JS.indexOf(text, [0x22], from: 1)
+        return close > 0 && text[..<close].contains(where: isSlash) && ends(at: close + 1)
+    }
+    let capital = JS.isAsciiUpper(first)
+    let name = text.prefix(while: JS.isWord).count
+    guard capital || first == 0x5F, name < text.count else { return false }
+    let next = name + 1 < text.count ? text[name + 1] : 0
+    switch text[name] {
+    // `[A-Z_]\w*=\S*`
+    case 0x3D: return true
+    // `[A-Z]:[\\/]\S*`
+    case 0x3A: return capital && name == 1 && isSlash(next)
+    // `[A-Z][a-z]{2,}-[A-Z]\w+`
+    case 0x2D:
+        let noun = text[(name + 1)...].prefix(while: JS.isWord).count
+        return capital && name > 2 && text[1..<name].allSatisfy(JS.isAsciiLower)
+            && JS.isAsciiUpper(next) && noun > 1 && ends(at: name + 1 + noun)
+    default: return false
+    }
 }
 
 /// `/^(?:the|a|an|all|any|each|every|my|our|some|this|that|these|those)\s/i`: "Run the layout
@@ -69,12 +95,19 @@ private func startsWithProse(_ text: Units) -> Bool {
     }
 }
 
-/// `value.replace(/^`([^`]+)`$/, "$1")`: one pair of backticks around the whole value comes off.
-private func unwrap(_ value: Units) -> Units {
-    guard value.count >= 3, value.first == 0x60, value.last == 0x60 else { return value }
-    let inner = value[1..<(value.count - 1)]
-    return inner.contains(0x60) ? value : Array(inner)
+/// `/^`((?:\\`|[^`])+)`$/.exec(text)?.[1]`: what a pair of backticks holds, where it holds all of a
+/// text. One of the text's own is `\``, and stays that way here.
+func paired(_ text: Units) -> Units? {
+    guard text.count >= 3, text.first == 0x60, text.last == 0x60 else { return nil }
+    let inner = text[1..<(text.count - 1)]
+    let marked = inner.indices.allSatisfy { inner[$0] != 0x60 || ($0 > inner.startIndex && inner[$0 - 1] == 0x5C) }
+    return marked ? Array(inner) : nil
 }
+
+/// `text.replaceAll("\\`", "`")`
+func unescaped(_ text: Units) -> Units { JS.join(JS.split(text, [0x5C, 0x60]), [0x60]) }
+
+private func unwrap(_ text: Units) -> Units { paired(text).map(unescaped) ?? text }
 
 /// `/^[A-Z][a-z]+$/`
 private func isCapitalizedWord(_ text: Units) -> Bool {
@@ -93,8 +126,8 @@ public struct ToolTitle: Sendable, Hashable, Codable {
     public var command: Bool
 }
 
-public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
-    let text = unwrap(JS.trim(title.units))
+/// A title's leading verb with its particle, and the rest of it as it is written.
+func leading(_ text: Units) -> (verb: Units?, particle: Units, rest: Units) {
     let space = JS.indexOf(text, [0x20])
     let first = space > 0 ? Array(text[..<space]) : text
     // The test of the first word is ASCII, so its lowercase is too.
@@ -106,16 +139,17 @@ public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
             rest = JS.trim(JS.slice(rest, words.count + 1))
             break
         }
-        if !rest.isEmpty {
-            return ToolTitle(
-                verb: String(units: first), particle: String(units: particle),
-                object: String(units: unwrap(rest)), command: false)
-        }
+        if !rest.isEmpty { return (first, particle, rest) }
     }
-    if kind == .execute && looksLikeCommand(text) {
-        return ToolTitle(verb: nil, particle: "", object: String(units: unwrap(text)), command: true)
-    }
-    return ToolTitle(verb: nil, particle: "", object: String(units: text), command: false)
+    return (nil, [], text)
+}
+
+public func parseTitle(_ title: String, kind: ToolKind) -> ToolTitle {
+    let (verb, particle, rest) = leading(unwrap(JS.trim(title.units)))
+    let command = verb == nil && kind == .execute && looksLikeCommand(rest)
+    return ToolTitle(
+        verb: verb.map { String(units: $0) }, particle: String(units: particle),
+        object: String(units: verb != nil || command ? unwrap(rest) : rest), command: command)
 }
 
 /// A base verb in the tense of a call's state, keeping its capital. The verbs are ASCII.
@@ -176,20 +210,52 @@ public func toolPhrase(_ title: String, kind: ToolKind, display: ToolDisplayStat
     return ToolPhrase(verb: phrase, object: parsed.object, literal: literal)
 }
 
-/// What a stretch of calls did, by kind, as count phrases: past, progressive, noun, nouns.
-private func kindPhrase(_ kind: ToolKind) -> (past: String, progressive: String, one: String, many: String) {
-    switch kind {
-    case .read: ("read", "reading", "file", "files")
-    case .edit: ("edited", "editing", "file", "files")
-    case .delete: ("deleted", "deleting", "file", "files")
-    case .move: ("moved", "moving", "file", "files")
-    case .search: ("searched for", "searching for", "pattern", "patterns")
-    case .execute: ("ran", "running", "command", "commands")
-    case .think: ("worked through", "working through", "step", "steps")
-    case .fetch: ("browsed", "browsing", "page", "pages")
-    case .switchMode: ("changed mode", "changing mode", "", "")
-    case .other: ("used", "using", "tool", "tools")
+/// What calls did, as a count phrase: past, progressive, noun, nouns.
+private struct CountPhrase: Equatable {
+    let past, progressive, one, many: String
+
+    init(_ past: String, _ progressive: String, _ one: String = "", _ many: String = "") {
+        (self.past, self.progressive, self.one, self.many) = (past, progressive, one, many)
     }
+
+    /// What a stretch of calls did, by kind.
+    init(_ kind: ToolKind) {
+        switch kind {
+        case .read: self.init("read", "reading", "file", "files")
+        case .edit: self.init("edited", "editing", "file", "files")
+        case .delete: self.init("deleted", "deleting", "file", "files")
+        case .move: self.init("moved", "moving", "file", "files")
+        case .search: self.init("searched for", "searching for", "pattern", "patterns")
+        case .execute: self.init("ran", "running", "command", "commands")
+        case .think: self.init("worked through", "working through", "step", "steps")
+        case .fetch: self.init("browsed", "browsing", "page", "pages")
+        case .switchMode: self.init("changed mode", "changing mode")
+        case .other: self.init("used", "using", "tool", "tools")
+        }
+    }
+
+    /// What Claude Code does for itself: it looks for one of its own tools, and it writes its plan.
+    static let lookedUp = CountPhrase("looked up tools", "looking up tools")
+    static let planned = CountPhrase("wrote the plan", "writing the plan")
+
+    /// What a call counts as: its kind, but for what is no pattern sought and no file edited.
+    init(_ tool: GroupedTool) {
+        if tool.toolName?.same(as: "ToolSearch") == true {
+            self = .lookedUp
+        } else if wrotePlan(tool.toolName, tool.title) {
+            self = .planned
+        } else {
+            self.init(tool.toolKind)
+        }
+    }
+}
+
+/// Whether a call wrote the plan Claude Code keeps for itself: its own notes, not a change to
+/// anybody's files. Where it keeps them only the driver knows, and its title says so: a project may
+/// well have a `.claude/plans` folder of its own.
+func wrotePlan(_ toolName: String?, _ title: String?) -> Bool {
+    ["Write", "Edit", "MultiEdit"].contains { toolName?.same(as: $0) == true }
+        && ["Write the plan", "Edit the plan"].contains { title?.same(as: $0) == true }
 }
 
 /// "A", "A and B", "A, B and C".
@@ -202,10 +268,14 @@ private func sentence(_ parts: [String]) -> String {
 public struct GroupedTool: Sendable, Hashable, Codable {
     public var toolKind: ToolKind
     public var display: ToolDisplayStatus
+    public var toolName: String?
+    public var title: String?
 
-    public init(toolKind: ToolKind, display: ToolDisplayStatus) {
-        self.toolKind = toolKind
+    public init(_ tool: ToolItem, display: ToolDisplayStatus) {
+        toolKind = tool.toolKind
         self.display = display
+        toolName = tool.toolName
+        title = tool.title
     }
 }
 
@@ -217,16 +287,15 @@ private func running(_ tool: GroupedTool) -> Bool {
 /// in the progressive while any call still runs. Kinds keep the order they first appeared in.
 public func toolsSummary(_ tools: [GroupedTool]) -> String {
     let live = tools.contains(where: running)
-    var counts: [(ToolKind, Int)] = []
-    for tool in tools {
-        if let at = counts.firstIndex(where: { $0.0 == tool.toolKind }) {
+    var counts: [(CountPhrase, Int)] = []
+    for phrase in tools.map(CountPhrase.init) {
+        if let at = counts.firstIndex(where: { $0.0 == phrase }) {
             counts[at].1 += 1
         } else {
-            counts.append((tool.toolKind, 1))
+            counts.append((phrase, 1))
         }
     }
-    let parts = counts.map { kind, count in
-        let phrase = kindPhrase(kind)
+    let parts = counts.map { phrase, count in
         let verb = live ? phrase.progressive : phrase.past
         if phrase.one.isEmpty { return count == 1 ? verb : "\(verb) \(count) times" }
         return "\(verb) \(count) \(count == 1 ? phrase.one : phrase.many)"
@@ -234,10 +303,10 @@ public func toolsSummary(_ tools: [GroupedTool]) -> String {
     return JS.capitalized(sentence(parts))
 }
 
-/// What a stretch's header says at its end: failures and stops show; the rest is for readers.
+/// What a stretch's header says at its end: what did not get done shows; the rest is for readers.
 public struct GroupResult: Sendable, Hashable, Codable {
     public enum Tone: String, Sendable, Hashable, Codable {
-        case failed, stopped, quiet
+        case failed, declined, stopped, quiet
     }
 
     public var text: String
@@ -245,11 +314,12 @@ public struct GroupResult: Sendable, Hashable, Codable {
 }
 
 public func groupResult(_ tools: [GroupedTool]) -> GroupResult {
-    let failed = tools.filter { $0.display == .failed }.count
-    let stopped = tools.filter { $0.display == .stopped }.count
-    let single = tools.count == 1
-    if failed > 0 { return GroupResult(text: single ? "Failed" : "\(failed) failed", tone: .failed) }
-    if stopped > 0 { return GroupResult(text: single ? "Stopped" : "\(stopped) stopped", tone: .stopped) }
+    for tone in [GroupResult.Tone.failed, .declined, .stopped] {
+        let count = tools.count { $0.display.rawValue == tone.rawValue }
+        if count == 0 { continue }
+        let text = tools.count == 1 ? JS.capitalized(tone.rawValue) : "\(count) \(tone.rawValue)"
+        return GroupResult(text: text, tone: tone)
+    }
     if tools.contains(where: running) { return GroupResult(text: "Running", tone: .quiet) }
     return GroupResult(text: "Done", tone: .quiet)
 }

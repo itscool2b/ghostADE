@@ -28,6 +28,7 @@ const STEP_STATUS_LABEL: Record<ToolDisplayStatus, string> = {
   in_progress: "Running",
   completed: "Done",
   failed: "Failed",
+  declined: "Declined",
   stopped: "Stopped",
 };
 

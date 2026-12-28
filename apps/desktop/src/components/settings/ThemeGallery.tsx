@@ -1,10 +1,17 @@
-import { AgentMark, BASE_THEME_BLURB, BASE_THEME_NAME, Logo, THEMES } from "@ghost/ui/graphite";
+import {
+  AgentMark,
+  BASE_THEME_BLURB,
+  BASE_THEME_NAME,
+  Logo,
+  swatch,
+  THEMES,
+} from "@ghost/ui/graphite";
 import { useId, useState, useSyncExternalStore } from "react";
 import type { ThemePreference } from "../../bindings";
 import { getResolvedAppearance, subscribeAppearance } from "../../lib/appearance";
-import { swatch, ThemeWindow } from "./ThemeWindow";
+import { ThemeWindow } from "./ThemeWindow";
 
-type Family = "ghost" | "classic" | "agent";
+type Family = (typeof THEMES)[number]["family"];
 
 interface Choice {
   readonly id: ThemePreference;
@@ -26,11 +33,10 @@ const CHOICES: readonly Choice[] = [
   })),
 ];
 
-/** The three groups, each named by one quiet line over its tiles. */
-const GROUPS: readonly { readonly family: Family; readonly name: string }[] = [
-  { family: "ghost", name: "Ghost" },
-  { family: "classic", name: "Classics" },
-  { family: "agent", name: "Agents" },
+/** The two groups, each named by one quiet line over its tiles. */
+const GROUPS: readonly { readonly families: readonly Family[]; readonly name: string }[] = [
+  { families: ["ghost"], name: "Colorways" },
+  { families: ["classic", "agent"], name: "Gruvbox and the agents" },
 ];
 
 /** The appearance in effect: what System resolves to, or the one chosen. */
@@ -42,8 +48,8 @@ export function useResolvedAppearance(): "dark" | "light" {
  * The window drawn large in a theme, with real words: the sidebar's chats and how each stands, a
  * sent message, an answer, its code (keyword, function, type, number, string, comment) and a diff
  * in plain ink on its tints (as the Changes view draws one), the terminal's colours, and the
- * message box with the caret and the button that acts. Painted from the theme's own tokens, so a
- * classic shows every colour it carries.
+ * message box with the caret and the send button. Painted from the theme's own tokens, so a classic
+ * shows every colour it carries.
  */
 function Stage({
   id,
@@ -55,7 +61,7 @@ function Stage({
   return (
     <div className="theme-stage" style={swatch(id, appearance)} aria-hidden="true">
       <div className="theme-stage-side">
-        <span className="theme-stage-wing">
+        <span className="theme-stage-ghost">
           <Logo size={18} />
         </span>
         <span className="theme-stage-chat" data-on="">
@@ -114,7 +120,7 @@ function Stage({
 /**
  * The theme picker: a large drawing of the window in the theme the pointer or the keyboard is on
  * (the chosen one otherwise), its name and sentence, then every theme as a small drawing of
- * itself, in three groups: Ghost's colorways, the classics, the agents'. One radio group: arrow
+ * itself, in two groups: Ghost's colorways, then Gruvbox and the agents'. One radio group: arrow
  * keys walk all of them, and a choice applies at once.
  */
 export function ThemeGallery({
@@ -143,10 +149,10 @@ export function ThemeGallery({
         </div>
       ) : null}
       {GROUPS.map((group) => (
-        <fieldset key={group.family} className="theme-group">
+        <fieldset key={group.name} className="theme-group">
           <legend className="theme-group-name">{group.name}</legend>
           <div className="theme-tiles">
-            {CHOICES.filter((choice) => choice.family === group.family).map((choice) => (
+            {CHOICES.filter((choice) => group.families.includes(choice.family)).map((choice) => (
               <label
                 key={choice.id}
                 className="g-choice g-choice-picture settings-theme"

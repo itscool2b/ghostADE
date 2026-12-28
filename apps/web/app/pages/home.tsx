@@ -1,13 +1,14 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
-import { Away } from "../home/Away";
-import { Explore } from "../home/Explore";
-import { Factory } from "../home/Factory";
+import { Close } from "../home/Close";
 import { Faq } from "../home/Faq";
-import { GetIt } from "../home/GetIt";
+import { Features } from "../home/Features";
 import { Hero } from "../home/Hero";
-import { Shipped } from "../home/Shipped";
+import { Night } from "../home/Night";
 import { AgentSprite } from "../home/Sprite";
+import { Statement } from "../home/Statement";
+import { Stories } from "../home/Stories";
+import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
@@ -58,16 +59,17 @@ export const meta = () => [
 /** The markup also serves as the complete, script-free product tour. */
 export default function Home() {
   return (
-    <main id="main" className="home">
+    <main id="main" className="home" data-acts="">
       <AgentSprite />
       <Hero />
       <Agents />
-      <Factory />
-      <Away />
-      <Shipped />
-      <Explore />
+      <Stories />
+      <Statement />
+      <Features />
+      <Night />
       <Faq />
-      <GetIt />
+      <Close />
+      <Thread />
     </main>
   );
 }

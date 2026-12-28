@@ -21,10 +21,39 @@
   min-height: 0;
 }
 
+.chat-transcript-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The words wait for what a message holds, which stands over them (components/whole.tsx). */
+.chat-transcript-shell[data-waits] .chat-transcript {
+  opacity: 0;
+}
+
+/* The scroller's alone: were it inherited, every word of the chat would be styled anew with it. */
+@property --pane-rising {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/*
+ * While the terminal comes up under the words (PaneRoom) their scroller still reaches as far down as
+ * it did, so none of them is gone before it is covered. What it scrolls and where stays the same.
+ */
 .chat-transcript {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  margin-bottom: calc(var(--pane-rising, 0px) * -1);
+  padding-bottom: var(--pane-rising, 0px);
+  /* Never sideways: the column may stand right of its place for a moment (PaneRoom). */
+  overflow: hidden auto;
+  /* A chat's words stay where they are as it grows past its pane, over their message box. */
+  scrollbar-gutter: stable;
   overflow-anchor: none;
   user-select: text;
   scrollbar-width: thin;
@@ -32,9 +61,29 @@
 }
 
 /*
+ * The ring of a transcript the keyboard is on. It fills its pane, which would cut a ring around it,
+ * and in its own its rows lay over the ring, as on some Macs its scroll bar did: the frame draws it,
+ * over all of them.
+ */
+.chat-transcript:focus-visible {
+  outline-color: transparent;
+}
+
+.chat-transcript-frame:has(> .chat-transcript:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+  pointer-events: none;
+}
+
+/*
  * The header draws no line; words scrolling up fade out beneath it into the pane, as the Grok Bot
  * app's toolbar does. A 16px band held at the scroller's top that takes no room, so at rest it
- * covers only the column's top padding.
+ * covers only the column's top padding. It ends in the pane's own colour, never in `transparent`,
+ * which is black: WebKitGTK before 2.46 blends the two as they are, and drew a grey band.
  */
 .chat-transcript::before {
   content: "";
@@ -44,7 +93,10 @@
   display: block;
   height: var(--g-space-16);
   margin-bottom: calc(var(--g-space-16) * -1);
-  background-image: linear-gradient(var(--ui-pane-fill), transparent);
+  background-image: linear-gradient(
+    var(--ui-pane-fill),
+    color-mix(in srgb, var(--ui-pane-fill) 1%, transparent)
+  );
   pointer-events: none;
 }
 
@@ -52,14 +104,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--g-space-16);
-  max-width: calc(var(--g-app-column) + 32px);
+  max-width: calc(var(--g-app-column) + 32px - var(--ui-bar));
   margin: 0 auto;
-  /* Centred, then snapped down to the 4px grid, so the column never lands on a half step. */
-  margin-left: max(
-    0px,
-    round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
-  );
-  padding: var(--g-space-24) var(--g-space-16) var(--g-space-32);
+  padding: var(--g-space-24) calc(var(--g-space-16) - var(--ui-bar)) var(--g-space-32)
+    var(--g-space-16);
 }
 
 .chat-transcript-inner.chat-virtual {
@@ -68,11 +116,16 @@
   padding: 0;
 }
 
+.chat-virtual-rows {
+  position: absolute;
+  inset: 0;
+}
+
 /* Rows are positioned by the virtualizer; each lays itself out alone. */
 .chat-virtual-row {
   position: absolute;
   inset: 0 0 auto;
-  padding: 0 var(--g-space-16);
+  padding: 0 calc(var(--g-space-16) - var(--ui-bar)) 0 var(--g-space-16);
   contain: layout style;
 }
 
@@ -89,6 +142,15 @@
 .chat-marker {
   margin: 0;
   color: var(--g-fg-3);
+}
+
+/* A marker of the turn itself, and Load earlier over it, begin where the words do. */
+.chat-segment > .chat-marker {
+  margin-left: var(--ui-gutter);
+}
+
+.chat-segment > .ui-row {
+  margin-left: calc(var(--ui-gutter) - var(--g-space-12));
 }
 
 /* ---------- Your message (6.4) ---------- */
@@ -128,7 +190,8 @@
   margin-top: var(--g-space-6);
   padding: var(--g-space-12) var(--g-space-16);
   border-radius: var(--g-radius-14);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 /*
@@ -269,7 +332,8 @@
   padding: var(--g-space-12) var(--g-space-16);
   overflow: auto;
   border-radius: var(--g-radius-14);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -782,7 +846,7 @@ ul.chat-user-memory-changed {
 
 .chat-tool-input > div {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) minmax(0, max-content);
   align-items: baseline;
   column-gap: var(--g-space-12);
   min-width: 0;
@@ -798,6 +862,7 @@ ul.chat-user-memory-changed {
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
 }
 
 .chat-tool-input dd {
@@ -871,8 +936,11 @@ ul.chat-user-memory-changed {
   list-style: none;
 }
 
+/* The title and its site share the line: each is whole as long as the other leaves it the room, and
+   gives way down to half. */
 .chat-tool-links li {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content);
   align-items: center;
   gap: var(--g-space-8);
   min-width: 0;
@@ -901,10 +969,12 @@ ul.chat-user-memory-changed {
 }
 
 .chat-tool-links span {
-  flex: none;
+  overflow: hidden;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* An edit's line counts in its row, as the diff's own head shows them. */
@@ -1138,9 +1208,9 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * Disclosures glide (owner, 2 November 2026): an opened stretch's calls and an opened call's well
- * grow from nothing over 240ms and shrink away over 180ms while they fade, and the rows below
- * follow in the same frame. The height is the one layout property the transcript animates, only
+ * Disclosures glide (owner, 2 November 2026): a turn's work, an opened stretch's calls and an
+ * opened call's well grow from nothing over 240ms and shrink away over 180ms while they fade, and
+ * the rows below follow in the same frame. The height is the one layout property the transcript animates, only
  * at a reader's click, never while output streams. Every row sits in this wrapper always, so the
  * glide never remounts what it shows; it clips only while it moves.
  */
@@ -1433,6 +1503,114 @@ ul.chat-user-memory-changed {
   transform: rotate(90deg);
 }
 
+/*
+ * A request once it is answered: a line among the steps, a step quieter than they are. What became
+ * of it comes first, then what it was for, which gives way as the line opens to all that was asked.
+ */
+.chat-settled summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-settled-head[data-static] {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .chat-settled-head[data-static]:hover {
+    background-color: transparent;
+  }
+}
+
+.chat-settled-icon {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
+.chat-settled-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-settled-title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--g-fg-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity var(--g-dur-fast) var(--g-ease);
+}
+
+.chat-settled-title code {
+  font-family: var(--g-mono);
+  font-size: var(--g-text-code);
+  font-variant-ligatures: none;
+}
+
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-disclosure {
+  transform: rotate(90deg);
+}
+
+/* An answer may name a rule of many words: opened, it is read whole. */
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-words {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-title {
+  opacity: 0;
+}
+
+.chat-settled .chat-block-title {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+/* A link's address is one long word. */
+.chat-settled .chat-resolution {
+  overflow-wrap: anywhere;
+}
+
+/* The well closes what was asked: no line of its own under the last of it. */
+.chat-settled .chat-kv:last-child {
+  padding-bottom: 0;
+  box-shadow: inset 0 1px var(--g-line);
+}
+
+/* A question's answer stands whole under it once it is open: the line keeps to one. */
+.chat-settled[data-kind="question"] details[open] > summary .chat-settled-words {
+  white-space: nowrap;
+}
+
+/* Each thing that was asked, and its answer under it. */
+.chat-answered {
+  display: grid;
+  gap: var(--g-space-12);
+  margin: 0;
+}
+
+.chat-answered :is(dt, dd) {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-answered dt {
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
+}
+
+.chat-answered dd {
+  margin-top: var(--g-space-2);
+  color: var(--g-fg-2);
+}
+
+.chat-answered dd[data-none] {
+  color: var(--g-fg-3);
+}
+
 /* The mark: three dots, the middle one raised, rippling in turn while the agent thinks. */
 .chat-thought-mark {
   flex: none;
@@ -1612,6 +1790,8 @@ ul.chat-user-memory-changed {
 /* ---------- Diffs (4.9) ---------- */
 
 .chat-diff {
+  /* What its head says follows the room it has, in the transcript and in a narrow pane. */
+  container-type: inline-size;
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -1650,6 +1830,13 @@ ul.chat-user-memory-changed {
   flex: none;
 }
 
+/* In a narrow pane the file keeps the line to itself: Open and Copy path are their marks alone. */
+@container (max-width: 440px) {
+  .chat-diff-header .g-copy > span {
+    display: none;
+  }
+}
+
 .chat-diff-path {
   display: flex;
   flex: 1;
@@ -1657,7 +1844,9 @@ ul.chat-user-memory-changed {
   overflow: hidden;
 }
 
+/* The folder gives way to the name, all of it, before the name gives a pixel. */
 .chat-diff-directory {
+  flex-shrink: 1000000;
   overflow: hidden;
   color: var(--g-fg-3);
   text-overflow: ellipsis;
@@ -1665,9 +1854,11 @@ ul.chat-user-memory-changed {
 }
 
 .chat-diff-path strong {
-  flex: none;
+  overflow: hidden;
   color: var(--g-fg-1);
   font-weight: var(--g-weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-diff-totals {
@@ -1700,11 +1891,11 @@ ul.chat-user-memory-changed {
 }
 
 .chat-diff-stat [data-op="add"] {
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
 }
 
 .chat-diff-stat [data-op="remove"] {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 :is(.chat-diff, .changes-panel) :is(.chat-diff-note, .chat-diff-truncated, .chat-diff-empty) {
@@ -1720,6 +1911,16 @@ ul.chat-user-memory-changed {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+}
+
+/* Both fill the card from edge to edge: the ring runs inside them, round where the card is. */
+:is(.chat-diff-scroll, .chat-diff-expand):focus-visible {
+  outline-offset: -2px;
+}
+
+.chat-diff > :is(.chat-diff-scroll, .chat-diff-expand):last-child {
+  border-end-start-radius: var(--g-radius-12);
+  border-end-end-radius: var(--g-radius-12);
 }
 
 .chat-diff-table {
@@ -1838,12 +2039,12 @@ ul.chat-user-memory-changed {
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-volt);
+  background-color: var(--g-accent-line);
   border-radius: var(--g-radius-pill);
 }
 
 .chat-notice[data-level="error"]::before {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 /* ---------- Cards: permission, question, sign-in, error (6.6 to 6.8) ---------- */
@@ -1854,8 +2055,8 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-12);
   padding: var(--g-space-16);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .chat-block :is(.ui-pre, .chat-diff) {
@@ -1870,9 +2071,25 @@ ul.chat-user-memory-changed {
   box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
+.chat-block[data-kind="error"] .chat-block-head {
+  align-items: flex-start;
+}
+
 .chat-block[data-kind="error"] .chat-block-head > svg {
   flex: none;
+  margin-top: calc((var(--g-leading-ui) - var(--g-space-16)) / 2);
   color: var(--g-red);
+}
+
+.chat-block[data-kind="error"] .ui-row .g-button:not(.g-button-primary, .g-button-ghost) {
+  background-color: var(--g-card);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+}
+
+@media (hover: hover) {
+  .chat-block[data-kind="error"] .ui-row .g-button:not(.g-button-primary, .g-button-ghost):hover {
+    background-color: var(--g-glass-control-hover);
+  }
 }
 
 .chat-error-hint {
@@ -2023,15 +2240,18 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-12);
   padding: var(--g-space-20);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .chat-permission-dock .chat-plan {
-  padding: var(--g-space-20) var(--g-space-20) 0;
-  max-height: min(72vh, 760px);
+  /* Inside the dock's rim: its room, and its height, short of that. */
+  padding: calc(var(--g-space-20) - 1px) calc(var(--g-space-20) - 1px) 0;
+  max-height: calc(min(72vh, 760px) - 2px);
   box-sizing: border-box;
   border-radius: 0;
   background-color: transparent;
+  box-shadow: none;
   animation: chat-plan-in var(--g-dur-row) var(--g-ease-out) both;
 }
 
@@ -2040,7 +2260,7 @@ ul.chat-user-memory-changed {
   max-height: min(72vh, 760px);
   /* At this size its edge alone lifts it: a soft shadow under so much of the window is repainted
      with every change inside it where the page paints on the CPU (check-layout's paint rule). */
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
+  box-shadow: none;
 }
 
 /* A plan says what it answers in its own title: the line naming the request's prompt is left out. */
@@ -2070,12 +2290,16 @@ ul.chat-user-memory-changed {
   min-width: 0;
 }
 
-.chat-plan-title {
+.chat-plan .chat-plan-title {
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
   overflow-wrap: anywhere;
 }
 .chat-plan[data-resolved="true"] .chat-plan-title {
-  font-size: var(--g-text-title);
-  line-height: var(--g-leading-title);
+  font-size: var(--g-text-heading);
+  line-height: var(--g-leading-heading);
+  letter-spacing: var(--g-tracking-heading);
 }
 .chat-plan-meta {
   display: flex;
@@ -2107,6 +2331,7 @@ ul.chat-user-memory-changed {
   box-shadow: inset 0 -1px var(--g-line);
 }
 .chat-plan-section {
+  position: relative;
   flex: none;
   max-width: 100%;
   overflow: hidden;
@@ -2130,8 +2355,17 @@ ul.chat-user-memory-changed {
 .chat-plan-section:hover {
   color: var(--g-fg-1);
 }
-.chat-plan-section[aria-current] {
-  box-shadow: inset 0 -2px var(--g-volt);
+/* The mark of the section being read, a box of its own so it can slide to the next (glide.ts). */
+.chat-plan-section::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 2px;
+  border-radius: var(--g-radius-pill);
+}
+.chat-plan-section[aria-current]::before {
+  background-color: var(--g-accent-line);
 }
 .chat-plan-body {
   min-width: 0;
@@ -2203,17 +2437,20 @@ ul.chat-user-memory-changed {
   overflow: auto;
 }
 .plan-reader .g-dialog-title {
-  font:
-    var(--g-weight-statement) var(--g-text-statement) / var(--g-leading-statement) var(--g-display);
-  letter-spacing: var(--g-tracking-statement);
+  font-size: var(--g-text-title);
+  line-height: var(--g-leading-title);
+  letter-spacing: var(--g-tracking-title);
   overflow-wrap: anywhere;
 }
 .plan-reader > .g-dialog-header {
   margin: 0;
 }
+/* The dialog is the card here: the plan lies on it with no edge of its own. */
 .plan-reader > .chat-plan {
   padding: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
   min-height: 0;
 }
 .plan-reader .chat-plan-document {
@@ -2242,16 +2479,21 @@ ul.chat-user-memory-changed {
     box-shadow: inset -1px 0 var(--g-line);
   }
   .plan-reader .chat-plan-section {
-    padding-inline: var(--g-space-12);
+    margin-right: var(--g-space-12);
+    padding: var(--g-space-4) var(--g-space-12);
     text-align: left;
     height: auto;
     min-height: var(--g-control);
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .plan-reader .chat-plan-section[aria-current] {
-    box-shadow: inset 2px 0 var(--g-volt);
-    background: var(--g-glass-control);
+  .plan-reader .chat-plan-section::before {
+    inset: 0;
+    height: auto;
+    border-radius: var(--g-radius-8);
+  }
+  .plan-reader .chat-plan-section[aria-current]::before {
+    background-color: var(--g-chosen);
   }
 }
 
@@ -2266,7 +2508,7 @@ ul.chat-user-memory-changed {
   padding: var(--g-space-12);
   border: 0;
   border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-card);
+  background-color: var(--g-card);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   color: var(--g-fg-1);
   font-family: var(--g-mono);
@@ -2279,7 +2521,40 @@ ul.chat-user-memory-changed {
 
 .chat-plan-editor:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--g-fg-3);
+  box-shadow: inset 0 0 0 1px var(--g-focus);
+}
+
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .chat-plan-editor:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* What comes with the plan stays in view over its answers, a long list in a box of its own. */
+.chat-plan-beside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--g-space-4);
+  max-height: calc(var(--g-control-lg) * 4);
+  padding-top: var(--g-space-12);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: inset 0 1px var(--g-line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--g-line-strong) transparent;
+}
+
+.chat-plan-beside > .chat-kv {
+  padding: 0;
+  box-shadow: none;
+}
+
+.chat-permission-dock .chat-plan-beside {
+  margin: 0 calc(1px - var(--g-space-20));
+  padding-inline: calc(var(--g-space-20) - 1px);
 }
 
 /* The answers. Waiting in the dock they stay in view while the plan scrolls behind them. */
@@ -2295,9 +2570,8 @@ ul.chat-user-memory-changed {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  /* A pixel short of the sheet's sides, so its rim runs past the foot unbroken. */
   margin: 0 calc(1px - var(--g-space-20));
-  padding: var(--g-space-12) calc(var(--g-space-20) - 1px) var(--g-space-16);
+  padding: var(--g-space-12) calc(var(--g-space-20) - 1px) calc(var(--g-space-16) - 1px);
   background-color: var(--g-glass-pop);
 }
 
@@ -2317,15 +2591,26 @@ ul.chat-user-memory-changed {
  * hairline, so it holds the label's contrast in every theme; the shared keycap's darker tile
  * is for glyphs.
  */
-.chat-plan-actions .g-button-primary .g-keycap {
+.chat-plan-actions .g-button-primary:where(:not(:disabled)) .g-keycap {
   background-color: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-on-light) 45%, transparent);
   color: inherit;
 }
 
-/* Decline sits apart from the ways forward. */
+/* Decline sits apart from the ways forward, at the end of the line that explains them. */
+.chat-plan-rest {
+  display: flex;
+  align-items: baseline;
+  gap: var(--g-space-12);
+}
+
+.chat-plan-rest > .chat-plan-hint {
+  flex: 1;
+  min-width: 0;
+}
+
 .chat-plan-decline {
-  margin-left: auto;
+  flex: none;
   color: var(--g-fg-2);
 }
 
@@ -2364,7 +2649,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-plan-outcome[data-accepted] > svg {
-  color: var(--g-green);
+  color: var(--g-green-line);
 }
 
 /* What the person wrote when they sent the plan back: their words, under what was decided. */
@@ -2409,6 +2694,7 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8);
   margin: 0;
   color: var(--g-fg-2);
+  overflow-wrap: anywhere;
 }
 
 .chat-limit-note {
@@ -2422,7 +2708,7 @@ ul.chat-user-memory-changed {
 .chat-block:not(.chat-permission-dock *) .ui-row .g-button {
   --g-button-h: var(--g-control);
   gap: var(--g-space-4);
-  padding: 0 var(--g-space-12);
+  padding-inline: var(--g-space-12);
 }
 
 /* Beside a field the actions take its height (32px), so the row shares one top and one bottom. */
@@ -2483,91 +2769,71 @@ ul.chat-user-memory-changed {
   line-height: var(--g-leading-meta);
 }
 
+/* Its marks stand on the question's own edge: the rows reach 8px past it on either side. */
 .chat-question-options {
   display: flex;
   flex-direction: column;
+  gap: var(--g-space-2);
+  margin: 0 calc(-1 * var(--g-space-8));
 }
 
-/* Options (6.7): rows on hairlines that fill under the hand, a round or square mark at the start. */
+/*
+ * Options (6.7): a round or square mark, then the words, in a row that fills under the hand. What
+ * is chosen wears the chosen wash, a box of its own under the words, which slides from one answer
+ * to the next (glide.ts).
+ */
 .chat-question-option {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--g-space-12);
   min-height: var(--g-row-tall);
   padding: var(--g-space-8);
-  box-shadow: inset 0 1px var(--g-line);
+  border-radius: var(--g-radius-10);
   cursor: pointer;
-  transition: background-color var(--g-dur-micro) var(--g-ease);
 }
 
-.chat-question-option:last-child {
-  box-shadow:
-    inset 0 1px var(--g-line),
-    inset 0 -1px var(--g-line);
+.chat-question-option::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
 @media (hover: hover) {
-  .chat-question-option:hover {
+  .chat-question-option:hover::before {
     background-color: var(--g-glass-control-hover);
   }
 }
 
-.chat-question-option:has(input:checked) {
-  background-color: var(--g-glass-control-active);
+.chat-question-option[data-selected]::before {
+  background-color: var(--g-chosen);
 }
 
-.chat-question-option input:where([type="checkbox"], [type="radio"]) {
-  appearance: none;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin: var(--g-space-4) 0 0;
-  border-radius: var(--g-radius-4);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-fg-4);
-  cursor: pointer;
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    box-shadow var(--g-dur-fast) var(--g-ease);
+/*
+ * A yes or no alone is a row of the form: it reaches as far past the words as a question's rows do,
+ * and its wash lies on the form, not under the card.
+ */
+.chat-form-field[data-field] {
+  isolation: isolate;
 }
 
-.chat-question-option input[type="radio"] {
-  border-radius: var(--g-radius-pill);
+.chat-form-field > .chat-question-option {
+  margin: 0 calc(-1 * var(--g-space-8));
 }
 
-.chat-question-option input:checked {
-  background-color: var(--g-primary);
-  box-shadow: none;
-}
-
-.chat-question-option input[type="radio"]:checked::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: var(--g-radius-pill);
-  background-color: var(--g-on-light);
-}
-
-.chat-question-option input[type="checkbox"]:checked::before {
-  content: "";
-  width: 8px;
-  height: 4px;
-  border-bottom: 2px solid var(--g-on-light);
-  border-left: 2px solid var(--g-on-light);
-  transform: translateY(-1px) rotate(-45deg);
-}
-
-.chat-question-option input:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
+/* The mark is the window's own (shell.css), on the middle of the first line. */
+.chat-question-option > input {
+  margin-top: var(--g-space-4);
 }
 
 /* A flat request input as key and value rows (6.6): the key in fg-3, the literal in mono fg-1. */
 .chat-kv {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: fit-content(min(200px, 40%)) minmax(0, 1fr);
+  column-gap: var(--g-space-12);
   margin: 0;
   padding: var(--g-space-4) 0;
   box-shadow:
@@ -2577,25 +2843,83 @@ ul.chat-user-memory-changed {
 
 .chat-kv > div {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: var(--g-space-12);
   min-height: var(--g-control);
   padding: var(--g-space-4) 0;
 }
 
+/* The names are their agent's: the column is as wide as the longest, and breaks what is longer. */
 .chat-kv dt {
+  min-width: 96px;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
 }
 
 .chat-kv dd {
+  min-width: 0;
   margin: 0;
   color: var(--g-fg-1);
   font-size: var(--g-text-code);
   line-height: var(--g-leading-code);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A long one stands folded at twelve whole lines (lib/chat/asked.ts); its button opens the rest. */
+.chat-asked-text[data-folded="true"] {
+  max-height: calc(var(--g-leading-code) * 12);
+  overflow: hidden;
+}
+
+.chat-kv .chat-user-expand {
+  font-family: var(--g-sans);
+}
+
+/* An answer is its agent's words too: a long one breaks over its lines and is read whole. So does
+   the name a person gave an account. */
+:is(.chat-answers, .chat-limit-actions) > .g-button {
+  height: auto;
+  min-height: var(--g-button-h);
+  max-width: 100%;
+  padding-block: calc((var(--g-button-h) - var(--g-leading-ui)) / 2 - 1px);
+  border-radius: calc(var(--g-button-h) / 2);
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* An answer that did not get through says so over them, so it is in view wherever they are. */
+.chat-answers > .ui-error {
+  flex: 0 0 100%;
+}
+
+/* What is asked keeps the lines it was sent in. */
+.chat-block:is([data-kind="permission"], [data-kind="question"]) .chat-block-title,
+.chat-question-legend {
+  white-space: pre-wrap;
+}
+
+/* What follows a question's first paragraph (a plan, a file) is text to read, not a heading. */
+.chat-asked-rest {
+  display: block;
+  margin-top: var(--g-space-8);
+  font-size: var(--g-text-chat);
+  line-height: var(--g-leading-chat);
+  font-weight: var(--g-weight-regular);
+}
+
+.chat-settled .chat-asked-rest {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* After several paragraphs what comes next keeps its distance. */
+:is(.chat-question-legend, .chat-answered) .chat-asked-rest {
+  margin-bottom: var(--g-space-8);
 }
 
 .chat-question-option-copy {
@@ -2629,11 +2953,33 @@ ul.chat-user-memory-changed {
   width: 100%;
   max-width: calc(var(--g-app-column) + 32px);
   margin: 0 auto;
-  margin-left: max(
-    0px,
-    round(down, calc((100% - var(--g-app-column) - var(--g-space-32)) / 2), var(--g-space-4))
-  );
   padding: 0 var(--g-space-16) var(--g-space-16);
+}
+
+/*
+ * The column and the dock are centred, then snapped down to the 4px grid, so they never land on a
+ * half step. Only where the engine can round a share of a width: WebKit before 18.2 takes it for
+ * nothing, and the chat stood at the pane's left edge. (scrollbar-width came with the cure.) The
+ * column is measured on the whole pane, its scroll bar's room counted in.
+ */
+@supports (scrollbar-width: thin) {
+  .chat-transcript-inner,
+  .chat-dock {
+    --column-in: 100%;
+
+    margin-left: max(
+      0px,
+      round(
+        down,
+        calc((var(--column-in) - var(--g-app-column) - var(--g-space-32)) / 2),
+        var(--g-space-4)
+      )
+    );
+  }
+
+  .chat-transcript-inner {
+    --column-in: calc(100% + var(--ui-bar));
+  }
 }
 
 /*
@@ -2678,21 +3024,22 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock {
+  box-sizing: border-box;
   max-height: 50vh;
   overflow: auto;
+  /* The message box's own depth with its edge a step firmer: it is waiting on you. A border, so
+     nothing that scrolls, or is held at its foot, is ever drawn over it. */
+  border: 1px solid var(--g-glass-rim-strong);
   border-radius: var(--ui-composer-radius);
   background-color: var(--g-glass-pop);
-  /* The message box's own depth with its edge a step firmer: it is waiting on you. */
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim-strong),
-    var(--g-shadow-inline);
+  box-shadow: var(--g-shadow-inline);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
 
 .chat-request-remaining {
   margin: 0;
-  padding: 0 var(--g-space-16) var(--g-space-12);
+  padding: 0 calc(var(--g-space-16) - 1px) calc(var(--g-space-12) - 1px);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -2701,17 +3048,17 @@ ul.chat-user-memory-changed {
 .chat-request-scope {
   display: flex;
   gap: var(--g-space-6);
-  margin: 0 var(--g-space-16) var(--g-space-12);
+  margin: 0 calc(var(--g-space-16) - 1px) calc(var(--g-space-12) - 1px);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+  white-space: nowrap;
 }
 
 .chat-request-prompt {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .chat-request-prompt::before {
@@ -2720,7 +3067,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock .chat-block {
-  padding: var(--g-space-12) var(--g-space-16) var(--g-space-16);
+  padding: calc(var(--g-space-12) - 1px) calc(var(--g-space-16) - 1px) var(--g-space-16);
   border-radius: 0;
   background-color: transparent;
   box-shadow: none;
@@ -2729,6 +3076,28 @@ ul.chat-user-memory-changed {
 .chat-permission-dock .chat-block-title {
   font-size: var(--g-text-heading);
   line-height: var(--g-leading-prose);
+}
+
+/*
+ * The answers stay in view however long the request is (RequestDock.tsx): held at the dock's foot
+ * on its own ground, with a hairline over them while there is more behind. Opaque, so their words
+ * are smoothed as the rest of the dock's. Whether they are held goes by the height of their box, so
+ * it is the same box where they are not.
+ */
+.chat-permission-dock .chat-answers {
+  margin: calc(var(--g-space-12) * -1) calc(1px - var(--g-space-16)) calc(var(--g-space-16) * -1);
+  padding: var(--g-space-12) calc(var(--g-space-16) - 1px) var(--g-space-16);
+}
+
+.chat-permission-dock[data-held] .chat-answers {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background-color: var(--g-glass-pop);
+}
+
+.chat-permission-dock[data-held][data-below] .chat-answers {
+  box-shadow: inset 0 1px var(--g-line);
 }
 
 .chat-permission-dock .chat-block :is(.ui-pre, .chat-diff) {
@@ -2873,15 +3242,15 @@ ul.chat-user-memory-changed {
 }
 
 .handoff-dot[data-state="ok"] {
-  background-color: var(--g-green);
+  background-color: var(--g-green-line);
 }
 
 .handoff-dot[data-state="failed"] {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 .handoff-dot[data-state="running"] {
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 
 .handoff-failure {
@@ -2890,7 +3259,8 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8);
   padding: var(--g-space-12);
   border-radius: var(--g-radius-12);
-  background-color: var(--ui-card-flat);
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
 }
 
 .handoff-failure-head {
@@ -3151,7 +3521,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-queue-reason[data-failed] .chat-queue-dot {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 
 .chat-queue-why {
@@ -3178,6 +3548,11 @@ ul.chat-user-memory-changed {
 .chat-queue li .chat-queue-send {
   flex: none;
   color: var(--g-fg-1);
+}
+
+/* The next one is sent from the head: its row keeps Send's room, so the rows line up. */
+.chat-queue li .chat-queue-send-room {
+  visibility: hidden;
 }
 
 .chat-queue {
@@ -3370,8 +3745,8 @@ ul.chat-user-memory-changed {
   margin-left: var(--ui-gutter);
   padding: var(--g-space-4) var(--g-space-4) var(--g-space-4) var(--g-space-12);
   border-radius: var(--g-radius-16);
-  background-color: var(--ui-card-flat);
-  box-shadow: none;
+  background-color: var(--g-card);
+  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -3414,6 +3789,16 @@ ul.chat-user-memory-changed {
   line-height: var(--g-leading-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The pill cuts what reaches over its edge, so it wears the ring of the name it holds. */
+.chat-changed-list > li:has(> .file-link:focus-visible) {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+}
+
+.chat-changed-list .file-link:focus-visible {
+  outline: none;
 }
 
 /* While the card measures which names fit, each sits at its natural width. */
@@ -3472,6 +3857,10 @@ ul.chat-user-memory-changed {
 
 .chat-footer > .g-button {
   margin-left: var(--g-space-8);
+}
+
+.chat-footer > .g-button:first-child {
+  margin-left: calc(-1 * var(--g-space-2));
 }
 
 /* A quiet icon action: fg-3 at rest, a surface-3 fill and fg-1 under the hand (Grok). */
@@ -3536,6 +3925,12 @@ ul.chat-user-memory-changed {
   margin: var(--g-space-8) 0 var(--g-space-8) var(--ui-gutter);
   padding: var(--g-space-12) var(--g-space-16);
 }
+
+/* This card keeps its own padding, so its line runs the whole width of what is in it. */
+.chat-plan-progress.g-card > * + *::before {
+  right: 0;
+  left: 0;
+}
 .chat-plan-progress-head {
   display: flex;
   align-items: center;
@@ -3562,10 +3957,10 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
 }
 .chat-plan-progress li[data-status="completed"] svg {
-  color: var(--g-green);
+  color: var(--g-green-line);
 }
 .chat-plan-progress li[data-status="in_progress"] svg {
-  color: var(--g-volt);
+  color: var(--g-accent-line);
 }
 .chat-plan-progress li span {
   overflow-wrap: anywhere;
@@ -3606,6 +4001,10 @@ ul.chat-user-memory-changed {
 
 /* ---------- Sticky prompt and jump to latest (6.4) ---------- */
 
+/*
+ * The prompt whose answer is being read, once it has scrolled away: a pill over the column with a
+ * band of its own (32px with what is under it), so no words ever pass beneath it.
+ */
 .chat-sticky-prompt {
   position: relative;
   display: flex;
@@ -3613,18 +4012,31 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8);
   box-sizing: border-box;
   width: min(var(--g-app-column), calc(100% - 32px));
-  height: var(--g-control-lg);
-  margin: 0 auto;
-  padding: 0 var(--g-space-16);
-  border-radius: 0 0 var(--g-radius-14) var(--g-radius-14);
-  background-color: var(--g-glass-bar);
-  box-shadow: 0 0 0 1px var(--g-glass-rim);
+  height: var(--g-control);
+  margin: 0 auto var(--g-space-4);
+  padding: 0 var(--g-space-12);
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-glass-pop);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   color: var(--g-fg-1);
   text-align: left;
+  animation: chat-prompt-peek var(--g-dur-panel) var(--g-ease-out);
+}
+
+@media (hover: hover) {
+  .chat-sticky-prompt:hover {
+    background-color: var(--g-overlay);
+    box-shadow: inset 0 0 0 1px var(--g-line-strong);
+  }
+
+  .chat-sticky-prompt:hover > span:first-child {
+    transform: translateY(-2px);
+  }
 }
 
 .chat-sticky-prompt > span:first-child {
-  color: var(--g-fg-3);
+  color: var(--g-accent-line);
+  transition: transform var(--g-dur-base) var(--g-ease-spring);
 }
 
 .chat-sticky-prompt > span:last-child {
@@ -3715,11 +4127,6 @@ ul.chat-user-memory-changed {
   font-weight: var(--g-weight-semibold);
 }
 
-.chat-app .answer em {
-  font-style: normal;
-  font-weight: var(--g-weight-medium);
-}
-
 .chat-app .answer :is(ul, ol) {
   padding-left: var(--g-space-20);
 }
@@ -3741,7 +4148,8 @@ ul.chat-user-memory-changed {
   list-style: none;
 }
 
-.chat-app .answer :not(pre) > code {
+/* Code in an answer, and the command or the file a request names in its title. */
+.chat-app :is(.answer :not(pre) > code, .chat-block-title code) {
   padding: var(--g-space-2) var(--g-space-4);
   border-radius: var(--g-radius-6);
   background-color: var(--g-glass-control-active);
@@ -3934,6 +4342,22 @@ ul.chat-user-memory-changed {
   animation: none;
 }
 
+/*
+ * The field the keyboard waits in between two message boxes (TypingAhead.tsx). It lies where the next
+ * one will: an input method opens its list of words there.
+ */
+.chat-typing-ahead {
+  inset: auto auto 72px 50%;
+  /* A space stays one: WebKit writes another character where spaces would close up. */
+  white-space: pre-wrap;
+}
+
+/* What Enter presses from there. */
+.chat-typing-ahead:focus ~ .chat-main [data-typing-again]:first-of-type {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 2px;
+}
+
 .chat-composer .g-textarea {
   width: 100%;
   min-height: 56px;
@@ -3953,6 +4377,17 @@ ul.chat-user-memory-changed {
 
 .chat-composer .g-textarea:focus-visible {
   outline: none;
+}
+
+/*
+ * High contrast draws no shadow, so there the field wears a line of its own. Only there: over a
+ * field an outline, a clear one too, takes the words painted after it out of ClearType.
+ */
+@media (forced-colors: active) {
+  .chat-composer .g-textarea:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .chat-composer .g-textarea:disabled {
@@ -4079,7 +4514,8 @@ ul.chat-user-memory-changed {
 
 /*
  * Send and Stop: 28px discs, the row's own height. The solid disc is always what Enter or Esc does
- * next; with nothing to send it stays a faint disc of ink (the primary's disabled step).
+ * next: Send in the theme's mark (.g-button-accent), Stop in ink. With nothing to send it stays a
+ * faint disc (the primary's disabled step).
  */
 .chat-send {
   --g-button-h: var(--g-control);
@@ -4102,7 +4538,7 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the white disc,
+ * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the disc,
  * both 24px and 2px in.
  */
 .chat-send-group {
@@ -4328,10 +4764,19 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
 }
 
-/* The highlight is the focus in a menu; secondary text steps up to stay legible on it. */
-.chat-slash button:is([data-active="true"], :hover),
-.composer-mentions button:is(.is-active, :hover) {
+/* What Enter takes wears the chosen fill, as in the palette; secondary text steps up to stay
+   legible on it and under the pointer. */
+.chat-slash button:hover,
+.composer-mentions button:hover {
   background-color: var(--g-glass-control-hover);
+}
+
+.chat-slash button[data-active="true"],
+.composer-mentions button.is-active {
+  /* What high contrast draws in place of the fill. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-color: var(--g-chosen);
 }
 
 .chat-slash button:is([data-active="true"], :hover) .ui-muted {
@@ -4423,7 +4868,7 @@ ul.chat-user-memory-changed {
   width: 6px;
   height: 6px;
   margin: 0 var(--g-space-6);
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
   border-radius: var(--g-radius-pill);
 }
 
@@ -4437,7 +4882,7 @@ ul.chat-user-memory-changed {
   left: auto;
   right: 0;
   width: min(460px, calc(100vw - 80px));
-  max-height: min(560px, 72vh);
+  max-height: min(560px, 72vh, var(--popover-above, 100vh));
   padding: var(--g-space-4);
   gap: 0;
   border-radius: var(--g-radius-14);
@@ -4560,11 +5005,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-control-active);
 }
+.chat-account-initial::before {
+  content: attr(data-initial);
+}
 .chat-account-ring-track {
   stroke: var(--g-line);
 }
 .chat-account-ring {
-  stroke: var(--g-fg-2);
+  stroke: var(--g-accent-line);
   stroke-linecap: round;
 }
 /* The window that limits this chat is nearly or wholly used up: the warning colour, as on its
@@ -4638,10 +5086,10 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   width: 6px;
   height: 6px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-warning);
+  background-color: var(--g-warning-line);
 }
 .chat-agent-dot:is([data-state="missing"], [data-state="broken"]) {
-  background-color: var(--g-red);
+  background-color: var(--g-red-line);
 }
 .chat-agent-dot[data-state="checking"] {
   background-color: var(--g-fg-4);
@@ -4720,17 +5168,48 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   }
 }
 
-.chat-picker-search {
+/*
+ * The search is the menu's own first line, as the palette's is: the glass, the words and a hairline
+ * from edge to edge, with no box inside the box. The glass and that line light while the words go
+ * there.
+ */
+:is(.chat-picker-search, .new-chat-agent-search) {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--g-space-8);
-  padding: var(--g-space-8);
+  height: var(--g-row-tall);
+  margin: calc(var(--g-space-4) * -1) calc(var(--g-space-4) * -1) var(--g-space-4);
+  padding: 0 var(--g-space-12);
+  box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
 }
-.chat-picker-search > input {
+:is(.chat-picker-search, .new-chat-agent-search) > svg {
+  flex: none;
+  transition: color var(--g-dur-fast) var(--g-ease);
+}
+:is(.chat-picker-search, .new-chat-agent-search):focus-within {
+  box-shadow: inset 0 -1px var(--g-focus);
+}
+
+/* High contrast draws no shadow: there a line runs round it, inside the menu's round corners. */
+@media (forced-colors: active) {
+  :is(.chat-picker-search, .new-chat-agent-search):has(> input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -8px;
+  }
+}
+:is(.chat-picker-search, .new-chat-agent-search):focus-within > svg {
+  color: var(--g-accent-line);
+}
+:is(.chat-picker-search, .new-chat-agent-search) > input {
   width: 100%;
   min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background-color: transparent;
 }
 /* Narrow windows keep the level and shorten it ("X-high"), and give the model less room. */
 @media (max-width: 1100px) {
@@ -4866,7 +5345,8 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 }
 
 .chat-picker-more:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
   color: var(--g-fg-1);
 }
@@ -4948,18 +5428,39 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   }
 }
 
-/* The chosen row carries a white check; the fill belongs to the hand and the keyboard. */
+/*
+ * The chosen row wears the wash of what is chosen, a box of its own under its words that slides to
+ * the next one chosen (glide.ts), and a check in the theme's mark.
+ */
+.picker-choices:not([data-layout]) > button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+
 .picker-choices:not([data-layout]) > button[aria-pressed="true"] {
   color: var(--g-fg-1);
 }
 
-/* Inside a list the highlight and a 2px rail are the focus, not a ring (3.7). */
+.picker-choices:not([data-layout]) > button[aria-pressed="true"]::before {
+  background-color: var(--g-chosen);
+}
+
+.picker-choices:not([data-layout]) > button[aria-pressed="true"] small {
+  color: var(--g-fg-2);
+}
+
+/* Inside a list the highlight and a 2px rail are the focus, not a ring (3.7): only high contrast
+   draws the clear outline. */
 .picker-choices:not([data-layout]) > button:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
   background-color: var(--g-glass-control-hover);
 }
 
-.picker-choices:not([data-layout]) > button:focus-visible::before {
+.picker-choices:not([data-layout]) > button:focus-visible::after {
   content: "";
   position: absolute;
   top: 10px;
@@ -4967,7 +5468,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   left: 0;
   width: 2px;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-fg-1);
+  background-color: var(--g-focus);
 }
 
 .picker-choices > button:disabled {
@@ -4978,9 +5479,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   color: var(--g-fg-4);
 }
 
+/* What is set now can be read while it cannot be changed. */
+.picker-choices:not([data-layout]) > button[aria-pressed="true"]:disabled :is(strong, small) {
+  color: var(--g-fg-2);
+}
+
 .picker-choices > button > svg {
   flex: none;
-  color: var(--g-fg-1);
+  color: var(--g-accent-line);
 }
 
 /*
@@ -5567,6 +6073,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
     inset 0 0 0 1px var(--g-focus);
 }
 
+/* High contrast draws no shadow: there the field wears a line of its own. */
+@media (forced-colors: active) {
+  .chat-find-input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .chat-find-row {
   display: flex;
   align-items: center;
@@ -5610,12 +6124,23 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 }
 
 /* Every match in the rendered text, and the one shown in the theme's own action colour. */
-::highlight(chat-find) {
+:where(.chat-transcript) ::highlight(chat-find) {
   background-color: var(--g-selection);
   color: var(--g-fg-1);
 }
 
-::highlight(chat-find-current) {
-  background-color: var(--g-volt);
+:where(.chat-transcript) ::highlight(chat-find-current) {
+  background-color: var(--g-accent-line);
   color: var(--g-bg);
+}
+
+/* WebKit before 17.2 draws no highlights: a sheet over the words is cut to them (findMarks.ts). */
+.chat-find-sheet {
+  position: absolute;
+  background-color: color-mix(in srgb, var(--g-accent-line) 24%, transparent);
+  pointer-events: none;
+}
+
+.chat-find-sheet[data-shown] {
+  background-color: color-mix(in srgb, var(--g-accent-line) 48%, transparent);
 }

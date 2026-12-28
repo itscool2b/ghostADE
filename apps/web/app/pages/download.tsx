@@ -1,11 +1,16 @@
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import catalog from "#release-catalog";
 import { counted } from "../counted";
 import { SystemGlyph } from "../home/Hero";
+import { Roost } from "../home/Roost";
+import { Perch } from "../home/Thread";
 import { pageMeta } from "../meta";
-import { usePlatform } from "../platform";
+import { ForSystem, type Platform, usePlatform } from "../platform";
 import { REPOSITORY } from "../repo";
 import { Arrow, Disclosure, Page, SectionLink } from "../ui";
-import { DownloadSketch } from "./sketches";
+import { InstallArt } from "./install-art";
+import { Part, Row, Ticks } from "./parts";
 
 export const meta = () =>
   pageMeta({
@@ -37,196 +42,311 @@ const PLATFORMS = [
   },
 ] as const;
 
-/** Keep installation advice specific to the checks each platform passed for this release. */
-function InstallSteps({
+/** An installer's name in its system's column, where the catalogue's is too long for one line. */
+const SHORT: Partial<Record<string, string>> = {
+  macos_universal_dmg: "Universal",
+  linux_x64_rpm: "Fedora and RPM",
+};
+
+interface Installer {
+  readonly kind: string;
+  readonly label: string;
+  readonly file: string;
+  readonly url: string;
+  readonly bytes: number;
+}
+/** "22 December 2026", the same wherever the page is made. */
+const day = (published: string) =>
+  new Date(`${published.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/** What kind of file it is, and how large. An AppImage has said what it is in its name. */
+const facts = ({ file, bytes }: Installer) => {
+  const kind = file.split(".").pop() ?? "";
+  return `${kind === "AppImage" ? "x64" : kind.toUpperCase()}, ${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+};
+
+/** The installer that is right for most who come with a system, and for Windows on ARM. */
+const FIRST: Record<Platform, string> = {
+  Windows: "windows_x64_nsis",
+  macOS: "macos_universal_dmg",
+  Linux: "linux_x64_appimage",
+};
+
+/** Whether the visitor's Windows runs on ARM. Its browsers say so only when they are asked. */
+function useArm(): boolean {
+  const [arm, setArm] = useState(false);
+  useEffect(() => {
+    const { userAgentData } = navigator as Navigator & {
+      userAgentData?: {
+        getHighEntropyValues?(hints: readonly string[]): Promise<{ architecture?: string }>;
+      };
+    };
+    userAgentData
+      ?.getHighEntropyValues?.(["architecture"])
+      .then(({ architecture }) => setArm(architecture === "arm"))
+      .catch(() => {});
+  }, []);
+  return arm;
+}
+
+/**
+ * The page's one filled button: the visitor's own installer. Where their system is not known, and on
+ * a phone, it leads to all of them. It takes the same room either way.
+ */
+function Own({ platform, onTake }: { platform: Platform | null; onTake: () => void }) {
+  const arm = useArm();
+  const kind = platform === "Windows" && arm ? "windows_arm64_nsis" : platform && FIRST[platform];
+  const own = catalog.release?.downloads.find((download) => download.kind === kind);
+  return (
+    <div className="page-act">
+      {own && platform ? (
+        <a
+          className="btn btn-primary btn-lg"
+          href={counted(own.url)}
+          rel="nofollow"
+          onClick={onTake}
+        >
+          <SystemGlyph platform={platform} />
+          Download for {platform}
+        </a>
+      ) : (
+        <SectionLink className="btn btn-primary btn-lg" href="#installers">
+          Choose your installer
+        </SectionLink>
+      )}
+      <p className="note">
+        {own ? `${own.label.split(" · ")[1]}, ${facts(own)}` : "For Windows, macOS and Linux."}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The system the ghost sits on: the visitor's own, or the one the hand, the keyboard or the address
+ * (/download#linux) is on. It goes home once the hand has left.
+ */
+function useChosen(platform: string | null) {
+  const { hash } = useLocation();
+  const [pointed, setPointed] = useState<number | null>(null);
+  useEffect(() => {
+    const linked = PLATFORMS.findIndex(({ name }) => `#${name.toLowerCase()}` === hash);
+    if (linked >= 0) setPointed(linked);
+  }, [hash]);
+  const own = PLATFORMS.findIndex(({ name }) => name === platform);
+  return [pointed ?? Math.max(own, 0), setPointed] as const;
+}
+
+/** How to install it on each system. The advice follows what was checked for this release. */
+function Steps({
   downloads,
   windowsSigned,
   macosNotarized,
 }: {
-  downloads: readonly { kind: string; file: string }[];
+  downloads: readonly Installer[];
   windowsSigned: boolean;
   macosNotarized: boolean;
 }) {
   const file = (kind: string) => downloads.find((download) => download.kind === kind)?.file;
-  const deb = file("linux_x64_deb");
-  const rpm = file("linux_x64_rpm");
-  const appimage = file("linux_x64_appimage");
   return (
-    <ul>
-      {windowsSigned ? (
-        <li>
-          <strong>Windows.</strong> Both installers are digitally signed. To check the signature,
-          right-click the installer and open Properties, then Digital Signatures. If Windows reports
-          an invalid signature, stop and download the installer again.
-        </li>
-      ) : (
-        <li>
-          <strong>Windows.</strong> SmartScreen says "Windows protected your PC". Choose More info,
-          then Run anyway. Where Smart App Control is on, it may block the installer outright; do
-          not turn it off for Ghost.
-        </li>
-      )}
-      {macosNotarized ? (
-        <li>
-          <strong>macOS.</strong> Open the disk image and drag Ghost into Applications. Apple has
-          notarized the app and disk image.
-        </li>
-      ) : (
-        <li>
-          <strong>macOS.</strong> The first time you open Ghost, macOS refuses. Open System
-          Settings, then Privacy &amp; Security, and choose Open Anyway beside the message about
-          Ghost.
-        </li>
-      )}
-      <li>
-        <strong>Linux.</strong> On Debian and Ubuntu, <code>sudo apt install ./{deb}</code>. On
-        Fedora, <code>sudo dnf install ./{rpm}</code>. Anywhere else,{" "}
-        <code>chmod +x {appimage}</code> and run it.
-      </li>
+    <ul className="page-rows">
+      <Row mark={<SystemGlyph platform="Windows" />} title="Windows">
+        {windowsSigned ? (
+          <p>
+            Both installers are digitally signed. To check the signature, right-click the installer
+            and open Properties, then Digital Signatures. If Windows reports an invalid signature,
+            stop and download the installer again.
+          </p>
+        ) : (
+          <p>
+            SmartScreen says "Windows protected your PC". Choose More info, then Run anyway. Where
+            Smart App Control is on, it may block the installer outright; do not turn it off for
+            Ghost.
+          </p>
+        )}
+      </Row>
+      <Row mark={<SystemGlyph platform="macOS" />} title="macOS">
+        {macosNotarized ? (
+          <p>
+            Open the disk image and drag Ghost into Applications. Apple has notarized the app and
+            disk image.
+          </p>
+        ) : (
+          <p>
+            The first time you open Ghost, macOS refuses. Open System Settings, then Privacy &amp;
+            Security, and choose Open Anyway beside the message about Ghost.
+          </p>
+        )}
+      </Row>
+      <Row mark={<SystemGlyph platform="Linux" />} title="Linux">
+        <dl className="page-commands">
+          <div>
+            <dt>On Debian and Ubuntu</dt>
+            <dd>
+              <code>sudo apt install ./{file("linux_x64_deb")}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>On Fedora</dt>
+            <dd>
+              <code>sudo dnf install ./{file("linux_x64_rpm")}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Anywhere else, then run it</dt>
+            <dd>
+              <code>chmod +x {file("linux_x64_appimage")}</code>
+            </dd>
+          </div>
+        </dl>
+      </Row>
     </ul>
   );
 }
 
 export default function Download() {
   const release = catalog.release;
-  // Only the universal installer covers every architecture on its system.
   const platform = usePlatform();
+  const [on, setOn] = useChosen(platform);
+  // How many were taken: the ghost is glad of each.
+  const [taken, setTaken] = useState(0);
+  const take = () => setTaken((count) => count + 1);
   // Older catalogs lack one or both platform checks.
   const updates = release?.signed === true;
   const windowsSigned = release?.windows_signed === true;
   const macosNotarized = release?.macos_notarized === true;
   const warned = release !== null && release.publisher_signed !== true;
-  const windowsStatus = windowsSigned
-    ? "Windows installers are signed."
-    : "Windows installers are unsigned.";
-  const macStatus = macosNotarized
-    ? "Apple has notarized the Mac app."
-    : "Apple has not notarized the Mac app.";
+  const deb = release?.downloads.find(({ kind }) => kind === "linux_x64_deb")?.file ?? "ghost.deb";
   return (
     <Page
       wide
-      art={<DownloadSketch />}
+      acts={Boolean(release)}
       title="Download Ghost ADE."
       lead={
         release
           ? `Version ${release.version} for Windows, macOS and Linux. Free and MIT licensed.`
           : "Installers for Windows, macOS and Linux are on the way."
       }
+      action={
+        release ? (
+          <ForSystem>{(platform) => <Own platform={platform} onTake={take} />}</ForSystem>
+        ) : null
+      }
     >
       {release?.channel === "staging" ? (
-        <p className="note download-status" role="status">
+        <p className="note page-status" role="status">
           Staging preview. These builds are for release qualification.
         </p>
       ) : null}
-      {warned ? (
-        <p className="note download-status" role="status">
-          {!updates
-            ? "Preview build. These installers are unsigned and do not update themselves."
-            : `${windowsStatus} ${macStatus} Once installed, Ghost updates itself.`}
+      {warned && !updates ? (
+        <p className="note page-status" role="status">
+          Preview build. These installers are unsigned and do not update themselves.
         </p>
       ) : null}
-      <div className="installers">
-        {PLATFORMS.map((os) => {
+      <div className="installers" id="installers" onPointerLeave={() => setOn(null)}>
+        {PLATFORMS.map((os, index) => {
           const files =
             release?.downloads.filter((file) => file.kind.startsWith(os.name.toLowerCase())) ?? [];
           return (
-            <section key={os.name} id={os.name.toLowerCase()} className="installer-group">
-              <div>
-                <h2 className="download-name">
-                  <SystemGlyph platform={os.name} />
-                  {os.name}
-                </h2>
-                <p className="download-sub">{os.architectures}</p>
-              </div>
-              <div>
-                {files.length ? (
-                  files.map((download) => (
+            // biome-ignore lint/a11y/noStaticElementInteractions: The ghost goes along with the hand; nothing depends on it.
+            <section
+              key={os.name}
+              id={os.name.toLowerCase()}
+              className="installer-group"
+              data-on={index === on ? "" : undefined}
+              onPointerEnter={({ pointerType }) => {
+                if (pointerType === "mouse") setOn(index);
+              }}
+              onFocus={() => setOn(index)}
+            >
+              <InstallArt platform={os.name} version={release?.version} deb={deb}>
+                <Perch className="installer-ghost" empty={index !== on} />
+              </InstallArt>
+              <h2 className="heading">
+                <SystemGlyph platform={os.name} />
+                {os.name}
+              </h2>
+              <p className="installer-sub">{os.architectures}</p>
+              {files.length ? (
+                <>
+                  {files.map((download) => (
                     <article className="installer" key={download.kind}>
-                      <div className="installer-heading">
-                        <h3>
-                          {download.label.split(" · ").slice(1).join(" · ") || os.format}{" "}
-                          <span>{download.file.split(".").pop()?.toUpperCase()}</span>
-                        </h3>
-                        <span className="mono">
-                          {(download.bytes / 1024 / 1024).toFixed(1)} MiB
-                        </span>
-                      </div>
+                      <h3>
+                        {SHORT[download.kind] ??
+                          (download.label.split(" · ").slice(1).join(" · ") || os.format)}
+                      </h3>
+                      <p className="installer-facts">{facts(download)}</p>
                       <a
-                        className={
-                          platform === "macOS" && download.kind === "macos_universal_dmg"
-                            ? "btn btn-primary"
-                            : "btn btn-quiet"
-                        }
+                        className="btn btn-quiet"
                         href={counted(download.url)}
                         rel="nofollow"
                         aria-label={`Download ${download.label}`}
+                        onClick={take}
                       >
-                        Download <Arrow />
+                        Download <Arrow direction="down" />
                       </a>
-                      <Disclosure summary="Requirements and SHA-256">
-                        <p>{download.requirements}</p>
-                        <dl className="data-rows">
-                          <div className="data-row">
-                            <dt>Version</dt>
-                            <dd className="mono">{release?.version}</dd>
-                          </div>
-                          <div className="data-row">
-                            <dt>Package</dt>
-                            <dd className="mono">{download.file}</dd>
-                          </div>
-                          <div className="data-row">
-                            <dt>SHA-256</dt>
-                            <dd>
-                              <code className="mono">{download.sha256}</code>
-                            </dd>
-                          </div>
-                        </dl>
-                        <SectionLink className="text-link" href="#before-you-install">
-                          Before you install <Arrow />
-                        </SectionLink>
-                      </Disclosure>
                     </article>
-                  ))
-                ) : (
-                  <div className="installer">
-                    <p>
-                      {os.requirements}. {os.format}.
-                    </p>
-                    <button type="button" className="btn btn-quiet" disabled>
-                      Installer coming soon
-                    </button>
-                    <p>Not published. SHA-256 available with release.</p>
-                  </div>
-                )}
-              </div>
+                  ))}
+                  <Disclosure className="installer-more" summary="Requirements and SHA-256">
+                    <p>{files[0]?.requirements}.</p>
+                    <dl>
+                      {files.map(({ kind, file, sha256 }) => (
+                        <div key={kind}>
+                          <dt className="mono">{file}</dt>
+                          <dd>
+                            <code className="mono">{sha256}</code>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Disclosure>
+                </>
+              ) : (
+                <div className="installer">
+                  <p className="installer-facts">
+                    {os.requirements}. {os.format}.
+                  </p>
+                  <button type="button" className="btn btn-quiet" disabled>
+                    Installer coming soon
+                  </button>
+                  <p>Not published. SHA-256 available with release.</p>
+                </div>
+              )}
             </section>
           );
         })}
+        <Roost on={on} glad={taken} />
       </div>
-      <div className="prose-sections">
-        {release ? (
-          <section className="prose prose-section" aria-labelledby="release-notes">
-            <h2 id="release-notes">Release notes · {release.version}</h2>
-            <p className="note">
-              <time dateTime={release.pub_date}>{release.pub_date.slice(0, 10)}</time>
-            </p>
-            <p className="release-notes">{release.notes}</p>
-            <a className="text-link" href={release.checksums_url}>
-              All SHA-256 checksums <Arrow direction="up-right" />
-            </a>
-          </section>
-        ) : null}
-        <section className="prose prose-section" aria-labelledby="before-you-install">
-          <h2 id="before-you-install">Before you install</h2>
-          <p>
-            {!release
-              ? "Installers, checksums, and versioned release notes will appear here together. There is no public download to verify yet."
-              : updates
-                ? "Before installing, compare the file’s checksum with the value under Requirements and SHA-256. Ghost verifies the signature of each subsequent update."
-                : "Compare the downloaded file's SHA-256 checksum with the value under Requirements and SHA-256 before installing. It is the only check these builds have."}
-          </p>
-          {warned && release ? (
+      {warned && release ? (
+        <Part
+          id="before-you-install"
+          title="Before you install"
+          lead={
             <>
+              {updates ? (
+                <Ticks
+                  lines={[
+                    windowsSigned
+                      ? "Windows installers are signed."
+                      : "Windows installers are unsigned.",
+                    macosNotarized
+                      ? "Apple has notarized the Mac app."
+                      : "Apple has not notarized the Mac app.",
+                    "Once installed, Ghost updates itself.",
+                  ]}
+                />
+              ) : null}
+              <p>
+                {updates ? "Before installing, compare" : "Compare"} the file’s checksum with the
+                value under Requirements and <span className="unbroken">SHA-256</span>
+                {updates
+                  ? ". Ghost verifies the signature of each subsequent update."
+                  : " before installing. It is the only check these builds have."}
+              </p>
               <p>
                 Each installer is built from <a href={REPOSITORY}>the public source</a> by its own
                 workflow.{" "}
@@ -234,21 +354,53 @@ export default function Download() {
                   ? "Ghost shows Update when a new version is ready."
                   : "They do not update themselves: come back here for a newer one."}
               </p>
-              <InstallSteps
-                downloads={release.downloads}
-                windowsSigned={windowsSigned}
-                macosNotarized={macosNotarized}
-              />
+              <a className="text-link" href={release.checksums_url}>
+                All SHA-256 checksums <Arrow direction="up-right" />
+              </a>
             </>
-          ) : (
+          }
+        >
+          <Steps
+            downloads={release.downloads}
+            windowsSigned={windowsSigned}
+            macosNotarized={macosNotarized}
+          />
+        </Part>
+      ) : (
+        <Part id="before-you-install" title="Before you install">
+          <p>
+            {release
+              ? "Before installing, compare the file’s checksum with the value under Requirements and SHA-256. Ghost verifies the signature of each subsequent update."
+              : "Installers, checksums, and versioned release notes will appear here together. There is no public download to verify yet."}
+          </p>
+          <p>
+            Preview builds may be unsigned. Review the source and build provenance before running
+            one. If your system blocks a build, stop and report the exact warning. Do not disable
+            operating-system security protections.
+          </p>
+          {release ? (
+            <a className="text-link" href={release.checksums_url}>
+              All SHA-256 checksums <Arrow direction="up-right" />
+            </a>
+          ) : null}
+        </Part>
+      )}
+      {release ? (
+        <Part
+          id="release-notes"
+          title={`New in ${release.version}`}
+          lead={
             <p>
-              Preview builds may be unsigned. Review the source and build provenance before running
-              one. If your system blocks a build, stop and report the exact warning. Do not disable
-              operating-system security protections.
+              <time dateTime={release.pub_date}>{day(release.pub_date)}</time>
             </p>
-          )}
-        </section>
-      </div>
+          }
+        >
+          <p className="release-notes">{release.notes}</p>
+          <a className="text-link" href="/changelog">
+            Every change <Arrow />
+          </a>
+        </Part>
+      ) : null}
     </Page>
   );
 }

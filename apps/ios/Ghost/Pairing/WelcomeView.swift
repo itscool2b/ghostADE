@@ -7,31 +7,64 @@ import UniformTypeIdentifiers
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var arrived = false
+    @State private var cue = GhostCue()
+    @State private var taps = 0
 
     var body: some View {
+        GeometryReader { space in
+            ScrollView {
+                welcome.frame(minHeight: space.size.height)
+            }
+            // It fills the screen, and scrolls only once large text needs more than that.
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(style.window.ignoresSafeArea())
+        .onAppear { arrived = true }
+    }
+
+    private var welcome: some View {
         VStack(spacing: 0) {
-            Spacer()
-            // The wing flies in once: this is setup, the one place it moves.
-            GhostLogo()
-                .fill(style.fg1)
-                .aspectRatio(1044 / 440, contentMode: .fit)
-                .frame(width: 148)
-                .offset(x: arrived || reduceMotion ? 0 : -60, y: arrived || reduceMotion ? 0 : 24)
-                .opacity(arrived ? 1 : 0)
-                .accessibilityLabel("Ghost")
-                .padding(.bottom, 36)
-            Text("Ghost on your iPhone")
-                .ghostFont(.statement)
+            Spacer(minLength: 24)
+            // It pops out of the air, and the words come up under it. A tap has it twirl; the next
+            // has it pop out and in again.
+            LivingGhost(cue: cue, arriving: true)
+                .frame(width: 112, height: 112 / GhostLogo.aspectRatio)
+                .contentShape(.rect)
+                .onTapGesture {
+                    if taps.isMultiple(of: 2) { cue.twirl() } else { cue.pop() }
+                    taps += 1
+                }
+                .accessibilityHidden(true)
+                .padding(.bottom, 28)
+            // Two lines on every iPhone, and the line under them in two halves: broken here, not
+            // wherever the screen ends.
+            Text("Ghost on\nyour iPhone")
+                .ghostFont(.opening)
                 .foregroundStyle(style.fg1)
                 .multilineTextAlignment(.center)
-            Text("Follow and steer the agents on your computer.")
-                .ghostFont(.prose)
+                .accessibilityLabel("Ghost on your iPhone")
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(ComingUp(arrived: arrived, delay: 0.45))
+            Text("Follow and steer the agents\non your computer.")
+                .ghostFont(.ui(16))
                 .foregroundStyle(style.fg2)
                 .multilineTextAlignment(.center)
-                .padding(.top, 8)
-            Spacer()
+                .accessibilityLabel("Follow and steer the agents on your computer.")
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+                .modifier(ComingUp(arrived: arrived, delay: 0.55))
+            Spacer(minLength: 32)
+            actions.modifier(ComingUp(arrived: arrived, delay: 0.7))
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
             VStack(spacing: 12) {
                 ProminentButton(title: "Scan pairing code", systemImage: "qrcode.viewfinder") {
                     model.scanning = true
@@ -42,39 +75,48 @@ struct WelcomeView: View {
                         .foregroundStyle(style.fg3)
                     PasteLinkButton()
                 }
-                .padding(.vertical, 4)
                 if model.backend.mock != nil {
                     QuietButton(title: "Use the demo computer", systemImage: "desktopcomputer") {
                         Task { await model.pairDemo() }
                     }
                 }
             }
-            Text("On your computer: Ghost Settings, Remote access, Pair a device.")
+            Text("On your computer:\nGhost Settings, Remote access, Pair a device.")
                 .ghostFont(.meta)
                 .foregroundStyle(style.fg3)
                 .multilineTextAlignment(.center)
+                .accessibilityLabel("On your computer: Ghost Settings, Remote access, Pair a device.")
                 .padding(.top, 18)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .frame(maxWidth: 520)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(style.window.ignoresSafeArea())
-        .onAppear {
-            withAnimation(.spring(response: 0.9, dampingFraction: 0.82).delay(0.1)) { arrived = true }
-        }
+        // The room above and below gives way, never the words: they were cut to a line of their two.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Comes up into its place under the ghost, in its turn. Under Reduce Motion it is simply there.
+private struct ComingUp: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let arrived: Bool
+    let delay: Double
+
+    func body(content: Content) -> some View {
+        let there = arrived || reduceMotion
+        content
+            .opacity(there ? 1 : 0)
+            .offset(y: there ? 0 : 14)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.6).delay(delay), value: arrived)
     }
 }
 
 /// Pastes a pairing link from the clipboard without the system asking first: the person taps the
-/// system's own paste control. It is quiet, ink on the raised layer, so the one filled button on
-/// the screen stays the only one, and its label reads in every theme.
+/// system's own paste control. It is quiet, ink on a solid step off the screen, so the one filled
+/// button there stays the only one, and its label reads in every theme.
 struct PasteLinkButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
 
     var body: some View {
-        PasteControl(foreground: UIColor(style.fg1), background: UIColor(style.raised)) { text in
+        PasteControl(foreground: UIColor(style.fg1), background: UIColor(style.row)) { text in
             model.propose(text, pasted: true)
         }
         // The control takes its colours as it is made, so a new look makes a new one.
@@ -112,15 +154,22 @@ private struct PasteControl: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Holder, context: Context) -> CGSize? {
-        let size = uiView.control.intrinsicContentSize
-        return size.width > 0 && size.height > 0 ? size : nil
+        uiView.intrinsicContentSize
     }
 
     /// Holds the control and takes what it pastes: the first piece of text, or a link copied as
     /// an address alone, a pairing link or not.
+    ///
+    /// The control is measured and drawn outside the app, and has no size until that is done, some
+    /// time after it is made. SwiftUI asks once and hears nothing of it: the button had no size and
+    /// was not there. So it has room from the start, stands in the middle of it at its own width and
+    /// no less than a finger needs, and says so when its own size comes or changes.
     final class Holder: UIView {
+        /// The least a finger needs, both ways.
+        private static let finger: CGFloat = 44
         let control: UIPasteControl
         var onPaste: (String) -> Void = { _ in }
+        private var measured = CGSize.zero
 
         init(control: UIPasteControl) {
             self.control = control
@@ -129,11 +178,27 @@ private struct PasteControl: UIViewRepresentable {
             control.translatesAutoresizingMaskIntoConstraints = false
             addSubview(control)
             NSLayoutConstraint.activate([
-                control.leadingAnchor.constraint(equalTo: leadingAnchor),
-                control.trailingAnchor.constraint(equalTo: trailingAnchor),
-                control.topAnchor.constraint(equalTo: topAnchor),
-                control.bottomAnchor.constraint(equalTo: bottomAnchor),
+                control.centerXAnchor.constraint(equalTo: centerXAnchor),
+                control.centerYAnchor.constraint(equalTo: centerYAnchor),
+                control.widthAnchor.constraint(greaterThanOrEqualToConstant: Self.finger),
+                control.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.finger),
             ])
+        }
+
+        override var intrinsicContentSize: CGSize {
+            let size = control.intrinsicContentSize
+            // About what the control measures at this text size, until it says so itself.
+            let text = UIFontMetrics(forTextStyle: .body)
+            let width = size.width > 0 ? size.width : text.scaledValue(for: 88, compatibleWith: traitCollection)
+            return CGSize(width: max(Self.finger, width), height: max(Self.finger, size.height))
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let size = control.intrinsicContentSize
+            guard size != measured else { return }
+            measured = size
+            invalidateIntrinsicContentSize()
         }
 
         @available(*, unavailable)

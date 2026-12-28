@@ -8,7 +8,7 @@ use ghost_process::{
     EnvMap, EnvSource, LaunchSpec, ProcessCwd, ProcessSpawner, ProtocolLog, ResolvedEnv,
     ShutdownPlan, SpawnError, SpawnSpec, SpawnedProcess,
 };
-use ghost_protocol::{Autonomy, PromptPart, StopReason};
+use ghost_protocol::{Autonomy, CHOICE_CHARS, GhostEvent, PromptPart, StopReason, ToolContent};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -58,6 +58,7 @@ pub(super) fn setup() -> SessionSetup {
         native_start: Default::default(),
         autonomy: Autonomy::Ask,
         desired: BTreeMap::new(),
+        expected_model: None,
         timings: DriverTimings::STANDARD,
         client_version: "0.1".into(),
     }
@@ -725,6 +726,40 @@ fn launch_preserves_harness_and_uses_unambiguous_resume_values() {
     );
 }
 
+/// A command cut inside an emoji ends in half of one, which no Rust string can hold. The request is
+/// shown all the same, and what was shown is what runs.
+#[tokio::test(start_paused = true)]
+async fn a_request_with_half_an_emoji_is_asked_and_answered_as_it_was_shown() {
+    use crate::driver::PermissionOutcome;
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    h.end
+        .to_client
+        .send(FakeLine::Line(
+            r#"{"type":"control_request","request_id":"half","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo \ud83d"}}}"#.into(),
+        ))
+        .expect("stdout");
+    let input = json!({"command":"echo \u{fffd}"});
+    loop {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            assert_eq!(request.raw_input, Some(input.clone()));
+            break;
+        }
+    }
+    h.tx.send(DriverCommand::RespondPermission {
+        request_id: "half".into(),
+        outcome: PermissionOutcome::Selected("allow".into()),
+    })
+    .expect("allow");
+    assert_eq!(
+        h.wire().await["response"]["response"]["updatedInput"],
+        input
+    );
+    h.stop().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn permissions_preserve_input_and_withdrawal_ignores_late_answers() {
     use crate::driver::PermissionOutcome;
@@ -771,6 +806,173 @@ async fn permissions_preserve_input_and_withdrawal_ignores_late_answers() {
         timeout(Duration::from_millis(5), h.end.from_client.recv())
             .await
             .is_err()
+    );
+    h.stop().await;
+}
+
+/// A rule too long for its answer gives way before where it would hold does, and stands in full
+/// above it. The command itself needs no second reading.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_lasts_always_says_where_it_holds() {
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    let places = [
+        ("localSettings", "Always allow ", " in this project"),
+        ("userSettings", "Always allow ", " in every project"),
+        ("session", "Allow ", " for this session"),
+    ];
+    let bash = |content: &str| json!({"toolName":"Bash","ruleContent":content});
+    let echo = "echo a && ".repeat(40);
+    let (build, test) = ("npm run build -- ".repeat(12), "npm test -- ".repeat(12));
+    let every = "The rule is this command, and every * in it stands for anything.";
+    // The command, the rules it would allow, what an answer calls them, and the note above it.
+    let cases = [
+        (echo.clone(), vec![bash(&echo)], Some("this command"), None),
+        (
+            format!("{echo} ls *.txt"),
+            vec![bash(&format!("{echo} ls *.txt"))],
+            None,
+            Some(every.to_owned()),
+        ),
+        (
+            format!("{echo} ls"),
+            vec![bash(&echo)],
+            None,
+            Some(format!("The rule in full:\nBash({echo})")),
+        ),
+        (
+            format!("{build} && {test}"),
+            vec![bash(&build), bash(&test)],
+            None,
+            Some(format!("The rules in full:\nBash({build})\nBash({test})")),
+        ),
+        // Another tool's rule is not the command, whatever it reads.
+        (
+            echo.clone(),
+            vec![json!({"toolName":"PowerShell","ruleContent":echo})],
+            None,
+            Some(format!("The rule in full:\nPowerShell({echo})")),
+        ),
+    ];
+    for (at, (command, rules, called, note)) in cases.into_iter().enumerate() {
+        let suggestions: Vec<_> = places
+            .iter()
+            .map(|(place, _, _)| json!({"type":"addRules","behavior":"allow","rules":rules,"destination":place}))
+            .collect();
+        h.send(json!({"type":"control_request","request_id":format!("long{at}"),"request":{"subtype":"can_use_tool","tool_name":"Bash","permission_suggestions":suggestions,"input":{"command":command}}})).await;
+        let request = loop {
+            if let DriverEvent::Permission { request, .. } = h.event().await {
+                break request;
+            }
+        };
+        for (option, (_, allow, place)) in request.options[2..].iter().zip(places) {
+            let label = option.label.as_str();
+            let rule = label
+                .strip_prefix(allow)
+                .and_then(|label| label.strip_suffix(place))
+                .unwrap_or_else(|| panic!("where does it hold? {label}"));
+            match called {
+                Some(called) => assert_eq!(rule, called),
+                None => {
+                    assert!(rule.ends_with('…'), "{label}");
+                    let long = CHOICE_CHARS - 3..=CHOICE_CHARS;
+                    assert!(long.contains(&label.chars().count()), "{label}");
+                }
+            }
+        }
+        // Said once, for all three answers.
+        let notes: Vec<_> = request
+            .content
+            .iter()
+            .map(|entry| match entry {
+                ToolContent::Text { text, .. } => text.clone(),
+                other => panic!("a note: {other:?}"),
+            })
+            .collect();
+        assert_eq!(notes, note.into_iter().collect::<Vec<_>>());
+    }
+    h.stop().await;
+}
+
+/// Whoever allows something for good reads what and where, in Claude's own words for the rule, and
+/// what they choose is what Claude is told. Where Claude names no rule, nothing is guessed.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_lasts_names_its_rule() {
+    use crate::driver::PermissionOutcome;
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    let rule = |rules: Value, destination: &str| json!({"type":"addRules","behavior":"allow","rules":rules,"destination":destination});
+    let tests = json!([{"toolName":"Bash","ruleContent":"npm test:*"}]);
+    let cases = [
+        (
+            rule(tests.clone(), "localSettings"),
+            "Always allow Bash(npm test:*) in this project",
+        ),
+        (
+            rule(tests.clone(), "projectSettings"),
+            "Always allow Bash(npm test:*) in this project",
+        ),
+        (
+            rule(
+                json!([{"toolName":"WebFetch"},{"toolName":"Bash","ruleContent":"git log"}]),
+                "userSettings",
+            ),
+            "Always allow WebFetch, Bash(git log) in every project",
+        ),
+        (
+            rule(
+                json!([{"toolName":"mcp__docs__search","ruleContent":null}]),
+                "session",
+            ),
+            "Allow mcp__docs__search for this session",
+        ),
+        (
+            rule(json!([{"toolName":"Read","ruleContent":""}]), "elsewhere"),
+            "Always allow Read (elsewhere)",
+        ),
+        (
+            json!({"type":"addRules","behavior":"allow","rules":tests}),
+            "Always allow Bash(npm test:*)",
+        ),
+        (rule(json!([]), "session"), "Always allow this rule"),
+        (
+            rule(json!([{"ruleContent":"npm test"}]), "session"),
+            "Always allow this rule",
+        ),
+        (
+            rule(
+                json!([{"toolName":"Bash","ruleContent":{"prefix":"npm"}}]),
+                "localSettings",
+            ),
+            "Always allow this rule",
+        ),
+        (
+            json!({"type":"addRules","behavior":"allow"}),
+            "Always allow this rule",
+        ),
+    ];
+    let suggestions: Vec<_> = cases.iter().map(|(suggestion, _)| suggestion).collect();
+    h.send(json!({"type":"control_request","request_id":"lasts","request":{"subtype":"can_use_tool","tool_name":"Bash","permission_suggestions":suggestions,"input":{"command":"npm test"}}})).await;
+    let request = loop {
+        if let DriverEvent::Permission { request, .. } = h.event().await {
+            break request;
+        }
+    };
+    let labels: Vec<_> = request.options[2..].iter().map(|o| &o.label[..]).collect();
+    let named: Vec<_> = cases.iter().map(|(_, label)| *label).collect();
+    assert_eq!(labels, named);
+    h.tx.send(DriverCommand::RespondPermission {
+        request_id: "lasts".into(),
+        outcome: PermissionOutcome::Selected(request.options[4].option_id.clone()),
+    })
+    .expect("answer");
+    assert_eq!(
+        h.wire().await["response"]["response"]["updatedPermissions"],
+        json!([cases[2].0])
     );
     h.stop().await;
 }
@@ -932,6 +1134,67 @@ fn with_settings(mut setup: SessionSetup, config: &std::path::Path) -> SessionSe
         .set_env
         .push(("CLAUDE_CONFIG_DIR".into(), config.as_os_str().to_owned()));
     setup
+}
+
+/// The plan Claude keeps has a name of chance words, so it is called the plan, by its call, by a
+/// request for it and by a subagent that reads it. It is where this chat's Claude keeps its
+/// settings, which on an added account is a folder of another name. A project's own folder of
+/// plans holds files like any other.
+#[tokio::test(start_paused = true)]
+async fn the_plan_claude_keeps_is_known_by_where_this_chats_claude_keeps_it() {
+    let account = tempfile::tempdir().expect("an account's folder");
+    let plan = account.path().join("plans").join("a-quiet-owl.md");
+    let mut h = Harness::start_with(with_settings(setup(), account.path())).await;
+    h.ready().await;
+    h.prompt();
+    h.wire().await;
+    let write = json!({"file_path":plan,"content":"# Ship it"});
+    let theirs = json!({"file_path":"/repo/.claude/plans/feature.md","content":""});
+    h.send(json!({"type":"assistant","uuid":"u1","message":{"id":"m1","role":"assistant","content":[
+        {"type":"tool_use","id":"own","name":"Write","input":write},
+        {"type":"tool_use","id":"theirs","name":"Write","input":theirs},
+        {"type":"tool_use","id":"task","name":"Task","input":{"description":"Look it over","prompt":"..."}}
+    ]}}))
+    .await;
+    h.send(json!({"type":"assistant","uuid":"u2","parent_tool_use_id":"task","message":{"id":"m2","role":"assistant","content":[
+        {"type":"tool_use","id":"reads","name":"Read","input":{"file_path":plan}}
+    ]}}))
+    .await;
+    h.send(
+        json!({"type":"control_request","request_id":"asks","request":{
+            "subtype":"can_use_tool","tool_name":"Write","display_name":"Write","input":write
+        }}),
+    )
+    .await;
+    let mut called = Vec::new();
+    loop {
+        match h.event().await {
+            DriverEvent::Event {
+                event: GhostEvent::ToolCall(call),
+                ..
+            } => called.push(call.title),
+            DriverEvent::Event {
+                event: GhostEvent::TaskStep { step, .. },
+                ..
+            } => called.push(step.title),
+            DriverEvent::Permission { request, .. } => {
+                called.push(request.title);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(
+        called,
+        [
+            "Write the plan",
+            "Write feature.md",
+            "Look it over",
+            "Read the plan",
+            "Write the plan"
+        ]
+    );
+    h.stop().await;
 }
 
 /// Where the person's settings cannot be found, an ask rule cannot be ruled out: a command made

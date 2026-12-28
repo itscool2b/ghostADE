@@ -42,6 +42,11 @@ export function covered(page: Box, root: ParentNode = document, ignore?: Element
   return false;
 }
 
+/** Whether the focus of Ghost's own page is in something open over other content. */
+export function focusFloats(root: Document = document): boolean {
+  return Boolean(root.activeElement?.closest(FLOATING));
+}
+
 function isModal(dialog: HTMLDialogElement): boolean {
   try {
     return dialog.matches(":modal");

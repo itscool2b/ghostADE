@@ -33,7 +33,7 @@ Software Factory is an experiment you turn on, and you decide when the job is re
 
 The [capture script](../../apps/web/scripts/product-images.mjs) uses the real desktop
 components and remote browser client with public fixture data. It saves seventeen WebPs,
-including four narrow details, and a 1200 by 630 link preview. The [image register](../../apps/web/app/product-images.json)
+including four narrow details, and a 1200 by 630 link preview. The image register (`apps/web/app/product-images.json`)
 has the measured pixel sizes. Reproduce the captures with the [web instructions](../../apps/web/README.md).
 No private session, native app window or real customer account appears in them.
 
@@ -85,7 +85,7 @@ interval at or below 16.8 ms. One frame in the opening took 50 ms.
 ## Follow-up, 16 December
 
 The owner reviewed the uncropped preview and asked for a quieter finish before shipping.
-We compared both [references](reference-audit.md) beside the preview at 1440 and 390 CSS
+We compared both [references](reference-history.md) beside the preview at 1440 and 390 CSS
 pixels. The new opening has one action. A single fold carries the wing. The photographs
 and devices rest while the line travels, the sorter turns less and the reel shows one jump.
 The closing statement and the installer rows have their own space.

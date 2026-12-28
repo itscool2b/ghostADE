@@ -3,10 +3,17 @@
  * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
  * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
- * waits on a permission), `chat-idle`, `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
- * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer).
+ * waits on a permission), `chat-questions` (one that waits on a question; `&ask=plan` and
+ * `&ask=confirm` on one of several paragraphs, `&ask=several` on two at once, one of them without
+ * choices, `&ask=form` on a form with every kind of field, and `&ask=own-form` on an agent's own),
+ * `chat-idle`, `chat-live`, `chat-error`, `chat-images`, `chat-empty`, and
+ * `chat-asking` and `chat-answered` (the desktop preview's own chat, before and after an answer;
+ * `&ask=` waits on another request, by its name in the desktop's dev/requests.ts), and
+ * `chat-outcomes` (one whose agent asked before each step, with what became of every request).
  * Nothing connects anywhere, nothing is stored, and every action that would reach a computer is
- * refused.
+ * refused. Only a chat of the list opens and closes again, made up here, so the way in and the way
+ * back can be looked at. What happens on the computer meanwhile is played from
+ * `window.remoteFixture`.
  * The page loads this module in development only (pages/remote.tsx), so no build ships it.
  */
 import type {
@@ -14,10 +21,16 @@ import type {
   GhostEvent,
   ProjectFolder,
   ProjectSummary,
+  ResolvedBy,
   SessionStatus,
+  UiAnswer,
+  UiField,
+  UiFieldKind,
+  UiPrompt,
   WorkspaceChat,
 } from "../../../desktop/src/bindings";
-import { layoutTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
+import { LONG_CONFIRM, OWN_FORM, PLAN_QUESTION } from "../../../desktop/src/dev/requests";
+import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/sidebarChat";
 import { ev, numbered, snapshot } from "../../../desktop/src/lib/chat/testing";
 import { applyEntries, emptyTranscript } from "../../../desktop/src/lib/chat/transcript";
 import type { OpenChat, Phase, RemoteClient, State } from "./client";
@@ -129,7 +142,7 @@ function factoryChat(): OpenChat {
 }
 
 /** The chat the desktop's preview opens on, which the website shows on both screens at once. */
-function sidebarChat(answered: boolean): OpenChat {
+function sidebarChat(answered: boolean, next: readonly GhostEvent[]): OpenChat {
   const { chat: summary } = chat(
     "sidebar",
     "Make the sidebar easier to scan",
@@ -138,7 +151,7 @@ function sidebarChat(answered: boolean): OpenChat {
     1,
     !answered,
   );
-  const events = [...sidebarTurn(), ...layoutTurn(answered)];
+  const events = [...sidebarTurn(), ...next];
   return {
     id: summary.id,
     snapshot: snapshot(summary.id, { chat: summary, open_turn_id: answered ? null : "next" }),
@@ -216,6 +229,203 @@ function openChat(empty: boolean): OpenChat {
     id: summary.id,
     snapshot: snapshot(summary.id, { chat: summary, open_turn_id: empty ? null : "t1" }),
     transcript: applyEntries(emptyTranscript(null), entries),
+    hasMore: false,
+    loadingEarlier: false,
+  };
+}
+
+/** Every kind of field there is, as an MCP server asks for them. */
+function everyField(): UiPrompt {
+  const text = { type: "text", format: null, min_length: null, max_length: null, default: null };
+  const number = { type: "number", integer: false, minimum: null, maximum: null, default: null };
+  const choice = { type: "choice", multiple: false, min_items: null, max_items: null, default: [] };
+  const field = (
+    id: string,
+    label: string,
+    kind: object,
+    more: Partial<Pick<UiField, "description" | "required">> = {},
+  ): UiField => ({
+    id,
+    label,
+    description: null,
+    required: false,
+    ...more,
+    kind: kind as UiFieldKind,
+  });
+  return {
+    type: "form",
+    message: "Set up the preview",
+    source: "deploy",
+    fields: [
+      field(
+        "name",
+        "Project name",
+        { ...text, min_length: 2, max_length: 40 },
+        { description: "Lowercase letters and dashes.", required: true },
+      ),
+      field(
+        "region",
+        "Region",
+        { ...choice, options: ["Ireland", "Virginia", "Tokyo"] },
+        { required: true },
+      ),
+      field("copies", "Copies", { ...number, integer: true, minimum: 1, maximum: 5, default: 2 }),
+      field("memory", "Memory in GB", { ...number, minimum: 0.5 }),
+      field("offset", "Hours from UTC", number),
+      field(
+        "tell",
+        "Email me when it is live",
+        { type: "boolean", default: null },
+        { description: "One message, and no more." },
+      ),
+      field("mail", "Email", { ...text, format: "email" }),
+      field(
+        "hook",
+        "Which address should it call once the preview is live and every one of its checks has passed?",
+        { ...text, format: "uri" },
+      ),
+      field("until", "Take it down on", { ...text, format: "date" }),
+      field("at", "Publish at", {
+        ...text,
+        format: "date_time",
+        default: "2026-11-05T08:30:00.000Z",
+      }),
+      field(
+        "watch",
+        "What should it watch?",
+        {
+          ...choice,
+          options: ["Errors", "Load times", "Visits"],
+          multiple: true,
+          min_items: 1,
+          max_items: 2,
+          default: [0],
+        },
+        { description: "One or two.", required: true },
+      ),
+      field(
+        "words",
+        "Words for the team",
+        {
+          ...text,
+          default: "The preview is up.\nIt goes away on Friday.\n\nSay so if you need it longer.",
+        },
+        { required: true },
+      ),
+    ],
+  };
+}
+
+/** The same chat, waiting on a question with choices instead, after five that wait no longer. */
+function questionsChat(ask: string | null): OpenChat {
+  const summary = CHATS[0]?.chat as ChatSummary;
+  const asked = (id: string, what: string | UiPrompt, ...end: [UiAnswer | null, ResolvedBy]) => {
+    const prompt = typeof what === "string" ? { type: "confirm", message: what } : what;
+    return [
+      { type: "ui_request", request_id: id, prompt } as GhostEvent,
+      ev.questionResolved(id, ...end),
+    ];
+  };
+  const form: UiPrompt = {
+    type: "form",
+    message: "Where should the preview go?",
+    source: "deploy",
+    fields: [
+      {
+        id: "name",
+        label: "Project name",
+        description: null,
+        required: true,
+        kind: { type: "text", format: null, min_length: null, max_length: null, default: null },
+      },
+      {
+        id: "mail",
+        label: "Email me when it is live",
+        description: null,
+        required: false,
+        kind: { type: "boolean", default: null },
+      },
+    ],
+  };
+  const link: UiPrompt = {
+    type: "link",
+    message: "Sign in to publish the preview.",
+    source: "deploy",
+    url: "https://example.com/login/device",
+  };
+  const several: UiPrompt = {
+    type: "questions",
+    message: "Two things before I start",
+    questions: [
+      {
+        id: "name",
+        header: "Name",
+        question: "What should the package be called?",
+        options: [],
+        multi_select: false,
+        allow_free_text: true,
+      },
+      {
+        id: "where",
+        header: "Places",
+        question: "Where should it be used?",
+        options: [
+          { label: "In the app", description: "" },
+          { label: "On the site", description: "" },
+        ],
+        multi_select: true,
+        allow_free_text: true,
+      },
+    ],
+  };
+  const filled: UiAnswer = {
+    type: "form",
+    accept: true,
+    values: [{ id: "name", value: { type: "text", text: "orbit" } }],
+  };
+  const events: GhostEvent[] = [
+    ev.turnStarted("t1"),
+    ev.user("u1", prompt),
+    ...asked("tests", "Run the frame tests after the fix?", { type: "confirm", yes: true }, "user"),
+    ...asked("bar", "Change the scroll bar as well?", null, "user"),
+    ...asked("pace", "Keep the old pacer beside it?", null, "agent"),
+    ...asked("form", form, filled, "user"),
+    ...asked("link", link, { type: "confirm", yes: false }, "user"),
+    {
+      type: "ui_request",
+      request_id: "q1",
+      prompt: {
+        plan: PLAN_QUESTION,
+        confirm: LONG_CONFIRM,
+        several,
+        form: everyField(),
+        "own-form": OWN_FORM,
+      }[ask ?? ""] ?? {
+        type: "questions",
+        message: "One choice before I start",
+        questions: [
+          {
+            id: "where",
+            header: "Pacer",
+            question: "Where should the pacer live?",
+            options: [
+              { label: "In the scroll handler", description: "The smallest change." },
+              { label: "In a shared clock", description: "Every surface takes its frames there." },
+            ],
+            multi_select: false,
+            allow_free_text: true,
+          },
+        ],
+      },
+    } as GhostEvent,
+  ];
+  return {
+    id: summary.id,
+    snapshot: snapshot(summary.id, { chat: summary, open_turn_id: "t1" }),
+    transcript: applyEntries(
+      emptyTranscript(null),
+      numbered(events.map((event) => ["t1", event] as const)),
+    ),
     hasMore: false,
     loadingEarlier: false,
   };
@@ -370,6 +580,13 @@ function phaseOf(view: string | null): Phase {
   }
 }
 
+/** One of the list's chats, open: the first waits on a permission, the rest have had their answer. */
+function listed(id: string): OpenChat {
+  if (id === CHATS[0]?.chat.id) return openChat(false);
+  const summary = CHATS.find((entry) => entry.chat.id === id)?.chat as ChatSummary;
+  return { ...activity("chat-idle"), id, snapshot: snapshot(id, { chat: summary }) };
+}
+
 export function fixtureClient(search: URLSearchParams): RemoteClient {
   const appearance = search.get("appearance");
   const view = search.get("view");
@@ -378,15 +595,22 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       ? openChat(view === "chat-empty")
       : view === "chat-factory"
         ? factoryChat()
-        : view === "chat-asking" || view === "chat-answered"
-          ? sidebarChat(view === "chat-answered")
-          : view?.startsWith("chat-")
-            ? activity(view)
-            : null;
+        : view === "chat-questions"
+          ? questionsChat(search.get("ask"))
+          : view === "chat-asking" || view === "chat-answered"
+            ? sidebarChat(
+                view === "chat-answered",
+                layoutTurn(view === "chat-answered", search.get("ask")),
+              )
+            : view === "chat-outcomes"
+              ? sidebarChat(true, outcomesTurn())
+              : view?.startsWith("chat-")
+                ? activity(view)
+                : null;
   if (open && view === "chat-empty") {
     open.snapshot.chat = { ...open.snapshot.chat, status: "ready", needs_attention: false };
   }
-  const state: State = {
+  let state: State = {
     phase: phaseOf(view),
     deviceId: "fixture-device",
     hosts: [
@@ -417,9 +641,40 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     throw new Error("This is a fixture: no computer is connected.");
   };
   const nothing = () => {};
+  const listeners = new Set<() => void>();
+  const change = (next: Partial<State>) => {
+    state = { ...state, ...next };
+    for (const tell of listeners) tell();
+  };
+  /** A chat that was open opens again as it was left. */
+  const left = new Map<string, OpenChat>();
+  const show = (chat: OpenChat | null) => {
+    if (state.chat) left.set(state.chat.id, state.chat);
+    change({ chat });
+  };
+  let seq = 1000;
+  const hears = (event: GhostEvent) => {
+    const chat = state.chat;
+    if (!chat) return;
+    const transcript = applyEntries(chat.transcript, numbered([["t1", event]], seq++));
+    change({ chat: { ...chat, transcript } });
+  };
+  /** What happens on the computer, by hand, and what it was told. */
+  const computer = {
+    answers: [] as { request: string; answer: UiAnswer | null }[],
+    says: (text: string) => hears(ev.message(`said-${seq}`, text)),
+    asks: (prompt: UiPrompt) => hears({ type: "ui_request", request_id: `asked-${seq}`, prompt }),
+    settles: (request: string, answer: UiAnswer | null) =>
+      hears(ev.questionResolved(request, answer)),
+    away: (away: boolean) => change({ phase: { name: away ? "away" : "ready" } }),
+  };
+  Object.assign(window, { remoteFixture: computer });
   const stub = {
     getState: () => state,
-    subscribe: () => nothing,
+    subscribe: (tell: () => void) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
     start: async () => {},
     pair: async () => {},
     stop: nothing,
@@ -427,8 +682,8 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     use: nothing,
     forget: refuse,
     discard: refuse,
-    open: refuse,
-    close: nothing,
+    open: async (id: string) => show(left.get(id) ?? listed(id)),
+    close: () => show(null),
     create: refuse,
     send: refuse,
     options: async () => ({
@@ -467,7 +722,10 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     follow: refuse,
     interrupt: refuse,
     permission: refuse,
-    answer: refuse,
+    answer: async (_chat: string, request: string, answer: UiAnswer | null) => {
+      computer.answers.push({ request, answer });
+      return refuse();
+    },
     loadEarlier: refuse,
   };
   // The page only calls the methods above; the client's sealed channel is never built.

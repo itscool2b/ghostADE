@@ -20,47 +20,34 @@
  * Usage: node scripts/check-project.mjs [--engines chromium,webkit]
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import AxeBuilder from "@axe-core/playwright";
-import { chromium, webkit } from "playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
+import { chromium, engineList, webkit } from "./engines.mjs";
+import { patience } from "./patience.mjs";
+import { previewServer } from "./preview-server.mjs";
+import { uncaught } from "./uncaught.mjs";
+import { whole } from "./whole.mjs";
 
 const { values } = parseArgs({
-  options: { engines: { type: "string", default: "chromium,webkit" } },
+  options: { engines: { type: "string", default: engineList() } },
 });
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(import.meta.url);
-const origin = "http://127.0.0.1:1490";
 const out = resolve(app, "../../target/project-browser");
-const server = spawn(
-  process.execPath,
-  [
-    resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js"),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "1490",
-    "--strictPort",
-  ],
-  { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-);
-let output = "";
-for (const stream of [server.stdout, server.stderr])
-  stream.on("data", (part) => {
-    output = (output + part).slice(-8192);
-  });
+const server = await previewServer();
+const origin = server.url;
 
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+/**
+ * Presses a button once the page stands. The page grows to a form that opens in it, and what is under
+ * the form is not in sight yet, or still moves: a person looks for it first, a press from here does not.
+ */
+const press = async (button) => {
+  await settled(button.page());
+  await button.click();
+};
 // Contrast is read on what has finished drawing: a page still rolling up is part transparent.
 const axe = async (page, what) => {
   await settled(page);
@@ -79,6 +66,29 @@ const focused = (page) =>
   page.evaluate(() => {
     const active = document.activeElement;
     return active?.getAttribute("data-testid") ?? active?.tagName ?? "";
+  });
+/** Whether what has focus shows a ring. */
+const ringed = (page) => page.evaluate(() => document.activeElement.matches(":focus-visible"));
+/** What cuts off the ring of what has focus, and by how much. */
+const cuts = (page) =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    const box = at.getBoundingClientRect();
+    const style = getComputedStyle(at);
+    const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+    const found = [];
+    for (let over = at.parentElement; over; over = over.parentElement) {
+      if (getComputedStyle(over).overflow === "visible") continue;
+      const room = over.getBoundingClientRect();
+      const past = Math.max(
+        room.left - box.left,
+        room.top - box.top,
+        box.right - room.right,
+        box.bottom - room.bottom,
+      );
+      if (past + reach > 0.5) found.push(`${over.className || over.tagName}: ${past + reach}px`);
+    }
+    return found;
   });
 /** Waits until a locator matches exactly `count` elements. */
 const counts = async (locator, count, what) => {
@@ -125,16 +135,6 @@ const paste = async (page, field, before, pasted) => {
 
 try {
   await mkdir(out, { recursive: true });
-  let ready = false;
-  for (let i = 0; i < 150; i++) {
-    if (server.exitCode !== null) throw new Error(output);
-    try {
-      ready = (await fetch(origin)).ok;
-    } catch {}
-    if (ready) break;
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  assert.ok(ready, output);
   const launchers = { chromium, webkit };
   for (const engine of values.engines.split(",")) {
     const launcher = launchers[engine];
@@ -147,8 +147,9 @@ try {
           colorScheme: scheme,
         });
         const page = await context.newPage();
+        patience(page);
         const errors = [];
-        page.on("pageerror", (error) => errors.push(error.message));
+        uncaught(page, errors);
         await page.route("**/*", (route) =>
           new URL(route.request().url()).hostname === "127.0.0.1"
             ? route.continue()
@@ -216,12 +217,20 @@ try {
           return el.scrollTop;
         });
         assert.ok(offset > 0);
+        // Its rows go under the line over it: one was cut in half in the air below that line.
+        const [above, list] = await Promise.all(
+          [".chat-nav-actions", ".chat-project-scroll"].map((part) =>
+            sidebar.locator(part).boundingBox(),
+          ),
+        );
+        assert.ok(Math.abs(above.y + above.height - list.y) < 1, "the list ends short of the line");
         await sidebar.getByRole("button", { name: "Search", exact: true }).click();
         await page.getByRole("combobox", { name: "Search and commands" }).fill("New project");
         await page.getByRole("option", { name: /^New project/ }).click();
         await createProject("Z");
         await heading.click();
-        await page.getByTestId("project-empty").waitFor();
+        // What an empty page is waiting for is its one filled button.
+        await page.getByTestId("project-empty").locator(".g-button-primary").waitFor();
         assert.equal(await words(page.locator(".project-panel-name")), "Z");
         await page.keyboard.press("Escape");
         await page.getByTestId("project-panel").waitFor({ state: "hidden" });
@@ -377,7 +386,7 @@ try {
         await axe(page, `${engine} ${scheme}: the question before closing`);
         await page.getByTestId("overlay-keep").click();
         assert.equal(await page.getByTestId("project-env-name").inputValue(), "SENTRY_AUTH_TOKEN");
-        await page.getByTestId("project-env-save").click();
+        await press(page.getByTestId("project-env-save"));
         await counts(variables, 4, "added");
         await reads(message, "Added SENTRY_AUTH_TOKEN. Agents in ghost get it.", "added");
         assert.equal(await page.getByTestId("project-env-form").count(), 0);
@@ -391,7 +400,7 @@ try {
         assert.equal(await focused(page), "project-env-value");
         await page.getByTestId("project-env-value").fill("production");
         assert.equal(await words(page.getByTestId("project-env-save")), "Replace");
-        await page.getByTestId("project-env-save").click();
+        await press(page.getByTestId("project-env-save"));
         await reads(message, "Replaced NODE_ENV. Agents in ghost get the new value.", "replaced");
         assert.match(await words(nodeEnv), /production/);
 
@@ -410,7 +419,7 @@ try {
         await pasted.fill("API_URL=https://example.test\nWEBHOOK_SECRET=made-up-for-this-check");
         assert.equal(await words(page.getByTestId("project-env-paste-add")), "Add 2 variables");
         assert.equal(await filled(page), 1, "pasting adds no second filled button");
-        await page.getByTestId("project-env-paste-add").click();
+        await press(page.getByTestId("project-env-paste-add"));
         await counts(variables, 5, "pasted");
         await reads(
           message,
@@ -438,7 +447,7 @@ try {
         await reads(page.getByTestId("project-settings-message"), "Not saved yet.", "unsaved");
         assert.equal(await save.isDisabled(), false);
         assert.equal(await filled(page), 1, "Save is the one filled button");
-        await page.getByTestId("project-settings-discard").click();
+        await press(page.getByTestId("project-settings-discard"));
         assert.equal(await nameField.inputValue(), "ghost");
         await nameField.fill("ghost app");
         // Closing with it unsaved asks, on the Settings tab.
@@ -455,7 +464,7 @@ try {
           "the question is asked where the edit is",
         );
         await page.getByTestId("overlay-keep").click();
-        await save.click();
+        await press(save);
         await reads(page.getByTestId("project-settings-message"), "Saved.", "saved");
         await reads(panel.locator(".overlay-head h2"), "ghost app", "the title follows the name");
         await settled(page);
@@ -492,6 +501,28 @@ try {
         await page.getByTestId("project-folder-instructions").click();
         await page.waitForFunction(() => document.body.dataset.instructionsFor !== undefined);
         assert.equal(await dataset(page, "instructionsFor"), "folder-ghost");
+        // The review of a kept worktree opens under its row, and is brought into view there.
+        await page.goto(`${origin}/?preview=project-settings&theme=${scheme}`);
+        const kept = page.getByRole("region", { name: "Retained worktrees" });
+        const review = kept.getByRole("button", { name: "Review recovery" });
+        await review.waitFor();
+        await settled(page);
+        await review.evaluate((button) =>
+          button.scrollIntoView({ block: "end", behavior: "instant" }),
+        );
+        await review.click();
+        await whole(kept.getByRole("button", { name: "Apply reviewed recovery" }));
+        // Reached by the keyboard, the page's top edge lights from side to side: no card covers it.
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        const edge = await page.locator(".overlay-page").evaluate((node) => {
+          node.focus({ focusVisible: true });
+          const style = getComputedStyle(node);
+          return { lit: style.borderTopColor, width: style.borderTopWidth, shade: style.boxShadow };
+        });
+        assert.notEqual(edge.lit, "rgba(0, 0, 0, 0)", "the page's edge lights for the keyboard");
+        assert.equal(edge.width, "2px");
+        assert.equal(edge.shade, "none");
         await page.setViewportSize({ width: 1280, height: 800 });
 
         // Software Factory on the Overview, while the experiment is on.
@@ -501,6 +532,9 @@ try {
           await words(page.getByTestId("project-factory-open")),
           "Open coordinator chat",
         );
+        // The page grows to its numbers as they arrive: a press before that has to scroll it first, and
+        // the button moves away under the press.
+        await whole(page.getByTestId("project-factory-open"));
         await page.getByTestId("project-factory-open").click();
         // Return directly to the one existing coordinator.
         await page.waitForFunction(() => document.body.dataset.openedChat !== undefined);
@@ -539,9 +573,21 @@ try {
         const chatPanel = page.getByTestId("project-panel");
         await chatPanel.waitFor();
         assert.equal(await words(chatPanel.locator(".overlay-head h2")), "Client portal");
-        await page.keyboard.press("Escape");
+        // A ring is for the keyboard: a press shows none, on the page or on the name after it.
+        assert.equal(await ringed(page), false, "the page opened with a press has a ring");
+        await chatPanel.getByRole("button", { name: "Close Client portal" }).click();
         await counts(chatPanel, 0, "the page closes");
         assert.equal(await focused(page), "chat-header-project", "focus goes back to the name");
+        assert.equal(await ringed(page), false, "the name has a ring after a press");
+        await page.keyboard.press("Enter");
+        await chatPanel.waitFor();
+        assert.equal(await ringed(page), true, "the page opened with a key has no ring");
+        await page.keyboard.press("Escape");
+        await counts(chatPanel, 0, "and closes on Escape");
+        assert.equal(await focused(page), "chat-header-project", "focus goes back once more");
+        assert.equal(await ringed(page), true, "the name has no ring after a key");
+        assert.deepEqual(await cuts(page), [], "the ring of the project's name is cut off");
+        await shot("chat-header-ring");
         await page.locator(".chat-header-menu summary").click();
         await page.getByTestId("chat-project-variables").click();
         await chatPanel.waitFor();
@@ -557,6 +603,52 @@ try {
         const box = page.getByTestId("composer-input");
         await box.waitFor();
         const fixture = () => page.evaluate(() => window.composerFixture.variables());
+        // The hint of an agent that starts is a sentence. In a narrow chat it takes two lines, the
+        // box makes room for them, and it is back at its height once the agent is ready.
+        await page.setViewportSize({ width: 480, height: 640 });
+        const hinted = (status) =>
+          box.evaluate(async (field, next) => {
+            const old = field.placeholder;
+            window.composerFixture.agent(next);
+            while (field.placeholder === old) await new Promise(requestAnimationFrame);
+            return { tall: field.clientHeight, hidden: field.scrollHeight - field.clientHeight };
+          }, status);
+        const idle = await box.evaluate((field) => field.clientHeight);
+        const starting = await hinted("starting");
+        assert.equal(starting.hidden, 0, "a starting agent's hint is cut off");
+        assert.ok(starting.tall > idle, `the box stays ${idle}px tall round two lines`);
+        assert.equal((await hinted("ready")).tall, idle, "the box keeps the room of a hint gone");
+        await page.setViewportSize({ width: 1280, height: 800 });
+        // A draft keeps its lines while its chat is behind Settings, though the agent's hint changes
+        // there; and the box makes room for the lines a narrower window breaks the words into.
+        const draft = () =>
+          box.evaluate((field) => ({ tall: field.clientHeight, words: field.scrollHeight }));
+        await box.fill("one\ntwo\nthree\nfour\nfive\nsix");
+        const written = await draft();
+        assert.equal(written.tall, written.words, "six lines do not fit their box");
+        const behind = (hidden) =>
+          page.locator(".chat-composer").evaluate(async (part, hide) => {
+            part.parentElement.style.display = hide ? "none" : "";
+            await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+          }, hidden);
+        await behind(true);
+        await hinted("starting");
+        await hinted("ready");
+        await behind(false);
+        assert.deepEqual(await draft(), written, "a draft came back squashed");
+        await box.fill(
+          "A sentence that fills one line of this window and needs two of a narrow one.",
+        );
+        const wide = await draft();
+        await page.setViewportSize({ width: 480, height: 640 });
+        await page.waitForFunction(
+          (tall) => document.querySelector("[data-testid=composer-input]").clientHeight > tall,
+          wide.tall,
+        );
+        const narrow = await draft();
+        assert.equal(narrow.tall, narrow.words, "words are cut off in a narrower window");
+        await box.fill("");
+        await page.setViewportSize({ width: 1280, height: 800 });
         // "+" adds a variable to the chat's project.
         await page.locator('summary[aria-label="Add to message"]').click();
         await page.getByTestId("composer-variable").waitFor();
@@ -633,5 +725,5 @@ try {
     }
   }
 } finally {
-  server.kill();
+  server.close();
 }

@@ -96,7 +96,7 @@ impl Failure {
     pub fn cancelled() -> Self {
         Self {
             cancelled: true,
-            ..Self::other("Dictation cancelled.")
+            ..Self::other("Dictation canceled.")
         }
     }
 }

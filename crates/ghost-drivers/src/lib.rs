@@ -23,6 +23,7 @@ pub mod driver;
 pub mod elicitation;
 pub mod factory;
 pub mod headless;
+pub mod json_line;
 pub mod jsonrpc;
 pub mod mcp;
 pub mod mock;
@@ -31,6 +32,7 @@ pub mod model_discovery;
 pub mod pi;
 #[cfg(feature = "replay")]
 pub mod replay;
+mod shell;
 pub mod terminal;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

@@ -34,16 +34,24 @@ function connections(status: AccountStatus, plan: RemotePlan | null): string {
  * address and the code mailed to it, which leads the page until someone has; then the plan, the
  * subscription and the account's computers, after what reaches this computer. It is shown only
  * where the site has accounts; the page is as before where it has none. Everything here is what
- * the site and the relay said: the app decides no limit.
+ * the site and the relay said: the app decides no limit. Until the site has answered it is how the
+ * account stood last: the sign-in, or the place of the account that was signed in.
  */
 export function RemoteAccount({
   api,
   status,
+  signedIn,
+  unheard,
   plan,
   onChange,
 }: {
   readonly api: AccountApi;
-  readonly status: AccountStatus;
+  /** What the site said now; none until it has. */
+  readonly status: AccountStatus | null;
+  /** Whether somebody is signed in, or was when the site last answered. */
+  readonly signedIn: boolean;
+  /** The site could not be asked. */
+  readonly unheard: boolean;
   /** How the relay counted this computer's connections, when it counts. */
   readonly plan: RemotePlan | null;
   readonly onChange: (status: AccountStatus) => void;
@@ -53,12 +61,31 @@ export function RemoteAccount({
       <div className="settings-heading">
         <h2 id="settings-remote-account">Ghost account</h2>
       </div>
-      {status.signed_in ? (
+      {status?.signed_in ? (
         <SignedIn api={api} status={status} plan={plan} onChange={onChange} />
+      ) : signedIn ? (
+        <Expected unheard={unheard} />
       ) : (
         <SignIn api={api} onChange={onChange} />
       )}
     </section>
+  );
+}
+
+/** Somebody was signed in when the site last answered: their account's place while it is asked. */
+function Expected({ unheard }: { readonly unheard: boolean }) {
+  return (
+    <div className="g-card settings-group">
+      <Row
+        title="Your account"
+        mark={<UserRound size={18} />}
+        detail={
+          unheard
+            ? "Could not reach onghost.dev. Ghost asks again when you come back to this window."
+            : "Checking…"
+        }
+      />
+    </div>
   );
 }
 
@@ -228,12 +255,7 @@ function SignedIn({
           detail={
             <>
               {planName(status.plan)} · {connections(status, plan)}
-              {billing ? (
-                <>
-                  <br />
-                  {billing}
-                </>
-              ) : null}
+              {billing ? <span className="remote-account-billing">{billing}</span> : null}
               {share === null ? null : (
                 <Meter
                   className="remote-account-meter"
@@ -247,7 +269,7 @@ function SignedIn({
           <div className="g-card-aside">
             {status.billing.available && (status.plan === "plus" || status.billing.can_manage) ? (
               <button
-                className="g-button g-button-ghost g-button-28"
+                className="g-button g-button-outline g-button-28"
                 type="button"
                 disabled={busy}
                 data-testid="account-manage"
@@ -274,7 +296,7 @@ function SignedIn({
               </button>
             ) : null}
             <button
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               type="button"
               disabled={busy}
               data-testid="account-sign-out"
@@ -293,7 +315,7 @@ function SignedIn({
             detail={`Signed in to this account. Last seen ${accountDay(computer.last_seen)}.`}
           >
             <button
-              className="g-button g-button-ghost g-button-28"
+              className="g-button g-button-outline g-button-28"
               type="button"
               disabled={busy}
               aria-label={`Remove ${computer.name || "another computer"} from this account`}

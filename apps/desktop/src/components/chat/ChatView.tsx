@@ -32,9 +32,11 @@ import { stepText, switchAgent, switchLaterGoes, switchWhen } from "../../lib/ch
 import { newestTurnKey, shownTasks, taskDisplay, tasksByToolCall } from "../../lib/chat/tasks";
 import { hasProcess, hasTurns, lastErrorKey } from "../../lib/chat/transcript";
 import type { Transport } from "../../lib/chat/transport";
+import { turnEscape } from "../../lib/chat/turnEscape";
 import { chatInterfaces, terminalSupported } from "../../lib/chatInterface";
 import { composerDraft } from "../../lib/composerDraft";
 import { errorMessage } from "../../lib/errors";
+import { cutAt } from "../../lib/format";
 import { gamePanels } from "../../lib/game";
 import { sameFolder } from "../../lib/gitWorkspace";
 import { useMediaQuery, usePageVisible } from "../../lib/hooks";
@@ -46,11 +48,15 @@ import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from 
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import type { TerminalPanels } from "../../lib/terminalPanel";
-import { runLabel } from "../../lib/worktreeRun";
+import { focusTyping } from "../../lib/typing";
+import { askRun, knownRun, runLabel } from "../../lib/worktreeRun";
+import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
 import { DevicePanel } from "../mobile/DevicePanel";
+import { PaneRoom } from "../PaneRoom";
+import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentPill } from "./AgentPill";
 import { BackgroundTasks } from "./BackgroundTasks";
@@ -73,6 +79,7 @@ import { ProjectToolsDialog } from "./ProjectToolsDialog";
 import { QuestionCard } from "./QuestionCard";
 import { QueueList } from "./QueueList";
 import { RecreateWorktreeDialog } from "./RecreateWorktreeDialog";
+import { RequestDock } from "./RequestDock";
 import { RolePicker } from "./RolePicker";
 import { PendingHandoffBanner, SwitchAgentDialog } from "./SwitchAgent";
 import { TaskPanel } from "./TaskPanel";
@@ -80,6 +87,7 @@ import { TerminalChat } from "./TerminalChat";
 import { TerminalPanel } from "./TerminalPanel";
 import { Transcript } from "./Transcript";
 import type { TurnActions } from "./TurnView";
+import { TypingAgain } from "./TypingAgain";
 import { type TaskLink, TaskLinkContext } from "./taskLinks";
 import { terminalChats } from "./terminalChatRuntime";
 import { isPanelToggle } from "./terminalRuntime";
@@ -87,26 +95,19 @@ import { UsageLimitCard } from "./UsageLimitCard";
 
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
-/** Back to the conversation after the terminal panel hides. */
-/** Where typing goes in the open chat: its composer, or a terminal chat's terminal. */
-const focusComposer = () =>
-  document
-    .querySelector<HTMLElement>(
-      '[data-testid="composer-input"], [data-testid="terminal-chat"] .xterm-helper-textarea',
-    )
-    ?.focus();
 
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
 
 /**
- * One open chat: its store joins the chat when the view mounts and detaches when it unmounts (the
- * parent keys the view by chat, so each chat gets its own store). Esc interrupts the running turn,
- * and a second Esc force-stops it.
+ * One open chat: its store joins the chat when the view mounts, if it was not joined ahead of it
+ * (lib/chat/ahead.ts), and detaches when it unmounts (the parent keys the view by chat, so each
+ * chat gets its own store). Esc interrupts the running turn, and a second Esc force-stops it.
  */
 export function ChatView({
   chatId,
   transport,
+  joined = null,
   listed,
   project = null,
   projectId = null,
@@ -126,9 +127,13 @@ export function ChatView({
   roleCatalog = generalApi,
   onOpenAgents,
   onRefreshAgents,
+  visited = false,
+  rehearsesView = false,
 }: {
   readonly chatId: string;
   readonly transport: Transport;
+  /** The store that has joined the chat already. */
+  readonly joined?: ChatStore | null;
   /** The chat as the chat list has it, which follows its folder state after the join. */
   readonly listed: ChatSummary | null;
   /** The name of the project the chat belongs to, when the workspace knows it. */
@@ -162,8 +167,12 @@ export function ChatView({
   readonly onOpenAgents?: () => void;
   /** Detects the agents again, after the agent pill installed one. */
   readonly onRefreshAgents?: () => unknown;
+  /** The tour opened this chat to look at it: its stopped agent is not started for that. */
+  readonly visited?: boolean;
+  /** The tour shows Chat or Terminal: Terminal is only shown, and starts nothing. */
+  readonly rehearsesView?: boolean;
 }) {
-  const [store] = useState(() => new ChatStore(chatId, transport));
+  const [store] = useState(() => joined ?? new ChatStore(chatId, transport));
   // Reading aloud belongs to the chat it was started in: closing the chat, or opening another,
   // ends it, so no voice is left talking with its stop button out of reach.
   useEffect(() => () => speechPlayer.stop(), []);
@@ -191,12 +200,19 @@ export function ChatView({
     () => terminals?.panel(chatId).open ?? false,
     () => false,
   );
+  // It holds one question until the person answers it, and then has its whole height.
+  const terminalAsks = useSyncExternalStore(
+    terminals?.subscribe ?? noSubscribe,
+    () => terminals?.asks(chatId) ?? false,
+    () => false,
+  );
   // An agent's command runs in the chat's panel: the header's button says so while it is hidden.
   const agentCommandRunning = useSyncExternalStore(
     terminals?.subscribe ?? noSubscribe,
     () => terminals?.agentRunning(chatId) ?? false,
     () => false,
   );
+  const view = useRef<HTMLDivElement>(null);
   const [changesOpen, setChangesOpen] = useState(false);
   // The browser beside the chat (the Browser plugin): open or not, its width and Full view, per
   // chat on this device. It shares the side with Changes and the task panel.
@@ -284,20 +300,18 @@ export function ChatView({
   // The background task the right panel follows; it and the Changes panel share the panel's place.
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [gitOpen, setGitOpen] = useState(false);
-  // Run, for a worktree chat whose folder setup saved a command. Read again when the Git dialog,
-  // where setup is edited, closes.
-  const [run, setRun] = useState<WorktreeRun | null>(null);
+  // Run, for a worktree chat whose folder setup saved a command: asked for ahead of this view, so
+  // the header has its button from the first frame. Read again when the Git dialog, where setup is
+  // edited, closes.
+  const [run, setRun] = useState<WorktreeRun | null>(() =>
+    transport.run ? knownRun(transport.run, chatId) : null,
+  );
   useEffect(() => {
-    if (gitOpen) return;
+    if (gitOpen || !transport.run) return;
     let current = true;
-    transport.run?.info(chatId).then(
-      (value) => {
-        if (current) setRun(value);
-      },
-      () => {
-        if (current) setRun(null);
-      },
-    );
+    void askRun(transport.run, chatId).then((value) => {
+      if (current) setRun(value);
+    });
     return () => {
       current = false;
     };
@@ -432,11 +446,12 @@ export function ChatView({
         else {
           const hiding = terminals.panel(chatId).open;
           terminals.toggle(chatId);
-          if (hiding) focusComposer();
+          if (hiding) focusTyping();
         }
         return;
       }
-      if (event.key === "Escape" && !event.defaultPrevented) void store.escape();
+      // A press with a dialog open is the dialog's, and holds back the one straight after it.
+      if (!document.querySelector("dialog[open]") && turnEscape.free(event)) void store.escape();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -494,6 +509,13 @@ export function ChatView({
     chatInterfaces.getVersion,
   );
   const interfaceView = state.chat ? chatInterfaces.of(chatId, state.chat.agent_id) : "chat";
+  // In the tour the switch shows what Terminal is without opening the agent's own interface.
+  const [terminalShown, setTerminalShown] = useState(false);
+  const rehearsing = rehearsesView && interfaceView === "chat";
+  useEffect(() => {
+    if (!rehearsing) setTerminalShown(false);
+  }, [rehearsing]);
+  const rehearsed = rehearsing && terminalShown;
   // Chat view only (owner, 9 November 2026: not in Terminal), while the plugin is on.
   const browserUsable =
     browserStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
@@ -515,6 +537,20 @@ export function ChatView({
   const gameOpen = gameUsable && gamePanels.open(chatId);
   const gameOffered = gameUsable && (gameOpen || gameStore?.offered(chatId) === true);
   gameToggle.current = gameUsable ? () => setGameOpen(!gamePanels.open(chatId)) : null;
+  // The one pane the side holds, as it is drawn below.
+  const pane = gameOpen
+    ? "game"
+    : deviceOpen
+      ? "device"
+      : browserOpen
+        ? placement.full
+          ? "whole browser"
+          : "browser"
+        : changesOpen && transport.changes
+          ? "changes"
+          : openTaskItem && !openTaskItem.placeholder
+            ? "task"
+            : "none";
   // What the chat's folder holds is looked at when the chat is shown and after each of its turns:
   // a game the agent has just made gets its button without anything being reopened.
   const lookAgain = `${chatId}:${status === "running" ? "busy" : "idle"}`;
@@ -695,12 +731,12 @@ export function ChatView({
       focused !== document.body &&
       !(
         focused instanceof HTMLElement &&
-        focused.closest(".chat-compose-slot, .chat-permission-dock")
+        focused.closest(".chat-compose-slot, .chat-permission-dock, [data-typing-ahead]")
       )
     )
       return;
     if (requestId !== null) requestDock.current?.focus();
-    else focusComposer();
+    else focusTyping();
   }, [requestId, active]);
 
   // A start that failed because the folder is missing, where the folder is this chat's app-owned
@@ -765,6 +801,7 @@ export function ChatView({
   const warmable =
     pageVisible &&
     active &&
+    !visited &&
     state.phase === "live" &&
     status === "stopped" &&
     handoffLoaded &&
@@ -1450,21 +1487,24 @@ export function ChatView({
         data-test-phase={state.phase}
       >
         {state.phase === "failed" ? (
-          <div className="chat-centered">
-            <p role="alert" className="ui-error" data-testid="chat-attach-error">
+          <div className="g-empty chat-refused" data-boil-host="">
+            <ChatDrawing />
+            <strong className="g-empty-title">This chat could not be opened</strong>
+            <p role="alert" data-testid="chat-attach-error">
               {state.attachError}
             </p>
-            <button
-              type="button"
+            <TypingAgain
+              chat={chatId}
               className="g-button"
               data-testid="chat-reattach"
               onClick={() => void store.reattach()}
             >
               Retry
-            </button>
+            </TypingAgain>
           </div>
         ) : (
-          <p className="chat-centered">Opening the chat…</p>
+          // Joined ahead and still without an answer, it has been waited for long enough to say so.
+          <p className={joined ? "chat-centered" : "chat-centered g-slow"}>Opening the chat…</p>
         )}
       </div>
     );
@@ -1545,6 +1585,7 @@ export function ChatView({
     <ChatImagesProvider chatId={chatId} api={transport.images}>
       <FileLinkContext.Provider value={fileLinks}>
         <div
+          ref={view}
           className="chat-view"
           data-testid="chat-view"
           data-test-chat-id={chatId}
@@ -1555,6 +1596,7 @@ export function ChatView({
               : undefined
           }
         >
+          <PaneRoom within={view} order={`${pane} ${terminalOpen} ${terminalAsks}`} />
           <Header
             state={state}
             listed={listed}
@@ -1617,12 +1659,16 @@ export function ChatView({
             view={
               state.chat && terminalSupported(state.chat.agent_id, agents)
                 ? {
-                    current: interfaceView,
+                    current: rehearsed ? "terminal" : interfaceView,
                     unavailable:
                       status === "running" || status === "cancelling"
                         ? "Wait for the turn to finish, or stop it, before opening the terminal."
                         : null,
                     onChange: (next) => {
+                      if (rehearsing) {
+                        setTerminalShown(next === "terminal");
+                        return;
+                      }
                       chatInterfaces.set(chatId, next);
                       // Back to Chat: the agent exits by itself first, then hands the session
                       // back, so Chat continues the same session.
@@ -1646,7 +1692,8 @@ export function ChatView({
             }
           />
           <div className="chat-work-area">
-            <div className="chat-conversation">
+            <div className="chat-conversation" data-rehearsed={rehearsed ? "" : undefined}>
+              {rehearsed ? <TerminalRehearsal chat={state.chat} /> : null}
               {setup && setup.state !== "succeeded" ? (
                 <section className="chat-banner" aria-label="Setup status">
                   <span>
@@ -1929,12 +1976,7 @@ export function ChatView({
                       onMove={(promptId, index) => store.moveQueued(promptId, index)}
                     />
                     {pendingRequests.length > 0 ? (
-                      <section
-                        ref={requestDock}
-                        tabIndex={-1}
-                        className="chat-permission-dock"
-                        aria-label="Waiting for your response"
-                      >
+                      <RequestDock dock={requestDock}>
                         {pendingRequests.slice(0, 1).map((item) => {
                           if (item.kind !== "permission" && item.kind !== "question") return null;
                           const segment = state.transcript.segments.find((entry) =>
@@ -1982,7 +2024,7 @@ export function ChatView({
                                 {segment?.turnId ? "Turn request" : "Session request"}
                                 {user?.kind === "user" ? (
                                   <span className="chat-request-prompt" title={user.text}>
-                                    {user.text.slice(0, 160)}
+                                    {cutAt(user.text, 160)}
                                   </span>
                                 ) : null}
                               </p>
@@ -1995,7 +2037,7 @@ export function ChatView({
                             {pendingRequests.length === 2 ? "request" : "requests"} waiting
                           </p>
                         ) : null}
-                      </section>
+                      </RequestDock>
                     ) : null}
                     <div className="chat-compose-slot" hidden={pendingRequests.length > 0}>
                       <Composer
@@ -2067,7 +2109,7 @@ export function ChatView({
                   chatId={chatId}
                   panels={terminals}
                   agent={{ id: state.chat.agent_id, name: agentName }}
-                  onHidden={focusComposer}
+                  onHidden={focusTyping}
                   onRun={run?.command ? startRun : undefined}
                   review={
                     setup &&

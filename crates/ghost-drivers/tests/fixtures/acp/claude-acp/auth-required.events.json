@@ -15,7 +15,7 @@
     {
       "type": "auth_required",
       "data": {
-        "message": "Claude Code needs you to sign in. Run the command below in a terminal, then press Retry.",
+        "message": "Claude Code needs you to sign in.",
         "commands": [
           {
             "label": "Claude Subscription",

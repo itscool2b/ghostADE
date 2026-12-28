@@ -228,11 +228,6 @@ impl ChatActor {
         {
             workflow = descriptor(&[option], WORKFLOW, self.controls.workflow.clone());
         }
-        // Only a running agent can say it has no Plan control.
-        if workflow.choices.is_empty() && workflow.note.is_none() && live {
-            workflow.note =
-                Some("This connection does not advertise a native Plan control.".into());
-        }
         // A change on its way shows as pending where the choices name it: a level chosen from the
         // ones shown before the agent's own lists names none of them, and they show it once applied.
         if let Some((id, value)) = &self.control_pending {

@@ -5,13 +5,14 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { laidOut } from "../../lib/laidOut";
 import { rememberedNames } from "../../lib/terminalMemory";
 import {
-  CLOSED_PANEL,
   clampHeight,
   holdsShell,
   PANEL_HEIGHT_MAX,
@@ -20,6 +21,7 @@ import {
   type PanelTab,
   type TerminalPanels,
 } from "../../lib/terminalPanel";
+import { MakeRoom } from "../MakeRoom";
 import { commandKey } from "./Keys";
 import { closePopover, Popover } from "./Popover";
 import "@xterm/xterm/css/xterm.css";
@@ -84,9 +86,10 @@ export function TerminalPanel({
   readonly review?: ReactNode;
 }) {
   const snapshot = useSyncExternalStore(panels.subscribe, panels.getSnapshot, panels.getSnapshot);
-  const panel = snapshot.chats.get(chatId) ?? CLOSED_PANEL;
+  const panel = panels.panel(chatId);
   const section = useRef<HTMLElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(PANEL_HEIGHT_MAX + PANEL_ROOM_ABOVE);
   const [renaming, setRenaming] = useState<string | null>(null);
   const base = useId();
@@ -97,11 +100,14 @@ export function TerminalPanel({
   const max = clampHeight(PANEL_HEIGHT_MAX, room - PANEL_ROOM_ABOVE);
   const height = clampHeight(panel.height, room - PANEL_ROOM_ABOVE);
 
-  // The panel never takes the room the transcript and the composer need.
-  useEffect(() => {
+  // The panel never takes the room the transcript and the composer need. Known before a terminal
+  // moves in and measures itself: its shell starts at the height the panel keeps.
+  useLayoutEffect(() => {
     const parent = section.current?.parentElement;
     if (!panel.open || !parent) return;
-    const measure = () => setRoom(parent.clientHeight);
+    const measure = () => {
+      if (laidOut(parent)) setRoom(parent.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(parent);
@@ -142,16 +148,20 @@ export function TerminalPanel({
     return tab ? [tab] : [];
   });
   const status = active ? tabStatusLine(active) : null;
+  const waits = active?.status.state === "reviewing" || active?.status.state === "starting";
   const outcome =
     active?.status.state === "failed"
       ? "failed"
       : active?.status.state === "finished"
         ? "finished"
         : undefined;
+  // Nothing is in it but the question whether to start what was open: it is no taller than that.
+  const asks = Boolean(offer?.length) && tabs.length === 0 && !review;
   return (
     <section
       ref={section}
       className="terminal-panel"
+      data-asks={asks ? "" : undefined}
       aria-label="Terminal"
       data-testid="terminal-panel"
       data-test-tabs={tabs.length}
@@ -168,6 +178,7 @@ export function TerminalPanel({
     >
       <hr
         className="terminal-panel-resizer"
+        hidden={asks}
         tabIndex={0}
         aria-label="Resize terminal panel"
         aria-orientation="horizontal"
@@ -199,8 +210,16 @@ export function TerminalPanel({
         onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
       />
       <header className="terminal-panel-header">
+        <MakeRoom
+          list={strip}
+          parts=".terminal-panel-tab"
+          order={tabs.map((tab) => tab.id).join()}
+          still={renaming !== null}
+        />
         <div
+          ref={strip}
           className="terminal-panel-tabs"
+          data-glide=""
           role="tablist"
           aria-label="Terminals"
           onKeyDown={(event) => {
@@ -373,7 +392,7 @@ export function TerminalPanel({
               void panels.stopAgent(active.id);
             }}
           >
-            <Square size={14} />
+            <Square size={10} fill="currentColor" strokeWidth={0} />
           </button>
         ) : null}
         {active ? (
@@ -435,7 +454,10 @@ export function TerminalPanel({
             <button
               type="button"
               className="g-button g-button-ghost g-button-24"
-              onClick={() => panels.dismissResume(chatId)}
+              onClick={() => {
+                panels.dismissResume(chatId);
+                if (asks) hide();
+              }}
             >
               Not now
             </button>
@@ -446,6 +468,7 @@ export function TerminalPanel({
             className="terminal-panel-status"
             role={outcome === "failed" ? "alert" : "status"}
             data-outcome={outcome}
+            data-waits={waits ? "" : undefined}
           >
             <span>{status}</span>
             {outcome === "failed" && !active.agent ? (

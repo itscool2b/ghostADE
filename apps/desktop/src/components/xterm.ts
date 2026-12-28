@@ -1,6 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { subscribeAppearance, subscribeTheme } from "../lib/appearance";
-import { type TerminalVariant, terminalFonts } from "../lib/terminalFont";
+import { type TerminalFontOptions, type TerminalVariant, terminalFonts } from "../lib/terminalFont";
 import {
   cancelsDefault,
   copiesSelection,
@@ -9,6 +9,7 @@ import {
   scrollsTerminal,
   typesText,
 } from "./terminalKeys";
+import "./xterm.css";
 
 /** An opened xterm view in Graphite's terminal colours, fitted to its element. */
 export interface XtermView {
@@ -37,8 +38,48 @@ type XtermModules = {
 };
 let modules: Promise<XtermModules> | null = null;
 
+/** How long a terminal waits for what it draws with. After that it opens and measures again later. */
+const FONT_PATIENCE_MS = 1000;
+
+/** The font a terminal of `variant` draws with now, in Ghost's own stack when it is Ghost's. */
+function fontOf(variant: TerminalVariant): TerminalFontOptions {
+  const own = getComputedStyle(document.documentElement).getPropertyValue("--g-mono").trim();
+  return terminalFonts.resolve(variant, own || '"Geist Mono Variable", monospace');
+}
+
+/**
+ * The faces of `font` that are still on their way, as a promise; `null` when all are here. A
+ * WebKit says a face is here as soon as anything on the page has asked for it, so while any face
+ * is loading its word is not enough: `load` answers once these are here, at once where they are.
+ */
+function awaited({ fontSize, fontFamily }: TerminalFontOptions): Promise<unknown> | null {
+  const faces = document.fonts as FontFaceSet | undefined;
+  const face = `${fontSize}px ${fontFamily}`;
+  try {
+    const here = !faces || (faces.status === "loaded" && faces.check(face));
+    return here ? null : faces.load(face).catch(() => {});
+  } catch {
+    // A name the engine cannot read as a font: xterm falls back as it always did.
+    return null;
+  }
+}
+
+/**
+ * What a terminal needs before it opens: xterm, the system's terminal font and the faces it draws
+ * with. xterm measures its cells once, as it opens, and the program is started at that size. With
+ * a face still on its way it measured another's letters and never again; with a font that arrived
+ * a moment later the program was told a new size as it wrote its first line, and a shell then
+ * writes its prompt twice.
+ */
+export async function loadXterm(variant: TerminalVariant): Promise<XtermModules> {
+  const fonts = terminalFonts.load().then(() => awaited(fontOf(variant)));
+  const patience = new Promise((resolve) => setTimeout(resolve, FONT_PATIENCE_MS));
+  const [ready] = await Promise.all([loadModules(), Promise.race([fonts, patience])]);
+  return ready;
+}
+
 /** xterm loads on first use, once; the chat screen does not pay for it until a terminal opens. */
-export function loadXterm(): Promise<XtermModules> {
+function loadModules(): Promise<XtermModules> {
   modules ??= Promise.all([
     import("@xterm/xterm"),
     import("@xterm/addon-fit"),
@@ -53,7 +94,7 @@ export function loadXterm(): Promise<XtermModules> {
 
 /** Loads xterm, then opens it in `element` (which must be in the page by then). */
 export async function openXterm(element: HTMLElement, options: XtermOptions): Promise<XtermView> {
-  return createXterm(await loadXterm(), element, options);
+  return createXterm(await loadXterm(options.variant ?? "tool"), element, options);
 }
 
 /**
@@ -69,12 +110,8 @@ export function createXterm(
   element: HTMLElement,
   options: XtermOptions,
 ): XtermView {
-  const styles = getComputedStyle(document.documentElement);
-  const color = (name: string, fallback: string) =>
-    styles.getPropertyValue(name).trim() || fallback;
   const variant = options.variant ?? "tool";
-  const ownStack = color("--g-mono", '"Geist Mono Variable", monospace');
-  const font = terminalFonts.resolve(variant, ownStack);
+  const font = fontOf(variant);
   const term = new Terminal({
     cols: 80,
     rows: 24,
@@ -130,7 +167,12 @@ export function createXterm(
     domEvent.stopPropagation();
     if (cancelsDefault(domEvent)) domEvent.preventDefault();
   });
-  term.open(element);
+  // xterm's fit counts the padding and the border of the box it is opened in as room for rows and
+  // columns, and the last of each were cut. It gets a box that has neither.
+  const host = document.createElement("div");
+  host.className = "xterm-host";
+  element.append(host);
+  term.open(host);
   term.textarea?.setAttribute("aria-label", options.inputLabel);
   term.textarea?.setAttribute("aria-description", "Ctrl+Tab leaves the terminal.");
   // The canvas renderer is optional; terminal IO stays usable if WebGL is unavailable or lost.
@@ -151,22 +193,44 @@ export function createXterm(
   const unsubscribeAppearance = subscribeAppearance(repaint);
   const unsubscribeTheme = subscribeTheme(repaint);
   // A new font choice, or the system's font arriving after the first paint, reflows every
-  // terminal in place: its buffer and running process stay.
+  // terminal in place: its buffer and running process stay. xterm measures as the font is set, so
+  // a face that is not here yet comes first.
+  let disposed = false;
   const refont = () => {
-    const next = terminalFonts.resolve(variant, ownStack);
+    if (disposed) return;
+    const next = fontOf(variant);
     if (
       term.options.fontFamily === next.fontFamily &&
       term.options.fontSize === next.fontSize &&
       term.options.lineHeight === next.lineHeight
     )
       return;
+    const coming = awaited(next);
+    if (coming) {
+      void coming.then(() => {
+        // Where a face could not be had, asking for it again would never end.
+        if (!disposed && sameFont(next, fontOf(variant))) wear(next);
+      });
+      return;
+    }
+    wear(next);
+  };
+  const wear = (next: TerminalFontOptions) => {
     term.options.fontFamily = next.fontFamily;
     term.options.fontSize = next.fontSize;
     term.options.lineHeight = next.lineHeight;
     fitView();
   };
   const unsubscribeFont = terminalFonts.subscribe(refont);
-  void terminalFonts.load();
+  // A face that took longer than the terminal waited: its cells are measured again as it comes, and
+  // what was drawn in another's letters is drawn anew. xterm measures when the family changes.
+  void awaited(font)?.then(() => {
+    if (disposed || !sameFont(font, fontOf(variant))) return;
+    term.options.fontFamily = `${font.fontFamily}, monospace`;
+    term.options.fontFamily = font.fontFamily;
+    term.clearTextureAtlas();
+    fitView();
+  });
   const fitView = () => {
     const dimensions = fitAddon.proposeDimensions();
     if (!dimensions || dimensions.cols < 2 || dimensions.rows < 1) return;
@@ -176,14 +240,24 @@ export function createXterm(
     term,
     fit: fitView,
     dispose: () => {
+      disposed = true;
       unsubscribeAppearance();
       unsubscribeTheme();
       unsubscribeFont();
       clipboard.dispose();
       held.dispose();
       term.dispose();
+      host.remove();
     },
   };
+}
+
+function sameFont(one: TerminalFontOptions, other: TerminalFontOptions): boolean {
+  return (
+    one.fontFamily === other.fontFamily &&
+    one.fontSize === other.fontSize &&
+    one.lineHeight === other.lineHeight
+  );
 }
 
 /** Resolve from the root so inactive terminal tabs do not lose their palette while detached. */

@@ -206,8 +206,17 @@ public enum PermissionOptionKind: String, LenientEnum {
     case other
     public static let fallback = PermissionOptionKind.other
 
-    /// Allow choices are the prominent ones.
-    public var allows: Bool { self == .allowOnce || self == .allowAlways }
+    /// The two that let nothing happen. A kind this copy does not know may do anything.
+    public var rejects: Bool { self == .rejectOnce || self == .rejectAlways }
+}
+
+extension [PermissionOption] {
+    /// Whether the answer `option` names lets nothing happen; no option at all declines. Before any
+    /// other the app asks for Face ID, where the person wants that.
+    public func rejects(_ option: String?) -> Bool {
+        guard let option else { return true }
+        return first { $0.optionId == option }?.kind.rejects ?? false
+    }
 }
 
 public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {

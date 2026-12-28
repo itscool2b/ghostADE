@@ -11,15 +11,11 @@
  */
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
-
-const settled = (page) =>
-  page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-  );
+import { endsApart } from "./edges.mjs";
+import { patience } from "./patience.mjs";
+import { uncaught } from "./uncaught.mjs";
 
 /** The three lists, a tab each: `show` brings one into view. */
 function listsOf(page) {
@@ -60,8 +56,9 @@ export async function checkRemote(browser, url, out, engine) {
       permissions: engine === "chromium" ? ["clipboard-read", "clipboard-write"] : [],
     });
     const page = await context.newPage();
+    patience(page);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    uncaught(page, errors);
     const calls = () => page.evaluate(() => window.remoteFixture.calls());
     const lists = listsOf(page);
     const open = (name) => openRow(page, name);
@@ -178,6 +175,8 @@ export async function checkRemote(browser, url, out, engine) {
       })
       .waitFor();
     const code = dialog.getByRole("img", { name: "Pairing code" });
+    // The dialog grows into place: the code is measured where it stands.
+    await settled(page);
     const box = await code.boundingBox();
     assert.ok(
       box && Math.abs(box.width - box.height) < 1 && box.width >= 200,
@@ -209,6 +208,19 @@ export async function checkRemote(browser, url, out, engine) {
     await settled(page);
     assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
     await page.screenshot({ path: resolve(out, `${engine}-${colorScheme}-remote-pairing.png`) });
+    // The lowest window there is (960 by 640 on a display at 150%) still shows all of it: its last
+    // line was cut by the dialog's foot.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 946, height: 603 });
+    await settled(page);
+    assert.equal(
+      await dialog
+        .locator(".g-dialog-body")
+        .evaluate((body) => body.scrollHeight - body.clientHeight),
+      0,
+      "the pairing dialog scrolls in the lowest window",
+    );
+    await page.setViewportSize(size);
 
     // A device opens the link: the dialog says which, and the list shows it connected.
     await page.evaluate(() => window.remoteFixture.pairDevice("Pixel (Chrome)"));
@@ -460,6 +472,7 @@ export async function checkRemote(browser, url, out, engine) {
     await linked.getByRole("button", { name: "Call back: on, Research bot" }).waitFor();
     assert.equal(await linked.getByTestId("remote-bot-callback").textContent(), "Call back: on");
     await linked.getByTestId("remote-bot-callback").click();
+    await endsApart(telling, "Stop telling it");
     await telling.getByRole("button", { name: "Stop telling it" }).click();
     assert.equal((await calls()).at(-1), "clear-callback:bot-1");
     assert.equal(await linked.getByTestId("remote-bot-callback").textContent(), "Call back");

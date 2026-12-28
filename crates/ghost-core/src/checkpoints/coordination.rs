@@ -160,7 +160,7 @@ impl Context {
     pub(super) fn check(&self) -> Result<()> {
         if self.is_cancelled() {
             Err(CheckpointError::Message(
-                "The checkpoint operation was cancelled.".into(),
+                "The checkpoint operation was canceled.".into(),
             ))
         } else {
             Ok(())

@@ -9,7 +9,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { along, onItsWay } from "../lib/along";
 import "./row-menu.css";
 
 /** One entry of a row's menu: an action, a page that opens outside, or the one divider. */
@@ -66,7 +67,9 @@ export function RowMenu({
   const [place, setPlace] = useState<CSSProperties>({});
   const close = (focus = true) => {
     setOpen(false);
-    if (focus) trigger.current?.focus();
+    // The button is in view while its menu is open. WebKit reveals a focused element a moment later,
+    // so without this what the choice just opened would be scrolled away to follow the button.
+    if (focus) trigger.current?.focus({ preventScroll: true });
   };
   useLayoutEffect(() => {
     if (!open) return;
@@ -104,6 +107,8 @@ export function RowMenu({
     const dismiss = (event: Event) => {
       const button = trigger.current;
       if (!button || !(event.target instanceof Node) || !event.target.contains(button)) return;
+      // Nobody scrolled what a dialog moves on its way to another height: the menu goes along.
+      if (onItsWay(button)) return;
       const box = button.getBoundingClientRect();
       if (anchor && (box.top !== anchor.top || box.left !== anchor.left)) setOpen(false);
     };
@@ -111,7 +116,9 @@ export function RowMenu({
     menu.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
     window.addEventListener("resize", position);
     window.addEventListener("scroll", dismiss, true);
+    const stay = trigger.current && along(trigger.current, () => flushSync(position));
     return () => {
+      stay?.();
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", dismiss, true);
     };

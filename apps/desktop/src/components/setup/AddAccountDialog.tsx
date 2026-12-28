@@ -72,7 +72,7 @@ export function AddAccountDialog({
       title={`Add a ${agentName} account`}
       onClose={onClose}
       size="md"
-      className="add-account"
+      className="add-account g-dialog-stepped"
       closeDisabled={busy}
     >
       <form
