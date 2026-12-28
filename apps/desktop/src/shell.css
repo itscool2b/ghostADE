@@ -304,7 +304,14 @@
   border: 0;
 }
 
-/* A terminal may leave less room than the drawing and its line take (267px): then the line is alone. */
+/*
+ * A terminal may leave less room than the drawing and its line take (267px): then the line is alone.
+ *
+ * What a container's height hides keeps its box, always. Chromium lays a column out twice, and in the
+ * first round such a container has no height yet: with `display: none` here the drawing was gone and
+ * back within every layout, so it drew itself again at every word that made the message box or the
+ * header change its size (owner, 28 December 2026: "it's just like spamming itself").
+ */
 .chat-transcript[data-empty] {
   container: transcript / size;
 }
@@ -315,7 +322,10 @@
   }
 
   .chat-empty > .drawing {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
@@ -2096,7 +2106,8 @@ details.setup-install-review[open] > summary::before {
 /*
  * The rail takes the height between the nav and the foot and holds as many whole rows as fit there
  * (30px each, 2px apart): a row that would be cut is not drawn, and the Dashboard has every chat.
- * It does not scroll, so each row's tip can stand out over the pane.
+ * It does not scroll, so each row's tip can stand out over the pane. One that is not drawn keeps its
+ * box (see .chat-empty): the mark of a chat at work began anew with every layout.
  */
 .chat-app[data-sidebar-collapsed="true"] .chat-rail {
   container: chat-rail / size;
@@ -2113,49 +2124,73 @@ details.setup-install-review[open] > summary::before {
 
 @container chat-rail (height < 30px) {
   .chat-rail > li:nth-child(n + 1) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 62px) {
   .chat-rail > li:nth-child(n + 2) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 94px) {
   .chat-rail > li:nth-child(n + 3) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 126px) {
   .chat-rail > li:nth-child(n + 4) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 158px) {
   .chat-rail > li:nth-child(n + 5) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 190px) {
   .chat-rail > li:nth-child(n + 6) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 222px) {
   .chat-rail > li:nth-child(n + 7) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 254px) {
   .chat-rail > li:nth-child(n + 8) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
@@ -3533,16 +3568,20 @@ details.setup-install-review[open] > summary::before {
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   pointer-events: auto;
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    translate var(--g-dur-glide) var(--g-ease-glide);
   animation:
-    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
-    ui-toast-in var(--g-dur-spring) var(--g-ease-spring) both;
+    ui-fade-in var(--g-dur-fast) var(--g-ease) backwards,
+    ui-toast-in var(--g-dur-spring) var(--g-ease-spring) backwards;
 }
 
 /*
  * A stack folds to its front toast, the next two peeking under it as card edges, until it is
- * pointed at or focused: then every toast shows. Each holds the hover to the next one, so moving
- * between them does not fold it again, and nothing else of the column keeps the pointer from the
- * page under it.
+ * pointed at or focused: then every toast comes down from behind it. Each holds the hover to the
+ * next one, so moving between them does not fold it again, and nothing else of the column keeps the
+ * pointer from the page under it. Those behind keep a box: without one, each would arrive from the
+ * window's edge again.
  */
 .ui-toasts > .chat-banner:not(:last-child)::after {
   position: absolute;
@@ -3552,7 +3591,15 @@ details.setup-install-review[open] > summary::before {
 }
 
 .ui-toasts:not(:hover, :focus-within) > .chat-banner:nth-child(n + 2) {
-  display: none;
+  position: absolute;
+  top: var(--g-space-12);
+  height: 0;
+  padding-block: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 calc(var(--g-space-12) * -1);
+  transition: none;
 }
 
 .ui-toasts:not(:hover, :focus-within):has(> .chat-banner:nth-child(2)) > .chat-banner:first-child {

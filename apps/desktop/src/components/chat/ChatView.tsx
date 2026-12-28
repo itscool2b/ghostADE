@@ -100,6 +100,9 @@ const noVersion = () => 0;
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
 
+/** How long what an action came to stays on screen, in milliseconds. */
+const noteStay = (failed: boolean) => (failed ? 10_000 : 4000);
+
 /** Why the chat could not be opened, and whether anybody has to do something about it. */
 function refusal({ attachError, trying }: ChatState): string {
   return trying === null ? (attachError ?? "") : `${attachError} Ghost keeps trying.`;
@@ -644,7 +647,7 @@ export function ChatView({
   const [fileNote, setFileNote] = useState<{ text: string; failed: boolean } | null>(null);
   useEffect(() => {
     if (!fileNote) return;
-    const clear = setTimeout(() => setFileNote(null), fileNote.failed ? 10_000 : 4000);
+    const clear = setTimeout(() => setFileNote(null), noteStay(fileNote.failed));
     return () => clearTimeout(clear);
   }, [fileNote]);
   const fileLinks = useMemo<FileLinks | null>(
@@ -1816,6 +1819,16 @@ export function ChatView({
                     </TaskLinkContext.Provider>
                   )}
                   <div className="chat-dock">
+                    {fileNote ? (
+                      <p
+                        className="chat-said"
+                        role={fileNote.failed ? "alert" : "status"}
+                        style={{ "--stay": `${noteStay(fileNote.failed)}ms` } as CSSProperties}
+                        data-testid="file-note"
+                      >
+                        {fileNote.text}
+                      </p>
+                    ) : null}
                     {gameUsable && gameStore && gameStore.freshAssets(chatId).length > 0 ? (
                       <NewAssets
                         assets={gameStore.freshAssets(chatId)}
@@ -1844,15 +1857,6 @@ export function ChatView({
                             Dismiss
                           </button>
                         ) : null}
-                      </p>
-                    ) : null}
-                    {fileNote ? (
-                      <p
-                        className="conversation-notice"
-                        role={fileNote.failed ? "alert" : "status"}
-                        data-testid="file-note"
-                      >
-                        {fileNote.text}
                       </p>
                     ) : null}
                     {recreateNote ? (

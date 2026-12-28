@@ -7,11 +7,13 @@ import type { ComposerContext, ComposerTransport } from "../../lib/composer";
 import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { useLasting } from "../../lib/hooks";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
 import { holdsWords } from "../../lib/typed";
 import { type Pasted, takeTyping } from "../../lib/typing";
 import { Kept } from "../Kept";
+import { MakeRoom } from "../MakeRoom";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -26,6 +28,9 @@ import { movePickerFocus } from "./PickerChoices";
 import { closePopover, Popover } from "./Popover";
 import { SlashMenu } from "./SlashMenu";
 import { TypingAgain } from "./TypingAgain";
+
+/** What stands in the row under the message, for the way it takes when something joins it. */
+const ROW_PARTS = ".chat-composer-controls > *, .chat-composer-actions > *";
 
 /**
  * The message box: Enter sends, Shift+Enter starts a new line; Send, and Stop while a turn runs or
@@ -260,6 +265,10 @@ ${value}`
     !context.mentions.length &&
     !context.annotations.length;
   const working = status === "running" || status === "starting";
+  /** What stands at the row's end: Send, Stop in its place, or Stop beside Send and its other way. */
+  const ends =
+    !working && status !== "cancelling" ? "send" : empty ? "stop" : `both ${status} ${steerable}`;
+  const row = useRef<HTMLDivElement>(null);
 
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
     if (sending || dictating || context.busy || blocked || empty) return;
@@ -448,7 +457,8 @@ ${value}`
           />
         ) : null}
       </div>
-      <Kept className="chat-composer-controls" away={dictation?.open ?? false}>
+      <MakeRoom list={row} parts={ROW_PARTS} order={ends} still={dictation?.open} />
+      <Kept className="chat-composer-controls" list={row} away={dictation?.open ?? false}>
         {contextApi || canvas || variables ? (
           <AddMenu
             onAttach={contextApi ? () => void context.pick() : null}
@@ -473,7 +483,7 @@ ${value}`
             quiet={!empty && status !== "cancelling"}
             runningTasks={runningTasks}
           />
-          {working && empty ? null : (
+          {ends === "stop" ? null : (
             <SendControls
               status={status}
               steerable={steerable}
@@ -737,8 +747,12 @@ export function SendControls({
   );
 }
 
+/** How long a stop may take before the same button offers to force it. */
+const FORCE_AFTER_MS = 1000;
+
 /**
- * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the solid
+ * Stop while a turn runs or the agent starts; Force stop, in the same place, once stopping takes
+ * longer than a moment (so the second press of a double click never forces it). Stop is the solid
  * circle while the message box is empty, and steps back to a soft one once there is a message to
  * queue, so the solid circle is always the next thing Enter does.
  */
@@ -760,34 +774,33 @@ export function StopButton({
     runningTasks > 0
       ? `Also ends ${runningTasks} background ${runningTasks === 1 ? "task" : "tasks"}.`
       : undefined;
-  if (status === "cancelling") {
-    return (
-      <button
-        type="button"
-        className="g-button g-button-danger chat-force-stop"
-        data-testid="composer-force-stop"
-        onClick={onForceStop}
-        title="Force stop (Esc)"
-      >
-        Force stop
-      </button>
-    );
-  }
-  if (status === "running" || status === "starting") {
-    return (
-      <button
-        type="button"
-        className={`g-button g-button-icon chat-send ${quiet ? "" : "g-button-primary"}`}
-        data-testid="composer-stop"
-        data-quiet={quiet ? "" : undefined}
-        onClick={onStop}
-        aria-label="Stop"
-        aria-description={ends}
-        title={ends ? `Stop (Esc). ${ends}` : "Stop (Esc)"}
-      >
-        <Square size={10} fill="currentColor" strokeWidth={0} />
-      </button>
-    );
-  }
-  return null;
+  const stopping = status === "cancelling";
+  // A chat that opens while its agent is being stopped offers it at once.
+  const [opened] = useState(stopping);
+  const lasts = useLasting(stopping, FORCE_AFTER_MS) || (stopping && opened);
+  if (!stopping && status !== "running" && status !== "starting") return null;
+  const look = lasts ? "g-button-danger" : quiet || stopping ? "" : "g-button-primary";
+  return (
+    <button
+      type="button"
+      className={`g-button g-button-icon chat-send ${look}`}
+      data-testid={lasts ? "composer-force-stop" : stopping ? "composer-stopping" : "composer-stop"}
+      data-quiet={look === "" ? "" : undefined}
+      aria-disabled={stopping && !lasts ? true : undefined}
+      onClick={lasts ? onForceStop : stopping ? undefined : onStop}
+      aria-label={lasts ? "Force stop" : stopping ? "Stopping" : "Stop"}
+      aria-description={stopping ? undefined : ends}
+      title={
+        lasts
+          ? "Force stop (Esc)"
+          : stopping
+            ? "Stopping…"
+            : ends
+              ? `Stop (Esc). ${ends}`
+              : "Stop (Esc)"
+      }
+    >
+      <Square size={10} fill="currentColor" strokeWidth={0} />
+    </button>
+  );
 }

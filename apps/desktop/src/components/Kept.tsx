@@ -35,9 +35,15 @@ export function useComeBack(ref: RefObject<HTMLElement | null>, shown: boolean):
 /** Such a part: the chats behind Settings, a page of Settings behind another. */
 export function Kept({
   away,
+  list,
   ...props
-}: Omit<ComponentProps<"div">, "ref" | "hidden"> & { readonly away: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
+}: Omit<ComponentProps<"div">, "ref" | "hidden"> & {
+  readonly away: boolean;
+  /** For who else needs its element: what makes room among its parts (MakeRoom). */
+  readonly list?: RefObject<HTMLDivElement | null>;
+}) {
+  const own = useRef<HTMLDivElement>(null);
+  const ref = list ?? own;
   useComeBack(ref, !away);
   return <div {...props} ref={ref} hidden={away} />;
 }

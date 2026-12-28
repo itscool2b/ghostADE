@@ -1,0 +1,403 @@
+/**
+ * The whole window over two chats whose agents do only what they are told (`?preview=calm`): one
+ * nothing was ever sent to, and one with a few finished turns. `window.calm` says what the core
+ * says of them: the agent stops, starts, is ready, is being stopped; the window lost its place and
+ * joins the chat again, or is refused at first; a message waits for the agent; a turn begins, goes on
+ * and ends. Settings opens over
+ * the chats from its own row. Nothing changes by itself, so whatever moves was moved by the one
+ * thing that was said (scripts/check-calm.mjs). No native command runs.
+ */
+import { StrictMode, useState } from "react";
+import { createRoot } from "react-dom/client";
+import type {
+  AgentEntry,
+  AppInfo,
+  ChatSummary,
+  EventBatch,
+  GhostEvent,
+  ProjectSummary,
+  SessionStatus,
+  WorkspaceSnapshot,
+} from "../bindings";
+import { ChatsScreen } from "../components/chat/ChatsScreen";
+import { Kept } from "../components/Kept";
+import { SettingsScreen } from "../components/settings/SettingsScreen";
+import { AppStore } from "../lib/chat/appStore";
+import {
+  attachResult,
+  chatSummary,
+  ev,
+  FakeTransport,
+  frame,
+  historyPage,
+  isStored,
+  items,
+  lists,
+  sessionInfo,
+} from "../lib/chat/testing";
+import type { EventEntry } from "../lib/chat/transcript";
+import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
+import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
+import { fixtureFolderMatches } from "./folderMatches";
+import { withPreviewContext } from "./previewContext";
+import { oneProfile } from "./profilesFixture";
+import { createSetupFixture } from "./setupFixture";
+
+type Chat = "calm-empty" | "calm-full";
+type Part = "wait" | "begin" | "think" | "read" | "say" | "end";
+
+export interface CalmControls {
+  /** The agent of a chat is now this. */
+  readonly status: (chat: Chat, status: SessionStatus) => void;
+  /** The window lost its place in the chat, and joins it again; `refuse` times it is told no. */
+  readonly lose: (chat: Chat, refuse?: number) => void;
+  /** A turn, a part at a time: its message may wait first, for an agent that starts. */
+  readonly turn: (chat: Chat, part: Part) => void;
+}
+
+declare global {
+  interface Window {
+    calm?: CalmControls;
+  }
+}
+
+const now = Date.now();
+const project: ProjectSummary = {
+  id: "shop",
+  name: "storefront",
+  folders: [
+    {
+      id: "shop-folder",
+      project_id: "shop",
+      display_name: "storefront",
+      path: "C:/Projects/storefront",
+      folder_state: "ok",
+      unavailable_reason: null,
+      kind: "git",
+      git_remote_url: null,
+      git_default_branch: "main",
+    },
+  ],
+  color: null,
+  default_agent: null,
+  default_model: null,
+  created_at: 1,
+  updated_at: 1,
+};
+const claude: AgentEntry = {
+  id: "claude",
+  name: "Claude Code",
+  description: "Your installed Claude Code CLI",
+  availability: { state: "ready", version: "2.1.355", path: "C:/Tools/claude.exe" },
+  launch: "claude",
+  needs_download: false,
+  last_verified: "2026-12-20",
+  installation: null,
+  latest_release: null,
+  terminal: true,
+};
+const chat = (id: Chat, title: string, ago: number): ChatSummary =>
+  chatSummary(id, {
+    title,
+    agent_id: "claude",
+    agent_name: "Claude Code",
+    folder: "C:/Projects/storefront",
+    status: "ready",
+    created_at: now - ago,
+    updated_at: now - ago,
+  });
+
+const ANSWERS = {
+  cent: [
+    "Why is the checkout total a cent off?",
+    "The total was rounded per line before tax. It now rounds once, at the end, and the three totals that were a cent off match the receipts.",
+  ],
+  refunds: [
+    "And the refunds?",
+    "They were rounded twice, once for each line and once for the whole.\n\n- Orders in another currency keep four places until the end.\n- Three tests hold it.",
+  ],
+  docs: [
+    "Write down how it rounds.",
+    "`docs/totals.md` says it in four sentences, with the example from the receipt.",
+  ],
+} as const;
+const TOLD: readonly (readonly [string, GhostEvent])[] = Object.entries(ANSWERS).flatMap(
+  ([turn, [asked, answer]]) =>
+    [
+      ev.turnStarted(turn),
+      ev.user(`${turn}.u`, asked),
+      ev.toolCall(`${turn}-read`, { title: "Read src/totals.ts", status: "completed" }),
+      ev.message(`${turn}.a`, answer),
+      ev.messageDone(`${turn}.a`),
+      ev.turnEnded(turn, "end_turn", { durationMs: 21_000 }),
+    ].map((event) => [turn, event] as const),
+);
+
+const ASKED = "Check the receipts of last month too.";
+
+/** What the core keeps of a chat: its events with their numbers, and who watches it. */
+class Core {
+  readonly summary: ChatSummary;
+  readonly #events: EventEntry[] = [];
+  readonly #views = new Map<string, { frame: (batch: EventBatch) => void; ended: () => void }>();
+  #turn: string | null = null;
+  #turns = 0;
+  #waits = false;
+  #refuse = 0;
+  #joins = 0;
+
+  constructor(summary: ChatSummary, told: readonly (readonly [string, GhostEvent])[]) {
+    this.summary = summary;
+    this.#events = told.map(([turnId, event], seq) => ({ seq, turnId, event }));
+  }
+
+  say(events: readonly GhostEvent[]): void {
+    const start = this.#events.length;
+    for (const event of events) {
+      if (event.type === "turn_started") this.#turn = event.turn_id;
+      this.#events.push({ seq: this.#events.length, turnId: this.#turn, event });
+      if (event.type === "turn_ended") this.#turn = null;
+    }
+    for (const view of [...this.#views.values()]) view.frame(frame(this.summary.id, start, events));
+  }
+
+  status(status: SessionStatus): void {
+    this.summary.status = status;
+    this.say([ev.session({ status })]);
+  }
+
+  turn(part: Part): void {
+    if (part === "wait" || (part === "begin" && !this.#waits)) this.#turns += 1;
+    this.#waits = part === "wait";
+    const id = `${this.summary.id}-${this.#turns}`;
+    const parts: Record<Part, readonly GhostEvent[]> = {
+      wait: [ev.lifecycle(`${id}.p`, "queued", ASKED, false), ev.session({ status: "starting" })],
+      begin: [
+        ev.lifecycle(`${id}.p`, "started"),
+        ev.session({ status: "running" }),
+        ev.turnStarted(id, `${id}.p`),
+        ev.user(`${id}.u`, ASKED),
+      ],
+      think: [
+        ev.thought(`${id}.t`, "Last month has two currencies."),
+        ev.thoughtDone(`${id}.t`, 900),
+      ],
+      read: [ev.toolCall(`${id}.r`, { title: "Read receipts/november.csv", status: "completed" })],
+      say: [ev.message(`${id}.a`, "Every receipt of November adds up now. ")],
+      end: [
+        ev.messageDone(`${id}.a`),
+        ev.turnEnded(id, "end_turn", { durationMs: 4_000 }),
+        ev.session({ status: "ready" }),
+      ],
+    };
+    this.say(parts[part]);
+  }
+
+  async attach(receive: (batch: EventBatch) => void, ended: () => void) {
+    await new Promise((done) => setTimeout(done, 25));
+    if (this.#refuse > 0) {
+      this.#refuse -= 1;
+      throw new Error("Ghost is still tidying up this chat.");
+    }
+    this.#joins += 1;
+    const id = `sub-${this.summary.id}-${this.#joins}`;
+    this.#views.set(id, { frame: receive, ended });
+    return {
+      ...attachResult(
+        this.summary.id,
+        this.#events.length,
+        historyPage(this.summary.id, items(this.#events.filter(isStored))),
+        {
+          chat: structuredClone(this.summary),
+          session: sessionInfo({ status: this.summary.status }),
+          open_turn_id: this.#turn,
+        },
+      ),
+      subscription_id: id,
+    };
+  }
+
+  detach(subscription: string): void {
+    this.#views.delete(subscription);
+  }
+
+  lose(refuse: number): void {
+    this.#refuse = refuse;
+    const views = [...this.#views.values()];
+    this.#views.clear();
+    for (const view of views) view.ended();
+  }
+}
+
+const cores: Record<Chat, Core> = {
+  "calm-empty": new Core(chat("calm-empty", "A chat with nothing in it", 1000), []),
+  "calm-full": new Core(chat("calm-full", "Totals a cent off", 60_000), TOLD),
+};
+const every = Object.values(cores);
+const snapshot = (): WorkspaceSnapshot => ({
+  projects: [project],
+  chats: every.map(({ summary }) => ({
+    chat: structuredClone(summary),
+    project_id: "shop",
+    folder_id: "shop-folder",
+    pinned: false,
+    archived: false,
+  })),
+});
+const info: AppInfo = {
+  app_version: "0.31.0",
+  tauri_version: "2.12.5",
+  os: "windows",
+  os_version: "11",
+  arch: "x86_64",
+  data_dir: "C:/fixture/ghost",
+  device: null,
+  profile: { id: "local", kind: "local", display_name: "Local", created_at: 1 },
+  profile_switching: false,
+  db: null,
+  glass: "none",
+  launch: { type: "normal" },
+  notices: [],
+  recovery_notice: null,
+  fatal: null,
+  media: true,
+  media_notice: null,
+};
+const unavailable = async (): Promise<never> => {
+  throw new Error("Nothing happens here that was not asked for.");
+};
+
+function window_() {
+  const base = new FakeTransport({
+    agentsList: async () => [structuredClone(claude)],
+    agentsRefresh: async () => [structuredClone(claude)],
+    chatsList: async () => every.map(({ summary }) => structuredClone(summary)),
+    lists: async () =>
+      lists(1, {
+        options: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            description: null,
+            pending: null,
+            kind: {
+              type: "select",
+              current: "opus",
+              choices: [{ value: "opus", name: "Opus 5.6", description: null, group: null }],
+            },
+          },
+        ],
+      }),
+    attach: (id, receive, ended) => cores[id as Chat].attach(receive, ended),
+    detach: async (subscription) => {
+      for (const core of every) core.detach(subscription);
+    },
+    send: unavailable,
+    chatCreate: unavailable,
+    start: async () => {},
+    interrupt: async () => {},
+    forceStop: async () => {},
+  });
+  const transport = withPreviewContext(base);
+  const api: WorkspaceApi = {
+    snapshot: async () => snapshot(),
+    createProject: unavailable,
+    updateProject: unavailable,
+    addFolder: unavailable,
+    rename: unavailable,
+    pin: unavailable,
+    setRole: unavailable,
+    archive: unavailable,
+    move: unavailable,
+    preview: unavailable,
+    folderMatches: fixtureFolderMatches(snapshot),
+    createChat: unavailable,
+  };
+  worktreeRecoveryApi.list = async () => [];
+  const tell = (core: Core) => {
+    for (const { onUpdate } of base.statusChannels)
+      onUpdate({
+        chat_id: core.summary.id,
+        status: core.summary.status,
+        needs_attention: false,
+        title: core.summary.title,
+        updated_at: core.summary.updated_at,
+      });
+  };
+  window.calm = {
+    status: (id, status) => {
+      cores[id].status(status);
+      tell(cores[id]);
+    },
+    lose: (id, refuse = 0) => cores[id].lose(refuse),
+    turn: (id, part) => {
+      cores[id].summary.status =
+        part === "end" ? "ready" : part === "wait" ? "starting" : "running";
+      cores[id].turn(part);
+      tell(cores[id]);
+    },
+  };
+  return {
+    transport,
+    app: new AppStore(transport),
+    workspace: new WorkspaceStore(api),
+    setup: createSetupFixture(),
+  };
+}
+
+/** Made once: StrictMode builds a component's state twice. */
+let made: ReturnType<typeof window_> | null = null;
+
+function Calm() {
+  const [fixture] = useState(() => {
+    made ??= window_();
+    return made;
+  });
+  const [settings, setSettings] = useState(false);
+  const [open] = useState({
+    id: new URLSearchParams(location.search).get("chat") ?? "calm-empty",
+  });
+  // As App.tsx has them: the chats stay mounted behind Settings.
+  return (
+    <>
+      <Kept away={settings} className="app-view">
+        <ChatsScreen
+          active={!settings}
+          app={fixture.app}
+          transport={fixture.transport}
+          workspace={fixture.workspace}
+          info={info}
+          setup={fixture.setup}
+          openChatRequest={open}
+          onSettings={() => setSettings(true)}
+          onDashboard={() => {}}
+          onAutomations={() => {}}
+          onCustomize={() => {}}
+          onDiagnostics={() => {}}
+          onRecoveryDismissed={() => {}}
+        />
+      </Kept>
+      {settings ? (
+        <SettingsScreen
+          profiles={oneProfile}
+          info={info}
+          setup={fixture.setup}
+          workspace={fixture.workspace}
+          agents={{ app: fixture.app, transport: fixture.transport }}
+          onBack={() => setSettings(false)}
+          onDiagnostics={() => {}}
+          onSetup={() => {}}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function mountCalmPreview(container: HTMLElement): void {
+  createRoot(container).render(
+    <StrictMode>
+      <Calm />
+    </StrictMode>,
+  );
+}

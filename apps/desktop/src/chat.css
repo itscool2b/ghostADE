@@ -2945,6 +2945,7 @@ ul.chat-user-memory-changed {
 /* ---------- The dock: requests in the composer's place (6.6) ---------- */
 
 .chat-dock {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -3013,6 +3014,47 @@ ul.chat-user-memory-changed {
 
 .chat-dock > .conversation-notice .g-button {
   margin-top: 0;
+}
+
+/*
+ * What an action came to ("Opened App.tsx in Cursor."), for as long as it stays (`--stay`). It floats
+ * over the end of the chat, above the place of "Jump to latest", so its coming and going move
+ * nothing.
+ */
+.chat-dock > .chat-said {
+  position: absolute;
+  inset: auto var(--g-space-16) calc(100% + var(--g-space-48));
+  z-index: 2;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - var(--g-space-32));
+  margin: 0 auto;
+  padding: var(--g-space-4) var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-glass-pop);
+  box-shadow:
+    inset 0 0 0 1px var(--g-glass-rim-strong),
+    var(--g-shadow-pop);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
+  animation:
+    chat-said-in var(--g-dur-glide) var(--g-ease-glide) backwards,
+    chat-said-out var(--g-dur-exit) var(--g-ease) calc(var(--stay) - var(--g-dur-exit)) forwards;
+}
+
+@keyframes chat-said-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--g-space-8));
+  }
+}
+
+@keyframes chat-said-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /*

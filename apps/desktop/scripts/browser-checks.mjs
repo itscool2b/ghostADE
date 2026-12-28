@@ -86,6 +86,7 @@ export const CHECKS = [
   check("agent-updates"),
   check("app-update"),
   check("browser"),
+  check("calm"),
   check("canvas"),
   check("chat-auth"),
   check("composer-follow"),

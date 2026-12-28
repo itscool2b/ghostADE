@@ -24,6 +24,7 @@ import type { ComposerTransport } from "../../lib/composer";
 import { errorMessage } from "../../lib/errors";
 import { cutAt } from "../../lib/format";
 import { useLasting } from "../../lib/hooks";
+import { keep } from "../../lib/same";
 import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
@@ -196,6 +197,9 @@ export function ChangesPanel({
   }, [api, chatId, scope, status, revision]);
 
   const checkpoint = snapshot?.checkpoint;
+  // It reads again at every change of the agent's status, mostly at once: the button only rests when
+  // a read takes long.
+  const reading = useLasting(busy);
   // The file that was open stays until the next one is in, unless that takes long.
   const opening = useLasting(path !== null && diff?.path !== path && error === null);
   useEffect(() => {
@@ -207,7 +211,7 @@ export function ChangesPanel({
     void api
       .diff(chatId, checkpoint.id, path)
       .then((value) => {
-        if (!stale) setDiff(value);
+        if (!stale) setDiff((shown) => (shown ? keep(shown, value) : value));
       })
       .catch((error) => {
         if (stale) return;
@@ -484,7 +488,7 @@ export function ChangesPanel({
           className="g-button g-button-ghost g-button-icon g-button-28"
           title="Refresh changes"
           aria-label="Refresh changes"
-          disabled={busy || acting}
+          disabled={reading || acting}
           onClick={() => setRevision((value) => value + 1)}
         >
           <RefreshCw size={16} />
@@ -595,7 +599,7 @@ export function ChangesPanel({
                   ) : null}
                 </section>
               ) : null}
-              {!busy && checkpoint && snapshot?.files.length === 0 ? (
+              {checkpoint && snapshot?.files.length === 0 ? (
                 <div className="changes-empty changes-none">
                   <ChangesDrawing />
                   <p>
