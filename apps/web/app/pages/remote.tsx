@@ -496,7 +496,7 @@ function Centered({
         <Wordmark size={17} />
       </a>
       <div className="remote-said">
-        <div className="remote-art" data-boil-host="">
+        <div className="remote-art">
           {drawing ?? <Ghost className="remote-art-ghost" look mood="wait" />}
         </div>
         <h1 className="g-statement">{title}</h1>
@@ -745,7 +745,7 @@ function ListScreen({
         ) : null}
         {overview && matches.length === 0 ? (
           search ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">No matching chats</strong>
               <button
@@ -757,13 +757,13 @@ function ListScreen({
               </button>
             </div>
           ) : folders.length > 0 ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">No chats yet</strong>
               <p>Start one with New chat.</p>
             </div>
           ) : (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <FolderDrawing />
               <strong className="g-empty-title">No projects yet</strong>
               <p>Add one in Ghost on your computer.</p>
@@ -1414,7 +1414,7 @@ function ChatBody({
             </button>
           ) : null}
           {segments.length === 0 && chat.snapshot.queue.length === 0 && !working ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">Nothing here yet</strong>
               <p>Send a message.</p>

@@ -18,10 +18,7 @@ const grid = (width: number): CSSProperties => ({
 
 function Cell({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <figure
-      data-boil-host=""
-      style={{ margin: 0, display: "grid", justifyItems: "center", gap: 12 }}
-    >
+    <figure style={{ margin: 0, display: "grid", justifyItems: "center", gap: 12 }}>
       {children}
       <figcaption style={{ color: "var(--g-fg-3)", fontSize: 12 }}>{name}</figcaption>
     </figure>

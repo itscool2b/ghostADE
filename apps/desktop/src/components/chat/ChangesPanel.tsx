@@ -596,7 +596,7 @@ export function ChangesPanel({
                 </section>
               ) : null}
               {!busy && checkpoint && snapshot?.files.length === 0 ? (
-                <div className="changes-empty changes-none" data-boil-host="">
+                <div className="changes-empty changes-none">
                   <ChangesDrawing />
                   <p>
                     No file changes since this checkpoint.

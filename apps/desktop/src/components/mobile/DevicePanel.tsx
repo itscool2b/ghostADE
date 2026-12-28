@@ -580,7 +580,7 @@ function Chooser({
         ? !setup.ios.ready
         : false;
   return (
-    <div className="ui-pane-message device-chooser" data-testid="device-chooser" data-boil-host="">
+    <div className="ui-pane-message device-chooser" data-testid="device-chooser">
       <PhoneDrawing />
       {setup.ios.possible ? (
         <MacChoices

@@ -4,13 +4,8 @@
  *   - Sources/GhostMarks/Drawings.generated.swift: each drawing's box, its lines behind the ghost
  *     and before it as path data, and where the ghost is at home in it.
  *
- * The desktop draws a line clean and lets an SVG filter push it about (Boil: feTurbulence, then
- * feDisplacementMap), three takes shown in turn. The phone has no such filter, so this script
- * takes each drawing's lines as the desktop gives them to that filter, walks along each about a
- * unit at a time and moves every point as the first take's filter moves the line: the same
- * turbulence (the SVG specification's own, with the take's seed, grain and octaves) and the same
- * reach. A drawing at rest on the desktop is that first take, and so is the phone's, whose lines
- * stand still once they are drawn (nothing it shows is live).
+ * The lines are the desktop's own. The phone's path reader takes no arcs (SVGPathParser.swift), so
+ * those become curves on the way.
  *
  *   node apps/ios/scripts/write-drawings.mts          write the file
  *   node apps/ios/scripts/write-drawings.mts --check  fail when it is out of date (CI)
@@ -40,12 +35,6 @@ const DRAWINGS = {
   search: "SearchDrawing",
 } as const;
 
-/** The first take's filter, as Drawings.tsx and Boil.tsx set it. */
-const SEED = 7; // Boil: seed={take * 7}, take one.
-const OCTAVES = 2; // Boil: numOctaves={2}.
-/** About how far apart the traced points are, in the drawing's units. */
-const STEP = 1;
-
 const desktop = createRequire(repo("apps/desktop/package.json"));
 const load = async (name: string) => {
   const module = await import(pathToFileURL(desktop.resolve(name)).href);
@@ -56,19 +45,16 @@ const ReactServer = await load("react-dom/server");
 // Static imports resolve before register-ts.mjs runs, so the drawings load afterwards.
 const drawings = await import(`../../desktop/src/components/art/Drawings.tsx`);
 
-// The box every drawing stands in and Boil's settings come from Drawings.tsx (its one Drawing
-// wrapper), the line's weight and how wide a drawing stands from art.css: read them, so a change
-// there reaches the phone.
+// The box every drawing stands in comes from Drawings.tsx, the line's weight and how wide a drawing
+// stands from art.css: read them, so a change there reaches the phone.
 const source = readFileSync(repo(SOURCE), "utf8");
 const STYLES = "apps/desktop/src/art.css";
-const wobble = Number(/wobble=\{([\d.]+)\}/.exec(source)?.[1]);
-const grain = Number(/grain=\{([\d.]+)\}/.exec(source)?.[1]);
 const styles = readFileSync(repo(STYLES), "utf8");
 const line = Number(/stroke-width: var\(--line, ([\d.]+)\)/.exec(styles)?.[1]);
 const stands = Number(/\.drawing \{[^}]*?\n {2}width: (\d+)px;/.exec(styles)?.[1]);
 const page = /const PAGE = \[(\d+), (\d+)\] as const;/.exec(source)?.slice(1).map(Number);
-if (!(wobble > 0 && grain > 0 && line > 0 && stands > 0 && page?.length === 2))
-  throw new Error(`${SOURCE} and ${STYLES}: no wobble, grain, line weight, width or page`);
+if (!(line > 0 && stands > 0 && page?.length === 2))
+  throw new Error(`${SOURCE} and ${STYLES}: no line weight, width or page`);
 
 interface Point {
   readonly x: number;
@@ -257,181 +243,26 @@ function arc(
   return segments;
 }
 
-const cubic = (a: Point, b: Point, c: Point, d: Point, t: number): Point => {
-  const u = 1 - t;
-  return {
-    x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
-    y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y,
-  };
-};
-
-/** A subpath as points about STEP apart, its last one dropped when it closes back on its first. */
-function walk(sub: Subpath): Point[] {
-  const points: Point[] = [sub.start];
-  let at = sub.start;
-  const segments = [...sub.segments];
-  const lastTo = segments.at(-1)?.to;
-  if (sub.closed && lastTo && (lastTo.x !== sub.start.x || lastTo.y !== sub.start.y)) {
-    segments.push({ kind: "L", to: sub.start });
-  }
-  for (const segment of segments) {
-    if (segment.kind === "L") {
-      const length = Math.hypot(segment.to.x - at.x, segment.to.y - at.y);
-      const count = Math.max(1, Math.ceil(length / STEP));
-      for (let i = 1; i <= count; i += 1) {
-        points.push({
-          x: at.x + ((segment.to.x - at.x) * i) / count,
-          y: at.y + ((segment.to.y - at.y) * i) / count,
-        });
-      }
-    } else {
-      let length = 0;
-      let previous = at;
-      for (let i = 1; i <= 24; i += 1) {
-        const next = cubic(at, segment.c1, segment.c2, segment.to, i / 24);
-        length += Math.hypot(next.x - previous.x, next.y - previous.y);
-        previous = next;
-      }
-      const count = Math.max(2, Math.ceil(length / STEP));
-      for (let i = 1; i <= count; i += 1) {
-        points.push(cubic(at, segment.c1, segment.c2, segment.to, i / count));
-      }
-    }
-    at = segment.to;
-  }
-  if (sub.closed) points.pop();
-  return points;
-}
-
-// feTurbulence as the SVG 1.1 specification gives it (15.27, the reference implementation),
-// without stitching, which Boil does not ask for.
-const B = 0x100;
-const BM = 0xff;
-const PERLIN_N = 0x1000;
-const RAND_M = 2147483647;
-const RAND_A = 16807;
-const RAND_Q = 127773;
-const RAND_R = 2836;
-
-function turbulenceTable(seedIn: number) {
-  const random = (seed: number) => {
-    let result = RAND_A * (seed % RAND_Q) - RAND_R * Math.trunc(seed / RAND_Q);
-    if (result <= 0) result += RAND_M;
-    return result;
-  };
-  let seed = seedIn;
-  if (seed <= 0) seed = -(seed % (RAND_M - 1)) + 1;
-  if (seed > RAND_M - 1) seed = RAND_M - 1;
-  const lattice = new Array<number>(B + B + 2).fill(0);
-  const gradient = [0, 1, 2, 3].map(() =>
-    Array.from({ length: B + B + 2 }, () => [0, 0] as [number, number]),
-  );
-  let i = 0;
-  let j = 0;
-  let k = 0;
-  for (k = 0; k < 4; k += 1) {
-    const table = gradient[k] as [number, number][];
-    for (i = 0; i < B; i += 1) {
-      lattice[i] = i;
-      const vector = table[i] as [number, number];
-      for (j = 0; j < 2; j += 1) {
-        seed = random(seed);
-        vector[j] = ((seed % (B + B)) - B) / B;
-      }
-      const length = Math.sqrt(vector[0] * vector[0] + vector[1] * vector[1]);
-      vector[0] /= length;
-      vector[1] /= length;
-    }
-  }
-  while (--i) {
-    k = lattice[i] as number;
-    seed = random(seed);
-    j = seed % B;
-    lattice[i] = lattice[j] as number;
-    lattice[j] = k;
-  }
-  for (i = 0; i < B + 2; i += 1) {
-    lattice[B + i] = lattice[i] as number;
-    for (k = 0; k < 4; k += 1) {
-      const table = gradient[k] as [number, number][];
-      table[B + i] = [...(table[i] as [number, number])];
-    }
-  }
-  return { lattice, gradient };
-}
-
-const table = turbulenceTable(SEED);
-
-function noise2(channel: number, x: number, y: number): number {
-  const { lattice, gradient } = table;
-  const curve = (t: number) => t * t * (3 - 2 * t);
-  const lerp = (t: number, a: number, b: number) => a + t * (b - a);
-  let t = x + PERLIN_N;
-  const bx0 = Math.trunc(t) & BM;
-  const bx1 = (bx0 + 1) & BM;
-  const rx0 = t - Math.trunc(t);
-  const rx1 = rx0 - 1;
-  t = y + PERLIN_N;
-  const by0 = Math.trunc(t) & BM;
-  const by1 = (by0 + 1) & BM;
-  const ry0 = t - Math.trunc(t);
-  const ry1 = ry0 - 1;
-  const i = lattice[bx0] as number;
-  const j = lattice[bx1] as number;
-  const at = (index: number) =>
-    (gradient[channel] as [number, number][])[index] as [number, number];
-  const b00 = at(lattice[i + by0] as number);
-  const b10 = at(lattice[j + by0] as number);
-  const b01 = at(lattice[i + by1] as number);
-  const b11 = at(lattice[j + by1] as number);
-  const sx = curve(rx0);
-  const sy = curve(ry0);
-  const a = lerp(sx, rx0 * b00[0] + ry0 * b00[1], rx1 * b10[0] + ry0 * b10[1]);
-  const b = lerp(sx, rx0 * b01[0] + ry1 * b01[1], rx1 * b11[0] + ry1 * b11[1]);
-  return lerp(sy, a, b);
-}
-
-/** fractalNoise's value for a colour channel at a point, as a colour from 0 to 1. */
-function fractal(channel: number, x: number, y: number): number {
-  let sum = 0;
-  let ratio = 1;
-  let vx = x * grain;
-  let vy = y * grain;
-  for (let octave = 0; octave < OCTAVES; octave += 1) {
-    sum += noise2(channel, vx, vy) / ratio;
-    vx *= 2;
-    vy *= 2;
-    ratio *= 2;
-  }
-  return Math.min(1, Math.max(0, (sum + 1) / 2));
-}
-
-/**
- * Where a point of the line shows once the filter has moved it. feDisplacementMap draws at P what
- * lies at P + scale * (C(P) - 0.5), red for x and green for y, so a point of the line shows at
- * about itself less that offset.
- */
-function moved(point: Point): Point {
-  return {
-    x: point.x - wobble * (fractal(0, point.x, point.y) - 0.5),
-    y: point.y - wobble * (fractal(1, point.x, point.y) - 0.5),
-  };
-}
-
 const round = (value: number) => {
-  const r = Math.round(value * 10) / 10;
+  if (!Number.isFinite(value)) throw new Error("a point is not finite");
+  const r = Math.round(value * 100) / 100;
   return Object.is(r, -0) ? "0" : String(r);
 };
+const at = (point: Point) => `${round(point.x)} ${round(point.y)}`;
 
-function trace(d: string): string {
+/** A line as the phone reads it: absolute moves, lines, curves and closes. */
+function plain(d: string): string {
   return parse(d)
-    .map((sub) => {
-      const points = walk(sub).map(moved);
-      if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))
-        throw new Error(`a traced point is not finite: ${d}`);
-      const [first, ...rest] = points as [Point, ...Point[]];
-      return `M${round(first.x)} ${round(first.y)}${rest.map((p) => `L${round(p.x)} ${round(p.y)}`).join("")}${sub.closed ? "Z" : ""}`;
-    })
+    .map(
+      (sub) =>
+        `M${at(sub.start)}${sub.segments
+          .map((segment) =>
+            segment.kind === "L"
+              ? `L${at(segment.to)}`
+              : `C${at(segment.c1)} ${at(segment.c2)} ${at(segment.to)}`,
+          )
+          .join("")}${sub.closed ? "Z" : ""}`,
+    )
     .join("");
 }
 
@@ -486,7 +317,7 @@ function attributes(text: string): Record<string, string> {
 /** What the phone knows how to draw a line in; a class beyond these is a mistake here. */
 const TONES = new Set(["", "ink", "faded"]);
 
-/** One layer of a drawing, as the desktop hands it to Boil, with every line traced. */
+/** One layer of a drawing, as the desktop hands it to LineArt. */
 function layer(component: string, content: unknown): Line[] {
   const html: string = ReactServer.renderToStaticMarkup(
     React.createElement(React.Fragment, null, content),
@@ -513,7 +344,7 @@ function layer(component: string, content: unknown): Line[] {
       tone: kind === "ink" ? "ink" : kind === "faded" ? "faded" : "plain",
       sheet: paper === d,
       turn,
-      path: trace(d),
+      path: plain(d),
     });
     paper = undefined;
   }
@@ -607,11 +438,7 @@ const swift = [
   "        }",
   "    }",
   "",
-  ...layerSource(
-    "behind",
-    "Its lines behind the ghost, in the order the desktop draws them, traced through the first",
-    "take's wobble.",
-  ),
+  ...layerSource("behind", "Its lines behind the ghost, in the order the desktop draws them."),
   "",
   ...layerSource("before", "Its lines before the ghost, in the same way."),
   "}",

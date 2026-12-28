@@ -1,15 +1,13 @@
 /*
- * Drawings made by hand (owner, 9 December 2026: the app takes the website's art style). The
- * markup is the art kit's (@ghost/ui/art, Boil): the same lines three times over, each take pushed
- * about by its own noise and shown in turn, so the line boils. On the desktop a drawing is the
- * theme's own ink, a step back from the words beside it, its objects are paper, and its one spot of
- * colour is the ghost at home in it (green where it shows something connected).
+ * Drawings made by hand (owner, 9 December 2026: the app takes the website's art style), in the art
+ * kit's one clean line (@ghost/ui/art, LineArt). On the desktop a drawing is the page's own ink, a
+ * step back from the words beside it, its objects are paper, and its one spot of colour is the
+ * ghost at home in it (green where it shows something connected).
  *
- * A drawing never moves for its own sake. Its lines draw themselves once as it arrives, and the
- * ghost rises into its place from behind them. After that it boils only when what it shows is live
- * (data-boil="always": someone is connected) or while the pointer or the keyboard is on what holds
- * it ([data-boil-host]). Under reduced motion, with motion off, and where the window paints on the
- * CPU, it is one still drawing.
+ * Its lines draw themselves once as it arrives, and the ghost rises into its place from behind
+ * them. Then it stands still (owner, 28 December 2026): nothing about its line moves again, not
+ * under the hand either. Under reduced motion, with motion off, and where the window paints on the
+ * CPU, it is there whole from its first frame.
  */
 .drawing {
   position: relative;
@@ -17,7 +15,7 @@
   width: 132px;
 }
 
-.drawing > .boil {
+.drawing > .line-art {
   position: absolute;
   inset: 0;
 }
@@ -27,17 +25,12 @@
   display: block;
 }
 
-.boil {
-  display: grid;
-  color: var(--g-fg-3);
-}
-
-.boil > svg {
+.line-art {
   display: block;
-  grid-area: 1 / 1;
   width: 100%;
   height: auto;
   overflow: visible;
+  color: var(--g-fg-3);
   fill: none;
   stroke: currentColor;
   stroke-width: var(--line, 1.5);
@@ -45,110 +38,68 @@
   stroke-linejoin: round;
 }
 
-.boil-take + .boil-take {
-  opacity: 0;
-}
-
 /* The part of a drawing's lines the eye should land on: the thing that is yours. */
-.boil .ink {
+.line-art .ink {
   color: var(--g-fg-1);
 }
 
-.boil .fill {
-  fill: currentColor;
-  stroke: none;
-}
-
 /* Something made of paper hides what is behind it. */
-.boil .paper {
+.line-art .paper {
   fill: var(--g-overlay);
   stroke: none;
 }
 
-/* A spot: a small solid shape in the theme's mark. A lit one says something is connected. */
-.boil .dot {
+/* A spot: a small solid shape in the ghost's colour. A lit one says something is connected. */
+.line-art .dot {
   fill: var(--g-accent-line);
   stroke: none;
 }
 
-.boil .dot.live {
+.line-art .dot.live {
   fill: var(--g-green);
 }
 
-.boil .faded {
+.line-art .faded {
   opacity: 0.4;
 }
 
 /* A line not yet made: a link that is off. */
-.boil .dash {
+.line-art .dash {
   stroke-dasharray: 2 5;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .boil .boil-take :is(path, use):not(.dash, .fill, .dot, .paper) {
+  .line-art path:not(.dash, .dot, .paper) {
     stroke-dasharray: 1;
-    animation: boil-draw var(--g-dur-draw) var(--g-ease-glide)
+    animation: line-draw var(--g-dur-draw) var(--g-ease-glide)
       calc(var(--i, 0) * var(--g-dur-draw-step)) backwards;
   }
 
-  .boil :is(.dash, .fill, .dot) {
-    animation: boil-arrive var(--g-dur-reveal) var(--g-ease)
+  .line-art :is(.dash, .dot) {
+    animation: line-arrive var(--g-dur-reveal) var(--g-ease)
       calc(var(--g-dur-draw) + var(--i, 0) * var(--g-dur-draw-step)) backwards;
   }
 
   /* Paper is there as its line goes round it, and the ghost comes up once the lines stand. */
-  .boil .paper {
-    animation: boil-arrive var(--g-dur-reveal) var(--g-ease)
+  .line-art .paper {
+    animation: line-arrive var(--g-dur-reveal) var(--g-ease)
       calc(var(--i, 0) * var(--g-dur-draw-step)) backwards;
   }
 
   .drawing-ghost {
     animation:
-      boil-arrive var(--g-dur-fast) var(--g-ease) calc(var(--g-dur-draw) * 0.6) backwards,
+      line-arrive var(--g-dur-fast) var(--g-ease) calc(var(--g-dur-draw) * 0.6) backwards,
       drawing-rise var(--g-dur-spring) var(--g-ease-spring) calc(var(--g-dur-draw) * 0.6) backwards;
-  }
-
-  .boil[data-boil="always"] .boil-take,
-  [data-boil-host]:is(:hover, :focus-within) .boil[data-boil="hover"] .boil-take {
-    animation: boil var(--g-dur-boil) steps(1) var(--take, 0ms) infinite;
-  }
-
-  /* Each take starts a third of the way round from the one before, so one is always showing. */
-  .boil-take:nth-of-type(2) {
-    --take: calc(var(--g-dur-boil) / -1.5);
-  }
-
-  .boil-take:nth-of-type(3) {
-    --take: calc(var(--g-dur-boil) / -3);
   }
 }
 
-/* The person's own choice of motion, and a window painted on the CPU: one still drawing. */
+/* The person's own choice of motion, and a window painted on the CPU. */
 :root:is([data-motion="reduced"], [data-motion="off"], [data-paint="cpu"])
-  :is(.boil :is(svg, path, use, g), .drawing-ghost) {
+  :is(.line-art path, .drawing-ghost) {
   animation: none;
 }
 
-:root:is([data-motion="reduced"], [data-motion="off"], [data-paint="cpu"])
-  .boil
-  .boil-take
-  + .boil-take {
-  opacity: 0;
-}
-
-@keyframes boil {
-  0%,
-  33.32% {
-    opacity: 1;
-  }
-
-  33.33%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes boil-draw {
+@keyframes line-draw {
   from {
     stroke-dashoffset: 1;
   }
@@ -164,7 +115,7 @@
   }
 }
 
-@keyframes boil-arrive {
+@keyframes line-arrive {
   from {
     opacity: 0;
   }

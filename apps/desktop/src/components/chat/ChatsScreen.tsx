@@ -57,6 +57,7 @@ import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
+import { Kept } from "../Kept";
 import { PaneRoom } from "../PaneRoom";
 import { ProjectPanel } from "../project/ProjectPanel";
 import { Tour } from "../tour/Tour";
@@ -797,9 +798,9 @@ export function ChatsScreen({
         {selected === null && !composing ? <LaunchArt quiet={touring.out} /> : null}
         {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
         {(composing && selected === null) || touring.held ? (
-          <div
+          <Kept
             className="tour-draft"
-            hidden={selected !== null || !composing}
+            away={selected !== null || !composing}
             onClickCapture={touring.used}
           >
             <NewChat
@@ -821,7 +822,7 @@ export function ChatsScreen({
                   await openChat(chat.id, touring.created, MADE_MS);
               }}
             />
-          </div>
+          </Kept>
         ) : null}
         {selected !== null ? (
           <ChatView

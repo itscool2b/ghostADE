@@ -68,7 +68,7 @@ export function ContextContents({
           </ol>
         </>
       ) : (
-        <div className="g-empty context-empty" data-boil-host="">
+        <div className="g-empty context-empty">
           <PlanDrawing />
           <strong className="g-empty-title">No plan reported</strong>
           <p>The agent's plan appears here when it shares one.</p>

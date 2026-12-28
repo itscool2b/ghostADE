@@ -43,7 +43,7 @@
 }
 
 /* Off, the drawing steps back with its links. */
-.remote-status:where([data-reach="off"]) > .drawing > .boil {
+.remote-status:where([data-reach="off"]) > .drawing > .line-art {
   color: var(--g-fg-4);
 }
 

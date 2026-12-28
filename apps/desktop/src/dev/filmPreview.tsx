@@ -25,6 +25,7 @@ import type {
 } from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
 import { Dashboard } from "../components/dashboard/Dashboard";
+import { Kept } from "../components/Kept";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
 import {
   getAppearancePreference,
@@ -752,7 +753,7 @@ function Film() {
   // As App.tsx has them: the chats stay mounted behind Settings, and the Dashboard opens over them.
   return (
     <>
-      <div hidden={settings !== null} className="app-view">
+      <Kept away={settings !== null} className="app-view">
         <ChatsScreen
           active={settings === null}
           app={fixture.app}
@@ -770,7 +771,7 @@ function Film() {
           onDiagnostics={() => {}}
           onRecoveryDismissed={() => {}}
         />
-      </div>
+      </Kept>
       {settings ? (
         <SettingsScreen
           profiles={oneProfile}

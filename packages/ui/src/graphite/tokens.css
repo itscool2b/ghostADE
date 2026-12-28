@@ -387,8 +387,7 @@
   --g-dur-dissolve: 320ms;
   /* Settings' search: how long the found row keeps its tint. */
   --g-dur-found: 1600ms;
-  /* A drawing in the boiling line: how long each take shows, and how long a line takes to draw. */
-  --g-dur-boil: 450ms;
+  /* A drawing by hand: how long a line takes to draw itself, and how much later the next begins. */
   --g-dur-draw: 900ms;
   --g-dur-draw-step: 110ms;
   /* The ghost: one flight between two stops of the tour, its first arrival, the landing of a row or

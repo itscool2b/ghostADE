@@ -73,6 +73,7 @@ import { GameDrawing } from "../art/Drawings";
 import { AnnotationComposer } from "../browser/AnnotationComposer";
 import type { AnnotationTarget } from "../browser/BrowserPanel";
 import { commandKey } from "../chat/Keys";
+import { useComeBack } from "../Kept";
 import { AssetsView } from "./AssetsView";
 import { connected, EngineConnect } from "./EngineConnect";
 import { ExportSheet } from "./ExportSheet";
@@ -220,6 +221,8 @@ export function GamePanel({
   const shown = useRef<HTMLCanvasElement | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const stageSize = useSize(stage);
+  const onAssets = view === "assets" && Boolean(game?.project);
+  useComeBack(stage, !onAssets);
   const fail = useCallback((error: unknown) => setProblem(errorMessage(error)), []);
   const doing = useLingering(game?.agent ?? null, AGENT_LINGER_MS);
   // Opening the pane looks for Godot again, and at what the chat's folder holds now.
@@ -517,11 +520,7 @@ export function GamePanel({
           onAdd={annotation ? (text) => annotation.add(text, null) : undefined}
         />
       ) : null}
-      <div
-        className="ui-pane-stage game-stage"
-        ref={stage}
-        hidden={view === "assets" && Boolean(game?.project)}
-      >
+      <div className="ui-pane-stage game-stage" ref={stage} hidden={onAssets}>
         {status === null || game === null ? null : (
           <Stage
             chatId={chatId}
@@ -716,7 +715,7 @@ function Stage({
     );
   if (project === null)
     return (
-      <div className="ui-pane-message" data-testid="game-none" data-boil-host="">
+      <div className="ui-pane-message" data-testid="game-none">
         <GameDrawing />
         <h2>No game here yet</h2>
         <p>

@@ -203,7 +203,7 @@ export function Notifications({ items }: { readonly items: readonly NoticeItem[]
           ))}
         </ul>
       ) : (
-        <div className="chat-inbox-empty" data-boil-host="">
+        <div className="chat-inbox-empty">
           <BellDrawing />
           <p>No notifications.</p>
         </div>

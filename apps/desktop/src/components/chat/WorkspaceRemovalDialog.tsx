@@ -167,7 +167,7 @@ export function WorkspaceRemovalDialog({
           </>
         ) : !target && loaded && !error ? (
           items.length === 0 ? (
-            <div className="g-empty" data-testid="removed-empty" data-boil-host="">
+            <div className="g-empty" data-testid="removed-empty">
               <FolderDrawing />
               <strong className="g-empty-title">Nothing has been removed</strong>
               <p>

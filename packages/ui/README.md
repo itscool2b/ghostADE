@@ -29,7 +29,7 @@ import { AgentMark, Ghost, Keycap, Wordmark } from "@ghost/ui/graphite";
 | `@ghost/ui/graphite.css` | the typefaces, the tokens, the base layer (opt in with `.g-root`) and the `g-*` parts |
 | `@ghost/ui/graphite-tokens.css` | the `--g-*` variables alone |
 | `@ghost/ui/themes.css` | every theme but Ghost's own, which is the tokens themselves |
-| `@ghost/ui/art` | `Boil`, the hand-drawn line that moves, for the drawings in empty places |
+| `@ghost/ui/art` | `LineArt`, the hand-drawn line, for the drawings in empty places |
 | `@ghost/ui` | the agents' names and colors, whether motion is welcome, the springs; and the first look's orb and glass, which only the Design Lab and the app's stress test still draw |
 | `@ghost/ui/orbit` | an earlier look, kept for the Design Lab |
 

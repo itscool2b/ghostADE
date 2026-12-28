@@ -1,5 +1,5 @@
 /*
- * Shapes as single paths, for the drawings in hand-drawn line (Boil): a path can draw itself as it
+ * Shapes as single paths, for the drawings in hand-drawn line (LineArt): a path can draw itself as it
  * arrives, where a rect or a circle cannot everywhere.
  */
 

@@ -54,6 +54,7 @@ import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
+import { Kept } from "../Kept";
 import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
@@ -2056,7 +2057,7 @@ export function ChatView({
                         ) : null}
                       </RequestDock>
                     ) : null}
-                    <div className="chat-compose-slot" hidden={pendingRequests.length > 0}>
+                    <Kept className="chat-compose-slot" away={pendingRequests.length > 0}>
                       <Composer
                         preferSteer={coordinator}
                         blocked={
@@ -2118,7 +2119,7 @@ export function ChatView({
                             : undefined
                         }
                       />
-                    </div>
+                    </Kept>
                   </div>
                 </>
               )}

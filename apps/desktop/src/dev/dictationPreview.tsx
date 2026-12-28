@@ -10,6 +10,7 @@ import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { DictationEvent, LiveText } from "../bindings";
 import { Composer } from "../components/chat/Composer";
+import { Kept } from "../components/Kept";
 import type { ComposerTransport } from "../lib/composer";
 import type { DictationApi } from "../lib/dictation";
 
@@ -243,7 +244,7 @@ function Preview() {
         <output aria-label="Microphone">{microphone ? "open" : "closed"}</output>
       </nav>
       {asked ? <p style={{ marginTop: "auto" }}>May I run the tests?</p> : null}
-      <div className="chat-compose-slot" hidden={asked} style={{ marginTop: "auto" }}>
+      <Kept className="chat-compose-slot" away={asked} style={{ marginTop: "auto" }}>
         {mounted ? (
           <Composer
             key="original"
@@ -264,7 +265,7 @@ function Preview() {
         ) : (
           <p>Another chat</p>
         )}
-      </div>
+      </Kept>
     </main>
   );
 }

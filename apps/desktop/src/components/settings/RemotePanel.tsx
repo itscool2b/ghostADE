@@ -427,7 +427,6 @@ export function RemotePanel({
             ? "g-card settings-group remote-head remote-after-account"
             : "g-card settings-group remote-head"
         }
-        data-boil-host=""
       >
         <div className="remote-status" data-setting="Remote access" data-reach={reach}>
           <RemoteDrawing state={reach} />

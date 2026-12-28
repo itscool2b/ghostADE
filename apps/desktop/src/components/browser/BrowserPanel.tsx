@@ -1033,7 +1033,7 @@ export function BrowserPanel({
           />
         ) : !status?.enabled || status.unavailable ? (
           <div className="browser-empty">
-            <div className="ui-pane-message" role="status" data-boil-host="">
+            <div className="ui-pane-message" role="status">
               <BrowserDrawing />
               <h2>{status?.unavailable ? "The browser cannot run here" : "The browser is off"}</h2>
               <p>{status?.unavailable ?? "Turn it on in Settings > Browser."}</p>

@@ -174,7 +174,7 @@ export function Switch({
 
 /**
  * A list with nothing in it yet: a drawing, what the list holds in one line, and the one action
- * that fills it. The drawing boils while the pointer or the keyboard is on the slot.
+ * that fills it.
  */
 export function Empty({
   title,
@@ -194,7 +194,6 @@ export function Empty({
   return (
     <div
       className={className ? `g-empty settings-empty ${className}` : "g-empty settings-empty"}
-      data-boil-host=""
       data-testid={testId}
     >
       {art}

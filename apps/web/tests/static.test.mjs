@@ -448,7 +448,7 @@ test("every ghost in the HTML is the logo, whole, on every page", async () => {
       );
     }
     // What the ghost replaced (owner, 23 December 2026) is nowhere beside it.
-    assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="boil/, `/${path}`);
+    assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="line-art/, `/${path}`);
   }
 });
 

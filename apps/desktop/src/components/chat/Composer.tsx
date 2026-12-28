@@ -11,6 +11,7 @@ import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
 import { holdsWords } from "../../lib/typed";
 import { type Pasted, takeTyping } from "../../lib/typing";
+import { Kept } from "../Kept";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -447,7 +448,7 @@ ${value}`
           />
         ) : null}
       </div>
-      <div className="chat-composer-controls" hidden={dictation?.open}>
+      <Kept className="chat-composer-controls" away={dictation?.open ?? false}>
         {contextApi || canvas || variables ? (
           <AddMenu
             onAttach={contextApi ? () => void context.pick() : null}
@@ -485,7 +486,7 @@ ${value}`
             />
           )}
         </div>
-      </div>
+      </Kept>
       {dictation?.open ? <DictationBar dictation={dictation} /> : null}
       {error !== null || context.error !== null || mentionError !== null ? (
         <span role="alert" className="ui-error" data-testid="composer-error">
