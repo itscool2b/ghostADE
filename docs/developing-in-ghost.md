@@ -508,12 +508,13 @@ Before a change that people can see is merged:
     `node apps/desktop/scripts/measure-smooth.mjs --label after --against before` against a run
     from before it, on a quiet machine: with the processor slowed to a quarter it counts the late
     frames in a dozen things a person does all day. CI does not run it, since a shared runner's
-    frames say nothing. The style gate refuses what once made every small change style the whole
-    window: a `:has()` whose last part names nothing (a bare tag or any element), and a
-    `::selection` that hangs on nothing. It also refuses a `::before` or `::after` inside `:is()`,
-    `:where()`, `:not()` or `:has()`, which a browser leaves out without a word. And WebKit eases a
-    drawn part that has just come to be from fully seen: one with a transition stands in both states,
-    hidden by its style in the one that does not show it.
+    frames say nothing. The style gate refuses what once made every small change style much of the
+    window: a `:has()` whose last part names nothing (a bare tag or any element), one on the page
+    itself (`:root`, `html`, `body`, `main`) that styles something else, where the part that changes
+    says so in an attribute instead, and a `::selection` that hangs on nothing. It also refuses a
+    `::before` or `::after` inside `:is()`, `:where()`, `:not()` or `:has()`, which a browser leaves
+    out without a word. And WebKit eases a drawn part that has just come to be from fully seen: one
+    with a transition stands in both states, hidden by its style in the one that does not show it.
     The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
     nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
 12. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
@@ -586,7 +587,8 @@ another folder to look at first. `apps/web/scripts/studio.mjs` is what they shar
 carries every public file inside itself, so there is a ceiling on them
 ([its README](../apps/web-worker/README.md)).
 
-Three things once cost it frames, and none of them shows in the code that has it:
+Three things once cost it frames, and none of them shows in the code that has it (the style gate
+refuses the first):
 
 - **A `:has()` on `main`, `body` or `html`** that is there to style something else
   (`main:has(.btn) + footer`) makes Chromium style the whole page again at every small change below

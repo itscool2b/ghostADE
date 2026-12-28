@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  lintAsking,
   lintRingless,
   lintSent,
   lintStylesheet,
@@ -69,8 +70,10 @@ test("what follows a :has() names a class, for every :has() on the page restyles
 });
 
 test("the page itself is not asked what it holds to style something else", () => {
+  const asking = (css) =>
+    lintAsking(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
   assert.deepEqual(
-    wide(`
+    asking(`
     :root:has(.row-menu, .side .panel[open]) .tour-home { visibility: hidden; }
     main:has(.btn) + .footer, .page .footer { margin: 0; }
     :is(html, body):has(.remote) > .bar { color: var(--g-fg-1); }
@@ -83,7 +86,7 @@ test("the page itself is not asked what it holds to style something else", () =>
     ],
   );
   assert.deepEqual(
-    wide(`
+    asking(`
     body:has(> .page) { overflow: hidden; }
     :is(html, body):has(.remote) { overflow: hidden; }
     :root[data-turn] .card:has(.menu) .time { opacity: 0; }
