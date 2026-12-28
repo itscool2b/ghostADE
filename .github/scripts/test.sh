@@ -1316,17 +1316,21 @@ test_smoke_agent_is_refused_under_ci() {
 # --- install-browsers.sh -------------------------------------------------------------------------
 
 # A `pnpm` whose first $1 tries end as $2 says, `stuck` or `failed`; the ones after them install.
+# What is stuck is in a process group of its own, as all that sudo runs is.
 fake_pnpm() {
   cat >"$tmp/bin/pnpm" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_TRIES"
 [ "$(wc -l <"$FAKE_TRIES")" -le "$FAKE_BAD" ] || exit 0
 [ "$FAKE_END" = stuck ] || exit 7
+set -m
 sleep 60 &
 echo $! >"$FAKE_TRIES.child"
 wait
 EOF
-  chmod +x "$tmp/bin/pnpm"
+  # A computer on which nobody is root without a password, whatever the one is that runs this.
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$tmp/bin/sudo"
+  chmod +x "$tmp/bin/pnpm" "$tmp/bin/sudo"
   : >"$tmp/tries"
   export FAKE_TRIES="$tmp/tries" FAKE_BAD=$1 FAKE_END=$2 INSTALL_SECONDS=1
 }
@@ -1350,6 +1354,43 @@ test_browsers_a_try_that_is_stuck_ends_with_all_it_started() {
   assert_out "::warning::The browsers were not there in time (try 1 of 3)."
   assert_eq 2 "$(tries)" "the number of tries"
   if kill -0 "$(cat "$tmp/tries.child")" 2>/dev/null; then fail "a stuck download goes on"; fi
+}
+
+# On GitHub's machines apt runs as root. A try that only ends what is this user's leaves it at work,
+# with the lock the next try needs. The mirror it was too slow with is the last one asked from then on.
+test_browsers_a_stuck_try_is_ended_as_root_where_that_can_be() {
+  fake_pnpm 2 stuck
+  export APT_MIRRORS="$tmp/mirrors"
+  printf 'http://near/\tpriority:1\nhttps://far/\tpriority:2\nhttps://last/\tpriority:3\n' >"$APT_MIRRORS"
+  cat >"$tmp/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+shift
+printf '%s\n' "$*" >>"$FAKE_TRIES.root"
+case $1 in apt-get | dpkg) ;; *) exec "$@" ;; esac
+EOF
+  printf '#!/usr/bin/env bash\necho "test.sh: apt without sudo" >&2\nexit 9\n' >"$tmp/bin/apt-get"
+  cp "$tmp/bin/apt-get" "$tmp/bin/dpkg"
+  # It is in the middle of a package the first two times somebody looks.
+  cat >"$tmp/bin/pgrep" <<'EOF'
+#!/usr/bin/env bash
+printf 'pgrep %s\n' "$*" >>"$FAKE_TRIES.root"
+[ "$(grep -c '^pgrep -x dpkg$' "$FAKE_TRIES.root")" -lt 3 ]
+EOF
+  chmod +x "$tmp/bin/sudo" "$tmp/bin/apt-get" "$tmp/bin/dpkg" "$tmp/bin/pgrep"
+  run install-browsers.sh @ghost/web firefox
+  assert_status 0
+  assert_eq 3 "$(tries)" "the number of tries"
+  if kill -0 "$(cat "$tmp/tries.child")" 2>/dev/null; then fail "a stuck download goes on"; fi
+  local each="true pgrep kill pgrep true sed dpkg apt-get "
+  assert_eq "$each$each" "$(cut -d ' ' -f 1 "$tmp/tries.root" | uniq | tr '\n' ' ')" "what was done in which order"
+  assert_eq 3 "$(sed '/^kill/,$d' "$tmp/tries.root" | grep -c '^pgrep')" "the looks before the first end"
+  assert_eq 4 "$(grep -c '^kill -KILL -- -[0-9][0-9]*$' "$tmp/tries.root")" "the groups root ended"
+  local settled="dpkg --configure -a|apt-get install --fix-broken --no-install-recommends -y|"
+  assert_eq "$settled$settled" "$(grep -E '^(dpkg|apt-get) ' "$tmp/tries.root" | tr '\n' '|')" \
+    "how apt was made ready to go on"
+  refute_out "apt without sudo"
+  assert_eq "https://last/ http://near/ https://far/ " \
+    "$(sort -t: -k3n "$APT_MIRRORS" | cut -f 1 | tr '\n' ' ')" "the order of the mirrors"
 }
 
 test_browsers_are_given_up_after_three_tries() {
