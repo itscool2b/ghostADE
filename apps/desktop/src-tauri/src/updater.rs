@@ -953,8 +953,8 @@ async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
 }
 
 /// The note a copy leaves in its data folder as it installs an update, for the version it installs.
-/// Windows' installer starts the new version with this copy's arguments, and Tauri's restart on
-/// macOS and Linux does the same, so a copy that opened at sign-in (`--background`, login_start.rs)
+/// Windows' installer starts the new version with this copy's arguments, and so do reopen.rs on a Mac
+/// and Tauri's restart on Linux, so a copy that opened at sign-in (`--background`, login_start.rs)
 /// came back hidden in the tray after every update and had to be opened by hand (owner,
 /// 30 November 2026: "it updates, yeah, but then I have to click the app again"). The note tells
 /// the new version that the person just pressed Install, so it opens its window.
