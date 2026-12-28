@@ -133,6 +133,17 @@ async function barsBlend(page, what, layer = "--g-window") {
   }
 }
 
+/**
+ * Closes a check's window. A busy Firefox now and then cannot, because its session store has lost
+ * sight of it (`_maybeDontRestoreTabs`). That says nothing about the page, and the browser closes
+ * right after.
+ */
+async function close(window) {
+  await window.close().catch((error) => {
+    if (!/_maybeDontRestoreTabs/.test(error.message)) throw error;
+  });
+}
+
 async function inspect(browser, name, theme, appearance) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -290,7 +301,7 @@ async function inspect(browser, name, theme, appearance) {
     await shot("unexpected");
     throw error;
   } finally {
-    await context.close();
+    await close(context);
   }
 }
 
@@ -636,7 +647,7 @@ async function asksWhole(browser, name) {
     await page.screenshot({ path: join(out, `${name}-asks-whole.png`) });
     throw error;
   } finally {
-    await context.close();
+    await close(context);
   }
 }
 
@@ -696,7 +707,7 @@ async function longWords(browser, name) {
     await page.screenshot({ path: join(out, `${name}-long-words.png`) });
     throw error;
   } finally {
-    await page.close();
+    await close(page);
   }
 }
 
@@ -857,7 +868,7 @@ async function keepsItsEnd(browser, name) {
     await page.screenshot({ path: join(out, `${name}-keeps-its-end.png`) });
     throw error;
   } finally {
-    await context.close();
+    await close(context);
   }
 }
 
@@ -1011,7 +1022,10 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
       );
   const refused = page.getByText("This is a fixture: no computer is connected.");
   const passes = async (what) => {
+    // In the page itself. Otherwise axe opens one of its own, and where Firefox cannot close that
+    // again (`close`) nobody ever hears.
     const { violations } = await new AxeBuilder({ page })
+      .setLegacyMode()
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
       .include(".remote-card")
       .analyze();
@@ -1300,7 +1314,7 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
     await page.screenshot({ path: join(out, `${name}-form-${width}.png`) });
     throw error;
   } finally {
-    await context.close();
+    await close(context);
   }
 }
 
@@ -1406,7 +1420,7 @@ async function opensInLook(browser, name) {
     assert.equal(await kept(), null);
     assert.equal(await ground(), "rgb(8, 9, 11)");
   } finally {
-    await context.close();
+    await close(context);
   }
 }
 
@@ -1466,7 +1480,7 @@ async function small(browser, name) {
       while ((await sight()) < 0 && Date.now() < deadline) await page.waitForTimeout(50);
       assert.ok((await sight()) >= 0, `${at}: an added picture is ${-(await sight())}px under`);
     } finally {
-      await context.close();
+      await close(context);
     }
   }
 }
@@ -1483,34 +1497,36 @@ try {
     if (Date.now() > deadline) throw new Error("The paired browser server did not start");
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  const browsers = await Promise.all(asked.map((name) => engines[name].launch()));
-  try {
-    const checks = asked.flatMap((name, index) => [
-      ...(name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"]).flatMap((theme) =>
-        ["dark", "light"].map((appearance) => [
-          `${name} ${theme} ${appearance}`,
-          () => inspect(browsers[index], name, theme, appearance),
-        ]),
-      ),
-      [`${name} small`, () => small(browsers[index], name)],
-      [`${name} shows a whole request`, () => asksWhole(browsers[index], name)],
-      [`${name} breaks long words`, () => longWords(browsers[index], name)],
-      [`${name} keeps its end`, () => keepsItsEnd(browsers[index], name)],
-      ...FORMS.map((phone) => [
-        `${name} fills in a form at ${phone.width}x${phone.height}`,
-        () => fillsInForm(browsers[index], name, phone),
+  const checks = (name) => [
+    ...(name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"]).flatMap((theme) =>
+      ["dark", "light"].map((appearance) => [
+        `${theme} ${appearance}`,
+        (browser) => inspect(browser, name, theme, appearance),
       ]),
-      [`${name} opens in its look`, () => opensInLook(browsers[index], name)],
-    ]);
-    // Each has a window of its own. On CI's Macs, with four cores, sixteen at once were too many: a
-    // page had not come back half a minute after it was asked for again.
-    await fewAtOnce(checks, async ([what, check]) => {
-      await check();
-      console.log(`Remote chat: ${what} passed`);
-    });
-  } finally {
-    await Promise.all(browsers.map((browser) => browser.close()));
-  }
+    ),
+    ["small", (browser) => small(browser, name)],
+    ["shows a whole request", (browser) => asksWhole(browser, name)],
+    ["breaks long words", (browser) => longWords(browser, name)],
+    ["keeps its end", (browser) => keepsItsEnd(browser, name)],
+    ...FORMS.map((phone) => [
+      `fills in a form at ${phone.width}x${phone.height}`,
+      (browser) => fillsInForm(browser, name, phone),
+    ]),
+    ["opens in its look", (browser) => opensInLook(browser, name)],
+  ];
+  // Each has a browser of its own: in a busy Firefox a touch in one window now and then swallows the
+  // press of the mouse in another. On CI's Macs, with four cores, sixteen at once were too many: a
+  // page had not come back half a minute after it was asked for again.
+  const every = asked.flatMap((name) => checks(name).map((check) => [name, ...check]));
+  await fewAtOnce(every, async ([name, what, check]) => {
+    const browser = await engines[name].launch();
+    try {
+      await check(browser);
+    } finally {
+      await browser.close();
+    }
+    console.log(`Remote chat: ${name} ${what} passed`);
+  });
 } finally {
   server.kill();
 }
