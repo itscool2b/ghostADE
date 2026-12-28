@@ -469,6 +469,25 @@ export function wideAfterHas(selector) {
 }
 
 /**
+ * The selectors in a list that ask the page itself what it holds to style something else, as
+ * `:root:has(.menu) .card` does. The question then hangs over the whole page: whatever changes anywhere
+ * on it has the browser style the something else again, and with it what is beside. Two such rules had
+ * every word of a streamed answer style half as much again (December 2026). What changes says so
+ * itself, in an attribute. What the page asks for its own sake passes: `body:has(> .page)`.
+ */
+export function asksPage(selector) {
+  return splitTop(selector).filter((one) =>
+    compoundsOf(one)
+      .slice(0, -1)
+      .some(
+        (compound) =>
+          /^(?::(?:is|where)\()?(?::root|html|body|main)(?![\w-])/.test(compound) &&
+          compound.includes(":has("),
+      ),
+  );
+}
+
+/**
  * The selectors in a list that give the root a selection or a highlight of its own, as a bare
  * `::selection` does. Chromium then styles the whole page as a view transition begins, and again as
  * it ends: the window stood still for them before it turned to another look (December 2026).
@@ -946,6 +965,10 @@ export function lintWide(css, file) {
     ...wideAfterHas(list).map((selector) => [
       selector,
       "a :has() before a last part that names no class",
+    ]),
+    ...asksPage(list).map((selector) => [
+      selector,
+      "a :has() on the page itself that styles something else",
     ]),
     ...highlightsRoot(list).map((selector) => [
       selector,

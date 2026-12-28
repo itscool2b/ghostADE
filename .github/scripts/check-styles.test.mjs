@@ -68,6 +68,31 @@ test("what follows a :has() names a class, for every :has() on the page restyles
   );
 });
 
+test("the page itself is not asked what it holds to style something else", () => {
+  assert.deepEqual(
+    wide(`
+    :root:has(.row-menu, .side .panel[open]) .tour-home { visibility: hidden; }
+    main:has(.btn) + .footer, .page .footer { margin: 0; }
+    :is(html, body):has(.remote) > .bar { color: var(--g-fg-1); }
+    body[data-open]:has(.menu) .card::after { opacity: 0; }`),
+    [
+      [2, ":root:has(.row-menu, .side .panel[open]) .tour-home"],
+      [3, "main:has(.btn) + .footer"],
+      [4, ":is(html, body):has(.remote) > .bar"],
+      [5, "body[data-open]:has(.menu) .card::after"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    body:has(> .page) { overflow: hidden; }
+    :is(html, body):has(.remote) { overflow: hidden; }
+    :root[data-turn] .card:has(.menu) .time { opacity: 0; }
+    .main:has(.menu) .card, .html-view:has(.menu) .card { opacity: 0; }
+    .tour[data-away] .tour-home { visibility: hidden; }`),
+    [],
+  );
+});
+
 test("a pseudo-element stands outside the brackets the browser would drop it from", () => {
   const unreached = (css) =>
     lintUnreached(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
