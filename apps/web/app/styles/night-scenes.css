@@ -32,7 +32,7 @@
   height: var(--row);
   padding: 0 var(--side);
 }
-.night-sheet > * + * {
+.night-sheet > :where(:not(:first-child)) {
   border-top: 1px solid var(--m-line);
 }
 .night-tile {

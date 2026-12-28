@@ -811,7 +811,7 @@
   font-weight: var(--g-weight-medium);
 }
 
-.new-chat-unavailable strong + span {
+.new-chat-unavailable li > span > span {
   color: var(--g-fg-3);
   overflow-wrap: anywhere;
 }
@@ -951,7 +951,7 @@
   padding: var(--g-space-4) 0;
 }
 
-.new-chat-worktree-panel > section + section {
+.new-chat-worktree-panel > section:where(:not(:first-child)) {
   box-shadow: inset 0 1px var(--g-glass-rim);
 }
 

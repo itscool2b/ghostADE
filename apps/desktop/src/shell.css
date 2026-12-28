@@ -493,7 +493,7 @@
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
 }
 
-.ui-rows > * + * {
+.ui-rows > :where(:not(:first-child)) {
   box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
@@ -884,8 +884,8 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* The line belongs to the title over it, so it stands closer than what follows does. */
-.ui-pane-message h2 + p {
-  margin-top: calc(var(--g-space-8) * -1);
+.ui-pane-message > h2:has(+ p) {
+  margin-bottom: calc(var(--g-space-8) * -1);
 }
 
 /* Its lists and notices take the message's width. */
@@ -3183,10 +3183,6 @@ details.setup-install-review[open] > summary::before {
   user-select: text;
 }
 
-.conversation-context pre + h3 {
-  border-top: 1px solid var(--g-line);
-}
-
 .conversation-context > p {
   margin: 0;
   padding: var(--g-space-12) var(--g-space-16);
@@ -3213,7 +3209,7 @@ details.setup-install-review[open] > summary::before {
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
 }
 
-.conversation-turns li + li {
+.conversation-turns li:where(:not(:first-child)) {
   box-shadow: inset 0 1px var(--g-line);
 }
 
@@ -4143,18 +4139,18 @@ details.setup-install-review[open] > summary::before {
       .chat-plan-foot,
       .chat-plan-outcome,
       .context-plan li,
-      .conversation-turns li + li,
+      .conversation-turns li:where(:not(:first-child)),
       .dialog-section,
-      .folder-resolver-matches > li + li,
-      .folder-resolver-roots > li + li,
+      .folder-resolver-matches > li:not(:first-child),
+      .folder-resolver-roots > li:not(:first-child),
       .git-recreate-rows,
-      .git-worktrees > li + li,
-      .new-chat-worktree-panel > section + section,
+      .git-worktrees > li:where(:not(:first-child)),
+      .new-chat-worktree-panel > section:where(:not(:first-child)),
       .setup-install-review dl,
       .settings-sidebar nav hr,
       .terminal-panel,
-      .ui-rows > * + *,
-      .workspace-removal-list > li + li
+      .ui-rows > :where(:not(:first-child)),
+      .workspace-removal-list > li:where(:not(:first-child))
     ) {
     border-top: 1px solid var(--g-line);
   }

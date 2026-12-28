@@ -177,7 +177,7 @@
   white-space: nowrap;
 }
 
-.remote-bot-pick strong + span {
+.remote-bot-pick > span:not([data-logo]) > span {
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -496,7 +496,7 @@ textarea.remote-secret {
   text-wrap: var(--g-balance);
 }
 
-.remote-signin > p + p,
+.remote-signin > p:where(:not(:first-child)),
 .remote-signin > .settings-error {
   margin-top: var(--g-space-12);
 }

@@ -500,7 +500,7 @@ button.r-pill:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.r-duo > * + * {
+.r-duo > :where(:not(:first-child)) {
   margin-top: calc(1 * var(--pt));
 }
 .r-duo > b {
@@ -1173,7 +1173,7 @@ button.r-pill:disabled {
   align-items: center;
   gap: calc(10 * var(--pt));
 }
-.r-task > * + * {
+.r-task > :where(:not(:first-child)) {
   border-top: 1px solid var(--m-line-faint);
 }
 .r-task-head {

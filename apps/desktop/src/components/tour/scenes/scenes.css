@@ -1618,14 +1618,14 @@
   stroke-width: 1.5;
 }
 
-.scene-wire > path + path {
+.scene-wire > path:not(:first-child) {
   stroke: var(--g-accent-line);
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   transition: stroke-dashoffset var(--g-dur-flight) var(--g-ease-glide);
 }
 
-.scene-wire > path + path[data-on] {
+.scene-wire > path:not(:first-child)[data-on] {
   stroke-dashoffset: 0;
 }
 
@@ -1757,14 +1757,14 @@
   box-shadow: 0 0 0 1px var(--g-glass-rim-strong);
 }
 
-.scene-look > span + span {
+.scene-look > span:not(:first-child) {
   position: absolute;
   inset: 0;
   clip-path: circle(0% at var(--from));
   transition: clip-path var(--g-dur-draw) var(--g-ease-glide);
 }
 
-.scene-look > span + span[data-on] {
+.scene-look > span:not(:first-child)[data-on] {
   clip-path: circle(150% at var(--from));
 }
 

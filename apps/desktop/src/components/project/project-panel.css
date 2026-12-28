@@ -511,7 +511,7 @@
   min-width: 0;
 }
 
-.project-settings > * + * {
+.project-settings > :where(:not(:first-child)) {
   margin-top: var(--g-space-40);
 }
 

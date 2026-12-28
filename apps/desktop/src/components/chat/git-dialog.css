@@ -397,7 +397,7 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
   padding: var(--g-space-8) var(--g-space-12);
 }
 
-.git-worktrees > li + li {
+.git-worktrees > li:where(:not(:first-child)) {
   box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
@@ -665,7 +665,7 @@ form.git-section > :is(h3, p, fieldset, .ui-field, .git-actions) {
   margin: 0;
 }
 
-.worktree-setup-result > :is(p, .ui-rows) + p {
+.worktree-setup-result > p:not(:first-child) {
   margin-top: var(--g-space-12);
 }
 

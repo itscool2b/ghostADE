@@ -713,7 +713,7 @@
     font-weight: var(--g-weight-semibold);
   }
 
-  .answer p + p {
+  .answer p:where(:not(:first-of-type)) {
     margin-top: var(--g-space-8);
   }
 

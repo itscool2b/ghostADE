@@ -1,6 +1,6 @@
 /**
- * How smoothly the app moves: a dozen things a person does all day, each driven by hand in the
- * browser fixtures with the processor slowed to a quarter (an ordinary laptop, not the machine Ghost
+ * How smoothly the app moves: the things a person does all day, each driven by hand in the browser
+ * fixtures with the processor slowed to a quarter (an ordinary laptop, not the machine Ghost
  * is built on), and the time between frames while it happens. Browser fixture evidence, no native
  * window.
  *
@@ -49,6 +49,8 @@ const openChat = async (page) => {
   await page.getByText("Fix the checkout total", { exact: true }).first().click();
   await page.locator('[data-tour="terminal"]').first().waitFor();
 };
+
+const longChat = (page) => page.getByText("Now the whole year, month by month.").first().waitFor();
 
 /** name, address, what must be there first, and what is done while the frames are counted. */
 const SCENES = [
@@ -136,6 +138,54 @@ const SCENES = [
       await page.getByRole("textbox", { name: "Message" }).click();
       await page.keyboard.type("And then run the layout checks again, please.", { delay: 45 });
       await pause(page, 400);
+    },
+  },
+  // A chat of a long day: thirty turns, and one that goes on past its four hundredth step.
+  {
+    name: "long-grows",
+    query: "preview=calm&chat=calm-long",
+    first: longChat,
+    act: (page) => page.evaluate(() => window.calm.work("calm-long", 2400)),
+  },
+  {
+    name: "long-words",
+    query: "preview=calm&chat=calm-long",
+    first: longChat,
+    act: async (page) => {
+      const work = page.evaluate(() => window.calm.work("calm-long", 2400));
+      // As dictation writes them: the whole draft again with every word.
+      await page.evaluate(async () => {
+        const box = document.querySelector('[data-testid="composer-input"]');
+        const { set } = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+        for (let words = 1; words <= 24; words += 1) {
+          set.call(box, "and the month after ".repeat(words));
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+          await new Promise((done) => setTimeout(done, 90));
+        }
+      });
+      await work;
+    },
+  },
+  {
+    name: "long-status",
+    query: "preview=calm&chat=calm-long",
+    first: longChat,
+    act: async (page) => {
+      for (const status of ["cancelling", "running", "cancelling", "running"]) {
+        await page.evaluate((status) => window.calm.status("calm-long", status), status);
+        await pause(page, 300);
+      }
+    },
+  },
+  {
+    name: "long-joined",
+    query: "preview=calm&chat=calm-long",
+    first: longChat,
+    act: async (page) => {
+      for (let time = 0; time < 2; time += 1) {
+        await page.evaluate(() => window.calm.lose("calm-long"));
+        await pause(page, 600);
+      }
     },
   },
   {

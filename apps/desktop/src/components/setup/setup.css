@@ -587,7 +587,7 @@
   background-color: var(--g-fg-4);
 }
 
-.setup-install-review li + li {
+.setup-install-review li:where(:not(:first-child)) {
   margin-top: var(--g-space-4);
 }
 

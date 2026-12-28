@@ -121,7 +121,7 @@ body > .page {
   line-height: var(--l-3);
   text-wrap: pretty;
 }
-.part-body > * + * {
+.part-body > :where(:not(:first-child)) {
   margin-top: var(--sp-3);
 }
 :is(.part-head, .page-rows, .part-body) a:not(.text-link) {
@@ -237,8 +237,8 @@ body > .page {
 .page[data-layout="document"] .page-column > .prose {
   max-width: var(--s-text);
 }
-.prose > * + *,
-.legal-body > * + * {
+.prose > :where(:not(:first-child)),
+.legal-body > :where(:not(:first-child)) {
   margin-top: var(--sp-4);
 }
 .prose h2 {

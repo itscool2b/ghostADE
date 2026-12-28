@@ -156,7 +156,7 @@
   overflow-wrap: anywhere;
 }
 
-.game-steps > li + li {
+.game-steps > li:where(:not(:first-child)) {
   margin-top: var(--g-space-8);
 }
 

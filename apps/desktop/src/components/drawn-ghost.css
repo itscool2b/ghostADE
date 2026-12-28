@@ -31,7 +31,7 @@
   animation: drawn-ghost-draw var(--drawn-in) var(--g-ease-glide) var(--drawn-after, 0s) both;
 }
 
-.drawn-ghost-line path + path {
+.drawn-ghost-line path:not(:first-child) {
   animation-duration: calc(var(--drawn-in) * 0.33);
   animation-delay: calc(var(--drawn-after, 0s) + var(--drawn-in) * 0.55);
 }

@@ -322,7 +322,7 @@
   white-space: nowrap;
 }
 
-.chat-queue-preview > span + span:last-child {
+.chat-queue-preview > span:last-child:not(:first-child) {
   margin-left: var(--g-space-4);
 }
 
@@ -519,7 +519,7 @@
   color: inherit;
 }
 
-.annotation-dialog .g-dialog-body > * + * {
+.annotation-dialog .g-dialog-body > :where(:not(:first-child)) {
   margin-top: var(--g-space-12);
 }
 

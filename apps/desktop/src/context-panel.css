@@ -386,7 +386,7 @@
   line-height: var(--g-leading-meta);
 }
 
-.changes-confirm-files li + li {
+.changes-confirm-files li:where(:not(:first-child)) {
   border-top: 1px solid var(--g-glass-rim);
 }
 

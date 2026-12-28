@@ -1427,7 +1427,7 @@
   position: relative;
 }
 
-.g-card > * + *::before {
+.g-card > :where(:not(:first-child))::before {
   content: "";
   position: absolute;
   top: 0;
@@ -1810,7 +1810,7 @@
 }
 
 /* A second paragraph keeps a small step; what to do keeps a larger one under what it is about. */
-.g-notice :where(p + p) {
+.g-notice :where(p:not(:first-of-type)) {
   margin-top: var(--g-space-4);
 }
 
@@ -1877,7 +1877,7 @@
   margin: 0;
 }
 
-.g-fold-body :where(p + p, p + ul, ul + p) {
+.g-fold-body :where(p, ul):where(:not(:first-child)) {
   margin-top: var(--g-space-8);
 }
 

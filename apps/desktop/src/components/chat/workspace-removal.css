@@ -57,7 +57,7 @@
   grid-area: 1 / 2 / span 3;
 }
 
-.workspace-removal-list > li + li {
+.workspace-removal-list > li:where(:not(:first-child)) {
   box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
@@ -94,7 +94,7 @@
   gap: var(--g-space-4);
 }
 
-.workspace-removal-error > p + p {
+.workspace-removal-error > p:where(:not(:first-child)) {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);

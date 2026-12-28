@@ -59,7 +59,7 @@
   font-weight: var(--g-weight-medium);
 }
 
-.project-tools-row strong + span {
+.project-tools-row > span > span {
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);

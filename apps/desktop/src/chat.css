@@ -2407,7 +2407,7 @@ ul.chat-user-memory-changed {
   font-variant-numeric: tabular-nums;
 }
 
-.chat-app .chat-plan-body .answer li + li {
+.chat-app .chat-plan-body .answer li:where(:not(:first-child)) {
   margin-top: var(--g-space-8);
 }
 .chat-app .chat-plan-body .answer li {
@@ -3969,7 +3969,7 @@ ul.chat-user-memory-changed {
 }
 
 /* This card keeps its own padding, so its line runs the whole width of what is in it. */
-.chat-plan-progress.g-card > * + *::before {
+.chat-plan-progress.g-card > :where(:not(:first-child))::before {
   right: 0;
   left: 0;
 }
@@ -4149,7 +4149,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-app .md-block + .md-block,
-.chat-app .answer .md-block > * + * {
+.chat-app .answer .md-block > :where(:not(:first-child)) {
   margin-top: var(--g-space-12);
 }
 
@@ -4177,7 +4177,7 @@ ul.chat-user-memory-changed {
   list-style-type: square;
 }
 
-.chat-app .answer li + li {
+.chat-app .answer li:where(:not(:first-child)) {
   margin-top: var(--g-space-2);
 }
 

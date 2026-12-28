@@ -5,7 +5,8 @@
  * stopped; the window lost its place and joins the chat again, or is refused at first; a message
  * waits for the agent; a turn begins, goes on and ends. Settings opens over the chats from its own
  * row. Nothing changes by itself, so whatever moves was moved by the one thing that was said
- * (scripts/check-calm.mjs). No native command runs.
+ * (scripts/check-calm.mjs). `&chat=calm-long` adds one with a turn of four hundred steps under way,
+ * after thirty finished ones (scripts/measure-smooth.mjs). No native command runs.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -45,7 +46,7 @@ import { withPreviewContext } from "./previewContext";
 import { oneProfile } from "./profilesFixture";
 import { createSetupFixture } from "./setupFixture";
 
-type Chat = "calm-empty" | "calm-full";
+type Chat = "calm-empty" | "calm-full" | "calm-long";
 type Part = "wait" | "begin" | "think" | "read" | "say" | "end";
 
 export interface CalmControls {
@@ -55,6 +56,8 @@ export interface CalmControls {
   readonly lose: (chat: Chat, refuse?: number) => void;
   /** A turn, a part at a time: its message may wait first, for an agent that starts. */
   readonly turn: (chat: Chat, part: Part) => void;
+  /** Its agent works for so long: steps whose output comes in pieces, and words between them. */
+  readonly work: (chat: Chat, ms: number) => Promise<void>;
 }
 
 declare global {
@@ -137,6 +140,55 @@ const TOLD: readonly (readonly [string, GhostEvent])[] = Object.entries(ANSWERS)
 
 const ASKED = "Check the receipts of last month too.";
 
+const OUTPUT = Array.from({ length: 24 }, (_, at) => `ok ${at + 1} - receipt ${1000 + at} adds up`);
+const shown = (lines: number) => [
+  { type: "text" as const, text: OUTPUT.slice(0, lines).join("\n"), truncated: null },
+];
+/** One step of a long turn: a command with its output, a file read, a file searched. */
+const step = (id: string, at: number): GhostEvent =>
+  at % 3 === 0
+    ? ev.toolCall(id, {
+        kind: "execute",
+        title: `node receipts.mjs --month ${at}`,
+        status: "completed",
+        tool_name: "Bash",
+        raw_input: { command: `node receipts.mjs --month ${at}` },
+        content: shown(12),
+      })
+    : ev.toolCall(id, {
+        kind: at % 3 === 1 ? "read" : "search",
+        title: at % 3 === 1 ? `Read src/receipts/${at}.ts` : `Search for total ${at}`,
+        status: "completed",
+      });
+/** A chat of a long day: thirty finished turns, then one that is at its four hundredth step. */
+const long = (): readonly (readonly [string, GhostEvent])[] => [
+  ...Array.from({ length: 30 }, (_, turn) => {
+    const id = `day-${turn}`;
+    return [
+      ev.turnStarted(id),
+      ev.user(`${id}.u`, `Go through the receipts of week ${turn + 1}.`),
+      ...Array.from({ length: 24 }, (_, at) => step(`${id}-${at}`, at)),
+      ev.message(`${id}.a`, `Week ${turn + 1} adds up. Two receipts had no currency and now do.`),
+      ev.messageDone(`${id}.a`),
+      ev.turnEnded(id, "end_turn", { durationMs: 95_000 }),
+    ].map((event) => [id, event] as const);
+  }).flat(),
+  ...[
+    ev.session({ status: "running" }),
+    ev.turnStarted("now"),
+    ev.user("now.u", "Now the whole year, month by month."),
+    ...Array.from({ length: 400 }, (_, at) => [
+      step(`now-${at}`, at),
+      ...(at % 20 === 19
+        ? [
+            ev.message(`now.a${at}`, `That was month ${(at + 1) / 20}.`),
+            ev.messageDone(`now.a${at}`),
+          ]
+        : []),
+    ]).flat(),
+  ].map((event) => ["now", event] as const),
+];
+
 /** What the core keeps of a chat: its events with their numbers, and who watches it. */
 class Core {
   readonly summary: ChatSummary;
@@ -150,15 +202,18 @@ class Core {
   #refuse = 0;
   #joins = 0;
 
-  constructor(summary: ChatSummary, told: readonly (readonly [string, GhostEvent])[]) {
+  constructor(
+    summary: ChatSummary,
+    told: readonly (readonly [string, GhostEvent])[],
+    first = told.findIndex(
+      ([, event]) => event.type === "turn_started" && event.turn_id !== told[0]?.[0],
+    ),
+  ) {
     this.summary = summary;
     this.#events = told.map(([turnId, event], seq) => ({ seq, turnId, event }));
-    this.#first = Math.max(
-      0,
-      told.findIndex(
-        ([, event]) => event.type === "turn_started" && event.turn_id !== told[0]?.[0],
-      ),
-    );
+    this.#first = Math.max(0, first);
+    const [last, end] = told.at(-1) ?? [null, null];
+    this.#turn = end?.type === "turn_ended" ? null : last;
   }
 
   say(events: readonly GhostEvent[]): void {
@@ -201,6 +256,39 @@ class Core {
       ],
     };
     this.say(parts[part]);
+  }
+
+  /** Works for so long, a word or a piece of output every 25 ms, as two agents at once give it. */
+  work(ms: number): Promise<void> {
+    const until = performance.now() + ms;
+    let beat = 0;
+    return new Promise((done) => {
+      const timer = setInterval(() => {
+        const at = beat % 40;
+        const id = `${this.summary.id}-${performance.timeOrigin}-${beat - at}`;
+        beat += 1;
+        if (at < 28) {
+          const tool = `${id}-${Math.floor(at / 14)}`;
+          const piece = at % 14;
+          if (piece === 0)
+            this.say([
+              ev.toolCall(tool, {
+                kind: "execute",
+                title: "node receipts.mjs --all",
+                tool_name: "Bash",
+                raw_input: { command: "node receipts.mjs --all" },
+              }),
+            ]);
+          else if (piece < 13) this.say([ev.toolUpdate(tool, { content: shown(piece * 2) })]);
+          else this.say([ev.toolUpdate(tool, { status: "completed", content: shown(24) })]);
+        } else if (at < 39)
+          this.say([ev.message(`${id}.a`, at % 4 ? "Every receipt adds up " : "so far. ")]);
+        else this.say([ev.messageDone(`${id}.a`)]);
+        if (performance.now() < until) return;
+        clearInterval(timer);
+        done();
+      }, 25);
+    });
   }
 
   async attach(receive: (batch: EventBatch) => void, ended: () => void) {
@@ -251,10 +339,15 @@ class Core {
   }
 }
 
-const cores: Record<Chat, Core> = {
+const asked = new URLSearchParams(location.search).get("chat");
+const cores = {
   "calm-empty": new Core(chat("calm-empty", "A chat with nothing in it", 1000), []),
   "calm-full": new Core(chat("calm-full", "Totals a cent off", 60_000), TOLD),
-};
+  ...(asked === "calm-long"
+    ? { "calm-long": new Core(chat("calm-long", "Every receipt of the year", 500), long(), 0) }
+    : {}),
+} as Record<Chat, Core>;
+if (asked === "calm-long") cores["calm-long"].summary.status = "running";
 const every = Object.values(cores);
 const snapshot = (): WorkspaceSnapshot => ({
   projects: [project],
@@ -363,6 +456,7 @@ function window_() {
       tell(cores[id]);
     },
     lose: (id, refuse = 0) => cores[id].lose(refuse),
+    work: (id, ms) => cores[id].work(ms),
     turn: (id, part) => {
       cores[id].summary.status =
         part === "end" ? "ready" : part === "wait" ? "starting" : "running";
@@ -387,9 +481,7 @@ function Calm() {
     return made;
   });
   const [settings, setSettings] = useState(false);
-  const [open] = useState({
-    id: new URLSearchParams(location.search).get("chat") ?? "calm-empty",
-  });
+  const [open] = useState({ id: asked ?? "calm-empty" });
   // As App.tsx has them: the chats stay mounted behind Settings.
   return (
     <>

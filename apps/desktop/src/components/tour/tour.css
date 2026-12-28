@@ -431,7 +431,7 @@
   stroke: var(--g-glass-control-hover);
 }
 
-.tour-walked-ring > circle + circle {
+.tour-walked-ring > circle:not(:first-child) {
   stroke: var(--g-accent-line);
   stroke-dasharray: 1;
   stroke-dashoffset: calc(1 - var(--walked));
@@ -445,7 +445,7 @@
   stroke-dasharray: 1;
 }
 
-.tour-walked[data-fresh] circle + circle {
+.tour-walked[data-fresh] circle:not(:first-child) {
   animation: tour-ring-close var(--g-dur-land) var(--g-ease-glide) var(--g-dur-row) backwards;
 }
 
@@ -517,7 +517,7 @@
   margin-bottom: var(--g-space-12);
 }
 
-.terminal-rehearsal-words > svg + p {
+.terminal-rehearsal-words > p:first-of-type {
   color: var(--g-fg-1);
 }
 
@@ -536,7 +536,7 @@
   .tour-ask,
   .tour-step[data-done] > .tour-tick > circle,
   .tour-topics .g-card-open,
-  .tour-walked[data-fresh] circle + circle,
+  .tour-walked[data-fresh] circle:not(:first-child),
   .tour-walked[data-fresh] path,
   .tour-walked[data-fresh] > svg:last-child,
   .terminal-rehearsal {

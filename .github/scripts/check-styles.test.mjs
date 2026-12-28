@@ -70,6 +70,33 @@ test("what follows a :has() names a class, for every :has() on the page restyles
   );
 });
 
+test("what follows something names it or itself, for a new row restyles every part of its kind", () => {
+  assert.deepEqual(
+    wide(`
+    /* .rows > * + * is only written about here. */
+    .rows > * + * { border-top: 1px solid var(--g-line); }
+    .card, .card > * + *::before { content: ""; }
+    .head h2 + p, .name, .body :where(.mark, p + ul) { margin: 0; }
+    @media (width < 400px) { .rows > *
+      ~ :not(.quiet) .word, .rows > :not(.quiet) + ::after { margin: 0; } }`),
+    [
+      [3, ".rows > * + *"],
+      [4, ".card > * + *::before"],
+      [5, ".head h2 + p"],
+      [5, ".body :where(.mark, p + ul)"],
+      [7, ".rows > * ~ :not(.quiet) .word"],
+      [7, ".rows > :not(.quiet) + ::after"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    .rows > :where(:not(:first-child))::before { content: ""; }
+    .rows > * + .row, .row + *, .row ~ p, input:checked ~ small { margin: 0; }
+    .row:has(> li + li) { margin: calc(1px + var(--g-space-2)); }`),
+    [],
+  );
+});
+
 test("the page itself is not asked what it holds to style something else", () => {
   const asking = (css) =>
     lintAsking(css, "shell.css").map(({ line, declaration }) => [line, declaration]);

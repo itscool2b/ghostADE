@@ -415,22 +415,31 @@ function subjectsOf(selector) {
   });
 }
 
-/** A selector's compounds, and what joins them left out: "a > b:is(c d)" is "a" and "b:is(c d)". */
-function compoundsOf(selector) {
-  const compounds = [];
+/** A selector's compounds, each with what joins it to the one before: "a > b:is(c d)" is "a", then "b:is(c d)" by ">". */
+function stepsOf(selector) {
+  const steps = [];
   let depth = 0;
   let current = "";
+  let by = "";
+  const push = () => {
+    if (current) steps.push({ by: by.trim(), compound: current });
+    if (current) by = "";
+    current = "";
+  };
   for (const character of selector) {
     if (character === "(" || character === "[") depth++;
     if (character === ")" || character === "]") depth--;
     if (depth === 0 && /[\s>+~]/.test(character)) {
-      compounds.push(current);
-      current = "";
+      push();
+      by += character;
     } else current += character;
   }
-  compounds.push(current);
-  return compounds.filter(Boolean);
+  push();
+  return steps;
 }
+
+/** The same without what joins them. */
+const compoundsOf = (selector) => stepsOf(selector).map(({ compound }) => compound);
 
 /** Whether what a compound can be is few things: it names a class, an id or an attribute. */
 function named(compound) {
@@ -486,6 +495,28 @@ export function asksPage(selector) {
           compound.includes(":has("),
       ),
   );
+}
+
+/**
+ * The selectors in a list for what follows something and names neither: `.rows > * + *`, `li + li`.
+ * Chromium keeps one list of what a part that comes or goes may restyle, for all such rules together,
+ * and it is good for everything beside that part and in it. A tag puts every part of its kind on the
+ * list, a `*` simply everything: each row that came to a long chat or left it had some 1,300 parts
+ * styled anew, 5 ms of work (December 2026). `.rows > :where(:not(:first-child))` means the same and
+ * asks each part only about itself. A class, an attribute or a state on either side is enough.
+ */
+export function restylesAfter(selector) {
+  const told = (compound) =>
+    named(compound) || /(?<!:):[a-z]/.test(turned(compound, () => "").replace(/::[\w-]+/g, ""));
+  const wide = (one) => {
+    const steps = stepsOf(one);
+    return steps.some(
+      ({ by, compound }, at) =>
+        (at > 0 && /[+~]/.test(by) && !told(compound) && !told(steps[at - 1].compound)) ||
+        bracketsOf(compound).some(({ kind, choices }) => kind !== "has" && choices.some(wide)),
+    );
+  };
+  return splitTop(selector).filter(wide);
 }
 
 /**
@@ -981,6 +1012,10 @@ export function lintWide(css, file) {
       selector,
       "a selection or a highlight that is the root's too",
     ]),
+    ...restylesAfter(list).map((selector) => [
+      selector,
+      "what follows something, and neither is named",
+    ]),
   ]);
 }
 
@@ -1397,10 +1432,11 @@ export const lintWideIn = (root) => [
   ...lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintAsking),
 ];
 
-/** What reaches nothing, in the app, the shared primitives and the website. */
+/** What a container's height takes off the page, in the app, the shared primitives and the website. */
 export const lintReplayedIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintReplayed);
 
+/** What reaches nothing, in the app, the shared primitives and the website. */
 export const lintUnreachedIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintUnreached);
 
@@ -1656,7 +1692,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
+        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection). What stands between a part's children is asked of each child (.rows > :where(:not(:first-child))), not of what comes after it (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }
