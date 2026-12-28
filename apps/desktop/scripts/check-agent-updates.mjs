@@ -58,6 +58,51 @@ export async function checkAgentUpdates(browser, url, out, engine) {
         "https://onghost.dev/privacy",
       );
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-legal.png`) });
+      // The stack scrolls, and what scrolls cuts off at its own box: the card's shadow has its room
+      // in there, and what lies under that room can still be pressed while the card is pointed at.
+      const card = await legal.boundingBox();
+      const inStack = (x, y) =>
+        page.evaluate(
+          ([left, top]) => !!document.elementFromPoint(left, top)?.closest(".ui-toasts"),
+          [x, y],
+        );
+      assert.deepEqual(
+        await legal.evaluate((own) => {
+          const at = own.getBoundingClientRect();
+          const box = own.parentElement.getBoundingClientRect();
+          return [
+            at.top - box.top,
+            box.right - at.right,
+            box.bottom - at.bottom,
+            at.left - box.left,
+          ];
+        }),
+        [12, 16, 48, 32],
+        "a notice's shadow has room above, right, below and left of it",
+      );
+      await page.mouse.move(card.x + 60, card.y + 20);
+      assert.equal(await inStack(card.x + 60, card.y + 20), true, "the notice takes the pointer");
+      assert.equal(await inStack(card.x + 60, card.y + card.height + 24), false, "only the notice");
+      // Four of them: folded to one until pointed at, open all the way from one to the next, and
+      // each as tall as it needs to be where they do not fit, so that they scroll.
+      const shown = () =>
+        legal.evaluateAll((all) => all.map((own) => own.getBoundingClientRect().height));
+      await page.mouse.move(card.x - 200, card.y + 300);
+      await legal.evaluate((own) => {
+        for (let more = 0; more < 3; more += 1) own.after(own.cloneNode(true));
+      });
+      assert.deepEqual(await shown(), [card.height, 0, 0, 0], "the others wait behind the first");
+      for (const way of [20, card.height - 2, card.height + 4, card.height + 20]) {
+        await page.mouse.move(card.x + 60, card.y + way);
+        assert.deepEqual(await shown(), Array(4).fill(card.height), `open ${way}px down`);
+      }
+      const { width, height } = page.viewportSize();
+      await page.setViewportSize({ width, height: 420 });
+      assert.deepEqual(await shown(), Array(4).fill(card.height), "none is squashed");
+      await page.setViewportSize({ width, height });
+      await legal.evaluateAll((all) => {
+        for (const more of all.slice(1)) more.remove();
+      });
       await legal.getByRole("button", { name: "OK" }).click();
       await legal.waitFor({ state: "detached" });
       assert.equal(

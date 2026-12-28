@@ -514,6 +514,7 @@ fn may_check_quietly(phase: UpdatePhase) -> bool {
 /// Looks for a newer version shortly after start and a few times a day, while Settings allows it.
 /// It reads one small public file and sends nothing about this computer but the request itself.
 /// Once a day it also adds this copy to the site's count (`usage_count`), with the same switch.
+/// On Windows it also takes away what earlier updates left behind (`old_installers`), without it.
 pub fn start_automatic_checks(app: tauri::AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut wait = FIRST_CHECK;
@@ -528,11 +529,20 @@ pub fn start_automatic_checks(app: tauri::AppHandle) {
             if updates.source.is_none() || state.quit.is_quitting() {
                 return;
             }
+            // Never a test source: a development build installs nothing, so nothing there is its.
+            let released = updates.source.as_ref().is_some_and(|source| !source.test);
+            // Whatever the switch says: these are of updates that are over.
+            #[cfg(windows)]
+            if released {
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    crate::old_installers::remove(&std::env::temp_dir(), SystemTime::now());
+                })
+                .await;
+            }
             if updates.automatic.load(Ordering::Acquire) {
                 let _ = check(&app, &state, &updates, true).await;
                 // A released stable build adds itself to the site's daily count of copies that
                 // ran (usage_count.rs): never a test source, staging or a smoke launch.
-                let released = updates.source.as_ref().is_some_and(|source| !source.test);
                 if released
                     && !staging()
                     && !state.launch.is_smoke()
@@ -923,7 +933,19 @@ async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
     // install verifies the package again. On Windows it exits after launching NSIS. macOS returns,
     // and so does Linux once the AppImage is replaced or pkexec has installed the deb or rpm.
     match tauri::async_runtime::spawn_blocking(move || pending.update.install(bytes)).await {
-        Ok(Ok(())) => app.restart(),
+        Ok(Ok(())) => {
+            // On a Mac the new version opens once this copy is gone, or the Dock has two of them.
+            #[cfg(target_os = "macos")]
+            match crate::reopen::once_gone(&app) {
+                Ok(()) => {
+                    app.exit(0);
+                    // As in Tauri's restart, what this holds stays held until the process ends.
+                    return std::future::pending().await;
+                }
+                Err(error) => tracing::warn!(%error, "opening the new version beside this one"),
+            }
+            app.restart()
+        }
         _ => {
             if let Some(dir) = &data_dir {
                 clear_restart(dir);
@@ -941,8 +963,8 @@ async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
 }
 
 /// The note a copy leaves in its data folder as it installs an update, for the version it installs.
-/// Windows' installer starts the new version with this copy's arguments, and Tauri's restart on
-/// macOS and Linux does the same, so a copy that opened at sign-in (`--background`, login_start.rs)
+/// Windows' installer starts the new version with this copy's arguments, and so do reopen.rs on a Mac
+/// and Tauri's restart on Linux, so a copy that opened at sign-in (`--background`, login_start.rs)
 /// came back hidden in the tray after every update and had to be opened by hand (owner,
 /// 30 November 2026: "it updates, yeah, but then I have to click the app again"). The note tells
 /// the new version that the person just pressed Install, so it opens its window.

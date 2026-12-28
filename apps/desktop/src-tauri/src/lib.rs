@@ -57,6 +57,8 @@ pub mod login_start;
 pub mod memory_commands;
 pub mod mobile;
 pub mod native_shell;
+#[cfg(any(windows, test))]
+mod old_installers;
 pub mod onboarding;
 pub mod os;
 pub mod plugin_library;
@@ -66,6 +68,8 @@ pub mod project_env_commands;
 pub mod project_tools;
 pub mod remote;
 mod remote_callback;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+pub mod reopen;
 pub mod repository_publication_commands;
 pub mod reveal;
 pub mod search_commands;

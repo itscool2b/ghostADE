@@ -12,6 +12,8 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-28
 
+- An update on a Mac no longer leaves a second Ghost in the Dock. That happened if you keep Ghost there. Ghost also comes back in front. Until now it could open behind your other windows. The update to this version still does it the old way, for the last time. On Windows, Ghost now removes the installers its updates left behind, up to 185 MB each. The small notices at the top right keep their whole shadow, and several of them scroll when the window is too low for all. ([#308](https://github.com/itscool2b/ghostADE/pull/308))
+
 - Windows shows Ghost's new icon after an update. Until now the taskbar and the desktop kept the old one. The card that offers the tour also makes way for what you open in the sidebar: your notifications, an update or a project's menu. ([#307](https://github.com/itscool2b/ghostADE/pull/307))
 
 ## 2026-12-27

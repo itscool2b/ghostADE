@@ -158,13 +158,15 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
   "NSUserDefaults",
   "NSValue",
 ] }
-# The window's material keeps a dark page's look until light covers it (window.rs). Already in the tree
-# through Tauri, at this version.
+# The window's material keeps a dark page's look until light covers it (window.rs), and which app is in
+# front when an update opens Ghost again (reopen.rs). Already in the tree through Tauri, at this version.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "NSAppearance",
   "NSResponder",
+  "NSRunningApplication",
   "NSView",
+  "NSWorkspace",
 ] }
 
 [dev-dependencies]
