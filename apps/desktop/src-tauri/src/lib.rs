@@ -57,6 +57,8 @@ pub mod login_start;
 pub mod memory_commands;
 pub mod mobile;
 pub mod native_shell;
+#[cfg(any(windows, test))]
+mod old_installers;
 pub mod onboarding;
 pub mod os;
 pub mod plugin_library;

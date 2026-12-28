@@ -110,6 +110,7 @@ Renaming one would make an updated app stop recognising what it wrote before.
 | `o7_phone_<n>`, `o7_iphone_<n>` | the ids of the emulators and simulators the app made | a new emulator is made and the old one stays on disk, unused |
 | `o7-counts`, `o7-counts-preview` | the site's counter databases | a D1 database cannot be renamed; the counts would start from zero in a new one |
 | `auracode://` | a link scheme earlier versions registered | the uninstaller would not find and remove it |
+| `o7-<version>-updater-...`, `auracode-<version>-updater-...` | the folders among Windows' temporary files that updates left their installers in (`old_installers.rs`) | the installers from before the renames stay there |
 | auracode.si, o7.codes | the addresses before onghost.dev | copies from before a move lose remote access (infra/README.md) |
 
 Also kept: dated history (older changelog entries, `docs/progress.md`, design notes, spikes and
