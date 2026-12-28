@@ -225,8 +225,11 @@ build, an old preview build) report `disabled` and say to install from the downl
   (`src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`) runs the new Ghost with
   `--icons-changed`: it tells Windows that icons changed, and that the shortcut behind a pinned
   taskbar button did, which keeps the old picture otherwise, and exits (`src-tauri/src/icons.rs`).
-  The installer is a 32-bit program, and from one the first notice changes nothing. A Mac's Dock and
-  menu bar show the new one by themselves.
+  The installer is a 32-bit program, and from one the first notice changes nothing. Start's
+  pins and its list follow by themselves. Two places of it keep a picture of their own and are left
+  alone: Windows 10's search, until the next sign-in (it shows an empty one when that is deleted),
+  and Windows 11's Recommended, which lists an app added in the last days and changes only with a
+  new shortcut. A Mac's Dock and menu bar show the new one by themselves.
 - **What's new opens after an update** (owner, 30 November 2026): the window shows a card of the
   changes the person has not seen, from `CHANGELOG.md` as the build carries it
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is
