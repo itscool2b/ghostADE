@@ -201,7 +201,13 @@ export async function checkDictation(browser, url, out, engine) {
         await open("", "Draft:");
         await mic.click();
         await fixture("Hear words").click();
+        assert.equal(await page.getByLabel("Microphone", { exact: true }).textContent(), "open");
         await away();
+        await page.waitForFunction(
+          () => document.querySelector('[aria-label="Microphone"]').textContent === "closed",
+          undefined,
+          { timeout: 2000 },
+        );
         // Esc is for what is in front now, never for the words on their way.
         if (what === "a question") await page.keyboard.press("Escape");
         await fixture("Complete transcription").click();

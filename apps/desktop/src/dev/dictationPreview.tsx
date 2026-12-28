@@ -6,7 +6,7 @@
  * change that holds sending back, a question in the message box's place, another chat, and an end
  * from outside, as closing the window makes one.
  */
-import { StrictMode, useState } from "react";
+import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { DictationEvent, LiveText } from "../bindings";
 import { Composer } from "../components/chat/Composer";
@@ -72,9 +72,16 @@ function fixture() {
     speaking = false;
     report();
   };
+  const watching = new Set<() => void>();
+  let open = false;
+  const microphone = (value: boolean) => {
+    open = value;
+    for (const tell of watching) tell();
+  };
   const halt = () => {
     window.clearInterval(timer);
     timer = 0;
+    microphone(false);
   };
   const complete = () => {
     halt();
@@ -123,6 +130,7 @@ function fixture() {
         return;
       }
       event({ state: "preparing" });
+      microphone(true);
       report();
       timer = window.setInterval(() => {
         tick += 1;
@@ -164,6 +172,13 @@ function fixture() {
   };
   return {
     composer,
+    watch: (tell: () => void) => {
+      watching.add(tell);
+      return () => {
+        watching.delete(tell);
+      };
+    },
+    open: () => open,
     hear,
     revise,
     pause,
@@ -189,6 +204,7 @@ function Preview() {
   const [held, setHeld] = useState(false);
   const [asked, setAsked] = useState(false);
   const [script] = useState(fixture);
+  const microphone = useSyncExternalStore(script.watch, script.open);
   return (
     <main
       className="chat-main"
@@ -224,6 +240,7 @@ function Preview() {
           Switch chat
         </button>
         <output aria-label="Messages sent">{sent}</output>
+        <output aria-label="Microphone">{microphone ? "open" : "closed"}</output>
       </nav>
       {asked ? <p style={{ marginTop: "auto" }}>May I run the tests?</p> : null}
       <div className="chat-compose-slot" hidden={asked} style={{ marginTop: "auto" }}>
