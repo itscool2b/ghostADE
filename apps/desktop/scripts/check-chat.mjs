@@ -3488,13 +3488,13 @@ async function sidebarRail(page, engine, theme) {
   await page.setViewportSize({ width: 960, height: 400 });
   await page.waitForFunction(
     () =>
-      [...document.querySelectorAll(".chat-rail > li")].filter(
-        (item) => getComputedStyle(item).display !== "none",
+      [...document.querySelectorAll(".chat-rail > li")].filter((item) =>
+        item.checkVisibility({ visibilityProperty: true }),
       ).length === (document.documentElement.dataset.os === "macos" ? 2 : 3),
   );
   const fits = await page.evaluate(() => {
-    const shown = [...document.querySelectorAll(".chat-rail > li")].filter(
-      (item) => getComputedStyle(item).display !== "none",
+    const shown = [...document.querySelectorAll(".chat-rail > li")].filter((item) =>
+      item.checkVisibility({ visibilityProperty: true }),
     );
     return (
       shown.at(-1).getBoundingClientRect().bottom <=
