@@ -160,6 +160,41 @@ test("the pinned template still inserts the hooks where they rely on it", { skip
   );
 });
 
+test("an install ends by telling Windows that icons changed, and does not wait for it", () => {
+  // Without it the taskbar and the desktop keep the icon an update replaced: Windows remembers it by
+  // the program's path. The notice comes last, when the new program and every shortcut are there.
+  const start = hooks.indexOf("!macro NSIS_HOOK_POSTINSTALL");
+  const steps = hooks
+    .slice(start, hooks.indexOf("!macroend", start))
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(";"));
+  const [ASSOCCHANGED, FLUSHNOWAIT] = ["0x08000000", "0x3000"];
+  assert.equal(
+    steps.at(-1),
+    `System::Call 'shell32::SHChangeNotify(i ${ASSOCCHANGED}, i ${FLUSHNOWAIT}, p 0, p 0)'`,
+  );
+});
+
+test("the pinned template runs that hook after the program and its shortcuts", {
+  skip: !binary,
+}, () => {
+  const text = template(binary);
+  const install = text.slice(text.indexOf("Section Install"));
+  const at = (step) => {
+    const found = install.indexOf(step);
+    assert.notEqual(found, -1, step);
+    return found;
+  };
+  const hook = at("!insertmacro NSIS_HOOK_POSTINSTALL");
+  for (const step of [
+    `File "\${MAINBINARYSRCPATH}"`,
+    "Call CreateOrUpdateStartMenuShortcut",
+    "Call CreateOrUpdateDesktopShortcut",
+  ])
+    assert.ok(at(step) < hook, `${step} comes before the hook`);
+});
+
 test("the custom English file defines every string the pinned CLI's does", {
   skip: !binary,
 }, () => {
@@ -177,7 +212,7 @@ test("an update from o7 or from auracode retires that install, and only that", (
   // earlier name, the newest first.
   has(
     hooks,
-    '!macro NSIS_HOOK_POSTINSTALL\n  !insertmacro GHOST_RETIRE "o7" "codes.o7.desktop"\n  !insertmacro GHOST_RETIRE "auracode" "si.auracode.desktop"\n!macroend',
+    '!macro NSIS_HOOK_POSTINSTALL\n  !insertmacro GHOST_RETIRE "o7" "codes.o7.desktop"\n  !insertmacro GHOST_RETIRE "auracode" "si.auracode.desktop"\n',
   );
   // Only the default per-user folder, only with the earlier program in it, never Ghost's own.
   has(retire, `StrCpy $R7 "$LOCALAPPDATA${SEP}\${OLDNAME}"`);

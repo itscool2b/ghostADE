@@ -121,6 +121,18 @@
   --tour-y: 10px;
 }
 
+/* What you open in the sidebar, its bell's panel, an update or a project's menu, opens where this card
+ * stands: the card makes way while that is open, and comes in again as it is shut. */
+:root:has(.row-menu, .chat-sidebar .chat-popover[open]) .tour-home {
+  visibility: hidden;
+  animation: none;
+}
+
+/* The labels of the controls right under it would come up behind it, cut in half. */
+:root:has(.tour-home) .chat-sidebar-footer [data-tip]::after {
+  display: none;
+}
+
 /* As wide as the sidebar's own rows, and its scene that much smaller (of the 360 it is drawn at). */
 .tour-offer {
   width: calc(var(--ui-sidebar-width) - var(--g-space-32));

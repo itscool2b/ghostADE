@@ -195,7 +195,14 @@ Var GhostCleanupLater
 !macroend
 
 ; The newest earlier name first: a machine that ran both has o7 installed and auracode retired.
+;
+; Last of all Windows is told that icons changed. It keeps a program's icon by the path of its file,
+; and an update keeps the path: after the one to 0.30.0 the taskbar and the desktop went on showing
+; the icon from before it. Only SHCNE_ASSOCCHANGED brings the new one to both, and at once; a notice
+; about the program or its shortcuts changes nothing (measured on fresh machines, 28 December 2026).
+; SHCNF_FLUSHNOWAIT sends it off without waiting for it, so a stuck Explorer cannot hold up an update.
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro GHOST_RETIRE "o7" "codes.o7.desktop"
   !insertmacro GHOST_RETIRE "auracode" "si.auracode.desktop"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x3000, p 0, p 0)'
 !macroend

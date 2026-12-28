@@ -1555,7 +1555,8 @@ async function small(browser, label) {
 /**
  * The smallest window and its sidebar: the offer keeps inside it and is folded away with it, and in
  * the rail the ghost has a home of its own. Until 26 December 2026 the offer lay over the first words
- * of a message there, and in the rail the ghost stood on Settings.
+ * of a message there, and in the rail the ghost stood on Settings. Until 0.30.1 it also lay over
+ * whatever was opened in the sidebar: most of a project's menu, and the button that updates the app.
  */
 async function folded(browser, label) {
   const t = await visit(browser, label, { look: { viewport: SMALL }, fixture: "&offer" });
@@ -1619,6 +1620,45 @@ async function folded(browser, label) {
   };
   await offered("offered");
 
+  // What is opened in the sidebar is all there to press, and the card is back once it is shut.
+  const makesWay = async (card, press, panel, where) => {
+    await press();
+    await panel.waitFor();
+    await panel.evaluate((node) =>
+      Promise.all(node.getAnimations().map((animation) => animation.finished)),
+    );
+    assert.equal(await card.isVisible(), false, what(`${where}: the card makes way`));
+    const over = await panel.evaluate((node) => {
+      const { left, top, right, bottom } = node.getBoundingClientRect();
+      const found = new Set();
+      for (let y = top + 8; y < bottom - 8; y += 12)
+        for (let x = left + 8; x < right - 8; x += 12) {
+          const at = document.elementFromPoint(x, y);
+          if (!node.contains(at)) found.add(at?.className ?? "outside the window");
+        }
+      return [...found];
+    });
+    assert.deepEqual(over, [], what(`${where}: nothing lies over it`));
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await card.waitFor();
+  };
+  const [notices, menu] = [".chat-inbox > .chat-popover-panel", ".row-menu"].map((part) =>
+    page.locator(part),
+  );
+  const manage = page.getByRole("button", { name: "Manage storefront", exact: true });
+  const labels = () =>
+    Promise.all(
+      [bell, settings].map((control) =>
+        control.evaluate((node) => getComputedStyle(node, "::after").display !== "none"),
+      ),
+    );
+  assert.deepEqual(await labels(), [false, false], what("no label comes up behind the card"));
+  await makesWay(offer, () => bell.click(), notices, "the bell's panel");
+  await offered("offered after the bell's panel");
+  await makesWay(offer, () => manage.click(), menu, "a project's menu");
+  await offered("offered after a project's menu");
+
   await toggle("Collapse");
   assert.equal(await t.tour.count(), 0, what("the offer is folded away with the sidebar"));
   const [stands, over, under] = [await box(logo), await box(bell), await box(settings)];
@@ -1643,11 +1683,14 @@ async function folded(browser, label) {
   await wholeOver(chooser, "the chapters in the rail");
   await toggle("Expand");
   await atHome("the chapters beside the sidebar");
+  await makesWay(chooser, () => bell.click(), notices, "the bell's panel over the chapters");
+  await wholeOver(chooser, "the chapters after the bell's panel");
   await toggle("Collapse");
   await atHome("the chapters in the rail again");
   await wholeOver(chooser, "the chapters in the rail again");
   await t.done();
   assert.ok(await logo.isVisible(), what("the ghost is home in the rail"));
+  assert.deepEqual(await labels(), [true, true], what("the bell and Settings have their labels"));
 
   // From setup the ghost comes flying in, once: it does not again with the sidebar.
   await t.open("&offer&arrive");
