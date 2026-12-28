@@ -232,13 +232,13 @@ build, an old preview build) report `disabled` and say to install from the downl
   and Windows 11's Recommended, which lists an app added in the last days and changes only with a
   new shortcut.
 - **Windows' updates leave nothing behind.** Tauri's updater writes the installer into a folder of its
-  own among the temporary files (`Ghost-<version>-updater-<six letters>`), starts it and ends, and
-  nobody took it away: 185 MB for every update, 30 of them and 5 GB on one computer after five
-  weeks. Since 0.30.2 Ghost removes them, those from before included, 45 seconds after start and
+  own among the temporary files (`Ghost-<version>-updater-<six letters and digits>`), starts it and
+  ends, and nobody took it away: 185 MB for every update, 30 of them and 5 GB on one computer after
+  five weeks. Since 0.30.2 Ghost removes them, those from before included, 45 seconds after start and
   every four hours, whether it checks for updates by itself or not (`src-tauri/src/old_installers.rs`).
   It touches one file of one exact name in a folder of one exact name, and that folder only once it
   is empty. One from the last hour stays, since it may be at work: the installer of the version that
-  has just started goes four hours later, or at the next start.
+  has just started goes four hours later, or at a start after that hour.
 - **A Mac keeps one Ghost in the Dock.** Tauri's restart opens the new version first and ends the
   old one after it. For that moment two copies run, and the Dock gives the second a button of its
   own among the recent apps. Somebody who keeps Ghost in the Dock had two after every update: the
