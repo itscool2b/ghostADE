@@ -160,20 +160,28 @@ test("the pinned template still inserts the hooks where they rely on it", { skip
   );
 });
 
-test("an install ends by telling Windows that icons changed, and does not wait for it", () => {
+test("an install ends by having the new Ghost tell Windows that icons changed", () => {
   // Without it the taskbar and the desktop keep the icon an update replaced: Windows remembers it by
-  // the program's path. The notice comes last, when the new program and every shortcut are there.
+  // the program's path. It comes last, when the new program and every shortcut are there.
   const start = hooks.indexOf("!macro NSIS_HOOK_POSTINSTALL");
   const steps = hooks
     .slice(start, hooks.indexOf("!macroend", start))
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith(";"));
-  const [ASSOCCHANGED, FLUSHNOWAIT] = ["0x08000000", "0x3000"];
-  assert.equal(
-    steps.at(-1),
-    `System::Call 'shell32::SHChangeNotify(i ${ASSOCCHANGED}, i ${FLUSHNOWAIT}, p 0, p 0)'`,
-  );
+  const source = (name) => readFileSync(resolve(tauri, "src", name), "utf8");
+  const flag = /pub const ICONS_FLAG: &str = "([^"]+)";/u.exec(source("icons.rs"))?.[1];
+  assert.deepEqual(steps.slice(-2), [
+    `ExecWait '"$INSTDIR${SEP}\${MAINBINARYNAME}.exe" ${flag}'`,
+    "ClearErrors",
+  ]);
+  // The installer waits for it. A Ghost that did not know the argument would open its window, and the
+  // installer would stay for as long as that.
+  const main = source("main.rs");
+  const mode = main.indexOf("ghost_desktop::icons::run_from_args()");
+  assert.ok(mode > 0 && mode < main.indexOf("ghost_desktop::run();"), "Ghost knows the argument");
+  // From the installer itself, a 32-bit program, the same notice changes nothing.
+  assert.doesNotMatch(hooks, /SHChangeNotify/u);
 });
 
 test("the pinned template runs that hook after the program and its shortcuts", {

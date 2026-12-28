@@ -221,9 +221,11 @@ build, an old preview build) report `disabled` and say to install from the downl
   update to 0.17.0 that 0.16.1, from before the note, installs.
 - **Windows shows the new version's icon.** It keeps a program's icon by the path of its file, and
   an update keeps the path: after the one to 0.30.0 the taskbar showed the icon from before it until
-  the next sign-in, and the desktop's shortcut for longer. Since 0.30.1 the installer ends by telling
-  Windows that icons changed (`src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`). A Mac's
-  Dock and menu bar show the new one by themselves.
+  the next sign-in, and the desktop's shortcut for longer. Since 0.30.1 the installer's last step
+  (`src-tauri/windows/hooks.nsh`, `NSIS_HOOK_POSTINSTALL`) runs the new Ghost with
+  `--icons-changed`, which tells Windows that icons changed and exits (`src-tauri/src/icons.rs`).
+  The installer is a 32-bit program, and from one the notice changes nothing. A Mac's Dock and menu
+  bar show the new one by themselves.
 - **What's new opens after an update** (owner, 30 November 2026): the window shows a card of the
   changes the person has not seen, from `CHANGELOG.md` as the build carries it
   (`apps/desktop/scripts/whats-new.mjs`), however many versions they skipped. What was seen is

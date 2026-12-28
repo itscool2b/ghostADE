@@ -63,6 +63,12 @@ fn main() {
         ghost_core::coordinator_service::run_helper();
         return;
     }
+    // `ghost --icons-changed` has Windows read every icon anew and exits: the installer's last step,
+    // which a 32-bit installer cannot do itself (icons.rs).
+    #[cfg(windows)]
+    if ghost_desktop::icons::run_from_args() {
+        return;
+    }
     // `ghost --uninstall-cleanup` deletes Ghost's data and exits; nothing else starts.
     if let Some(code) = ghost_desktop::uninstall::run_from_args() {
         std::process::exit(code);
