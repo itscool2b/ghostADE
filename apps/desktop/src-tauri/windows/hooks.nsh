@@ -196,11 +196,11 @@ Var GhostCleanupLater
 
 ; The newest earlier name first: a machine that ran both has o7 installed and auracode retired.
 ;
-; Last of all the Ghost just installed tells Windows that icons changed, and exits. Windows keeps a
+; Last of all the Ghost just installed has Windows draw its icon anew, and exits. Windows keeps a
 ; program's icon by the path of its file, and an update keeps the path: after the one to 0.30.0 the
-; taskbar and the desktop went on showing the icon from before it. This installer cannot send the
-; notice itself: from a 32-bit program, as it is, Windows takes it and changes nothing (src/icons.rs).
-; A Ghost that does not start here is no error of the install: the earlier icon only stays longer.
+; taskbar and the desktop went on showing the icon from before it. This installer cannot tell Windows
+; itself: from a 32-bit program, as it is, the notice is taken and changes nothing (src/icons.rs). A
+; Ghost that does not start here is no error of the install: the earlier icon only stays longer.
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro GHOST_RETIRE "o7" "codes.o7.desktop"
   !insertmacro GHOST_RETIRE "auracode" "si.auracode.desktop"

@@ -160,7 +160,7 @@ test("the pinned template still inserts the hooks where they rely on it", { skip
   );
 });
 
-test("an install ends by having the new Ghost tell Windows that icons changed", () => {
+test("an install ends by having the new Ghost tell Windows that its icon changed", () => {
   // Without it the taskbar and the desktop keep the icon an update replaced: Windows remembers it by
   // the program's path. It comes last, when the new program and every shortcut are there.
   const start = hooks.indexOf("!macro NSIS_HOOK_POSTINSTALL");

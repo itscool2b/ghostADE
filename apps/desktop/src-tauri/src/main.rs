@@ -63,8 +63,8 @@ fn main() {
         ghost_core::coordinator_service::run_helper();
         return;
     }
-    // `ghost --icons-changed` has Windows read every icon anew and exits: the installer's last step,
-    // which a 32-bit installer cannot do itself (icons.rs).
+    // `ghost --icons-changed` has Windows draw Ghost's icon anew and exits: the installer's last
+    // step, which the installer, a 32-bit program, cannot do itself (icons.rs).
     #[cfg(windows)]
     if ghost_desktop::icons::run_from_args() {
         return;
