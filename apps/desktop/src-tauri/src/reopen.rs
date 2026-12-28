@@ -24,7 +24,11 @@ use std::process::{Command, Stdio};
 /// - An app that cannot be opened is started by the one program it has inside, as Tauri's restart
 ///   does. `exec`, since what a shell starts in the background is deaf to Ctrl+C, and so would be
 ///   every terminal in Ghost.
+/// - A shell counts itself in `SHLVL`, and `open` hands its environment on to the app. The login
+///   shell Ghost asks for its own would count as a second one, and some startup files set `PATH` in
+///   a first one only.
 const WAIT_AND_OPEN: &str = r#"
+unset SHLVL
 gone=$1 looks=$2 pauses=$3 open=$4 behind=$5 app=$6
 shift 6
 there() { kill -0 "$gone" 2> /dev/null; }
@@ -109,10 +113,6 @@ pub fn once_gone(app: &tauri::AppHandle) -> std::io::Result<()> {
     let bundle = app_of(&program)
         .ok_or_else(|| std::io::Error::other("Ghost does not run from an installed app"))?;
     let arguments: Vec<OsString> = app.env().args_os.into_iter().skip(1).collect();
-    // It comes back where it was: in front, unless the person went on to something else meanwhile.
-    let front = app
-        .get_webview_window(crate::window::MAIN_WINDOW)
-        .is_none_or(|window| window.is_focused().unwrap_or(true));
     let mut wait = Reopening {
         gone: std::process::id(),
         // A minute. The longest a copy takes to end is under half of that: an emulator that is
@@ -120,12 +120,27 @@ pub fn once_gone(app: &tauri::AppHandle) -> std::io::Result<()> {
         looks: 1200,
         pauses: "1 2 4 0",
         open: Path::new("/usr/bin/open"),
-        behind: !front,
+        // It comes back where it was: in front, unless the person went on to something else.
+        behind: another_app_in_front(),
         app: bundle,
         arguments: &arguments,
     }
     .command();
     ghost_process::spawn_command(&mut wait).map(drop)
+}
+
+/// Whether the person works in another app by now. One with a place in the Dock: a locked screen and
+/// macOS' question for a password are apps in front of all others too, and what comes after those is
+/// Ghost again.
+#[cfg(target_os = "macos")]
+fn another_app_in_front() -> bool {
+    use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+    front.is_some_and(|front| {
+        front.activationPolicy() == NSApplicationActivationPolicy::Regular
+            && front != NSRunningApplication::currentApplication()
+    })
 }
 
 #[cfg(test)]
@@ -240,6 +255,24 @@ mod tests {
             words(&asked),
             "-n\n/Applications/Ghost One.app\n--args\n--background\none \"word\" with $HOME\n"
         );
+    }
+
+    #[test]
+    fn the_shell_in_between_does_not_count_as_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let (open, _) = program(folder.path().join("open"), "echo \"$SHLVL\" > \"$0.level\"");
+        let level = folder.path().join("open.level");
+
+        let mut alone = Command::new(&open);
+        alone.env_remove("SHLVL");
+        assert!(ends(ghost_process::spawn_command(&mut alone).unwrap()));
+        let first = words(&level);
+
+        let app = Path::new("/Applications/Ghost.app");
+        let mut wait = reopening(ended(), &open, app).command();
+        wait.env("SHLVL", "1");
+        assert!(ends(ghost_process::spawn_command(&mut wait).unwrap()));
+        assert_eq!(words(&level), first, "the app would hear of it");
     }
 
     #[test]
