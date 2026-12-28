@@ -461,7 +461,7 @@ fn on_event(app: &tauri::AppHandle, event: RunEvent) {
             ..
         } if label == window::MAIN_WINDOW => {
             if let Some(state) = app.try_state::<AppState>() {
-                state.dictation.cancel_all();
+                state.dictation.finish_all();
                 state.speech.stop_all();
             }
             if native_shell::close_to_tray(app) {
@@ -513,7 +513,8 @@ fn on_exit_requested(app: &tauri::AppHandle, code: Option<i32>, api: &tauri::Exi
         ExitRequest::Wait => api.prevent_exit(),
         ExitRequest::StartQuit => {
             api.prevent_exit();
-            state.dictation.cancel_all();
+            // What is being said goes into its draft, which the flow saves before it asks anything.
+            state.dictation.finish_all();
             state.speech.stop_all();
             state.terminals.close_non_project();
             if let Some(clones) = app.try_state::<Arc<ghost_core::cloning::Clones>>() {

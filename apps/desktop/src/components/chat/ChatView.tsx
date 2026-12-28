@@ -340,6 +340,7 @@ export function ChatView({
   const [canContinueHere, setCanContinueHere] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffLoaded, setHandoffLoaded] = useState(!transport.conversation);
+  const [handoffReading, setHandoffReading] = useState(false);
   const [handoffRevision, setHandoffRevision] = useState(0);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const setup = state.session?.worktree_setup;
@@ -660,12 +661,17 @@ export function ChatView({
         : null,
     [files, resolver, opensIn, chatId],
   );
+  // Every status change reads the hand-over again, and the last answer stands meanwhile, also when
+  // the reading fails: an agent goes through several while it starts, and Send must not blink off
+  // at each. The core checks a message against it anyway. Only what this view changed itself (a
+  // revision) waits for the new answer.
+  const handoffKnown = useRef<number | null>(null);
   useEffect(() => {
     void status;
-    void handoffRevision;
     if (!transport.conversation || state.phase !== "live") return;
     let stale = false;
-    setHandoffLoaded(false);
+    if (handoffKnown.current !== handoffRevision) setHandoffLoaded(false);
+    setHandoffReading(true);
     void Promise.all([
       transport.conversation.pending(chatId),
       transport.conversation.turns(chatId, null),
@@ -676,10 +682,14 @@ export function ChatView({
           setCanContinueHere(history.can_continue_here === true && value === null);
           setHandoffError(null);
           setHandoffLoaded(true);
+          setHandoffReading(false);
+          handoffKnown.current = handoffRevision;
         }
       })
       .catch((error) => {
-        if (!stale) setHandoffError(errorMessage(error));
+        if (stale) return;
+        setHandoffReading(false);
+        if (handoffKnown.current !== handoffRevision) setHandoffError(errorMessage(error));
       });
     return () => {
       stale = true;
@@ -805,6 +815,7 @@ export function ChatView({
     state.phase === "live" &&
     status === "stopped" &&
     handoffLoaded &&
+    !handoffReading &&
     handoff === null &&
     !canContinueHere &&
     handoffError === null &&
@@ -1782,6 +1793,7 @@ export function ChatView({
                       bridge={canvasBridge}
                       images={state.lists?.capabilities?.images ?? null}
                       dictation={transport.composer.dictation}
+                      away={!active}
                       onClose={() => setCanvasOpen(false)}
                     />
                   ) : (
@@ -2051,6 +2063,7 @@ export function ChatView({
                           state.steeringPending ||
                           state.controlSaving !== null
                         }
+                        away={!active || pendingRequests.length > 0}
                         chatId={chatId}
                         runningTasks={runningTasks}
                         contextApi={transport.composer}

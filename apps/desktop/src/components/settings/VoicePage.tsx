@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DictationModel } from "../../bindings";
 import {
   type DictationApi,
@@ -11,7 +11,7 @@ import {
   UNSUPPORTED_MESSAGE,
 } from "../../lib/dictation";
 import type { SpeechApi } from "../../lib/speech";
-import { RecordingTime, Wave } from "../chat/Dictation";
+import { RecordingTime, useDictationState, Wave } from "../chat/Dictation";
 import "../chat/dictation.css";
 import { useWhole } from "../whole";
 import { LargerModel } from "./LargerModel";
@@ -123,11 +123,7 @@ export function VoicePage({
 export function MicrophoneTest({ api }: { readonly api: DictationApi }) {
   const [heard, setHeard] = useState<string | null>(null);
   const [controller] = useState(() => new DictationController(api, (text) => setHeard(text)));
-  const state = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-    controller.getSnapshot,
-  );
+  const state = useDictationState(controller);
   const finish = useRef<HTMLButtonElement>(null);
   const start = useRef<HTMLButtonElement>(null);
   const busy = dictationBusy(state);
@@ -214,8 +210,8 @@ export function MicrophoneTest({ api }: { readonly api: DictationApi }) {
         <p className="settings-mic-words" aria-hidden="true">
           {words.map((word, index) => (
             <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: a word is its place and its text; it keeps its node while both stay.
-              key={`${index}:${word.text}`}
+              // biome-ignore lint/suspicious/noArrayIndexKey: a word is its place, as in the composer (DictationGhost).
+              key={index}
               className="dictation-word"
               data-kind={word.kind}
             >

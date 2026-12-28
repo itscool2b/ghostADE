@@ -240,6 +240,14 @@ impl Dictation {
             op.cancel.cancel();
         }
     }
+    /// Ends whatever records as Finish does, for a window that closes and for quitting: the
+    /// microphone closes, and the page puts the last words in their draft.
+    pub fn finish_all(&self) {
+        if let Some(op) = lock(&self.active).as_ref() {
+            op.stop.store(true, Ordering::Release);
+        }
+    }
+    /// Ends whatever records at once. The page keeps the words it already shows.
     pub fn cancel_all(&self) {
         if let Some(op) = lock(&self.active).as_ref() {
             op.cancel.cancel();
@@ -278,6 +286,11 @@ mod tests {
         assert!(!operation.cancelled());
         service.stop("main", &operation.id);
         assert!(operation.stop.load(Ordering::Acquire));
+        // Closing the window finishes a recording; it does not throw it away.
+        operation.stop.store(false, Ordering::Release);
+        service.finish_all();
+        assert!(operation.stop.load(Ordering::Acquire));
+        assert!(!operation.cancelled());
         service.drop_owner("main");
         assert!(operation.cancelled());
         drop(operation);

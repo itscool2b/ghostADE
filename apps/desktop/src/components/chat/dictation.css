@@ -26,7 +26,8 @@
   position: absolute;
   inset: 0;
   overflow: hidden auto;
-  padding: var(--g-space-12) var(--g-space-16) var(--g-space-8);
+  /* The message box's own (chat.css): a pixel more would lift the box, and drop it at the end. */
+  padding: var(--g-space-12) var(--g-space-16) var(--g-space-6);
   color: var(--g-fg-1);
   font-size: var(--g-text-chat);
   line-height: var(--g-leading-chat);

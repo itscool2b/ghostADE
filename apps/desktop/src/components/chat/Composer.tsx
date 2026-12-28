@@ -47,6 +47,7 @@ export function Composer({
   chatId,
   contextApi,
   blocked = false,
+  away = false,
   runningTasks = 0,
   canvas,
   variables,
@@ -65,7 +66,10 @@ export function Composer({
   readonly agentName?: string;
   readonly chatId?: string;
   readonly contextApi?: ComposerTransport;
+  /** Sending waits. Writing and dictating go on: what is said only goes into the draft. */
   readonly blocked?: boolean;
+  /** Out of sight: a request stands in its place, or another page is in front of the chat. */
+  readonly away?: boolean;
   /** Background tasks running now: Stop ends them with the turn, and says so. */
   readonly runningTasks?: number;
   /** The chat's canvas: whether it is open, its toggle, and the link it adds to the draft through. */
@@ -144,7 +148,7 @@ ${value}`
     input,
     text,
     setText,
-    disabled: blocked || sending || !context.ready,
+    away,
   });
   const dictating = dictation?.busy ?? false;
   // A key pasted into the box, offered a place among the project's secrets until it is saved,
@@ -236,7 +240,10 @@ ${value}`
     const field = input.current;
     if (!field) return;
     const ghost = ghostNode.current;
-    fitTextarea(field, 48, fitMax, () => ghost?.scrollHeight ?? 0);
+    // Once the words are set, the draft holds them itself.
+    fitTextarea(field, 48, fitMax, () =>
+      ghost && ghost.dataset.mode !== "set" ? ghost.scrollHeight : 0,
+    );
     if (ghost) revealDictation(ghost, field);
   }, [text, hint, dictation?.layout, fitMax]);
   const fieldId = useId();
@@ -456,10 +463,7 @@ ${value}`
         {controls}
         <div className="chat-composer-actions" data-running={working ? "" : undefined}>
           {dictation ? (
-            <DictationButton
-              dictation={dictation}
-              disabled={blocked || sending || !context.ready}
-            />
+            <DictationButton dictation={dictation} disabled={away || sending || !context.ready} />
           ) : null}
           <StopButton
             status={status}

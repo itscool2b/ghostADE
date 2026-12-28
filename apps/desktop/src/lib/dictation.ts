@@ -282,7 +282,26 @@ export function placeDictation(
   };
 }
 
-/** Owns one recording. Late events and invoke completions cannot edit another chat. */
+/** How long the last words may take to settle before what is shown is kept as it is. */
+const SETTLE_MS = 1500;
+
+/** Every recording that runs now, wherever it was started. */
+const running = new Set<DictationController>();
+
+/**
+ * Ends every recording and waits until its words are in the draft they belong to. Drafts are
+ * saved after this (lib/composerDraft.ts), so quitting, an update or a change of profile never
+ * costs a sentence.
+ */
+export async function settleDictation(limit = SETTLE_MS): Promise<void> {
+  await Promise.all([...running].map((controller) => controller.settle(limit)));
+}
+
+/**
+ * Owns one recording. What was said is given up only by the person (`cancel`: Escape and the X);
+ * whatever else ends a recording, its words go into the draft. Late events and invoke completions
+ * cannot edit another chat.
+ */
 export class DictationController {
   #state: DictationState = { state: "idle" };
   #listeners = new Set<() => void>();
@@ -306,7 +325,29 @@ export class DictationController {
   #set(value: DictationState) {
     if (this.#disposed) return;
     this.#state = value;
+    if (dictationBusy(value)) running.add(this);
+    else running.delete(this);
     for (const listener of this.#listeners) listener();
+  }
+  /** Puts what was heard into the draft, and answers whether there was anything. */
+  #keep(words: string): boolean {
+    if (words) this.insert(words);
+    return words !== "";
+  }
+  /** Resolves once nothing is recorded or settling here, or after `limit`. */
+  #over(limit: number): Promise<void> {
+    if (!dictationBusy(this.#state)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      };
+      const timer = setTimeout(done, limit);
+      const stop = this.subscribe(() => {
+        if (!dictationBusy(this.#state)) done();
+      });
+    });
   }
   /** Checks the bundled models and starts listening. */
   async open() {
@@ -314,6 +355,13 @@ export class DictationController {
     const generation = ++this.#generation;
     this.#set({ state: "starting" });
     try {
+      // One recording at a time: another one ends here, and its last words settle first.
+      for (const other of [...running]) {
+        if (other === this) continue;
+        other.leave();
+        await other.#over(SETTLE_MS);
+      }
+      if (this.#disposed || generation !== this.#generation) return;
       const model = await this.api.model();
       if (this.#disposed || generation !== this.#generation) return;
       if (!model.supported)
@@ -399,6 +447,8 @@ export class DictationController {
         return;
       case "cancelled":
         this.#active = null;
+        // The person did not give it up, something else ended it: the window closing, say.
+        if (!cancelled) this.#keep(joinLive(liveTextOf(previous)));
         this.#set({ state: "idle" });
         return;
       case "failed": {
@@ -408,14 +458,8 @@ export class DictationController {
           return;
         }
         // A microphone that stops mid-sentence keeps what was already heard.
-        const heard = joinLive(liveTextOf(previous));
-        if (heard) this.insert(heard);
-        this.#set({
-          state: "failed",
-          message: event.message,
-          reason: event.reason,
-          kept: heard !== "",
-        });
+        const kept = this.#keep(joinLive(liveTextOf(previous)));
+        this.#set({ state: "failed", message: event.message, reason: event.reason, kept });
       }
     }
   }
@@ -434,13 +478,35 @@ export class DictationController {
     });
     try {
       await this.api.stop(id);
-    } catch (error) {
+    } catch {
       if (this.#active !== id) return;
-      this.#set({ state: "failed", message: errorMessage(error), reason: "other", kept: false });
+      // It would never finish: what is shown is kept, and the recording itself is ended.
+      this.#keep(joinLive(liveTextOf(this.#state)));
       await this.cancel();
     }
   }
-  /** Discards the recording and its words. */
+  /**
+   * The place it was made in goes out of sight: another chat, Settings, a question in the message
+   * box's place, a hidden window. The microphone closes, and the words still go into the draft as
+   * they settle, also when nothing shows them any more.
+   */
+  leave() {
+    if (this.#state.state === "starting") void this.cancel();
+    else if (this.#state.state === "listening") void this.stop();
+  }
+  /** Leaves, and waits for the words. After `limit`, what is shown is kept as it is. */
+  async settle(limit: number) {
+    this.leave();
+    await this.#over(limit);
+    const id = this.#active;
+    if (!id) return;
+    const cancelled = this.#cancelled === id;
+    this.#active = null;
+    if (!cancelled) this.#keep(joinLive(liveTextOf(this.#state)));
+    this.#set({ state: "idle" });
+    if (!cancelled) await this.api.cancel(id).catch(() => {});
+  }
+  /** Discards the recording and its words. Only the person does this, with Escape or the X. */
   async cancel() {
     ++this.#generation;
     const id = this.#active;
@@ -465,10 +531,12 @@ export class DictationController {
   dismiss() {
     if (this.#state.state === "failed") this.#set({ state: "idle" });
   }
+  /** Ends a recording whose words go nowhere (Settings' microphone test), and everything after it. */
   dispose() {
     void this.cancel();
     this.#disposed = true;
     this.#active = null;
+    running.delete(this);
     this.#listeners.clear();
   }
   activate() {

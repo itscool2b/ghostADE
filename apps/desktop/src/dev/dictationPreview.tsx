@@ -2,7 +2,9 @@
  * Scripted UI fixture. Never opens a microphone or invokes Rust: the transport plays a recording
  * from a script, a word at a time, as the native engine reports one. `case` picks a failure
  * (`denied`, `missing`, `unsupported`); `auto=1` plays the whole recording by itself; `draft`
- * starts the message box with text.
+ * starts the message box with text. Its controls also do what goes on around a recording: a status
+ * change that holds sending back, a question in the message box's place, another chat, and an end
+ * from outside, as closing the window makes one.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -57,6 +59,12 @@ function fixture() {
   const hear = (count = 3) => {
     heard = Math.min(words.length, heard + count);
     speaking = true;
+    report();
+  };
+  /** The engine hears it differently: a word more near the front, and everything after it shifts. */
+  const revise = () => {
+    words.splice(1, 0, "only");
+    heard += 1;
     report();
   };
   const pause = () => {
@@ -157,8 +165,13 @@ function fixture() {
   return {
     composer,
     hear,
+    revise,
     pause,
     complete,
+    end: () => {
+      halt();
+      receive({ state: "cancelled" });
+    },
     drop: () => {
       halt();
       receive({
@@ -173,6 +186,8 @@ function fixture() {
 function Preview() {
   const [sent, setSent] = useState(0);
   const [mounted, setMounted] = useState(true);
+  const [held, setHeld] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [script] = useState(fixture);
   return (
     <main
@@ -184,6 +199,9 @@ function Preview() {
         <button type="button" className="g-button" onClick={() => script.hear()}>
           Hear words
         </button>
+        <button type="button" className="g-button" onClick={script.revise}>
+          Revise words
+        </button>
         <button type="button" className="g-button" onClick={script.pause}>
           Pause
         </button>
@@ -193,12 +211,22 @@ function Preview() {
         <button type="button" className="g-button" onClick={script.drop}>
           Drop microphone
         </button>
+        <button type="button" className="g-button" onClick={script.end}>
+          End from outside
+        </button>
+        <button type="button" className="g-button" onClick={() => setHeld((value) => !value)}>
+          Hold sending
+        </button>
+        <button type="button" className="g-button" onClick={() => setAsked((value) => !value)}>
+          Ask a question
+        </button>
         <button type="button" className="g-button" onClick={() => setMounted((value) => !value)}>
           Switch chat
         </button>
         <output aria-label="Messages sent">{sent}</output>
       </nav>
-      <div className="chat-compose-slot" style={{ marginTop: "auto" }}>
+      {asked ? <p style={{ marginTop: "auto" }}>May I run the tests?</p> : null}
+      <div className="chat-compose-slot" hidden={asked} style={{ marginTop: "auto" }}>
         {mounted ? (
           <Composer
             key="original"
@@ -206,6 +234,8 @@ function Preview() {
             contextApi={script.composer}
             commands={[]}
             status="ready"
+            blocked={held || asked}
+            away={asked}
             error={null}
             onSend={async () => {
               setSent((n) => n + 1);

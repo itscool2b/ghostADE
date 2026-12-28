@@ -32,7 +32,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { paletteOf, renderPng } from "../../lib/canvas/export";
+import { type Palette, paletteOf, renderPng } from "../../lib/canvas/export";
 import {
   addElement,
   arrowHead,
@@ -77,6 +77,7 @@ import {
   liveWords,
 } from "../../lib/dictation";
 import { errorMessage } from "../../lib/errors";
+import { useDictationState, useLeaving } from "./Dictation";
 
 /** What the canvas needs from the composer below it, registered by the composer itself. */
 export interface CanvasComposer {
@@ -163,10 +164,6 @@ interface TextEdit {
   readonly ink: Ink;
   readonly width: Width;
 }
-
-const IDLE_STATE = { state: "idle" } as const;
-const IDLE = () => IDLE_STATE;
-const IGNORE = () => () => {};
 
 let next = 0;
 const newId = () => `${Date.now().toString(36)}-${(next++).toString(36)}`;
@@ -280,6 +277,7 @@ export function CanvasPane({
   images,
   dictation: dictationApi,
   onClose,
+  away = false,
   saved = storage(),
 }: {
   readonly chatId: string;
@@ -288,6 +286,8 @@ export function CanvasPane({
   readonly images: boolean | null;
   readonly dictation?: DictationApi;
   readonly onClose: () => void;
+  /** Another page is in front of the chat: Talk finishes. */
+  readonly away?: boolean;
   readonly saved?: Storage | null;
 }) {
   const [drawing, setDrawing] = useState<Drawing>(() => loadDrawing(saved, chatId));
@@ -381,6 +381,8 @@ export function CanvasPane({
               };
               drawingRef.current = updated;
               setDrawing(updated);
+              // The pane may have closed while the last words settled: they stay with its drawing.
+              saveDrawing(saved, chatId, updated);
             }
             // Finish puts the drawing and what was said in the message, as the composer's own
             // dictation puts its words in the draft (owner, 9 November 2026: the recording did
@@ -388,15 +390,18 @@ export function CanvasPane({
             void addRef.current(true);
           })
         : null,
-    [dictationApi],
+    [dictationApi, saved, chatId],
   );
-  useEffect(() => {
-    controller?.activate();
-    return () => controller?.dispose();
-  }, [controller]);
-  const talk = useSyncExternalStore(
-    controller?.subscribe ?? IGNORE,
-    controller?.getSnapshot ?? IDLE,
+  useLeaving(controller, away);
+  const talk = useDictationState(controller);
+  // The colours the drawing had when the pane closed: what is said last can still settle then, and
+  // the drawing goes into the message with it.
+  const closing = useRef<Palette | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (host.current) closing.current = paletteOf(host.current);
+    },
+    [],
   );
   useEffect(() => {
     if (talk.state !== "listening" && talk.state !== "finishing") return;
@@ -833,8 +838,9 @@ export function CanvasPane({
         why = "This agent cannot see images, so the outline went in without the drawing.";
       else if (composer.full() && !added.current.image)
         why = "The message already has eight attachments, so only the outline went in.";
-      else if (current.elements.length && host.current) {
-        const bytes = await renderPng(current, paletteOf(host.current));
+      else if (current.elements.length) {
+        const palette = host.current ? paletteOf(host.current) : closing.current;
+        const bytes = palette && (await renderPng(current, palette));
         if (bytes) image = await composer.addImage(bytes, added.current.image);
         if (!image) why = "The drawing could not be attached, so only the outline went in.";
       }

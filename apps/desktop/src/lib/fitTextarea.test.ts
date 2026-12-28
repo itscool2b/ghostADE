@@ -170,4 +170,21 @@ describe("a message box that fits its text", () => {
     fit(box, () => ghost);
     expect(box.style.height).toBe("20px");
   });
+
+  it("reads dictated words once each, without collapsing, and never jumps back while they change", () => {
+    const box = field("one");
+    fit(box);
+    const measured = box.collapsed;
+    let words = 1;
+    // What is drawn over the field fills it at least, as an element's scrollHeight does.
+    const ghost = () => Math.max(words * 20, box.clientHeight);
+    const heights: string[] = [];
+    // Heard, two lines, revised to one, three lines, more than there is room for.
+    for (words of [1, 2, 1, 3, 9]) {
+      fit(box, ghost);
+      heights.push(box.style.height);
+    }
+    expect(heights).toEqual(["20px", "40px", "40px", "60px", "80px"]);
+    expect(box.collapsed).toBe(measured);
+  });
 });

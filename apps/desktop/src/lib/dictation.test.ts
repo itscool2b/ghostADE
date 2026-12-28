@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DictationEvent, LiveText } from "../bindings";
 import {
   type DictationApi,
@@ -13,6 +13,7 @@ import {
   placeDictation,
   recordingTime,
   sameDictationView,
+  settleDictation,
   WAVE_SAMPLES,
   waveLevel,
 } from "./dictation";
@@ -57,6 +58,9 @@ const listening = (text: LiveText, seconds = 1, level = 0.5, speaking = true): D
   speaking,
   text,
 });
+
+// One recording at a time holds across controllers: a case that leaves one open ends it here.
+afterEach(() => settleDictation(0));
 
 describe("local dictation", () => {
   it("starts listening at once when the bundled models are present", async () => {
@@ -156,6 +160,84 @@ describe("local dictation", () => {
     expect(f.api.cancel).toHaveBeenCalledTimes(2);
     expect(f.insert).not.toHaveBeenCalled();
   });
+  it("keeps the words when something other than the person ends the recording", async () => {
+    const f = fixture();
+    await f.controller.open();
+    f.event(listening(live("Add a test", "for", "the")));
+    f.event({ state: "cancelled" });
+    expect(f.insert).toHaveBeenCalledExactlyOnceWith("Add a test for the");
+    expect(f.controller.getSnapshot().state).toBe("idle");
+    // The person's own Escape gives them up.
+    await f.controller.open();
+    f.event(listening(live("Not this")));
+    await f.controller.cancel();
+    f.event({ state: "cancelled" });
+    expect(f.insert).toHaveBeenCalledOnce();
+  });
+  it("finishes when its place goes out of sight, and the last words still land", async () => {
+    const f = fixture();
+    await f.controller.open();
+    f.event(listening(live("Add a", "", "tes")));
+    f.controller.leave();
+    expect(f.api.stop).toHaveBeenCalledOnce();
+    expect(f.api.cancel).not.toHaveBeenCalled();
+    expect(f.controller.getSnapshot().state).toBe("finishing");
+    // Leaving twice (Settings, then another chat) asks once.
+    f.controller.leave();
+    expect(f.api.stop).toHaveBeenCalledOnce();
+    f.event({ state: "complete", text: "Add a test." });
+    expect(f.insert).toHaveBeenCalledExactlyOnceWith("Add a test.");
+  });
+  it("opens no microphone for a place that went away while it was starting", async () => {
+    const f = fixture();
+    await f.controller.open();
+    f.controller.leave();
+    expect(f.api.cancel).toHaveBeenCalled();
+    f.event({ state: "cancelled" });
+    expect(f.insert).not.toHaveBeenCalled();
+    expect(f.controller.getSnapshot().state).toBe("idle");
+  });
+  it("ends another recording before it opens the microphone, and that one keeps its words", async () => {
+    const first = fixture();
+    const second = fixture();
+    await first.controller.open();
+    first.event(listening(live("The first one")));
+    const opening = second.controller.open();
+    await vi.waitFor(() => expect(first.api.stop).toHaveBeenCalledOnce());
+    expect(second.api.start).not.toHaveBeenCalled();
+    first.event({ state: "complete", text: "The first one." });
+    await opening;
+    expect(first.insert).toHaveBeenCalledExactlyOnceWith("The first one.");
+    expect(second.api.start).toHaveBeenCalledOnce();
+    second.event({ state: "cancelled" });
+  });
+  it("settles into the draft for a quit: the last words, or what is shown when they take long", async () => {
+    const f = fixture();
+    await f.controller.open();
+    f.event(listening(live("Save", "this")));
+    let done = false;
+    const settling = settleDictation(5_000).then(() => {
+      done = true;
+    });
+    await vi.waitFor(() => expect(f.api.stop).toHaveBeenCalledOnce());
+    expect(done).toBe(false);
+    f.event({ state: "complete", text: "Save this sentence." });
+    await settling;
+    expect(f.insert).toHaveBeenCalledExactlyOnceWith("Save this sentence.");
+
+    const slow = fixture();
+    await slow.controller.open();
+    slow.event(listening(live("Save", "that", "too")));
+    await settleDictation(20);
+    expect(slow.insert).toHaveBeenCalledExactlyOnceWith("Save that too");
+    expect(slow.api.cancel).toHaveBeenCalledOnce();
+    // Its late result is not added a second time.
+    slow.event({ state: "complete", text: "Save that too." });
+    expect(slow.insert).toHaveBeenCalledOnce();
+    expect(slow.controller.getSnapshot().state).toBe("idle");
+    // Nothing runs: nothing to wait for.
+    await settleDictation(60_000);
+  });
   it.each([false, true])(
     "discards late completion when cancellation rejects (stop failure: %s)",
     async (stopFails) => {
@@ -179,7 +261,9 @@ describe("local dictation", () => {
       f.event(listening(live("more")));
       expect(f.controller.getSnapshot().state).toBe("cancelling");
       f.event({ state: "complete", text: "Must be discarded" });
-      expect(f.insert).not.toHaveBeenCalled();
+      // The person cancelled, so nothing is kept; a stop that failed kept what was shown, once.
+      if (stopFails) expect(f.insert).toHaveBeenCalledExactlyOnceWith("words");
+      else expect(f.insert).not.toHaveBeenCalled();
       expect(f.controller.getSnapshot().state).toBe("idle");
     },
   );
