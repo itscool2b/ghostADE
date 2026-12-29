@@ -48,8 +48,9 @@ function usePhoneScroll() {
       const inset = Number.parseFloat(getComputedStyle(frame).top) || 0;
       const distance = (field.getBoundingClientRect().top - inset) / height;
       const released = (inset - top) / height;
-      // First the cropped screen rises, then it holds at its native size for the controls.
-      const rise = smooth((distance + 0.28) / 0.68);
+      // Settle near the start of the pin. A jump to the middle must leave the controls
+      // stationary even on the first frame, before an observer has measured the stage.
+      const rise = smooth((distance + 0.08) / 0.52);
       const exit = smooth(released / 0.86);
       // Narrow the stage only after both columns have passed the header.
       const withdraw = smooth((released - 0.66) / 0.34);
