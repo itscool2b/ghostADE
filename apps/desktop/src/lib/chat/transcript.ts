@@ -1055,6 +1055,29 @@ function itemsOf(model: Transcript, segment: Segment, live: boolean): Item[] {
   });
 }
 
+/**
+ * How a call and a thought were last shown. They stay the same object for as long as they are shown
+ * the same, so that a turn of hundreds of calls draws only the one that changed.
+ */
+const callsShown = new WeakMap<ToolItem, ToolItem & { display: ToolDisplayStatus }>();
+const thoughtsShown = new WeakMap<ThoughtItem, ThoughtItem & { thinking: boolean }>();
+
+function toolAs(item: ToolItem, display: ToolDisplayStatus) {
+  const known = callsShown.get(item);
+  if (known?.display === display) return known;
+  const shown = { ...item, display };
+  callsShown.set(item, shown);
+  return shown;
+}
+
+function thoughtAs(item: ThoughtItem, thinking: boolean) {
+  const known = thoughtsShown.get(item);
+  if (known?.thinking === thinking) return known;
+  const shown = { ...item, thinking };
+  thoughtsShown.set(item, shown);
+  return shown;
+}
+
 function renderSegment(segment: Segment, items: readonly Item[], live: boolean): RenderedSegment {
   const refused = refusedCalls(items);
   const carded = cardedCalls(items);
@@ -1066,8 +1089,7 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
     usage: segment.usage,
     end: segment.end,
     items: items.flatMap((item): RenderedItem[] => {
-      if (item.kind === "thought")
-        return [{ ...item, thinking: thinkingNow(item, segment.end, live) }];
+      if (item.kind === "thought") return [thoughtAs(item, thinkingNow(item, segment.end, live))];
       if (item.kind !== "tool") return [item];
       const display =
         item.status === "failed" && refused.has(item.id)
@@ -1077,7 +1099,7 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
       // its card is on its way, and the working line is there.
       const running = display === "pending" || display === "in_progress";
       const hasCard = item.toolName === "ExitPlanMode" || askedBy(item) !== null;
-      return hasCard && (running || carded.has(item.id)) ? [] : [{ ...item, display }];
+      return hasCard && (running || carded.has(item.id)) ? [] : [toolAs(item, display)];
     }),
   };
 }

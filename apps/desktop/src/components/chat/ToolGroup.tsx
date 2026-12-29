@@ -3,9 +3,21 @@ import { diagnosticText, failureReason } from "../../lib/chat/stepText";
 import { imageToolTitle, isImageTool } from "../../lib/chat/toolViews";
 import { groupResult, toolsSummary } from "../../lib/chat/toolWords";
 import type { RenderedItem } from "../../lib/chat/transcript";
+import { type Reads, steady } from "../../lib/steady";
 import { TOOL_ICON, ToolPhraseText, toolTooltip } from "./ToolBlock";
 
 type RenderedTool = Extract<RenderedItem, { kind: "tool" }>;
+
+interface GroupProps {
+  readonly tools: readonly RenderedTool[];
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+  readonly agentName: string;
+  readonly byline: boolean;
+}
+
+/** The list is gathered anew with every piece of its turn; the calls in it stay the same. */
+const CALLS: Reads<GroupProps> = { tools: (tools) => tools };
 
 /** The kinds a stretch's header shows as icons, at most. */
 const KINDS_SHOWN = 2;
@@ -20,19 +32,13 @@ const KINDS_SHOWN = 2;
  * its output directly. What failed, was declined or stopped shows at the end; otherwise the end
  * speaks only to screen readers.
  */
-export function ToolGroup({
+export const ToolGroup = steady(function ToolGroup({
   tools,
   expanded,
   onToggle,
   agentName,
   byline,
-}: {
-  readonly tools: readonly RenderedTool[];
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
-  readonly agentName: string;
-  readonly byline: boolean;
-}) {
+}: GroupProps) {
   const single = tools.length === 1 ? tools[0] : undefined;
   const result = groupResult(tools);
   const failed = tools.findLast((tool) => tool.display === "failed");
@@ -89,4 +95,4 @@ export function ToolGroup({
       </button>
     </div>
   );
-}
+}, CALLS);

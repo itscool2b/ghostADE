@@ -18,6 +18,9 @@ import {
   LISTS_WAIT_MS,
   OPTION_HOLD_MS,
   type PageVisibility,
+  REFRESH_WAIT_MS,
+  type Refresh,
+  screenRefresh,
 } from "./chatStore";
 import {
   attachResult,
@@ -662,7 +665,7 @@ describe("a hidden page", () => {
     store.close();
   });
 
-  it("renders every change at once while the page is visible", async () => {
+  it("renders every change at once where the screen has no refresh to wait for", async () => {
     const fake = new FakeTransport();
     const shown = page();
     const store = new ChatStore(CHAT, fake, { visibility: shown.visibility });
@@ -682,6 +685,134 @@ describe("a hidden page", () => {
     attach.onFrame(frame(CHAT, 3, [ev.message("t1.m1", "b")]));
     expect(renders).toBe(before + 2);
     store.close();
+  });
+});
+
+describe("frames and the screen", () => {
+  /** A screen that refreshes when the test says so. */
+  function screen() {
+    const waiting = new Set<() => void>();
+    return {
+      refresh: ((tell) => {
+        waiting.add(tell);
+        return () => waiting.delete(tell);
+      }) satisfies Refresh,
+      next() {
+        for (const tell of [...waiting]) {
+          waiting.delete(tell);
+          tell();
+        }
+      },
+      waiting: () => waiting.size,
+    };
+  }
+
+  async function watched(visibility?: PageVisibility) {
+    const fake = new FakeTransport();
+    const shown = screen();
+    const store = new ChatStore(CHAT, fake, {
+      refresh: shown.refresh,
+      ...(visibility ? { visibility } : {}),
+    });
+    const told: (string | null)[] = [];
+    store.subscribe(() => told.push(messageText(store, "t1.m1")));
+    const opening = store.open();
+    const attach = fake.lastAttach();
+    attach.resolve(
+      attachResult(CHAT, 2, historyPage(CHAT, items(numbered([["t1", ev.turnStarted("t1")]])))),
+    );
+    await opening;
+    await settled();
+    told.length = 0;
+    let seq = 2;
+    const say = (text: string): void => {
+      attach.onFrame(frame(CHAT, seq, [ev.message("t1.m1", text)]));
+      seq += 1;
+    };
+    return { store, shown, told, say };
+  }
+
+  it("holds every frame at once and tells the view once per refresh", async () => {
+    const { store, shown, told, say } = await watched();
+    say("one ");
+    say("two ");
+    say("three");
+    expect(messageText(store, "t1.m1")).toBe("one two three");
+    expect(told).toEqual([]);
+    shown.next();
+    expect(told).toEqual(["one two three"]);
+    // A refresh without a frame tells nobody anything.
+    shown.next();
+    expect(told).toHaveLength(1);
+    say(".");
+    shown.next();
+    expect(told).toEqual(["one two three", "one two three."]);
+    store.close();
+  });
+
+  it("tells of anything else at once, with the frames that wait, and not of them again", async () => {
+    const { store, shown, told, say } = await watched();
+    say("one");
+    store.storageChanged({ ...OK_STORAGE, unsaved_bytes: 1 });
+    expect(told).toEqual(["one"]);
+    expect(shown.waiting()).toBe(0);
+    shown.next();
+    expect(told).toHaveLength(1);
+    store.close();
+  });
+
+  it("keeps what came before the page was hidden until it shows again", async () => {
+    let hidden = false;
+    let changed: () => void = () => {};
+    const { store, shown, told, say } = await watched({
+      hidden: () => hidden,
+      onChange: (listener) => {
+        changed = listener;
+        return () => {};
+      },
+    });
+    say("one ");
+    hidden = true;
+    changed();
+    shown.next();
+    say("two");
+    expect(told).toEqual([]);
+    hidden = false;
+    changed();
+    expect(told).toEqual(["one two"]);
+    store.close();
+  });
+
+  it("waits for no refresh once the chat is closed", async () => {
+    const { store, shown, told, say } = await watched();
+    say("one");
+    store.close();
+    expect(shown.waiting()).toBe(0);
+    expect(told).toEqual([]);
+  });
+
+  it("does not wait for a screen that stands still", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    try {
+      let told = 0;
+      screenRefresh(() => {
+        told += 1;
+      });
+      vi.advanceTimersByTime(REFRESH_WAIT_MS - 1);
+      expect(told).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(told).toBe(1);
+      screenRefresh(() => {
+        told += 1;
+      })();
+      vi.advanceTimersByTime(REFRESH_WAIT_MS * 2);
+      expect(told).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });
 

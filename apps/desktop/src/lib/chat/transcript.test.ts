@@ -329,6 +329,31 @@ describe("the transcript reducer", () => {
     });
   });
 
+  it("gives a call and a thought the object they had while they are shown the same", () => {
+    const render = renderCache();
+    let model = build(
+      numbered([
+        ["t1", ev.turnStarted("t1")],
+        ["t1", ev.toolCall("a")],
+        ["t1", ev.thought("th", "Hmm")],
+        ["t1", ev.toolCall("b")],
+      ]),
+    );
+    const before = render(model, true)[0]?.items ?? [];
+    expect(before.map((item) => item.kind)).toEqual(["tool", "thought", "tool"]);
+    model = reduce(model, 4, null, ev.toolCall("b", { title: "Another" }));
+    const after = render(model, true)[0]?.items ?? [];
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[2]).not.toBe(before[2]);
+    expect(after[2]).toMatchObject({ title: "Another", display: "in_progress" });
+    // The process is gone: what ran has stopped, and nobody thinks.
+    const stopped = render(model, false)[0]?.items ?? [];
+    expect(stopped[0]).toMatchObject({ display: "stopped" });
+    expect(stopped[1]).toMatchObject({ thinking: false });
+    expect(render(model, true)[0]?.items[0]).toEqual(before[0]);
+  });
+
   it("is pure: the model it was given stays as it was", () => {
     const before = build(
       numbered([

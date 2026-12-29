@@ -182,6 +182,8 @@ export interface ChatStoreOptions {
   readonly now?: () => number;
   /** Whether the page is hidden (minimized, or behind the tray), and when that changes. */
   readonly visibility?: PageVisibility;
+  /** When the view hears of what frames changed: with the screen's next refresh. `null`: at once. */
+  readonly refresh?: Refresh | null;
 }
 
 /** The page's visibility, as the store needs it. */
@@ -199,6 +201,27 @@ export const documentVisibility: PageVisibility = {
     document.addEventListener("visibilitychange", listener);
     return () => document.removeEventListener("visibilitychange", listener);
   },
+};
+
+/** Calls `tell` once with the screen's next refresh, never at once; the answer takes that back. */
+export type Refresh = (tell: () => void) => () => void;
+
+/** A screen that does not refresh (a window behind another) keeps nobody waiting longer than this. */
+export const REFRESH_WAIT_MS = 100;
+
+/** The next animation frame. */
+export const screenRefresh: Refresh = (tell) => {
+  const takeBack = (): void => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  const now = (): void => {
+    takeBack();
+    tell();
+  };
+  const frame = requestAnimationFrame(now);
+  const timer = setTimeout(now, REFRESH_WAIT_MS);
+  return takeBack;
 };
 
 function initialState(chatId: string): ChatState {
@@ -305,8 +328,11 @@ export class ChatStore {
   #state: ChatState;
   readonly #visibility: PageVisibility;
   #stopWatchingVisibility: (() => void) | null = null;
-  /** Changes made while the page was hidden that the view has not been told about yet. */
+  readonly #refresh: Refresh | null;
+  /** Changes the view has not been told about yet. */
   #unrendered = false;
+  /** Takes back that the view is told with the next refresh, while it is to be. */
+  #untell: (() => void) | null = null;
 
   /** Every attach gets a number; frames, ends and answers of older ones are ignored. */
   #generation = 0;
@@ -372,6 +398,12 @@ export class ChatStore {
     this.#transport = transport;
     this.#now = options.now ?? (() => Date.now());
     this.#visibility = options.visibility ?? documentVisibility;
+    this.#refresh =
+      options.refresh !== undefined
+        ? options.refresh
+        : typeof requestAnimationFrame === "undefined"
+          ? null
+          : screenRefresh;
     this.#state = initialState(chatId);
   }
 
@@ -665,7 +697,7 @@ export class ChatStore {
       transcript: applyEntries(this.#state.transcript, entries),
     };
     for (const event of events) state = this.#applyLive(state, event);
-    this.#set(state);
+    this.#set(state, true);
     return true;
   }
 
@@ -1444,30 +1476,41 @@ export class ChatStore {
     this.#heldOptions.clear();
     if (this.#listsTimer !== null) clearTimeout(this.#listsTimer);
     if (this.#rejoinTimer !== null) clearTimeout(this.#rejoinTimer);
+    this.#untell?.();
     this.#listsTimer = null;
     this.#rejoinTimer = null;
+    this.#untell = null;
   }
 
   /**
-   * Every change updates the state at once, so nothing is lost and order is kept. While the page
-   * is hidden (minimized, or closed to the tray) the view is not told: a stream would otherwise
-   * render every frame nobody sees. It renders once, with everything, when the page shows again.
+   * Every change updates the state at once, so nothing is lost and order is kept. The view is told
+   * at once too, save of a frame: an agent that writes sends up to sixty of those a second, and
+   * several stand in line after anything that took long, so the view hears of them once per
+   * refresh of the screen, however many came. While the page is hidden (minimized, or closed to
+   * the tray) it is not told at all: a stream would render every frame nobody sees. It renders
+   * once, with everything, when the page shows again.
    */
-  #set(state: ChatState): void {
+  #set(state: ChatState, frame = false): void {
     if (state.queue !== this.#state.queue) this.#queueRevision += 1;
     this.#state = state;
-    if (this.#visibility.hidden()) {
-      this.#unrendered = true;
-      return;
-    }
-    this.#notify();
+    this.#unrendered = true;
+    if (this.#visibility.hidden()) return;
+    if (frame && this.#refresh !== null) this.#untell ??= this.#refresh(this.#refreshed);
+    else this.#notify();
   }
+
+  readonly #refreshed = (): void => {
+    this.#untell = null;
+    if (!this.#visibility.hidden()) this.#notify();
+  };
 
   readonly #visibilityChanged = (): void => {
     if (this.#unrendered && !this.#visibility.hidden()) this.#notify();
   };
 
   #notify(): void {
+    this.#untell?.();
+    this.#untell = null;
     this.#unrendered = false;
     for (const listener of [...this.#listeners]) listener();
   }
