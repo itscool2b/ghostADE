@@ -3,21 +3,24 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import graphiteCss from "./graphite.css?raw";
 import {
-  APP_ICON,
   LOCKUP,
+  LOGO_CAP,
+  LOGO_CAP_PATH,
   LOGO_COLOR,
   LOGO_EYE_PATHS,
+  LOGO_EYES,
+  LOGO_INK_PATH,
+  LOGO_LINE_PATHS,
   LOGO_OUTLINE_PATH,
-  LOGO_PATH,
   LOGO_SMALL_EYE_PATHS,
-  LOGO_SMALL_MAX,
-  LOGO_SMALL_PATH,
   LOGO_TILE,
+  LOGO_UNDER,
   LOGO_VIEWBOX,
-  logoSvg,
+  logoParts,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
 } from "./logoPaths";
+import { contrastRatio, GRAPHITE_COLORS } from "./tokens";
 import tokensCss from "./tokens.css?raw";
 
 type Point = readonly [number, number];
@@ -47,6 +50,26 @@ function drawn(d: string): Point[] {
   return out;
 }
 
+/** The shapes of a path, each with what it covers: below nothing when it runs against the clock. */
+const shapes = (d: string) =>
+  d
+    .split(/(?=M)/)
+    .map(drawn)
+    .map((points) => ({
+      points,
+      covers: points.reduce((sum, [x, y], i) => {
+        const [a, b] = points[(i + 1) % points.length] ?? [0, 0];
+        return sum + (x * b - a * y) / 2;
+      }, 0),
+    }));
+
+/** Whether a point is inside a shape. */
+const inside = (points: readonly Point[], [x, y]: Point) =>
+  points.reduce((odd, [ax, ay], i) => {
+    const [bx, by] = points[(i + 1) % points.length] ?? [0, 0];
+    return ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax) ? !odd : odd;
+  }, false);
+
 const extent = (d: string) => {
   const points = drawn(d);
   const [x, y] = [points.map((point) => point[0]), points.map((point) => point[1])];
@@ -60,26 +83,77 @@ const extent = (d: string) => {
 
 describe("the logo", () => {
   it.each([
-    ["full", LOGO_PATH],
-    ["small", LOGO_SMALL_PATH],
-  ])("%s path is one even-odd shape of closed subpaths inside its view box", (_, d) => {
-    expect(d).toMatch(/^M[\d.]/);
-    // Only commands the iPhone app's generator and the favicons' rasteriser read.
-    expect(d).toMatch(/^[MCLZ\d. -]+$/);
-    // The outline plus its holes, the two eyes.
-    const subpaths = d.match(/M/g)?.length ?? 0;
-    expect(subpaths).toBeGreaterThanOrEqual(3);
-    expect(d.match(/Z/g)?.length).toBe(subpaths);
-    // The drawing fills its box to a unit or two. (Its curves' handles reach a little outside.)
-    const [w, h] = LOGO_VIEWBOX;
-    const { left, right, top, bottom } = extent(d);
-    for (const [edge, wall] of [
-      [left, 0],
-      [top, 0],
-      [right, w],
-      [bottom, h],
-    ] as const)
-      expect(Math.abs(edge - wall)).toBeLessThan(2);
+    ["full", logoParts()],
+    ["small", logoParts(true)],
+  ])(
+    "%s logo is four flat parts, the cap over the ghost, that fill the view box together",
+    (_, parts) => {
+      expect(parts.map(([part]) => part)).toEqual(["under", "body", "eyes", "cap"]);
+      for (const [part, d] of parts) {
+        // Only commands the iPhone app's generator and the favicons' rasteriser read.
+        expect(d, part).toMatch(/^M[MCLZ\d. -]+Z$/);
+        expect(d.match(/Z/g)?.length, part).toBe(d.match(/M/g)?.length);
+      }
+      // To a unit or two. (The curves' handles reach a little outside.)
+      const [w, h] = LOGO_VIEWBOX;
+      const { left, right, top, bottom } = extent(parts.map(([, d]) => d).join(""));
+      for (const [edge, wall] of [
+        [left, 0],
+        [top, 0],
+        [right, w],
+        [bottom, h],
+      ] as const)
+        expect(Math.abs(edge - wall)).toBeLessThan(2);
+    },
+  );
+
+  it("has holes that run the other way round, so they are holes by either rule of filling", () => {
+    // The crown and brim in one, and the opening over the strap.
+    const [cap, opening, ...more] = shapes(LOGO_CAP_PATH);
+    expect(more).toHaveLength(0);
+    expect(cap?.covers).toBeGreaterThan(100_000);
+    expect(opening?.covers).toBeLessThan(-8_000);
+    // In one colour: the cap with its opening, and the ghost with its eyes.
+    const [crown, strap, ghost, ...eyes] = shapes(LOGO_INK_PATH);
+    expect(eyes).toHaveLength(2);
+    expect(Math.sign(strap?.covers ?? 0)).toBe(-Math.sign(crown?.covers ?? 0));
+    for (const eye of eyes) expect(Math.sign(eye.covers)).toBe(-Math.sign(ghost?.covers ?? 0));
+    expect(LOGO_INK_PATH).toMatch(/^M[MCLZ\d. -]+Z$/);
+  });
+
+  it("wears its cap: the head fills the opening and never shows past the crown", () => {
+    const [crown, opening] = shapes(LOGO_CAP_PATH).map(({ points }) => points);
+    if (!crown || !opening) throw new Error("the cap is a crown with an opening");
+    const head = drawn(LOGO_OUTLINE_PATH).filter(([, y]) => y < 265);
+    expect(head.length).toBeGreaterThan(20);
+    for (const point of head) expect(inside(crown, point), String(point)).toBe(true);
+    for (const point of opening) expect(inside(drawn(LOGO_OUTLINE_PATH), point)).toBe(true);
+  });
+
+  it("keeps its cap to be seen on white and on near black", () => {
+    expect(contrastRatio(LOGO_CAP.light, "#ffffff")).toBeGreaterThan(10);
+    expect(contrastRatio(LOGO_CAP.dark, GRAPHITE_COLORS.window)).toBeGreaterThanOrEqual(3);
+    for (const look of ["light", "dark"] as const) {
+      // The ghost stands out from its cap, and the cap's darker side is the darker one.
+      expect(contrastRatio(LOGO_CAP[look], LOGO_COLOR), look).toBeGreaterThan(3);
+      expect(contrastRatio(LOGO_UNDER[look], LOGO_COLOR), look).toBeGreaterThan(
+        contrastRatio(LOGO_CAP[look], LOGO_COLOR),
+      );
+    }
+  });
+
+  it("is drawn in seven strokes: the ghost, its cap with three things on it, and two eyes", () => {
+    expect(LOGO_LINE_PATHS).toHaveLength(7);
+    const [ghost, ...rest] = LOGO_LINE_PATHS.map(extent);
+    // The ghost first, as large as it is seen, and nothing past the box.
+    expect(ghost?.top).toBeGreaterThan(200);
+    expect(ghost?.bottom).toBeCloseTo(LOGO_VIEWBOX[1], 0);
+    for (const { left, right, top, bottom } of rest) {
+      expect(left).toBeGreaterThan(280);
+      expect(right).toBeLessThan(1100);
+      expect(top).toBeGreaterThan(-1);
+      expect(bottom).toBeLessThan(440);
+    }
   });
 
   it.each([
@@ -89,22 +163,33 @@ describe("the logo", () => {
     const [left, right] = eyes.map(extent);
     const body = extent(LOGO_OUTLINE_PATH);
     if (!left || !right) throw new Error("the ghost has two eyes");
-    // They lean the same way and are one size.
+    // They stand upright, level with each other, and are one size.
     expect(right.right - right.left).toBeCloseTo(left.right - left.left, 0);
     expect(right.top).toBeCloseTo(left.top, 0);
+    expect(right.left - left.right).toBeGreaterThan(70);
     expect(left.left).toBeGreaterThan(body.left + 300);
     expect(right.right).toBeLessThan(body.right - 100);
   });
 
-  it("is one ghost everywhere: the file for the brand, the token and the icon's blue", () => {
+  it("is one ghost everywhere: the file for the brand, and the tokens in light and in dark", () => {
     const file = readFileSync(
       fileURLToPath(new URL("../../../../docs/design/brand/ghost.svg", import.meta.url)),
       "utf8",
     );
-    expect(file).toContain(LOGO_PATH);
-    expect(file).toContain(LOGO_COLOR);
-    // One declaration: neither light nor dark recolours the ghost.
-    expect(tokensCss.match(/--g-ghost:\s*([^;]+);/g)).toEqual([`--g-ghost: ${LOGO_COLOR};`]);
+    for (const [, d] of logoParts()) expect(file).toContain(d);
+    for (const colour of [LOGO_COLOR, LOGO_EYES, LOGO_CAP.light, LOGO_UNDER.light])
+      expect(file).toContain(`fill="${colour}"`);
+    // One declaration: neither light nor dark recolours the ghost or its eyes.
+    const said = (token: string) =>
+      [...tokensCss.matchAll(new RegExp(`--g-${token}:\\s*([^;]+);`, "g"))].map(
+        ([, value]) => value,
+      );
+    expect(said("ghost")).toEqual([LOGO_COLOR]);
+    expect(said("ghost-eyes")).toEqual([LOGO_EYES]);
+    // The cap has two: dark first, then light, chosen or the system's own.
+    expect(said("ghost-cap")).toEqual([LOGO_CAP.dark, LOGO_CAP.light, LOGO_CAP.light]);
+    expect(said("ghost-under")).toEqual([LOGO_UNDER.dark, LOGO_UNDER.light, LOGO_UNDER.light]);
+    expect(LOGO_TILE).toBe("#ffffff");
   });
 
   it("letters the name as one outline, standing on its line and as wide as its box", () => {
@@ -131,37 +216,5 @@ describe("the logo", () => {
       LOCKUP.before.gap,
       Number((LOCKUP.over.gap - inside).toFixed(3)),
     ]);
-  });
-
-  it("writes a standalone icon SVG, the blue ghost on the sheet's white tile", () => {
-    const svg = logoSvg({ size: 512 });
-    expect(svg).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="512" height="512"/);
-    expect(svg).toContain(`<rect width="512" height="512" rx="115" fill="${LOGO_TILE}"/>`);
-    expect(svg).toContain(`fill="${LOGO_COLOR}" fill-rule="evenodd"`);
-    expect(svg).toContain(LOGO_PATH);
-  });
-
-  it("uses the small variant for tiny icons and can drop the tile", () => {
-    const bare = logoSvg({ size: LOGO_SMALL_MAX, padding: 0, background: null, color: "#000000" });
-    expect(bare).not.toContain("<rect");
-    expect(bare).toContain('fill="#000000"');
-    expect(bare).toContain(LOGO_SMALL_PATH);
-  });
-
-  it("stands in the middle inside the padding, and on a tile as low as on the sheet's", () => {
-    for (const [background, low] of [
-      [null, 0],
-      [LOGO_TILE, APP_ICON.low * 1000],
-    ] as const) {
-      const svg = logoSvg({ size: 1000, padding: 0.1, background });
-      const match = svg.match(/translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)/);
-      expect(match).not.toBeNull();
-      const [, tx, ty, s] = match ?? [];
-      const [w, h] = LOGO_VIEWBOX;
-      const scale = Number(s);
-      expect(scale * Math.max(w, h)).toBeCloseTo(800, 0);
-      expect(Number(tx) + (w * scale) / 2).toBeCloseTo(500, 1);
-      expect(Number(ty) + (h * scale) / 2 - low).toBeCloseTo(500, 1);
-    }
   });
 });

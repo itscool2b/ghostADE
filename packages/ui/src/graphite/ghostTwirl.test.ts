@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GHOST_REST, type GhostPose, ghostPath, type Pair } from "./ghostPose";
-import { twirledEye, twirledOutline } from "./ghostTwirl";
+import { GHOST_REST, type GhostPose, ghostParts, type Pair } from "./ghostPose";
+import { pairs } from "./ghostShape";
+import { AXIS, twirledEye, twirledOutline } from "./ghostTwirl";
 import { LOGO_OUTLINE_PATH } from "./logoPaths";
 
 const still = (): Pair => [0, 0];
-const pairs = (d: string): Pair[] => {
-  const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-  return Array.from({ length: numbers.length >> 1 }, (_, i) => [
-    numbers[i * 2] as number,
-    numbers[i * 2 + 1] as number,
-  ]);
-};
 /** Points along a path of cubic (C) or quadratic (Q) curves, close together. */
 const along = (d: string, fine = 24): Pair[] => {
   const points = pairs(d);
@@ -56,14 +50,15 @@ describe("the ghost turning round", () => {
     for (const flare of [0, 0.4, 1])
       for (const turn of TURNS) {
         const { left, right, top, foot } = box(along(twirledOutline(turn, flare, still)));
-        expect(top).toBeGreaterThan(-12);
-        expect(top).toBeLessThan(30);
+        // Its head is as high as it was: the cap sits on it.
+        expect(top).toBeGreaterThan(40);
+        expect(top).toBeLessThan(46);
         expect(foot).toBeGreaterThan(820);
         expect(foot).toBeLessThan(1010);
         expect(right - left).toBeGreaterThan(780);
         expect(right - left).toBeLessThan(1420);
         // It sways about its middle and does not wander off.
-        expect(Math.abs((left + right) / 2 - 560)).toBeLessThan(190);
+        expect(Math.abs((left + right) / 2 - AXIS)).toBeLessThan(190);
       }
   });
 
@@ -89,10 +84,10 @@ describe("the ghost turning round", () => {
   });
 
   it("takes its eyes round the side and back, inside its body", () => {
-    const face: Pair = [620, 230];
-    expect(twirledEye(face, 1e-6)?.x).toBeCloseTo(620, 0);
+    const face: Pair = [840, 360];
+    expect(twirledEye(face, 1e-6)?.x).toBeCloseTo(840, 0);
     // To the right first, then away behind, and in again from the left.
-    expect(twirledEye(face, 0.5)?.x).toBeGreaterThan(640);
+    expect(twirledEye(face, 0.5)?.x).toBeGreaterThan(900);
     expect(twirledEye(face, Math.PI)).toBeNull();
     expect(twirledEye(face, 5.4)?.x).toBeLessThan(600);
     for (const turn of TURNS) {
@@ -107,10 +102,10 @@ describe("the ghost turning round", () => {
   });
 
   it("draws no eyes on its back", () => {
-    const holes = (part: Partial<GhostPose>) =>
-      ghostPath({ ...GHOST_REST, ...part }).split("M").length - 2;
-    expect(holes({})).toBe(2);
-    expect(holes({ turn: Math.PI, flare: 1 })).toBe(0);
-    expect(holes({ turn: 0.4, flare: 0.5 })).toBe(2);
+    const eyes = (part: Partial<GhostPose>) =>
+      ghostParts({ ...GHOST_REST, ...part }).eyes.split("M").length - 1;
+    expect(eyes({})).toBe(2);
+    expect(eyes({ turn: Math.PI, flare: 1 })).toBe(0);
+    expect(eyes({ turn: 0.4, flare: 0.5 })).toBe(2);
   });
 });

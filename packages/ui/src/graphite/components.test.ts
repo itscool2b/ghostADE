@@ -10,7 +10,13 @@ import graphiteCss from "./graphite.css?raw";
 import * as graphite from "./index";
 import { Keycap } from "./Keycap";
 import { Logo, Wordmark } from "./Logo";
-import { LOGO_PATH, LOGO_SMALL_PATH, WORDMARK_PATH } from "./logoPaths";
+import {
+  LOGO_EYE_PATHS,
+  LOGO_INK_PATH,
+  LOGO_SMALL_EYE_PATHS,
+  logoParts,
+  WORDMARK_PATH,
+} from "./logoPaths";
 import { Meter } from "./Meter";
 import { PixelLoader } from "./PixelLoader";
 import { StatusDot } from "./StatusDot";
@@ -20,36 +26,49 @@ import { StatusDot } from "./StatusDot";
  * and no document. These run in Node, where touching either throws.
  */
 describe("server rendering", () => {
-  it("renders the logo in its own blue, decorative unless named, small variant at 24px and below", () => {
+  it("renders the logo in its own colours, decorative unless named, small variant at 24px and below", () => {
     const html = renderToString(createElement(Logo, { size: 16 }));
-    expect(html).toContain('fill="currentColor"');
-    expect(html).toContain('fill-rule="evenodd"');
     expect(html).toContain('aria-hidden="true"');
     // The logo is a little wider than tall: the size is its width, and the height follows.
-    expect(html).toContain('width="16" height="15"');
-    expect(html).toContain(LOGO_SMALL_PATH);
+    expect(html).toContain('width="16" height="14"');
+    // Its parts are laid on each other, the cap last, each in the colour its class has.
+    expect(
+      [...html.matchAll(/class="g-ghost-(\w+)" d="([^"]+)"/g)].map(([, part, d]) => [part, d]),
+    ).toEqual(logoParts(true));
+    expect(html).toContain(LOGO_SMALL_EYE_PATHS.join(""));
     const named = renderToString(createElement(Logo, { size: 64, label: "Ghost" }));
-    expect(named).toContain('width="64" height="59"');
+    expect(named).toContain('width="64" height="56"');
     expect(named).toContain('role="img"');
     expect(named).toContain('aria-label="Ghost"');
-    expect(named).toContain(LOGO_PATH);
-    // The colour is the class's, one token for light and dark; ink is asked for by name.
+    expect(named).toContain(LOGO_EYE_PATHS.join(""));
     expect(graphiteCss).toMatch(/\.g-logo,\s*\.g-ghost \{\s*color: var\(--g-ghost\);/);
+    expect(graphiteCss).toMatch(/\.g-ghost-body \{\s*fill: currentColor;/);
+    for (const part of ["eyes", "cap", "under"])
+      expect(graphiteCss).toMatch(
+        new RegExp(`\\.g-ghost-${part} \\{\\s*fill: var\\(--g-ghost-${part}\\);`),
+      );
+    // Ink is asked for by name, and is a drawing of its own.
     expect(html).not.toContain("data-tone");
-    expect(renderToString(createElement(Logo, { tone: "ink" }))).toContain('data-tone="ink"');
+    const ink = renderToString(createElement(Logo, { tone: "ink" }));
+    expect(ink).toContain('data-tone="ink"');
+    expect(ink).toContain('fill="currentColor"');
+    expect(ink).toContain(`<path d="${LOGO_INK_PATH}"`);
+    expect(ink).not.toContain("g-ghost-");
   });
 
   it("renders the living ghost as the logo, whole, so a page without scripts has it", () => {
     const html = renderToString(createElement(Ghost, { look: true, className: "x" }));
     expect(html).toContain('class="g-ghost x"');
     expect(html).toContain('aria-hidden="true"');
-    expect(html).toContain('fill-rule="evenodd"');
-    expect(html).toContain(LOGO_PATH);
+    for (const [part, d] of logoParts())
+      expect(html).toContain(`<path class="g-ghost-${part}" d="${d}"`);
     expect(html).not.toContain("transform=");
-    expect(renderToString(createElement(Ghost, { small: true }))).toContain(LOGO_SMALL_PATH);
-    // In line it is three strokes, each one long, so any of them can draw itself.
+    expect(renderToString(createElement(Ghost, { small: true }))).toContain(
+      LOGO_SMALL_EYE_PATHS.join(""),
+    );
+    // In line it is seven strokes, each one long, so any of them can draw itself.
     const line = renderToString(createElement(GhostLine, {}));
-    expect(line.match(/pathLength="1"/gi)).toHaveLength(3);
+    expect(line.match(/pathLength="1"/gi)).toHaveLength(7);
     expect(line).toContain("g-ghost g-ghost-line");
   });
 
@@ -149,8 +168,8 @@ describe("module surface", () => {
       "StatusDot",
       "Wordmark",
       "agentCode",
-      "logoSvg",
-      "LOGO_PATH",
+      "logoParts",
+      "LOGO_INK_PATH",
       "GRAPHITE_COLORS",
       "contrastRatio",
     ]) {

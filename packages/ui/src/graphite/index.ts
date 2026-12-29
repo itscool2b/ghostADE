@@ -43,23 +43,29 @@ export {
   sail,
 } from "./ghostFlight";
 export type { GhostMood, GhostStance } from "./ghostLife";
-export { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
+export {
+  GHOST_LAYERS,
+  GHOST_REST,
+  type GhostParts,
+  type GhostPose,
+  ghostParts,
+} from "./ghostPose";
 export { Keycap, type KeycapProps } from "./Keycap";
 export { Logo, type LogoProps, Wordmark, type WordmarkProps } from "./Logo";
 export {
   APP_ICON,
   LOCKUP,
+  LOGO_CAP,
   LOGO_COLOR,
-  LOGO_EYE_PATHS,
-  LOGO_OUTLINE_PATH,
-  LOGO_PATH,
-  LOGO_SMALL_EYE_PATHS,
+  LOGO_EYES,
+  LOGO_INK_PATH,
+  LOGO_LINE_PATHS,
   LOGO_SMALL_MAX,
-  LOGO_SMALL_PATH,
   LOGO_TILE,
+  LOGO_UNDER,
   LOGO_VIEWBOX,
-  type LogoSvgOptions,
-  logoSvg,
+  type LogoPart,
+  logoParts,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
 } from "./logoPaths";

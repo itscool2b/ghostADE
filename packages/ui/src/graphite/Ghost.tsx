@@ -11,14 +11,15 @@ import {
   ghostLife,
 } from "./ghostLife";
 import type { GhostMagic } from "./ghostMagic";
-import { GHOST_MIDDLE, GHOST_REST, ghostPath, type Pair } from "./ghostPose";
 import {
-  LOGO_EYE_PATHS,
-  LOGO_OUTLINE_PATH,
-  LOGO_PATH,
-  LOGO_SMALL_PATH,
-  LOGO_VIEWBOX,
-} from "./logoPaths";
+  GHOST_LAYERS,
+  GHOST_MIDDLE,
+  GHOST_REST,
+  type GhostParts,
+  ghostParts,
+  type Pair,
+} from "./ghostPose";
+import { LOGO_LINE_PATHS, LOGO_VIEWBOX } from "./logoPaths";
 
 export interface GhostHandle {
   /** Looks at something on the page, or a point in the window, for so many seconds. */
@@ -78,11 +79,13 @@ const stand = ({ x, y, lean, wide, tall }: GhostStance): string =>
   `rotate(${lean.toFixed(2)}) scale(${wide.toFixed(4)} ${tall.toFixed(4)}) ` +
   `translate(${-GHOST_MIDDLE[0]} ${-GHOST_MIDDLE[1]})`;
 
+/** The logo as it stands, for the markup and for a ghost that has been left. */
+const LOGO = { full: ghostParts(GHOST_REST), small: ghostParts(GHOST_REST, true) } as const;
+
 /**
- * The Ghost logo, alive: the same shape in the same blue, which floats, ripples, blinks and looks
- * about, leans into a flight and lands (ghostLife.ts says how, ghostPose.ts draws it). Its eyes are
- * holes, so they show whatever is behind it. Always decorative: whatever shows it says the app's
- * name in words.
+ * The Ghost logo, alive: the same shapes in the same colours, which float, ripple, blink and look
+ * about, lean into a flight and land (ghostLife.ts says how, ghostPose.ts draws it), the cap on its
+ * head all the while. Always decorative: whatever shows it says the app's name in words.
  *
  * The markup holds the logo, whole. Where motion is welcome the shared frame clock moves it from
  * there while it is on screen and the page is showing; otherwise that is what stands. On a window
@@ -136,15 +139,23 @@ export function Ghost({
       aria-hidden="true"
       focusable="false"
     >
-      <path className="g-ghost-body" fillRule="evenodd" d={small ? LOGO_SMALL_PATH : LOGO_PATH} />
+      <g className="g-ghost-whole">
+        {GHOST_LAYERS.map(([layer, part]) => (
+          <path
+            key={layer}
+            className={`g-ghost-${part}`}
+            d={(small ? LOGO.small : LOGO.full)[layer]}
+          />
+        ))}
+      </g>
     </svg>
   );
 }
 
 /**
- * The ghost in one line, each of its three strokes a path one long, so a stylesheet can have it
- * draw itself (`stroke-dashoffset`). Under a `Ghost` in the same cell it is the drawing the ghost
- * then fills.
+ * The ghost in one line, each of its strokes a path one long, so a stylesheet can have it draw itself
+ * (`stroke-dashoffset`): the ghost, its cap and what is on that, and the eyes. Under a `Ghost` in the
+ * same cell it is the drawing the ghost then fills.
  */
 export function GhostLine({ className }: { readonly className?: string }) {
   return (
@@ -154,7 +165,7 @@ export function GhostLine({ className }: { readonly className?: string }) {
       aria-hidden="true"
       focusable="false"
     >
-      {[LOGO_OUTLINE_PATH, ...LOGO_EYE_PATHS].map((d) => (
+      {LOGO_LINE_PATHS.map((d) => (
         <path key={d} d={d} pathLength={1} />
       ))}
     </svg>
@@ -164,7 +175,7 @@ export function GhostLine({ className }: { readonly className?: string }) {
 const SVG = "http://www.w3.org/2000/svg";
 
 /** What flies about the ghost, in paths of its own that are only there while there is any. */
-function halo(body: SVGPathElement) {
+function halo(ghost: SVGElement) {
   let layers: readonly SVGPathElement[] = [];
   const layer = (name: string) => {
     const path = document.createElementNS(SVG, "path");
@@ -179,8 +190,8 @@ function halo(body: SVGPathElement) {
     }
     if (!layers.length) {
       layers = [layer("g-ghost-deep"), layer("g-ghost-stars"), layer("g-ghost-deep")];
-      body.before(layers[0] as SVGPathElement, layers[1] as SVGPathElement);
-      body.after(layers[2] as SVGPathElement);
+      ghost.before(layers[0] as SVGPathElement, layers[1] as SVGPathElement);
+      ghost.after(layers[2] as SVGPathElement);
     }
     [magic.behind, magic.stars, magic.before].forEach((d, i) => {
       layers[i]?.setAttribute("d", d);
@@ -222,8 +233,8 @@ function haunt(
   node: SVGSVGElement,
   { look, calm, small }: { look: boolean | "near"; calm: boolean; small: boolean },
 ) {
-  const path = node.querySelector(".g-ghost-body") as SVGPathElement;
-  const magic = halo(path);
+  const whole = node.querySelector(".g-ghost-whole") as SVGGElement;
+  const magic = halo(whole);
   born += 1;
   const life: GhostLife = ghostLife(born);
   life.calm(calm || document.documentElement.dataset.paint === "cpu");
@@ -233,7 +244,7 @@ function haunt(
   let quick = true;
   let busy = false;
   let onScreen = false;
-  let drawn = "";
+  const drawn: Partial<Record<keyof GhostParts, string>> = {};
   let stood = "";
   let hangs = UPRIGHT;
   let unsubscribe: (() => void) | undefined;
@@ -245,7 +256,7 @@ function haunt(
     // A full look at about a third of the window away; further than that looks the same.
     const reach = Math.max(240, window.innerWidth / 3);
     return [
-      (x - box.left - box.width * 0.67) / reach,
+      (x - box.left - box.width * 0.73) / reach,
       ((y - box.top - box.height * 0.36) / reach) * 1.3,
     ];
   };
@@ -260,19 +271,23 @@ function haunt(
     return null;
   };
 
+  /** Most of it stands still most of the time, and what has not changed is not written again. */
+  const paint = (parts: GhostParts) => {
+    GHOST_LAYERS.forEach(([layer], i) => {
+      if (parts[layer] === drawn[layer]) return;
+      whole.children[i]?.setAttribute("d", parts[layer]);
+      drawn[layer] = parts[layer];
+    });
+  };
   const draw = (moment: GhostMoment) => {
-    const d = ghostPath(moment.pose, small);
-    if (d !== drawn) {
-      path.setAttribute("d", d);
-      drawn = d;
-    }
+    paint(ghostParts(moment.pose, small));
     hangs = moment.stance;
     const stance = stand(hangs);
     if (stance !== stood) {
-      path.setAttribute("transform", stance);
+      whole.setAttribute("transform", stance);
       stood = stance;
     }
-    path.toggleAttribute("hidden", moment.gone);
+    whole.toggleAttribute("hidden", moment.gone);
     magic(moment.magic);
   };
   if (calm) hear();
@@ -345,7 +360,7 @@ function haunt(
       const unseen = quietly || !onScreen || document.hidden;
       tell((life) => (name === "twirl" ? !unseen && life.twirl() : life[name](unseen)));
       if (!unseen) return new Promise((over) => setTimeout(over, GHOST_TRICKS[name] * 1000));
-      path.toggleAttribute("hidden", name === "vanish");
+      whole.toggleAttribute("hidden", name === "vanish");
       return Promise.resolve();
     },
     watch: (target: Element | { x: number; y: number }, seconds: number) => {
@@ -365,9 +380,9 @@ function haunt(
       document.removeEventListener("visibilitychange", reconcile);
       seen?.removeEventListener("pointermove", onMove as EventListener);
       seen?.removeEventListener("pointerleave", onLeave);
-      path.setAttribute("d", ghostPath(GHOST_REST, small));
-      path.removeAttribute("transform");
-      path.removeAttribute("hidden");
+      paint(small ? LOGO.small : LOGO.full);
+      whole.removeAttribute("transform");
+      whole.removeAttribute("hidden");
       magic(null);
     },
   };

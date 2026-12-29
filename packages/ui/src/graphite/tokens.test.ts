@@ -141,10 +141,10 @@ describe("Graphite colour tokens", () => {
   });
 
   it("keeps every grey plain", () => {
-    // What may have a hue: the ghost's blue, what says how something stands, code, a shell's own
-    // colours, a diff, marked words and the squares that tell projects apart.
+    // What may have a hue: the ghost's blue and its cap, what says how something stands, code, a
+    // shell's own colours, a diff, marked words and the squares that tell projects apart.
     const coloured =
-      /^--g-(ghost|accent(-hover|-active|-line)?|volt|focus|selection|(green|red|warning)(-hover|-line)?|code-(keyword|string|number|type|builtin)|ansi-(bright-)?(red|green|yellow|blue|magenta|cyan)|project-\w+|terminal-(cursor|selection)|diff-(add|del)-(line|word))$/;
+      /^--g-(ghost(-cap|-under)?|accent(-hover|-active|-line)?|volt|focus|selection|(green|red|warning)(-hover|-line)?|code-(keyword|string|number|type|builtin)|ansi-(bright-)?(red|green|yellow|blue|magenta|cyan)|project-\w+|terminal-(cursor|selection)|diff-(add|del)-(line|word))$/;
     for (const { name, tokens } of LOOKS) {
       let greys = 0;
       for (const [token, value] of tokens) {

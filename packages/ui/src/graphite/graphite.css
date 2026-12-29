@@ -879,10 +879,29 @@
 
 /* ---------------------------------------------------------- Logo, Ghost, Wordmark (4.14) */
 
-/* The ghost is its own light blue in light and in dark, and never recoloured. */
+/*
+ * The ghost is its own light blue in light and in dark, with white eyes and a navy cap, and is never
+ * recoloured. Every drawing of it has the same parts, laid on each other (logoPaths.ts).
+ */
 .g-logo,
 .g-ghost {
   color: var(--g-ghost);
+}
+
+.g-ghost-body {
+  fill: currentColor;
+}
+
+.g-ghost-eyes {
+  fill: var(--g-ghost-eyes);
+}
+
+.g-ghost-cap {
+  fill: var(--g-ghost-cap);
+}
+
+.g-ghost-under {
+  fill: var(--g-ghost-under);
 }
 
 .g-logo {
@@ -906,7 +925,7 @@
 }
 
 /* Popped out of the air. */
-.g-ghost-body[hidden] {
+.g-ghost-whole[hidden] {
   display: none;
 }
 /* Its ribbon and half of its stars, in the deeper blue that shows on the ghost and on what is blue. */
@@ -922,11 +941,29 @@
   stroke-linejoin: round;
 }
 
-/* High contrast has its own ink, and the ghost takes it. */
+/*
+ * High contrast has its own ink, and the ghost takes it as it does wherever there is one colour: its
+ * eyes are left out and its cap is set off by a gap.
+ */
 @media (forced-colors: active) {
   .g-logo,
   .g-ghost {
     color: CanvasText;
+  }
+
+  .g-ghost-eyes {
+    fill: Canvas;
+  }
+
+  .g-ghost-cap {
+    fill: CanvasText;
+    stroke: Canvas;
+    stroke-width: 68;
+    paint-order: stroke;
+  }
+
+  .g-ghost-under {
+    fill: none;
   }
 }
 
