@@ -54,7 +54,7 @@ const groups: readonly Group[] = [
       {
         question: "Can my assistant use Ghost?",
         answer:
-          "Yes. Link Grok Bot, Muse, Hermes, OpenClaw or another MCP assistant in Settings under Remote access. Ghost runs each task on its own branch, asks a second agent to review it and reports back to your assistant.",
+          "Yes. Link Grok Bot, Muse, Hermes, OpenClaw or another MCP assistant in Settings under Remote access. In a Git project, Ghost gives the task a branch and can ask a second available agent to review it.",
       },
       {
         question: "Can I work offline?",
@@ -70,7 +70,7 @@ const groups: readonly Group[] = [
       {
         question: "Does Ghost see my agent logins?",
         answer:
-          "No. Ghost never reads, stores or proxies agent credentials. Each agent signs in through its own flow and keeps its own keys.",
+          "Each agent handles its own sign-in. If you add another Claude account, Ghost stores its token in your operating system’s secure storage and passes it to Claude Code when you use that account.",
       },
       {
         question: "What can agents do in my project?",
@@ -80,7 +80,7 @@ const groups: readonly Group[] = [
       {
         question: "Does Ghost sync or upload my work?",
         answer:
-          "Chats, projects and settings stay on your computer. Your Ghost account holds your email, connected computers and plan. Remote sessions use end-to-end encryption, so the relay can’t read them. Agents still send requests to their own services.",
+          "Projects and chats stay on your computer. Your Ghost account holds your email, connected computers and plan. Remote sessions use end-to-end encryption between paired devices. The relay can read assistant calls that pass through it. Agents still send requests to their own services.",
       },
     ],
   },

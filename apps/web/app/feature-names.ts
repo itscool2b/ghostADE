@@ -15,5 +15,5 @@ export const FEATURE_NAMES = {
   dictation: "Dictation",
   aloud: "Read aloud",
   canvas: "Drawing",
-  colorways: "Themes",
+  colorways: "Appearance",
 } as const;
