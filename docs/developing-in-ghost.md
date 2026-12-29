@@ -1050,6 +1050,10 @@ page, New chat was blank, and a chat stood at the window's left edge.
   one beside it inside `@supports (scrollbar-width: thin)`, which came with 18.2 (on the website
   also `and (width: round(down, 1px, 1px))`: an older Firefox knows the one and not the other). A
   multiple of a plain length is right in all of them. The style gate asks for this too.
+- **`user-select`** is read and does nothing in any WebKit yet: the engine goes by
+  `-webkit-user-select`. The builds for macOS and Linux write both names, but the checks look at pages
+  that are not built. There no word of a chat could be selected, and on a Mac words that cannot be
+  selected show no mark of Find either. Write both, with the same word. The style gate asks for it.
 - **The label of a set** (`legend`) is as narrow as its longest word where the `fieldset` is a grid,
   up to 17, and there no WebKit lets it float. The set stays a block and its rows stand in
   `.g-choices`; `check-layout.mjs` asks.

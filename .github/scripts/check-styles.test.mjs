@@ -738,6 +738,15 @@ test("what an older WebKit cannot take fails, on the website too", async () => {
   assert.equal(older(".lead { text-wrap: balance; }").length, 1);
   assert.deepEqual(older(".lead { text-wrap: var(--g-balance); }"), []);
   assert.deepEqual(lintOlder(".lead { text-wrap: balance; }", "apps/web/app/styles/x.css"), []);
+  // What can be selected is said under WebKit's own name too, in the same rule and with the same word.
+  assert.deepEqual(older(".log { user-select: text; }"), [[1, "user-select: text"]]);
+  assert.equal(older(".log { -webkit-user-select: none; user-select: text; }").length, 1);
+  assert.equal(older(".log { -webkit-user-select: text; } p { user-select: text; }").length, 1);
+  assert.deepEqual(older(".log { -webkit-user-select: text; user-select: text; }"), []);
+  assert.deepEqual(
+    older("@media print { .log { user-select: all; -webkit-user-select: all } }"),
+    [],
+  );
 });
 
 test("eyebrows fail wherever they hide", async () => {

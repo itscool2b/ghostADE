@@ -62,6 +62,7 @@
   box-shadow: 0 0 0 1px var(--g-glass-rim);
   cursor: default;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -172,6 +173,7 @@
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
   overflow-wrap: anywhere;
+  -webkit-user-select: all;
   user-select: all;
 }
 
@@ -921,6 +923,7 @@ button.game-log-where:focus-visible {
 
 .game-export .game-code {
   margin: 0;
+  -webkit-user-select: all;
   user-select: all;
 }
 

@@ -134,6 +134,7 @@
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
   transition:
     background-color var(--g-dur-settle) var(--g-ease-settle),
@@ -766,6 +767,7 @@
   font-weight: var(--g-weight-medium);
   line-height: 1;
   letter-spacing: -0.02em;
+  -webkit-user-select: none;
   user-select: none;
 }
 

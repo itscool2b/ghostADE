@@ -41,6 +41,7 @@
   box-shadow: 0 0 0 1px var(--g-glass-rim);
   cursor: default;
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 

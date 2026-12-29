@@ -567,6 +567,7 @@
   tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -2578,6 +2579,7 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-2);
   list-style: none;
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
   transition:
     background-color var(--g-dur-micro) var(--g-ease),
@@ -3082,6 +3084,7 @@ details.setup-install-review[open] > summary::before {
   line-height: var(--g-leading-term);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
 }
 

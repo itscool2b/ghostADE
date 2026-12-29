@@ -57,6 +57,7 @@
   /* A chat's words stay where they are as it grows past its pane, over their message box. */
   scrollbar-gutter: stable;
   overflow-anchor: none;
+  -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -335,6 +336,7 @@
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -909,6 +911,7 @@ ul.chat-user-memory-changed {
   font-family: var(--g-mono);
   font-size: var(--g-text-code);
   line-height: var(--g-leading-code);
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1156,6 +1159,7 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-4);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1172,6 +1176,7 @@ ul.chat-user-memory-changed {
 .chat-tool-lines-gap td {
   color: var(--g-fg-4);
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1908,6 +1913,7 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1920,6 +1926,7 @@ ul.chat-user-memory-changed {
   min-width: 16px;
   color: var(--g-fg-3);
   text-align: center;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -2307,6 +2314,7 @@ ul.chat-user-memory-changed {
   padding: var(--g-space-16) var(--g-space-8) var(--g-space-12) 0;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+  -webkit-user-select: text;
   user-select: text;
 }
 .chat-plan-body > :first-child {
@@ -3268,6 +3276,7 @@ ul.chat-user-memory-changed {
   line-height: var(--g-leading-term);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -4043,6 +4052,7 @@ ul.chat-user-memory-changed {
   font-size: var(--g-text-chat);
   line-height: var(--g-leading-chat);
   letter-spacing: var(--g-tracking-chat);
+  -webkit-user-select: text;
   user-select: text;
   overflow-wrap: anywhere;
 }

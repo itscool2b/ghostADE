@@ -1613,7 +1613,10 @@ export function lintUndefined(css, file, defined) {
  *   grey band on white. It ends in 1% of itself instead. A mask has no colour, so its fades may;
  * - a balanced text with a box among its words, a link or a button, gets a line too many in 18. In
  *   the app any line may have one, so it says `var(--g-balance)`, which knows; the website's pages
- *   are written by hand, and its suite measures them.
+ *   are written by hand, and its suite measures them;
+ * - `user-select` is read and does nothing in any WebKit yet: it goes by `-webkit-user-select`. The
+ *   build writes that name too, but the checks look at pages that are not built. There no word of a
+ *   chat could be selected, and a Mac paints no mark of Find on such words either.
  */
 const MIXED_INK = /color-mix\([^;{}]*\bcurrentcolor\b/i;
 const ROUNDED = /\bround\((?!\s*[\d.]+\s*\*\s*var\(--pt\)\s*,)/i;
@@ -1621,6 +1624,7 @@ const MIX = /color-mix\((?:[^()]|\([^()]*\))*\)/gi;
 const FADED = /^(?!-?[\w-]*mask)[^:]+:.*gradient\((?:.*,)?\s*transparent\s*[,)]/is;
 const SINCE_18_2 = /^@supports[^{]*\(\s*scrollbar-width\s*:\s*thin\s*\)/i;
 const BALANCED = /^text-wrap(?:-style)?\s*:\s*balance\b/i;
+const SELECTS = /^user-select\s*:\s*([a-z]+)/i;
 
 /** The declarations of one stylesheet that an older WebKit cannot take. */
 export function lintOlder(css, file) {
@@ -1634,6 +1638,15 @@ export function lintOlder(css, file) {
       blocks.some(
         ({ open, close, prelude }) => open < index && index < close && SINCE_18_2.test(prelude),
       );
+    /** Whether the rule it stands in says the same under WebKit's own name. */
+    const named = (value) => {
+      const around = blocks.filter(({ open, close }) => open < index && index < close);
+      const rule = around.reduce((inner, block) => (block.open > inner.open ? block : inner));
+      return new RegExp(`-webkit-user-select\\s*:\\s*${value}\\b`, "i").test(
+        text.slice(rule.open, rule.close),
+      );
+    };
+    const [, selects] = SELECTS.exec(declaration) ?? [];
     const problems = [
       ...(MIXED_INK.test(declaration)
         ? ["a mix of currentColor ends the page in WebKit 16.4"]
@@ -1646,6 +1659,9 @@ export function lintOlder(css, file) {
         : []),
       ...(BALANCED.test(declaration) && !file.startsWith("apps/web/")
         ? ["a balanced text with a link in it is a line too high in WebKit 18: var(--g-balance)"]
+        : []),
+      ...(selects && !named(selects)
+        ? [`WebKit goes by its own name: -webkit-user-select: ${selects} stands beside it`]
         : []),
     ];
     for (const problem of problems)
@@ -1796,7 +1812,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, and end a fade in 1% of its own colour (docs/developing-in-ghost.md, "Older engines").`,
+        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, end a fade in 1% of its own colour, and write -webkit-user-select beside user-select (docs/developing-in-ghost.md, "Older engines").`,
       );
       process.exitCode = 1;
     }

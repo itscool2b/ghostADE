@@ -21,6 +21,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   text-align: left;
+  -webkit-user-select: none;
   user-select: none;
   contain: strict;
 }

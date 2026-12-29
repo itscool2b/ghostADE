@@ -173,6 +173,7 @@
   aspect-ratio: 960 / 610;
   min-height: 365px;
   isolation: isolate;
+  -webkit-user-select: none;
   user-select: none;
 }
 .eco-key,

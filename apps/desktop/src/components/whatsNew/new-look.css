@@ -19,6 +19,7 @@
   left: calc(50% - 196px);
   width: 392px;
   height: 210px;
+  -webkit-user-select: none;
   user-select: none;
   animation: new-look-rise var(--g-dur-arrive) var(--g-ease-expo) var(--g-dur-panel) backwards;
 }
