@@ -43,6 +43,12 @@ beside the routing diagram. Titan contributes a short interval between related s
   on desktop and mobile, including reduced motion and a separate page with JavaScript disabled.
   WebKit checks exercised playback, replay, chapter links and both approval outcomes. The
   repository’s stylesheet checks passed.
+- All twelve browser passes ran successfully in each of Chromium, WebKit and Firefox.
+  The layout checks covered widths from 320 to 3840px, landscape safe areas and high-density
+  displays. A keyboard check followed the Codex link into the picker and returned with Back.
+- The local server’s six installer destinations on both the homepage and download page
+  matched the release catalog. The offline fixture also checked the built download links
+  and release notes in Chromium and WebKit with JavaScript disabled.
 
 This is browser evidence for a local preview. It does not establish native app behavior or a
 published release. For future changes, follow the [website rules](visual-language.md#website-composition).

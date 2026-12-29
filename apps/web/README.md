@@ -35,12 +35,12 @@ Arch Linux, which lacks the Ubuntu libraries it is built against.)
 
 | Pass | What it asks |
 | --- | --- |
-| `still` | the four walkthrough steps, home page controls, feature groups and tour under reduced motion |
+| `still` | the opening, agent picker, home page controls, feature groups and tour under reduced motion |
 | `phone` | the same at 390 and 320px wide, at three dots to a pixel, by touch, with the menu's sheet |
 | `pages` | other pages at 320px, including the feature groups, navigation, forms and links |
-| `moving` | choosing an agent and following the ghost from the opening to the download section |
+| `moving` | the animated ghost, agent selection and scroll entrances |
 | `stories` | every chapter and scene played to its end, chosen, and played again |
-| `film` | scrolling through the opening in both directions, then playback, controls and image resolution at `/features#tour` |
+| `film` | following each agent mark to its preview, then playback, controls and image resolution at `/features#tour` |
 | `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
 | `windows` | every page in every window, from 320 to 3840px wide, phones lying down and low laptops too, with a finger and with a mouse: nothing wider than the window, cut, over something else, covered or too small to touch |
 | `glide` | a glide to a part, and a page that opens in its middle |
@@ -80,24 +80,25 @@ takes its color, type, layout and corner scales from `app/styles/base.css`.
 `.github/scripts/check-styles.mjs` holds the site's sheets to those scales and fails on blur, soft
 shadows, eyebrows and raw colors outside `base.css`.
 
-- **The opening** follows a change in Cadence through annotation, handoff, tests and review.
-  `app/home/Hero.tsx` selects the step in `AppWindow.tsx` with native radios. On larger screens
-  the window holds its position as scrolling changes the selection. Readers can also choose a
-  step directly, including on small screens, with reduced motion and without JavaScript.
+- **The opening** in `app/home/Hero.tsx` places the download and tour beside the animated
+  mark. Each of the six agent links selects its preview and opens the picker. On narrow screens
+  swipe the row to reach the remaining links.
 - **The agent list** in `Agents.tsx` pairs each radio with a picture of that agent in Ghost.
   Selection stays with the reader. Wide and portrait captures keep the chat legible.
+  The task and window move into place as the reader scrolls. They share the phone’s
+  `useScrollEntrance` hook, which measures the section without moving the controls.
 - **Software Factory and remote access** use `Chapters.tsx` and `scene.tsx`. Their clock in
   `app/motion.ts` pauses offscreen. Without scripts or with reduced motion, each chapter shows
   its result. The phone demo also uses native disclosures for both outcomes without scripts.
 - **The feature guide** shares labels and anchor IDs in `app/feature-names.ts`. The illustrated
   shortcuts in `app/home/Features.tsx` link straight to rows in `app/pages/features.tsx`.
+  The Tool index groups all 16 shortcuts and opens automatically for links to individual tools.
   The guide and changelog share the section navigation in `app/pages/rail.tsx`.
 - **The longer tour** at `/features#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
   to show a working day in eight chapters captured from Ghost.
-- **The ghost** comes from `@ghost/ui`. `HeroGhost.tsx` handles the opening and `Thread.tsx`
-  moves the ghost between `data-perch` positions. `Sitter.tsx` keeps a single ghost beside the
-  final download action. Other pages use `Roost.tsx`. Wrap the animated ghost in a plain box to
-  keep each redraw from triggering layout in a flex or grid container.
+- **The ghost** comes from `@ghost/ui`. The opening uses `HeroGhost.tsx` for the pointer and
+  keyboard interaction. The product tour uses `Thread.tsx` to move the ghost between
+  `data-perch` positions. Other pages use `Roost.tsx`.
 
 Use public fixtures to capture the app in light mode. Keep the images lossless and never enlarge
 them. Run the following commands from the repository root.
@@ -109,7 +110,8 @@ node apps/web/scripts/readme-images.mjs
 
 The first takes the film (`--only film`, `scripts/film.mjs`), the windows of the nine agents
 (`--only agents`) and the link cards (`--only og`, `scripts/opening.mjs`); the second the pictures of
-the repository's README. Both start the desktop preview on port 1427 or take
+the repository's README. The link cards alone need no desktop. For product captures,
+the scripts start the desktop preview on port 1427 or take
 `--server http://127.0.0.1:1427`, and `--out <folder>` writes elsewhere, to look first. The script
 compares every moment of the film with the whole window, dot for dot, and fails where they differ.
 No agent runs and nothing is sent. Take the pictures again whenever the app changes a pictured
@@ -148,6 +150,9 @@ and rebuild from the final integrated source. The generated `_headers` supplies 
 for all prerendered inline script blocks, including the home page's JSON-LD. Rebuild headers
 whenever HTML changes. No third-party script or frame origin is permitted; the only other origin
 the pages may connect to is the relay's WebSocket on the site's own hosts.
+
+In development, installer links go directly to the release catalog’s GitHub URLs because
+Vite runs without the Worker. Built pages use the Worker’s `/get/` routes.
 
 The download page lists the release notes and each installer’s SHA-256 checksum. Its installation
 instructions follow the release catalog’s `windows_signed`, `macos_notarized` and `publisher_signed`

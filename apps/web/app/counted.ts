@@ -4,6 +4,8 @@
  * that is not one of this repository's release assets is left as it is.
  */
 export function counted(url: string): string {
+  // Vite serves the site without the download Worker. Preview links use the catalog URL.
+  if (import.meta.env?.DEV) return url;
   const match =
     /^https:\/\/github\.com\/itscool2b\/(?:ghostADE|ghost|o7|auracode)\/releases\/download\/([^/]+)\/([^/]+)$/.exec(
       url,
