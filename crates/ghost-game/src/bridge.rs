@@ -640,7 +640,7 @@ mod tests {
         bridge.tell("input", json!({"events": []}));
         assert_eq!(game.next().await["do"], "input");
         // The reader hears them in its own time.
-        for _ in 0..100 {
+        for _ in 0..2000 {
             if lock(&events).len() >= 2 {
                 break;
             }

@@ -603,8 +603,17 @@ impl Catalogs {
         lock(&self.state).loaded
     }
 
-    /// Saves what changed since the last save at once: a quit does not wait for the next save.
-    pub(crate) async fn save_now(&self, store: &ChatStore) {
+    /// Saves what changed since the last save at once: a quit does not wait for the next save. One
+    /// right after the start can come before the saved record was read, over which nothing is
+    /// saved: then it is read first, or what the agents listed until then would be lost.
+    pub(crate) async fn save_now(self: &Arc<Self>, store: &ChatStore) {
+        let unread = {
+            let state = lock(&self.state);
+            state.dirty && !state.loaded
+        };
+        if unread && !load(&Arc::downgrade(self), store).await {
+            return;
+        }
         let Some(json) = self.take_dirty() else {
             return;
         };
@@ -1022,6 +1031,39 @@ mod tests {
         let catalogs = Catalogs::new();
         lock(&catalogs.state).loaded = true;
         catalogs
+    }
+
+    /// An agent can list its models before this start has read the saved lists, and the quit can
+    /// come then too: its lists are saved all the same, beside those of the agents that did not run.
+    #[tokio::test]
+    async fn a_quit_before_the_saved_lists_were_read_loses_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = crate::profile::Profiles::new(crate::paths::DataRoot::at(dir.path()))
+            .open_active()
+            .unwrap();
+        let owner = crate::owner::ProfileOwner::acquire(&profile).unwrap();
+        let (opened, _) = crate::store::Store::open(&profile).unwrap();
+        let store =
+            ChatStore::start(opened, owner, &profile, "device".into(), Handle::current()).unwrap();
+        let last_time = read();
+        last_time.learn("other", "other", &lists("tiny", None), true, None);
+        last_time.save_now(&store).await;
+
+        // Nobody has read them yet, as when the start and the quit are one moment.
+        let this_time = Catalogs::new();
+        this_time.learn("mock", "mock", &lists("smart", None), true, None);
+        this_time.save_now(&store).await;
+
+        let next_time = Catalogs::new();
+        assert!(load(&Arc::downgrade(&next_time), &store).await);
+        let starts_on = |agent: &str| {
+            next_time
+                .get(agent)
+                .and_then(|catalog| catalog.default_model().map(str::to_owned))
+        };
+        assert_eq!(starts_on("mock").as_deref(), Some("smart"));
+        assert_eq!(starts_on("other").as_deref(), Some("tiny"));
+        assert!(store.shutdown(Duration::from_secs(5)).await);
     }
 
     #[test]

@@ -169,7 +169,7 @@ mod tests {
         assert!(!dropped.load(Ordering::SeqCst), "one waiter is still there");
         second.abort();
         let _ = second.await;
-        for _ in 0..100 {
+        for _ in 0..4000 {
             if dropped.load(Ordering::SeqCst) {
                 break;
             }

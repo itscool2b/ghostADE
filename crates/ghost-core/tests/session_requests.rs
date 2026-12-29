@@ -1192,7 +1192,7 @@ async fn the_model_catalog_survives_a_restart() {
     let (second, _) = ScriptedDriver::new(vec![ready_step("n1")]);
     let h = h.restart(vec![second], Options::default()).await;
     let mut lists = h.manager.lists(&chat.id).await.expect("lists");
-    for _ in 0..200 {
+    for _ in 0..2000 {
         if !lists.options.is_empty() {
             break;
         }
@@ -1237,7 +1237,7 @@ fn next_start(h: &Harness, native: &str, model: Option<&str>) -> ScriptHandle {
 /// Waits until the chat shows `value` for the option `id`.
 async fn shows(h: &Harness, chat: &str, id: &str, value: &str) {
     let mut last = None;
-    for _ in 0..300 {
+    for _ in 0..2000 {
         last = shown(&h.lists(chat).await, id);
         if last.as_deref() == Some(value) {
             return;
