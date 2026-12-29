@@ -17,8 +17,8 @@ import { Glyph } from "./Glyph";
 
 /**
  * Native radios choose the visible scene, including before hydration and without scripts.
- * A scene plays once on entry. It stays selected until the reader chooses a chapter or follows
- * a direct link. Chapters with motion offer a replay once the scene has settled.
+ * A scene plays once on entry. A direct selection takes priority over scroll progress.
+ * Chapters with motion offer a replay once the scene has settled.
  */
 export interface Chapter {
   /** What it is called in the part: the value of its radio. */
@@ -87,11 +87,13 @@ function usePart() {
 export function Chapters({
   id,
   chapters,
+  followScroll = false,
   className = "",
   children,
 }: {
   id: string;
   chapters: readonly Chapter[];
+  followScroll?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -106,7 +108,56 @@ export function Chapters({
     () => Array.from(box.current?.querySelectorAll<HTMLInputElement>(".chapter > input") ?? []),
     [],
   );
-  const pick = useCallback((to: number) => move({ to }), []);
+  const manual = useRef(false);
+  const pick = useCallback((to: number) => {
+    manual.current = true;
+    move({ to });
+  }, []);
+
+  // CSS supplies the extra distance only when the story fits, scripts are ready and motion
+  // is welcome. The reader can leave the story in either direction by scrolling normally.
+  useEffect(() => {
+    const track = box.current;
+    const pin = track?.querySelector<HTMLElement>("[data-chapter-pin]");
+    if (!followScroll || !track || !pin || !("IntersectionObserver" in window)) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (manual.current) return;
+      const distance = track.offsetHeight - pin.offsetHeight;
+      if (distance <= 1) return;
+      const offset = pin.getBoundingClientRect().top - track.getBoundingClientRect().top;
+      const next = Math.max(
+        0,
+        Math.min(chapters.length - 1, Math.floor((offset / distance) * chapters.length)),
+      );
+      if (!radios()[next]?.checked) move({ to: next });
+    };
+    const request = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const pause = () => {
+      window.removeEventListener("scroll", request);
+      window.removeEventListener("resize", request);
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) {
+        if (!chapters.some(({ id }) => id && location.hash === `#${id}`)) manual.current = false;
+        pause();
+        return;
+      }
+      request();
+      window.addEventListener("scroll", request, { passive: true });
+      window.addEventListener("resize", request);
+    });
+    observer.observe(track);
+    return () => {
+      observer.disconnect();
+      pause();
+    };
+  }, [followScroll, chapters, radios]);
 
   // The radio turns with the scene's new beginning, in the same frame, so neither is seen without
   // the other.

@@ -56,8 +56,8 @@ const stage = (page, part) =>
   }, part);
 
 /**
- * A part told in chapters, where motion is not welcome or no script runs: every word of its list is
- * there all the time, choosing shows that chapter's scene alone, at its end, and moves nothing.
+ * A part told in chapters, where motion is not welcome or no script runs: the active description is
+ * visible, choosing shows that chapter's scene alone, at its end, and moves nothing.
  */
 export async function chaptersStand(page) {
   for (const [part, chapters] of Object.entries(TOLD)) {
@@ -68,10 +68,8 @@ export async function chaptersStand(page) {
     assert.equal(await group.locator("h3:visible").count(), names.length);
     if (part === "remote") {
       for (const label of await group.locator("label").all()) {
-        assert.ok(
-          (await label.boundingBox()).height >= 44,
-          "phone selector has a full touch target",
-        );
+        const height = await label.evaluate((el) => el.getBoundingClientRect().height);
+        assert.ok(height >= 44, `phone selector has a full touch target (${height}px)`);
       }
     }
     for (const text of await group.locator("p").allTextContents())
@@ -89,8 +87,7 @@ export async function chaptersStand(page) {
     // Reach each control by keyboard and by its visible label or description.
     await radioOf(page, part, names[0]).press("ArrowDown");
     await shown(page, part, names[1]);
-    const text =
-      part === "remote" ? titleOf(page, part, names[2]) : page.locator(`#${part}-${names[2]}-text`);
+    const text = titleOf(page, part, names[2]);
     await text.scrollIntoViewIfNeeded();
     const words = await text.boundingBox();
     await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2);
@@ -101,10 +98,8 @@ export async function chaptersStand(page) {
 async function shown(page, part, name) {
   const { chosen, seen } = await stage(page, part);
   assert.deepEqual({ chosen, seen }, { chosen: [name], seen: [name] }, `${part} shows ${name}`);
-  if (part === "remote") {
-    assert.equal(await page.locator("#remote .chapter p:visible").count(), 1);
-    assert.ok(await page.locator(`#remote-${name}-text`).isVisible());
-  }
+  assert.equal(await page.locator(`#${part} .chapter p:visible`).count(), 1);
+  assert.ok(await page.locator(`#${part}-${name}-text`).isVisible());
 }
 
 /** What the scene that is seen of a part says, with its spaces folded. */
@@ -160,7 +155,8 @@ export async function chaptersLinked(page, base) {
 /** Scenes settle on their own. Moving to the next chapter is always a reader’s choice. */
 export async function chaptersTold(page) {
   for (const [part, chapters] of Object.entries(TOLD)) {
-    await bring(page, `#${part} .chapter-scenes`);
+    // Scroll to the stable track. The handset itself starts cropped below the screen.
+    await bring(page, `#${part}`);
     for (const [name, last] of Object.entries(chapters)) {
       await titleOf(page, part, name).click();
       await shown(page, part, name);

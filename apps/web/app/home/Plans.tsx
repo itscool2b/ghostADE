@@ -1,137 +1,195 @@
-import { AGENT_BRANDS } from "@ghost/ui";
+import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import { Ghost } from "@ghost/ui/graphite";
 import { type PointerEvent, useRef, useState } from "react";
-import { useScrollEntrance } from "../motion";
+import { directoryId, GROUPS } from "../feature-catalog";
 import { SectionLink } from "../ui";
-import { Glyph } from "./Glyph";
-import { AgentTile } from "./Sprite";
+import { Glyph, type GlyphName } from "./Glyph";
+import { useNetworkMotion } from "./network-motion";
 import { PLANS } from "./Subscriptions";
 
-/** The same set of contours is printed on each pass, turned and inked for the provider. */
-const LINES = Array.from({ length: 72 }, (_, i) => i);
-function Foil() {
+const SOURCES: readonly { agent: AgentBrandId; name: string }[] = [
+  ...PLANS,
+  { agent: "pi", name: "Provider" },
+  { agent: "oh-my-pi", name: "/login" },
+  { agent: "hermes", name: "Profile" },
+];
+
+const PATHS = {
+  agents: ["flow", "Hand off a plan", "Pass a chat from one agent to the next."],
+  projects: ["folder", "Share project context", "Keep instructions and memory across chats."],
+  automation: ["fork", "Coordinate the team", "Split the work across separate branches."],
+  tools: ["terminal", "Build beside the chat", "Run a server and inspect the page together."],
+  review: ["changes", "Test the result", "Annotate the browser or try a mobile build."],
+  remote: ["phone", "Check in from your phone", "Review a diff and answer approval requests."],
+  preferences: ["sliders", "Set your defaults", "Keep your shortcuts and permission settings."],
+} satisfies Record<(typeof GROUPS)[number]["id"], [GlyphName, string, string]>;
+
+/** The paths terminate at the center of each row. Both halves reflow with the shared grid. */
+function Traces({
+  side,
+  count,
+  active,
+}: {
+  side: "sources" | "tools";
+  count: number;
+  active: number;
+}) {
   return (
     <svg
-      viewBox="0 0 300 468"
-      className="pass-foil"
+      className={`network-lines ${side}`}
+      viewBox="0 0 360 450"
+      preserveAspectRatio="none"
       aria-hidden="true"
-      preserveAspectRatio="xMidYMid slice"
     >
-      <defs>
-        <linearGradient id="pass-ink" x1="0" y1="0.2" x2="1" y2="0.8">
-          <stop stopColor="var(--pass-c)" />
-          <stop offset=".28" stopColor="var(--pass-a)" />
-          <stop offset=".48" stopColor="var(--pass-b)" />
-          <stop offset=".61" stopColor="var(--pass-a)" />
-          <stop offset=".84" stopColor="var(--pass-c)" />
-          <stop offset="1" stopColor="var(--pass-b)" />
-        </linearGradient>
-        <path
-          id="pass-loop"
-          d="M-4 196 C-98 18 222 59 244 161 S396 247 284 327 S82 464 58 334 S18 245 -4 196Z"
-        />
-      </defs>
-      <g fill="none" stroke="url(#pass-ink)" strokeWidth="1.5">
-        {LINES.map((i) => (
-          <use
-            key={i}
-            href="#pass-loop"
-            transform={`rotate(${i * 1.18} 150 234) translate(${i * 1.7} ${i * 2.6}) scale(${(1 - i * 0.011).toFixed(3)})`}
-          />
-        ))}
-      </g>
+      {Array.from({ length: count }, (_, index) => {
+        const y = (450 * (index + 0.5)) / count;
+        const d = `M0 ${y} C 154 ${y}, 174 ${225 + (y - 225) * 0.12}, 305 ${225 + (y - 225) * 0.12} L 360 225`;
+        return (
+          <g key={y} className={index === active ? "current" : undefined}>
+            <path d={d} />
+            <path d={d} className="network-signal" pathLength="1" />
+            <circle r="2.2" cx="3" cy={y} />
+          </g>
+        );
+      })}
     </svg>
   );
 }
 
+function choose(agent: AgentBrandId) {
+  document.getElementById(`pick-${agent}`)?.click();
+}
+
 export function Plans() {
   const stage = useRef<HTMLDivElement>(null);
+  const replay = useNetworkMotion(stage);
+  const [index, setIndex] = useState(0);
+  const [route, setRoute] = useState(0);
   const touch = useRef<number | null>(null);
-  const [{ index, direction }, setCard] = useState({ index: 0, direction: 1 });
-  const plan = PLANS[index];
-  useScrollEntrance(stage);
-  if (!plan) return null;
-  const { agent, name } = plan;
-  const brand = AGENT_BRANDS[agent].name;
-  const step = (delta: number) =>
-    setCard(({ index }) => ({
-      index: (index + delta + PLANS.length) % PLANS.length,
-      direction: delta,
-    }));
+  const step = (delta: number) => setIndex((n) => (n + delta + SOURCES.length) % SOURCES.length);
   const start = (event: PointerEvent<HTMLDivElement>) => {
-    if (!event.isPrimary || event.pointerType === "mouse") return;
+    if (
+      !event.isPrimary ||
+      event.pointerType === "mouse" ||
+      (event.target instanceof Element && event.target.closest("button"))
+    )
+      return;
     touch.current = event.clientX;
     event.currentTarget.setPointerCapture(event.pointerId);
   };
   const finish = (event: PointerEvent<HTMLDivElement>) => {
-    if (touch.current === null || !event.isPrimary) return;
+    if (!event.isPrimary || touch.current === null) return;
     const distance = event.clientX - touch.current;
     touch.current = null;
     if (Math.abs(distance) > 38) step(distance > 0 ? -1 : 1);
   };
+  const selected = SOURCES[index];
+  if (!selected) return null;
+  const { agent, name } = selected;
+  const brand = AGENT_BRANDS[agent].name;
   return (
     <section className="plans" id="subscriptions" aria-labelledby="plans-title">
-      <div className="plans-sticky" ref={stage}>
-        <div className="wrap plans-in">
-          <h2 id="plans-title" className="title">
-            Bring your own subscriptions
+      <div className="wrap network" ref={stage}>
+        <div className="network-header">
+          <h2 className="title" id="plans-title">
+            Nine agents.
+            <br />
+            One project.
           </h2>
-          <div className="pass-deck">
-            <button
-              className="pass-arrow"
-              type="button"
-              onClick={() => step(-1)}
-              aria-label="Previous subscription"
-            >
+          <p>
+            Bring your own subscriptions. Your agents share project memory, tools and a place to
+            review changes. Ghost is free and open source.
+          </p>
+        </div>
+        <div className="network-map">
+          <div className="network-sources">
+            {SOURCES.map(({ agent: id, name: plan }, i) => (
+              <SectionLink
+                key={id}
+                href="#agents"
+                className={`network-agent${i === index ? " selected" : ""}`}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === "mouse") setIndex(i);
+                }}
+                onFocus={() => setIndex(i)}
+                onClick={() => {
+                  setIndex(i);
+                  choose(id);
+                }}
+              >
+                <svg width="22" height="22" aria-hidden="true">
+                  <use href={`#agent-logo-${id}`} />
+                </svg>
+                <span>{AGENT_BRANDS[id].name}</span>
+                <span>{plan}</span>
+              </SectionLink>
+            ))}
+          </div>
+          <div
+            className="network-canvas"
+            data-brand={agent}
+            onPointerDown={start}
+            onPointerUp={finish}
+            onPointerCancel={() => {
+              touch.current = null;
+            }}
+          >
+            <Traces side="sources" count={SOURCES.length} active={index} />
+            <div className="network-core">
+              <Ghost still />
+              <button
+                type="button"
+                className="network-replay"
+                onClick={() => replay.current()}
+                aria-label="Replay the agent animation"
+                title="Replay the agent animation"
+              />
+            </div>
+            <Traces side="tools" count={GROUPS.length} active={route} />
+          </div>
+          <div className="network-ways">
+            {GROUPS.map(({ id, entries }, i) => {
+              const [icon, title, detail] = PATHS[id];
+              return (
+                <SectionLink
+                  key={id}
+                  className={`network-way${i === route ? " selected" : ""}`}
+                  href={`#${directoryId(id)}`}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse") setRoute(i);
+                  }}
+                  onFocus={() => setRoute(i)}
+                  onClick={() => setRoute(i)}
+                >
+                  <Glyph name={icon} />
+                  <span>
+                    <b>{title}</b>
+                    <span>{detail}</span>
+                  </span>
+                  <span className="sr-only">{entries.length} features</span>
+                  <Glyph name="right" />
+                </SectionLink>
+              );
+            })}
+          </div>
+          <div className="network-selection">
+            <button type="button" onClick={() => step(-1)} aria-label="Previous agent">
               <Glyph name="left" />
             </button>
-            <div
-              className="pass-motion"
-              onPointerDown={start}
-              onPointerUp={finish}
-              onPointerCancel={() => {
-                touch.current = null;
-              }}
-            >
-              <div
-                className="pass"
-                data-brand={agent}
-                data-back={direction < 0 ? "" : undefined}
-                key={agent}
-                aria-hidden="true"
-              >
-                <Foil />
-                <AgentTile agent={agent} />
-                <span className="pass-name">{name}</span>
-                <span className="pass-agent">{brand}</span>
-              </div>
-            </div>
-            <button
-              className="pass-arrow"
-              type="button"
-              onClick={() => step(1)}
-              aria-label="Next subscription"
-            >
+            <button type="button" onClick={() => step(1)} aria-label="Next agent">
               <Glyph name="right" />
             </button>
-          </div>
-          <div className="plans-copy">
-            <p>
-              Connect Claude, ChatGPT, Cursor and more. Ghost is free and open source. Your
-              providers handle billing.
-            </p>
-            <div className="plan-live" aria-live="polite" aria-atomic="true">
-              <p className="sr-only">
-                {name} with {brand}, {index + 1} of {PLANS.length}.
-              </p>
-              <SectionLink
-                className="btn btn-lg btn-quiet"
-                href="#agents"
-                onClick={() => document.getElementById(`pick-${agent}`)?.click()}
-              >
-                See {brand} in Ghost <Glyph name="right" />
+            <span aria-live="polite" aria-atomic="true">
+              <SectionLink href="#agents" onClick={() => choose(agent)}>
+                <span className="network-provider">{name}</span>See {brand} in Ghost{" "}
+                <Glyph name="right" />
               </SectionLink>
-            </div>
+            </span>
           </div>
+          <SectionLink href="#sections" className="network-all">
+            Explore all {GROUPS.reduce((sum, group) => sum + group.entries.length, 0)} features{" "}
+            <Glyph name="right" />
+          </SectionLink>
         </div>
       </div>
     </section>

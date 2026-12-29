@@ -2,92 +2,135 @@ import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
 import { Fragment, useRef } from "react";
 import { useScrollEntrance } from "../motion";
 import { keys } from "./Chapters";
-import { AgentTile } from "./Sprite";
-import { PLANS } from "./Subscriptions";
+import { Glyph } from "./Glyph";
 
-interface Shown {
-  id: AgentBrandId;
-  task: string;
-  caption: string;
-  seen: string;
+/** Different continuations of one plan. Only the recipient's turn changes. */
+const TURNS = {
+  "claude-code": {
+    ask: "Start with the keyboard shortcut.",
+    answer: "I wired up the command menu on Mac and Windows.",
+    file: "shortcuts.ts",
+    lines: ['bind("⌘K", openMenu)', 'bind("Ctrl+K", openMenu)'],
+  },
+  codex: {
+    ask: "Make Escape close the menu.",
+    answer: "Escape now closes the menu and restores focus to the editor.",
+    file: "commands.ts",
+    lines: ['bind("Escape", () => {', "  closeMenu()", "  editor.focus()", "})"],
+  },
+  cursor: {
+    ask: "Test the shortcut from the plan.",
+    answer: "The new test checks that the shortcut opens the menu.",
+    file: "shortcuts.test.ts",
+    lines: ['await press("Meta+k")', "expect(menu).toBeVisible()"],
+  },
+  grok: {
+    ask: "Show a hint next to the menu.",
+    answer: "The hint now matches the shortcut for your platform.",
+    file: "Menu.tsx",
+    lines: ["const hint = isMac", '  ? "⌘K" : "Ctrl+K"', "<kbd>{hint}</kbd>"],
+  },
+  opencode: {
+    ask: "Focus search when the menu opens.",
+    answer: "You can start typing as soon as the menu opens.",
+    file: "commands.ts",
+    lines: ["menu.showModal()", "search.focus()"],
+  },
+  antigravity: {
+    ask: "Add the shortcut to the help page.",
+    answer: "I added both keyboard shortcuts to the guide.",
+    file: "shortcuts.md",
+    lines: ["## Open the command menu", "Mac: ⌘K", "Windows: Ctrl+K"],
+  },
+  pi: {
+    ask: "Handle the shortcut on Linux too.",
+    answer: "Linux now uses the same binding as Windows.",
+    file: "shortcuts.ts",
+    lines: ["const key = isMac", '  ? "⌘K" : "Ctrl+K"', "bind(key, openMenu)"],
+  },
+  "oh-my-pi": {
+    ask: "Keep the shortcut out of text fields.",
+    answer: "The shortcut leaves text input alone while you type.",
+    file: "shortcuts.ts",
+    lines: ["if (isTextInput(target)) {", "  return", "}"],
+  },
+  hermes: {
+    ask: "Check the Windows shortcut too.",
+    answer: "I added a test for opening the menu with Ctrl+K.",
+    file: "shortcuts.test.ts",
+    lines: ['await press("Control+k")', "expect(menu).toBeVisible()"],
+  },
+} as const;
+
+const AGENTS = Object.keys(TURNS) as (keyof typeof TURNS)[];
+
+function Mark({ id }: { id: AgentBrandId }) {
+  return (
+    <svg width="24" height="24" aria-hidden="true" focusable="false">
+      <use href={`#agent-logo-${id}`} />
+    </svg>
+  );
 }
 
-const AGENTS: readonly Shown[] = [
-  {
-    id: "claude-code",
-    task: "Speed up the waveform",
-    caption: "Review a change right under the answer.",
-    seen: "Claude Code explains how it sped up a waveform and shows the file it changed.",
-  },
-  {
-    id: "codex",
-    task: "Plan the next change",
-    caption: "Edit a plan before Codex starts work.",
-    seen: "Codex proposes a four-step plan to accept or change.",
-  },
-  {
-    id: "cursor",
-    task: "Review the diff",
-    caption: "See each edit line by line.",
-    seen: "Cursor shows the old and new lines of a file in the chat.",
-  },
-  {
-    id: "grok",
-    task: "Fix the broken links",
-    caption: "Check a command before it runs.",
-    seen: "Grok Build has fixed fifteen links and asks for permission to run a command.",
-  },
-  {
-    id: "opencode",
-    task: "Start a dev server",
-    caption: "Keep the dev server running below the chat.",
-    seen: "OpenCode built a page. Its server runs in the terminal below the conversation.",
-  },
-  {
-    id: "antigravity",
-    task: "Map the import flow",
-    caption: "Read a diagram directly in the reply.",
-    seen: "Antigravity uses a diagram to explain what happens on import.",
-  },
-  {
-    id: "pi",
-    task: "Draft release notes",
-    caption: "Queue your next two requests while Pi writes.",
-    seen: "Pi is writing release notes with two more messages in the queue.",
-  },
-  {
-    id: "oh-my-pi",
-    task: "Add a play shortcut",
-    caption: "Answer a question without leaving the chat.",
-    seen: "oh-my-pi offers two keyboard shortcuts for play and pause.",
-  },
-  {
-    id: "hermes",
-    task: "Summarize feedback",
-    caption: "Read a week of feedback in a single table.",
-    seen: "Hermes groups feedback by topic and summarizes the requests.",
-  },
-];
-
-/**
- * The app with each agent, in that agent's theme (scripts/product-images.mjs): in a wide window, whose
- * pictures have as many pixels as screens of 100, 150, 200 and 300 percent give it here, and in an
- * upright one for a phone.
- */
-const WIDE = { name: "", pixels: [600, 900, 1200, 1800], size: { width: 960, height: 640 } };
-const TALL = { name: "tall-", pixels: [720, 1080, 1224], size: { width: 576, height: 720 } };
-const picturesOf = (agent: AgentBrandId, { name, pixels }: typeof WIDE) =>
-  pixels.map((wide) => `/product/agents/${agent}-${name}${wide}.webp ${wide}w`).join(", ");
-
-function entry(agent: AgentBrandId) {
-  const plan = PLANS.find((each) => each.agent === agent)?.name;
-  if (plan) return `Use your ${plan} plan.`;
-  if (agent === "hermes") return "Use your Hermes profile.";
-  if (agent === "oh-my-pi") return "Use /login in oh-my-pi.";
-  return "Use Pi’s configured provider.";
+function Handoff({ id }: { id: keyof typeof TURNS }) {
+  const from = id === "codex" ? "claude-code" : "codex";
+  const source = AGENT_BRANDS[from].name;
+  const recipient = AGENT_BRANDS[id].name;
+  const turn = TURNS[id];
+  return (
+    <figure className="agent-preview" id={`agent-${id}`}>
+      <div className="handoff-plan" aria-hidden="true">
+        <Mark id={from} />
+        <span>{source}’s plan</span>
+        <strong>Command menu</strong>
+        <ul>
+          <li>
+            <Glyph name="command" /> Bind the shortcut
+          </li>
+          <li>
+            <Glyph name="panel" /> Update the menu
+          </li>
+          <li>
+            <Glyph name="terminal" /> Test both platforms
+          </li>
+        </ul>
+      </div>
+      <div className="handoff-chat" data-brand={id} aria-hidden="true">
+        <div className="handoff-bar">
+          <Glyph name="panel" /> Command menu <Glyph name="chevron" />
+          <Glyph name="compose" />
+        </div>
+        <div className="handoff-context">
+          <Mark id={from} /> {source} <Glyph name="right" /> <Mark id={id} /> {recipient}
+        </div>
+        <p className="handoff-ask">{turn.ask}</p>
+        <div className="handoff-answer">
+          <strong>
+            <Mark id={id} /> {recipient}
+          </strong>
+          <p>{turn.answer}</p>
+          <div className="handoff-diff">
+            <span>
+              <Glyph name="file" /> {turn.file}
+            </span>
+            {turn.lines.map((line) => (
+              <code key={line}>{line}</code>
+            ))}
+          </div>
+        </div>
+        <div className="handoff-compose">
+          Message {recipient}
+          <Glyph name="up" />
+        </div>
+      </div>
+      <figcaption className="sr-only">
+        {recipient} picks up {source}’s command menu plan. {turn.ask} {turn.answer}
+      </figcaption>
+    </figure>
+  );
 }
 
-/** The checked radio reveals its next sibling. No timer can take a selection away. */
+/** The native radio and its matching conversation work before hydration too. */
 export function Agents() {
   const previews = useRef<HTMLDivElement>(null);
   useScrollEntrance(previews);
@@ -97,8 +140,8 @@ export function Agents() {
       <span className="chapter-anchor" id="handoff" />
       <span className="chapter-anchor" id="switching" />
       <h2 className="title" id="agents-title" data-reveal="rise">
-        Pick up where another
-        <br /> agent left off
+        Switch agents without
+        <br /> starting over
       </h2>
       <div
         ref={previews}
@@ -107,10 +150,13 @@ export function Agents() {
         aria-label="Agents Ghost runs"
         {...keys}
       >
-        <p className="agents-intro heading">
-          Plan with Codex, switch to Claude Code and keep the whole conversation in Ghost.
-        </p>
-        {AGENTS.map(({ id, task, caption, seen }, index) => (
+        <div className="agents-intro">
+          <p className="heading">
+            Plan with one agent and hand the work to another in the same chat.
+          </p>
+          <p>Continue with</p>
+        </div>
+        {AGENTS.map((id, index) => (
           <Fragment key={id}>
             <label className="agent-choice" id={`name-${id}`}>
               <input
@@ -123,40 +169,11 @@ export function Agents() {
                 aria-describedby={`agent-${id}`}
               />
               <span className="name-mark">
-                <AgentTile agent={id} />
+                <Mark id={id} />
               </span>
               {AGENT_BRANDS[id].name}
             </label>
-            <figure className="agent-preview" id={`agent-${id}`}>
-              <div className="agent-brief" aria-hidden="true">
-                <svg aria-hidden="true" width="64" height="64">
-                  <use href={`#agent-logo-${id}`} />
-                </svg>
-                <span>{AGENT_BRANDS[id].name}</span>
-                <p>{task}</p>
-              </div>
-              <picture>
-                <source
-                  media="(max-width: 599px)"
-                  srcSet={picturesOf(id, TALL)}
-                  sizes="min(100vw - 40px, 408px)"
-                  {...TALL.size}
-                />
-                <img
-                  src={`/product/agents/${id}-1200.webp`}
-                  srcSet={picturesOf(id, WIDE)}
-                  sizes="(max-width: 943px) min(100vw - 48px, 600px), min(45vw, 600px)"
-                  {...WIDE.size}
-                  alt={seen}
-                  loading="lazy"
-                  decoding="sync"
-                  draggable={false}
-                />
-              </picture>
-              <figcaption>
-                <b>{entry(id)}</b> {caption}
-              </figcaption>
-            </figure>
+            <Handoff id={id} />
           </Fragment>
         ))}
       </div>

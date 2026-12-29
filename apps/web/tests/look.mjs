@@ -47,10 +47,10 @@ export async function fieldsBlue(page) {
     return [...found];
   });
   assert.deepEqual(fields, ["remote"], "the big fields of blue");
-  const ink = await page
+  const surface = await page
     .locator("#subscriptions")
     .evaluate((section) => getComputedStyle(section).backgroundColor);
-  assert.equal(ink, "rgb(7, 7, 7)", "the subscription stage uses the near-black surface");
+  assert.equal(surface, "rgb(255, 255, 255)", "the project map stays on the white page");
 }
 
 /**
@@ -115,7 +115,7 @@ export async function typeHolds(page) {
       ({ fontWeight, color, opacity }, one) =>
         fontWeight === "500" &&
         opacity === "1" &&
-        color === (one.closest("#subscriptions, #remote") ? "rgb(255, 255, 255)" : ink),
+        color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
     );
     ask(".faq-subhead > h3", ({ fontWeight }) => fontWeight === "500");
     ask(
@@ -127,7 +127,7 @@ export async function typeHolds(page) {
           : "400"),
     );
     ask(
-      ":is(.lead, .hero-lines, .hero-mobile, .plans-copy > p, .chapter p, .feature-purpose, .feature-caption p, .faq-answer)",
+      ":is(.lead, .hero-lines, .hero-mobile, .network-header p, .chapter p, .feature-purpose, .feature-caption p, .faq-answer)",
       ({ fontWeight }) => Number(fontWeight) >= 400 && Number(fontWeight) <= 500,
     );
     return wrong;

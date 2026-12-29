@@ -560,21 +560,31 @@ async function singlePage(page) {
   await page.locator(".archive-month summary").first().click();
   assert.ok((await page.locator(".archive-month[open] .change").count()) > 0);
   await all.click();
-  for (const id of ["codex", "cursor", "grok", "antigravity", "opencode", "claude-code"]) {
-    await page.getByRole("button", { name: "Next subscription" }).click();
-    assert.equal(await page.locator(".pass").getAttribute("data-brand"), id);
+  for (const id of [
+    "codex",
+    "cursor",
+    "grok",
+    "antigravity",
+    "opencode",
+    "pi",
+    "oh-my-pi",
+    "hermes",
+    "claude-code",
+  ]) {
+    await page.getByRole("button", { name: "Next agent" }).click();
+    assert.equal(await page.locator(".network-canvas").getAttribute("data-brand"), id);
   }
-  await page.getByRole("button", { name: "Previous subscription" }).press("Enter");
-  await page.locator(".plan-live a").click();
-  await roster(page, "opencode");
+  await page.getByRole("button", { name: "Previous agent" }).press("Enter");
+  await page.locator(".network-selection a").click();
+  await roster(page, "hermes");
   await page.locator(".hero-agent").first().click();
   await roster(page, "claude-code");
 }
 
 /** Send real touch events so the browser handles pointer capture and vertical pan arbitration. */
 async function swipePlans(page) {
-  const card = page.locator(".pass");
-  await bring(page, ".pass-deck");
+  const card = page.locator(".network-canvas");
+  await bring(page, ".network-canvas");
   const { x, y, width, height } = await card.boundingBox();
   const session = await page.context().newCDPSession(page);
   const touch = (type, position) =>
@@ -1160,9 +1170,46 @@ async function moving({ open, base, name }) {
       await openingLives(page, name);
       await heroVisits(page);
       await everythingArrives(page);
+      await replayNetwork(page);
     })(),
   ]);
   assert.deepEqual([...failures, ...other.failures], []);
+}
+
+/** Clicking through the decorative rings sends all nine marks back into orbit. */
+async function replayNetwork(page) {
+  await bring(page, ".network-canvas");
+  await page
+    .getByRole("button", { name: "Replay the agent animation" })
+    .click({ timeout: PATIENT });
+  await until(
+    page,
+    () => {
+      const marks = document.querySelectorAll(".network-map[data-assembling] .network-agent > svg");
+      return marks.length === 9 && [...marks].every((mark) => mark.getAnimations().length > 0);
+    },
+    null,
+    "all nine marks animate on replay",
+  );
+  await until(
+    page,
+    () => !document.querySelector(".network-map[data-assembling]"),
+    null,
+    "the entrance finishes",
+  );
+  const landed = await page.locator(".network-agent > svg").evaluateAll((marks) =>
+    marks.every((mark) => {
+      const link = mark.closest("a").getBoundingClientRect();
+      const icon = mark.getBoundingClientRect();
+      return (
+        icon.left >= link.left &&
+        icon.right <= link.right &&
+        icon.top >= link.top &&
+        icon.bottom <= link.bottom
+      );
+    }),
+  );
+  assert.ok(landed, "every agent mark lands inside its link");
 }
 
 /** The opening as it comes and stands, at every width of a desktop, and the first things to press. */

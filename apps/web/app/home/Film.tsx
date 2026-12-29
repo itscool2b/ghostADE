@@ -595,11 +595,6 @@ const PLAIN: readonly MarkName[] = [
   "value",
   "waiting",
   "command",
-  "bone",
-  "orchid",
-  "gruvbox",
-  "claude",
-  "aura",
 ];
 
 export function Film() {

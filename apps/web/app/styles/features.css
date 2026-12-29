@@ -16,16 +16,22 @@
 .feature-head .text-link {
   min-height: var(--s-target);
 }
-/* The static directory needs no input. Only offer search once it can respond. */
+/* Reserve the search row before hydration, and omit it on a script-free page. */
 .feature-search {
-  display: none;
+  display: flex;
+  align-items: center;
+  visibility: hidden;
   position: relative;
   color: var(--s-faint);
   width: clamp(228px, 18vw, 280px);
 }
 html[data-ready] .feature-search {
-  display: flex;
-  align-items: center;
+  visibility: visible;
+}
+@media (scripting: none) {
+  .feature-search {
+    display: none;
+  }
 }
 .feature-search .glyph {
   width: var(--sp-4);
