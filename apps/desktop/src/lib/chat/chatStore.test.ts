@@ -148,12 +148,12 @@ describe("joining a chat (the join protocol)", () => {
     const pending = fake.lastAttach();
     // The shell drops the refused view's channel as well.
     pending.onEnd();
-    pending.reject(new CommandError("storage_unavailable", "Ghost's database is not available."));
+    pending.reject(new CommandError("storage_unavailable", "Ghost's storage is closed."));
     await opening;
     await settled();
     expect(store.getSnapshot()).toMatchObject({
       phase: "failed",
-      attachError: "Ghost's database is not available.",
+      attachError: "Ghost's storage is closed.",
     });
     expect(fake.attaches).toHaveLength(1);
 
@@ -1772,7 +1772,7 @@ describe("history errors", () => {
       history: () =>
         fail
           ? Promise.reject(
-              new CommandError("storage_unavailable", "Ghost's database is not available: busy"),
+              new CommandError("storage_unavailable", "Saving takes longer than usual."),
             )
           : Promise.resolve(historyPage(CHAT, [], { has_more: false })),
     });
@@ -1780,7 +1780,7 @@ describe("history errors", () => {
     await store.loadEarlier();
     expect(store.getSnapshot()).toMatchObject({
       loadingEarlier: false,
-      earlierError: "Ghost's database is not available: busy",
+      earlierError: "Saving takes longer than usual.",
       historyRevision: 0,
       hasMore: true,
     });

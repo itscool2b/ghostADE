@@ -5280,6 +5280,12 @@ export type ToolUpdate = {
 	content: ToolContent[] | null,
 	/**  As on [`ToolCall`]. */
 	truncated: Truncation | null,
+	/**
+	 *  A step on the way: shown as it comes and never stored, since a later update of the tool that
+	 *  is stored says all of it again. Written only when true, so every other update reads as it did
+	 *  before there was this.
+	 */
+	partial?: boolean,
 };
 
 /**  A finger's phase, from the pane's pointer events. */

@@ -393,7 +393,7 @@ impl Mapper {
                 raw_input: fields.raw_input,
                 tool_name: fields.name,
                 content: Some(content),
-                truncated: None,
+                ..ToolUpdate::default()
             };
             return self.tag(GhostEvent::ToolUpdate(update));
         }
@@ -473,7 +473,7 @@ impl Mapper {
             raw_input: fields.raw_input,
             tool_name: fields.name,
             content: fields.content,
-            truncated: None,
+            ..ToolUpdate::default()
         })));
         events
     }
@@ -535,14 +535,8 @@ impl Mapper {
                 let minted = self.tools.get(&tool)?.minted.clone();
                 Some(self.tag(GhostEvent::ToolUpdate(ToolUpdate {
                     tool_call_id: minted,
-                    status: None,
-                    title: None,
-                    kind: None,
-                    locations: None,
-                    raw_input: None,
-                    tool_name: None,
                     content: Some(content),
-                    truncated: None,
+                    ..ToolUpdate::default()
                 })))
             })
             .collect()
@@ -990,10 +984,8 @@ mod tests {
                     title: Some("Run ls".into()),
                     kind: Some(ToolKind::Execute),
                     locations: Some(Vec::new()),
-                    raw_input: None,
-                    tool_name: None,
                     content: Some(Vec::new()),
-                    truncated: None,
+                    ..ToolUpdate::default()
                 })
             )]
         );
@@ -1018,18 +1010,13 @@ mod tests {
                 GhostEvent::ToolUpdate(ToolUpdate {
                     tool_call_id: "T.c".into(),
                     status: Some(ToolStatus::Completed),
-                    title: None,
-                    kind: None,
-                    locations: None,
-                    raw_input: None,
-                    tool_name: None,
                     content: Some(vec![ToolContent::Diff {
                         path: "/w/a.rs".into(),
                         old_text: Some("a".into()),
                         new_text: "b".into(),
                         truncated: None
                     }]),
-                    truncated: None,
+                    ..ToolUpdate::default()
                 })
             )]
         );
@@ -1080,11 +1067,7 @@ mod tests {
                         status: Some(ToolStatus::InProgress),
                         title: Some("Search".into()),
                         kind: Some(ToolKind::Search),
-                        locations: None,
-                        raw_input: None,
-                        tool_name: None,
-                        content: None,
-                        truncated: None,
+                        ..ToolUpdate::default()
                     })
                 ),
             ]
@@ -1307,16 +1290,11 @@ mod tests {
                     GhostEvent::ToolUpdate(ToolUpdate {
                         tool_call_id: "T.ask-1".into(),
                         status: Some(ToolStatus::Completed),
-                        title: None,
-                        kind: None,
-                        locations: None,
-                        raw_input: None,
-                        tool_name: None,
                         content: Some(vec![ToolContent::Text {
                             text: "done".into(),
                             truncated: None
                         }]),
-                        truncated: None,
+                        ..ToolUpdate::default()
                     })
                 ),
             ]

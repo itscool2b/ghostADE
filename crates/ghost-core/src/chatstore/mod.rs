@@ -17,12 +17,19 @@
 //! - **Shutdown** commits what is queued within the deadline and closes the connection, which folds
 //!   the WAL back so the next launch sees a clean shutdown.
 //!
-//! In normal operation every call goes through the FIFO; one that gets no answer within 5 s fails
-//! with [`StoreError::Busy`] ([`StoreError::DiskFull`] while a full disk pauses saving). While
-//! saving is paused, `chats`, `read_blob`, `read_saved_page` and `load_chat` (for a chat with nothing
-//! unsaved and no running turn) are served from saved data at once.
+//! **Waiting.** In normal operation every call goes through the FIFO. A read waits for its turn for as
+//! long as saving goes on. A write that got its place in the line is carried out, so its caller waits
+//! for what became of it and never hears "not saved" about something that is saved later. Only a
+//! paused store turns a call away: a read with [`StoreError::Busy`] once it waited 5 s, a write with
+//! [`StoreError::Refused`] at once, either with [`StoreError::DiskFull`] while a full disk is why.
+//! While saving is paused, `chats`, `read_blob`, `read_saved_page` and `load_chat` (for a chat with
+//! nothing unsaved and no running turn) are served from saved data at once.
+//!
+//! **Nothing long in the line.** What takes long is read beside the writer ([`readers`]), and what the
+//! store does by itself reaches the writer in small steps with a rest after each ([`background`]).
 
 pub(crate) mod agent_catalogs;
+pub(crate) mod background;
 pub(crate) mod blobs;
 pub(crate) mod compact;
 pub(crate) mod composer;
@@ -36,9 +43,11 @@ pub(crate) mod image_refs;
 pub(crate) mod line_edits;
 pub(crate) mod memory;
 pub(crate) mod memory_notes;
+pub(crate) mod merge;
 pub(crate) mod organization;
 pub(crate) mod project_env;
 pub(crate) mod project_overview;
+pub(crate) mod readers;
 pub(crate) mod recover;
 pub(crate) mod retention;
 pub(crate) mod rows;
@@ -47,18 +56,20 @@ pub(crate) mod setup_attempt;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod upkeep;
 pub(crate) mod workspace_activity;
 pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
 mod writer;
 
-use std::collections::HashSet;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
 use ghost_protocol::session::{BlobText, HistoryPage, PauseReason, StorageStatus};
 use ghost_protocol::{Autonomy, Millis, StopReason};
 use serde::Serialize;
@@ -70,17 +81,20 @@ use crate::owner::ProfileOwner;
 use crate::profile::Profile;
 use crate::store::Store;
 
+#[cfg(test)]
+pub(crate) use writer::await_reply;
+use writer::await_reply_while;
 use writer::{Permits, Request, Shared, Work, Writer};
 #[cfg(test)]
 pub(crate) use writer::{SavedRead, TestWork};
-pub(crate) use writer::{WaitError, WriterConfig, await_reply, await_reply_while, op_bytes};
+pub(crate) use writer::{WaitError, WriterConfig, op_bytes};
 
-/// A call that gets no answer within this fails.
+/// A read that gets no answer within this fails while saving is paused.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The longest a call waits for an answer while the writer is at work it knows to be long
-/// (startup recovery, building an index): it is not busy then, only not ready yet.
-const SETTLING_LIMIT: Duration = Duration::from_secs(120);
+/// The longest a call waits while saving goes on: long enough for the longest work in the line
+/// (startup recovery, building an index), and an end to it if the writer hangs.
+pub(crate) const LONGEST_WAIT: Duration = Duration::from_secs(120);
 
 /// How long one call for line edits goes on counting turns that have not been counted yet before it
 /// answers with what it has.
@@ -96,6 +110,7 @@ const DROP_DEADLINE: Duration = Duration::from_secs(5);
 pub struct ChatStore {
     shared: Arc<Shared>,
     rt: Handle,
+    device_id: String,
     db_path: PathBuf,
     attachment_dir: PathBuf,
     recovered: watch::Receiver<Option<RecoveryReport>>,
@@ -115,74 +130,42 @@ impl ChatStore {
         &self,
         command: memory::Command,
     ) -> Result<memory::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if command.read_only() {
-            return self
-                .request(Request::Memory { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
+        self.call(writes, bytes, Request::Memory { command, reply }, answer)
             .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::Memory { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
     }
 
-    /// Coordinated projects: reads answer at once, writes wait their turn on the writer.
+    /// Coordinated projects.
     pub(crate) async fn coordinator(
         &self,
         command: coordinator::Command,
     ) -> Result<coordinator::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if command.read_only() {
-            return self
-                .request(Request::Coordinator { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::Coordinator { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::Coordinator { command, reply },
+            answer,
+        )
+        .await
     }
 
-    /// A project's variables, sealed: reads answer at once, writes wait their turn on the writer.
+    /// A project's variables, sealed.
     pub(crate) async fn project_env(
         &self,
         command: project_env::Command,
     ) -> Result<project_env::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if command.read_only() {
-            return self
-                .request(Request::ProjectEnv { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::ProjectEnv { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::ProjectEnv { command, reply },
+            answer,
+        )
+        .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.
@@ -196,19 +179,9 @@ impl ChatStore {
         &self,
         command: setup_attempt::Command,
     ) -> Result<Option<ghost_protocol::worktree_setup::WorktreeSetupAttempt>, StoreError> {
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
         let (reply, answer) = oneshot::channel();
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(2048))
+        self.write(2048, Request::SetupAttempt { command, reply }, answer)
             .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::SetupAttempt { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
     }
     pub(crate) async fn read_setup_attempt(
         &self,
@@ -228,48 +201,30 @@ impl ChatStore {
         &self,
         command: folder_resolution::Command,
     ) -> Result<folder_resolution::Reply, StoreError> {
+        let (writes, bytes) = (command.writes(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if !command.writes() {
-            return self
-                .request(Request::FolderResolution { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::FolderResolution { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::FolderResolution { command, reply },
+            answer,
+        )
+        .await
     }
     /// The agents' model catalogs, saved as one device-only setting of this profile.
     pub(crate) async fn agent_catalogs(
         &self,
         command: agent_catalogs::Command,
     ) -> Result<Option<String>, StoreError> {
+        let (writes, bytes) = (command.writes(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if !command.writes() {
-            return self
-                .request(Request::AgentCatalogs { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::AgentCatalogs { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::AgentCatalogs { command, reply },
+            answer,
+        )
+        .await
     }
     pub(crate) fn workspace_changes(&self) -> watch::Receiver<u64> {
         self.shared.workspace_activity.subscribe()
@@ -303,30 +258,21 @@ impl ChatStore {
         &self,
         command: workspace_removal::Command,
     ) -> Result<workspace_removal::Reply, StoreError> {
+        let (writes, bytes) = (command.writes(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if !command.writes() {
-            return self
-                .request(Request::WorkspaceRemoval { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::WorkspaceRemoval { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::WorkspaceRemoval { command, reply },
+            answer,
+        )
+        .await
     }
     /// Every agent's line edits since `since` ([`line_edits`]), after counting the turns that ended
-    /// since the last call, newest first. Each pass reads on a connection of its own on a blocking
-    /// thread, never holding the writer, and saves what it counted through the FIFO; passes go on
-    /// for at most [`LINE_EDITS_COUNTING`], and turns still waiting make the answer incomplete, so
-    /// the Dashboard shows what is counted and asks again.
+    /// since the last call, newest first. Everything is read beside the writer, and each pass saves
+    /// what it counted through the line; passes go on for at most [`LINE_EDITS_COUNTING`], and turns
+    /// still waiting make the answer incomplete, so the Dashboard shows what is counted and asks
+    /// again.
     pub(crate) async fn line_edits(
         &self,
         since: Millis,
@@ -335,10 +281,11 @@ impl ChatStore {
             return Err(self.timed_out());
         }
         let complete = self.count_line_edits().await?;
-        let (reply, answer) = oneshot::channel();
         let buckets = self
-            .request(Request::ReadLineEdits { since, reply }, answer)
-            .await??;
+            .beside("Couldn't read the line edits", move |conn| {
+                line_edits::read(conn, since)
+            })
+            .await?;
         Ok(ghost_protocol::activity::LineEdits { buckets, complete })
     }
 
@@ -347,20 +294,17 @@ impl ChatStore {
     async fn count_line_edits(&self) -> Result<bool, StoreError> {
         let started = Instant::now();
         while started.elapsed() < LINE_EDITS_COUNTING {
-            let db = self.db_path.clone();
             let attachments = files::Attachments::new(self.attachment_dir.clone());
             let (counted, more) = self
-                .rt
-                .spawn_blocking(move || line_edits::count_pass(&db, &attachments))
-                .await
-                .map_err(|_| StoreError::Other("Counting line edits stopped.".into()))?
-                .map_err(|error| {
-                    StoreError::Other(format!("Couldn't count line edits: {error}"))
-                })?;
+                .beside("Couldn't count line edits", move |conn| {
+                    line_edits::count(conn, &attachments)
+                })
+                .await?;
             if !counted.is_empty() {
                 let (reply, answer) = oneshot::channel();
-                self.request(Request::SaveLineEdits { counted, reply }, answer)
-                    .await??;
+                let bytes = 256 * (1 + counted.len());
+                self.write(bytes, Request::SaveLineEdits { counted, reply }, answer)
+                    .await?;
             }
             if !more {
                 return Ok(true);
@@ -370,7 +314,7 @@ impl ChatStore {
     }
 
     /// One project's page at `now` ([`project_overview`]): its line edits counted first, as the
-    /// Dashboard's are, then everything read on a connection of its own, off the writer.
+    /// Dashboard's are, then everything read beside the writer.
     pub(crate) async fn project_overview(
         &self,
         project_id: String,
@@ -380,13 +324,11 @@ impl ChatStore {
             return Err(self.timed_out());
         }
         let complete = self.count_line_edits().await?;
-        let db = self.db_path.clone();
         let mut overview = self
-            .rt
-            .spawn_blocking(move || project_overview::read_pass(&db, &project_id, now))
-            .await
-            .map_err(|_| StoreError::Other("Reading the project stopped.".into()))?
-            .map_err(|error| StoreError::Other(format!("Couldn't read the project: {error}")))?;
+            .beside("Couldn't read the project", move |conn| {
+                project_overview::read(conn, &project_id, now)
+            })
+            .await?;
         overview.lines_complete = complete;
         Ok(overview)
     }
@@ -422,62 +364,35 @@ impl ChatStore {
         &self,
         command: worktree_setup::Command,
     ) -> Result<ghost_protocol::worktree_setup::WorktreeSetup, StoreError> {
+        let (writes, bytes) = (command.save.is_some(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if command.save.is_none() {
-            return self
-                .request(Request::WorktreeSetup { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::WorktreeSetup { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::WorktreeSetup { command, reply },
+            answer,
+        )
+        .await
     }
     pub(crate) async fn steering(&self, command: steering::Command) -> Result<(), StoreError> {
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
+        let bytes = command.bytes();
         let (reply, answer) = oneshot::channel();
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
+        self.write(bytes, Request::Steering { command, reply }, answer)
             .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::Steering { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
     }
     pub(crate) async fn conversation(
         &self,
         command: conversation::ConversationCommand,
     ) -> Result<conversation::ConversationReply, StoreError> {
+        let (writes, bytes) = (command.writes(), command.bytes());
         let (reply, answer) = oneshot::channel();
-        if !command.writes() {
-            return self
-                .request(Request::Conversation { command, reply }, answer)
-                .await?;
-        }
-        if self.is_paused() {
-            return Err(self.timed_out());
-        }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::Conversation { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(
+            writes,
+            bytes,
+            Request::Conversation { command, reply },
+            answer,
+        )
+        .await
     }
     pub(crate) async fn composer(
         &self,
@@ -497,19 +412,36 @@ impl ChatStore {
         &self,
         command: composer::ComposerCommand,
     ) -> Result<composer::ComposerReply, StoreError> {
-        if self.is_paused() {
+        let (writes, bytes) = (command.writes(), command.bytes());
+        if !writes && self.is_paused() {
             return Err(self.timed_out());
         }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
+        if let composer::ComposerCommand::Import { sha256, bytes, .. } = &command {
+            self.write_file(sha256.clone(), Arc::clone(bytes)).await;
+        }
         let (reply, answer) = oneshot::channel();
-        self.shared.push(
-            Work::Request(Request::Composer { command, reply }),
-            Some(permits),
-        );
-        answer.await.map_err(|_| StoreError::Closed)?
+        self.call(writes, bytes, Request::Composer { command, reply }, answer)
+            .await
+    }
+
+    /// Writes the file `op` brings, if it brings one, on a thread of its own, before the op stands
+    /// in the writer's line: a large one takes a while to reach the disk, and there everybody would
+    /// wait for it. What goes wrong here goes wrong again in the line, and is said there.
+    pub(crate) fn file_ahead(&self, op: &Op) -> Option<BoxFuture<'static, ()>> {
+        match op {
+            Op::PutBlob { sha256, bytes, .. } => {
+                Some(self.write_file(sha256.clone(), Arc::clone(bytes)))
+            }
+            _ => None,
+        }
+    }
+
+    fn write_file(&self, sha256: String, bytes: Arc<[u8]>) -> BoxFuture<'static, ()> {
+        let files = files::Attachments::new(self.attachment_dir.clone());
+        let written = self
+            .rt
+            .spawn_blocking(move || files.write(&sha256, &bytes).is_ok());
+        async move { drop(written.await) }.boxed()
     }
     pub(crate) async fn checkpoint_context(
         &self,
@@ -545,28 +477,21 @@ impl ChatStore {
         command: organization::OrganizationCommand,
     ) -> Result<organization::Organization, StoreError> {
         let (reply, answer) = oneshot::channel();
-        if command.is_read() {
-            if self.is_paused()
-                && let organization::OrganizationCommand::Snapshot(filter) = command
-            {
-                return self
-                    .saved(writer::SavedRead::Organization { filter, reply }, answer)
-                    .await?;
-            }
+        if self.is_paused()
+            && let organization::OrganizationCommand::Snapshot(filter) = command
+        {
             return self
-                .request(Request::Organization { command, reply }, answer)
+                .saved(writer::SavedRead::Organization { filter, reply }, answer)
                 .await?;
         }
-        let permits = tokio::time::timeout(REQUEST_TIMEOUT, self.permits(command.bytes()))
-            .await
-            .map_err(|_| self.timed_out())?
-            .ok_or(StoreError::Closed)?;
-        self.shared.push(
-            Work::Request(Request::Organization { command, reply }),
-            Some(permits),
-        );
-        // Mutations acknowledge the actual transaction, never a timeout followed by a late move.
-        answer.await.map_err(|_| StoreError::Closed)?
+        let (writes, bytes) = (!command.is_read(), command.bytes());
+        self.call(
+            writes,
+            bytes,
+            Request::Organization { command, reply },
+            answer,
+        )
+        .await
     }
     /// Moves the opened `Store` and the owner lock into the writer thread; global recovery is its
     /// first op.
@@ -596,7 +521,7 @@ impl ChatStore {
             Arc::clone(&shared),
             store,
             owner,
-            device_id,
+            device_id.clone(),
             files,
             recovered,
         );
@@ -616,124 +541,19 @@ impl ChatStore {
         let store = Arc::new(ChatStore {
             shared,
             rt,
+            device_id,
             db_path: profile.db_path(),
             attachment_dir: profile.attachments_dir(),
             recovered: recovered_rx,
         });
-        if config.leftovers {
-            store.rt.spawn(ChatStore::leftovers(Arc::downgrade(&store)));
+        if config.background {
+            let shared = || Arc::clone(&store.shared);
+            store.rt.spawn(merge::run(Arc::downgrade(&store), shared()));
+            store
+                .rt
+                .spawn(upkeep::run(Arc::downgrade(&store), shared()));
         }
         Ok(store)
-    }
-
-    /// What startup leaves for afterwards, as ordinary queued work that reads and live chats go
-    /// between: every ended turn that is not compacted yet is compacted, now and each time the
-    /// writer says one may wait, and a while in, the indexes recovery reads through are built when
-    /// they are missing. A turn too large to merge is read on a connection of its own, off the
-    /// writer, and only its text is saved through the FIFO. Ends when the store closes.
-    async fn leftovers(store: Weak<ChatStore>) {
-        let Some(this) = store.upgrade() else {
-            return;
-        };
-        this.recovered().await;
-        let shared = Arc::clone(&this.shared);
-        drop(this);
-        // The indexes wait a while: the window is asking for its first lists right now. A thread of
-        // its own keeps the time, not the runtime's clock: a timer here would be one more thing a
-        // test on paused time has to account for.
-        let delay = shared.config.index_delay;
-        if delay.is_zero() {
-            shared.set_index_due();
-        } else {
-            let due = Arc::clone(&shared);
-            let spawned = std::thread::Builder::new()
-                .name("aura-chat-indexes".into())
-                .spawn(move || {
-                    std::thread::sleep(delay);
-                    due.set_index_due();
-                });
-            if spawned.is_err() {
-                shared.set_index_due();
-            }
-        }
-        let mut indexed = false;
-        // Each turn is tried once: one that cannot be compacted must not be read again and again.
-        let mut tried: HashSet<String> = HashSet::new();
-        loop {
-            let Some(this) = store.upgrade() else {
-                return;
-            };
-            match this.compact_leftovers(&mut tried).await {
-                Ok(()) => {}
-                Err(StoreError::Closed) => return,
-                Err(error) => {
-                    tracing::warn!(%error, "could not compact the turns left from earlier; a later pass tries again");
-                }
-            }
-            if !indexed && shared.index_due() {
-                indexed = true;
-                let (reply, answer) = oneshot::channel();
-                match this
-                    .request(Request::EnsureIndexes { reply }, answer)
-                    .await
-                    .and_then(|built| built)
-                {
-                    Ok(_) => {}
-                    Err(StoreError::Closed) => return,
-                    Err(error) => {
-                        tracing::warn!(%error, "could not build the indexes recovery reads through; the next start tries again");
-                    }
-                }
-            }
-            drop(this);
-            // Woken for a turn, when the indexes are due, or because the store closed.
-            shared.leftovers.notified().await;
-        }
-    }
-
-    /// One pass of [`leftovers`](Self::leftovers) over the turns not in `tried`.
-    async fn compact_leftovers(&self, tried: &mut HashSet<String>) -> Result<(), StoreError> {
-        if self.is_paused() {
-            return Ok(());
-        }
-        let (reply, answer) = oneshot::channel();
-        let waiting = self.request(Request::Leftovers { reply }, answer).await??;
-        let limits = self.shared.config.compact;
-        for turn in waiting {
-            if !tried.insert(turn.turn_id.clone()) {
-                continue;
-            }
-            if turn.bytes <= limits.merge_limit {
-                let permit = self.reserve(256).await.map_err(|_| StoreError::Closed)?;
-                permit.send(Op::CompactTurn {
-                    chat_id: turn.chat_id,
-                    turn_id: turn.turn_id,
-                });
-                continue;
-            }
-            let db = self.db_path.clone();
-            let turn_id = turn.turn_id.clone();
-            let rows = self
-                .rt
-                .spawn_blocking(move || compact::collect_text_at(&db, &turn_id, &limits))
-                .await
-                .map_err(|_| StoreError::Other("Reading a turn's text stopped.".into()))?
-                .map_err(|error| {
-                    StoreError::Other(format!("Couldn't read a turn's text: {error}"))
-                })?;
-            let (reply, answer) = oneshot::channel();
-            self.request(
-                Request::SaveTurnText {
-                    chat_id: turn.chat_id,
-                    turn_id: turn.turn_id,
-                    rows,
-                    reply,
-                },
-                answer,
-            )
-            .await??;
-        }
-        Ok(())
     }
 
     /// Whether saving runs, is paused (with how much is unsaved), or failed.
@@ -788,8 +608,8 @@ impl ChatStore {
 
     pub async fn create_chat(&self, new: NewChat) -> Result<ChatRecord, StoreError> {
         let (reply, answer) = oneshot::channel();
-        self.request(Request::CreateChat { new, reply }, answer)
-            .await?
+        self.write(1024, Request::CreateChat { new, reply }, answer)
+            .await
     }
 
     pub async fn chats(&self) -> Result<Vec<ChatRecord>, StoreError> {
@@ -940,21 +760,100 @@ impl ChatStore {
         writer::wait_finished(&finished, deadline + CLOSE_MARGIN)
     }
 
-    /// Sends work through the FIFO and waits for its answer, both within [`REQUEST_TIMEOUT`].
+    /// One call through the FIFO: a write as [`write`](Self::write) sends it, anything else as
+    /// [`request`](Self::request) does.
+    async fn call<T: Send + 'static>(
+        &self,
+        writes: bool,
+        bytes: usize,
+        request: Request,
+        answer: oneshot::Receiver<Result<T, StoreError>>,
+    ) -> Result<T, StoreError> {
+        if writes {
+            self.write(bytes, request, answer).await
+        } else {
+            self.request(request, answer).await?
+        }
+    }
+
+    /// Sends a read of the writer's through the FIFO and waits for its answer: for as long as saving
+    /// goes on, at most [`LONGEST_WAIT`]; while it is paused, at most [`REQUEST_TIMEOUT`].
     async fn request<T: Send + 'static>(
         &self,
         request: Request,
         answer: oneshot::Receiver<T>,
     ) -> Result<T, StoreError> {
         let started = tokio::time::Instant::now();
-        let permits = match tokio::time::timeout(REQUEST_TIMEOUT, self.permits(256)).await {
-            Ok(Some(permits)) => permits,
-            Ok(None) => return Err(StoreError::Closed),
-            Err(_) => return Err(self.timed_out()),
-        };
+        let permits = self.room(256).await?;
         self.shared.push(Work::Request(request), Some(permits));
         let left = REQUEST_TIMEOUT.saturating_sub(started.elapsed());
         self.wait(answer, left).await
+    }
+
+    /// Sends a write of about `bytes` through the FIFO and waits for what became of it. Once it is in
+    /// the line it is carried out, so nothing gives up on it: a caller must never hear "not saved"
+    /// about something that is saved a moment later.
+    async fn write<T: Send + 'static>(
+        &self,
+        bytes: usize,
+        request: Request,
+        answer: oneshot::Receiver<Result<T, StoreError>>,
+    ) -> Result<T, StoreError> {
+        self.enqueue(bytes, request).await?;
+        // On a thread that may block, like every wait for the writer ([`writer::await_reply_while`]).
+        self.rt
+            .spawn_blocking(move || answer.blocking_recv())
+            .await
+            .map_err(|_| StoreError::Closed)?
+            .map_err(|_| StoreError::Closed)?
+    }
+
+    /// Waits for the answer to an op the caller put in the line itself, by the same rule as a read:
+    /// for as long as saving goes on.
+    pub(crate) async fn answer<T: Send + 'static>(
+        &self,
+        answer: oneshot::Receiver<T>,
+    ) -> Result<T, StoreError> {
+        self.wait(answer, REQUEST_TIMEOUT).await
+    }
+
+    /// Puts a write in the line, unless saving is paused or the line stays full.
+    async fn enqueue(&self, bytes: usize, request: Request) -> Result<(), StoreError> {
+        if self.is_paused() {
+            return Err(self.timed_out().refused());
+        }
+        let permits = self.room(bytes).await.map_err(StoreError::refused)?;
+        self.shared.push(Work::Request(request), Some(permits));
+        Ok(())
+    }
+
+    /// Room for about `bytes` in the FIFO, waited for like an answer.
+    async fn room(&self, bytes: usize) -> Result<Permits, StoreError> {
+        let permits = self.permits(bytes);
+        tokio::pin!(permits);
+        let started = tokio::time::Instant::now();
+        loop {
+            match tokio::time::timeout(REQUEST_TIMEOUT, &mut permits).await {
+                Ok(permits) => return permits.ok_or(StoreError::Closed),
+                Err(_) if !self.is_paused() && started.elapsed() < LONGEST_WAIT => {}
+                Err(_) => return Err(self.timed_out()),
+            }
+        }
+    }
+
+    /// Reads on a connection beside the writer, on a thread that may block; `what` begins the
+    /// sentence a failure is told with.
+    async fn beside<T: Send + 'static>(
+        &self,
+        what: &'static str,
+        read: impl FnOnce(&readers::Reader) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let (readers, db) = (Arc::clone(&self.shared.readers), self.db_path.clone());
+        self.rt
+            .spawn_blocking(move || readers.open(&db).and_then(|reader| read(&reader)))
+            .await
+            .map_err(|_| StoreError::Other(format!("{what}.")))?
+            .map_err(|error| readers::error(what, &error))
     }
 
     /// Sends a read to the second channel and waits for its answer.
@@ -972,10 +871,9 @@ impl ChatStore {
         answer: oneshot::Receiver<T>,
         limit: Duration,
     ) -> Result<T, StoreError> {
-        // While the writer recovers or builds an index, the answer is late, not lost.
-        let settling = || self.shared.is_settling();
-        match await_reply_while(&self.rt, answer, limit, SETTLING_LIMIT.max(limit), settling).await
-        {
+        // While saving goes on, the answer is late, not lost.
+        let saving = || !self.is_paused();
+        match await_reply_while(&self.rt, answer, limit, LONGEST_WAIT.max(limit), saving).await {
             Ok(value) => Ok(value),
             Err(WaitError::Gone) => Err(StoreError::Closed),
             Err(WaitError::TimedOut) => Err(self.timed_out()),
@@ -1370,11 +1268,15 @@ pub struct RecoveryReport {
 pub enum StoreError {
     #[error("The disk is full, so Ghost paused saving. Free some space, then try again.")]
     DiskFull,
-    #[error("The database is busy.")]
+    /// A read got no answer in time.
+    #[error("Saving takes longer than usual.")]
     Busy,
-    #[error("Ghost's database is closed.")]
+    /// A write was turned away: nothing of it was saved, and nothing of it will be.
+    #[error("This was not saved. Try again.")]
+    Refused,
+    #[error("Ghost's storage is closed.")]
     Closed,
-    #[error("Ghost's database is damaged: {0}")]
+    #[error("Ghost's saved data is damaged: {0}")]
     Damaged(String),
     /// A blob that is not available, and the sentence that says why: "The full output is no longer
     /// available." for a file that is gone, "The full output isn't saved yet because the disk is
@@ -1386,13 +1288,25 @@ pub enum StoreError {
     Other(String),
 }
 
+impl StoreError {
+    /// The same failure as a write tells it: what took too long was not saved.
+    pub(crate) fn refused(self) -> StoreError {
+        match self {
+            StoreError::Busy => StoreError::Refused,
+            other => other,
+        }
+    }
+}
+
 /// The writer thread is gone: nothing more will be saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("Ghost's database is closed.")]
+#[error("Ghost's storage is closed.")]
 pub struct StoreClosed;
 
 #[cfg(test)]
 mod tests {
+    mod passes;
+
     use std::path::Path;
     use std::time::Duration;
 
@@ -1663,6 +1577,7 @@ mod tests {
             },
         )
         .await;
+        assert!(store.barrier().await);
         let recorded = store.line_edits(0).await.expect("recorded");
         assert_eq!(
             recorded
@@ -1717,6 +1632,65 @@ mod tests {
                 .expect("typed draft"),
             input
         );
+    }
+
+    /// A large file takes a while to reach the disk, and in the writer's line everybody would wait
+    /// for it: it is there before its row stands in line, whoever brings it.
+    #[tokio::test]
+    async fn a_file_is_written_before_its_row_stands_in_line() {
+        let fixture = start(WriterConfig::STANDARD);
+        let store = Arc::new(fixture.store);
+        let chat = new_chat(&store).await;
+        let dir = fixture.profile.attachments_dir();
+        let held = hold(&store);
+        let bytes = Arc::<[u8]>::from(vec![b'x'; 300_000]);
+        let output = sha(&bytes);
+        let put = Op::PutBlob {
+            sha256: output.clone(),
+            mime: "text/plain".into(),
+            bytes,
+        };
+        store.file_ahead(&put).expect("it brings a file").await;
+        assert!(dir.join(&output).is_file(), "the writer is still busy");
+        assert!(
+            store
+                .file_ahead(&Op::TouchChat {
+                    chat_id: chat.id.clone(),
+                    at: 1
+                })
+                .is_none()
+        );
+        // The writer looks again: a cleanup may just have removed the same file.
+        std::fs::remove_file(dir.join(&output)).expect("remove");
+        send(&store, put).await;
+
+        let bytes = Arc::<[u8]>::from(vec![b'y'; 300_000]);
+        let document = sha(&bytes);
+        let import = tokio::spawn({
+            let (store, sha256) = (Arc::clone(&store), document.clone());
+            async move {
+                store
+                    .composer(composer::ComposerCommand::Import {
+                        chat_id: chat.id,
+                        name: "notes.txt".into(),
+                        mime: "text/plain".into(),
+                        sha256,
+                        bytes,
+                    })
+                    .await
+            }
+        });
+        let there = tokio::time::timeout(Duration::from_secs(20), async {
+            while !dir.join(&document).is_file() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        });
+        there.await.expect("the document is on the disk");
+        assert!(!import.is_finished(), "its row still waits in line");
+        drop(held);
+        import.await.expect("join").expect("saved");
+        assert!(dir.join(&output).is_file());
+        assert!(store.shutdown(Duration::from_secs(10)).await);
     }
 
     #[tokio::test]
@@ -2723,8 +2697,12 @@ mod tests {
         assert_eq!(timings.indexes_ms, None);
     }
 
-    /// A chat with one turn left running, holding a streamed answer of about 2 KiB.
+    /// A chat with a turn `t` left running, holding a streamed answer of about 2 KiB.
     fn interrupted_turn(store: &Store) -> String {
+        interrupted_turn_in(store, "t")
+    }
+
+    fn interrupted_turn_in(store: &Store, turn: &str) -> String {
         let chat = rows::create_chat(
             store.conn(),
             &NewChat {
@@ -2740,15 +2718,15 @@ mod tests {
             .conn()
             .execute(
                 "INSERT INTO turns (id, chat_id, seq, status, started_at, device_id, first_event_seq) \
-                 VALUES ('t', ?1, 1, 'running', 1, 'dev', 0)",
-                params![chat.id],
+                 VALUES (?2, ?1, 1, 'running', 1, 'dev', 0)",
+                params![chat.id, turn],
             )
             .expect("turn");
         let rows: Vec<EventRow> = (0..40)
             .map(|seq| {
                 event_row(
                     seq,
-                    Some("t"),
+                    Some(turn),
                     &GhostEvent::MessageDelta {
                         message_id: "t.m1".into(),
                         text: "streamed ".into(),
@@ -2820,8 +2798,8 @@ mod tests {
     #[tokio::test]
     async fn the_pass_after_startup_compacts_what_recovery_left() {
         let config = WriterConfig {
-            leftovers: true,
-            index_delay: Duration::ZERO,
+            background: true,
+            settle_after: Duration::ZERO,
             compact: compact::CompactLimits {
                 inline_limit: 200,
                 ..compact::CompactLimits::STANDARD
@@ -2876,9 +2854,9 @@ mod tests {
     #[tokio::test]
     async fn a_turn_too_large_to_merge_is_read_off_the_writer() {
         let config = WriterConfig {
-            leftovers: true,
+            background: true,
             // The indexes stay unbuilt here: the turn is compacted without them.
-            index_delay: Duration::from_secs(3_600),
+            settle_after: Duration::from_secs(3_600),
             compact: compact::CompactLimits {
                 inline_limit: 200,
                 merge_limit: 300,
@@ -2980,8 +2958,8 @@ mod tests {
             .and_then(|count| count.parse().ok())
             .unwrap_or(300_000);
         let config = WriterConfig {
-            leftovers: true,
-            index_delay: Duration::from_millis(200),
+            background: true,
+            settle_after: Duration::from_millis(200),
             ..WriterConfig::STANDARD
         };
         let dir = tempfile::tempdir().expect("tempdir");
@@ -3273,15 +3251,15 @@ mod tests {
                 .expect("chat");
             let tx = store.conn_mut().transaction().expect("tx");
             assert!(
-                compact::apply(
+                merge::inline(
                     &tx,
                     &chat,
                     "t1",
-                    "dev",
                     &compact::CompactLimits::STANDARD,
+                    &merge::Cuts::default(),
                     9
                 )
-                .expect("compact")
+                .expect("merge")
             );
             std::process::abort();
         }

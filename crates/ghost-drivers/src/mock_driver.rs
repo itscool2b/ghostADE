@@ -1453,18 +1453,13 @@ fn tool_update(id: &str, status: ToolStatus, output: String) -> ToolUpdate {
     ToolUpdate {
         tool_call_id: id.into(),
         status: Some(status),
-        title: None,
-        kind: None,
-        locations: None,
-        raw_input: None,
-        tool_name: None,
         content: (!output.is_empty()).then(|| {
             vec![ToolContent::Text {
                 text: output,
                 truncated: None,
             }]
         }),
-        truncated: None,
+        ..ToolUpdate::default()
     }
 }
 

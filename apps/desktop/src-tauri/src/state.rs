@@ -403,7 +403,7 @@ impl AppState {
         let Some(chats) = self.chats() else {
             return Err(AppError::new(
                 AppErrorCode::AcknowledgeFailed,
-                "Could not dismiss the notice: the database is closed.",
+                "Could not dismiss the notice: Ghost's storage is closed.",
             ));
         };
         match chats

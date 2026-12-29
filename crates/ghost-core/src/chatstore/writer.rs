@@ -22,7 +22,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use ghost_protocol::session::{BlobText, HistoryPage, PauseReason, StorageState, StorageStatus};
@@ -32,11 +32,14 @@ use tokio::runtime::Handle;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use super::blobs::{self, BLOB_GONE, BLOB_UNSAVED};
-use super::compact::{self, CompactLimits};
+use super::compact::CompactLimits;
+use super::readers::Readers;
 use super::recover::{self, Scope};
+#[cfg(test)]
+use super::test_support::queries;
 use super::{
     AgentSessionPatch, AgentSessionRow, ChatLoad, ChatRecord, EventRow, NewChat, Op, QueuedRow,
-    RecoveryReport, StoreError, TitleSource, TurnEnd, TurnRow, history, rows,
+    RecoveryReport, StoreError, TitleSource, TurnEnd, TurnRow, history, merge, rows, upkeep,
 };
 use crate::error::CoreError;
 use crate::fsutil;
@@ -45,7 +48,14 @@ use crate::store::{Store, is_damage};
 use crate::time::now_millis;
 
 /// The status a damaged database shows.
-const DAMAGED: &str = "Ghost's database is damaged. Restart Ghost to repair it; recent messages are kept in a recovery file.";
+const DAMAGED: &str = "Ghost's saved data is damaged. Restart Ghost to repair it; recent messages are kept in a recovery file.";
+
+/// What a read that panicked answers.
+const READ_FAILED: &str = "Ghost couldn't read this because of an internal error.";
+
+/// How long closing waits for the reads beside the writer to end. They are stopped in the middle of
+/// their statement, so this only has to cover what one does between two of them.
+const READERS_LIMIT: Duration = Duration::from_secs(1);
 
 /// The writer's limits and timers (appendix A); tests shrink them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,19 +75,19 @@ pub(crate) struct WriterConfig {
     /// A database busy this long pauses saving.
     pub(crate) busy_pause_after: Duration,
     pub(crate) compact: CompactLimits,
-    /// Whether the store's pass after startup runs ([`super::ChatStore`]'s leftovers).
-    pub(crate) leftovers: bool,
-    /// How long after startup that pass builds the indexes recovery reads through, when they are
-    /// missing. A build visits every event, and the writer answers nothing meanwhile, so it must
-    /// not fall on the moment the window asks for its first lists.
-    pub(crate) index_delay: Duration,
+    /// Whether the store works by itself ([`super::background`]).
+    pub(crate) background: bool,
+    /// How long after startup the indexes recovery reads through are built, when they are missing,
+    /// and the upkeep begins. A build visits every event, and the writer answers nothing meanwhile,
+    /// so it must not fall on the moment the window asks for its first lists.
+    pub(crate) settle_after: Duration,
 }
 
 impl WriterConfig {
     /// FIFO 1,024 ops and 32 MiB; batches of 256 ops or 4 MiB; disk-full retry 5 s; busy backoff
-    /// 100 ms to 2 s, paused after 10 s; the pass after startup runs, and builds missing indexes
-    /// 15 s in. This crate's own tests leave the pass off unless they ask for it: they place every
-    /// op of a batch themselves, and its requests would land between them.
+    /// 100 ms to 2 s, paused after 10 s; the store works by itself, and settles 15 s in. This
+    /// crate's own tests leave that off unless they ask for it: they place every op of a batch
+    /// themselves, and its requests would land between them.
     pub(crate) const STANDARD: WriterConfig = WriterConfig {
         fifo_ops: 1024,
         fifo_bytes: 32 * 1024 * 1024,
@@ -88,19 +98,27 @@ impl WriterConfig {
         busy_backoff_max: Duration::from_secs(2),
         busy_pause_after: Duration::from_secs(10),
         compact: CompactLimits::STANDARD,
-        leftovers: !cfg!(test),
-        index_delay: Duration::from_secs(15),
+        background: !cfg!(test),
+        settle_after: Duration::from_secs(15),
     };
 }
+
+/// When a turn of the writer takes longer than this, the log says so: everybody else waited.
+const LONG_TURN: Duration = Duration::from_millis(250);
 
 /// A duration that is not known yet.
 const NOT_TIMED: u64 = u64::MAX;
 
-/// Milliseconds since `started`, for a log line or a timing.
-fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis())
+/// Whole milliseconds, for a log line or a timing.
+fn millis(took: Duration) -> u64 {
+    u64::try_from(took.as_millis())
         .unwrap_or(u64::MAX)
         .min(NOT_TIMED - 1)
+}
+
+/// Milliseconds since `started`.
+fn elapsed_ms(started: Instant) -> u64 {
+    millis(started.elapsed())
 }
 
 /// What the store and the writer share.
@@ -118,21 +136,61 @@ pub(crate) struct Shared {
     pub(crate) bytes: Arc<Semaphore>,
     pub(crate) status: watch::Sender<StorageStatus>,
     paused: AtomicBool,
-    /// The writer is at work it knows to be long (startup recovery, building an index). A caller
-    /// waiting for an answer keeps waiting meanwhile, instead of reading the database as busy.
-    settling: AtomicBool,
-    /// Wakes the store's pass over ended turns that are not compacted yet.
-    pub(crate) leftovers: tokio::sync::Notify,
-    /// The indexes recovery reads through may be built now ([`WriterConfig::index_delay`] passed).
-    index_due: AtomicBool,
+    /// The connections beside the writer.
+    pub(crate) readers: Arc<Readers>,
+    /// Wakes the pass that merges finished turns ([`super::merge`]).
+    pub(crate) merging: tokio::sync::Notify,
+    /// Where pages cut turns that are still to be merged.
+    pub(crate) cuts: merge::Cuts,
+    /// Wakes the store's upkeep ([`super::upkeep`]).
+    pub(crate) upkeep: tokio::sync::Notify,
     /// How long startup recovery took, and building recovery's indexes when this start built any,
     /// in milliseconds; [`NOT_TIMED`] until then.
     recovery_ms: AtomicU64,
     indexes_ms: AtomicU64,
     pub(crate) config: WriterConfig,
+    /// What took longest in the writer's current turn, and how long.
+    longest: Mutex<(&'static str, Duration)>,
     /// Tests: transactions committed for batches.
     #[cfg(test)]
     pub(crate) commits: std::sync::atomic::AtomicU64,
+    /// Tests: what the longest piece of work of each kind took, by SQLite's own count.
+    #[cfg(test)]
+    pub(crate) costs: Mutex<std::collections::BTreeMap<&'static str, queries::Cost>>,
+}
+
+/// One piece of the writer's work, from its start to its end.
+struct Piece<'a> {
+    shared: &'a Shared,
+    name: &'static str,
+    started: Instant,
+}
+
+impl Drop for Piece<'_> {
+    fn drop(&mut self) {
+        let took = self.started.elapsed();
+        let mut longest = self
+            .shared
+            .longest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if took > longest.1 {
+            *longest = (self.name, took);
+        }
+        #[cfg(test)]
+        {
+            let cost = queries::end();
+            let mut costs = self
+                .shared
+                .costs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let most = costs.entry(self.name).or_default();
+            if cost.steps >= most.steps {
+                *most = cost;
+            }
+        }
+    }
 }
 
 struct Queue {
@@ -236,26 +294,20 @@ pub(crate) enum Request {
         counted: Vec<super::line_edits::Counted>,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
-    ReadLineEdits {
-        since: ghost_protocol::Millis,
-        reply: oneshot::Sender<Result<Vec<ghost_protocol::activity::LineEditBucket>, StoreError>>,
+    /// Builds the indexes recovery reads through where they are missing
+    /// ([`recover::ensure_indexes`]).
+    EnsureIndexes,
+    /// One small step of merging a finished turn, worked out for these cuts.
+    Merge {
+        turn: merge::Turn,
+        step: merge::Step,
+        cuts: Vec<u32>,
+        reply: oneshot::Sender<Result<merge::Went, StoreError>>,
     },
-    /// Every ended turn not compacted yet ([`compact::leftovers`]).
-    Leftovers {
-        reply: oneshot::Sender<Result<Vec<compact::Leftover>, StoreError>>,
-    },
-    /// Builds the indexes recovery reads through ([`recover::ensure_indexes`]); answers how many
-    /// it built.
-    EnsureIndexes {
-        reply: oneshot::Sender<Result<u32, StoreError>>,
-    },
-    /// Stores the full-text rows read off the writer for a turn too large to merge
-    /// ([`compact::save_text`]); answers whether it compacted the turn.
-    SaveTurnText {
-        chat_id: String,
-        turn_id: String,
-        rows: Vec<compact::FtsRow>,
-        reply: oneshot::Sender<Result<bool, StoreError>>,
+    /// One small step of the upkeep.
+    Upkeep {
+        step: upkeep::Step,
+        reply: oneshot::Sender<Result<upkeep::Done, StoreError>>,
     },
     Conversation {
         command: super::conversation::ConversationCommand,
@@ -339,6 +391,22 @@ pub(crate) enum SavedRead {
     /// Tests: runs on the writer's store between retries (to free "disk space").
     #[cfg(test)]
     WithStore(Box<dyn FnOnce(&mut Store) + Send>),
+}
+
+impl SavedRead {
+    fn name(&self) -> &'static str {
+        match self {
+            SavedRead::Search { .. } => "saved_search",
+            SavedRead::CheckpointContext { .. } => "saved_checkpoint_context",
+            SavedRead::Organization { .. } => "saved_organization",
+            SavedRead::Chats { .. } => "saved_chats",
+            SavedRead::ReadBlob { .. } => "saved_blob",
+            SavedRead::Page { .. } => "saved_page",
+            SavedRead::LoadChat { .. } => "saved_load_chat",
+            #[cfg(test)]
+            SavedRead::WithStore(_) => "test",
+        }
+    }
 }
 
 /// Test-only work items.
@@ -595,10 +663,8 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
-        Work::Request(Request::SaveTurnText { rows, .. }) => rows
-            .iter()
-            .map(|row| row.text.len().saturating_add(row.message_id.len()))
-            .fold(256, usize::saturating_add),
+        Work::Request(Request::Merge { step, .. }) => step.bytes(),
+        Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
         Work::Request(_) => 256,
         #[cfg(test)]
         Work::Test(_) => 256,
@@ -635,15 +701,18 @@ impl Shared {
             bytes: Arc::new(Semaphore::new(config.fifo_bytes)),
             status: watch::Sender::new(StorageStatus::default()),
             paused: AtomicBool::new(false),
-            // From the start: startup recovery is the writer's first op.
-            settling: AtomicBool::new(true),
-            leftovers: tokio::sync::Notify::new(),
-            index_due: AtomicBool::new(false),
+            readers: Arc::default(),
+            merging: tokio::sync::Notify::new(),
+            cuts: merge::Cuts::default(),
+            upkeep: tokio::sync::Notify::new(),
             recovery_ms: AtomicU64::new(NOT_TIMED),
             indexes_ms: AtomicU64::new(NOT_TIMED),
             config,
+            longest: Mutex::default(),
             #[cfg(test)]
             commits: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            costs: Mutex::default(),
         }
     }
 
@@ -665,8 +734,8 @@ impl Shared {
             let _ = waiter.send(false);
         }
         self.paused.store(false, Ordering::Release);
-        self.set_settling(false);
-        self.leftovers.notify_one();
+        self.readers.begin_close();
+        self.wake();
         self.status.send_replace(StorageStatus {
             state: StorageState::Failed {
                 message: "Ghost stopped saving because of an internal error. Restart Ghost.".into(),
@@ -676,33 +745,63 @@ impl Shared {
     }
 
     fn lock(&self) -> MutexGuard<'_, Queue> {
-        self.queue
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
     }
 
-    /// Whether the writer is at work it knows to be long.
-    pub(crate) fn is_settling(&self) -> bool {
-        self.settling.load(Ordering::Acquire)
+    /// Times one piece of the writer's work until what this returns is dropped.
+    fn piece(&self, name: &'static str) -> Piece<'_> {
+        #[cfg(test)]
+        queries::begin();
+        Piece {
+            shared: self,
+            name,
+            started: Instant::now(),
+        }
     }
 
-    fn set_settling(&self, settling: bool) {
-        self.settling.store(settling, Ordering::Release);
+    /// Ends a turn of the writer that began then, and says so when it took long.
+    fn turned(&self, started: Instant) {
+        let (work, took) =
+            std::mem::take(&mut *self.longest.lock().unwrap_or_else(PoisonError::into_inner));
+        if started.elapsed() >= LONG_TURN {
+            tracing::warn!(
+                elapsed_ms = elapsed_ms(started),
+                work,
+                work_ms = millis(took),
+                waiting = self.lock().items.len(),
+                "saving took long"
+            );
+        }
     }
 
-    /// Whether the indexes recovery reads through may be built now.
-    pub(crate) fn index_due(&self) -> bool {
-        self.index_due.load(Ordering::Acquire)
+    /// Wakes everything the store does by itself.
+    fn wake(&self) {
+        self.merging.notify_one();
+        self.upkeep.notify_one();
     }
 
-    /// Says the indexes may be built, and wakes the pass that builds them.
-    pub(crate) fn set_index_due(&self) {
-        self.index_due.store(true, Ordering::Release);
-        self.leftovers.notify_one();
+    /// A while after startup ([`WriterConfig::settle_after`]), builds the indexes recovery reads
+    /// through where they are missing, and has the upkeep go on with what an earlier run left. A
+    /// thread of its own keeps the time, not the runtime's clock: a timer there would be one more
+    /// thing a test on paused time has to account for.
+    fn settle(self: &Arc<Self>) {
+        let shared = Arc::clone(self);
+        let settled = move || {
+            if shared.readers.rest(shared.config.settle_after) {
+                shared.push(Work::Request(Request::EnsureIndexes), None);
+                shared.upkeep.notify_one();
+            }
+        };
+        let spawned = std::thread::Builder::new()
+            .name("ghost-chat-settle".into())
+            .spawn(settled);
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "the store tidies up at the next start");
+        }
     }
 
     /// How long startup recovery took and, when this start built recovery's indexes, how long
@@ -735,7 +834,7 @@ impl Shared {
         let mut queue = self.lock();
         if queue.finished.is_some() {
             drop(queue);
-            tracing::warn!(op = %work_name(&work), "Ghost's database is closed; an op arrived after shutdown and was dropped");
+            tracing::warn!(op = %work_name(&work), "the store is closed; an op arrived after shutdown and was dropped");
             return;
         }
         let ticket = queue.pending.ticket(&work);
@@ -779,6 +878,8 @@ impl Shared {
         // New reservations fail from now on; sends that already hold room still arrive.
         self.count.close();
         self.bytes.close();
+        // What reads or rests beside the writer stops now: closing must not wait for it.
+        self.readers.begin_close();
         self.wake.notify_one();
     }
 
@@ -833,10 +934,9 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Chats { .. }) => "chats",
         Work::Request(Request::Search { .. }) => "search",
         Work::Request(Request::SaveLineEdits { .. }) => "save_line_edits",
-        Work::Request(Request::ReadLineEdits { .. }) => "read_line_edits",
-        Work::Request(Request::Leftovers { .. }) => "leftover_turns",
-        Work::Request(Request::EnsureIndexes { .. }) => "ensure_indexes",
-        Work::Request(Request::SaveTurnText { .. }) => "save_turn_text",
+        Work::Request(Request::EnsureIndexes) => "ensure_indexes",
+        Work::Request(Request::Merge { step, .. }) => step.name(),
+        Work::Request(Request::Upkeep { step, .. }) => step.name(),
         Work::Request(Request::LoadChat { .. }) => "load_chat",
         Work::Request(Request::ExportMarkdown { .. }) => "export_markdown",
         Work::Request(Request::ReadBlob { .. }) => "read_blob",
@@ -1026,17 +1126,29 @@ impl Writer {
 
     /// Recovery first, then work until shutdown.
     pub(crate) fn run(mut self) {
+        #[cfg(test)]
+        if let Some(store) = &self.store {
+            queries::watch(store.conn());
+        }
         let started = Instant::now();
-        let report = self.recover_all();
+        let report = {
+            let shared = Arc::clone(&self.shared);
+            let _piece = shared.piece("recovery");
+            self.recover_all()
+        };
         let elapsed = elapsed_ms(started);
         tracing::info!(elapsed_ms = elapsed, "startup recovery finished");
         self.shared.recovery_ms.store(elapsed, Ordering::Release);
-        self.shared.set_settling(false);
         self.recovered.send_replace(Some(report));
         // The turns recovery left for after startup.
-        self.shared.leftovers.notify_one();
+        self.shared.merging.notify_one();
+        if self.shared.config.background {
+            self.shared.settle();
+        }
         loop {
-            match self.next() {
+            let next = self.next();
+            let started = Instant::now();
+            match next {
                 Next::Saved(reads) => {
                     for read in reads {
                         self.serve_saved(read);
@@ -1046,10 +1158,15 @@ impl Writer {
                 Next::Retry => self.retry(),
                 Next::Shutdown(deadline) => {
                     self.finish(deadline);
-                    // Lets the store's leftovers pass see that the store closed.
-                    self.shared.leftovers.notify_one();
+                    // Lets the store's passes see that the store closed.
+                    self.shared.wake();
                     return;
                 }
+            }
+            self.shared.turned(started);
+            #[cfg(test)]
+            if let Some(store) = &self.store {
+                queries::check(store.conn());
             }
         }
     }
@@ -1109,12 +1226,12 @@ impl Writer {
                     .shared
                     .wake
                     .wait(queue)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    .unwrap_or_else(PoisonError::into_inner),
                 Some(at) => {
                     self.shared
                         .wake
                         .wait_timeout(queue, at.saturating_duration_since(Instant::now()))
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .unwrap_or_else(PoisonError::into_inner)
                         .0
                 }
             };
@@ -1284,12 +1401,13 @@ impl Writer {
         }
     }
 
-    /// Saving works again.
+    /// Saving works again, so the store's passes go on.
     fn resume(&self, stall: &Stall) {
         if stall.announced {
             self.shared.paused.store(false, Ordering::Release);
             self.shared.status.send_replace(StorageStatus::default());
             tracing::info!(reason = ?stall.reason, "saving resumed");
+            self.shared.wake();
         }
     }
 
@@ -1319,14 +1437,14 @@ impl Writer {
             return Ok(());
         }
         let Some(store) = self.store.as_mut() else {
-            return Err(Failure::Other("Ghost's database is closed".into()));
+            return Err(Failure::Other(StoreError::Closed.to_string()));
         };
         let result = commit(
             store,
             writes,
             &self.device_id,
             &self.files.attachments,
-            &self.shared.config.compact,
+            &self.shared,
         );
         #[cfg(test)]
         if result.is_ok() {
@@ -1338,13 +1456,28 @@ impl Writer {
     fn committed(&self, items: &[Item]) {
         let tickets: Vec<Ticket> = items.iter().map(|item| item.ticket.clone()).collect();
         self.shared.committed(&tickets);
-        // A turn too large to merge was left where it is (`apply`): the store's pass takes it.
+        // One too large to merge here was left where it is (`apply`): the pass takes it.
         if items
             .iter()
             .any(|item| matches!(item.work, Work::Op(Op::CompactTurn { .. })))
         {
-            self.shared.leftovers.notify_one();
+            self.shared.merging.notify_one();
         }
+    }
+
+    /// A page of saved history. Where it cuts a turn that is not merged yet, the merge is told.
+    fn page(
+        &mut self,
+        chat_id: &str,
+        before_seq: u32,
+        max_bytes: usize,
+    ) -> Result<HistoryPage, StoreError> {
+        let shared = Arc::clone(&self.shared);
+        self.read(|conn| {
+            let page = history::page(conn, chat_id, before_seq, max_bytes)?;
+            shared.cuts.note(conn, &page)?;
+            Ok(page)
+        })
     }
 
     /// Runs a read on the connection, outside any transaction.
@@ -1359,9 +1492,7 @@ impl Writer {
         match catch_unwind(AssertUnwindSafe(|| read(conn))) {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(error)) => Err(self.read_error(error)),
-            Err(_) => Err(StoreError::Other(
-                "a database read failed inside Ghost".into(),
-            )),
+            Err(_) => Err(StoreError::Other(READ_FAILED.into())),
         }
     }
 
@@ -1374,13 +1505,15 @@ impl Writer {
                 StoreError::Damaged(error.to_string())
             }
             Failure::Other(message) => StoreError::Other(message),
-            Failure::Panic => StoreError::Other("a database read failed inside Ghost".into()),
+            Failure::Panic => StoreError::Other(READ_FAILED.into()),
         }
     }
 
     /// Answers an item that ended a batch, after the batch committed.
     fn answer(&mut self, item: Item) {
         let Item { work, ticket, .. } = item;
+        let shared = Arc::clone(&self.shared);
+        let _piece = shared.piece(work_name(&work));
         match work {
             Work::Op(Op::ReadPage {
                 chat_id,
@@ -1388,8 +1521,7 @@ impl Writer {
                 max_bytes,
                 reply,
             }) => {
-                let page = self.read(|conn| history::page(conn, &chat_id, before_seq, max_bytes));
-                let _ = reply.send(page);
+                let _ = reply.send(self.page(&chat_id, before_seq, max_bytes));
             }
             Work::Op(Op::Barrier(reply)) => {
                 let _ = reply.send(());
@@ -1484,7 +1616,8 @@ impl Writer {
                 let deleting = matches!(&command, Command::Retain { candidate, .. }
                     if candidate.action != super::retention::Action::Archive);
                 let refresh = deleting || matches!(command, Command::Apply { .. });
-                let collect = deleting || matches!(command, Command::Due(_));
+                // The hourly question which chats are due also goes on with what a deletion left.
+                let tidy = matches!(command, Command::Due(_));
                 let device = self.device_id.clone();
                 let now = now_millis();
                 let result = if !command.writes() {
@@ -1504,13 +1637,8 @@ impl Writer {
                     activity.changed();
                 }
                 drop(active);
-                if collect
-                    && result.is_ok()
-                    && !matches!(self.mode, Mode::Damaged)
-                    && let Some(store) = &self.store
-                    && super::retention::collect(store.conn(), &self.files.attachments).is_err()
-                {
-                    tracing::warn!("Deferred attachment cleanup until the next pass");
+                if tidy || deleting && matches!(result, Ok(Reply::Changed(true))) {
+                    self.shared.upkeep.notify_one();
                 }
                 let _ = reply.send(result);
             }
@@ -1571,22 +1699,15 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
-            Request::ReadLineEdits { since, reply } => {
-                let _ = reply.send(self.read(|conn| super::line_edits::read(conn, since)));
-            }
-            Request::Leftovers { reply } => {
-                let _ = reply.send(self.read(compact::leftovers));
-            }
-            Request::EnsureIndexes { reply } => {
-                let result = if matches!(self.mode, Mode::Damaged) {
-                    Err(StoreError::Damaged(DAMAGED.into()))
-                } else {
-                    // One pass over every event for each missing index: callers wait it out.
-                    self.shared.set_settling(true);
-                    let started = Instant::now();
-                    let result = self.read(recover::ensure_indexes);
-                    self.shared.set_settling(false);
-                    if let Ok(built @ 1..) = result {
+            Request::EnsureIndexes if matches!(self.mode, Mode::Damaged) => {}
+            Request::EnsureIndexes => {
+                // One pass over every event for each missing index, once in the life of a profile
+                // from before them: SQLite builds one in a single go, holding the file, so callers
+                // wait it out.
+                let started = Instant::now();
+                match self.read(recover::ensure_indexes) {
+                    Ok(0) => {}
+                    Ok(built) => {
                         let elapsed = elapsed_ms(started);
                         tracing::info!(
                             built,
@@ -1595,21 +1716,39 @@ impl Writer {
                         );
                         self.shared.indexes_ms.store(elapsed, Ordering::Release);
                     }
-                    result
-                };
-                let _ = reply.send(result);
+                    Err(error) => {
+                        tracing::warn!(%error, "could not build the indexes recovery reads through; the next start tries again");
+                    }
+                }
             }
-            Request::SaveTurnText {
-                chat_id,
-                turn_id,
-                rows,
+            Request::Merge {
+                turn,
+                step,
+                cuts,
                 reply,
             } => {
                 let now = now_millis();
                 let result = if matches!(self.mode, Mode::Damaged) {
                     Err(StoreError::Damaged(DAMAGED.into()))
+                } else if self.shared.cuts.of(&turn.id) != cuts {
+                    Ok(merge::Went::Cut)
                 } else {
-                    self.write_tx(|conn| compact::save_text(conn, &chat_id, &turn_id, &rows, now))
+                    self.write_tx(|conn| merge::write(conn, &turn, &step, now))
+                        .map(|waits| match waits {
+                            true => merge::Went::On,
+                            false => merge::Went::Over,
+                        })
+                };
+                let _ = reply.send(result);
+            }
+            Request::Upkeep { step, reply } => {
+                let device = self.device_id.clone();
+                let files = self.files.attachments.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| upkeep::execute(conn, &files, &device, now, &step))
                 };
                 let _ = reply.send(result);
             }
@@ -1663,14 +1802,17 @@ impl Writer {
             Request::Composer { command, reply } => {
                 let dir = self.files.attachments.clone();
                 let now = now_millis();
-                let result = if matches!(self.mode, Mode::Damaged) {
+                let writes = command.writes();
+                let execute = |conn: &rusqlite::Connection| {
+                    super::composer::execute(conn, &dir, now, command)
+                        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+                };
+                let result = if !writes {
+                    self.read(execute)
+                } else if matches!(self.mode, Mode::Damaged) {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
-                    self.write_tx(|conn| {
-                        super::composer::execute(conn, &dir, now, command).map_err(|error| {
-                            rusqlite::Error::ToSqlConversionFailure(Box::new(error))
-                        })
-                    })
+                    self.write_tx(execute)
                 };
                 let _ = reply.send(result);
             }
@@ -1727,7 +1869,7 @@ impl Writer {
                     Some(store) => store.acknowledge_recovery(&quarantined),
                     None => Err(CoreError::Io {
                         path: self.files.backups.clone(),
-                        source: io::Error::other("Ghost's database is closed"),
+                        source: io::Error::other(StoreError::Closed.to_string()),
                     }),
                 };
                 let _ = reply.send(acknowledged);
@@ -1753,9 +1895,9 @@ impl Writer {
         settle(conn);
         match outcome {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(error)) => Err(self.read_error(error)),
+            Ok(Err(error)) => Err(self.read_error(error).refused()),
             Err(_) => Err(StoreError::Other(
-                "a database write failed inside Ghost".into(),
+                "Ghost couldn't save this because of an internal error.".into(),
             )),
         }
     }
@@ -1763,19 +1905,23 @@ impl Writer {
     /// Per-chat recovery (for an actor that died), then everything an actor needs. `None`: no such
     /// chat.
     fn load_chat(&mut self, chat_id: &str) -> Result<Option<ChatLoad>, StoreError> {
+        // Recovery adds rows, and what is left of a deleted chat is on its way out.
+        if self.read(|conn| upkeep::is_deleted(conn, chat_id))? {
+            return Ok(None);
+        }
         let mut recovered = 0;
         if !matches!(self.mode, Mode::Damaged) {
             let device = self.device_id.clone();
-            let limits = self.shared.config.compact;
+            let shared = Arc::clone(&self.shared);
             let Some(store) = self.store.as_mut() else {
                 return Err(StoreError::Closed);
             };
             let outcome = catch_unwind(AssertUnwindSafe(|| {
                 recover::recover(
                     store.conn_mut(),
-                    Scope::Chat(chat_id),
+                    Scope::Chat(chat_id, &shared.cuts),
                     &device,
-                    &limits,
+                    &shared.config.compact,
                     now_millis(),
                 )
             }));
@@ -1784,8 +1930,8 @@ impl Writer {
                 Ok(Ok(report)) => {
                     recovered = report.interrupted_turns;
                     if recovered > 0 {
-                        // A turn this ended may be too large to compact here.
-                        self.shared.leftovers.notify_one();
+                        // A turn this ended may be too large to merge here.
+                        self.shared.merging.notify_one();
                     }
                 }
                 Ok(Err(error)) => return Err(self.read_error(error)),
@@ -1836,6 +1982,8 @@ impl Writer {
 
     /// Serves a read from saved data.
     fn serve_saved(&mut self, read: SavedRead) {
+        let shared = Arc::clone(&self.shared);
+        let _piece = shared.piece(read.name());
         match read {
             SavedRead::Search {
                 query,
@@ -1890,16 +2038,14 @@ impl Writer {
                 max_bytes,
                 reply,
             } => {
-                let page = self
-                    .read(|conn| history::page(conn, &chat_id, before_seq, max_bytes))
-                    .map(|mut page| {
-                        page.unsaved_from = self
-                            .shared
-                            .lock()
-                            .pending
-                            .unsaved_from(&chat_id, before_seq);
-                        page
-                    });
+                let page = self.page(&chat_id, before_seq, max_bytes).map(|mut page| {
+                    page.unsaved_from = self
+                        .shared
+                        .lock()
+                        .pending
+                        .unsaved_from(&chat_id, before_seq);
+                    page
+                });
                 let _ = reply.send(page);
             }
             SavedRead::LoadChat { chat_id, reply } => {
@@ -1908,7 +2054,7 @@ impl Writer {
             #[cfg(test)]
             SavedRead::WithStore(run) => {
                 if let Some(store) = self.store.as_mut() {
-                    run(store);
+                    queries::unwatched(store, run);
                 }
             }
         }
@@ -2012,8 +2158,12 @@ impl Writer {
             );
         }
         drop(dropped);
-        // Closing the connection checkpoints the WAL and removes it, so the next launch sees a clean
-        // shutdown; the owner lock goes after the store.
+        // Closing the last connection checkpoints the WAL and removes it, so the next launch sees a
+        // clean shutdown: the reads beside this one have to be gone first. The owner lock goes after
+        // the store.
+        if !self.shared.readers.close(READERS_LIMIT) {
+            tracing::warn!("a read outlasted the store; the next start checks the whole database");
+        }
         drop(self.store.take());
         drop(self.owner.take());
         let waiters = {
@@ -2116,7 +2266,7 @@ fn commit(
     writes: &[Item],
     device_id: &str,
     attachments: &super::files::Attachments,
-    limits: &CompactLimits,
+    shared: &Shared,
 ) -> Result<(), Failure> {
     let conn = store.conn_mut();
     let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<(), Failure> {
@@ -2125,8 +2275,10 @@ fn commit(
             .map_err(classify)?;
         let now = now_millis();
         for item in writes {
-            apply(&tx, item, device_id, attachments, limits, now)?;
+            let _piece = shared.piece(work_name(&item.work));
+            apply(&tx, item, device_id, attachments, shared, now)?;
         }
+        let _piece = shared.piece("commit");
         tx.commit().map_err(classify)
     }));
     settle(conn);
@@ -2149,7 +2301,7 @@ fn apply(
     item: &Item,
     device_id: &str,
     attachments: &super::files::Attachments,
-    limits: &CompactLimits,
+    shared: &Shared,
     now: i64,
 ) -> Result<(), Failure> {
     let op = match &item.work {
@@ -2185,14 +2337,9 @@ fn apply(
         } => sql(rows::append_events(conn, device_id, chat_id, events)),
         Op::EndTurn(end) => sql(rows::end_turn(conn, end)),
         Op::CompactTurn { chat_id, turn_id } => {
-            // A turn too large to merge is only read for its text, all of it: the store does that
-            // on a connection of its own (its leftovers pass), so nothing waits behind it here.
-            if compact::turn_bytes(conn, turn_id).map_err(classify)? > limits.merge_limit {
-                return Ok(());
-            }
-            compact::apply(conn, chat_id, turn_id, device_id, limits, now)
-                .map(|_| ())
-                .map_err(classify)
+            // One too large to do here is left to the pass beside the writer.
+            let limits = &shared.config.compact;
+            sql(merge::inline(conn, chat_id, turn_id, limits, &shared.cuts, now).map(|_| ()))
         }
         Op::PutBlob {
             sha256,
@@ -2378,6 +2525,7 @@ pub(crate) enum WaitError {
 /// Waits for the writer's answer, at most `limit`. The wait runs on tokio's blocking pool: a real
 /// thread works meanwhile, and a blocking task keeps a paused test clock from jumping ahead, so a
 /// bound never fires early in tests on paused time.
+#[cfg(test)]
 pub(crate) async fn await_reply<T: Send + 'static>(
     rt: &Handle,
     reply: oneshot::Receiver<T>,

@@ -30,7 +30,9 @@ import {
   applyEntries,
   compactToolUpdates,
   type Entry,
+  type EventEntry,
   emptyTranscript,
+  keepLive,
   type Transcript,
   withTasks,
 } from "./transcript";
@@ -345,6 +347,8 @@ export class ChatStore {
   #expectedSeq = 0;
   /** Every applied entry, oldest first: "Load earlier" rebuilds the transcript from these. */
   #entries: Entry[] = [];
+  /** Where in `#entries` a tool at work says what it has so far (`keepLive`). */
+  readonly #running = new Map<string, number>();
   /** The oldest loaded page's cut turn. */
   #cut: string | null = null;
   /** The attach's tasks, laid over the history again whenever the transcript is rebuilt. */
@@ -606,6 +610,7 @@ export class ChatStore {
       this.#beforeSeq = history.before_seq;
     }
     this.#entries = [...entries];
+    this.#running.clear();
     this.#expectedSeq = attached.next_seq;
     this.#snapshotTasks = snapshot.tasks ?? [];
     this.#attachedEntries = this.#entries.length;
@@ -686,12 +691,12 @@ export class ChatStore {
     const events = frame.events.slice(skip);
     this.#expectedSeq = Math.max(this.#expectedSeq, frame.seq_start + frame.events.length);
     if (events.length === 0) return true;
-    const entries: Entry[] = events.map((event, index) => ({
+    const entries: EventEntry[] = events.map((event, index) => ({
       seq: frame.seq_start + skip + index,
       turnId: null,
       event,
     }));
-    this.#entries.push(...entries);
+    keepLive(this.#entries, this.#running, entries);
     let state: ChatState = {
       ...this.#state,
       transcript: applyEntries(this.#state.transcript, entries),
@@ -895,6 +900,7 @@ export class ChatStore {
       ...this.#entries.slice(0, this.#attachedEntries),
     ]);
     this.#entries = [...history, ...this.#entries.slice(this.#attachedEntries)];
+    this.#running.clear();
     this.#attachedEntries = history.length;
     // The snapshot's tasks are newer than history and older than the live frames since the attach.
     this.#set({

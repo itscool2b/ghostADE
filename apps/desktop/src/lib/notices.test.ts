@@ -16,7 +16,7 @@ const INFO: AppInfo = {
   glass: "none",
   launch: { type: "normal" },
   notices: ["Your data was upgraded from version 1 to 2."],
-  recovery_notice: "Your database was damaged, so Ghost rebuilt it.",
+  recovery_notice: "Your saved data was damaged, so Ghost rebuilt it.",
   fatal: null,
   media: true,
   media_notice: null,

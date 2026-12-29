@@ -957,17 +957,12 @@ async fn a_handoff_carries_the_failing_command_and_its_error_with_secrets_hidden
         tool(GhostEvent::ToolUpdate(ghost_protocol::ToolUpdate {
             tool_call_id: "run-1".into(),
             status: Some(ghost_protocol::ToolStatus::Completed),
-            title: None,
-            kind: None,
-            locations: None,
-            raw_input: None,
-            tool_name: None,
             content: Some(vec![ghost_protocol::ToolContent::Terminal {
                 output: "connecting\ncurl: (6) Could not resolve host: example.test\n".into(),
                 exit_code: Some(6),
                 truncated: None,
             }]),
-            truncated: None,
+            ..ghost_protocol::ToolUpdate::default()
         })),
         delta("The API call failed."),
         Step::EmitInTurn(DriverEvent::Event {

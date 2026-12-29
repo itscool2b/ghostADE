@@ -1361,13 +1361,7 @@ mod tests {
             GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: "x1".into(),
                 status: Some(ToolStatus::Failed),
-                title: None,
-                kind: None,
-                locations: None,
-                raw_input: None,
-                tool_name: None,
-                content: None,
-                truncated: None,
+                ..ToolUpdate::default()
             }),
             said("m1", "them."),
             user("u2", "Use pnpm"),
@@ -1771,14 +1765,9 @@ mod tests {
         use ghost_protocol::ToolContent;
         let holds = |raw_input, content| ToolUpdate {
             tool_call_id: "x1".into(),
-            status: None,
-            title: None,
-            kind: None,
-            locations: None,
             raw_input,
-            tool_name: None,
             content,
-            truncated: None,
+            ..ToolUpdate::default()
         };
         let with = |asked: &PermissionRequest, holds: ToolUpdate| {
             asking(&items(vec![
@@ -2371,16 +2360,11 @@ mod tests {
             GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: "m1".into(),
                 status: Some(ToolStatus::Completed),
-                title: None,
-                kind: None,
                 locations: Some(vec![ghost_protocol::ToolLocation {
                     path: "b.rs".into(),
                     line: None,
                 }]),
-                raw_input: None,
-                tool_name: None,
-                content: None,
-                truncated: None,
+                ..ToolUpdate::default()
             }),
             edit(
                 "e1",

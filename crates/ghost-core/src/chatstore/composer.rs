@@ -172,6 +172,10 @@ fn message_media(parts: Vec<PromptPart>) -> ComposerReply {
 }
 
 impl ComposerCommand {
+    pub(crate) fn writes(&self) -> bool {
+        matches!(self, Self::SaveDraft { .. } | Self::Import { .. })
+    }
+
     pub fn bytes(&self) -> usize {
         match self {
             Self::Folder { chat_id, device_id } => chat_id.len() + device_id.len() + 512,

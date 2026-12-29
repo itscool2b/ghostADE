@@ -1,12 +1,16 @@
 //! Blob files: `<profile>/attachments/<sha256>`, written `.partial`, synced and renamed, at most
 //! 64 MiB stored per blob, read back in pages that end on a character boundary.
 //!
-//! Blobs are content-addressed, so a file that already exists is never written again. The writer
-//! thread writes a blob before the op whose row names it, so no row ever names a missing file.
+//! Blobs are content-addressed, so a file that already exists is never written again. Whoever
+//! brings one writes it on a thread of its own before its op stands in the writer's line
+//! ([`super::ChatStore::file_ahead`]), for a large one takes a while and everybody waits there. The
+//! writer writes what is still missing (a cleanup may just have removed the same file) before the
+//! row that names it, so no row ever names a missing file.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ghost_protocol::session::BlobText;
 
@@ -38,18 +42,21 @@ pub(crate) fn path(dir: &Path, sha256: &str) -> Option<PathBuf> {
     is_sha256(sha256).then(|| dir.join(sha256))
 }
 
-/// Writes a blob unless its file already exists: `.partial`, synced, renamed, then the folder is
-/// synced. Returns the stored size.
+/// Writes a blob unless its file already exists: a `.partial` of its own, synced, renamed, then the
+/// folder is synced. Several threads may write the same one at once. Returns the stored size.
 pub(crate) fn write(dir: &Path, sha256: &str, bytes: &[u8]) -> io::Result<u64> {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
     let target = path(dir, sha256).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "not a sha256 content address")
     })?;
     let stored = &bytes[..bytes.len().min(MAX_BLOB_BYTES)];
-    if fs::metadata(&target).is_ok_and(|meta| meta.is_file()) {
+    let there = || fs::metadata(&target).is_ok_and(|meta| meta.is_file());
+    if there() {
         return Ok(stored.len() as u64);
     }
     fsutil::create_private_dir_all(dir).map_err(io::Error::other)?;
-    let partial = fsutil::with_suffix(&target, fsutil::PARTIAL_SUFFIX);
+    let number = WRITES.fetch_add(1, Ordering::Relaxed);
+    let partial = fsutil::with_suffix(&target, &format!(".{number}{}", fsutil::PARTIAL_SUFFIX));
     let written = (|| {
         let mut file = create_private(&partial)?;
         file.write_all(stored)?;
@@ -59,6 +66,10 @@ pub(crate) fn write(dir: &Path, sha256: &str, bytes: &[u8]) -> io::Result<u64> {
     })();
     if let Err(error) = written {
         let _ = fs::remove_file(&partial);
+        // Somebody else was faster: their file is whole, and may be open, so it stays.
+        if there() {
+            return Ok(stored.len() as u64);
+        }
         return Err(error);
     }
     fsutil::sync_dir(dir);
@@ -191,11 +202,34 @@ mod tests {
         let id = sha(bytes);
         assert_eq!(write(&attachments, &id, bytes).expect("write"), 10);
         assert_eq!(fs::read(attachments.join(&id)).expect("read"), bytes);
-        assert!(!fsutil::with_suffix(&attachments.join(&id), ".partial").exists());
+        let files = || fs::read_dir(&attachments).expect("the folder").count();
+        assert_eq!(files(), 1, "no partial file stays");
         // A second write of the same address leaves the file as it is.
         assert_eq!(write(&attachments, &id, bytes).expect("again"), 10);
         assert!(write(&attachments, "../../etc/passwd", bytes).is_err());
         assert!(write(&attachments, &id.to_uppercase(), bytes).is_err());
+        assert_eq!(files(), 1);
+    }
+
+    /// Two chats may bring the same output at once, each on a thread of its own.
+    #[test]
+    fn several_threads_may_write_the_same_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for round in 0..20u8 {
+            let bytes = vec![round; 200_000];
+            let id = sha(&bytes);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        assert_eq!(write(dir.path(), &id, &bytes).expect("write"), 200_000);
+                        // Whole from the moment it is there.
+                        assert_eq!(fs::read(dir.path().join(&id)).expect("read"), bytes);
+                    });
+                }
+            });
+        }
+        let files = fs::read_dir(dir.path()).expect("the folder").count();
+        assert_eq!(files, 20, "no partial file stays");
     }
 
     #[test]

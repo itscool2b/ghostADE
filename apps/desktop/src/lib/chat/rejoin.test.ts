@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GhostEvent, HistoryPage } from "../../bindings";
+import type { GhostEvent, HistoryPage, ToolUpdate } from "../../bindings";
 import { rejoin, reuseTranscript } from "./rejoin";
 import { compactHistory, ev, historyPage, items, numbered, sessionInfo } from "./testing";
 import { applyEntries, type Entry, type EventEntry, emptyTranscript } from "./transcript";
@@ -81,6 +81,39 @@ describe("rejoin", () => {
     ];
     const joined = rejoin(held, null, page(numbered([...first, ...second])), "t2");
     expect(seqs(joined.added)).toEqual([4, 5, 6, 7]);
+  });
+
+  it("goes by saved events where a tool is at work, for what it says on the way is no row", () => {
+    const wrote = (text: string, extra: Partial<ToolUpdate> = {}): GhostEvent =>
+      ev.toolUpdate("t2.sh", { content: [{ type: "text", text, truncated: null }], ...extra });
+    const told = numbered([
+      ...second,
+      ["t2", ev.toolCall("t2.sh", { kind: "execute" })],
+      ["t2", wrote("1", { partial: true })],
+      ["t2", wrote("1 2", { partial: true })],
+      ["t2", wrote("1 2 3")],
+      ["t2", wrote("1 2 3 4", { partial: true })],
+      ["t2", wrote("1 2 3 4 5")],
+    ]);
+    const saved = told.filter(
+      ({ event }) => event.type !== "tool_update" || event.partial !== true,
+    );
+    // Frames were lost after the first two steps on the way, and after the last one.
+    for (const [heard, news] of [
+      [6, [7, 9]],
+      [7, [7, 9]],
+      [8, [9]],
+      [9, [9]],
+      [10, []],
+    ] as const) {
+      const joined = rejoin(live(told.slice(0, heard)), "t2", page(saved), "t2");
+      expect(seqs(joined.added)).toEqual(news);
+      expect(applyEntries(emptyTranscript(), joined.entries).items.get("tool:t2.sh")).toMatchObject(
+        {
+          content: [{ text: "1 2 3 4 5" }],
+        },
+      );
+    }
   });
 
   it.each<[string, HistoryPage]>([

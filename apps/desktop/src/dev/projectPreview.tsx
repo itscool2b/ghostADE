@@ -250,7 +250,10 @@ function overviewApiOf(kind: string | null, overview: ProjectOverview): ProjectO
     read: async () => {
       if (kind === "loading") return new Promise(() => {});
       await new Promise((done) => setTimeout(done, LATE ? CORE_MS : 250));
-      if (kind === "error") throw new Error("Ghost's database is not available: the disk is full.");
+      if (kind === "error")
+        throw new Error(
+          "The disk is full, so Ghost paused saving. Free some space, then try again.",
+        );
       return overview;
     },
   };

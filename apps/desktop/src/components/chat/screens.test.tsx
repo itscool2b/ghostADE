@@ -1586,8 +1586,8 @@ describe("the banners", () => {
     expect(renderToStaticMarkup(<Banners storage={null} legal={null} />)).toBe("");
   });
 
-  it("show the database repair notice until the shell confirms its dismissal", () => {
-    const message = "Your database was damaged, so Ghost rebuilt it.";
+  it("show the repair notice until the shell confirms its dismissal", () => {
+    const message = "Your saved data was damaged, so Ghost rebuilt it.";
     const shown = renderToStaticMarkup(
       <RecoveryBannerView
         message={message}
@@ -1606,13 +1606,13 @@ describe("the banners", () => {
         message={message}
         state={{
           status: "shown",
-          problem: "Could not dismiss the notice: the database is closed.",
+          problem: "Could not dismiss the notice: Ghost's storage is closed.",
         }}
         onDismiss={noop}
       />,
     );
     expect(failed).toContain('role="alert"');
-    expect(failed).toContain("the database is closed.");
+    expect(failed).toContain("Ghost's storage is closed.".replaceAll("'", "&#x27;"));
     expect(
       renderToStaticMarkup(
         <RecoveryBannerView message={message} state={{ status: "dismissed" }} onDismiss={noop} />,
@@ -1643,14 +1643,14 @@ describe("the banners", () => {
       unsaved_bytes: 9,
     };
     const floating = renderToStaticMarkup(<Banners storage={paused} />);
-    expect(floating).toContain("database is busy");
+    expect(floating).toContain("Another program is using");
     expect(buttons(floating)).toEqual([]);
     expect(renderToStaticMarkup(<Banners storage={null} />)).toBe("");
     const items = noticeItems({
       storage: paused,
       env: { state: { state: "fallback", reason: "no PATH" }, removed: [] },
       onRetryEnv: noop,
-      recoveryNotice: "Ghost repaired its database; the damaged copy is kept.",
+      recoveryNotice: "Ghost repaired your saved data; the damaged copy is kept.",
       onRecoveryDismissed: noop,
       notices: [
         "Ghost stopped 1 agent process left running by an earlier session that ended unexpectedly.",
@@ -1667,7 +1667,7 @@ describe("the banners", () => {
       ],
     ]);
     const panel = renderToStaticMarkup(<ul>{items.map((item) => item.node)}</ul>);
-    expect(panel).toContain("database is busy");
+    expect(panel).toContain("Another program is using");
     expect(panel).toContain("(no PATH)");
     expect(panel).toContain("Ghost stopped 1 agent process");
     expect(buttons(panel).map((b) => b.label)).toEqual(["Retry", "Dismiss", "Dismiss"]);

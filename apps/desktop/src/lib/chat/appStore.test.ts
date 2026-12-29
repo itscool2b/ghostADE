@@ -75,15 +75,13 @@ describe("the app store", () => {
     const fake = new FakeTransport({
       chatsList: () =>
         unavailable-- > 0
-          ? Promise.reject(
-              new CommandError("storage_unavailable", "Ghost's database is not available."),
-            )
+          ? Promise.reject(new CommandError("storage_unavailable", "Ghost's storage is closed."))
           : Promise.resolve([chatSummary("kept", { updated_at: 1 })]),
     });
     const store = new AppStore(fake);
     store.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(store.getSnapshot().chatsError).toMatch(/not available/);
+    expect(store.getSnapshot().chatsError).toMatch(/storage is closed/);
     expect(store.getSnapshot().chats).toBeNull();
     await vi.advanceTimersByTimeAsync(CHATS_RETRY_MS[0] + CHATS_RETRY_MS[1]);
     expect(store.getSnapshot().chats?.map((chat) => chat.id)).toEqual(["kept"]);

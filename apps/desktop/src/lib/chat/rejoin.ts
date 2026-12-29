@@ -82,6 +82,8 @@ function isSaved(entry: Entry): entry is EventEntry {
     // Saved inside a turn only, and a live frame does not say whether it was.
     case "usage_updated":
       return false;
+    case "tool_update":
+      return !entry.event.partial;
     default:
       return true;
   }

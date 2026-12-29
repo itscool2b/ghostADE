@@ -7,10 +7,9 @@
 //! 2. Every running turn gets `TurnEnded { Interrupted, recovered: true }` and is marked interrupted,
 //!    ending when its last row was written; a running turn whose own `TurnEnded` row was saved (only
 //!    its `EndTurn` was lost) ends as that row says instead, and gets nothing appended.
-//! 3. Every ended turn not compacted yet is compacted, when it is small
-//!    ([`CompactLimits::inline_limit`]). A larger one is left for the store's pass after startup
-//!    ([`super::ChatStore`]'s leftovers): compacting it reads all it holds, and nothing that opens
-//!    the app or a chat may wait on that.
+//! 3. Every ended turn not merged yet is merged, when it is small ([`super::merge::inline`]). A
+//!    larger one is left for the pass beside the writer: merging it reads all it holds, and nothing
+//!    that opens the app or a chat may wait on that.
 //! 4. Every queued prompt is held: Ghost never sends a message on its own after a restart.
 //!
 //! The partial answer survives; no tool update is invented. Each chat recovers in one transaction.
@@ -29,14 +28,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use ghost_protocol::{GhostEvent, Millis, PermissionDecision, ResolvedBy, StopReason};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use super::compact::{self, CompactLimits};
-use super::{EventRow, RecoveryReport, TurnEnd, history, rows};
+use super::compact::CompactLimits;
+use super::{EventRow, RecoveryReport, TurnEnd, history, merge, rows};
 
 /// Which chats a recovery covers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Scope<'a> {
+    /// Every chat, before anybody reads one.
     All,
-    Chat(&'a str),
+    /// One chat whose actor died, and where pages cut its turns.
+    Chat(&'a str, &'a merge::Cuts),
 }
 
 /// Recovers `scope`, one transaction per chat. A chat whose recovery fails is skipped (and logged)
@@ -48,14 +49,15 @@ pub(crate) fn recover(
     limits: &CompactLimits,
     now: Millis,
 ) -> rusqlite::Result<RecoveryReport> {
-    let chats = match scope {
-        Scope::All => chats_needing_recovery(conn)?,
-        Scope::Chat(chat_id) => vec![chat_id.to_owned()],
+    let none = merge::Cuts::default();
+    let (chats, cuts) = match scope {
+        Scope::All => (chats_needing_recovery(conn)?, &none),
+        Scope::Chat(chat_id, cuts) => (vec![chat_id.to_owned()], cuts),
     };
     let mut report = RecoveryReport::default();
     for chat_id in chats {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match recover_chat(&tx, &chat_id, device_id, limits, now) {
+        match recover_chat(&tx, &chat_id, device_id, limits, cuts, now) {
             Ok(chat) => {
                 tx.commit()?;
                 report.interrupted_turns += chat.interrupted_turns;
@@ -188,7 +190,14 @@ fn chats_needing_recovery(conn: &Connection) -> rusqlite::Result<Vec<String>> {
             .filter(|(_, requests)| !requests.is_empty())
             .map(|(chat, _)| chat),
     );
-    Ok(chats.into_iter().collect())
+    // What is left of a deleted chat is on its way out ([`super::upkeep`]): nothing is added to it.
+    let mut kept = Vec::with_capacity(chats.len());
+    for chat in chats {
+        if !super::upkeep::is_deleted(conn, &chat)? {
+            kept.push(chat);
+        }
+    }
+    Ok(kept)
 }
 
 /// The kinds of request and resolution rows, as SQL.
@@ -288,18 +297,22 @@ struct OpenRequest {
     turn_id: Option<String>,
 }
 
-pub(crate) fn recover_chat(
+fn recover_chat(
     conn: &Connection,
     chat_id: &str,
     device_id: &str,
     limits: &CompactLimits,
+    cuts: &merge::Cuts,
     now: Millis,
 ) -> rusqlite::Result<RecoveryReport> {
     let mut report = RecoveryReport::default();
     let open = open_requests(conn, chat_id)?;
+    // Both searches for turns go through the index of just those: in the order of an index over all
+    // of them, SQLite would walk every turn the chat ever had.
     let running: Vec<(String, Millis)> = conn
         .prepare_cached(
-            "SELECT id, started_at FROM turns WHERE chat_id = ?1 AND status = 'running' ORDER BY first_event_seq",
+            "SELECT id, started_at FROM turns WHERE chat_id = ?1 AND status = 'running' \
+             ORDER BY +first_event_seq",
         )?
         .query_map(params![chat_id], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
@@ -373,16 +386,12 @@ pub(crate) fn recover_chat(
     let uncompacted: Vec<String> = conn
         .prepare_cached(
             "SELECT id FROM turns WHERE chat_id = ?1 AND status <> 'running' AND compacted_at IS NULL \
-             ORDER BY first_event_seq",
+             ORDER BY +first_event_seq",
         )?
         .query_map(params![chat_id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for turn_id in uncompacted {
-        if compact::turn_bytes(conn, &turn_id)? > limits.inline_limit {
-            // The store compacts it after startup, off this path.
-            continue;
-        }
-        if compact::apply(conn, chat_id, &turn_id, device_id, limits, now)? {
+        if merge::inline(conn, chat_id, &turn_id, limits, cuts, now)? {
             report.compacted_turns += 1;
         }
     }
@@ -969,7 +978,7 @@ mod tests {
 
         let odd_report = recover(
             db.store.conn_mut(),
-            Scope::Chat(&odd),
+            Scope::Chat(&odd, &merge::Cuts::default()),
             "dev",
             &CompactLimits::STANDARD,
             10,
@@ -1012,7 +1021,7 @@ mod tests {
         }
         let report = recover(
             db.store.conn_mut(),
-            Scope::Chat(&a),
+            Scope::Chat(&a, &merge::Cuts::default()),
             "dev",
             &CompactLimits::STANDARD,
             5,
@@ -1230,22 +1239,17 @@ mod tests {
             }
         );
         assert_eq!(db.events(&chat).len(), 41, "nothing merged yet");
-        let waiting = compact::leftovers(db.conn()).expect("leftovers");
+        let waiting = merge::waiting(db.conn()).expect("waiting");
         assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].turn_id, "t1");
-        assert!(waiting[0].bytes > limits.inline_limit);
+        assert_eq!(waiting[0].id, "t1");
 
         // Recovering again does not take it up either, and changes nothing.
         let again = recover(db.store.conn_mut(), Scope::All, "dev", &limits, 60).expect("again");
         assert_eq!(again, RecoveryReport::default());
 
-        let text = compact::collect_text(db.conn(), "t1", &limits).expect("text");
-        assert!(compact::save_text(db.conn(), &chat, "t1", &text, 70).expect("save"));
-        assert!(compact::leftovers(db.conn()).expect("none").is_empty());
-        assert!(
-            !compact::save_text(db.conn(), &chat, "t1", &text, 80).expect("again"),
-            "a compacted turn is left alone"
-        );
+        merge::merge(db.conn(), &chat, "t1", &limits);
+        assert!(merge::waiting(db.conn()).expect("none").is_empty());
+        assert_eq!(db.events(&chat).len(), 3, "its start, its text and its end");
         let found: i64 = db
             .conn()
             .query_row(

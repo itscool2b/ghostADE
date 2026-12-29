@@ -27,19 +27,19 @@ pub enum CoreError {
         source: serde_json::Error,
     },
 
-    #[error("Database error: {0}")]
+    #[error("Something went wrong with Ghost's saved data: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
     /// A database of a removed Ghost account (see `store/encrypted.rs`). It is never opened,
     /// repaired or replaced.
     #[error(
-        "The database at {path} is encrypted for a Ghost account, which this version no longer opens. It was left as it is."
+        "The saved data at {path} is encrypted for a Ghost account, which this version no longer opens. It was left as it is."
     )]
     EncryptedDatabase { path: PathBuf },
 
     /// The backup taken before a migration failed. The migration is not attempted without one.
     #[error(
-        "Could not back up the database to {path} before upgrading it, so it was left unchanged: {source}"
+        "Could not copy your saved data to {path} before upgrading it, so it was left unchanged: {source}"
     )]
     Backup {
         path: PathBuf,
@@ -48,12 +48,12 @@ pub enum CoreError {
     },
 
     /// A migration failed and was rolled back, or the stored schema version is unusable.
-    #[error("Could not upgrade the database, so it was left unchanged: {0}")]
+    #[error("Could not upgrade your saved data, so it was left unchanged: {0}")]
     Migration(String),
 
     /// The database was written by a newer Ghost. Nothing was written to it.
     #[error(
-        "This data was saved by a newer version of Ghost (database version {found}; this version reads up to {supported}). Update Ghost to open it."
+        "This data was saved by a newer version of Ghost (data version {found}; this version reads up to {supported}). Update Ghost to open it."
     )]
     SchemaTooNew { found: u32, supported: u32 },
 
@@ -207,7 +207,7 @@ mod tests {
         };
         assert_eq!(
             too_new.to_string(),
-            "This data was saved by a newer version of Ghost (database version 3; this version reads up to 1). Update Ghost to open it."
+            "This data was saved by a newer version of Ghost (data version 3; this version reads up to 1). Update Ghost to open it."
         );
 
         assert_eq!(

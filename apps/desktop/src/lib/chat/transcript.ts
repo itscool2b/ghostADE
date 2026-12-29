@@ -271,13 +271,46 @@ export function compactToolUpdates(entries: readonly Entry[]): Entry[] {
       folded.push(entry);
       continue;
     }
-    const merged: Record<string, unknown> = { ...first.event };
-    for (const [field, value] of Object.entries(event)) {
-      if (value !== null && value !== undefined) merged[field] = value;
-    }
-    folded[at] = { ...first, event: merged as GhostEvent };
+    folded[at] = { ...first, event: withUpdate(first.event, event) };
   }
   return folded;
+}
+
+/** `update` with the fields a later one of the same tool sets. */
+function withUpdate(update: GhostEvent, later: GhostEvent): GhostEvent {
+  const merged: Record<string, unknown> = { ...update };
+  for (const [field, value] of Object.entries(later)) {
+    if (value !== null && value !== undefined) merged[field] = value;
+  }
+  return merged as GhostEvent;
+}
+
+/**
+ * Adds what live frames bring to `entries`, which are kept for when the transcript is made anew. A
+ * tool at work repeats all it has so far with every piece of it, up to twenty times a second, and
+ * none of that is saved (`ToolUpdate.partial`): what it says between two saved updates is one entry
+ * here. `running` knows where that is, by tool; it starts empty whenever `entries` is made anew.
+ */
+export function keepLive(
+  entries: Entry[],
+  running: Map<string, number>,
+  fresh: readonly EventEntry[],
+): void {
+  for (const entry of fresh) {
+    const { event } = entry;
+    if (event.type === "tool_call" || (event.type === "tool_update" && !event.partial)) {
+      running.delete(event.tool_call_id);
+    } else if (event.type === "tool_update") {
+      const at = running.get(event.tool_call_id);
+      const held = at === undefined ? undefined : entries[at];
+      if (at !== undefined && held !== undefined && "event" in held) {
+        entries[at] = { ...held, event: withUpdate(held.event, event) };
+        continue;
+      }
+      running.set(event.tool_call_id, entries.length);
+    }
+    entries.push(entry);
+  }
 }
 
 /** The reducer for one event: `(model, seq, turnId, event) -> model`. */

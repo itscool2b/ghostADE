@@ -25,7 +25,7 @@ describe("dismiss", () => {
 
   it("keeps the notice, with the reason, when the shell fails", async () => {
     const states: DismissState[] = [];
-    const reason = "Could not dismiss the notice: the database is closed.";
+    const reason = "Could not dismiss the notice: Ghost's storage is closed.";
     await dismiss(
       () => Promise.reject(new CommandError("acknowledge_failed", reason)),
       (state) => states.push(state),

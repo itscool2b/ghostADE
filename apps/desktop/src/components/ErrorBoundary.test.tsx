@@ -20,12 +20,7 @@ it("makes a report of an error with where it was thrown, once, and not without e
 
 it("a startup failure keeps its own advice; a window failure offers what can be done here", () => {
   const startup = renderToStaticMarkup(
-    <ErrorScreen
-      title="Ghost could not start"
-      message="The database is locked."
-      dataDir={null}
-      os=""
-    />,
+    <ErrorScreen title="Ghost could not start" message="A file is locked." dataDir={null} os="" />,
   );
   expect(startup).toContain("Fix the problem above, then quit and reopen Ghost.");
   expect(startup).not.toContain("error-actions");

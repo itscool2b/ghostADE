@@ -168,7 +168,7 @@ fn boot_selected(root: ghost_core::Result<DataRoot>, selected: Option<Profile>) 
                 match store.check_integrity() {
                     Ok(ghost_core::store::Integrity::Ok) => {}
                     Ok(ghost_core::store::Integrity::Damaged { .. }) => {
-                        booted.fatal = Some("The selected profile needs database recovery. Existing data was preserved.".into());
+                        booted.fatal = Some("The saved data of this profile is damaged. Nothing in it was changed; restart Ghost with this profile and it repairs it.".into());
                         return booted;
                     }
                     Err(error) => return booted.fail("check the selected database", &error),
@@ -179,7 +179,7 @@ fn boot_selected(root: ghost_core::Result<DataRoot>, selected: Option<Profile>) 
                 OpenOutcome::Migrated { from, to, backup } => {
                     booted.notices.push(match backup {
                         Some(backup) => format!(
-                            "Your data was upgraded from version {from} to {to}. A copy of the old database was kept at {backup}."
+                            "Your data was upgraded from version {from} to {to}. A copy from before was kept at {backup}."
                         ),
                         None => format!("Your data was upgraded from version {from} to {to}."),
                     });
@@ -240,17 +240,17 @@ pub(crate) fn boot_next(root: &DataRoot) -> Booted {
 pub fn recovery_notice(quarantined: &str, salvage: &Salvage) -> String {
     match salvage {
         Salvage::Complete => format!(
-            "Your database was damaged, so Ghost rebuilt it. Nothing was lost; the damaged copy was kept at {quarantined}."
+            "Your saved data was damaged, so Ghost rebuilt it. Nothing was lost; the damaged copy was kept at {quarantined}."
         ),
         Salvage::Partial { tables } if !tables.is_empty() => format!(
-            "Your database was damaged, so Ghost rebuilt it from what it could still read. Some records could not be read ({}); the damaged copy was kept at {quarantined}.",
+            "Your saved data was damaged, so Ghost rebuilt it from what it could still read. Some records could not be read ({}); the damaged copy was kept at {quarantined}.",
             tables.join(", ")
         ),
         Salvage::Partial { .. } => format!(
-            "Your database was damaged, so Ghost rebuilt it from what it could still read. Some records could not be read; the damaged copy was kept at {quarantined}."
+            "Your saved data was damaged, so Ghost rebuilt it from what it could still read. Some records could not be read; the damaged copy was kept at {quarantined}."
         ),
         Salvage::Nothing => format!(
-            "Your database was damaged and nothing in it could be read, so Ghost started a fresh one. The damaged copy was kept at {quarantined}."
+            "Your saved data was damaged and nothing in it could be read, so Ghost started afresh. The damaged copy was kept at {quarantined}."
         ),
     }
 }
@@ -438,9 +438,12 @@ mod tests {
         let unnamed = recovery_notice(kept, &Salvage::Partial { tables: Vec::new() });
         assert!(!unnamed.contains("()"), "{unnamed}");
         let nothing = recovery_notice(kept, &Salvage::Nothing);
-        assert!(nothing.contains("started a fresh one"), "{nothing}");
+        assert!(nothing.contains("started afresh"), "{nothing}");
         for notice in [complete, partial, unnamed, nothing] {
-            assert!(notice.starts_with("Your database was damaged"), "{notice}");
+            assert!(
+                notice.starts_with("Your saved data was damaged"),
+                "{notice}"
+            );
             assert!(notice.contains(kept), "{notice}");
         }
     }

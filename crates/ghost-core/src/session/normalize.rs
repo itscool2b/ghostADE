@@ -38,21 +38,37 @@
 //! named by the event's `truncated`; when only entry texts were cut, their own blobs hold
 //! everything, so a large output is stored once. Sizes are measured as serde writes the JSON,
 //! escapes included.
+//!
+//! **A tool at work.** Agents repeat a running tool's whole input and output with every piece of
+//! it, up to twenty times a second, and each repetition only replaces the last. So an update that
+//! does not settle its tool goes out marked as partial ([`ToolUpdate::partial`]): shown as it comes,
+//! never stored, and cut without a blob. What came since the last stored update is merged and goes
+//! out as one of its own:
+//!
+//! | When | With blobs for |
+//! |---|---|
+//! | the tool settles, its turn ends or its agent does | everything that was cut |
+//! | its input or a change it makes stands for a second ([`TOOL_STILL`]) | these; its output is still being written |
+//! | a view opens the chat, or somebody is asked something: a request may only name its call, and what it asks for is read from the stored one | these as well |
+//! | five seconds after the first news ([`TOOL_SAVE`]) | nothing |
 
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ghost_protocol::tasks::{BackgroundTask, TaskStatus, TaskStep};
 use ghost_protocol::{
     CHOICE_CHARS, EVENT_BUDGET, GhostEvent, Millis, PermissionDecision, PermissionRequest,
     PlanEntry, PlanStatus, ResolvedBy, SessionInfo, ToolCall, ToolContent, ToolLocation,
-    ToolUpdate, Truncation, UiAnswer, UiPrompt, UiRequest,
+    ToolStatus, ToolUpdate, Truncation, UiAnswer, UiPrompt, UiRequest,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tokio::time::Instant;
 
 use crate::chatstore::Op;
 use crate::chatstore::blobs::MAX_BLOB_BYTES;
+use crate::chatstore::compact::merge_update;
 use crate::chatstore::rows::hex;
 use crate::project_env::Masker;
 use zeroize::Zeroizing;
@@ -88,6 +104,11 @@ const TASK_ACTIVITY_CHARS: usize = 256;
 const TASK_PROMPT_BYTES: usize = 4 * 1024;
 /// Ended tasks the session keeps for the snapshot besides the running ones.
 const MAX_ENDED_TASKS: usize = 64;
+
+/// What a running tool says is stored this long after it came, at the latest.
+pub(crate) const TOOL_SAVE: Duration = Duration::from_secs(5);
+/// A running tool's input, or a change it makes, is whole once this long nothing more came of it.
+pub(crate) const TOOL_STILL: Duration = Duration::from_secs(1);
 
 /// An open message or thought.
 #[derive(Debug, Clone)]
@@ -126,10 +147,24 @@ pub(crate) struct OpenQuestion {
     pub(crate) tag: Option<String>,
 }
 
+/// A tool at work, with what it said that is not stored in full yet.
+#[derive(Debug)]
+struct OpenTool {
+    /// All of it as one update, uncut.
+    news: ToolUpdate,
+    /// The turn it belongs to, as the last of it was tagged.
+    tag: Option<String>,
+    /// When the first of it came that no row says yet.
+    unsaved: Option<Instant>,
+    /// When its input or a change it makes last came, until a blob holds what was cut of them.
+    input: Option<Instant>,
+}
+
 /// Normalizes one chat's events and keeps what is open.
 #[derive(Debug, Default)]
 pub(crate) struct Normalizer {
     texts: Vec<OpenText>,
+    tools: Vec<OpenTool>,
     cards: Vec<OpenCard>,
     questions: Vec<OpenQuestion>,
     /// Background tasks as last shown, with their prompt and summary: every running one, and those
@@ -155,7 +190,7 @@ impl Normalizer {
         turn: Option<&str>,
         now: Millis,
     ) -> (Vec<GhostEvent>, Vec<Op>) {
-        let mut blobs = Vec::new();
+        let mut files = Files::keeping(Keep::All);
         let mut out = Vec::new();
         if moves_on(&event) {
             out.extend(self.release(|_| true));
@@ -164,13 +199,13 @@ impl Normalizer {
         let event = match event {
             GhostEvent::MessageDelta { message_id, text } => {
                 let Some(text) = self.stream(&message_id, tag, false, now, text, &mut out) else {
-                    return (out, blobs);
+                    return (out, files.puts);
                 };
                 GhostEvent::MessageDelta { message_id, text }
             }
             GhostEvent::ThoughtDelta { thought_id, text } => {
                 let Some(text) = self.stream(&thought_id, tag, true, now, text, &mut out) else {
-                    return (out, blobs);
+                    return (out, files.puts);
                 };
                 GhostEvent::ThoughtDelta { thought_id, text }
             }
@@ -190,12 +225,17 @@ impl Normalizer {
                     duration_ms,
                 }
             }
-            GhostEvent::ToolCall(call) => GhostEvent::ToolCall(fit_tool_call(call, &mut blobs)),
+            GhostEvent::ToolCall(call) => {
+                // It says everything anew.
+                self.tools
+                    .retain(|tool| tool.news.tool_call_id != call.tool_call_id);
+                GhostEvent::ToolCall(fit_tool_call(call, &mut files))
+            }
             GhostEvent::ToolUpdate(update) => {
-                GhostEvent::ToolUpdate(fit_tool_update(update, &mut blobs))
+                GhostEvent::ToolUpdate(self.tool_news(update, tag, &mut files))
             }
             GhostEvent::PermissionRequested(request) => {
-                let request = fit_permission(request, &mut blobs);
+                let request = fit_permission(request, &mut files);
                 self.cards
                     .retain(|card| card.request.request_id != request.request_id);
                 self.cards.push(OpenCard {
@@ -248,11 +288,11 @@ impl Normalizer {
                 entries: fit_plan(entries),
             },
             GhostEvent::TaskUpdated(task) => {
-                GhostEvent::TaskUpdated(self.track_task(fit_task(task, &mut blobs), now))
+                GhostEvent::TaskUpdated(self.track_task(fit_task(task, &mut files), now))
             }
             GhostEvent::TaskStep { task_id, step } => {
                 let task_id = cap_chars(task_id, TASK_ID_CHARS);
-                let step = fit_step(&task_id, step, &mut blobs);
+                let step = fit_step(&task_id, step, &mut files);
                 GhostEvent::TaskStep { task_id, step }
             }
             GhostEvent::Notice { level, message } => GhostEvent::Notice {
@@ -308,7 +348,112 @@ impl Normalizer {
             }
         }
         out.push(event);
-        (out, blobs)
+        (out, files.puts)
+    }
+
+    /// News of a tool, as it goes out: with everything before it that is not stored in full when it
+    /// settles the tool, else on its own as a partial update.
+    fn tool_news(
+        &mut self,
+        update: ToolUpdate,
+        tag: Option<String>,
+        files: &mut Files,
+    ) -> ToolUpdate {
+        let known = self
+            .tools
+            .iter()
+            .position(|tool| tool.news.tool_call_id == update.tool_call_id);
+        if let Some(ToolStatus::Completed | ToolStatus::Failed) = update.status {
+            let whole = match known {
+                Some(index) => merge_update(self.tools.remove(index).news, update),
+                None => update,
+            };
+            return fit_tool_update(whole, files);
+        }
+        let now = Instant::now();
+        let index = known.unwrap_or_else(|| {
+            self.tools.push(OpenTool {
+                news: ToolUpdate {
+                    tool_call_id: update.tool_call_id.clone(),
+                    ..ToolUpdate::default()
+                },
+                tag: None,
+                unsaved: None,
+                input: None,
+            });
+            self.tools.len() - 1
+        });
+        let tool = &mut self.tools[index];
+        tool.tag = tag;
+        tool.unsaved.get_or_insert(now);
+        if says_input(&update) {
+            tool.input = Some(now);
+        }
+        tool.news = merge_update(std::mem::take(&mut tool.news), update.clone());
+        fit_tool_update(
+            ToolUpdate {
+                partial: true,
+                ..update
+            },
+            &mut Files::keeping(Keep::Nothing),
+        )
+    }
+
+    /// When [`Self::save_tools`] has something to do next.
+    pub(crate) fn tools_due(&self) -> Option<Instant> {
+        self.tools
+            .iter()
+            .flat_map(|tool| {
+                [
+                    tool.unsaved.map(|at| at + TOOL_SAVE),
+                    tool.input.map(|at| at + TOOL_STILL),
+                ]
+            })
+            .flatten()
+            .min()
+    }
+
+    /// What running tools said, to be stored now: what is due, or with `all` everything no row says
+    /// yet but the end of an output that is still being written. Each event with its turn, and the
+    /// `PutBlob` ops to queue before them.
+    pub(crate) fn save_tools(&mut self, all: bool) -> (Vec<(GhostEvent, Option<String>)>, Vec<Op>) {
+        let now = Instant::now();
+        let mut events = Vec::new();
+        let mut puts = Vec::new();
+        self.tools.retain_mut(|tool| {
+            let input = tool.input.is_some_and(|at| all || at + TOOL_STILL <= now);
+            let news = tool.unsaved.is_some_and(|at| all || at + TOOL_SAVE <= now);
+            if !input && !news {
+                return true;
+            }
+            let mut files = Files::keeping(if input { Keep::Input } else { Keep::Nothing });
+            let update = fit_tool_update(tool.news.clone(), &mut files);
+            events.push((GhostEvent::ToolUpdate(update), tool.tag.clone()));
+            puts.append(&mut files.puts);
+            tool.unsaved = None;
+            if input {
+                tool.input = None;
+            }
+            // Nothing is missing: all of it is stored.
+            files.missing
+        });
+        (events, puts)
+    }
+
+    /// The last word of the tools `matches` picks, as nothing will settle them any more.
+    fn close_tools(
+        &mut self,
+        matches: impl Fn(Option<&str>) -> bool,
+        files: &mut Files,
+    ) -> Vec<GhostEvent> {
+        let (closed, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.tools)
+            .into_iter()
+            .partition(|tool| matches(tool.tag.as_deref()));
+        self.tools = open;
+        closed
+            .into_iter()
+            .map(|tool| GhostEvent::ToolUpdate(fit_tool_update(tool.news, files)))
+            .collect()
     }
 
     /// A piece of the text `id`, opening it: what of it shows now, or `None` when all of it waits.
@@ -356,28 +501,37 @@ impl Normalizer {
         out
     }
 
-    /// `MessageCompleted`/`ThoughtCompleted` for what is still open in `turn`, and resolutions `by`
-    /// for its open cards and questions; called before every `TurnEnded` the actor pushes. A task
-    /// still running in the foreground ends with its turn: it shows as stopped.
+    /// Ends what is still open in `turn`, before every `TurnEnded` the actor pushes: what its tools
+    /// said last, `MessageCompleted`/`ThoughtCompleted` for its texts, and resolutions `by` for its
+    /// open cards and questions. A task still running in the foreground ends with its turn: it shows
+    /// as stopped. Answers the events to push and the `PutBlob` ops to queue before them.
     pub(crate) fn close_turn(
         &mut self,
         turn: &str,
         by: ResolvedBy,
         now: Millis,
-    ) -> Vec<GhostEvent> {
-        let mut out = self.close_texts(|tag| tag == Some(turn), now);
+    ) -> (Vec<GhostEvent>, Vec<Op>) {
+        let mut files = Files::keeping(Keep::All);
+        let mut out = self.close_tools(|tag| tag == Some(turn), &mut files);
+        out.extend(self.close_texts(|tag| tag == Some(turn), now));
         out.extend(self.resolve(|tag| tag == Some(turn), by));
         out.extend(self.stop_tasks(|task| !task.backgrounded, now));
-        out
+        (out, files.puts)
     }
 
     /// The same for what is open outside any turn, when the driver ends. Every task still running,
     /// in the background too, ends with the agent's process.
-    pub(crate) fn close_untagged(&mut self, by: ResolvedBy, now: Millis) -> Vec<GhostEvent> {
-        let mut out = self.close_texts(|tag| tag.is_none(), now);
+    pub(crate) fn close_untagged(
+        &mut self,
+        by: ResolvedBy,
+        now: Millis,
+    ) -> (Vec<GhostEvent>, Vec<Op>) {
+        let mut files = Files::keeping(Keep::All);
+        let mut out = self.close_tools(|tag| tag.is_none(), &mut files);
+        out.extend(self.close_texts(|tag| tag.is_none(), now));
         out.extend(self.resolve(|tag| tag.is_none(), by));
         out.extend(self.stop_tasks(|_| true, now));
-        out
+        (out, files.puts)
     }
 
     /// A turn starts: the tasks that ended before it leave the snapshot (history keeps them).
@@ -576,6 +730,18 @@ fn moves_on(event: &GhostEvent) -> bool {
     )
 }
 
+/// Whether an update says what its tool works with (its input, a change it makes) and not only what
+/// comes of it.
+fn says_input(update: &ToolUpdate) -> bool {
+    update.raw_input.is_some()
+        || update.locations.is_some()
+        || update.content.as_ref().is_some_and(|content| {
+            content
+                .iter()
+                .any(|entry| matches!(entry, ToolContent::Diff { .. }))
+        })
+}
+
 /// What `text` held back, hidden again (the secrets may have changed since it was held), as the
 /// piece that shows it.
 fn released(masker: &Masker, text: &mut OpenText) -> Option<GhostEvent> {
@@ -736,30 +902,82 @@ fn suffix_bytes(text: &str, bytes: usize) -> &str {
     &text[start..]
 }
 
-/// A `PutBlob` for `bytes` (at most 64 MiB stored) and the `Truncation` that names it.
-fn spill(bytes: &[u8], mime: &str, blobs: &mut Vec<Op>) -> Truncation {
-    let stored = &bytes[..bytes.len().min(MAX_BLOB_BYTES)];
-    let sha256 = hex(&Sha256::digest(stored));
-    if !blobs
-        .iter()
-        .any(|op| matches!(op, Op::PutBlob { sha256: queued, .. } if *queued == sha256))
-    {
-        blobs.push(Op::PutBlob {
-            sha256: sha256.clone(),
-            mime: mime.to_owned(),
-            bytes: Arc::from(stored),
-        });
-    }
-    Truncation {
-        total_bytes: bytes.len() as u64,
-        blob: Some(sha256),
-    }
+/// What of a cut event gets a blob.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// All that is cut.
+    All,
+    /// What a tool works with, and not the output it is still writing.
+    Input,
+    /// Nothing: more of the same replaces it in a moment.
+    Nothing,
 }
 
-/// The complete original event in one blob.
-fn event_blob(original: &GhostEvent, blobs: &mut Vec<Op>) -> Truncation {
-    let json = serde_json::to_vec(original).unwrap_or_default();
-    spill(&json, "application/json", blobs)
+/// The blobs of what is cut out of an event.
+struct Files {
+    keep: Keep,
+    /// To queue before the event that names them.
+    puts: Vec<Op>,
+    /// Something was cut and no blob holds it.
+    missing: bool,
+}
+
+impl Files {
+    fn keeping(keep: Keep) -> Files {
+        Files {
+            keep,
+            puts: Vec::new(),
+            missing: false,
+        }
+    }
+
+    /// The full text of an entry that was cut.
+    fn output(&mut self, text: &str) -> Truncation {
+        if self.keep == Keep::All {
+            self.put(text.as_bytes(), "text/plain")
+        } else {
+            self.without(text.len())
+        }
+    }
+
+    /// Anything else that was cut, as JSON.
+    fn input<T: Serialize>(&mut self, original: &T) -> Truncation {
+        if self.keep == Keep::Nothing {
+            self.without(json_len(original))
+        } else {
+            let json = serde_json::to_vec(original).unwrap_or_default();
+            self.put(&json, "application/json")
+        }
+    }
+
+    fn without(&mut self, bytes: usize) -> Truncation {
+        self.missing = true;
+        Truncation {
+            total_bytes: bytes as u64,
+            blob: None,
+        }
+    }
+
+    /// A `PutBlob` for `bytes` (at most 64 MiB stored) and the `Truncation` that names it.
+    fn put(&mut self, bytes: &[u8], mime: &str) -> Truncation {
+        let stored = &bytes[..bytes.len().min(MAX_BLOB_BYTES)];
+        let sha256 = hex(&Sha256::digest(stored));
+        if !self
+            .puts
+            .iter()
+            .any(|op| matches!(op, Op::PutBlob { sha256: queued, .. } if *queued == sha256))
+        {
+            self.puts.push(Op::PutBlob {
+                sha256: sha256.clone(),
+                mime: mime.to_owned(),
+                bytes: Arc::from(stored),
+            });
+        }
+        Truncation {
+            total_bytes: bytes.len() as u64,
+            blob: Some(sha256),
+        }
+    }
 }
 
 fn cap_paths(locations: &mut [ToolLocation]) {
@@ -924,7 +1142,7 @@ fn array_len(sizes: impl Iterator<Item = usize>) -> usize {
 fn share_content(
     content: Vec<ToolContent>,
     room: usize,
-    blobs: &mut Vec<Op>,
+    files: &mut Files,
 ) -> (Vec<ToolContent>, bool) {
     let mut fits: Vec<Fit> = content.into_iter().map(Fit::new).collect();
     if array_len(fits.iter().map(|fit| fit.full)) <= room {
@@ -955,14 +1173,14 @@ fn share_content(
                 return fit.entry;
             }
             let target = cap.max(fit.min);
-            cut_entry(fit.entry, target, blobs)
+            cut_entry(fit.entry, target, files)
         })
         .collect();
     (entries, dropped)
 }
 
-/// Cuts one entry to at most `target` bytes of JSON, spilling the full text to a blob.
-fn cut_entry(entry: ToolContent, target: usize, blobs: &mut Vec<Op>) -> ToolContent {
+/// Cuts one entry to at most `target` bytes of JSON; a blob holds its full text.
+fn cut_entry(entry: ToolContent, target: usize, files: &mut Files) -> ToolContent {
     match entry {
         ToolContent::Text { text, .. } => {
             let base = json_len(&ToolContent::Text {
@@ -970,7 +1188,7 @@ fn cut_entry(entry: ToolContent, target: usize, blobs: &mut Vec<Op>) -> ToolCont
                 truncated: Some(placeholder_truncation()),
             });
             let head = prefix_escaped(&text, target.saturating_sub(base)).to_owned();
-            let truncated = spill(text.as_bytes(), "text/plain", blobs);
+            let truncated = files.output(&text);
             ToolContent::Text {
                 text: head,
                 truncated: Some(truncated),
@@ -985,7 +1203,7 @@ fn cut_entry(entry: ToolContent, target: usize, blobs: &mut Vec<Op>) -> ToolCont
                 truncated: Some(placeholder_truncation()),
             });
             let tail = suffix_escaped(&output, target.saturating_sub(base)).to_owned();
-            let truncated = spill(output.as_bytes(), "text/plain", blobs);
+            let truncated = files.output(&output);
             ToolContent::Terminal {
                 output: tail,
                 exit_code,
@@ -997,11 +1215,8 @@ fn cut_entry(entry: ToolContent, target: usize, blobs: &mut Vec<Op>) -> ToolCont
             ref new_text,
             ..
         } => {
-            let both = serde_json::to_vec(
-                &serde_json::json!({ "old_text": old_text, "new_text": new_text }),
-            )
-            .unwrap_or_default();
-            let truncated = spill(&both, "application/json", blobs);
+            let both = serde_json::json!({ "old_text": old_text, "new_text": new_text });
+            let truncated = files.input(&both);
             emptied_diff(&entry, truncated)
         }
     }
@@ -1009,18 +1224,18 @@ fn cut_entry(entry: ToolContent, target: usize, blobs: &mut Vec<Op>) -> ToolCont
 
 /// `text` as the head that fits `room` bytes of JSON once the event carries a `truncated`, and a
 /// blob of all of it; `text` itself when it fits `room` as it is.
-fn fit_text(text: String, room: usize, blobs: &mut Vec<Op>) -> (String, Option<Truncation>) {
+fn fit_text(text: String, room: usize, files: &mut Files) -> (String, Option<Truncation>) {
     if escaped_str_len(&text) <= room {
         return (text, None);
     }
     let head = prefix_escaped(&text, room.saturating_sub(TRUNCATION_ROOM)).to_owned();
-    let truncated = spill(text.as_bytes(), "text/plain", blobs);
+    let truncated = files.output(&text);
     (head, Some(truncated))
 }
 
 /// Ids, the title, the agent type and the activity have fixed caps and the prompt 4 KiB; the
 /// summary takes what the budget leaves, with a blob of all of it when it is cut.
-fn fit_task(mut task: BackgroundTask, blobs: &mut Vec<Op>) -> BackgroundTask {
+fn fit_task(mut task: BackgroundTask, files: &mut Files) -> BackgroundTask {
     task.task_id = cap_chars(task.task_id, TASK_ID_CHARS);
     task.tool_call_id = task.tool_call_id.map(|id| cap_chars(id, TASK_ID_CHARS));
     task.parent_task_id = task.parent_task_id.map(|id| cap_chars(id, TASK_ID_CHARS));
@@ -1035,7 +1250,7 @@ fn fit_task(mut task: BackgroundTask, blobs: &mut Vec<Op>) -> BackgroundTask {
     if let Some(summary) = task.summary.take() {
         task.summary = Some(String::new());
         let room = EVENT_BUDGET.saturating_sub(json_len(&task) + tag_len("task_updated"));
-        let (summary, truncated) = fit_text(summary, room, blobs);
+        let (summary, truncated) = fit_text(summary, room, files);
         task.summary = Some(summary);
         if truncated.is_some() {
             task.summary_truncated = truncated;
@@ -1046,7 +1261,7 @@ fn fit_task(mut task: BackgroundTask, blobs: &mut Vec<Op>) -> BackgroundTask {
 
 /// A step's ids and title have fixed caps; its text takes what the budget leaves, with a blob of
 /// all of it when it is cut.
-fn fit_step(task_id: &str, mut step: TaskStep, blobs: &mut Vec<Op>) -> TaskStep {
+fn fit_step(task_id: &str, mut step: TaskStep, files: &mut Files) -> TaskStep {
     step.step_id = cap_chars(step.step_id, TASK_ID_CHARS);
     step.title = cap_chars(step.title, TITLE_CHARS);
     if let Some(text) = step.text.take() {
@@ -1055,7 +1270,7 @@ fn fit_step(task_id: &str, mut step: TaskStep, blobs: &mut Vec<Op>) -> TaskStep 
             task_id: task_id.to_owned(),
             step: step.clone(),
         }));
-        let (text, truncated) = fit_text(text, room, blobs);
+        let (text, truncated) = fit_text(text, room, files);
         step.text = Some(text);
         if truncated.is_some() {
             step.truncated = truncated;
@@ -1064,7 +1279,7 @@ fn fit_step(task_id: &str, mut step: TaskStep, blobs: &mut Vec<Op>) -> TaskStep 
     step
 }
 
-fn fit_tool_call(mut call: ToolCall, blobs: &mut Vec<Op>) -> ToolCall {
+fn fit_tool_call(mut call: ToolCall, files: &mut Files) -> ToolCall {
     call.raw_input.iter_mut().for_each(keep_integers);
     let untouched = call.clone();
     call.title = cap_chars(call.title, TITLE_CHARS);
@@ -1085,19 +1300,19 @@ fn fit_tool_call(mut call: ToolCall, blobs: &mut Vec<Op>) -> ToolCall {
     }
     if call_len(&call) - 2 + content_len > limit {
         let room = limit.saturating_sub(call_len(&call) - 2);
-        let (content, dropped) = share_content(content, room, blobs);
+        let (content, dropped) = share_content(content, room, files);
         call.content = content;
         cut |= dropped;
     } else {
         call.content = content;
     }
     if cut {
-        call.truncated = Some(event_blob(&GhostEvent::ToolCall(untouched), blobs));
+        call.truncated = Some(files.input(&GhostEvent::ToolCall(untouched)));
     }
     call
 }
 
-fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
+fn fit_tool_update(mut update: ToolUpdate, files: &mut Files) -> ToolUpdate {
     update.raw_input.iter_mut().for_each(keep_integers);
     let untouched = update.clone();
     update.title = update.title.map(|title| cap_chars(title, TITLE_CHARS));
@@ -1130,14 +1345,14 @@ fn fit_tool_update(mut update: ToolUpdate, blobs: &mut Vec<Op>) -> ToolUpdate {
     match content {
         Some(content) if len(&update) > limit => {
             let room = limit.saturating_sub(update_len(&update) - 2);
-            let (content, dropped) = share_content(content, room, blobs);
+            let (content, dropped) = share_content(content, room, files);
             update.content = Some(content);
             cut |= dropped;
         }
         content => update.content = content,
     }
     if cut {
-        update.truncated = Some(event_blob(&GhostEvent::ToolUpdate(untouched), blobs));
+        update.truncated = Some(files.input(&GhostEvent::ToolUpdate(untouched)));
     }
     update
 }
@@ -1158,7 +1373,7 @@ fn command_holds(raw: Option<&serde_json::Value>, title: &str) -> bool {
         })
 }
 
-fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> PermissionRequest {
+fn fit_permission(mut request: PermissionRequest, files: &mut Files) -> PermissionRequest {
     request.raw_input.iter_mut().for_each(keep_integers);
     let untouched = request.clone();
     request.title = cap_marked(request.title, TITLE_CHARS);
@@ -1191,7 +1406,7 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
     }
     if permission_len(&request) - 2 + content_len > limit {
         let room = limit.saturating_sub(permission_len(&request) - 2);
-        let (content, dropped) = share_content(content, room, blobs);
+        let (content, dropped) = share_content(content, room, files);
         request.content = content;
         cut |= dropped;
     } else {
@@ -1227,10 +1442,7 @@ fn fit_permission(mut request: PermissionRequest, blobs: &mut Vec<Op>) -> Permis
         }
     }
     if cut {
-        request.truncated = Some(event_blob(
-            &GhostEvent::PermissionRequested(untouched),
-            blobs,
-        ));
+        request.truncated = Some(files.input(&GhostEvent::PermissionRequested(untouched)));
     }
     request
 }
@@ -1615,19 +1827,14 @@ mod tests {
         let new = "new ".repeat(3000);
         let update = ToolUpdate {
             tool_call_id: "t.1".into(),
-            status: None,
-            title: None,
-            kind: None,
-            locations: None,
-            raw_input: None,
-            tool_name: None,
+            status: Some(ToolStatus::Completed),
             content: Some(vec![ToolContent::Diff {
                 path: "src/a.rs".into(),
                 old_text: Some(old.clone()),
                 new_text: new.clone(),
                 truncated: None,
             }]),
-            truncated: None,
+            ..ToolUpdate::default()
         };
         let (events, ops) = normalizer.apply(GhostEvent::ToolUpdate(update), Some("t"), 1);
         let blobs = blob_map(&ops);
@@ -1737,14 +1944,9 @@ mod tests {
                 }),
                 GhostEvent::ToolUpdate(ToolUpdate {
                     tool_call_id: "t.call".into(),
-                    status: None,
-                    title: None,
-                    kind: None,
-                    locations: None,
+                    status: Some(ToolStatus::Completed),
                     raw_input: Some(input.clone()),
-                    tool_name: None,
-                    content: None,
-                    truncated: None,
+                    ..ToolUpdate::default()
                 }),
                 GhostEvent::PermissionRequested(PermissionRequest {
                     request_id: "t.p1".into(),
@@ -2273,15 +2475,20 @@ mod tests {
         let mut normalizer = Normalizer::default();
         normalizer.apply(GhostEvent::TaskUpdated(task("fg", false)), Some("t"), 1);
         normalizer.apply(GhostEvent::TaskUpdated(task("bg", true)), Some("t"), 1);
-        let closed = normalizer.close_turn("t", ResolvedBy::Turn, 50);
+        let (closed, _) = normalizer.close_turn("t", ResolvedBy::Turn, 50);
         let stopped = task_event(&closed);
         assert_eq!(
             (stopped.task_id.as_str(), stopped.status, stopped.ended_at),
             ("fg", TaskStatus::Stopped, Some(50))
         );
         assert_eq!(stopped.prompt, None);
-        assert!(normalizer.close_turn("t", ResolvedBy::Turn, 60).is_empty());
-        let closed = normalizer.close_untagged(ResolvedBy::System, 70);
+        assert!(
+            normalizer
+                .close_turn("t", ResolvedBy::Turn, 60)
+                .0
+                .is_empty()
+        );
+        let (closed, _) = normalizer.close_untagged(ResolvedBy::System, 70);
         assert_eq!(task_event(&closed).task_id, "bg");
         assert!(
             normalizer
@@ -2289,6 +2496,302 @@ mod tests {
                 .iter()
                 .all(|task| task.status == TaskStatus::Stopped)
         );
+    }
+
+    /// An update of the tool `t.1` that says only that it is running.
+    fn running() -> ToolUpdate {
+        ToolUpdate {
+            tool_call_id: "t.1".into(),
+            status: Some(ToolStatus::InProgress),
+            ..ToolUpdate::default()
+        }
+    }
+
+    fn terminal(output: &str) -> Option<Vec<ToolContent>> {
+        Some(vec![ToolContent::Terminal {
+            output: output.into(),
+            exit_code: None,
+            truncated: None,
+        }])
+    }
+
+    fn only_update(events: &[GhostEvent]) -> &ToolUpdate {
+        match events {
+            [GhostEvent::ToolUpdate(update)] => update,
+            other => panic!("one update of a tool, got {other:?}"),
+        }
+    }
+
+    /// An update as it is stored, with its turn and the files it names.
+    type Saved = (ToolUpdate, Option<String>, HashMap<String, Vec<u8>>);
+
+    /// The one update `save_tools` answers.
+    fn saved(normalizer: &mut Normalizer, all: bool) -> Option<Saved> {
+        let (events, ops) = normalizer.save_tools(all);
+        let blobs = blob_map(&ops);
+        match events.as_slice() {
+            [] => {
+                assert!(blobs.is_empty(), "a file no row names");
+                None
+            }
+            [(GhostEvent::ToolUpdate(update), turn)] => {
+                assert!(!update.partial, "a stored update is no partial one");
+                Some((update.clone(), turn.clone(), blobs))
+            }
+            other => panic!("at most one update, got {other:?}"),
+        }
+    }
+
+    async fn wait(time: Duration) {
+        tokio::time::advance(time).await;
+    }
+
+    /// A tool that writes for ten seconds shows each piece as it comes. Two rows say so, five
+    /// seconds apart, and none names a file: what it wrote is replaced a moment later. Its end says
+    /// all of it, with one file.
+    #[tokio::test(start_paused = true)]
+    async fn a_running_tool_is_shown_as_it_writes_and_stored_now_and_then() {
+        let mut normalizer = Normalizer::default();
+        assert_eq!(normalizer.tools_due(), None);
+        let (mut shown, mut rows, mut output) = (0, Vec::new(), String::new());
+        for _ in 0..102 {
+            output.push_str(&"a line of output\n".repeat(20));
+            let (events, ops) = normalizer.apply(
+                GhostEvent::ToolUpdate(ToolUpdate {
+                    content: terminal(&output),
+                    ..running()
+                }),
+                Some("t"),
+                1,
+            );
+            let update = only_update(&events);
+            assert!(update.partial, "it is only shown");
+            assert!(!events[0].is_stored(true));
+            assert!(json_len(&events[0]) <= EVENT_BUDGET);
+            let Some([ToolContent::Terminal { output: tail, .. }]) = update.content.as_deref()
+            else {
+                panic!("its output: {update:?}")
+            };
+            assert!(output.ends_with(tail.as_str()), "the newest of it is shown");
+            assert!(ops.is_empty(), "a piece writes no file");
+            shown += 1;
+            rows.extend(saved(&mut normalizer, false));
+            wait(Duration::from_millis(100)).await;
+        }
+        assert_eq!((shown, rows.len()), (102, 2));
+        for (row, turn, blobs) in &rows {
+            assert_eq!(turn.as_deref(), Some("t"));
+            assert!(
+                blobs.is_empty(),
+                "an output still being written has no file"
+            );
+            let Some([ToolContent::Terminal { truncated, .. }]) = row.content.as_deref() else {
+                panic!("its output: {row:?}")
+            };
+            assert_eq!(
+                truncated.as_ref().map(|cut| cut.blob.as_deref()),
+                Some(None)
+            );
+        }
+
+        // Its end adds the exit and nothing else: what came before goes with it, in full.
+        let (events, ops) = normalizer.apply(
+            GhostEvent::ToolUpdate(ToolUpdate {
+                tool_call_id: "t.1".into(),
+                status: Some(ToolStatus::Completed),
+                ..ToolUpdate::default()
+            }),
+            Some("t"),
+            1,
+        );
+        let end = only_update(&events);
+        assert!(!end.partial && events[0].is_stored(true));
+        assert_eq!(end.status, Some(ToolStatus::Completed));
+        let Some(
+            [
+                ToolContent::Terminal {
+                    truncated: Some(cut),
+                    ..
+                },
+            ],
+        ) = end.content.as_deref()
+        else {
+            panic!("the output's end: {end:?}")
+        };
+        assert_eq!(cut.total_bytes, output.len() as u64);
+        let blobs = blob_map(&ops);
+        assert_eq!(blobs.len(), 1);
+        assert_eq!(
+            blobs[cut.blob.as_deref().expect("a file")],
+            output.as_bytes()
+        );
+        assert_eq!(normalizer.tools_due(), None, "nothing is left to save");
+        assert_eq!(saved(&mut normalizer, true), None);
+    }
+
+    /// What a tool works with streams in like everything else. Once it stands for a second its row
+    /// names the file with all of it, though the tool goes on.
+    #[tokio::test(start_paused = true)]
+    async fn an_input_gets_its_file_once_it_stands() {
+        let mut normalizer = Normalizer::default();
+        let mut input = String::new();
+        for _ in 0..30 {
+            input.push_str(&"word ".repeat(100));
+            let (events, ops) = normalizer.apply(
+                GhostEvent::ToolUpdate(ToolUpdate {
+                    raw_input: Some(serde_json::json!({ "content": input })),
+                    ..running()
+                }),
+                Some("t"),
+                1,
+            );
+            assert!(only_update(&events).partial && ops.is_empty());
+            assert_eq!(saved(&mut normalizer, false), None, "it still comes");
+            wait(Duration::from_millis(50)).await;
+        }
+        wait(TOOL_STILL).await;
+        let (row, _, blobs) = saved(&mut normalizer, false).expect("its input stands");
+        let cut = row.truncated.clone().expect("the row names all of it");
+        let whole: GhostEvent =
+            serde_json::from_slice(&blobs[cut.blob.as_deref().expect("a file")]).expect("JSON");
+        assert_eq!(
+            whole,
+            GhostEvent::ToolUpdate(ToolUpdate {
+                raw_input: Some(serde_json::json!({ "content": input })),
+                ..running()
+            })
+        );
+        assert_eq!(blobs.len(), 1);
+        // All of it is stored: its end says only what is new.
+        assert_eq!(normalizer.tools_due(), None);
+        let (events, ops) = normalizer.apply(
+            GhostEvent::ToolUpdate(ToolUpdate {
+                tool_call_id: "t.1".into(),
+                status: Some(ToolStatus::Completed),
+                ..ToolUpdate::default()
+            }),
+            Some("t"),
+            1,
+        );
+        assert_eq!(only_update(&events).raw_input, None);
+        assert!(ops.is_empty());
+    }
+
+    /// Before somebody is asked, and before a view opens the chat, the row says what the tool works
+    /// with, in full: a request may name its call and nothing more.
+    #[tokio::test(start_paused = true)]
+    async fn what_a_tool_works_with_is_stored_before_somebody_is_asked() {
+        let mut normalizer = Normalizer::default();
+        let command = "echo a long command; ".repeat(600);
+        normalizer.apply(
+            GhostEvent::ToolUpdate(ToolUpdate {
+                raw_input: Some(serde_json::json!({ "command": command })),
+                content: terminal(&"output ".repeat(3_000)),
+                ..running()
+            }),
+            Some("t"),
+            1,
+        );
+        assert_eq!(saved(&mut normalizer, false), None, "nothing is due");
+        let (row, _, blobs) = saved(&mut normalizer, true).expect("all of it");
+        let cut = row.truncated.clone().expect("the row names all of it");
+        let whole = &blobs[cut.blob.as_deref().expect("a file")];
+        assert!(String::from_utf8_lossy(whole).contains(&command));
+        let Some([ToolContent::Terminal { truncated, .. }]) = row.content.as_deref() else {
+            panic!("its output: {row:?}")
+        };
+        assert_eq!(
+            truncated.as_ref().map(|cut| cut.blob.as_deref()),
+            Some(None),
+            "the output is still being written"
+        );
+        assert_eq!(saved(&mut normalizer, true), None, "once is enough");
+        assert_eq!(normalizer.tools_due(), None);
+        // Its end still brings the output's file.
+        let (events, ops) = normalizer.close_turn("t", ResolvedBy::Turn, 2);
+        assert_eq!(only_update(&events).status, Some(ToolStatus::InProgress));
+        assert!(
+            blob_map(&ops)
+                .values()
+                .any(|bytes| bytes.starts_with(b"output "))
+        );
+    }
+
+    /// Nothing a tool said is lost when its turn ends or its agent does, and what one turn left
+    /// open does not end with another.
+    #[tokio::test(start_paused = true)]
+    async fn what_a_tool_said_last_is_stored_when_its_turn_or_its_agent_ends() {
+        let mut normalizer = Normalizer::default();
+        let titled = |id: &str, title: &str| {
+            GhostEvent::ToolUpdate(ToolUpdate {
+                tool_call_id: id.into(),
+                title: Some(title.into()),
+                ..ToolUpdate::default()
+            })
+        };
+        normalizer.apply(titled("t.1", "Building"), Some("t"), 1);
+        normalizer.apply(
+            GhostEvent::ToolUpdate(ToolUpdate {
+                content: terminal("half of it"),
+                ..running()
+            }),
+            Some("t"),
+            1,
+        );
+        normalizer.apply(titled("s.1", "Watching"), None, 1);
+        normalizer.apply(titled("u.1", "Elsewhere"), Some("u"), 1);
+        let (events, _) = normalizer.close_turn("t", ResolvedBy::Turn, 2);
+        assert_eq!(
+            events,
+            [GhostEvent::ToolUpdate(ToolUpdate {
+                title: Some("Building".into()),
+                content: terminal("half of it"),
+                ..running()
+            })],
+            "one row with all it said"
+        );
+        assert!(normalizer.close_turn("t", ResolvedBy::Turn, 3).0.is_empty());
+        let (events, _) = normalizer.close_untagged(ResolvedBy::System, 4);
+        assert_eq!(only_update(&events).title.as_deref(), Some("Watching"));
+        let (row, turn, _) = saved(&mut normalizer, true).expect("the other turn's tool");
+        assert_eq!(
+            (row.title.as_deref(), turn.as_deref()),
+            (Some("Elsewhere"), Some("u"))
+        );
+    }
+
+    /// A call that is announced again says everything anew: what waited from before it would only
+    /// bring back what it replaced.
+    #[tokio::test(start_paused = true)]
+    async fn a_call_announced_again_drops_what_waited() {
+        let mut normalizer = Normalizer::default();
+        let call = || {
+            GhostEvent::ToolCall(ToolCall {
+                tool_call_id: "t.1".into(),
+                kind: ToolKind::Execute,
+                title: "Run".into(),
+                status: ToolStatus::InProgress,
+                locations: Vec::new(),
+                raw_input: None,
+                tool_name: None,
+                content: Vec::new(),
+                truncated: None,
+            })
+        };
+        normalizer.apply(call(), Some("t"), 1);
+        normalizer.apply(
+            GhostEvent::ToolUpdate(ToolUpdate {
+                title: Some("Old".into()),
+                ..running()
+            }),
+            Some("t"),
+            1,
+        );
+        assert!(normalizer.tools_due().is_some());
+        normalizer.apply(call(), Some("t"), 1);
+        assert_eq!(normalizer.tools_due(), None);
+        assert_eq!(saved(&mut normalizer, true), None);
+        assert!(normalizer.close_turn("t", ResolvedBy::Turn, 2).0.is_empty());
     }
 
     #[test]
@@ -2437,7 +2940,7 @@ mod tests {
             100,
         );
         assert_eq!(joined(&events).1, vec!["usage_updated"]);
-        let closed = normalizer.close_turn("t", ResolvedBy::Turn, 200);
+        let (closed, _) = normalizer.close_turn("t", ResolvedBy::Turn, 200);
         assert_eq!(
             joined(&closed),
             (
@@ -2519,7 +3022,7 @@ mod tests {
             normalizer.question("t.n").is_none(),
             "notifications are never open"
         );
-        let closed = normalizer.close_turn("t", ResolvedBy::Turn, 350);
+        let (closed, _) = normalizer.close_turn("t", ResolvedBy::Turn, 350);
         assert_eq!(
             closed,
             [
@@ -2543,7 +3046,7 @@ mod tests {
             ]
         );
         assert!(normalizer.has_open_requests());
-        let untagged = normalizer.close_untagged(ResolvedBy::System, 400);
+        let (untagged, _) = normalizer.close_untagged(ResolvedBy::System, 400);
         assert_eq!(
             untagged,
             [
@@ -2697,7 +3200,7 @@ mod tests {
                     raw_input: rng.raw(),
                     tool_name: Some(rng.text(400)),
                     content: Some(content.clone()),
-                    truncated: None,
+                    ..ToolUpdate::default()
                 }),
                 GhostEvent::PermissionRequested(PermissionRequest {
                     request_id: format!("turn.p{round}"),

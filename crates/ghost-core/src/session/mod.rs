@@ -91,20 +91,18 @@ use tokio::task::JoinHandle;
 
 use crate::chatstore::blobs::{BLOB_UNSAVED, MAX_BLOB_PAGE};
 use crate::chatstore::history::clamp_page_bytes;
-use crate::chatstore::{ChatRecord, ChatStore, NewChat, StoreError, WaitError, await_reply};
+use crate::chatstore::{ChatRecord, ChatStore, LONGEST_WAIT, NewChat, StoreError};
 use crate::time::now_millis;
 use actor::{ChatMsg, storage_error};
 use live::LiveAgents;
 use spawner::ProcessBook;
 
-/// `create_chat` waits at most this long for the store.
-const CREATE_TIMEOUT: Duration = Duration::from_secs(10);
+/// `attach` fails after this long. The store's own waits end before it, so only an actor that hangs
+/// ever meets it: loading the chat and reading its page each wait at most [`LONGEST_WAIT`].
+const ATTACH_LIMIT: Duration = LONGEST_WAIT.saturating_mul(3);
 
 /// `set_option` and `set_autonomy` give up after this (the actor's own 35 s plus margin).
 const OPTION_TIMEOUT: Duration = Duration::from_secs(40);
-
-/// A blob read waits this long for the chat's own `PutBlob` to reach the store.
-const BLOB_WAIT: Duration = Duration::from_secs(5);
 
 /// Permission denied, as `create_chat` reports it.
 const FOLDER_NOT_ALLOWED: &str = "Ghost isn't allowed to open this folder. Allow it in System Settings > Privacy & Security > Files and Folders, then try again.";
@@ -247,8 +245,6 @@ pub struct SessionTimings {
     pub quit_cancel_grace: Duration,
     /// A Stop not done after this long is forced.
     pub stop_kill_after: Duration,
-    /// `attach` fails after this long.
-    pub attach_timeout: Duration,
     /// An agent that reports work in progress while no prompt of Ghost's is open (its Stop
     /// hooks, background tasks, a lost idle report) counts as idle for the queue after this long.
     /// Its own result-to-idle gap is milliseconds and Stop hooks take seconds, so 15 s never cuts
@@ -267,7 +263,6 @@ impl SessionTimings {
         stop_cancel_grace: Duration::from_secs(3),
         quit_cancel_grace: Duration::from_secs(2),
         stop_kill_after: Duration::from_secs(15),
-        attach_timeout: Duration::from_secs(5),
         idle_grace: Duration::from_secs(15),
     };
 }
@@ -1056,16 +1051,12 @@ impl SessionManager {
             device_id: self.deps().device_id.clone(),
             now: now_millis(),
         };
-        let record =
-            match tokio::time::timeout(CREATE_TIMEOUT, self.deps().store.create_chat(new)).await {
-                Ok(Ok(record)) => record,
-                Ok(Err(error)) => return Err(storage_error(&error)),
-                Err(_) => {
-                    return Err(SessionError::StorageUnavailable(
-                        "it did not answer in time".into(),
-                    ));
-                }
-            };
+        let record = self
+            .deps()
+            .store
+            .create_chat(new)
+            .await
+            .map_err(|error| storage_error(&error))?;
         let chat_id = record.id.clone();
         // A full slot or a failed start shows as a card in the new chat.
         let _ = self
@@ -1114,9 +1105,8 @@ impl SessionManager {
             }
             subscriptions.insert(subscription_id.clone(), (chat_id.to_owned(), owner));
         }
-        let limit = self.deps().timings.attach_timeout * 2;
         let attached = tokio::time::timeout(
-            limit,
+            ATTACH_LIMIT,
             self.ask(chat_id, |reply| ChatMsg::Attach {
                 sink: Arc::clone(&sink),
                 subscription_id: subscription_id.clone(),
@@ -1132,9 +1122,7 @@ impl SessionManager {
             }
             Err(_) => {
                 self.detach(&subscription_id);
-                Err(SessionError::StorageUnavailable(
-                    "it did not answer in time".into(),
-                ))
+                Err(storage_error(&StoreError::Busy))
             }
         }
     }
@@ -1507,15 +1495,10 @@ impl SessionManager {
         let mut status = store.status();
         let paused = status.wait_for(|status| matches!(status.state, StorageState::Paused { .. }));
         tokio::select! {
-            saved = await_reply(&self.deps().rt, barrier, BLOB_WAIT) => match saved {
+            saved = store.answer(barrier) => match saved {
                 Ok(()) => Ok(()),
                 Err(_) if store.is_paused() => Err(unsaved()),
-                Err(WaitError::TimedOut) => Err(SessionError::StorageUnavailable(
-                    "it did not answer in time".into(),
-                )),
-                Err(WaitError::Gone) => Err(SessionError::StorageUnavailable(
-                    StoreError::Closed.to_string(),
-                )),
+                Err(error) => Err(storage_error(&error)),
             },
             Ok(_) = paused => Err(unsaved()),
         }
@@ -2065,7 +2048,9 @@ pub enum SessionError {
     TooManyAgents { limit: usize, message: String },
     #[error("Too many views are open for this chat.")]
     TooManySubscriptions,
-    #[error("Ghost's database is not available: {0}")]
+    /// What could not be read or saved, as a whole sentence: the store's own
+    /// ([`StoreError`](crate::chatstore::StoreError)) or that of who refused.
+    #[error("{0}")]
     StorageUnavailable(String),
     /// The chat store's sentence ([`StoreError::BlobMissing`](crate::chatstore::StoreError::BlobMissing)),
     /// passed on as is: the output is no longer kept, or not saved yet while the disk is full.

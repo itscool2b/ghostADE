@@ -31,7 +31,9 @@ import {
   applyEntries,
   compactToolUpdates,
   type Entry,
+  type EventEntry,
   emptyTranscript,
+  keepLive,
   type Transcript,
   withTasks,
 } from "../../../desktop/src/lib/chat/transcript";
@@ -277,6 +279,8 @@ export class RemoteClient {
   #stopped = false;
   /** The open chat's every entry, oldest first: an earlier page rebuilds the transcript. */
   #entries: Entry[] = [];
+  /** Where in `#entries` a tool at work says what it has so far (`keepLive`). */
+  readonly #running = new Map<string, number>();
   #cut: string | null = null;
   #before: number | null = null;
   #expected = 0;
@@ -1018,6 +1022,7 @@ export class RemoteClient {
     )
       return;
     this.#entries = compactToolUpdates(entriesOf(attach.history));
+    this.#running.clear();
     this.#cut = attach.history.cut_turn_id;
     this.#before = attach.history.has_more ? attach.history.before_seq : null;
     this.#expected = attach.next_seq;
@@ -1057,6 +1062,7 @@ export class RemoteClient {
     this.#paint = null;
     this.#fresh = null;
     this.#entries = [];
+    this.#running.clear();
     this.#early = [];
   }
 
@@ -1072,7 +1078,7 @@ export class RemoteClient {
       void this.#reopen(chat.id);
       return;
     }
-    const fresh: Entry[] = [];
+    const fresh: EventEntry[] = [];
     let snapshot = this.#fresh?.snapshot ?? chat.snapshot;
     batch.events.forEach((event, index) => {
       const seq = batch.seq_start + index;
@@ -1089,7 +1095,7 @@ export class RemoteClient {
     });
     this.#expected = Math.max(this.#expected, batch.seq_start + batch.events.length);
     if (fresh.length === 0) return;
-    this.#entries.push(...fresh);
+    keepLive(this.#entries, this.#running, fresh);
     // Folded now, drawn on the next frame with whatever else arrived before it.
     if (this.#fresh && this.#fresh.chatId === chat.id) {
       this.#fresh.entries.push(...fresh);
@@ -1140,6 +1146,7 @@ export class RemoteClient {
       const current = this.#state.chat;
       if (navigation !== this.#navigation || !current || current.id !== chat.id) return;
       this.#entries = compactToolUpdates([...entriesOf(page), ...this.#entries]);
+      this.#running.clear();
       this.#cut = page.cut_turn_id;
       this.#before = page.has_more ? page.before_seq : null;
       this.#set({

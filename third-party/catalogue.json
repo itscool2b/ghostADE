@@ -16,7 +16,7 @@
     "crates/ghost-agents/Cargo.toml": "ea2e1144cbc4da2a7c987b898c857230db8a0b610cc37aea42702af74dd55d8d",
     "crates/ghost-cli/Cargo.toml": "bf5834a8f258cf3f9c6595d8ad2e8093b088593eee24d734bae58d3b8681d1e1",
     "crates/ghost-config/Cargo.toml": "a551c96df5d40f941a4ffa7b3249cc236fd0708b3b60d82f271714302a89bb7d",
-    "crates/ghost-core/Cargo.toml": "2e4c11805f15af0d25d22066f9543f6e00cbfc674f241e577c773e2b2fccfc2a",
+    "crates/ghost-core/Cargo.toml": "6939348a25c48c763bc538c766f50b39aa9ac4a7b34e9fd083eb2e8013589a60",
     "crates/ghost-devices/Cargo.toml": "72e8db9ca867b77244c835d42e9ffbfd851389ded4416c43cc5747b3ca12872a",
     "crates/ghost-drivers/Cargo.toml": "716cd0cf5d1001fbcadb3df9849112809a4e431b1942ce1a4da7c73ba1d27fce",
     "crates/ghost-fetch/Cargo.toml": "77cd4097ef4318f42ba31f94b4a49daada00ae33e2016b57fd6c094d5f930829",

@@ -10,6 +10,8 @@ use crate::paths::DataRoot;
 use crate::profile::Profiles;
 use crate::store::Store;
 
+pub(crate) mod queries;
+
 /// A migrated store in a temporary profile.
 pub(crate) struct TestDb {
     _dir: tempfile::TempDir,

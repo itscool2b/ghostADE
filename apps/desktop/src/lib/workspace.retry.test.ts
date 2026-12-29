@@ -14,12 +14,12 @@ describe("the workspace after a restart", () => {
     let unavailable = 3;
     const snapshot = vi.fn(() =>
       unavailable-- > 0
-        ? Promise.reject(new Error("Ghost's database is not available."))
+        ? Promise.reject(new Error("Ghost's storage is closed."))
         : Promise.resolve({ projects: [], chats: [] } as unknown as WorkspaceSnapshot),
     );
     const store = new WorkspaceStore({ snapshot } as unknown as WorkspaceApi, [10, 20]);
     await store.refresh();
-    expect(store.getSnapshot().error).toMatch(/not available/);
+    expect(store.getSnapshot().error).toMatch(/storage is closed/);
     await vi.advanceTimersByTimeAsync(10 + 20 + 20);
     expect(store.getSnapshot().data).not.toBeNull();
     expect(store.getSnapshot().error).toBeNull();

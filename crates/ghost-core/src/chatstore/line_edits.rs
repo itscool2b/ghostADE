@@ -9,8 +9,8 @@
 //!   calls count nothing, nor do files changed by commands, nor subagents' edits (their steps carry
 //!   no input).
 //! - **When.** A turn is counted once it has ended, the next time the Dashboard asks, the newest
-//!   first. Counting reads on a read-only connection of its own ([`count_pass`]), never on the
-//!   writer: one turn can hold hundreds of megabytes of tool events (a long command's streamed
+//!   first. Counting ([`count`]) reads beside the writer ([`super::readers`]), never on it:
+//!   one turn can hold hundreds of megabytes of tool events (a long command's streamed
 //!   output), and the writer carries every live chat. Only edit calls and their updates are read
 //!   (SQLite picks them out), folded as compaction folds them, so a turn counts the same before
 //!   and after compaction; an edit cut to fit the event budget is read whole from the blob of the
@@ -20,12 +20,10 @@
 //!   count: no paths and no text. Deleted chats and projects drop out of [`read`].
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
-use std::time::Duration;
 
 use ghost_protocol::activity::LineEditBucket;
 use ghost_protocol::{GhostEvent, Millis, ToolCall, ToolContent, ToolKind, ToolStatus, Truncation};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::compact::{apply_update, default_tool};
@@ -62,22 +60,9 @@ pub(crate) struct Counted {
     pub(crate) buckets: BTreeMap<Millis, u64>,
 }
 
-/// Counts one pass of the newest ended turns not counted yet, on a read-only connection to the
-/// profile's database, off the writer. Returns what it counted and whether turns still wait.
-pub(crate) fn count_pass(
-    db: &Path,
-    attachments: &Attachments,
-) -> rusqlite::Result<(Vec<Counted>, bool)> {
-    let conn = Connection::open_with_flags(
-        db,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(Duration::from_secs(5))?;
-    count_with(&conn, attachments)
-}
-
-/// [`count_pass`] on a connection.
-pub(crate) fn count_with(
+/// Counts one pass of the newest ended turns not counted yet. Returns what it counted and whether
+/// turns still wait. Deleted chats are left out: what is left of them is on its way out.
+pub(crate) fn count(
     conn: &Connection,
     attachments: &Attachments,
 ) -> rusqlite::Result<(Vec<Counted>, bool)> {
@@ -86,7 +71,7 @@ pub(crate) fn count_with(
             "SELECT t.id, t.chat_id, COALESCE(t.source_agent, s.agent_id, c.active_agent, '') \
              FROM turns t JOIN chats c ON c.id = t.chat_id \
              LEFT JOIN agent_sessions s ON s.id = t.agent_session_id \
-             WHERE t.edits_counted_at IS NULL AND t.status <> 'running' \
+             WHERE t.edits_counted_at IS NULL AND t.status <> 'running' AND c.deleted = 0 \
              ORDER BY t.started_at DESC LIMIT ?1",
         )?
         .query_map(params![PASS_TURNS as i64 + 1], |row| {
@@ -608,13 +593,7 @@ mod tests {
         ToolUpdate {
             tool_call_id: id.into(),
             status: Some(status),
-            title: None,
-            kind: None,
-            locations: None,
-            raw_input: None,
-            tool_name: None,
-            content: None,
-            truncated: None,
+            ..ToolUpdate::default()
         }
     }
 
@@ -642,7 +621,7 @@ mod tests {
 
     /// Counts one pass and saves it, as the store does; returns whether turns still wait.
     fn pass(db: &TestDb, attachments: &Attachments, now: Millis) -> bool {
-        let (counted, more) = count_with(db.conn(), attachments).expect("count");
+        let (counted, more) = count(db.conn(), attachments).expect("count");
         save(db.conn(), &counted, now).expect("save");
         more
     }
@@ -968,8 +947,8 @@ mod tests {
         );
         db.append(&chat, &[at(0, "t1", 1, &GhostEvent::ToolCall(write))]);
         end(&db, "t1");
-        let (first, _) = count_with(db.conn(), &attachments).expect("first");
-        let (second, _) = count_with(db.conn(), &attachments).expect("second");
+        let (first, _) = count(db.conn(), &attachments).expect("first");
+        let (second, _) = count(db.conn(), &attachments).expect("second");
         assert_eq!(first, second);
         save(db.conn(), &first, 1).expect("save");
         save(db.conn(), &second, 2).expect("save again");
@@ -1000,7 +979,7 @@ mod tests {
                 )
                 .expect("end");
         }
-        let (counted, more) = count_with(db.conn(), &attachments).expect("count");
+        let (counted, more) = count(db.conn(), &attachments).expect("count");
         assert!(more);
         assert_eq!(counted[0].turn.turn_id, format!("t{}", PASS_TURNS + 1));
         assert!(counted.iter().all(|turn| turn.turn.turn_id != "t1"));
