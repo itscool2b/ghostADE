@@ -211,8 +211,8 @@ function Steps({
   );
 }
 
-/** The same counted files, requirements and release details on the homepage and the standalone route.
- * The homepage only mounts the flying ghost when its installer directory is visible. */
+/** The same counted files, requirements and release details on both routes. Gate the ghost
+ * and the installer animation together. Firefox keeps a closed disclosure's animation at time zero. */
 export function useInstallers({ inline = false, visible = true } = {}) {
   const release = catalog.release;
   const platform = usePlatform();
@@ -260,7 +260,7 @@ export function useInstallers({ inline = false, visible = true } = {}) {
               key={os.name}
               id={os.name.toLowerCase()}
               className="installer-group"
-              data-on={index === on ? "" : undefined}
+              data-on={visible && index === on ? "" : undefined}
               onPointerEnter={({ pointerType }) => {
                 if (pointerType === "mouse") setOn(index);
               }}
