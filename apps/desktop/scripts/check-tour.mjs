@@ -1375,10 +1375,10 @@ async function trail(browser, label) {
   const look = () =>
     page.evaluate(() => {
       const trail = document.querySelector(".tour-trail");
-      const ghost = document.querySelector('[data-testid="tour-ghost"] .g-ghost');
-      const [body, eyes] = ["body", "eyes"].map((part) => ghost.querySelector(`.g-ghost-${part}`));
       const ends = trail?.getAttribute("d")?.match(/-?\d+(\.\d+)?/g);
       if (!ends) return null;
+      const ghost = document.querySelector('[data-testid="tour-ghost"] .g-ghost');
+      const [body, eyes] = ["body", "eyes"].map((part) => ghost.querySelector(`.g-ghost-${part}`));
       const { left, top, width, height } = eyes.getBoundingClientRect();
       // Turned away it has none.
       const [round, to] = [eyes.getAttribute("d") ? eyes.getTotalLength() : 0, eyes.getScreenCTM()];
