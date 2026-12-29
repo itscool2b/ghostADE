@@ -49,13 +49,21 @@ export async function decoded(photo) {
 }
 
 /**
- * The page has settled: no transition runs, and two frames later, as WebKit calls a transition
- * finished before it has drawn its end. A page without scripts has no frames to ask for.
+ * Wait for transitions and two paint frames in WebKit. Only the phone's elapsed-time bar
+ * runs continuously during normal playback. It has no effect on the layout.
  */
 export async function settled(page) {
   await until(
     page,
-    () => document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation instanceof CSSTransition) ||
+            (animation.transitionProperty === "scale" &&
+              animation.effect?.target?.matches("#remote .chapter-bar i")),
+        ),
     null,
     "the page settles",
   );

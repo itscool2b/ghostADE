@@ -267,8 +267,8 @@
   max-width: none;
   translate: -14.5% -10%;
   overflow: visible;
-  fill: var(--s-ink);
-  stroke: var(--s-bg);
+  fill: var(--m-ink);
+  stroke: var(--m-window);
   stroke-width: 1.7;
   stroke-linejoin: round;
   transform-origin: 14.5% 10%;
@@ -459,27 +459,9 @@
   opacity: 1;
   visibility: visible;
 }
-.film-hold {
+.film-foot .playback {
   grid-area: 1 / 2;
-  display: grid;
-  place-items: center;
-  width: var(--s-target);
-  height: var(--s-target);
   margin-left: var(--sp-3);
-  padding: 0;
-  border: var(--sp-1) solid transparent;
-  border-radius: 50%;
-  background: var(--s-step);
-  background-clip: padding-box;
-  color: var(--s-ink);
-  cursor: pointer;
-}
-.film-hold:hover {
-  background-color: var(--s-chosen);
-}
-.film-hold:focus-visible {
-  outline: 2px solid var(--s-focus);
-  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -510,14 +492,6 @@
       opacity var(--d-base) linear 120ms,
       translate var(--d-slow) var(--s-expo) 120ms,
       visibility 0s 120ms;
-  }
-  .film-hold {
-    transition:
-      background-color var(--d-fast) var(--s-swift),
-      scale var(--d-press) var(--s-press);
-  }
-  .film-hold:active {
-    scale: 0.92;
   }
 }
 
@@ -572,7 +546,7 @@
     margin-top: var(--sp-3);
     row-gap: var(--sp-2);
   }
-  .film-hold {
+  .film-foot .playback {
     margin-left: var(--sp-2);
   }
   .film-names {
@@ -682,9 +656,6 @@
   .film-line {
     forced-color-adjust: none;
     background: linear-gradient(CanvasText 0 0) center / 100% 1px no-repeat;
-  }
-  .film-hold {
-    border: 1px solid ButtonBorder;
   }
   .film-names label:has(:checked) .film-line:empty,
   .film-line i {

@@ -22,6 +22,7 @@ import {
   type PartName,
 } from "./film-story";
 import { Glyph } from "./Glyph";
+import { Playback } from "./Playback";
 import { cheer, Perch, watch } from "./Thread";
 
 /**
@@ -811,16 +812,7 @@ export function Film() {
             </label>
           ))}
         </div>
-        {plays ? (
-          <button
-            type="button"
-            className="film-hold"
-            aria-label={held ? "Play the film" : "Pause the film"}
-            onClick={() => setHeld(!held)}
-          >
-            <Glyph name={held ? "play" : "pause"} />
-          </button>
-        ) : null}
+        {plays && <Playback subject="film" held={held} onChange={setHeld} />}
         <div className="film-notes">
           {STORY.map(({ name, title, copy }) => (
             <p className="film-note" key={name} id={`about-${name}`}>

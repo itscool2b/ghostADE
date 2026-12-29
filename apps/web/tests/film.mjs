@@ -292,7 +292,7 @@ async function stands(page, name) {
 export async function filmStands(page) {
   await bring(page, ".film-frame");
   assert.equal(await group(page).getByRole("radio").count(), NAMES.length);
-  assert.equal(await page.locator(".film-fit, .film-hold").count(), 0, "nothing plays");
+  assert.equal(await page.locator(".film-fit, .film .playback").count(), 0, "nothing plays");
   for (const name of NAMES) {
     await label(page, name).click();
     await stands(page, name);

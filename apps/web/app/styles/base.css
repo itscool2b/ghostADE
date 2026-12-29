@@ -1,4 +1,4 @@
-/* onghost.dev. Shared site tokens and the desktop light tokens for product illustrations. */
+/* onghost.dev. Shared site tokens and the desktop tokens for product illustrations. */
 
 /*
  * What stands in until the page's own letters arrive, cut to their width and height, so a line
@@ -237,7 +237,71 @@
   /* The app drawn on the page, against the desktop's own measures. */
   --s-app: 0.86;
   --s-target: 44px;
-  color-scheme: light;
+  color-scheme: light dark;
+}
+
+/* The same system preference drives the page and Graphite, including before hydration. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --s-bg: var(--g-window);
+    --s-stage: var(--g-surface-1);
+    --s-step: var(--g-surface-3);
+    --s-raised: var(--g-surface-2);
+    --s-ink: var(--g-fg-1);
+    --s-soft: var(--g-fg-2);
+    --s-faint: var(--g-fg-3);
+    --s-pale: var(--g-fg-4);
+    --s-line: var(--g-line);
+    --s-line-strong: var(--g-line-strong);
+    --s-rim: var(--g-glass-rim-strong);
+    --s-hairline: 0 0 0 1px var(--s-rim);
+    --s-paper: var(--g-shadow-pop);
+    --s-blue: var(--g-volt);
+    --s-mark: var(--g-accent-line);
+    --s-chosen: var(--g-selection);
+    --s-focus: var(--g-focus);
+    --s-primary: var(--g-primary);
+    --s-primary-hover: var(--g-primary-hover);
+    --s-on-primary: var(--g-on-light);
+    --s-quiet: var(--s-bg);
+    --s-quiet-hover: var(--s-step);
+    --s-k: 242 244 248;
+    --s-page-k: 8 9 11;
+    --s-selection: var(--g-selection);
+    --s-green: var(--g-green);
+    --s-red: var(--g-red);
+    --s-green-bg: var(--g-green-tint);
+    --s-red-bg: var(--g-red-tint);
+  }
+
+  /* Live drawings use the app palette. The tour's overlays stay with its light captures. */
+  :where(.handset, .agent-preview, .eco-board, .feature-panel) {
+    --m-k: var(--s-k);
+    --m-ink: var(--g-fg-1);
+    --m-on-ink: var(--g-on-light);
+    --m-fg-2: var(--g-fg-2);
+    --m-fg-3: var(--g-fg-3);
+    --m-window: var(--g-glass-layer);
+    --m-surface: var(--g-glass-layer);
+    --m-raised: var(--g-glass-pop);
+    --m-line: var(--g-line);
+    --m-line-faint: var(--g-line-faint);
+    --m-rim: var(--g-glass-rim);
+    --m-rim-strong: var(--g-glass-rim-strong);
+    --m-fill: var(--g-glass-control);
+    --m-fill-hover: var(--g-glass-control-hover);
+    --m-selected: var(--g-chosen);
+    --m-mark: var(--g-accent-line);
+    --m-blue: var(--g-volt);
+    --m-green: var(--g-green);
+    --m-add-bg: var(--g-diff-add-line);
+    --m-code: var(--g-code-bg);
+    --m-code-fg: var(--g-code-fg);
+    --m-control: var(--g-shadow-control);
+    --m-pop: var(--g-shadow-pop);
+    --m-paper: var(--g-chosen);
+    --m-float: var(--g-shadow-pop);
+  }
 }
 
 /* Pages cross-fade and the bar stays put (root.tsx asks for it). */
@@ -261,7 +325,7 @@
  * The clip here is for the body's sake: a clip on the body alone is handed to the window, which
  * hides what lies past its edge but can still be scrolled to it.
  */
-html {
+:root {
   overflow-x: clip;
   background-color: var(--s-bg);
   scroll-behavior: smooth;
@@ -276,7 +340,7 @@ html.js:not([data-ready]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
+  :root {
     scroll-behavior: auto;
   }
   /* Explicitly stop an in-flight transition when the preference changes mid-gesture. */
@@ -332,8 +396,8 @@ svg {
   overflow: hidden;
 }
 
-/* Some published marks use white ink. Keep their silhouettes on the white page
-   even when the pointer or keyboard brings out a mark's original colour. */
+/* The published marks mix white and black ink. Keep the silhouettes legible on either
+   ground, including while a pointer or keyboard brings out a mark's original colour. */
 .agent-symbol {
   --agent-filter: grayscale(1) brightness(0.36);
   --agent-filter-color: grayscale(1) brightness(0.12);
@@ -344,6 +408,16 @@ svg {
 }
 .agent-symbol:is([data-brand="claude-code"], [data-brand="grok"]) {
   --agent-filter-color: none;
+}
+@media (prefers-color-scheme: dark) {
+  .agent-symbol {
+    --agent-filter: brightness(0) invert(0.8);
+    --agent-filter-color: brightness(0) invert(1);
+  }
+  .agent-symbol:is([data-brand="opencode"], [data-brand="cursor"]) {
+    --agent-filter: grayscale(1) brightness(0.8);
+    --agent-filter-color: grayscale(1);
+  }
 }
 
 @media (scripting: none) {
@@ -473,6 +547,42 @@ input.sr-only {
   color: var(--s-soft);
   font-size: var(--t-1);
   line-height: var(--l-1);
+}
+
+.playback {
+  display: grid;
+  place-items: center;
+  width: var(--s-target);
+  height: var(--s-target);
+  padding: 0;
+  border: var(--sp-1) solid transparent;
+  border-radius: 50%;
+  background: var(--s-step);
+  background-clip: padding-box;
+  color: var(--s-ink);
+  cursor: pointer;
+}
+.playback:hover {
+  background-color: var(--s-chosen);
+}
+.playback:focus-visible {
+  outline: 2px solid var(--s-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .playback {
+    transition:
+      background-color var(--d-fast) var(--s-swift),
+      scale var(--d-press) var(--s-press);
+  }
+  .playback:active {
+    scale: 0.92;
+  }
+}
+@media (forced-colors: active) {
+  .playback {
+    border: 1px solid ButtonBorder;
+  }
 }
 
 .text-link {

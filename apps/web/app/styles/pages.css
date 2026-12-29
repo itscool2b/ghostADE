@@ -247,7 +247,7 @@ body > .page {
 }
 .tick-mark path {
   fill: none;
-  stroke: var(--s-ink);
+  stroke: var(--m-on-accent);
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;

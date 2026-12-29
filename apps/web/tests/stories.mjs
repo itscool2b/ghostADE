@@ -60,6 +60,7 @@ const stage = (page, part) =>
  * visible, choosing shows that chapter's scene alone, at its end, and moves nothing.
  */
 export async function chaptersStand(page) {
+  assert.equal(await page.locator("#remote .playback:visible").count(), 0);
   for (const [part, chapters] of Object.entries(TOLD)) {
     const names = Object.keys(chapters);
     await bring(page, `#${part} .chapter-scenes`);
@@ -152,21 +153,31 @@ export async function chaptersLinked(page, base) {
   }
 }
 
-/** Scenes settle on their own. Moving to the next chapter is always a reader’s choice. */
+/** Software Factory holds each selection. The phone shows every step and starts again unaided. */
 export async function chaptersTold(page) {
-  for (const [part, chapters] of Object.entries(TOLD)) {
-    // Scroll to the stable track. The handset itself starts cropped below the screen.
-    await bring(page, `#${part}`);
-    for (const [name, last] of Object.entries(chapters)) {
-      await titleOf(page, part, name).click();
-      await shown(page, part, name);
-      const scene = sceneOf(part, name);
-      await againOf(page, part, name).waitFor({ timeout: PATIENT * 2 });
-      await until(page, ended, [scene, last], `${part} ${name} settles`);
-      const progress = page.locator(`#${part} .chapter:has(:checked) .chapter-bar i`);
-      assert.equal(await progress.evaluate((bar) => bar.style.getPropertyValue("--to")), "1");
-      await shown(page, part, name);
-    }
+  await bring(page, "#factory");
+  for (const [name, last] of Object.entries(TOLD.factory)) {
+    await titleOf(page, "factory", name).click();
+    await shown(page, "factory", name);
+    const scene = sceneOf("factory", name);
+    await againOf(page, "factory", name).waitFor({ timeout: PATIENT * 2 });
+    await until(page, ended, [scene, last], `factory ${name} settles`);
+    const progress = page.locator("#factory .chapter:has(:checked) .chapter-bar i");
+    assert.equal(await progress.evaluate((bar) => bar.style.getPropertyValue("--to")), "1");
+    await shown(page, "factory", name);
+  }
+
+  // Scroll to the stable track. The handset itself starts cropped below the screen.
+  await bring(page, "#remote");
+  for (const [name, last] of [
+    ["answer", ".r-reply[data-in]"],
+    ["pair", TOLD.remote.pair],
+    ["assistant", TOLD.remote.assistant],
+    ["answer", ".r-note[data-in]"],
+  ]) {
+    const scene = sceneOf("remote", name);
+    await until(page, ended, [scene, last], `phone reaches ${last}`, PATIENT * 2);
+    await shown(page, "remote", name);
   }
 }
 
@@ -254,14 +265,26 @@ const REJECTED = /Request rejected.*didn’t run/;
 const holdsKeyboard = (page, button, what) =>
   eventually(page, () => button.evaluate((el) => document.activeElement === el), what);
 
-/** Nothing selects Allow for the reader. Test both decisions, keyboard focus and the reset. */
+/** Pause on the request, try both decisions and start the demo again. */
 export async function answerGiven(page) {
+  await bring(page, "#remote");
   await titleOf(page, "remote", "answer").click();
-  await bring(page, ".handset");
-  await againOf(page, "remote", "answer").waitFor({ timeout: PATIENT * 2 });
+  await page.locator("#remote .r-lock[data-open]").waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "Pause the phone demo" }).click();
+  const progress = page.locator("#remote .chapter:has(:checked) .chapter-bar i");
+  const position = () => progress.evaluate((bar) => getComputedStyle(bar).scale);
+  const held = await position();
   await page.waitForTimeout(REST);
+  assert.equal(await position(), held, "the paused phone holds its progress");
   await answerWaits(page);
   assert.ok(await radioOf(page, "remote", "answer").isChecked(), "the part stays with it");
+  await page.getByRole("button", { name: "Play the phone demo" }).press("Enter");
+  await shows(page, true);
+  await heard(page, ANSWERS);
+  await titleOf(page, "remote", "assistant").click();
+  await shown(page, "remote", "assistant");
+  await titleOf(page, "remote", "pair").click();
+  await shown(page, "remote", "pair");
 }
 
 export async function answerWaits(page) {

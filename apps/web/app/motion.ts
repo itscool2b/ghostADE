@@ -3,7 +3,7 @@
  * offscreen or the tab is hidden, and stops for prefers-reduced-motion. Measured timings live in
  * docs/design/visual-language.md and the shared motion tokens.
  */
-import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
@@ -171,7 +171,14 @@ export function useBeats(
     ready = true,
     turn = 0,
     waits = false,
-  }: { share?: number; ready?: boolean; turn?: number; waits?: boolean } = {},
+    progress,
+  }: {
+    share?: number;
+    ready?: boolean;
+    turn?: number;
+    waits?: boolean;
+    progress?: (to: number, ms: number, from?: number) => void;
+  } = {},
 ): Beats {
   const end = times.length;
   const reduced = useReducedMotion();
@@ -198,11 +205,29 @@ export function useBeats(
   const at = reduced ? end : beat;
   const plays = started && !reduced;
   const runs = plays && beat < end && visible && near && ready;
+  // Keep the progress bar and the next beat on the same clock across pauses and tab changes.
+  const clock = useRef({ turn: -1, beat: -1, left: 0 });
   useEffect(() => {
+    if (beat >= times.length || reduced) return;
+    const current = clock.current;
+    const same = current.turn === turn && current.beat === beat;
+    const left = same ? current.left : (times[beat] ?? 0);
+    if (progress) {
+      const sum = (all: readonly number[]) => all.reduce((total, ms) => total + ms, 0);
+      const total = sum(times);
+      const next = sum(times.slice(0, beat + 1));
+      const here = (next - left) / total;
+      if (!runs) progress(here, 0);
+      else progress(next / total, left, beat > 0 && beat === current.beat + 1 ? undefined : here);
+    }
     if (!runs) return;
-    const timer = setTimeout(() => setBeat(beat + 1), times[beat]);
-    return () => clearTimeout(timer);
-  }, [runs, beat, times]);
+    const until = performance.now() + left;
+    const timer = setTimeout(() => setBeat(beat + 1), left);
+    return () => {
+      clearTimeout(timer);
+      clock.current = { turn, beat, left: Math.max(0, until - performance.now()) };
+    };
+  }, [runs, beat, times, turn, progress, reduced]);
   const from = (next: number) => {
     // A step taken by hand where motion is not welcome is the finished picture at once.
     if (reduced) return;

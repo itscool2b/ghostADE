@@ -24,7 +24,7 @@ export const AGENTS: readonly AgentBrandId[] = AGENT_BRAND_IDS.filter((id) => id
 
 const symbolId = (agent: string) => `agent-logo-${agent}`;
 
-/** A bare mark beside the agent name, on the site's white ground. */
+/** A bare mark beside the agent name on the page. */
 export function AgentSymbol({ id }: { id: AgentBrandId }) {
   return (
     <svg
