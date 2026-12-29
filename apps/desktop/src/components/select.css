@@ -1,8 +1,8 @@
 /*
  * The app's dropdown (Select.tsx): the field is the shared .g-select field drawn as a button, and
- * its list is a menu in the Grok Bot app's shape: the raised layer at radius 16, 6px in, 32px rows
- * at radius 10, the active row a step of ink and the chosen one in its wash. It opens in the top layer,
- * so the Popover API's own box (inset, margin, border, padding) is reset here.
+ * its list is a menu: the raised layer, rows 6px in, the active one a step of ink under it and the
+ * chosen one in the grey of what is chosen. It opens in the top layer, so the Popover API's own box
+ * (inset, margin, border, padding) is reset here.
  */
 .ui-select {
   display: inline-grid;

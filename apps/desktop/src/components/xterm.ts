@@ -260,30 +260,29 @@ function sameFont(one: TerminalFontOptions, other: TerminalFontOptions): boolean
 /** Resolve from the root so inactive terminal tabs do not lose their palette while detached. */
 function terminalTheme(): NonNullable<Terminal["options"]["theme"]> {
   const styles = getComputedStyle(document.documentElement);
-  const color = (name: string, fallback: string) =>
-    styles.getPropertyValue(name).trim() || fallback;
+  const color = (name: string) => styles.getPropertyValue(name).trim();
   return {
-    background: color("--g-terminal-bg", color("--g-surface-1", "#141516")),
-    foreground: color("--g-terminal-fg", color("--g-code-fg", "#d4d4d4")),
-    cursor: color("--g-terminal-cursor", color("--g-fg-1", "#fafafa")),
-    cursorAccent: color("--g-terminal-cursor-text", color("--g-surface-1", "#141516")),
-    selectionBackground: color("--g-terminal-selection", color("--g-selection", "#333333")),
-    selectionForeground: color("--g-fg-1", "#fafafa"),
-    black: color("--g-ansi-black", "#4d4d4d"),
-    red: color("--g-ansi-red", "#ff6b6b"),
-    green: color("--g-ansi-green", "#3dd68c"),
-    yellow: color("--g-ansi-yellow", "#e6cc6e"),
-    blue: color("--g-ansi-blue", "#7aa7ff"),
-    magenta: color("--g-ansi-magenta", "#d69cff"),
-    cyan: color("--g-ansi-cyan", "#5cd6d6"),
-    white: color("--g-ansi-white", "#d4d4d4"),
-    brightBlack: color("--g-ansi-bright-black", "#858585"),
-    brightRed: color("--g-ansi-bright-red", "#ff8f8f"),
-    brightGreen: color("--g-ansi-bright-green", "#6ee7a8"),
-    brightYellow: color("--g-ansi-bright-yellow", "#f2dc8c"),
-    brightBlue: color("--g-ansi-bright-blue", "#a3c2ff"),
-    brightMagenta: color("--g-ansi-bright-magenta", "#e4bdff"),
-    brightCyan: color("--g-ansi-bright-cyan", "#8ae6e6"),
-    brightWhite: color("--g-ansi-bright-white", "#ededed"),
+    background: color("--g-terminal-bg"),
+    foreground: color("--g-terminal-fg"),
+    cursor: color("--g-terminal-cursor"),
+    cursorAccent: color("--g-terminal-cursor-text"),
+    selectionBackground: color("--g-terminal-selection"),
+    selectionForeground: color("--g-fg-1"),
+    black: color("--g-ansi-black"),
+    red: color("--g-ansi-red"),
+    green: color("--g-ansi-green"),
+    yellow: color("--g-ansi-yellow"),
+    blue: color("--g-ansi-blue"),
+    magenta: color("--g-ansi-magenta"),
+    cyan: color("--g-ansi-cyan"),
+    white: color("--g-ansi-white"),
+    brightBlack: color("--g-ansi-bright-black"),
+    brightRed: color("--g-ansi-bright-red"),
+    brightGreen: color("--g-ansi-bright-green"),
+    brightYellow: color("--g-ansi-bright-yellow"),
+    brightBlue: color("--g-ansi-bright-blue"),
+    brightMagenta: color("--g-ansi-bright-magenta"),
+    brightCyan: color("--g-ansi-bright-cyan"),
+    brightWhite: color("--g-ansi-bright-white"),
   };
 }

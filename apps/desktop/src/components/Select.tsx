@@ -22,7 +22,7 @@ import "./select.css";
  * "look dirty"; nothing GTK-drawn should show). A native select opens the toolkit's menu on Linux
  * (a GTK popover in the desktop's own theme) and the system's on macOS and Windows, none of which
  * a stylesheet reaches. This draws the field as the app's other fields and its list as the app's
- * menus: the raised layer at radius 16, 32px rows at radius 10, 6px in (the Grok Bot app's menus).
+ * menus: the raised layer at 14px, with its rows 6px in.
  *
  * It takes the same <option> and <optgroup> children and hands onChange the part of a change event
  * callers read (`event.currentTarget.value`), so a native select becomes this by its tag alone. The
