@@ -23,7 +23,7 @@ export async function partsFit(page, windows = 1) {
   );
 }
 
-/** Only the phone uses a large field of colour. The opening, download and footer stay white. */
+/** Keep wide surfaces neutral. The phone stage can use the same neutral as the rest of the page. */
 export async function fieldsBlue(page) {
   const fields = await page.evaluate(() => {
     const found = new Set();
@@ -46,11 +46,11 @@ export async function fieldsBlue(page) {
       }
     return [...found];
   });
-  assert.deepEqual(fields, ["remote"], "the big fields of blue");
+  assert.deepEqual(fields, [], "large backgrounds stay neutral");
   const surface = await page
     .locator("#subscriptions")
     .evaluate((section) => getComputedStyle(section).backgroundColor);
-  assert.equal(surface, "rgb(255, 255, 255)", "the project map stays on the white page");
+  assert.equal(surface, "rgb(255, 255, 255)", "the agent gallery stays on white");
 }
 
 /**
@@ -87,7 +87,7 @@ export async function nothingBig(page) {
 }
 
 /**
- * Every heading is medium and solid, as Aside sets its own, in ink, or in white on the phone's field;
+ * Every heading is medium and solid, as Aside sets its own, in ink;
  * what is read under one is of an ordinary weight; and all of it is the page's one face.
  */
 export async function typeHolds(page) {
@@ -112,10 +112,7 @@ export async function typeHolds(page) {
     // Factory selections use stronger type. The phone switches between equal-weight tabs.
     ask(
       "main :is(h1, h2, h3, h4):not(.chapter > h3, .faq-subhead > h3)",
-      ({ fontWeight, color, opacity }, one) =>
-        fontWeight === "500" &&
-        opacity === "1" &&
-        color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
+      ({ fontWeight, color, opacity }) => fontWeight === "500" && opacity === "1" && color === ink,
     );
     ask(".faq-subhead > h3", ({ fontWeight }) => fontWeight === "500");
     ask(
@@ -127,7 +124,7 @@ export async function typeHolds(page) {
           : "400"),
     );
     ask(
-      ":is(.lead, .hero-lines, .hero-mobile, .network-header p, .chapter p, .feature-purpose, .feature-caption p, .faq-answer)",
+      ":is(.lead, .hero-lines, .hero-mobile, .plans-copy p, .chapter p, .feature-purpose, .feature-caption p, .faq-answer)",
       ({ fontWeight }) => Number(fontWeight) >= 400 && Number(fontWeight) <= 500,
     );
     return wrong;

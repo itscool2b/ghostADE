@@ -373,7 +373,7 @@ async function checkBar(page) {
   assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   const product = main.locator("summary").first();
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 17);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
   assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
@@ -560,6 +560,12 @@ async function singlePage(page) {
   await page.locator(".archive-month summary").first().click();
   assert.ok((await page.locator(".archive-month[open] .change").count()) > 0);
   await all.click();
+  const fan = page.locator(".pass-fan");
+  await fan.getByRole("button", { name: "Show Codex" }).click();
+  assert.equal(await fan.getAttribute("data-brand"), "codex");
+  const next = page.getByRole("button", { name: "Next agent" });
+  await next.press("ArrowLeft");
+  assert.equal(await fan.getAttribute("data-brand"), "claude-code");
   for (const id of [
     "codex",
     "cursor",
@@ -571,11 +577,11 @@ async function singlePage(page) {
     "hermes",
     "claude-code",
   ]) {
-    await page.getByRole("button", { name: "Next agent" }).click();
-    assert.equal(await page.locator(".network-canvas").getAttribute("data-brand"), id);
+    await next.click();
+    assert.equal(await page.locator(".pass-fan").getAttribute("data-brand"), id);
   }
   await page.getByRole("button", { name: "Previous agent" }).press("Enter");
-  await page.locator(".network-selection a").click();
+  await page.locator(".pass-controls a").click();
   await roster(page, "hermes");
   await page.locator(".hero-agent").first().click();
   await roster(page, "claude-code");
@@ -583,8 +589,8 @@ async function singlePage(page) {
 
 /** Send real touch events so the browser handles pointer capture and vertical pan arbitration. */
 async function swipePlans(page) {
-  const card = page.locator(".network-canvas");
-  await bring(page, ".network-canvas");
+  const card = page.locator(".pass-fan");
+  await bring(page, ".pass-fan");
   const { x, y, width, height } = await card.boundingBox();
   const session = await page.context().newCDPSession(page);
   const touch = (type, position) =>
@@ -866,7 +872,7 @@ async function phone({ open, base, name }) {
   );
   const product = menu.locator("summary").first();
   await product.click();
-  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 17);
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
   await product.click();
   await page.waitForFunction(() =>
     document
@@ -1170,46 +1176,50 @@ async function moving({ open, base, name }) {
       await openingLives(page, name);
       await heroVisits(page);
       await everythingArrives(page);
-      await replayNetwork(page);
+      await replayFan(page);
     })(),
   ]);
   assert.deepEqual([...failures, ...other.failures], []);
 }
 
-/** Clicking through the decorative rings sends all nine marks back into orbit. */
-async function replayNetwork(page) {
-  await bring(page, ".network-canvas");
+/** Replay gathers the prints into a stack and deals the same nine cards. */
+async function replayFan(page) {
+  await bring(page, ".pass-fan");
   await page
     .getByRole("button", { name: "Replay the agent animation" })
     .click({ timeout: PATIENT });
   await until(
     page,
     () => {
-      const marks = document.querySelectorAll(".network-map[data-assembling] .network-agent > svg");
+      const marks = document.querySelectorAll(".pass-fan[data-dealing] .pass-slot");
       return marks.length === 9 && [...marks].every((mark) => mark.getAnimations().length > 0);
     },
     null,
-    "all nine marks animate on replay",
+    "all nine cards animate on replay",
   );
   await until(
     page,
-    () => !document.querySelector(".network-map[data-assembling]"),
+    () => !document.querySelector(".pass-fan[data-dealing]"),
     null,
     "the entrance finishes",
   );
-  const landed = await page.locator(".network-agent > svg").evaluateAll((marks) =>
-    marks.every((mark) => {
-      const link = mark.closest("a").getBoundingClientRect();
-      const icon = mark.getBoundingClientRect();
-      return (
-        icon.left >= link.left &&
-        icon.right <= link.right &&
-        icon.top >= link.top &&
-        icon.bottom <= link.bottom
-      );
-    }),
+  const centers = await page.locator(".pass-slot").evaluateAll((cards) =>
+    cards
+      .sort((a, b) => Number(a.dataset.slot) - Number(b.dataset.slot))
+      .map((card) => {
+        const box = card.getBoundingClientRect();
+        return box.left + box.width / 2;
+      }),
   );
-  assert.ok(landed, "every agent mark lands inside its link");
+  assert.equal(centers.length, 9);
+  assert.ok(
+    centers.every((x, i) => i === 0 || x > centers[i - 1]),
+    "nine distinct positions in the spread",
+  );
+  assert.ok(
+    Math.abs(centers[4] - page.viewportSize().width / 2) < 1,
+    "the active agent stays centered",
+  );
 }
 
 /** The opening as it comes and stands, at every width of a desktop, and the first things to press. */

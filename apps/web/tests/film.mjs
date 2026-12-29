@@ -48,7 +48,7 @@ async function featureSearch(page, index) {
   assert.equal(await directory.locator("details").count(), GROUPS.length);
 
   await field.fill("memory");
-  await index.getByRole("link", { name: "All features" }).press("Enter");
+  await index.getByRole("link", { name: "Browse by category" }).press("Enter");
   await page.waitForURL("**/#sections");
   assert.equal(await field.inputValue(), "");
   assert.equal(await directory.locator(".page-row").count(), entries.length);
@@ -65,7 +65,7 @@ export async function featureIndex(page) {
     ["worktrees", "memory", "tasks"].map((id) => ["/", `#${id}`, FEATURE_NAMES[id]]),
   );
   assert.equal(
-    await index.getByRole("link", { name: "All features" }).getAttribute("href"),
+    await index.getByRole("link", { name: "Browse by category" }).getAttribute("href"),
     "/#sections",
   );
   const groups = index.locator("#sections details.feature-group");
