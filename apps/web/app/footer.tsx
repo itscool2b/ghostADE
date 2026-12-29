@@ -10,6 +10,7 @@ const product: Directory = {
   heading: "Product",
   links: [
     ["Features", "/#features"],
+    ["Subscriptions", "/#subscriptions"],
     ["Agents", "/#agents"],
     ["Handoff", "/#handoff"],
     ["Software Factory", "/#factory"],
