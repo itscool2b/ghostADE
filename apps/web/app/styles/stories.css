@@ -23,13 +23,16 @@
 }
 .chapter {
   position: relative;
+  padding: var(--sp-4) 0;
 }
 
-/* The line over a chapter. Over the chosen one it fills in step with the scene. */
+/* A stroke beside each chapter fills in step with its scene. */
 .chapter-bar {
-  display: block;
-  height: 2px;
-  margin-bottom: var(--sp-3);
+  position: absolute;
+  left: 0;
+  top: calc(var(--sp-4) + var(--l-0) / 2);
+  width: var(--sp-3);
+  height: 1px;
   overflow: hidden;
   border-radius: var(--r-pill);
   background: var(--chapter-line);
@@ -42,10 +45,14 @@
   transform-origin: 0 50%;
   opacity: 0;
 }
+.chapter:has(:checked) .chapter-bar {
+  height: 2px;
+}
 .chapter:has(:checked) .chapter-bar i {
   opacity: 1;
 }
 .chapter h3 {
+  padding-left: var(--sp-6);
   color: var(--chapter-ink);
   font-size: var(--t-0);
   line-height: var(--l-0);
@@ -54,6 +61,7 @@
   text-wrap: balance;
 }
 .chapter p {
+  margin: var(--sp-2) 0 0 var(--sp-6);
   color: var(--chapter-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
@@ -73,7 +81,7 @@
 }
 .chapter-again {
   position: absolute;
-  top: calc(2px + var(--sp-3) + var(--l-0) / 2);
+  top: calc(var(--sp-4) + var(--l-0) / 2);
   right: 0;
   z-index: 1;
   display: grid;
@@ -83,7 +91,7 @@
   padding: 0;
   border: 0;
   border-radius: var(--r-pill);
-  background: var(--s-stage);
+  background: transparent;
   color: var(--chapter-ink);
   cursor: pointer;
   opacity: 0;
@@ -175,69 +183,63 @@
   }
 }
 
-/* A single diagram, then its three controls on the same columns as the workers. */
-.factory {
-  margin-top: var(--s-section);
+.chapter:not(:has(:checked)) h3 {
+  color: var(--chapter-soft);
+  font-weight: 400;
 }
-.factory-head {
+.factory {
+  --chapter-bar: var(--s-ink);
+  --chapter-line: var(--s-pale);
+  margin-top: var(--s-section);
+  max-width: 1040px;
+}
+.factory .title {
+  max-width: 30ch;
+  line-height: var(--l-7);
+  text-wrap: pretty;
+}
+.factory .title span {
+  display: block;
+  color: var(--s-faint);
+}
+.factory-layout {
   display: grid;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-10);
+  grid-template-columns: minmax(264px, 30%) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(var(--sp-8), 6vw, var(--sp-20));
+  margin-top: clamp(var(--sp-10), 5vw, var(--sp-20));
+}
+.factory-steps > p {
+  margin: var(--sp-5) 0 0 var(--sp-6);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+  color: var(--s-faint);
 }
 .factory-stage {
-  position: relative;
-  padding: var(--sp-10);
+  border: 1px solid var(--s-line);
   border-radius: var(--r-stage);
-  background-color: var(--s-stage);
+  padding: var(--sp-3);
 }
 .factory-stage .chapter-scenes {
-  grid-template-rows: auto;
+  aspect-ratio: 1.88;
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-md);
+  overflow: clip;
 }
-.factory-perch {
-  position: absolute;
-  right: var(--sp-8);
-  bottom: calc(100% - var(--sp-3));
-  width: var(--sp-14);
-}
-.factory .chapter-list {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-6);
-  margin-top: var(--sp-8);
-}
-.factory .chapter {
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-row: span 3;
-  row-gap: var(--sp-2);
-}
-.factory .chapter-bar {
-  margin-bottom: var(--sp-1);
-}
-.factory .chapter h3 {
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-}
-@media (max-width: 1119px) {
-  .factory-stage {
-    padding: var(--sp-6);
-  }
-}
-@media (max-width: 743px) {
-  .factory-head {
-    margin-bottom: var(--sp-6);
-  }
-  .factory-stage {
-    padding: var(--sp-3);
-  }
-  .factory-perch {
-    display: none;
-  }
-  .factory .chapter-list {
+@media (max-width: 839px) {
+  .factory-layout {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-5);
-    margin-top: var(--sp-6);
+    gap: var(--sp-4);
+    margin-top: var(--sp-8);
   }
-  .factory .chapter {
-    row-gap: var(--sp-1);
+  .factory {
+    max-width: 608px;
+  }
+  .factory-stage {
+    grid-row: 1;
+    padding: var(--sp-2);
+  }
+  .factory-steps > p {
+    margin-top: var(--sp-3);
   }
 }

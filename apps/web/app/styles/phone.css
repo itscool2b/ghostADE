@@ -1,102 +1,132 @@
-/* The paired phone stays in one place. Changing chapters only changes the glass. */
+/* The blue field runs to both edges. Keep the phone on the centerline at any column width. */
 .away {
-  --wide: clamp(240px, min(26vw, 33svh), 292px);
+  --wide: clamp(248px, min(30.2vw, (100svh - var(--s-nav-h) - var(--sp-14)) * 418 / 872), 440px);
   --pt: calc(var(--wide) / 418);
   --chapter-ink: var(--s-on-primary);
   --chapter-soft: var(--s-on-primary);
-  --chapter-line: color-mix(in srgb, var(--s-mark) 60%, var(--s-on-primary));
+  --chapter-line: color-mix(in srgb, var(--s-on-primary) 38%, transparent);
   --chapter-hover: var(--s-on-primary);
   --chapter-bar: var(--s-on-primary);
   --s-focus: var(--s-on-primary);
-  --field-pad: clamp(var(--sp-8), 6vw, var(--sp-20));
-  position: relative;
+  --screen-height: max(
+    calc(var(--wide) * 872 / 418 + var(--sp-14)),
+    min(100svh - var(--s-nav-h), 1040px)
+  );
   margin-top: var(--s-section);
-  border-radius: var(--r-stage);
-  background: var(--s-mark);
+  background: var(--s-blue);
   color: var(--s-on-primary);
+  overflow: clip;
 }
 .away ::selection {
+  background: var(--s-bg);
   color: var(--s-ink);
 }
 .away-in {
   display: grid;
-  grid-template: auto auto auto / minmax(0, 1.05fr) minmax(var(--wide), 1fr);
-  gap: var(--sp-8) var(--field-pad);
-  padding: var(--sp-10) var(--field-pad);
-}
-.away-head {
-  align-self: end;
+  grid-template-columns: 1fr var(--wide) 1fr;
+  gap: clamp(var(--sp-6), 5vw, var(--sp-20));
+  align-items: center;
+  min-height: var(--screen-height);
 }
 .away-head .title {
+  max-width: 12ch;
   color: inherit;
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-tracking-8);
+  text-wrap: balance;
 }
-.away-head .lead {
-  margin-top: var(--sp-3);
-  color: inherit;
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-}
-.away-phone {
-  grid-area: 1 / 2 / 4 / 3;
-  align-self: center;
-}
-.away-list {
-  align-self: center;
-  gap: var(--sp-5);
-}
-.away-list .chapter-bar {
-  margin-bottom: var(--sp-2);
-}
-.away-list .chapter h3 {
+.away-head p {
+  margin-top: var(--sp-5);
+  max-width: 32ch;
   font-size: var(--t-4);
   line-height: var(--l-4);
+  text-wrap: pretty;
 }
-.away-list .chapter p {
-  max-width: 48ch;
-  margin-top: var(--sp-1);
+.away-phone {
+  width: var(--wide);
+  justify-self: center;
+}
+.away-controls {
+  width: min(100%, 344px);
+  justify-self: end;
+}
+.away .chapter {
+  border-bottom: 1px solid var(--chapter-line);
+}
+.away .chapter h3 {
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+}
+.away .chapter-bar {
+  top: calc(var(--sp-4) + var(--l-5) / 2);
 }
 .away-line {
-  max-width: 54ch;
+  margin-top: var(--sp-6);
   font-size: var(--t-1);
   line-height: var(--l-1);
   text-wrap: pretty;
 }
 .away .chapter-again {
+  background: transparent;
+  color: inherit;
+}
+.away .chapter-again:hover {
   background: var(--s-on-primary);
   color: var(--s-blue);
 }
-.away .chapter-again:hover {
-  background: var(--s-step);
+@media (prefers-reduced-motion: no-preference) and (min-width: 960px) and (min-height: 640px) {
+  html[data-ready] .away {
+    min-height: calc(var(--screen-height) + min(18svh, 164px));
+  }
+  html[data-ready] .away-in {
+    position: sticky;
+    top: var(--s-nav-h);
+  }
+  .away-phone {
+    translate: 0 var(--lift, 0%);
+  }
+}
+@media (max-width: 959px) {
+  .away {
+    --wide: clamp(270px, min(38vw, 43svh), 344px);
+  }
+  .away-in {
+    grid-template-columns: 1fr var(--wide);
+    padding-block: var(--sp-10);
+    row-gap: var(--sp-6);
+  }
+  .away-head {
+    align-self: end;
+  }
+  .away-controls {
+    align-self: start;
+    justify-self: start;
+    width: 100%;
+  }
+  .away-phone {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+@media (max-width: 679px) {
+  .away {
+    --wide: clamp(235px, 75vw, 324px);
+  }
+  .away-in {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 460px;
+    padding-block: var(--sp-14);
+    gap: var(--sp-8);
+  }
+  .away-head .title {
+    max-width: 14ch;
+  }
+  .away-phone {
+    grid-area: auto / 1;
+  }
 }
 
-/* ------------------------------------------------------------------------------- the phone */
-
-.away-phone {
-  position: relative;
-  width: var(--wide);
-  justify-self: center;
-}
-/* The ghost's place is the phone, and it stands behind it: how far up it comes is all that is seen. */
-.away-ghost {
-  position: absolute;
-  inset: 0;
-}
-.away-ghost > .g-ghost {
-  position: absolute;
-  bottom: 100%;
-  left: 60%;
-  width: 34%;
-  translate: 0 46%;
-}
-.away-ghost:where([data-pose="down"]) > .g-ghost {
-  translate: 0 118%;
-}
-.away-ghost:where([data-pose="start"]) > .g-ghost {
-  translate: 0 24%;
-}
-.away-ghost:where([data-pose="out"]) > .g-ghost {
-  translate: 0 -8%;
-}
+/* The phone */
 .handset {
   position: relative;
   isolation: isolate;
@@ -1092,22 +1122,6 @@ button.r-pill:disabled {
 /* --------------------------------------------------------------------------------- motion */
 
 @media (prefers-reduced-motion: no-preference) {
-  /* It rises solid. A browser draws nothing ahead that cannot be seen yet, and the whole phone in the
-     one frame in which a fade began held that frame for a tenth of a second. */
-  html[data-ready] .away-phone[data-reveal="rise"] {
-    opacity: 1;
-    translate: 0 calc(var(--wide) * 0.36);
-  }
-  html[data-ready] .away-phone[data-reveal="rise"][data-revealed] {
-    translate: none;
-    transition: translate var(--d-arrive) var(--s-expo);
-  }
-  .away-ghost > .g-ghost {
-    transition: translate 340ms var(--s-swift);
-  }
-  .away-ghost:not([data-pose="down"]) > .g-ghost {
-    transition: translate 560ms var(--s-spring);
-  }
   .handset:has(.screen[data-on][data-buzz]) {
     animation: handset-buzz 520ms linear;
   }
@@ -1333,39 +1347,6 @@ button.r-pill:disabled {
   }
 }
 
-@media (max-width: 959px) {
-  .away {
-    --field-pad: var(--sp-8);
-  }
-  .away-in {
-    grid-template-columns: minmax(0, 1fr) var(--wide);
-    row-gap: var(--sp-6);
-    padding-block: var(--sp-14) var(--sp-10);
-  }
-}
-@media (max-width: 743px) {
-  .away {
-    --wide: clamp(212px, min(68vw, 39svh), 284px);
-    --field-pad: var(--sp-6);
-    max-width: none;
-    width: 100%;
-    border-radius: 0;
-  }
-  .away-in {
-    max-width: 480px;
-    margin-inline: auto;
-    grid-template: auto / minmax(0, 1fr);
-    gap: var(--sp-8);
-    padding-inline: max(var(--field-pad), var(--s-gutter));
-  }
-  .away-phone {
-    grid-area: auto / 1;
-    margin-top: calc(var(--wide) * 0.3);
-  }
-  .away-ghost:where([data-pose="out"]) > .g-ghost {
-    translate: 0 10%;
-  }
-}
 /* High contrast has no field of blue, so its words are not white either. The phone is a picture. */
 @media (forced-colors: active) {
   .away {

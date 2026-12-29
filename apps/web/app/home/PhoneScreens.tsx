@@ -5,14 +5,12 @@ import {
   type CSSProperties,
   type ReactNode,
   type RefObject,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { useChapter } from "./Chapters";
 import { Sign, StatusBar } from "./Phone";
-import { useAround } from "./PhoneGhost";
 import { AgentTile } from "./Sprite";
 import { type Moment, type Play, press, usePlay } from "./scene";
 
@@ -104,7 +102,7 @@ function Wallpaper() {
 
 /* ------------------------------------------------------------------------- answer a request */
 
-const COMMAND = "pnpm test download";
+const COMMAND = "pnpm test shortcuts";
 const ANSWERING: readonly Moment[] = [
   { name: "locked", ms: 380 },
   { name: "knock", ms: 1280 },
@@ -113,7 +111,7 @@ const ANSWERING: readonly Moment[] = [
 ];
 
 const RESULTS = {
-  allow: "All seven tests passed. The version and size fit at 320 pixels.",
+  allow: "All shortcut tests passed. Typing in a text field still works.",
   reject: "Request rejected. The tests didn’t run.",
 } as const;
 
@@ -122,9 +120,7 @@ export function AnswerScreen() {
   const box = useRef<HTMLDivElement>(null);
   const allow = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
-  const note = useRef<HTMLDivElement>(null);
   const play = usePlay(box, ANSWERING);
-  const { ghost } = useAround();
   const [response, setResponse] = useState<keyof typeof RESULTS | null>(null);
   const [ready, setReady] = useState(false);
   // Swap the static choices before paint when a reader replays this chapter.
@@ -133,15 +129,11 @@ export function AnswerScreen() {
   const locked = play.started && !play.since("open");
   const knocks = play.started && play.during("knock", "open");
   const shook = play.started && play.during("knock", "to-note");
-  useEffect(() => {
-    if (shook) ghost.current?.startle(note.current);
-  }, [shook, ghost]);
 
   const follow = useRef(false);
   const answer = (next: typeof response) => {
     follow.current = box.current?.contains(document.activeElement) === true;
     setResponse(next);
-    if (next === "allow") ghost.current?.celebrate();
   };
   useLayoutEffect(() => {
     if (follow.current) (asks ? allow : again).current?.focus({ preventScroll: true });
@@ -153,7 +145,7 @@ export function AnswerScreen() {
       box={box}
       play={play}
       name="answer"
-      label="Try the phone demo. Claude Code asks to run pnpm test download in Cadence."
+      label="Try the phone demo. Claude Code asks to run pnpm test shortcuts."
       first
       buzz={shook}
     >
@@ -163,7 +155,7 @@ export function AnswerScreen() {
           <Sign name="back" />
           <Tile agent="claude-code" state={asks ? "asks" : "idle"} />
           <p className="r-duo">
-            <b>Show the file size</b>
+            <b>Add keyboard shortcuts</b>
             <span data-now={asks ? "" : undefined}>
               Claude Code · {asks ? "Needs you" : "Idle"}
             </span>
@@ -172,17 +164,19 @@ export function AnswerScreen() {
         </div>
         <div className="r-talk">
           <div className="r-past" aria-hidden="true">
-            <p className="r-asked">Show the version and file size below Download.</p>
+            <p className="r-asked">Add a keyboard shortcut for the command menu.</p>
             <p className="r-steps">
               <Sign name="fold" />
               Worked for 18 s · 2 steps
             </p>
-            <p>I updated Download.tsx. The details come from the release file for your platform.</p>
+            <p>I bound the command menu to Ctrl + K on Windows and ⌘ + K on Mac.</p>
             <pre>
-              {"<Download />\n<ReleaseInfo\n  version={release.version}\n  size={release.size}\n/>"}
+              {
+                'if (isTyping(event)) return\nif (matches(event, "Mod+K")) {\n  openCommandMenu()\n}'
+              }
             </pre>
-            <p className="r-asked">Does it fit on a small phone?</p>
-            <p>I’ll check the layout at 320 pixels.</p>
+            <p className="r-asked">Does it interfere with typing?</p>
+            <p>I’ll run the keyboard tests to check.</p>
           </div>
           <div className="r-ask" data-gone={asks ? undefined : "over"}>
             <p className="r-ask-who" aria-hidden="true">
@@ -258,18 +252,13 @@ export function AnswerScreen() {
         <Wallpaper />
         <StatusBar time={false} />
         <p className="r-clock">9:41</p>
-        <div
-          className="r-note"
-          ref={note}
-          data-in={knocks ? "" : undefined}
-          data-hit={hit(play, "note")}
-        >
+        <div className="r-note" data-in={knocks ? "" : undefined} data-hit={hit(play, "note")}>
           <span className="r-icon">
             <Ghost still />
           </span>
           <p className="r-duo">
-            <b>Show the file size</b>
-            <span>Cadence · Claude Code</span>
+            <b>Add keyboard shortcuts</b>
+            <span>Editor · Claude Code</span>
             <span>Run {COMMAND}</span>
           </p>
           <span className="r-when">now</span>
@@ -341,26 +330,26 @@ const CHATS: readonly {
     rows: [
       {
         agent: "claude-code",
-        title: "Show the file size",
-        line: "Claude Code · Needs you · Cadence",
+        title: "Add keyboard shortcuts",
+        line: "Claude Code · Needs you · Editor",
         when: "now",
         state: "asks",
       },
     ],
   },
   {
-    group: "Cadence",
+    group: "Editor",
     rows: [
       {
         agent: "codex",
-        title: "Read the release file",
+        title: "Wire the key bindings",
         line: "Codex · Working",
         when: "4m",
         state: "works",
       },
       {
         agent: "claude-code",
-        title: "Improve waveform zoom",
+        title: "Show shortcuts in menus",
         line: "Claude Code · Idle",
         when: "1h",
       },
@@ -368,9 +357,9 @@ const CHATS: readonly {
     ],
   },
   {
-    group: "Cadence docs",
+    group: "Editor docs",
     rows: [
-      { agent: "codex", title: "Explain audio export", line: "Codex · Idle", when: "2d" },
+      { agent: "codex", title: "Document the shortcuts", line: "Codex · Idle", when: "2d" },
       { agent: "claude-code", title: "Check every link", line: "Claude Code · Idle", when: "2d" },
     ],
   },
@@ -515,7 +504,7 @@ function Icon({ bot }: { bot: BotId }) {
   );
 }
 
-const DONE = ["Checked 320 pixels", "Fixed the line break", "Reviewed by Claude Code"];
+const DONE = ["Checked text inputs", "Fixed a key conflict", "Reviewed by Claude Code"];
 
 /** An assistant is told of a task on the phone, hands it to Ghost, and hears back. */
 export function AssistantScreen() {
@@ -523,17 +512,12 @@ export function AssistantScreen() {
   const play = usePlay(box, TELLING);
   const { since } = play;
   const back = since("back");
-  const { ghost } = useAround();
-  const heard = play.started && back;
-  useEffect(() => {
-    if (heard) ghost.current?.celebrate();
-  }, [heard, ghost]);
   return (
     <Screen
       box={box}
       play={play}
       name="assistant"
-      label="Grok Bot asks Ghost to check the download page. Codex fixes a line break and Claude Code reviews it."
+      label="Grok Bot asks Ghost to check the shortcuts. Codex fixes a key conflict and Claude Code reviews it."
     >
       <div className="r-home" data-under={since("chat") ? "" : undefined} aria-hidden="true">
         <Wallpaper />
@@ -566,7 +550,7 @@ export function AssistantScreen() {
         </div>
         <div className="r-bot-talk">
           <p className="r-asked" {...due(since("told"))}>
-            Check the download page.
+            Check the shortcuts.
           </p>
           <p {...due(since("sent"))}>On it. Ghost has the task now.</p>
           <div className="r-task" {...due(since("sent"))}>
@@ -578,7 +562,7 @@ export function AssistantScreen() {
             <div className="r-task-row">
               <Tile agent="codex" state={back ? "idle" : "works"} />
               <p className="r-duo">
-                <b>Check the download page</b>
+                <b>Check the shortcuts</b>
                 <span>{back ? "Codex · Done" : "Codex · On a branch of its own"}</span>
               </p>
             </div>

@@ -1,120 +1,123 @@
-import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import type { AgentBrandId } from "@ghost/ui";
+import { Ghost } from "@ghost/ui/graphite";
 import { useRef } from "react";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
-import { Glyph, type GlyphName } from "./Glyph";
-import { SpriteMark } from "./Sprite";
-import { type Moment, part, Scene, usePlay } from "./scene";
-import { Perch } from "./Thread";
+import { AgentTile } from "./Sprite";
+import { type Moment, part, usePlay } from "./scene";
 
-/** Three views of one run. Each worker keeps its place from the assignment to its report. */
 const WORKERS = [
   {
     agent: "codex",
-    title: "Read the release file",
-    kind: "Implementation",
-    branch: "release-data",
-    route: "Your rule",
-    report: "Read version and size from the manifest.",
-    status: "Done",
+    assignment: "Shortcut keys",
+    branch: "keys",
+    fork: "M300 112 V130 Q300 152 278 152 H154 Q132 152 132 174 V222",
+    result: "Keys bound",
+    path: "M 165 160 C 248 160 226 64 312 64 H 364",
   },
   {
     agent: "claude-code",
-    title: "Update Download.tsx",
-    kind: "Design",
-    branch: "download",
-    route: "Your rule",
-    report: "Added both values below Download.",
-    status: "In review",
+    assignment: "Menu hints",
+    branch: "menu",
+    fork: "M300 112 V222",
+    result: "Hints added",
+    path: "M 165 160 H 364",
   },
   {
     agent: "cursor",
-    title: "Check the layout",
-    kind: "Review",
-    branch: "layout",
-    route: "Auto, balanced",
-    report: "One more check on a narrow screen.",
-    status: "Open",
+    assignment: "Key tests",
+    branch: "tests",
+    fork: "M300 112 V130 Q300 152 322 152 H446 Q468 152 468 174 V222",
+    result: "Tests passed",
+    path: "M 165 160 C 248 160 226 256 312 256 H 364",
   },
 ] as const satisfies readonly {
   agent: AgentBrandId;
-  title: string;
-  kind: string;
+  assignment: string;
   branch: string;
-  route: string;
-  report: string;
-  status: string;
+  result: string;
+  path: string;
+  fork: string;
 }[];
 
 const STEPS = {
   goal: {
-    title: "Give the coordinator a goal",
-    text: "Software Factory splits the work into tasks. Follow each one on the project board.",
-    task: "Show the version and file size below Download.",
-    icon: "board",
-    label: "The coordinator assigns the release data, button and layout check to three workers.",
+    title: "Give Ghost a goal",
+    text: "Ask for keyboard shortcuts. The coordinator breaks the job into tasks on your project board.",
+    label:
+      "The coordinator gives Codex the key bindings, Claude Code the menu hints and Cursor the tests.",
+    source: "One goal",
+    detail: "Add shortcuts",
+    field: "assignment",
   },
   routes: {
-    title: "Choose who does what",
-    text: "Set an agent and model by task, or let Ghost balance cost and quality. Each worker gets a branch by default.",
-    task: "Use my rules for code and design.",
-    icon: "sliders",
-    label:
-      "Rules pick Codex for implementation and Claude Code for design. The router picks Cursor for review.",
+    title: "Route the work",
+    text: "Choose an agent and model for each task or let Ghost balance cost and quality. Each worker gets a branch by default.",
+    label: "Codex works on keys, Claude Code on menu and Cursor on tests. Each branch is separate.",
+    source: "Three branches",
+    detail: "Work in parallel",
+    field: "branch",
   },
   report: {
-    title: "Review the reports",
-    text: "See what each worker finished and what’s missing. Ask for a revision now or queue it for later.",
-    task: "Check the layout at 320 pixels before we merge.",
-    icon: "changes",
+    title: "Review the results",
+    text: "Read each worker’s report. Ask for a revision now or queue it for later.",
     label:
-      "The release data is in place. The button is ready for review. Cursor still needs to check the smallest screen.",
+      "The coordinator receives three reports. The keys work, the menus show the shortcuts and the tests pass.",
+    source: "Three reports",
+    detail: "Ready for review",
+    field: "result",
   },
-} as const satisfies Record<
-  string,
-  { title: string; text: string; task: string; icon: GlyphName; label: string }
->;
+} as const;
 
 type Step = keyof typeof STEPS;
 const RUN: readonly Moment[] = [
-  { name: "plan", ms: 380 },
-  { name: "connect", ms: 460 },
-  ...WORKERS.map(({ agent }) => ({ name: agent, ms: 140 })),
-  { name: "review", ms: 900 },
+  { name: "begin", ms: 180 },
+  { name: "route", ms: 760 },
+  ...WORKERS.map(({ agent }) => ({ name: agent, ms: 115 })),
+  { name: "done", ms: 610 },
 ];
 
-function Team({ step }: { step: Step }) {
+/** The traces meet the same marks at every width. Reports travel back along the same paths. */
+function Routing({ step }: { step: Step }) {
   const box = useRef<HTMLDivElement>(null);
   const play = usePlay(box, RUN);
-  const { icon, task, label } = STEPS[step];
+  const { label, source, detail, field } = STEPS[step];
   return (
-    <Scene box={box} play={play} className="factory-team" label={label}>
-      <div className="factory-request" aria-hidden="true">
-        <p>
-          <SpriteMark agent="claude-code" size={24} />
-          Coordinator
-          <span>Cadence</span>
-        </p>
-        <p>{task}</p>
-      </div>
-      <div className="factory-links" aria-hidden="true" {...part(play.since("connect"))}>
-        <i />
-      </div>
-      <ul className="factory-workers" aria-hidden="true">
-        {WORKERS.map(({ agent, title, branch, kind, route, report, status }) => (
-          <li className="factory-worker" key={agent} {...part(play.since(agent))}>
-            <p>
-              <SpriteMark agent={agent} size={24} />
-              {AGENT_BRANDS[agent].name}
-              <span>
-                <Glyph name={step === "goal" ? "branch" : icon} />
-                {step === "goal" ? branch : step === "routes" ? route : status}
+    <div className="routing" ref={box} data-started={play.started ? "" : undefined}>
+      <p className="sr-only">{label}</p>
+      <div className="routing-map" aria-hidden="true">
+        <svg
+          viewBox="0 0 600 320"
+          fill="none"
+          className="routing-lines"
+          {...part(play.since("route"))}
+        >
+          <title>{label}</title>
+          {WORKERS.map(({ agent, path, fork }) => (
+            <g key={agent}>
+              <path d={step === "routes" ? fork : path} />
+              <path d={step === "routes" ? fork : path} pathLength="1" className="routing-pulse" />
+            </g>
+          ))}
+        </svg>
+        <div className="routing-origin">
+          <div className="routing-hub">
+            <Ghost still />
+          </div>
+          <b>{source}</b>
+          <span>{detail}</span>
+        </div>
+        <ul className="routing-targets">
+          {WORKERS.map((worker) => (
+            <li key={worker.agent}>
+              <AgentTile agent={worker.agent} />
+              <span className="routing-output" {...part(play.since(worker.agent))}>
+                {worker[field]}
               </span>
-            </p>
-            <p>{step === "goal" ? title : step === "routes" ? kind : report}</p>
-          </li>
-        ))}
-      </ul>
-    </Scene>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -123,23 +126,24 @@ const CHAPTERS: readonly Chapter[] = (["goal", "routes", "report"] as const).map
   id: name === "goal" ? undefined : name,
   title: STEPS[name].title,
   text: STEPS[name].text,
-  scene: <Team step={name} />,
+  scene: <Routing step={name} />,
 }));
 
 export function FactoryStory() {
   return (
     <Chapters id="factory" className="factory wrap" chapters={CHAPTERS}>
-      <div className="factory-head" data-reveal="rise">
-        <h2 className="title" id="factory-title">
-          Put your agents to work in parallel.
-        </h2>
-        <p className="lead">Turn on Software Factory in Settings under Experiments.</p>
+      <h2 className="title" id="factory-title" data-reveal="rise">
+        Give a team of agents one goal. <span>Ghost coordinates the work.</span>
+      </h2>
+      <div className="factory-layout">
+        <div className="factory-steps">
+          <ChapterList />
+          <p>Enable Software Factory in Settings under Experiments.</p>
+        </div>
+        <div className="factory-stage">
+          <ChapterScenes />
+        </div>
       </div>
-      <div className="factory-stage">
-        <Perch className="factory-perch" />
-        <ChapterScenes />
-      </div>
-      <ChapterList />
     </Chapters>
   );
 }

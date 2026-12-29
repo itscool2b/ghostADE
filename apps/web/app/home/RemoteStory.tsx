@@ -1,61 +1,102 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { useReducedMotion } from "../motion";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
-import { AroundPhone, PhoneGhost, type PhoneGhostHandle } from "./PhoneGhost";
 import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
 
 const CHAPTERS: readonly Chapter[] = [
   {
     name: "answer",
-    title: "Try an approval",
-    text: "Claude Code wants to run a test. Allow it once or reject the request on the phone.",
+    title: "Answer a request",
+    text: "Claude Code wants to run the shortcut tests. Try allowing or rejecting the request on the phone.",
     scene: <AnswerScreen />,
   },
   {
     name: "pair",
     id: "pairing",
-    title: "Pair your device",
+    title: "Pair your phone",
     text: "Scan the code or open the link in a browser. It works once and expires in ten minutes.",
     scene: <PairScreen />,
   },
   {
     name: "assistant",
-    title: "Link an assistant",
-    text: "Grok Bot, Muse, Hermes and OpenClaw can send tasks to Ghost and receive the results.",
+    title: "Send a task",
+    text: "Connect Grok Bot, Muse, Hermes or OpenClaw to send work to Ghost and get the results back.",
     scene: <AssistantScreen />,
   },
 ];
 
-/** A whole phone beside the three things a paired device can do. */
-export function RemoteStory() {
-  const ghost = useRef<PhoneGhostHandle>(null);
-  const around = useMemo(() => ({ ghost }), []);
+/** The handset travels a little faster than the page on arrival, then holds still for input.
+ * Measure the stationary field so the handset never feeds its own movement back into the scroll. */
+function Handset() {
+  const phone = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const target = phone.current;
+    const field = target?.closest("section");
+    if (reduced || !target || !field || !("IntersectionObserver" in window)) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const distance = Math.max(
+        0,
+        Math.min(1, field.getBoundingClientRect().top / window.innerHeight),
+      );
+      target.style.setProperty("--lift", `${(distance * distance * 56).toFixed(2)}%`);
+    };
+    const move = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const pause = () => {
+      window.removeEventListener("scroll", move);
+      window.removeEventListener("resize", move);
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        move();
+        window.addEventListener("scroll", move, { passive: true });
+        window.addEventListener("resize", move);
+      } else pause();
+    });
+    observer.observe(field);
+    return () => {
+      pause();
+      observer.disconnect();
+      target.style.removeProperty("--lift");
+    };
+  }, [reduced]);
   return (
-    <AroundPhone value={around}>
-      <Chapters id="remote" chapters={CHAPTERS} className="away wrap">
-        <div className="away-in">
-          <div className="away-head" data-reveal="rise">
-            <h2 className="title" id="remote-title">
-              Step away from your desk.
-            </h2>
-            <p className="lead">
-              Your agents keep working on your computer. Follow along in Ghost for iPhone or a
-              browser.
-            </p>
-          </div>
-          <div className="away-phone" data-reveal="rise">
-            <PhoneGhost ref={ghost} />
-            <Phone>
-              <ChapterScenes />
-            </Phone>
-          </div>
-          <ChapterList className="away-list" />
-          <p className="away-line">
-            Remote access needs a free Ghost account, made in the app. Your computer connects out to
-            the relay. The session stays encrypted end to end.
+    <div ref={phone} className="away-phone">
+      <Phone>
+        <ChapterScenes />
+      </Phone>
+    </div>
+  );
+}
+
+export function RemoteStory() {
+  return (
+    <Chapters id="remote" chapters={CHAPTERS} className="away">
+      <div className="away-in wrap">
+        <div className="away-head">
+          <h2 className="title" id="remote-title">
+            Take your agents with you.
+          </h2>
+          <p>
+            Your agents keep working on your computer. Follow along on your iPhone or in a browser.
           </p>
         </div>
-      </Chapters>
-    </AroundPhone>
+        <Handset />
+        <div className="away-controls">
+          <ChapterList />
+          <p className="away-line">
+            Remote access requires a free Ghost account in the app. Your computer connects out to
+            the relay. Sessions are encrypted end to end.
+          </p>
+        </div>
+      </div>
+    </Chapters>
   );
 }

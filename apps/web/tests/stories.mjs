@@ -1,10 +1,9 @@
-// The scenes of the home page: the parts told in chapters (app/home/Chapters.tsx), and the scenes
-// that stand by themselves. Checked in a page that browser.mjs has opened.
+// The Software Factory diagram and the remote phone share the same native chapter controls.
 import assert from "node:assert/strict";
 import { bring, eventually, PATIENT, REST, until } from "./page.mjs";
 
 /** The parts told in chapters: each chapter by its name, and what is there only at its scene's end. */
-const WORK_DONE = ".factory-worker:last-child[data-in]";
+const WORK_DONE = ".routing-targets li:last-child .routing-output[data-in]";
 const TOLD = {
   factory: { goal: WORK_DONE, routes: WORK_DONE, report: WORK_DONE },
   remote: {
@@ -186,71 +185,24 @@ export async function chapterKept(page) {
   await again.waitFor({ state: "hidden" });
 }
 
-/* ------------------------------------------------------------- the scenes that stand by themselves */
-
-/** What privacy shows, side by side, and what is there only at each one's end. */
-const TRUST = [
-  ["#trust .scene.keys", ".night-sheet > :last-child[data-kept]"],
-  ["#trust .scene.gate", '.gate-over > .belt[data-at="2"]'],
-  ["#trust .scene.relay", '.relay-between .belt[data-at="4"]'],
-];
-const replayOf = (scene) => `${scene} + .replay`;
-
-/**
- * The three sheets play once by themselves when they come on screen, one after another. The page keeps
- * the order itself: on a busy machine a look from here comes after the next one has begun.
- */
-export async function trustPlays(page) {
-  const begun = page.evaluate(
-    ([trust, within]) =>
-      new Promise((done) => {
-        const said = [];
-        const scenes = trust.map(([scene]) => document.querySelector(scene));
-        const watch = new MutationObserver((changes) => {
-          for (const { target } of changes) {
-            const at = scenes.indexOf(target);
-            const waited = at === 0 || Boolean(scenes[at - 1].querySelector(trust[at - 1][1]));
-            said.push(`${trust[at][0]} ${waited ? "in its turn" : "too soon"}`);
-          }
-          if (said.length >= scenes.length) end();
-        });
-        const rest = setTimeout(() => end(), within);
-        const end = () => {
-          watch.disconnect();
-          clearTimeout(rest);
-          done(said);
-        };
-        for (const scene of scenes) watch.observe(scene, { attributeFilter: ["data-started"] });
-      }),
-    [TRUST, 6 * PATIENT],
-  );
-  await bring(page, "#trust .night-cards");
-  assert.deepEqual(
-    await begun,
-    TRUST.map(([scene]) => `${scene} in its turn`),
-    "each waits for the last thing the one before it shows",
-  );
-  for (const [scene, last] of TRUST) {
-    await page.locator(`${replayOf(scene)}[data-on]`).waitFor({ timeout: 2 * PATIENT });
-    await until(page, ended, [scene, last], `${scene} ends`);
-  }
-  // From its beginning, by keyboard.
-  const [scene, last] = TRUST[1];
-  const replay = page.locator(replayOf(scene));
-  assert.equal(await replay.getAttribute("aria-label"), "Play it again");
-  await replay.press("Enter");
-  await until(page, atFirst, [scene, last], `${scene} starts again`);
-}
-
-/** Where motion is not welcome every scene stands at its end, and offers nothing to play. */
+/** The printed diagram and handset are stationary and show complete results. */
 export async function scenesRest(page) {
-  for (const [scene, last] of TRUST) {
-    await bring(page, scene);
-    assert.ok(await page.evaluate(ended, [scene, last]), `${scene} stands at its end`);
-    assert.equal(await page.locator(replayOf(scene)).isVisible(), false, `${scene} replays`);
-  }
+  assert.equal(await page.locator(".routing-lines:visible g").count(), 3);
+  assert.equal(await page.locator(".routing-targets:visible .routing-output[data-in]").count(), 3);
+  assert.equal(await page.locator(".chapter-again:visible").count(), 0);
+  const field = await page.evaluate(() => {
+    const bounds = (q) => document.querySelector(q).getBoundingClientRect();
+    const panel = bounds("#remote");
+    const phone = bounds(".handset");
+    return {
+      fullWidth: Math.abs(panel.width - document.documentElement.clientWidth) < 1,
+      centered: innerWidth < 960 || Math.abs(phone.left + phone.right - panel.width) < 2,
+      inside: phone.top > panel.top && phone.bottom < panel.bottom,
+    };
+  });
+  assert.deepEqual(field, { fullWidth: true, centered: true, inside: true });
   assert.equal(
-    await page.locator(":is(.scene, .screen)[data-started]").count(),
+    await page.locator(":is(.routing, .screen)[data-started]").count(),
     0,
     "nothing has begun to play",
   );
@@ -288,7 +240,7 @@ const heard = async (page, what) =>
     await page.locator('.screen[data-screen="answer"] [role="status"]').textContent(),
     what,
   );
-const ANSWERS = /All seven tests passed.*320 pixels/;
+const ANSWERS = /All shortcut tests passed.*text field/;
 const REJECTED = /Request rejected.*didn’t run/;
 const holdsKeyboard = (page, button, what) =>
   eventually(page, () => button.evaluate((el) => document.activeElement === el), what);
@@ -306,7 +258,7 @@ export async function answerGiven(page) {
 export async function answerWaits(page) {
   await bring(page, ".handset");
   await shows(page, false);
-  assert.equal(await page.locator("#trial-command").textContent(), "Run pnpm test download");
+  assert.equal(await page.locator("#trial-command").textContent(), "Run pnpm test shortcuts");
   if (!(await page.locator("html[data-ready]").count())) {
     assert.equal(await page.locator(".r-static").count(), 2);
     for (const [index, expected] of [ANSWERS, REJECTED].entries()) {

@@ -1,274 +1,176 @@
-/*
- * What plays on the stages (home/scene.tsx and the stories): the app's own parts at the desktop's
- * measures, in Ghost light, like mock.css. Every part has its place from the start and is moved by
- * position, scale and opacity alone, so a scene never moves the page.
- */
-.scene {
-  position: relative;
-  box-sizing: border-box;
+/* Coordinates in the 600 by 320 SVG are shared with the HTML labels and the agent sprite. */
+.routing {
+  container-type: inline-size;
   height: 100%;
+  display: grid;
+  place-items: center;
 }
-.ui-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  height: 32px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--m-raised);
-  color: var(--m-ink);
-  font: inherit;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 0 0 1px var(--m-rim-strong);
-}
-.ui-pill-ink {
-  background: var(--m-ink);
-  color: var(--m-on-ink);
-  box-shadow: none;
-}
-/* The hand that does the thing. It is never in the printed page. */
-.hand {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 6;
-  width: 24px;
-  opacity: 0;
-  pointer-events: none;
-}
-.hand svg {
-  display: block;
+.routing-map {
   width: 100%;
-  fill: var(--m-ink);
-  stroke: var(--m-raised);
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  transform-origin: 12% 8%;
-}
-.hand[data-on] {
-  opacity: 1;
-}
-
-/* The coordinator and its three workers stay aligned while the assignment, rules and reports change. */
-.factory-team {
-  --worker-gap: var(--sp-5);
-  --branch: calc((100% + var(--worker-gap)) / 3);
-  display: grid;
-  grid-template-rows: auto var(--sp-16) 1fr;
-  zoom: 1;
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  text-align: left;
-}
-.factory-workers {
-  display: grid;
-  grid-row: 3;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--worker-gap);
-  padding: 0;
-  list-style: none;
-}
-.factory-worker,
-.factory-request {
-  min-width: 0;
-  box-sizing: border-box;
-  padding: var(--sp-5);
-  background: var(--m-window);
-  border-radius: var(--r-card);
-  box-shadow: var(--m-pop);
-}
-.factory-request {
-  width: min(100%, 412px);
-  justify-self: center;
-}
-.factory-team :is(.factory-request, .factory-worker) > p:first-child {
-  display: flex;
-  align-items: center;
-  column-gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
-  font-weight: 500;
-}
-.factory-team p > span:last-child {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin-left: auto;
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  font-weight: 400;
-  color: var(--m-fg-3);
-}
-.factory-team p > span:last-child > .glyph {
-  width: var(--sp-4);
-}
-.factory-worker p + p {
-  color: var(--m-fg-2);
-  text-wrap: pretty;
-}
-.factory-links {
+  aspect-ratio: 600 / 320;
   position: relative;
-  width: calc(2 * var(--branch));
-  justify-self: center;
-  color: var(--m-mark);
+  font-size: clamp(var(--t-1), 2.3cqw, var(--t-2));
+  line-height: var(--l-2);
 }
-.factory-links::before,
-.factory-links::after,
-.factory-links > i {
-  content: "";
+.routing-lines {
   position: absolute;
-  box-sizing: border-box;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: var(--s-pale);
+}
+.routing-lines path {
+  vector-effect: non-scaling-stroke;
+}
+.routing-pulse {
+  stroke: var(--s-ink);
+  stroke-dasharray: 0.09 1;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+  stroke-dashoffset: -0.6;
+}
+.routing-targets,
+.routing-origin {
+  position: absolute;
   top: 50%;
-  bottom: 0;
 }
-.factory-links > i {
+.routing-origin {
+  left: 27.5%;
+  display: grid;
+  justify-items: center;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+.routing-origin b {
+  font-weight: var(--s-heavy);
+}
+.routing-origin > span {
+  color: var(--s-soft);
+}
+.routing-hub {
+  width: 12cqw;
+  height: 12cqw;
+  background: var(--s-bg);
+  border: 1px solid var(--s-line-strong);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-top: -6cqw;
+  margin-bottom: var(--sp-2);
+}
+.routing .agent-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1em;
+  height: 1em;
+  font-size: 7.5cqw;
+  border-radius: 20%;
+  outline: 1px solid var(--s-rim);
+}
+.routing-hub .g-ghost {
+  width: 62%;
+}
+[data-scene="routes"] .routing-targets {
+  grid-template-columns: repeat(3, 1fr);
+  left: 8%;
+  right: 8%;
+  top: calc(69.375% - 3.75cqw);
+  gap: 0;
+  translate: none;
+}
+[data-scene="routes"] .routing-targets li {
+  flex-direction: column;
+  gap: 1.5cqw;
+}
+[data-scene="routes"] .routing-origin {
+  top: 29%;
   left: 50%;
-  top: 0;
-  border-left: 1px solid;
 }
-.factory-links::before,
-.factory-links::after {
-  width: 50%;
-  border: solid currentColor;
+[data-scene="routes"] .routing-origin b {
+  position: absolute;
+  top: calc(-7cqw - var(--l-2));
 }
-.factory-links::before {
-  left: 0;
-  border-width: 1px 0 0 1px;
-  border-radius: var(--r-md) 0 0;
-  transform-origin: right;
+[data-scene="routes"] .routing-origin > span {
+  display: none;
 }
-.factory-links::after {
-  right: 0;
-  border-width: 1px 1px 0 0;
-  border-radius: 0 var(--r-md) 0 0;
-  transform-origin: left;
+[data-scene="report"] .routing-lines {
+  scale: -1 1;
 }
-
-@media (max-width: 1119px) {
-  .factory-team {
-    --worker-gap: var(--sp-3);
-  }
-  .factory-request,
-  .factory-worker {
-    padding: var(--sp-4);
-  }
+[data-scene="report"] .routing-origin {
+  left: 72.5%;
 }
-@media (min-width: 744px) and (max-width: 959px) {
-  .factory-team .factory-worker > p:first-child {
-    flex-wrap: wrap;
-    row-gap: var(--sp-2);
-  }
-  .factory-team .factory-worker p > span:last-child {
-    width: 100%;
-  }
+[data-scene="report"] .routing-targets {
+  left: auto;
+  right: 57%;
 }
-/* A spine joins the same workers vertically in the narrow drawing. */
-@media (max-width: 743px) {
-  .factory-team {
-    grid-template-rows: auto var(--sp-3) 1fr;
-    max-width: 440px;
-    margin: auto;
-  }
-  .factory-request {
-    width: 100%;
-  }
-  .factory-worker {
-    position: relative;
-    padding: var(--sp-3);
-  }
-  .factory-team .factory-worker > p:first-child {
-    margin-bottom: var(--sp-1);
-  }
-  .factory-workers {
-    grid-template-columns: minmax(0, 1fr);
-    padding-left: var(--sp-6);
-  }
-  .factory-links {
+[data-scene="report"] .routing-targets li {
+  flex-direction: row-reverse;
+}
+.routing-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8.5cqw;
+  left: 57%;
+  translate: 0 -50%;
+}
+.routing-targets li {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+}
+[data-scene="routes"] .routing-output {
+  font-family: var(--g-mono);
+}
+@container (width < 380px) {
+  .routing-origin > span {
     display: none;
   }
-  .factory-worker::before {
-    content: "";
-    position: absolute;
-    top: calc(-1 * var(--worker-gap));
-    bottom: 0;
-    right: 100%;
-    width: var(--sp-3);
-    border-left: 1px solid var(--m-mark);
-  }
-  .factory-worker:last-child::before {
-    bottom: 50%;
-    border-bottom: 1px solid var(--m-mark);
-    border-radius: 0 0 0 var(--r);
-  }
-  .factory-worker:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    right: 100%;
-    top: 50%;
-    width: var(--sp-3);
-    border-bottom: 1px solid var(--m-mark);
-  }
-}
-@media (max-width: 383px) {
-  .factory-team .factory-worker p > span:last-child > .glyph {
-    display: none;
-  }
-  .factory-team .factory-worker p:first-child {
+  .routing-origin b {
     font-size: var(--t-1);
   }
 }
-@media (max-width: 475px) {
-  .factory-request > p + p {
-    min-height: calc(2 * var(--l-2));
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .hand {
+  .routing[data-started] .routing-output:not([data-in]) {
+    opacity: 0;
+    translate: 0 var(--sp-2);
+  }
+  .routing-output {
     transition:
-      translate 640ms var(--s-glide),
-      opacity var(--d-fast) var(--s-swift);
+      opacity var(--d-base) var(--s-out),
+      translate var(--d-slow) var(--s-out);
   }
-  .hand svg {
-    transition: scale var(--d-press) var(--s-press);
+  .routing[data-started] .routing-lines:not([data-in]) {
+    opacity: 0;
   }
-  .hand[data-down] svg {
-    scale: 0.82;
-    transition-duration: var(--d-down);
+  .routing[data-started] .routing-lines[data-in] .routing-pulse {
+    animation: send-task 1180ms var(--s-glide) backwards;
   }
-  .ui [data-hit] {
-    scale: 0.97;
+  [data-scene="report"] .routing[data-started] .routing-lines[data-in] .routing-pulse {
+    animation-name: return-report;
   }
-  .ui-pill {
-    transition:
-      scale var(--d-press) var(--s-press),
-      opacity var(--d-fast) var(--s-swift),
-      background-color var(--d-fast) var(--s-swift),
-      color var(--d-fast) var(--s-swift);
+  .routing[data-started] .routing-lines[data-in] g:nth-child(2) .routing-pulse {
+    animation-delay: 95ms;
   }
-  /* The trunk draws down, the two arms open from the center, then the workers arrive. */
-  .ui.factory-team .factory-links[data-part] {
-    translate: none;
-    transition: none;
-  }
-  .factory-team[data-started] .factory-links[data-in] > i {
-    transform-origin: center top;
-    animation: factory-trunk var(--d-base) var(--s-out) backwards;
-  }
-  .factory-team[data-started] .factory-links[data-in]::before,
-  .factory-team[data-started] .factory-links[data-in]::after {
-    animation: factory-draw var(--d-swap) var(--s-glide) var(--d-down) backwards;
+  .routing[data-started] .routing-lines[data-in] g:last-child .routing-pulse {
+    animation-delay: 185ms;
   }
 }
-@keyframes factory-trunk {
-  from {
-    scale: 1 0;
+@keyframes send-task {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1.7;
   }
 }
-@keyframes factory-draw {
-  from {
-    scale: 0 1;
+@keyframes return-report {
+  0% {
+    stroke-dashoffset: -1;
+  }
+  100% {
+    stroke-dashoffset: 0.5;
   }
 }
