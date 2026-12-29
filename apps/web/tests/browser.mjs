@@ -23,6 +23,7 @@ import {
 import {
   featureGroups,
   featureIndex,
+  featureLanded,
   filmFits,
   filmLessens,
   filmPlays,
@@ -722,10 +723,8 @@ async function ecosystem(page) {
   await ecosystemKey(page, "pairing").press("Space");
   await featureSelected(page, "pairing");
   await page.locator(".eco-detail a").press("Enter");
-  await page.waitForURL("**/#feature-pairing");
+  await featureLanded(page, "feature-pairing");
   const opened = page.locator("#sections details[open]");
-  await opened.locator("#feature-pairing").waitFor({ state: "visible" });
-  await settled(page);
   await opened.locator("summary").press("Enter");
   await opened.waitFor({ state: "hidden" });
   await page.goBack();
