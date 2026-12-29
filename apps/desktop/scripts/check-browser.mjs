@@ -799,6 +799,13 @@ export async function checkBrowser(browser, url, out, engine) {
         1,
         `${label}: the picture stands in`,
       );
+      assert.equal(
+        await page
+          .getByTestId("browser-page")
+          .evaluate((node) => getComputedStyle(node).borderRadius),
+        "0px",
+        `${label}: with the page's own square corners`,
+      );
       await page.keyboard.press("Escape");
       await until(() => frameShown(page), `${label}: the page shows again`);
 
