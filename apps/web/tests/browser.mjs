@@ -63,9 +63,8 @@ import {
   scenesRest,
 } from "./stories.mjs";
 
-/** The site is white under both system appearances. Only the phone's page turns dark with a system. */
+/** The site is white under both system appearances, and so is the phone's page until a computer says otherwise. */
 const PAGE = "rgb(255, 255, 255)";
-const DARK = "rgb(8, 9, 11)";
 const pageColour = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
 const ready = (page) =>
@@ -1900,15 +1899,12 @@ async function scriptless({ open, base }) {
     await page.getByText(/This page needs JavaScript/).waitFor();
     assert.equal(await page.locator(".script-loading").isVisible(), false, path);
   }
-  for (const [scheme, colour] of [
-    ["dark", DARK],
-    ["light", PAGE],
-  ]) {
+  for (const scheme of ["dark", "light"]) {
     await page.emulateMedia({ colorScheme: scheme });
     assert.equal(
       await page.locator(".remote").evaluate((el) => getComputedStyle(el).backgroundColor),
-      colour,
-      `the phone's page before it knows a computer follows a ${scheme} system`,
+      PAGE,
+      `the phone's page is white before it knows a computer, under a ${scheme} system too`,
     );
   }
   await page.goto(`${base}/download`);
