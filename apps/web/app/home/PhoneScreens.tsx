@@ -51,7 +51,6 @@ function Screen({
       data-turned={chapter?.turn ? "" : undefined}
       data-left={chapter && !chapter.on && (first || chapter.turn) ? "" : undefined}
       data-started={play.started ? "" : undefined}
-      data-held={chapter?.held ? "" : undefined}
       data-buzz={buzz ? "" : undefined}
     >
       <p className="sr-only">{label}</p>
@@ -105,96 +104,56 @@ function Wallpaper() {
 
 /* ------------------------------------------------------------------------- answer a request */
 
-const COMMAND = "pnpm test -- sidebar";
-const ANSWER =
-  "The small window holds up. At 960 pixels the open chat stays in view, and long titles keep to one line.";
-const PASSED = "Both sidebar tests pass.";
-
+const COMMAND = "pnpm test download";
 const ANSWERING: readonly Moment[] = [
-  { name: "locked", ms: 1000 },
-  { name: "knock", ms: 1800 },
-  ...press("note", 620),
-  { name: "open", ms: 1700, hand: null },
-  ...press("allow", 620),
-  { name: "run", ms: 1900, hand: null },
-  { name: "answer", ms: 1700 },
+  { name: "locked", ms: 380 },
+  { name: "knock", ms: 1280 },
+  ...press("note", 480),
+  { name: "open", ms: 780, hand: null },
 ];
 
-/**
- * A chat waits for an answer. It comes to the locked phone, is opened there and allowed, and the
- * work goes on. The button is a real one: whenever a reader presses it, theirs is the answer, and
- * from then on the phone waits for them.
- */
+const RESULTS = {
+  allow: "All seven tests passed. The version and size fit at 320 pixels.",
+  reject: "Request rejected. The tests didn’t run.",
+} as const;
+
+/** Only the notification and unlock play on their own. The decision always belongs to the reader. */
 export function AnswerScreen() {
   const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
+  const allow = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const note = useRef<HTMLDivElement>(null);
   const play = usePlay(box, ANSWERING);
-  const chapter = useChapter();
   const { ghost } = useAround();
-  /** It waits for the reader, as the printed page does, until the scene begins to tell itself. */
-  const [waits, setWaits] = useState(true);
-  /** The answer that stands there is the reader's own. */
-  const [mine, setMine] = useState(false);
-  const [beat, setBeat] = useState(play.beat);
-  if (beat !== play.beat) {
-    setBeat(play.beat);
-    if (play.beat === 0) {
-      setWaits(false);
-      setMine(false);
-    }
-  }
-  /** Without scripts the button can answer nothing, and says so. */
+  const [response, setResponse] = useState<keyof typeof RESULTS | null>(null);
   const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
-
-  const locked = !waits && play.started && !play.since("open");
-  const asks = waits || !play.since("run");
-  const runs = !waits && play.during("run", "answer");
-  const answered = !waits && play.since("answer");
-  const knocks = !waits && play.during("knock", "open");
-
-  /** The keyboard is on Ask again, which goes in the same moment. */
-  const follows = useRef(false);
-  const wait = () => {
-    follows.current = document.activeElement === again.current;
-    chapter?.hold();
-    setWaits(true);
-    setMine(false);
-    play.from(ANSWERING.length);
-  };
-  const allow = () => {
-    if (!asks) return;
-    chapter?.hold();
-    setWaits(false);
-    setMine(true);
-    play.playFrom("run");
-  };
-  // The button that was pressed goes with its question; the keyboard goes on to the next one. Until
-  // that is there the button keeps it, under the message box.
-  useLayoutEffect(() => {
-    if (answered && document.activeElement === button.current)
-      again.current?.focus({ preventScroll: true });
-    if (waits && follows.current) button.current?.focus({ preventScroll: true });
-    follows.current = false;
-  }, [answered, waits]);
-
-  const shook = play.during("knock", "to-note");
+  // Swap the static choices before paint when a reader replays this chapter.
+  useLayoutEffect(() => setReady(true), []);
+  const asks = response === null;
+  const locked = play.started && !play.since("open");
+  const knocks = play.started && play.during("knock", "open");
+  const shook = play.started && play.during("knock", "to-note");
   useEffect(() => {
     if (shook) ghost.current?.startle(note.current);
   }, [shook, ghost]);
-  const told = play.started && answered;
-  useEffect(() => {
-    if (told) ghost.current?.celebrate();
-  }, [told, ghost]);
+
+  const follow = useRef(false);
+  const answer = (next: typeof response) => {
+    follow.current = box.current?.contains(document.activeElement) === true;
+    setResponse(next);
+    if (next === "allow") ghost.current?.celebrate();
+  };
+  useLayoutEffect(() => {
+    if (follow.current) (asks ? allow : again).current?.focus({ preventScroll: true });
+    follow.current = false;
+  }, [asks]);
 
   return (
     <Screen
       box={box}
       play={play}
       name="answer"
-      label="A chat waits for an answer, on a phone."
+      label="Try the phone demo. Claude Code asks to run pnpm test download in Cadence."
       first
       buzz={shook}
     >
@@ -202,86 +161,78 @@ export function AnswerScreen() {
         <StatusBar />
         <div className="r-bar" aria-hidden="true">
           <Sign name="back" />
-          <Tile agent="claude-code" state={asks ? "asks" : runs ? "works" : "idle"} />
+          <Tile agent="claude-code" state={asks ? "asks" : "idle"} />
           <p className="r-duo">
-            <b>Make the sidebar easier to scan</b>
+            <b>Show the file size</b>
             <span data-now={asks ? "" : undefined}>
-              Claude Code · {asks ? "Needs you" : runs ? "Working" : "Idle"}
+              Claude Code · {asks ? "Needs you" : "Idle"}
             </span>
           </p>
           <Sign name="tune" />
         </div>
         <div className="r-talk">
-          <div className="r-past" data-low={runs ? "" : undefined} aria-hidden="true">
-            <p className="r-asked">
-              Make the sidebar easier to scan, and keep the active chat visible.
-            </p>
+          <div className="r-past" aria-hidden="true">
+            <p className="r-asked">Show the version and file size below Download.</p>
             <p className="r-steps">
               <Sign name="fold" />
               Worked for 18 s · 2 steps
             </p>
-            <p>
-              The sidebar now keeps the active chat visible and gives each project a clearer
-              heading.
-            </p>
-            <ul>
-              <li>
-                <b>Keyboard focus</b> stays on the same chat when new activity arrives.
-              </li>
-              <li>
-                <b>Needs you</b> collects pending requests without duplicating chats.
-              </li>
-            </ul>
-            <pre>{'<nav aria-label="Projects">\n  <ProjectList selected={chat.id} />\n</nav>'}</pre>
-            <p>{PASSED}</p>
-            <p className="r-asked">Check the small window layout too.</p>
-            <p className="r-steps" data-now={runs ? "" : undefined}>
-              {runs ? <PixelLoader size={12} /> : <Sign name="fold" />}
-              {answered ? "Worked for 9.2 s · 1 step" : COMMAND}
-            </p>
+            <p>I updated Download.tsx. The details come from the release file for your platform.</p>
+            <pre>
+              {"<Download />\n<ReleaseInfo\n  version={release.version}\n  size={release.size}\n/>"}
+            </pre>
+            <p className="r-asked">Does it fit on a small phone?</p>
+            <p>I’ll check the layout at 320 pixels.</p>
           </div>
-          <div className="r-ask" data-gone={asks ? undefined : runs ? "" : "over"}>
+          <div className="r-ask" data-gone={asks ? undefined : "over"}>
             <p className="r-ask-who" aria-hidden="true">
               <i className="r-dot" />
               Waiting on you
             </p>
-            <p className="r-ask-what" aria-hidden="true">
+            <p className="r-ask-what" id="trial-command">
               Run {COMMAND}
             </p>
-            <p className="r-ask-ways">
-              <span className="r-press">
-                <button
-                  ref={button}
-                  type="button"
-                  className="r-pill r-pill-ink"
-                  aria-label="Allow once, on the phone"
-                  data-hit={hit(play, "allow")}
-                  disabled={!ready}
-                  tabIndex={asks ? undefined : -1}
-                  onFocus={() => {
-                    if (locked) wait();
-                  }}
-                  onClick={allow}
-                >
-                  Allow once
-                </button>
-                <Touch play={play} on="allow" />
-              </span>
-              <span className="r-pill" aria-hidden="true">
-                Reject
-              </span>
-              <noscript>Answering here needs JavaScript.</noscript>
-            </p>
+            <div className="r-ask-ways">
+              {(["allow", "reject"] as const).map((key) => {
+                const yes = key === "allow";
+                const label = yes ? "Allow once" : "Reject";
+                const pill = yes ? "r-pill r-pill-ink" : "r-pill";
+                return ready ? (
+                  <span className="r-press" key={key}>
+                    <button
+                      ref={yes ? allow : undefined}
+                      type="button"
+                      className={pill}
+                      aria-label={`${label}, on the phone`}
+                      aria-describedby="trial-command"
+                      onFocus={() => {
+                        if (locked) play.from(ANSWERING.length);
+                      }}
+                      onClick={() => answer(key)}
+                    >
+                      {label}
+                    </button>
+                  </span>
+                ) : (
+                  <details className="r-static" key={key}>
+                    <summary className={pill}>
+                      <span>{label}</span>
+                      <span>Ask again</span>
+                    </summary>
+                    <p>{RESULTS[key]}</p>
+                  </details>
+                );
+              })}
+            </div>
           </div>
-          <div className="r-reply" data-in={answered ? "" : undefined}>
-            <p aria-hidden="true">{ANSWER}</p>
-            <p aria-hidden="true">{PASSED}</p>
+          <div className="r-reply" data-in={asks ? undefined : ""}>
+            <p role="status">{response && RESULTS[response]}</p>
             <button
               ref={again}
               type="button"
               className="r-pill r-again"
-              hidden={!answered}
-              onClick={wait}
+              hidden={asks}
+              onClick={() => answer(null)}
             >
               <Sign name="again" />
               Ask again
@@ -289,16 +240,16 @@ export function AnswerScreen() {
           </div>
         </div>
         <div className="r-box" aria-hidden="true">
-          <p>{answered ? "Message the agent" : "Add to the queue"}</p>
+          <p>{asks ? "Add to the queue" : "Message the agent"}</p>
           <Sign name="photo" />
-          {answered ? (
-            <span className="r-send">
-              <Sign name="send" />
-            </span>
-          ) : (
-            <span className={asks ? "r-pill" : "r-pill r-pill-ink"}>
+          {asks ? (
+            <span className="r-pill">
               <Sign name="stop" />
               Stop
+            </span>
+          ) : (
+            <span className="r-send">
+              <Sign name="send" />
             </span>
           )}
         </div>
@@ -317,17 +268,14 @@ export function AnswerScreen() {
             <Ghost still />
           </span>
           <p className="r-duo">
-            <b>Make the sidebar easier to scan</b>
-            <span>orbit · Claude Code</span>
+            <b>Show the file size</b>
+            <span>Cadence · Claude Code</span>
             <span>Run {COMMAND}</span>
           </p>
           <span className="r-when">now</span>
           <Touch play={play} on="note" />
         </div>
       </div>
-      <p className="sr-only" role="status">
-        {mine && answered ? `${ANSWER} ${PASSED}` : "A chat waits for you to allow a command."}
-      </p>
     </Screen>
   );
 }
@@ -393,36 +341,36 @@ const CHATS: readonly {
     rows: [
       {
         agent: "claude-code",
-        title: "Make the sidebar easier to scan",
-        line: "Claude Code · Needs you · orbit",
+        title: "Show the file size",
+        line: "Claude Code · Needs you · Cadence",
         when: "now",
         state: "asks",
       },
     ],
   },
   {
-    group: "orbit",
+    group: "Cadence",
     rows: [
       {
         agent: "codex",
-        title: "Tighten the hero spacing",
+        title: "Read the release file",
         line: "Codex · Working",
         when: "4m",
         state: "works",
       },
       {
         agent: "claude-code",
-        title: "Ship the frame pacing fix",
+        title: "Improve waveform zoom",
         line: "Claude Code · Idle",
         when: "1h",
       },
-      { agent: "cursor", title: "Update the changelog", line: "Cursor · Idle", when: "3h" },
+      { agent: "cursor", title: "Check the layout", line: "Cursor · Idle", when: "3h" },
     ],
   },
   {
-    group: "orbit-docs",
+    group: "Cadence docs",
     rows: [
-      { agent: "codex", title: "Rewrite the queue runbook", line: "Codex · Idle", when: "2d" },
+      { agent: "codex", title: "Explain audio export", line: "Codex · Idle", when: "2d" },
       { agent: "claude-code", title: "Check every link", line: "Claude Code · Idle", when: "2d" },
     ],
   },
@@ -567,7 +515,7 @@ function Icon({ bot }: { bot: BotId }) {
   );
 }
 
-const DONE = ["Found the cause", "Fixed it in 2 files", "Reviewed by Claude Code"];
+const DONE = ["Checked 320 pixels", "Fixed the line break", "Reviewed by Claude Code"];
 
 /** An assistant is told of a task on the phone, hands it to Ghost, and hears back. */
 export function AssistantScreen() {
@@ -585,7 +533,7 @@ export function AssistantScreen() {
       box={box}
       play={play}
       name="assistant"
-      label="An assistant is asked to fix a test, sends the task to Ghost and hears that it is done."
+      label="Grok Bot asks Ghost to check the download page. Codex fixes a line break and Claude Code reviews it."
     >
       <div className="r-home" data-under={since("chat") ? "" : undefined} aria-hidden="true">
         <Wallpaper />
@@ -618,7 +566,7 @@ export function AssistantScreen() {
         </div>
         <div className="r-bot-talk">
           <p className="r-asked" {...due(since("told"))}>
-            Fix the failing test on main.
+            Check the download page.
           </p>
           <p {...due(since("sent"))}>On it. Ghost has the task now.</p>
           <div className="r-task" {...due(since("sent"))}>
@@ -630,7 +578,7 @@ export function AssistantScreen() {
             <div className="r-task-row">
               <Tile agent="codex" state={back ? "idle" : "works"} />
               <p className="r-duo">
-                <b>Fix the failing test on main</b>
+                <b>Check the download page</b>
                 <span>{back ? "Codex · Done" : "Codex · On a branch of its own"}</span>
               </p>
             </div>
@@ -647,7 +595,7 @@ export function AssistantScreen() {
               <span>{back ? "Pull request ready" : "Working"}</span>
             </p>
           </div>
-          <p {...due(back)}>Fixed and reviewed. The pull request is ready.</p>
+          <p {...due(back)}>Checked and reviewed. The pull request is ready.</p>
         </div>
         <div className="r-say">
           Message Grok Bot

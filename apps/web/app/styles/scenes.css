@@ -29,27 +29,6 @@
   color: var(--m-on-ink);
   box-shadow: none;
 }
-.ui-pill[data-chosen] {
-  background: var(--m-selected);
-}
-.ui-meter {
-  display: block;
-  height: 5px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgb(var(--m-k) / 0.08);
-}
-.ui-meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--m-mark);
-  transform-origin: 0 50%;
-}
-.ui-meter[data-full] i {
-  background: var(--m-red);
-}
-
 /* The hand that does the thing. It is never in the printed page. */
 .hand {
   position: absolute;
@@ -73,618 +52,178 @@
   opacity: 1;
 }
 
-/* What a part says of the agent whose radio is pressed. */
-.next {
-  display: contents;
-}
-.next > span {
-  display: none;
-}
-.handoff:has([value="claude-code"]:checked) .next > [data-is="claude-code"],
-.handoff:has([value="codex"]:checked) .next > [data-is="codex"],
-.handoff:has([value="cursor"]:checked) .next > [data-is="cursor"],
-.handoff:has([value="opencode"]:checked) .next > [data-is="opencode"],
-.handoff:has([value="pi"]:checked) .next > [data-is="pi"] {
-  display: contents;
-}
-
-/* ------------------------------------------------------------------- the sheets of a stage */
-
-/*
- * Every scene of the two stories is white sheets on the stage's one ground, with the same margin
- * round them and between them: a large one for what happens, and a low one under it for who does it
- * or what it leads to. They stand where they stand from chapter to chapter; what is on them changes.
- */
-.sheets {
-  --pad: 18px;
+/* The coordinator and its three workers stay aligned while the assignment, rules and reports change. */
+.factory-team {
+  --worker-gap: var(--sp-5);
+  --branch: calc((100% + var(--worker-gap)) / 3);
   display: grid;
-  grid-template: minmax(0, 1fr) 70px / minmax(0, 1fr);
-  gap: 12px;
-  font-size: 14px;
-  line-height: 20px;
+  grid-template-rows: auto var(--sp-16) 1fr;
+  zoom: 1;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-align: left;
 }
-.sheet {
-  position: relative;
-  box-sizing: border-box;
-  min-width: 0;
-  border-radius: 16px;
-  background: var(--m-raised);
-  box-shadow: 0 0 0 1px var(--m-ring);
-}
-.sheets .ui-pill {
-  height: 34px;
-  padding: 0 15px;
-  border-radius: 17px;
-}
-.sheet-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  box-sizing: border-box;
-  height: 52px;
-  padding: 0 var(--pad);
-  border-bottom: 1px solid var(--m-line);
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: var(--s-heavy);
-}
-.sheet-head > b {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sheet-head > .state {
-  flex: none;
-  margin-left: auto;
-  color: var(--m-fg-2);
-  font-size: 13px;
-  font-weight: 400;
-}
-/* A row says what it is, and a little about it under that. */
-.duo {
-  min-width: 0;
-  color: var(--m-fg-2);
-  font-size: 13px;
-  line-height: 18px;
-}
-.duo > b {
-  display: block;
-  color: var(--m-ink);
-  font-size: 14.5px;
-  line-height: 21px;
-  font-weight: 500;
-}
-.duo > .mono {
-  font-size: 12.5px;
-}
-.rows {
+.factory-workers {
   display: grid;
-  grid-auto-rows: minmax(0, 1fr);
-  margin: 0;
-  padding: 0 var(--pad);
+  grid-row: 3;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--worker-gap);
+  padding: 0;
   list-style: none;
 }
-.rows > * {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.rows > * + * {
-  border-top: 1px solid var(--m-line);
-}
-.rows > * > :last-child:not(.duo) {
-  margin-left: auto;
-}
-.sheets .tick {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--m-line);
-  color: var(--m-ink);
-  font-size: 13px;
-  font-style: normal;
-}
-.sheets .tick > * {
-  grid-area: 1 / 1;
-}
-.sheets .tick > b {
-  font-weight: 500;
-}
-.sheets .tick::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--m-mark);
-  scale: 0;
-}
-.sheets .tick[data-done]::before {
-  scale: 1;
-}
-.sheets .tick .glyph {
-  position: relative;
-  color: var(--m-raised);
-  stroke-width: 2;
-  opacity: 0;
-}
-.sheets .tick[data-done] .glyph {
-  opacity: 1;
-}
-
-/* ----------------------------------------------------------------------------- the handoff */
-
-.handoff-chat {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.handoff-chat .app-title {
-  height: 44px;
-  padding: 0 var(--pad);
-  font-size: 14px;
-  font-weight: var(--s-heavy);
-}
-.handoff-chat .app-where {
-  font-size: 13px;
-}
-.handoff-chat :is(.app-turn, .app-box) {
-  width: calc(100% - 2 * var(--pad));
-}
-.handoff-chat .app-turn {
-  padding-top: 0;
-}
-.handoff-chat .app-turn .app-asked {
-  margin-bottom: 8px;
-  padding: 6px 13px;
-  border-radius: 16px;
-  font-size: 14px;
-  line-height: 20px;
-}
-.handoff-chat .app-turn .app-answer {
-  margin-top: 5px;
-  font-size: 14px;
-  line-height: 20px;
-}
-.handoff-chat .app-work {
-  gap: 3px;
-}
-.handoff-chat .app-step {
-  min-height: 22px;
-  font-size: 13px;
-}
-.handoff-chat .app-step > .glyph {
-  width: 20px;
-}
-/* What stands on no ground of its own ends on the line everything ends on. */
-.handoff-chat .app-step-meta:not([data-tone]) {
-  padding-right: 0;
-}
-.handoff-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 10px 0 9px;
-  color: var(--m-fg-2);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.handoff-line::before,
-.handoff-line::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--m-line);
-}
-.handoff-chat .app-box {
-  position: relative;
-  z-index: 1;
-  margin-bottom: 14px;
-  padding: 9px 8px 8px 14px;
-  background: none;
-}
-.handoff-chat .app-field {
-  min-height: 22px;
-  font-size: 14px;
-  line-height: 22px;
-}
-.handoff-chat .app-tools {
-  height: 28px;
-  margin-top: 6px;
-}
-.handoff-chat .app-send {
-  width: 28px;
-  height: 28px;
-}
-.handoff-chat .app-box::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--m-raised);
-}
-.handoff-chat .app-box > * {
-  position: relative;
-}
-/* It comes up from behind the message box and goes back down with the message. */
-.handoff-chat .handoff-strip {
-  position: absolute;
-  z-index: -1;
-  inset: auto 12px calc(100% - 16px);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 52px;
-  box-sizing: border-box;
-  padding: 0 14px 17px;
-  border-radius: 14px 14px 0 0;
-  background: var(--m-selected);
-  color: var(--m-ink);
-  font-size: 13px;
-  white-space: nowrap;
-  opacity: 0;
-  translate: 0 44px;
-}
-.handoff-strip[data-in] {
-  opacity: 1;
-  translate: none;
-}
-.handoff-strip-end {
-  margin-left: auto;
-  padding-right: 8px;
-}
-.handoff-strip > span:last-child,
-.handoff-strip-end {
-  color: var(--m-blue);
-  font-weight: 500;
-}
-.handoff-chat .app-agent {
-  color: var(--m-ink);
-  font-weight: 500;
-}
-/* Chosen again, the agent that has the chat keeps it: nothing is handed over. */
-.handoff:has([value="claude-code"]:checked) :is(.handoff-line, .handoff-strip, .handoff-only) {
-  visibility: hidden;
-}
-
-/* The agents to pick from, each a tile over its name. */
-.dock {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px;
-}
-.dock label {
-  position: relative;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 3px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  line-height: 17px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.dock label:hover {
-  background: var(--m-fill);
-}
-.dock label:has(:checked) {
-  background: var(--m-selected);
-}
-.dock label:has(:focus-visible),
-.dock[data-keys] label:has(:focus) {
-  outline: 2px solid var(--s-focus);
-  outline-offset: 1px;
-}
-
-/* -------------------------------------------------------------------------------- the plan */
-
-:is(.planned, .limit, .board, .routing, .report) > .sheet:first-of-type {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-}
-.planned-end {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  height: 60px;
-  padding: 0 var(--pad);
-  border-top: 1px solid var(--m-line);
-}
-.planned-end > [data-gone] {
-  opacity: 0;
-}
-.planned-built {
-  position: absolute;
-  inset: 0 var(--pad);
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-.planned-built > .ui-meter {
-  flex: 1;
-}
-.sheet .ui-meter {
-  height: 6px;
-  border-radius: 3px;
-}
-.roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px;
-}
-.roles > p {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 14px;
-  border-radius: 10px;
-}
-.roles > p[data-chosen] {
-  background: var(--m-selected);
-}
-
-/* ------------------------------------------------------------------------------- the limit */
-
-.limit-accounts {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  padding: 0 8px;
-}
-.limit-accounts > p {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 8px 12px;
-  padding: 12px 10px 15px;
-  border-radius: 10px;
-  color: var(--m-fg-2);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.limit-accounts b {
-  color: var(--m-ink);
-  font-size: 14.5px;
-  font-weight: 500;
-}
-.limit-accounts > p[data-chosen] {
-  background: var(--m-selected);
-}
-.limit-accounts .ui-meter {
-  grid-column: 1 / -1;
-}
-.limit-card {
-  padding: 13px var(--pad) 16px;
-  border-top: 1px solid var(--m-line);
-  color: var(--m-fg-2);
-}
-.limit-card > p:first-child {
-  color: var(--m-ink);
-  font-size: 14.5px;
-  line-height: 21px;
-  font-weight: var(--s-heavy);
-}
-.limit-ways {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 11px;
-}
-.limit-held,
-.board-said {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 var(--pad);
-}
-/* What the message does: the app's own pixels while it is worked on, and a stop while it waits. */
-.limit-state {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--s-stage);
-}
-.limit-state[data-waits] {
-  background: var(--m-red);
-}
-.ui .limit-state .glyph {
-  color: var(--m-raised);
-  stroke-width: 2;
-}
-
-/* ------------------------------------------------------------------------------- the board */
-
-.board {
-  --lane-gap: 8px;
-  --lane-pad: 5px;
-  --row: 86px;
-}
-.board-goal {
-  font-weight: 500;
-}
-.board-goal p {
-  position: relative;
-  flex: 1;
+.factory-worker,
+.factory-request {
   min-width: 0;
-  height: 22px;
-}
-.board-goal .app-hint {
-  position: absolute;
-  font-weight: 400;
-}
-/* The goal stays to be read, over the tasks it became. */
-.board .app-typed[data-on] {
-  opacity: 1;
-}
-/* Four lanes, each a ground of its own, as in the app. */
-.board-lanes {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--lane-gap);
-  padding: 14px var(--pad);
-}
-.board-lanes > p {
-  display: flex;
-  justify-content: space-between;
-  padding: 7px 11px;
-  border-radius: 13px;
-  background: var(--s-stage);
-  font-size: 13px;
-  font-weight: var(--s-heavy);
-}
-.board-lanes > p > span {
-  color: var(--m-fg-2);
-  font-weight: 400;
-}
-/*
- * Its lane is its `translate` and its place in the lane its `transform`, each with a time of its
- * own: it goes over first and up after that, past the others instead of through them.
- */
-.board-task {
-  --lane-wide: calc((100% - 2 * var(--pad) - 3 * var(--lane-gap)) / 4);
-  position: absolute;
-  top: 48px;
-  left: calc(var(--pad) + var(--lane-pad));
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
   box-sizing: border-box;
-  width: calc(var(--lane-wide) - 2 * var(--lane-pad));
-  height: calc(var(--row) - 6px);
-  padding: 8px 9px;
-  border-radius: 9px;
-  background: var(--m-raised);
-  box-shadow:
-    0 0 0 1px var(--m-ring),
-    var(--m-control);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 500;
-  translate: calc(var(--lane) * (100% + 2 * var(--lane-pad) + var(--lane-gap))) var(--rise, 0);
-  transform: translateY(calc(var(--slot) * var(--row)));
+  padding: var(--sp-5);
+  background: var(--m-window);
+  border-radius: var(--r-card);
+  box-shadow: var(--m-pop);
 }
-.board-task > p {
-  text-wrap: balance;
+.factory-request {
+  width: min(100%, 412px);
+  justify-self: center;
 }
-.board-task .board-who {
+.factory-team :is(.factory-request, .factory-worker) > p:first-child {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 20px;
+  column-gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  font-weight: 500;
 }
-/* Its place is there before anybody has taken the task. */
-.board-who > span:first-child {
-  width: 20px;
-  height: 20px;
-}
-.board-lane {
-  display: none;
-  color: var(--m-fg-2);
-  font-size: 13px;
+.factory-team p > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: auto;
+  font-size: var(--t-1);
+  line-height: var(--l-1);
   font-weight: 400;
+  color: var(--m-fg-3);
 }
-.board-who .tick {
-  width: 20px;
-  height: 20px;
-  margin-left: auto;
-  box-shadow: none;
+.factory-team p > span:last-child > .glyph {
+  width: var(--sp-4);
 }
-.board-said .ui-pill {
-  margin-left: auto;
-}
-
-/* ------------------------------------------------------------------- routes and the report */
-
-.routing-who {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 12px;
-  text-align: right;
-}
-.routing-mode {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 16px 0 var(--pad);
-}
-/* A track and a capsule in it, as solid as they are in the app. */
-.modes {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  height: 38px;
-  box-sizing: border-box;
-  padding: 3px;
-  border-radius: 19px;
-  background: var(--s-stage);
-}
-.modes > span {
-  position: relative;
-  display: grid;
-  place-items: center;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.modes > i {
-  position: absolute;
-  inset: 3px auto 3px 3px;
-  width: calc((100% - 6px) / 3);
-  border-radius: 16px;
-  background: var(--m-raised);
-  box-shadow: var(--m-control);
-  translate: calc(var(--at) * 100%) 0;
-}
-.rows > li > .state {
-  flex: none;
+.factory-worker p + p {
   color: var(--m-fg-2);
-  font-size: 13px;
+  text-wrap: pretty;
 }
-.rows > li[data-missing] > .state {
-  color: var(--m-amber);
-  font-weight: 500;
+.factory-links {
+  position: relative;
+  width: calc(2 * var(--branch));
+  justify-self: center;
+  color: var(--m-mark);
 }
-.rows > li[data-missing] > .tick {
-  box-shadow: inset 0 0 0 1.5px var(--m-amber);
+.factory-links::before,
+.factory-links::after,
+.factory-links > i {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  top: 50%;
+  bottom: 0;
 }
-.report-reply {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 16px 0 var(--pad);
+.factory-links > i {
+  left: 50%;
+  top: 0;
+  border-left: 1px solid;
 }
-.report-reply .app-field {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
+.factory-links::before,
+.factory-links::after {
+  width: 50%;
+  border: solid currentColor;
 }
-.report-reply .app-send {
-  width: 34px;
-  height: 34px;
-  margin-left: 0;
+.factory-links::before {
+  left: 0;
+  border-width: 1px 0 0 1px;
+  border-radius: var(--r-md) 0 0;
+  transform-origin: right;
+}
+.factory-links::after {
+  right: 0;
+  border-width: 1px 1px 0 0;
+  border-radius: 0 var(--r-md) 0 0;
+  transform-origin: left;
 }
 
-/* --------------------------------------------------------------------------------- motion */
+@media (max-width: 1119px) {
+  .factory-team {
+    --worker-gap: var(--sp-3);
+  }
+  .factory-request,
+  .factory-worker {
+    padding: var(--sp-4);
+  }
+}
+@media (min-width: 744px) and (max-width: 959px) {
+  .factory-team .factory-worker > p:first-child {
+    flex-wrap: wrap;
+    row-gap: var(--sp-2);
+  }
+  .factory-team .factory-worker p > span:last-child {
+    width: 100%;
+  }
+}
+/* A spine joins the same workers vertically in the narrow drawing. */
+@media (max-width: 743px) {
+  .factory-team {
+    grid-template-rows: auto var(--sp-3) 1fr;
+    max-width: 440px;
+    margin: auto;
+  }
+  .factory-request {
+    width: 100%;
+  }
+  .factory-worker {
+    position: relative;
+    padding: var(--sp-3);
+  }
+  .factory-team .factory-worker > p:first-child {
+    margin-bottom: var(--sp-1);
+  }
+  .factory-workers {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: var(--sp-6);
+  }
+  .factory-links {
+    display: none;
+  }
+  .factory-worker::before {
+    content: "";
+    position: absolute;
+    top: calc(-1 * var(--worker-gap));
+    bottom: 0;
+    right: 100%;
+    width: var(--sp-3);
+    border-left: 1px solid var(--m-mark);
+  }
+  .factory-worker:last-child::before {
+    bottom: 50%;
+    border-bottom: 1px solid var(--m-mark);
+    border-radius: 0 0 0 var(--r);
+  }
+  .factory-worker:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    right: 100%;
+    top: 50%;
+    width: var(--sp-3);
+    border-bottom: 1px solid var(--m-mark);
+  }
+}
+@media (max-width: 383px) {
+  .factory-team .factory-worker p > span:last-child > .glyph {
+    display: none;
+  }
+  .factory-team .factory-worker p:first-child {
+    font-size: var(--t-1);
+  }
+}
+@media (max-width: 475px) {
+  .factory-request > p + p {
+    min-height: calc(2 * var(--l-2));
+  }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .hand {
@@ -709,336 +248,27 @@
       background-color var(--d-fast) var(--s-swift),
       color var(--d-fast) var(--s-swift);
   }
-  /* Here a pressed one says something else at once, so it is something else at once. */
-  .sheets :is(.ui-pill, .app-send) {
-    transition:
-      scale var(--d-press) var(--s-press),
-      opacity var(--d-fast) var(--s-swift);
+  /* The trunk draws down, the two arms open from the center, then the workers arrive. */
+  .ui.factory-team .factory-links[data-part] {
+    translate: none;
+    transition: none;
   }
-  /* What is on the sheets of a scene that was just chosen comes to them; the sheets stay. */
-  .chapter-scenes[data-turned] > [data-on] .sheet > * {
-    animation: come var(--d-soft) var(--s-expo) backwards;
+  .factory-team[data-started] .factory-links[data-in] > i {
+    transform-origin: center top;
+    animation: factory-trunk var(--d-base) var(--s-out) backwards;
   }
-  .dock label,
-  .roles > p,
-  .limit-accounts > p {
-    transition: background-color var(--d-base) var(--s-swift);
-  }
-  .dock .g-agent-mark {
-    transition: scale var(--d-slow) var(--s-spring);
-  }
-  .dock :checked + .g-agent-mark {
-    scale: 1.12;
-  }
-  .sheets .tick::before {
-    transition: scale var(--d-soft) var(--s-spring);
-  }
-  .sheets .tick .glyph {
-    transition: opacity var(--d-fast) var(--s-swift) 120ms;
-  }
-  /* The way down is short: the message goes up into the chat from over the box, not from under it. */
-  .handoff-chat .app-turn .app-asked[data-part]:not([data-in]) {
-    translate: 0 28px;
-  }
-  /* The two answers are gone before what came of them is there. */
-  .planned .planned-end > .planned-built[data-in] {
-    transition-delay: 140ms;
-  }
-  .modes > i {
-    transition: translate var(--d-rail) var(--s-glide);
-  }
-  /* Words that take the place of others: those are gone, and these come. */
-  .sheet .state,
-  .board-said b,
-  .limit-held .duo > span,
-  .routing-who[data-swapped] {
-    animation: come var(--d-soft) var(--s-expo) backwards;
-  }
-  .handoff-strip {
-    transition:
-      opacity var(--d-fast) var(--s-swift),
-      translate var(--d-soft) var(--s-expo);
-  }
-  .app-hint {
-    transition: opacity var(--d-fast) var(--s-swift);
-  }
-  .ui-meter i {
-    transition: scale var(--d-arrive) var(--s-out);
-  }
-  /* A task comes to its own free place, and glides on from lane to lane. */
-  html.js .board:not([data-started]) .board-task,
-  .board .board-task:not([data-dealt]) {
-    --rise: 12px;
-    visibility: hidden;
-    opacity: 0;
-  }
-  .board-task {
-    transition:
-      visibility 0s var(--wait),
-      opacity var(--d-base) var(--s-swift) var(--wait),
-      translate var(--d-slow) var(--s-expo) var(--wait),
-      transform var(--d-slow) var(--s-expo) calc(var(--wait) + 240ms);
-  }
-  /* It is ticked off once it has come to rest. */
-  .board-who .tick::before {
-    transition-delay: 360ms;
-  }
-  .board-who .tick .glyph {
-    transition-delay: 460ms;
-  }
-  .board-who > span:first-child {
-    transition:
-      opacity var(--d-base) var(--s-swift) 300ms,
-      scale var(--d-soft) var(--s-spring) 300ms;
-  }
-  .board[data-started] .board-who > span:first-child:not([data-in], .board-lane) {
-    opacity: 0;
-    scale: 0.4;
-  }
-  html.js .board:not([data-started]) .app-typed {
-    opacity: 0;
-  }
-  html.js .board:not([data-started]) .app-hint {
-    opacity: 1;
+  .factory-team[data-started] .factory-links[data-in]::before,
+  .factory-team[data-started] .factory-links[data-in]::after {
+    animation: factory-draw var(--d-swap) var(--s-glide) var(--d-down) backwards;
   }
 }
-@keyframes come {
+@keyframes factory-trunk {
   from {
-    opacity: 0;
-    translate: 0 10px;
+    scale: 1 0;
   }
 }
-
-/* -------------------------------------------------------------------------------- on a phone */
-
-/*
- * The sheets are as tall as what the tallest scene has on them, and no word is cut: what does not
- * fit in the width goes to a second line, or is left out where the rest says it too.
- */
-@media (max-width: 743px) {
-  .sheets {
-    --pad: 16px;
-    grid-template-rows: minmax(min-content, 1fr) minmax(68px, auto);
-    gap: 10px;
-  }
-  .sheets .wide {
-    display: none;
-  }
-  :is(.planned, .limit, .board, .routing, .report) > .sheet:first-of-type {
-    grid-template-rows: auto minmax(min-content, 1fr) auto;
-  }
-  .rows {
-    grid-auto-rows: minmax(min-content, 1fr);
-  }
-  .rows > * {
-    gap: 12px;
-    padding-block: 8px;
-  }
-
-  /* The first turn is short here: what was asked, and what was done about it. */
-  .handoff-chat .app-work {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .handoff-chat .app-work ~ .app-answer {
-    margin-bottom: 12px;
-  }
-  .handoff-chat .app-step + .app-answer {
-    display: none;
-  }
-  .handoff-chat .app-step > span:not(.app-step-meta) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .handoff-chat .handoff-strip {
-    height: 60px;
-    line-height: 17px;
-    text-wrap: balance;
-    white-space: normal;
-  }
-  .handoff-strip-end {
-    flex: none;
-    padding-right: 0;
-    white-space: nowrap;
-  }
-  .handoff-strip-end + span,
-  .dock label > span > span {
-    display: none;
-  }
-  .dock {
-    gap: 0;
-  }
-
-  .planned-end {
-    justify-content: stretch;
-  }
-  .planned-end > .ui-pill:not(.ui-pill-ink) {
-    display: none;
-  }
-  .planned-end > .ui-pill-ink {
-    flex: 1;
-  }
-  .roles {
-    gap: 4px;
-  }
-  .roles > p {
-    gap: 10px;
-    padding: 0 8px;
-  }
-  .roles b {
-    white-space: nowrap;
-  }
-
-  .limit-accounts {
-    gap: 0;
-    padding: 6px;
-  }
-  .limit-card > p:nth-child(2) {
-    display: none;
-  }
-  .limit-ways > .ui-pill {
-    flex: 1 1 100%;
-  }
-
-  /* The lanes stand in one: a task is a row, and says which it is in. */
-  .board-goal {
-    height: auto;
-    min-height: 60px;
-    padding-block: 10px;
-  }
-  .board-goal p {
-    display: grid;
-    align-items: center;
-    height: auto;
-    font-size: 14px;
-    line-height: 19px;
-  }
-  .board-goal p > span {
-    position: static;
-    grid-area: 1 / 1;
-    white-space: normal;
-  }
-  .board-lanes {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(44px, 1fr);
-    gap: 0;
-    padding-block: 0;
-  }
-  .board-lanes > p {
-    display: none;
-  }
-  .board-task {
-    position: static;
-    flex-direction: row;
-    align-items: center;
-    width: auto;
-    height: auto;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    font-size: 14px;
-    line-height: 20px;
-    /* From the side: the last row has the card's edge right under it. */
-    translate: var(--rise, 0) 0;
-    transform: none;
-  }
-  .board-task + .board-task {
-    border-top: 1px solid var(--m-line);
-  }
-  .board-task > p:first-child {
-    flex: 1;
-    order: 1;
-    margin-left: 12px;
-  }
-  .board-task .board-who {
-    display: contents;
-  }
-  .board-task .board-lane {
-    display: block;
-    order: 2;
-  }
-  .board-who > .tick,
-  .board-said > .ui-pill {
-    display: none;
-  }
-
-  .routing .rows .duo:first-child > span {
-    display: none;
-  }
-  .routing-mode {
-    padding: 0 var(--pad);
-  }
-  .routing-mode > .duo {
-    display: none;
-  }
-  .modes {
-    flex: 1;
-  }
-  .modes > span {
-    padding: 0;
-  }
-  .routing .duo > b {
-    white-space: nowrap;
-  }
-  .routing-who {
-    gap: 10px;
-  }
-
-  /* The tick says that it is done, and the words what is missing. */
-  .report .rows .state {
-    display: none;
-  }
-  .rows > li[data-missing] > .duo {
-    color: var(--m-amber);
-  }
-  .report-reply {
-    padding-right: var(--pad);
-  }
-  .report-reply .app-field {
-    display: grid;
-    align-items: center;
-    line-height: 20px;
-  }
-  .report-reply .app-field > span {
-    position: static;
-    grid-area: 1 / 1;
-    white-space: normal;
-  }
-}
-@media (max-width: 743px) and (prefers-reduced-motion: no-preference) {
-  .board-task .board-lane {
-    animation: come var(--d-soft) var(--s-expo) backwards;
-  }
-}
-/* On the smallest a mark stands without its name in the dock, and a name without its mark. */
-@media (max-width: 374px) {
-  .dock label > span:last-child {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-  :is(.roles, .board-said, .routing-who, .report > .sheet > .sheet-head) .g-agent-mark {
-    display: none;
-  }
-  .handoff-chat .app-step > span:not(.app-step-meta) {
-    white-space: normal;
-  }
-  /* The words of the strip keep to two lines, and the longest name leaves the button its shape. */
-  .handoff-strip-end,
-  .handoff-chat .app-tools > .glyph:nth-child(2) {
-    display: none;
-  }
-  .handoff-chat .app-tools {
-    gap: 6px;
-  }
-  .handoff-chat .app-send {
-    flex: none;
-    margin-left: 0;
-  }
-  .routing-mode {
-    padding: 0 10px;
-  }
-  .modes > span {
-    font-size: 12px;
+@keyframes factory-draw {
+  from {
+    scale: 0 1;
   }
 }

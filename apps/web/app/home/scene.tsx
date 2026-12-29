@@ -1,12 +1,4 @@
-import {
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { type Beats, useBeats } from "../motion";
 import { useChapter } from "./Chapters";
 import { Glyph } from "./Glyph";
@@ -36,8 +28,6 @@ export interface Play extends Beats {
   since(name: string): boolean;
   /** Whether it is between these two moments: from the first, until the second. */
   during(from: string, until: string): boolean;
-  /** Plays on from this moment. */
-  playFrom(name: string): void;
   /** Where the hand is, and whether it presses. */
   readonly on: string | null;
   readonly down: boolean;
@@ -50,8 +40,6 @@ export const press = (hand: string, reach = 760): readonly Moment[] => [
   { name: `press-${hand}`, ms: 190, press: true },
 ];
 
-/** How long a scene's end stands before the next chapter follows, in ms. */
-const REST = 1600;
 const sum = (times: readonly number[]) => times.reduce((all, ms) => all + ms, 0);
 
 export function usePlay(
@@ -60,17 +48,12 @@ export function usePlay(
   { share, ready = true }: { share?: number; ready?: boolean } = {},
 ): Play {
   const chapter = useChapter();
-  /** One more beat after the end, in a part that goes on by itself. */
-  const rests = chapter?.held === false;
-  const times = useMemo(
-    () => [...moments.map(({ ms }) => ms), ...(rests ? [REST] : [])],
-    [moments, rests],
-  );
+  const times = useMemo(() => moments.map(({ ms }) => ms), [moments]);
   const beats = useBeats(box, times, {
     share,
     ready: ready && (chapter?.on ?? true),
     turn: chapter?.turn,
-    waits: chapter?.fresh,
+    waits: chapter !== null,
   });
   const { beat, started, runs } = beats;
   const over = started && beat >= times.length;
@@ -98,13 +81,8 @@ export function usePlay(
   return {
     ...beats,
     done,
-    replay: () => {
-      chapter?.hold();
-      beats.replay();
-    },
     since: (name) => beat >= place(name),
     during: (from, until) => beat >= place(from) && beat < place(until),
-    playFrom: (name) => beats.from(place(name)),
     on: started && !done ? on : null,
     down: moments[beat]?.press === true,
     cheers: started && moments[beat]?.cheer === true,
@@ -211,19 +189,5 @@ export function Replay({ on, onClick }: { on: boolean; onClick: () => void }) {
     >
       <Glyph name="replay" />
     </button>
-  );
-}
-
-/** Words typed a letter at a time while `on`, and never half a letter. */
-export function Typed({ on, children }: { on: boolean; children: string }) {
-  return (
-    <span className="app-typed" data-on={on ? "" : undefined}>
-      {Array.from(children, (letter, at) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: A letter is its place in the line.
-        <span key={at} style={{ "--at": at } as CSSProperties}>
-          {letter}
-        </span>
-      ))}
-    </span>
   );
 }

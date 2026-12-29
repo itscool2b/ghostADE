@@ -1,26 +1,22 @@
 // The ghost, on the home page and on the others: the one that goes along with the reader, those with
-// a place of their own, and the crowd at the end. Checked in a page that browser.mjs has opened.
+// a place of their own, and the single ghost at the close. Checked in a page that browser.mjs has opened.
 import assert from "node:assert/strict";
 import { bring, changes, eventually, hide, PATIENT, REST, redrawn, toTop, until } from "./page.mjs";
 
-/** The parts of the home page, in their order. Each has one place for a ghost. */
+/** The index between the phone and the privacy controls has no ghost of its own. */
 export const PARTS = [
   "#top",
   "#agents",
-  "#handoff",
   "#factory",
   "#remote",
-  ".statement",
-  ".film",
-  ".library",
+  "#features",
   "#trust",
   "#faq",
   "#download",
 ];
-const PLACES = PARTS.map((part) => `${part} [data-perch]`);
-/** The first and the last have a life of their own: the opening's ghost, and the close's crowd. */
+const PLACES = PARTS.filter((part) => part !== "#features").map((part) => `${part} [data-perch]`);
 export const HERO = "#top [data-perch]";
-const CROWD = "#download [data-perch]";
+const CLOSE = "#download .close-ghost";
 const LIVING = ".thread-ghost";
 
 /** How many ghosts there are to be seen in this place. */
@@ -76,15 +72,15 @@ export const ghostComes = (page, place) =>
 /**
  * One ghost goes along with the reader: it twirls out of the part they leave and pops up in the one
  * they come to, and goes on living there. The ghosts printed on the perches have stepped back for
- * it, so there are never two in the window; only the crowd at the end is more than one.
+ * it, so there are never two in the window.
  */
 export async function ghostFollows(page) {
   await page.locator("main[data-thread]").waitFor();
   await placed(page);
   await page.evaluate(() => {
-    const ghosts = [
-      ...document.querySelectorAll(".perch:not(.crowd) .g-ghost, .thread-ghost .g-ghost"),
-    ].map((ghost) => [ghost, ghost.querySelector(".g-ghost-body")]);
+    const ghosts = [...document.querySelectorAll(".perch .g-ghost, .thread-ghost .g-ghost")].map(
+      (ghost) => [ghost, ghost.querySelector(".g-ghost-body")],
+    );
     window.most = [];
     const count = () => {
       const here = ghosts.filter(([ghost, body]) => {
@@ -123,7 +119,7 @@ export async function twirlsUnderWords(page) {
   await page.evaluate(() => {
     const perch = document.querySelector(".away-ghost");
     const body = perch.querySelector(".g-ghost-body");
-    const words = document.querySelector(".away-line");
+    const words = document.querySelector(".away-head");
     window.hop = { air: null, over: false };
     const follow = () => {
       const { pose } = perch.dataset;
@@ -137,7 +133,9 @@ export async function twirlsUnderWords(page) {
     };
     follow();
   });
-  // The scene plays by itself, up to the answer.
+  await page.locator(".away-ghost[data-pose='up']").waitFor();
+  await page.locator(".r-lock[data-open]").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Allow once, on the phone" }).click();
   await until(page, () => window.hop.over, null, "the phone's ghost twirls", 4 * PATIENT);
   const { air } = await page.evaluate(() => window.hop);
   assert.ok(air > 0, `the phone's ghost twirls ${Math.round(-air)}px into the words over it`);
@@ -187,7 +185,7 @@ export async function ghostsRest(page, html) {
   await hidesBehind(page);
   assert.equal(await seenIn(page, LIVING), 0, "the one that goes along is nowhere");
   for (const place of PLACES) {
-    const here = place === CROWD ? await crowdStands(page, html) : 1;
+    const here = await page.locator(place).evaluate((el) => Number(el.offsetWidth > 0));
     assert.equal(await seenIn(page, place), here, `a ghost at ${place}`);
     // One that was alive a moment ago is told to stand still at the page's next frame.
     await eventually(
@@ -248,84 +246,20 @@ export async function heroVisits(page) {
   await toTop(page);
 }
 
-/* -------------------------------------------------------------------------------- the crowd */
-
-/** How each of the crowd's ghosts stands that a window this wide has room for. */
-const poses = (page) =>
-  page
-    .locator(".crowd-spot")
-    .evaluateAll((spots) =>
-      spots.filter((spot) => spot.offsetWidth).map((spot) => spot.dataset.pose),
-    );
-const all = (page, how, what) =>
-  eventually(page, async () => (await poses(page)).every((pose) => how.includes(pose)), what);
-/** Whether any of them does anything for a while. */
-const crowdStirs = (page) =>
-  changes(page, ".crowd-spot, .crowd-spot *", ["d", "data-pose", "hidden"], 2 * REST);
-
-/** Where motion is not welcome they stand as they are in print. Answers how many there are. */
-async function crowdStands(page, html) {
-  const printed = [...html.matchAll(/<span class="crowd-spot" data-pose="(\w+)"/g)].map(
-    ([, pose]) => pose,
-  );
-  assert.ok(printed.length >= 5 && !printed.includes("down"), `a crowd in print: ${printed}`);
-  const spots = page.locator(".crowd-spot");
-  assert.deepEqual(
-    await spots.evaluateAll((all) => all.map((spot) => spot.dataset.pose)),
-    printed,
-    "the crowd stands as it is in print",
-  );
-  const here = (await poses(page)).length;
-  assert.ok(here >= 5, "there are five of them in the narrowest window");
-  return here;
-}
-
-/**
- * The crowd comes up out of the blue once the reader is there, each with a life of its own. A hand
- * on the button has them all up on their toes; pressing it sends them off, and they are back. Out of
- * the window, and in a hidden tab, not one of them does anything.
- */
-export async function crowdLives(page) {
-  const button = page.locator(".close-actions .btn-primary");
-  const goOn = () => changes(page, ".crowd-spot", ["data-pose"], PATIENT);
-  await toTop(page);
-  await all(page, ["down"], "nobody stands there before the reader comes");
-  await bring(page, ".close-actions");
-  await all(page, ["peek", "up", "tall", "out"], "the crowd comes up");
-  assert.equal(await seenIn(page, LIVING), 0, "the page's one ghost leaves the reader to them");
-  assert.ok(await goOn(), "they go on by themselves");
-  await button.hover();
-  await all(page, ["tall"], "a hand on the button has them all up");
-  assert.equal(
-    await changes(page, ".crowd-spot", ["data-pose"], REST),
-    false,
-    "they stay up while the hand is there",
-  );
-  await page.mouse.move(0, 0);
-  await all(page, ["down", "peek", "up", "out"], "they go back to their places");
-  await button.evaluate((link) =>
-    link.addEventListener("click", (event) => event.preventDefault(), { once: true }),
-  );
-  await button.press("Enter");
-  await eventually(page, async () => (await seenIn(page, CROWD)) === 0, "off they go");
-  await button.evaluate((link) => link.blur());
-  await eventually(
-    page,
-    async () => (await seenIn(page, CROWD)) === (await poses(page)).length,
-    "a reader who is still there gets them back",
-  );
-  await all(page, ["peek", "up", "tall", "out"], "they are up again");
+/** The single ghost at the close has the same pause and resume behavior as the opening. */
+export async function closeLives(page) {
+  await bring(page, CLOSE);
+  await ghostComes(page, CLOSE);
+  assert.equal(await seenIn(page, CLOSE), 1);
+  assert.equal(await seenIn(page, LIVING), 0);
+  const stirs = () => redrawn(page, `${CLOSE} path`, REST * 2);
+  assert.ok(await stirs(), "the closing ghost moves in view");
   await hide(page, true);
-  await eventually(page, async () => !(await crowdStirs(page)), "a hidden page holds them");
+  await eventually(page, async () => !(await stirs()), "a hidden page holds it");
   await hide(page, false);
-  assert.ok(await goOn(), "they go on once it is back");
+  assert.ok(await stirs(), "it moves once the page is back");
   await toTop(page);
-  await all(page, ["down"], "they are gone when the reader is");
-  await eventually(
-    page,
-    async () => !(await crowdStirs(page)),
-    "out of the window nothing goes on",
-  );
+  await eventually(page, async () => !(await stirs()), "the close rests out of view");
 }
 
 /* --------------------------------------------------------------------------- where it stands */
@@ -340,7 +274,7 @@ export async function headingClear(page, heading) {
   const covered = await page.evaluate(async (heading) => {
     const title = document.querySelector(heading);
     const places = [...document.querySelectorAll(".perch")].filter((place) => place.offsetWidth);
-    // The heading rises as the reader comes to it, and the film's window grows under its place.
+    // Let the heading settle before comparing the bounds of its words.
     const arrives = title.closest("[data-reveal]");
     const late = performance.now() + 4000;
     for (let last, still = 0; still < 3 && performance.now() < late; ) {

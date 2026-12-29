@@ -24,9 +24,7 @@
 .chapter {
   position: relative;
 }
-.chapter + .chapter {
-  margin-top: var(--sp-4);
-}
+
 /* The line over a chapter. Over the chosen one it fills in step with the scene. */
 .chapter-bar {
   display: block;
@@ -65,12 +63,10 @@
 .chapter label::after {
   content: "";
   position: absolute;
-  inset: 0 0 calc(-1 * var(--sp-4));
+  inset: 0;
   cursor: pointer;
 }
-.chapter:last-child label::after {
-  bottom: 0;
-}
+
 /* Once more, at the end of its line: for the one that was chosen and has come to its end. */
 .chapter:has(> .chapter-again) h3 {
   padding-right: var(--sp-10);
@@ -93,6 +89,11 @@
   opacity: 0;
   visibility: hidden;
   translate: 0 -50%;
+}
+.chapter-again::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--sp-2));
 }
 .chapter-again[data-on] {
   opacity: 1;
@@ -154,7 +155,7 @@
       opacity var(--d-fast) var(--s-swift);
   }
   html.js .chapter-bar i {
-    scale: var(--to, 0) 1;
+    scale: var(--to, 1) 1;
   }
   .chapter-again {
     transition:
@@ -174,122 +175,69 @@
   }
 }
 
-/*
- * A part on one screen: its words and chapters at one side, its stage at the other, both from the
- * same line to the same line. Every scene is white cards on the one ground, with the same margin.
- */
-.split {
-  --stage-pad: var(--sp-5);
+/* A single diagram, then its three controls on the same columns as the workers. */
+.factory {
+  margin-top: var(--s-section);
+}
+.factory-head {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: var(--sp-10) clamp(var(--sp-10), 5vw, var(--sp-20));
-  padding-top: var(--s-section);
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-10);
 }
-.split-copy {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: var(--sp-8);
-}
-.split-copy > .chapter-list {
-  align-content: space-between;
-}
-.split-copy .title {
-  --t-7: clamp(26px, 2.4vw, 32px);
-  font-size: var(--t-7);
-  line-height: var(--l-7);
-  letter-spacing: var(--s-tracking-7);
-}
-.split-copy .lead {
-  margin-top: var(--sp-3);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-  text-wrap: balance;
-}
-.split-stage {
+.factory-stage {
   position: relative;
-  min-height: 440px;
-  box-sizing: border-box;
-  padding: var(--stage-pad);
+  padding: var(--sp-10);
   border-radius: var(--r-stage);
-  background: var(--s-stage);
+  background-color: var(--s-stage);
 }
-.split-stage > .chapter-scenes {
-  height: 100%;
+.factory-stage .chapter-scenes {
+  grid-template-rows: auto;
 }
-.split-mirrored {
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-}
-.split-mirrored > .split-copy {
-  order: 2;
-}
-/* A link to it brings it so far up that nothing of the part above is left under the bar. */
-.split-mirrored,
-.split-mirrored .chapter-anchor {
-  scroll-margin-top: calc(-1 * var(--sp-7));
-}
-/* The ghost sits on the stage's rim, its hem over the edge. */
-.split-perch {
+.factory-perch {
   position: absolute;
-  z-index: 3;
-  right: var(--sp-10);
-  bottom: calc(100% - 14px);
-  width: 60px;
+  right: var(--sp-8);
+  bottom: calc(100% - var(--sp-3));
+  width: var(--sp-14);
 }
-.split-mirrored .split-perch {
-  right: auto;
-  left: var(--sp-10);
+.factory .chapter-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-6);
+  margin-top: var(--sp-8);
 }
-@media (max-width: 1023px) {
-  /* The words, the stage, and what it can show under it. */
-  .split {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-10);
-  }
-  .split-copy {
-    display: contents;
-  }
-  /* Between the two there is room for the ghost, whatever the last line of the words does. */
-  .split-stage {
-    order: 1;
-    margin-top: var(--sp-8);
-  }
-  .split-mirrored .split-perch {
-    right: var(--sp-12);
-    left: auto;
-  }
-  .split .chapter-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0 var(--sp-6);
-    order: 2;
-  }
-  /* Three abreast: their texts begin on one line, whatever their titles take. */
-  .split .chapter {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-    margin-top: 0;
+.factory .chapter {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 3;
+  row-gap: var(--sp-2);
+}
+.factory .chapter-bar {
+  margin-bottom: var(--sp-1);
+}
+.factory .chapter h3 {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+}
+@media (max-width: 1119px) {
+  .factory-stage {
+    padding: var(--sp-6);
   }
 }
 @media (max-width: 743px) {
-  .split {
-    gap: var(--sp-8);
+  .factory-head {
+    margin-bottom: var(--sp-6);
   }
-  .split-stage {
-    --stage-pad: var(--sp-3);
-    min-height: 0;
-    margin-top: var(--sp-4);
+  .factory-stage {
+    padding: var(--sp-3);
   }
-  .split .chapter-list {
+  .factory-perch {
+    display: none;
+  }
+  .factory .chapter-list {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
+    gap: var(--sp-5);
+    margin-top: var(--sp-6);
   }
-  .split .chapter {
-    display: block;
-    grid-row: auto;
-  }
-  .split .split-perch {
-    right: var(--sp-6);
-    bottom: calc(100% - 11px);
-    width: 52px;
+  .factory .chapter {
+    row-gap: var(--sp-1);
   }
 }
