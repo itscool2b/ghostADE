@@ -654,6 +654,39 @@ async function checkStillPane(browser, url, engine) {
         );
       });
     assert.ok(await inPlace(), `${engine}: the page lies over its place`);
+    // Dragged, the page goes along at every step of the way. First with something else that moves the
+    // panel and does not draw it anew: only the drag itself tells of that one.
+    const grip = { x: 60, y: 60 };
+    await page.evaluate(({ x, y }) => {
+      const panel = document.querySelector("[data-testid=browser-panel]");
+      const handle = document.createElement("div");
+      handle.id = "elsewhere";
+      handle.style.cssText = `position:fixed;left:${x - 20}px;top:${y - 20}px;width:40px;height:40px;z-index:99`;
+      handle.addEventListener("pointerdown", (event) => handle.setPointerCapture(event.pointerId));
+      handle.addEventListener("pointermove", (event) => {
+        if (event.buttons) panel.style.marginTop = `${event.clientY - y}px`;
+      });
+      document.body.append(handle);
+    }, grip);
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    for (const by of [30, 90, 60, 0]) {
+      await page.mouse.move(grip.x, grip.y + by, { steps: 3 });
+      await until(inPlace, `${engine}: the page goes along with a drag elsewhere`, 1000);
+    }
+    await page.mouse.up();
+    await page.evaluate(() => document.getElementById("elsewhere").remove());
+    // Then with its own edge.
+    const divider = await page.getByRole("separator", { name: "Resize the browser" }).boundingBox();
+    const [x, y] = [divider.x + divider.width / 2, divider.y + divider.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const by of [30, 80, 130, 60, -40]) {
+      await page.mouse.move(x - by, y, { steps: 3 });
+      await until(inPlace, `${engine}: the page goes along with a drag`, 1000);
+    }
+    await page.mouse.up();
+    // And by itself, with no press before it.
     const nudge = (by) =>
       page.evaluate((px) => {
         document.querySelector("[data-testid=browser-panel]").style.marginTop = px;
@@ -674,16 +707,6 @@ async function checkStillPane(browser, url, engine) {
     await until(async () => !(await frameShown(page)), `${engine}: the page makes way`, 2000);
     await page.evaluate(() => document.getElementById("in-front").remove());
     await until(() => frameShown(page), `${engine}: the page is back`, 2000);
-    // Dragged, the page is where the panel is within two frames, at every step of the way.
-    const divider = await page.getByRole("separator", { name: "Resize the browser" }).boundingBox();
-    const [x, y] = [divider.x + divider.width / 2, divider.y + divider.height / 2];
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    for (const by of [30, 80, 130, 60, -40]) {
-      await page.mouse.move(x - by, y, { steps: 3 });
-      await until(inPlace, `${engine}: the page goes along with a drag`, 1000);
-    }
-    await page.mouse.up();
     await until(
       async () => (await asked(1000)) <= 2,
       `${engine}: and it stands still again`,
