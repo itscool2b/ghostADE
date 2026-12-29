@@ -34,8 +34,17 @@ short descriptions returning to 14/20. At 390px the menu target is 44px.
 Ghost adopts that three-column opening and the same horizontal alignment. The two-line title is
 “Ecosystem for all your agents”. The central mark is the shared flat light blue ghost, and the six marks
 below name agents Ghost runs. At phone width the ghost leads the centered stack and the six links
-form one swipeable row. The subscription illustrations follow, then the agent windows. The opening and section
-headings keep Ghost’s limits of 64px and 44px.
+form one swipeable row. The opening and section headings keep Ghost’s limits of 64px and 44px.
+
+Two compositions lower on Vercel’s page guide the demonstrations.
+
+- **Notion** informs the overlapping plan and conversation at `#agents`. A broad product example
+  sits to the left of a short explanation and the nine agent choices. The plan stays visible
+  behind the chat. Changing the recipient shows another turn on the same keyboard shortcut
+  project, including the agent’s proposed code change.
+- **Zapier** informs Software Factory at `#factory`. A short request and three controls sit
+  beside a wide routing diagram. The heading starts on the diagram’s left edge. One line
+  from Ghost branches into three workers and their paths meet again at the result.
 
 ### Cash App
 
@@ -47,9 +56,11 @@ as a fixed point of reference while the content changes.
 Following the scroll with a wheel shows two other details. The color withdraws toward the
 handset to expose white space. Further down, illustrated cards rise against a dark field.
 
-Ghost keeps Vercel’s opening and uses Cash App’s composition below it. A full-width ink section
-places six illustrated subscription choices between a short headline and an explanation. Each
-choice leads to its agent in the next section.
+Ghost uses movement around a fixed subject in the ecosystem map. “Nine agents. One project.”
+starts on white, with the blue ghost at the center. The nine marks gather around it, then
+move into rows where the reader can see each sign-in option. Lines connect the rows through
+the mark to the seven groups of features. Selecting an agent continues into the handoff.
+Selecting a workflow opens the matching group. The links work from the settled composition.
 
 The phone section uses cobalt. On desktop the screen rises into view from a cropped position,
 then fits under the navigation for interaction. On departure the copy moves up first, followed
@@ -64,11 +75,16 @@ column at 1440px wide. Around scroll positions 2600 through 5400, a large statem
 a short explanation on the left and a finely framed diagram about 640px wide on the right.
 The marks change from isolated squares into coordinated groups as the explanation changes.
 
-Ghost uses this composition for Software Factory. The reader can choose the assignment, branches
-or reports directly. The diagram sends a keyboard shortcut task from one coordinator to three
-workers, separates the branches and returns the results. The product tour, seven groups of 36 features, questions,
-changelog and installer choices follow on the same page. Three illustrations link directly to
-feature descriptions. The archive loads when the reader asks for the full history.
+Ghost follows this progression in Software Factory. When there is room for the whole diagram,
+scrolling moves the explanation and the three worker labels through Assign, Build and Review.
+Scrolling back retraces the steps. A direct choice takes precedence. The three controls
+remain available in smaller windows and with reduced motion.
+
+The same principle of keeping related information together guides the feature directory.
+Search covers all 92 entries and keeps matches under the seven original group headings.
+Three illustrations lead to individual entries. A reader can follow one group to the next,
+then return to the ecosystem map. The tour, questions, release history and installers stay
+on the same page.
 
 ### Titan
 

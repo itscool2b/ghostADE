@@ -6,31 +6,71 @@ on a computer.
 
 ## What changed
 
-The [opening](../../apps/web/app/home/Hero.tsx) keeps the Vercel composition. The main actions,
-agent links and changelog link now lead to sections in the same document. Subscriptions and
-remote access use Cash App’s arrangement of a central object between the heading and short copy.
-The General Intelligence Company informs the explanation beside the routing diagram. Titan
-contributes the brief interval between related strokes. The [reference audit](reference-audit.md#the-website-28-december-2026)
-records the measurements and source layouts.
+The [opening](../../apps/web/app/home/Hero.tsx) keeps Vercel’s composition. On the white
+[ecosystem map](../../apps/web/app/home/Plans.tsx), nine agent marks orbit the blue ghost and
+fan out into their own links. Seven paths on the other side lead to every group in the feature
+directory. A visitor can choose an agent to see it work or go straight to a capability.
+
+One example carries through three sections. A second agent picks up a command menu plan,
+Software Factory splits the work across three branches and the phone asks to run the shortcut
+tests. The handoff and routing layouts follow Vercel’s Notion and Zapier examples. The Factory
+diagram changes with the scroll, following The General Intelligence Company. Cash App informs
+the movement around the central mark and the phone. Titan informs the interval between line
+strokes. The [reference audit](reference-audit.md#the-website-28-december-2026) records the
+source layouts.
 
 ## What to try
 
-1. Activate the ghost and follow an agent link. Visit [Subscriptions](../../apps/web/app/home/Plans.tsx)
-   and choose among the six illustrated plans. Follow the selected agent to the desktop example,
-   then use the arrow keys to switch among all nine agents.
-2. Choose the assignment, branches and reports under [Software Factory](../../apps/web/app/home/FactoryStory.tsx).
-   Follow the keyboard shortcuts, menu hints and tests. Replay a step or open `/#routes` and
-   `/#report` directly.
-3. Scroll through the [phone](../../apps/web/app/home/RemoteStory.tsx) in both directions. Try
-   Allow once, Ask again and Reject for `pnpm test shortcuts`. Open `/#pairing` and choose the
-   assistant example. The demo waits for a decision.
-4. Use Take the tour to reach `/#tour`. Choose a chapter. In Explore Ghost, follow one of the
-   illustrations or open All features at `/#sections`. Each tool has a link to its own row.
-5. Open the privacy questions at `/#trust`. Choose Browse all changes at `/#changelog` to
-   load the archive in place. In `/#download`, open the installer and release information.
-   Without an active release the disclosure shows system requirements.
+1. Open `/#subscriptions`. Select an agent, then use the arrows in the
+   [handoff](../../apps/web/app/home/Agents.tsx) to change who continues the plan. Compare
+   the request, reply and diff. Each combines a different pair of agents on the same project.
+2. Scroll through [Software Factory](../../apps/web/app/home/FactoryStory.tsx) in both
+   directions. Choose Assign, Build or Review directly. Open `/#routes` and `/#report` and
+   check that the linked chapter stays selected.
+3. On the [phone](../../apps/web/app/home/RemoteStory.tsx), try Allow once, Ask again and
+   Reject for `pnpm test shortcuts`. Visit `/#pairing` and choose the assistant example.
+4. Follow Take the tour to `/#tour`. Choose Search, the eighth chapter. It types “new chat”
+   and opens the agent picker. The chapter retains its original `appearance` ID.
+5. Follow a map path into the [directory](../../apps/web/app/home/Features.tsx). Each group
+   links to the next, with a return to the map after Preferences. Search for `worktree` at
+   `/#features`, then try a phrase with no matches. Clear the search with Escape. Open
+   `/#recovery` directly to reach Worktree recovery under Projects.
+6. Open the privacy questions at `/#trust`. Choose Browse all changes at `/#changelog` to load
+   the archive in place. The disclosure in `/#download` shows installer and release information
+   when available, or system requirements alone.
 
-## Local browser evidence
+## Local checks on the revised page
+
+These checks used the development server at `http://127.0.0.1:1430/` with external requests
+blocked. The [catalog](../../apps/web/app/feature-catalog.ts) has 92 entries across Agents
+(14), Projects (13), Automation (13), Development (11), Testing and review (10), Remote access
+(15) and Preferences (16). A source comparison found all 36 previous entry IDs and all seven
+group IDs intact.
+
+- At 1440 by 900 with reduced motion and a dark system preference, Chromium, Firefox and WebKit
+  rendered the page on white. In each engine all nine map links selected the expected agent,
+  and all seven workflow links opened the matching group. Searching for `worktree` returned
+  five entries. An unmatched query showed the empty result. Escape restored all 92 rows.
+  Arrow keys selected the three Factory chapters.
+- At 1440 by 900 with motion enabled in Chromium, scrolling took the diagram from Assign to
+  Build to Review, then back through Build to Assign. With JavaScript disabled the page
+  contained all 92 rows. Opening Projects revealed its 13 entries and the Review radio worked.
+- Visual checks covered the orbit around the central ghost in Chromium at 1280 by 810 and
+  WebKit at 390 by 844. At the narrower width, the settled agent links occupied one row above
+  the workflow list. Desktop checks also covered the overlapping plan and chat in Chromium at
+  1260 by 810 and the routing diagram at 1250 by 830.
+- In Chromium the links `/#recovery`, `/#routes` and `/#report` reached the Worktree recovery
+  entry and the Build and Review chapters respectively. At 1200 by 780 with reduced motion,
+  selecting Search in the tour showed New chat with the agent picker open.
+- A ring around the ghost initially intercepted replay clicks. After the fix, activating
+  the ghost replayed the orbit both from rest and during motion. These checks used a pointer
+  in Chromium at 1280 by 810 and Firefox at 1440 by 900, and emulated touch in WebKit at
+  390 by 844.
+
+## Earlier evidence from the same day
+
+The following checks predate the ecosystem map, revised demonstrations, searchable directory
+and Search chapter. They describe the earlier six-card subscription design.
 
 - At 1440 by 900 in Chromium, the opening title aligned with the 24px gutter. The ghost centered
   at x720, the right column began near x1060 and the six agent links centered at y838. At 390
@@ -52,5 +92,5 @@ records the measurements and source layouts.
   side by side. The offline release fixture verified six installer links, checksums and notes
   without JavaScript in Chromium and WebKit.
 
-This is local browser evidence. It does not establish native app behavior or a published release.
+These records cover local browser behavior only.
 For future changes, follow the [website rules](visual-language.md#website-composition).

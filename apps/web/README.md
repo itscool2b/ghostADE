@@ -83,25 +83,39 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **The opening** in `app/home/Hero.tsx` places the download and tour beside the animated
   mark. Each of the six agent links selects an agent in the handoff demo. On narrow screens
   swipe the row to reach the remaining links.
-- **Subscriptions** at `/#subscriptions` pairs each provider plan with its agent. Swipe the card or
-  use the arrows, then follow the link to select that agent in the demo.
-- **Agent handoff** at `/#agents` shows how a second agent picks up the same task in Ghost.
-  `app/home/Agents.tsx` renders the conversation with shared Ghost UI components in the
-  default light theme. The demo runs in the browser without contacting an agent.
-- **Software Factory and remote access** use `Chapters.tsx` and `scene.tsx`. Their clock in
-  `app/motion.ts` pauses offscreen. Without scripts or with reduced motion, each chapter shows
-  its result. The phone demo also uses native disclosures for both outcomes without scripts.
-- **The feature guide** at `/#features` links three illustrated examples to their entries in
-  the directory at `/#sections`. Its 36 entries in seven groups share `app/feature-groups.tsx`
-  with the original `/features` route. Following a link to an entry opens its group.
+- **The ecosystem map** keeps the `/#subscriptions` address. “Nine agents. One project.”
+  connects nine agents and their sign-in options to the blue ghost and seven feature groups on
+  white. In `app/home/Plans.tsx`, choosing an agent opens its handoff example. Choosing a
+  workflow opens that group in the directory. Use the arrows or swipe to change the active agent.
+  `app/home/network-motion.ts` moves the agent marks around the ghost and into their links.
+  Focusing a link settles the map. Reduced motion starts with the links in place.
+- **Agent handoff** at `/#agents` puts the command menu plan behind the next agent’s chat.
+  All nine choices continue the keyboard shortcut project. `app/home/Agents.tsx` renders the
+  plan, conversation and code changes in the browser using demonstration data. It sends no prompt.
+- **Software Factory** at `/#factory` divides the same project among Codex, Claude Code and
+  Cursor. Scrolling moves through Assign, Build and Review when the diagram fits. A selection
+  with a pointer, arrow key or direct link takes priority over scrolling.
+- **Remote access** at `/#remote` asks for a decision on the shortcut tests. It shares
+  `Chapters.tsx` and `scene.tsx` with Software Factory. Both pause offscreen and show completed
+  scenes with reduced motion or without scripts. Native disclosures show the two approval outcomes.
 - **The longer tour** at `/#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
-  to show a working day in eight chapters captured from Ghost.
+  to show a working day in eight chapters captured from Ghost. The last chapter shows Search,
+  the New chat command and the agent picker. Its original `appearance` ID keeps old links working.
+- **The feature guide** at `/#features` searches all 92 entries across seven groups. The
+  illustrations lead to worktrees, project memory and background tasks. The full directory at
+  `/#sections` works without scripts. Each group links to the next and the last returns to the map.
 - **Changes and downloads** at `/#changelog` and `/#download` use the release catalog. Expanding
   the archive loads the full history on demand. The original `/changelog` and `/download`
   routes still work, including when scripts are off.
 - **The ghost** comes from `@ghost/ui`. The opening uses `HeroGhost.tsx` for the pointer and
   keyboard interaction. The product tour uses `Thread.tsx` to move the ghost between
   `data-perch` positions. Other pages use `Roost.tsx`.
+
+Edit the groups, descriptions and links in `app/feature-catalog.ts`. The home page and
+`/features` use the same rows from `app/feature-groups.tsx`. Keep the names of tools linked
+from other parts of the site in `app/feature-names.ts`. Use `directoryId` for home page links
+because `#agents`, `#remote` and `#pairing` already belong to demonstrations. Search matches
+words in group names, headings, titles and descriptions. Escape restores the full directory.
 
 Use public fixtures to capture the app in light mode. Keep the images lossless and never enlarge
 them. Run the following commands from the repository root.
