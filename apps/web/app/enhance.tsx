@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useLocation, useNavigationType } from "react-router";
+import { useLocation } from "react-router";
 
 import { useReducedMotion } from "./motion";
 import { openDestination, restoreSectionFocus } from "./ui";
@@ -30,11 +30,14 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
-  const { hash, key } = useLocation();
-  const navigation = useNavigationType();
+  const { hash } = useLocation();
   useEffect(() => {
-    if (navigation === "POP") restoreSectionFocus(key);
-  }, [key, navigation]);
+    // Back can interrupt the router before it commits the outbound section.
+    // The history entry already knows which link to return to in that case.
+    const restore = (event: PopStateEvent) => restoreSectionFocus(event.state?.key ?? "default");
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   useEffect(() => {
     const target = document.getElementById((hash || window.location.hash).slice(1));
     if (!target) return;
