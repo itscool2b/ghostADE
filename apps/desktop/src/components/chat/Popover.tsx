@@ -62,6 +62,12 @@ export function Popover({
   }, []);
   const show = useCallback(
     (details: HTMLDetailsElement) => {
+      // It closed a moment ago, which the browser says only later, or it is still on its way out:
+      // whoever follows it hears of both, or its list would not take the keyboard as it opens again.
+      if (told.current && (!details.open || closing(details))) {
+        told.current = false;
+        tell.current?.(false);
+      }
       stayOpen(details);
       details.open = true;
       isNow(details);

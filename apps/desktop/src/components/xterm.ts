@@ -184,6 +184,17 @@ export function createXterm(
   } catch {
     /* xterm keeps its DOM renderer. */
   }
+  // A canvas that is given a new size is empty, and xterm draws on it again one frame later: a
+  // terminal went blank for that frame whenever a pane opened beside it, and with every row its edge
+  // was dragged over. What is to be drawn is drawn as soon as the canvas has its size, before the
+  // window is painted. This observer is made after xterm's own, which corrects that size where a
+  // point is not a whole number of pixels, so it is asked after that too.
+  const canvas = host.querySelector("canvas:not(.xterm-link-layer)");
+  const sized =
+    canvas && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => drawNow(term))
+      : null;
+  if (canvas) sized?.observe(canvas);
   // Output cannot set the OS clipboard. Copying is always the user's own action.
   const clipboard = term.parser.registerOscHandler(52, () => true);
   // A new appearance repaints every terminal, detached and inactive tabs too. Their buffers,
@@ -244,6 +255,7 @@ export function createXterm(
     fit: fitView,
     dispose: () => {
       disposed = true;
+      sized?.disconnect();
       unsubscribeAppearance();
       unsubscribeFont();
       clipboard.dispose();
@@ -252,6 +264,17 @@ export function createXterm(
       host.remove();
     },
   };
+}
+
+/** What xterm keeps to draw in its next frame, by its own names: nothing it offers draws at once. */
+interface Kept {
+  readonly _core?: {
+    readonly _renderService?: { readonly _renderDebouncer?: { _innerRefresh?(): void } };
+  };
+}
+
+function drawNow(term: Terminal): void {
+  (term as unknown as Kept)._core?._renderService?._renderDebouncer?._innerRefresh?.();
 }
 
 function sameFont(one: TerminalFontOptions, other: TerminalFontOptions): boolean {

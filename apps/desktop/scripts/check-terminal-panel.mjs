@@ -11,7 +11,7 @@
  * menu and the command palette offer the same toggle; that New terminal and the shell menu add
  * numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
- * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
+ * pointer, and that the terminal never stands empty while it does; that an exited shell says so; that the eighth started shell is the last (a tab that
  * never showed holds no shell and does not count); that a refused start shows Rust's words and
  * Try again; and that every state has no axe violations.
  *
@@ -25,6 +25,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder, { settled } from "./audit.mjs";
 import { insideWell } from "./edges.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
+import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -54,6 +55,49 @@ const shows = (page, text) =>
         ?.textContent?.includes(wanted),
     text,
   );
+/**
+ * Says of every painted frame whether a terminal stood empty in it. xterm draws on a canvas, and a
+ * canvas that is given a size is empty until something is drawn on it. `window.terminals()` gives
+ * the sizes and the empty frames since it was asked last.
+ */
+const empties = painted(() => {
+  const empty = new Map();
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+    const context = getContext.call(this, kind, ...options);
+    if (kind === "webgl2" && context) empty.set(this, true);
+    return context;
+  };
+  for (const side of ["width", "height"]) {
+    const own = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side);
+    Object.defineProperty(HTMLCanvasElement.prototype, side, {
+      ...own,
+      set(value) {
+        own.set.call(this, value);
+        if (empty.has(this)) empty.set(this, true);
+      },
+    });
+  }
+  const { prototype } = window.WebGL2RenderingContext ?? { prototype: {} };
+  const { drawElementsInstanced } = prototype;
+  prototype.drawElementsInstanced = function (...drawing) {
+    empty.set(this.canvas, false);
+    return drawElementsInstanced.apply(this, drawing);
+  };
+  let seen = { sizes: new Set(), blank: 0 };
+  window.terminals = () => {
+    const { sizes, blank } = seen;
+    seen = { sizes: new Set(), blank: 0 };
+    return { sizes: [...sizes], blank };
+  };
+  return () => {
+    for (const [canvas, nothing] of empty) {
+      if (!canvas.isConnected) continue;
+      seen.sizes.add(`${canvas.width}x${canvas.height}`);
+      if (nothing) seen.blank += 1;
+    }
+  };
+});
 const focusInShell = (page) =>
   page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
 
@@ -88,6 +132,7 @@ async function inspect(engine, launcher) {
     patience(page, 12000);
     const errors = [];
     uncaught(page, errors);
+    await page.addInitScript({ content: empties });
 
     // Nothing is reviewed or reserved until the person asks for a terminal.
     await page.goto(`${url}/?preview=settled`);
@@ -198,8 +243,22 @@ async function inspect(engine, launcher) {
     const box = await resizer.boundingBox();
     await page.mouse.move(box.x + 200, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + 200, box.y - 61, { steps: 4 });
+    await page.evaluate(() => window.terminals());
+    for (let step = 1; step <= 4; step++) {
+      await page.mouse.move(box.x + 200, box.y - (61 * step) / 4);
+      // Long enough for a frame at each height.
+      await page.waitForTimeout(50);
+    }
     await page.mouse.up();
+    // Its canvas was cleared with every new size, and drawn on again a frame later.
+    const { sizes: heights, blank } = await page.evaluate(() => window.terminals());
+    if (heights.length === 0) console.log(`${engine}: no WebGL here, so no canvas to be empty`);
+    else assert.ok(heights.length > 2, `${engine}: the terminal had one size, ${heights}`);
+    assert.equal(
+      blank,
+      0,
+      `${engine}: ${blank} frames of an empty terminal as its edge was dragged`,
+    );
     const dragged = Number(await resizer.getAttribute("aria-valuenow"));
     assert.equal(dragged % 4, 0, "dragged height on the grid");
     assert.ok(dragged > 400 && dragged <= 424, `dragged height ${dragged}`);

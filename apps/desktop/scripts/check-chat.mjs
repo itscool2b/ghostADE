@@ -4516,6 +4516,23 @@ async function inspect(engine, launcher) {
     await page.waitForFunction(
       () => document.activeElement?.getAttribute("data-picker-value") === "claude",
     );
+    // Closed and opened again at once: the menu is still on its way out, or, with reduced motion,
+    // is closed and the browser has yet to say so. Its list takes the keyboard all the same.
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion });
+      await pill.locator("summary").evaluate((summary) => {
+        summary.focus();
+        summary.click();
+        summary.click();
+      });
+      await page
+        .waitForFunction(
+          () => document.activeElement?.getAttribute("data-picker-value") === "claude",
+        )
+        .catch(() =>
+          assert.fail(`${engine}, motion ${reducedMotion}: opened again without its list`),
+        );
+    }
     // The arrow keys move through the agents; a letter jumps to its agent: X is Codex, P is Pi.
     await page.keyboard.press("ArrowDown");
     assert.notEqual(
