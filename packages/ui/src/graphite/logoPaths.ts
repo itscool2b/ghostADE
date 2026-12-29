@@ -180,17 +180,17 @@ export const WORDMARK_PATH =
 export const WORDMARK_WIDTH = 5022;
 
 /**
- * How the sheet sets the ghost and the name together, in em of the lettering. Before the words the
- * ghost is `ghost` wide with `gap` after it, level with the middle of the capitals. Over them it is
- * wider, in the middle, and `gap` is what lies between it and the capitals.
+ * How the ghost and the name stand together, in em of the lettering, the ghost as high as the sheet
+ * has it. Before the words it is `ghost` wide with `gap` after it, level with the middle of the
+ * capitals. Over them it is wider, in the middle, and `gap` is what lies between it and the capitals.
  */
 export const LOCKUP = {
-  before: { ghost: 1.93, gap: 0.327 },
-  over: { ghost: 2.97, gap: 0.45 },
+  before: { ghost: 2.02, gap: 0.327 },
+  over: { ghost: 3.11, gap: 0.45 },
 } as const;
 
 /**
- * How the sheet sets the app's icon, in shares of its tile: how wide the ghost is, how far it stands
- * under the middle, and the tile's round corner.
+ * How the app's icon is set, in shares of its tile: how wide the ghost is, how far it stands under the
+ * middle, and the tile's round corner.
  */
-export const APP_ICON = { ghost: 0.785, low: 0.0055, corner: 0.225 } as const;
+export const APP_ICON = { ghost: 0.8, low: 0.0055, corner: 0.225 } as const;

@@ -16,17 +16,32 @@
     {
       "layers": [
         {
-          "fill-specializations": [
+          "glass": false,
+          "hidden-specializations": [
+            {
+              "value": false
+            },
             {
               "appearance": "tinted",
-              "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
-              }
+              "value": true
             }
           ],
-          "glass": false,
           "image-name": "ghost.svg",
           "name": "ghost"
+        },
+        {
+          "glass": false,
+          "hidden-specializations": [
+            {
+              "value": true
+            },
+            {
+              "appearance": "tinted",
+              "value": false
+            }
+          ],
+          "image-name": "ghost-ink.svg",
+          "name": "ghost-ink"
         }
       ],
       "shadow": {

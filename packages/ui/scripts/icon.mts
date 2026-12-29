@@ -5,18 +5,23 @@
  * (apps/desktop/scripts/app-icons.mjs) and the website's favicons (apps/web/scripts/site-images.ts)
  * come from here, so there is one way an icon is drawn.
  *
- * A small icon is not the large one shrunk: its two eyes would run into one grey mark. On a tile up
+ * A small icon is not the large one shrunk: its two eyes would run into one pale mark. On a tile up
  * to 48px wide the ghost stands on whole pixels and its eyes are set for that very size (`SMALL`).
  * Every edge is exact: a pixel is as full as the part of it the shape covers.
  */
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import {
   APP_ICON,
+  LOGO_CAP,
+  LOGO_CAP_PATH,
   LOGO_COLOR,
   LOGO_EYE_PATHS,
+  LOGO_EYES,
+  LOGO_INK_PATH,
   LOGO_OUTLINE_PATH,
-  LOGO_PATH,
   LOGO_TILE,
+  LOGO_UNDER,
+  LOGO_UNDER_PATH,
   LOGO_VIEWBOX,
 } from "../src/graphite/logoPaths.ts";
 
@@ -25,6 +30,8 @@ export type Point = readonly [number, number];
 export type Shape = readonly (readonly Point[])[];
 /** For every pixel, row by row, how much of it is covered, from 0 to 1. */
 export type Cover = Float64Array;
+/** What is covered in one colour. */
+export type Layer = readonly [cover: Cover, color: string];
 
 export interface Box {
   readonly x: number;
@@ -111,35 +118,24 @@ export function rounded(side: number, radius: number, x = 0, y = 0): Shape {
   ];
 }
 
-/** How far to the side the logo's eyes lean, for each px they go down. */
-const LEAN = 73.7 / 164.2;
-
 /**
- * Two leaning eyes, as they are set on pixels: the right one's right side, their top and their foot,
- * how wide a line across one is, and how far it is from one to the next.
+ * Two upright eyes, as they are set on pixels: the left one's left side, their top and their foot, how
+ * wide one is, and how far it is from one to the next.
  */
-export type Eyes = readonly [right: number, top: number, foot: number, wide: number, apart: number];
+export type Eyes = readonly [left: number, top: number, foot: number, wide: number, apart: number];
 
-/** Each eye as the line through its middle, from the top down, and how thick that line is. */
-function strokes([right, top, foot, wide, apart]: Eyes) {
-  const thick = wide * Math.cos(Math.atan(LEAN));
-  const line = (x: number): readonly [Point, Point] => {
-    const upper: Point = [x - thick / 2, top + thick / 2];
-    return [upper, [upper[0] - (foot - top - thick) * LEAN, foot - thick / 2]];
-  };
-  return { thick, lines: [line(right - apart), line(right)] as const };
-}
-
-/** The eyes as shapes: those lines with round ends. */
-export function eyes(...set: Eyes): readonly Shape[] {
+/** The eyes as a shape: two bars with round ends. */
+export function eyes(left: number, top: number, foot: number, wide: number, apart: number): Shape {
   const steps = 16;
-  const { thick, lines } = strokes(set);
-  const cap = ([cx, cy]: Point, turn: number) =>
+  const end = (cx: number, cy: number, turn: number) =>
     Array.from({ length: steps + 1 }, (_, i): Point => {
-      const at = Math.atan(LEAN) + (turn + i / steps) * Math.PI;
-      return [cx + (Math.cos(at) * thick) / 2, cy + (Math.sin(at) * thick) / 2];
+      const at = (turn + i / steps) * Math.PI;
+      return [cx + (Math.cos(at) * wide) / 2, cy + (Math.sin(at) * wide) / 2];
     });
-  return lines.map(([upper, lower]) => [[...cap(upper, -1), ...cap(lower, 0)]]);
+  return [0, apart].map((on) => {
+    const middle = left + on + wide / 2;
+    return [...end(middle, top + wide / 2, -1), ...end(middle, foot - wide / 2, 0)];
+  });
 }
 
 /** How much of each pixel a shape covers. What reaches past the picture is cut off. */
@@ -186,25 +182,42 @@ export function cover(shape: Shape, width: number, height: number): Cover {
   return out;
 }
 
-/** The first cover without the others. */
-export const without = (cover: Cover, ...others: readonly Cover[]): Cover =>
-  cover.map((value, i) =>
-    Math.max(
-      0,
-      others.reduce((left, other) => left - (other[i] ?? 0), value),
-    ),
-  );
+/** The first cover without the other. */
+const without = (cover: Cover, other: Cover): Cover =>
+  cover.map((value, i) => Math.max(0, value - (other[i] ?? 0)));
 
-const OUTLINE = outline(LOGO_OUTLINE_PATH);
-const EYES = LOGO_EYE_PATHS.map(outline);
+const [UNDER, BODY, EYES, CAP] = [
+  LOGO_UNDER_PATH,
+  LOGO_OUTLINE_PATH,
+  LOGO_EYE_PATHS.join(""),
+  LOGO_CAP_PATH,
+].map(outline) as [Shape, Shape, Shape, Shape];
 
-/** The ghost standing in a box of the picture, with its own eyes or some set for its size. */
-export function ghost(width: number, height: number, box: Box, own?: readonly Shape[]): Cover {
-  const cut = own ?? EYES.map((eye) => place(eye, LOGO_VIEWBOX, box));
-  return without(
-    cover(place(OUTLINE, LOGO_VIEWBOX, box), width, height),
-    ...cut.map((eye) => cover(eye, width, height)),
-  );
+/**
+ * The ghost standing in a box of the picture, with its own eyes or some set for its size, and the
+ * opening in its cap closed where that would be a smudge.
+ */
+export function ghost(
+  width: number,
+  height: number,
+  box: Box,
+  own = place(EYES, LOGO_VIEWBOX, box),
+  closed = false,
+): readonly Layer[] {
+  const part = (shape: Shape) => cover(place(shape, LOGO_VIEWBOX, box), width, height);
+  return [
+    [part(UNDER), LOGO_UNDER.light],
+    [part(BODY), LOGO_COLOR],
+    [cover(own, width, height), LOGO_EYES],
+    [part(closed ? CAP.slice(0, 1) : CAP), LOGO_CAP.light],
+  ];
+}
+
+/** The ghost in one colour, its eyes cut through and its cap set off by a gap, with eyes of its own. */
+export function inked(width: number, height: number, box: Box, own: Shape): Cover {
+  // Its last two shapes are the logo's own eyes.
+  const drawn = place(outline(LOGO_INK_PATH).slice(0, -2), LOGO_VIEWBOX, box);
+  return without(cover(drawn, width, height), cover(own, width, height));
 }
 
 const channels = (hex: string): readonly [number, number, number] => {
@@ -213,11 +226,7 @@ const channels = (hex: string): readonly [number, number, number] => {
 };
 
 /** Lays covers over each other, each in one colour, the first at the bottom. */
-export function paint(
-  width: number,
-  height: number,
-  ...layers: readonly (readonly [cover: Cover, color: string])[]
-): Picture {
+export function paint(width: number, height: number, ...layers: readonly Layer[]): Picture {
   const rgba = new Uint8Array(width * height * 4);
   const colors = layers.map(([, color]) => channels(color));
   for (let i = 0; i < width * height; i++) {
@@ -237,25 +246,67 @@ export function paint(
   return { width, height, rgba };
 }
 
+/**
+ * The same picture so many times smaller, each pixel the mean of those it is made of. A shape that
+ * lies on another hides all of it then, also where the edges of both run through one pixel.
+ */
+function smaller({ width, height, rgba }: Picture, times: number): Picture {
+  const out = new Uint8Array((width / times) * (height / times) * 4);
+  for (let i = 0; i < out.length / 4; i++) {
+    const [left, top] = [(i % (width / times)) * times, Math.floor(i / (width / times)) * times];
+    let [r, g, b, a] = [0, 0, 0, 0];
+    for (let y = top; y < top + times; y++)
+      for (let x = left; x < left + times; x++) {
+        const [red = 0, green = 0, blue = 0, full = 0] = rgba.subarray((y * width + x) * 4);
+        r += red * full;
+        g += green * full;
+        b += blue * full;
+        a += full;
+      }
+    if (a > 0) out.set([r / a, g / a, b / a, a / times ** 2].map(Math.round), i * 4);
+  }
+  return { width: width / times, height: height / times, rgba: out };
+}
+
 /** A small ghost by the width of its tile: its box, and its eyes. Each was set by eye. */
 const SMALL: Readonly<Record<number, readonly [Box, Eyes]>> = {
-  14: [{ x: 1, y: 1, width: 12, height: 11 }, [11.4, 3, 7, 1.7, 3]],
-  16: [{ x: 1, y: 1, width: 14, height: 13 }, [13.1, 4, 8, 1.8, 3.5]],
-  20: [{ x: 2, y: 2, width: 16, height: 15 }, [15.4, 5, 10, 1.9, 4]],
-  24: [{ x: 2, y: 3, width: 20, height: 18 }, [19, 6, 12, 2.2, 4]],
-  26: [{ x: 3, y: 4, width: 20, height: 18 }, [20, 7, 13, 2.2, 4]],
-  28: [{ x: 3, y: 4, width: 22, height: 20 }, [21, 8, 14, 2.6, 5]],
-  30: [{ x: 3, y: 4, width: 24, height: 22 }, [23, 8, 15, 3, 5]],
-  32: [{ x: 3, y: 4, width: 26, height: 24 }, [25, 9, 17, 3.2, 6]],
-  36: [{ x: 4, y: 5, width: 28, height: 26 }, [28, 10, 18, 3.4, 6]],
-  40: [{ x: 4, y: 5, width: 32, height: 29 }, [31, 11, 20, 3.8, 7]],
-  42: [{ x: 4, y: 5, width: 34, height: 31 }, [33, 11, 21, 3.9, 7]],
-  48: [{ x: 5, y: 6, width: 38, height: 35 }, [37, 13, 24, 4.4, 8]],
+  14: [{ x: 1, y: 1, width: 12, height: 11 }, [7, 4, 7, 1.6, 3]],
+  16: [{ x: 1, y: 1, width: 14, height: 13 }, [9, 5, 8, 1.6, 3]],
+  20: [{ x: 2, y: 2, width: 16, height: 15 }, [11, 6, 10, 2, 3]],
+  24: [{ x: 2, y: 3, width: 20, height: 18 }, [13, 8, 12, 2.2, 4]],
+  26: [{ x: 2, y: 3, width: 22, height: 20 }, [15, 8, 13, 2.2, 4]],
+  28: [{ x: 2, y: 3, width: 24, height: 21 }, [16, 9, 14, 2.4, 4]],
+  30: [{ x: 3, y: 4, width: 24, height: 21 }, [17, 10, 15, 2.4, 4]],
+  32: [{ x: 3, y: 4, width: 26, height: 23 }, [18, 10, 15, 2.6, 5]],
+  36: [{ x: 4, y: 5, width: 28, height: 25 }, [21, 12, 17, 2.6, 5]],
+  40: [{ x: 4, y: 5, width: 32, height: 28 }, [24, 13, 18, 2.8, 5]],
+  42: [{ x: 4, y: 5, width: 34, height: 30 }, [25, 14, 20, 3, 6]],
+  48: [{ x: 5, y: 6, width: 38, height: 34 }, [28, 16, 23, 3.4, 6]],
 };
 /** The widest tile with a drawing of its own. */
 const SMALL_MAX = 48;
+/** The widest tile whose ghost has no opening in its cap. */
+const CLOSED_MAX = 24;
 /** The corner of a small tile, which keeps a little more of itself than the sheet's. */
 const SMALL_CORNER = 0.1875;
+/** How many times finer a small icon is drawn before it is made as small as it is. */
+const FINE = 8;
+
+/** The icon of a small tile, in a picture that may leave room round it. */
+function smallIcon(size: number, tile: number, [box, set]: readonly [Box, Eyes]): Picture {
+  const [side, across, inset] = [size * FINE, tile * FINE, ((size - tile) / 2) * FINE];
+  const [left, top, foot, wide, apart] = set.map((value) => value * FINE) as [...Eyes];
+  const stands = {
+    x: box.x * FINE + inset,
+    y: box.y * FINE + inset,
+    width: box.width * FINE,
+    height: box.height * FINE,
+  };
+  const looks = eyes(left + inset, top + inset, foot + inset, wide, apart);
+  const ground = cover(rounded(across, across * SMALL_CORNER, inset, inset), side, side);
+  const drawn = ghost(side, side, stands, looks, tile <= CLOSED_MAX);
+  return smaller(paint(side, side, [ground, LOGO_TILE], ...drawn), FINE);
+}
 
 /** Where a ghost this share of the tile wide stands on it, as on the sheet, on whole pixels. */
 function standing(side: number, share: number): Box {
@@ -267,31 +318,22 @@ function standing(side: number, share: number): Box {
 
 /** The app's icon: the ghost on its white tile, which may leave room round itself (`tile`). */
 export function icon(size: number, tile = size): Picture {
-  const inset = (size - tile) / 2;
   const small = SMALL[tile];
-  if (!small && tile <= SMALL_MAX) throw new Error(`no ghost is drawn for a tile of ${tile}px`);
-  const shift = (box: Box): Box => ({ ...box, x: box.x + inset, y: box.y + inset });
-  const on = (shape: Shape) =>
-    shape.map((polygon) => polygon.map(([x, y]): Point => [x + inset, y + inset]));
-  const [box, set] = small ?? [standing(tile, APP_ICON.ghost), undefined];
-  const radius = tile * (small ? SMALL_CORNER : APP_ICON.corner);
+  if (small) return smallIcon(size, tile, small);
+  if (tile <= SMALL_MAX) throw new Error(`no ghost is drawn for a tile of ${tile}px`);
+  const inset = (size - tile) / 2;
+  const { x, y, ...box } = standing(tile, APP_ICON.ghost);
+  const radius = tile * APP_ICON.corner;
   const ground = cover(rounded(tile, radius, inset, inset), size, size);
   const line = Math.max(1, tile * 0.004);
-  const rim = small
-    ? []
-    : [
-        [
-          without(
-            ground,
-            cover(rounded(tile - 2 * line, radius - line, inset + line, inset + line), size, size),
-          ),
-          RIM,
-        ] as const,
-      ];
-  return paint(size, size, [ground, LOGO_TILE], ...rim, [
-    ghost(size, size, shift(box), set && eyes(...set).map(on)),
-    LOGO_COLOR,
-  ]);
+  const inner = rounded(tile - 2 * line, radius - line, inset + line, inset + line);
+  return paint(
+    size,
+    size,
+    [ground, LOGO_TILE],
+    [without(ground, cover(inner, size, size)), RIM],
+    ...ghost(size, size, { x: x + inset, y: y + inset, ...box }),
+  );
 }
 
 /**
@@ -301,18 +343,20 @@ export function icon(size: number, tile = size): Picture {
 export function vector(tile: number): string {
   const small = SMALL[tile];
   if (!small) throw new Error(`no ghost is drawn for a tile of ${tile}px`);
-  const [box, set] = small;
-  const [across, down] = LOGO_VIEWBOX;
-  const { thick, lines } = strokes(set);
-  const n = (value: number, places = 2) => String(Number(value.toFixed(places)));
-  const at = ([x, y]: Point) => `${n(x)} ${n(y)}`;
-  const scale = `${n(box.width / across, 5)} ${n(box.height / down, 5)}`;
+  const [box, [left, top, foot, wide, apart]] = small;
+  const n = (value: number) => String(Number(value.toFixed(2)));
+  const scale = LOGO_VIEWBOX.map((side, i) => ((i ? box.height : box.width) / side).toFixed(5));
+  const path = (color: string, d: string) => `<path fill="${color}" d="${d}"/>`;
+  // Its opening is the second of the cap's two shapes.
+  const cap = tile <= CLOSED_MAX ? `${LOGO_CAP_PATH.split("Z")[0]}Z` : LOGO_CAP_PATH;
+  const eye = (x: number) =>
+    `<rect x="${n(x)}" y="${top}" width="${wide}" height="${foot - top}" rx="${n(wide / 2)}" fill="${LOGO_EYES}"/>`;
+  const stands = `<g transform="translate(${box.x} ${box.y}) scale(${scale.join(" ")})">`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tile}" viewBox="0 0 ${tile} ${tile}">` +
     `<rect width="${tile}" height="${tile}" rx="${n(tile * SMALL_CORNER)}" fill="${LOGO_TILE}"/>` +
-    `<path transform="translate(${box.x} ${box.y}) scale(${scale})" fill="${LOGO_COLOR}" d="${LOGO_OUTLINE_PATH}"/>` +
-    `<path stroke="${LOGO_TILE}" stroke-width="${n(thick)}" stroke-linecap="round" ` +
-    `d="${lines.map(([upper, lower]) => `M${at(upper)}L${at(lower)}`).join("")}"/></svg>`
+    `${stands}${path(LOGO_UNDER.light, LOGO_UNDER_PATH)}${path(LOGO_COLOR, LOGO_OUTLINE_PATH)}` +
+    `${path(LOGO_CAP.light, cap)}</g>${eye(left)}${eye(left + apart)}</svg>`
   );
 }
 
@@ -322,7 +366,7 @@ export function plate(size: number, share: number = APP_ICON.ghost): Picture {
     size,
     size,
     [new Float64Array(size * size).fill(1), LOGO_TILE],
-    [ghost(size, size, standing(size, share)), LOGO_COLOR],
+    ...ghost(size, size, standing(size, share)),
   );
 }
 
@@ -333,7 +377,8 @@ export function plate(size: number, share: number = APP_ICON.ghost): Picture {
  * down, and a small icon stands in a grey frame. Of this one the system knows the parts, and that the
  * ghost takes no light, so it is as flat as the logo at every size. Its tile is white where somebody
  * has their icons dark too, and it has to say so: a system darkens a tile that says nothing. Where
- * they are tinted or clear the system draws the tile, and the ghost is white.
+ * they are tinted or clear the system draws the tile and has one colour for what stands on it: there
+ * it gets the logo in one colour, for of the other it would see one white patch.
  *
  * `squares` are the systems that take it, as Icon Composer names them: "shared" is every one whose
  * icons are squares.
@@ -343,24 +388,22 @@ export function layered(squares: "shared" | readonly string[]): ReadonlyMap<stri
   const [across, down] = LOGO_VIEWBOX;
   const { x, y, width, height } = standing(side, APP_ICON.ghost);
   const scale = `${(width / across).toFixed(6)} ${(height / down).toFixed(6)}`;
-  const solid = (hex: string) => ({
-    solid: `srgb:${[...channels(hex), 255].map((value) => (value / 255).toFixed(5)).join(",")}`,
+  const drawing = (...paths: readonly (readonly [color: string, d: string])[]) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}">` +
+    `<g transform="translate(${x} ${y}) scale(${scale})">` +
+    `${paths.map(([color, d]) => `<path fill="${color}" d="${d}"/>`).join("")}</g></svg>\n`;
+  const white = { solid: "srgb:1.00000,1.00000,1.00000,1.00000" };
+  const layer = (name: string, tinted: boolean) => ({
+    glass: false,
+    "hidden-specializations": [{ value: tinted }, { appearance: "tinted", value: !tinted }],
+    "image-name": `${name}.svg`,
+    name,
   });
   const icon = {
-    "fill-specializations": [
-      { value: solid(LOGO_TILE) },
-      { appearance: "dark", value: solid(LOGO_TILE) },
-    ],
+    "fill-specializations": [{ value: white }, { appearance: "dark", value: white }],
     groups: [
       {
-        layers: [
-          {
-            "fill-specializations": [{ appearance: "tinted", value: solid("#ffffff") }],
-            glass: false,
-            "image-name": "ghost.svg",
-            name: "ghost",
-          },
-        ],
+        layers: [layer("ghost", false), layer("ghost-ink", true)],
         shadow: { kind: "none", opacity: 0 },
         specular: false,
         translucency: { enabled: false, value: 0 },
@@ -372,10 +415,14 @@ export function layered(squares: "shared" | readonly string[]): ReadonlyMap<stri
     ["icon.json", `${JSON.stringify(icon, null, 2)}\n`],
     [
       "Assets/ghost.svg",
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}">` +
-        `<path transform="translate(${x} ${y}) scale(${scale})" fill="${LOGO_COLOR}" fill-rule="evenodd" ` +
-        `d="${LOGO_PATH}"/></svg>\n`,
+      drawing(
+        [LOGO_UNDER.light, LOGO_UNDER_PATH],
+        [LOGO_COLOR, LOGO_OUTLINE_PATH],
+        [LOGO_EYES, LOGO_EYE_PATHS.join("")],
+        [LOGO_CAP.light, LOGO_CAP_PATH],
+      ),
     ],
+    ["Assets/ghost-ink.svg", drawing(["#ffffff", LOGO_INK_PATH])],
   ]);
 }
 

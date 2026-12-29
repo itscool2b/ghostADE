@@ -153,15 +153,14 @@ export function turnedCap(turn: number): GhostCap {
     until(OPENING, near - round).map(([at, y]): Pair => [-at, y]),
     near + round,
   );
-  if (shown.length > 2)
-    cap += rounded(
-      shown.map(
-        ([at, y]): Pair => [
-          middle + reach(y) * Math.sin(round - at),
-          y + TILT * reach(y) * (Math.cos(at) - Math.cos(round - at)),
-        ],
-      ),
-    );
+  const opening = shown.map(
+    ([at, y]): Pair => [
+      middle + reach(y) * Math.sin(round - at),
+      y + TILT * reach(y) * (Math.cos(at) - Math.cos(round - at)),
+    ],
+  );
+  // At the very side it is a sliver that shows its other face: nothing to see through yet.
+  if (across(opening) < 0) cap += rounded(opening);
 
   let [back, under] = ["", ""];
   // Coming round over the face it hangs in a bow from one side of the crown to the other, a little

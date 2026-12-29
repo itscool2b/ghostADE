@@ -8,16 +8,21 @@ import { fileURLToPath } from "node:url";
 import {
   APP_ICON,
   LOCKUP,
+  LOGO_CAP,
   LOGO_COLOR,
-  LOGO_PATH,
-  LOGO_SMALL_PATH,
+  LOGO_EYES,
+  LOGO_INK_PATH,
   LOGO_TILE,
+  LOGO_UNDER,
   LOGO_VIEWBOX,
+  logoParts,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
 } from "../src/graphite/logoPaths.ts";
 import { icon, plate, png, RIM } from "./icon.mts";
 
+/** What a file stands on. The name and the cap have a colour for each; the ghost is the same. */
+type Ground = "light" | "dark";
 /** What the name is lettered in on each of the sheet's two grounds. */
 const LETTERS = { dark: "#f2f4f8", light: "#0b0d12" } as const;
 
@@ -34,39 +39,54 @@ const n = (value: number, places = 1) => String(Number(value.toFixed(places)));
 const document = (width: number, height: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(width)} ${n(height)}"><title>Ghost ADE</title>${body}</svg>\n`;
 
-/** The ghost's eyes are holes in it, so it is filled by the even-odd rule; letters are not. */
-const drawn = (fill: string, d: string, rule = "", transform = "") =>
-  `<path ${transform && `transform="${transform}" `}fill="${fill}" ${rule}d="${d}"/>`;
-const EVEN = 'fill-rule="evenodd" ';
+const drawn = (fill: string, d: string, transform = "") =>
+  `<path ${transform && `transform="${transform}" `}fill="${fill}" d="${d}"/>`;
 
-/** The ghost alone. Its eyes show whatever it stands on. */
-const alone = (d: string) => document(ACROSS, DOWN, drawn(LOGO_COLOR, d, EVEN));
+/** The ghost's flat parts, one on the other. */
+const ghost = (ground: Ground, small = false) =>
+  logoParts(small)
+    .map(([part, d]) =>
+      drawn(
+        {
+          under: LOGO_UNDER[ground],
+          body: LOGO_COLOR,
+          eyes: LOGO_EYES,
+          cap: LOGO_CAP[ground],
+        }[part],
+        d,
+      ),
+    )
+    .join("");
 
-const ghostAt = (x: number, y: number, width: number) =>
-  drawn(LOGO_COLOR, LOGO_PATH, EVEN, `translate(${n(x)} ${n(y)}) scale(${n(width / ACROSS, 4)})`);
+/** The ghost alone. */
+const alone = (ground: Ground, small = false) => document(ACROSS, DOWN, ghost(ground, small));
+
+const ghostAt = (ground: Ground, x: number, y: number, width: number) =>
+  `<g transform="translate(${n(x)} ${n(y)}) scale(${n(width / ACROSS, 4)})">${ghost(ground)}</g>`;
 
 /** The ghost before its name (01 and 02 on the sheet). */
-function beside(letters: string): string {
-  const { ghost, gap } = LOCKUP.before;
-  const [width, height] = [ghost * EM, (ghost * EM * DOWN) / ACROSS];
+function beside(ground: Ground): string {
+  const { ghost: wide, gap } = LOCKUP.before;
+  const [width, height] = [wide * EM, (wide * EM * DOWN) / ACROSS];
   const [x, line] = [width + gap * EM, height / 2 + CAPITALS / 2];
   return document(
     x + LAST,
     height,
-    ghostAt(0, 0, width) + drawn(letters, WORDMARK_PATH, "", `translate(${n(x)} ${n(line)})`),
+    ghostAt(ground, 0, 0, width) +
+      drawn(LETTERS[ground], WORDMARK_PATH, `translate(${n(x)} ${n(line)})`),
   );
 }
 
 /** The ghost over its name (04 and 05). */
-function stacked(letters: string): string {
-  const { ghost, gap } = LOCKUP.over;
-  const [width, height] = [ghost * EM, (ghost * EM * DOWN) / ACROSS];
+function stacked(ground: Ground): string {
+  const { ghost: wide, gap } = LOCKUP.over;
+  const [width, height] = [wide * EM, (wide * EM * DOWN) / ACROSS];
   const [across, line] = [LAST - FIRST, height + gap * EM + CAPITALS];
   return document(
     across,
     line + UNDER,
-    ghostAt((across - width) / 2, 0, width) +
-      drawn(letters, WORDMARK_PATH, "", `translate(${-FIRST} ${n(line)})`),
+    ghostAt(ground, (across - width) / 2, 0, width) +
+      drawn(LETTERS[ground], WORDMARK_PATH, `translate(${-FIRST} ${n(line)})`),
   );
 }
 
@@ -81,19 +101,21 @@ function tile(): string {
     size,
     `<rect x="${n(line / 2)}" y="${n(line / 2)}" width="${n(inner)}" height="${n(inner)}" rx="${n(radius)}" ` +
       `fill="${LOGO_TILE}" stroke="${RIM}" stroke-width="${n(line)}"/>` +
-      ghostAt((size - width) / 2, y, width),
+      ghostAt("light", (size - width) / 2, y, width),
   );
 }
 
 /** Every file by its name in docs/design/brand. */
 export const brandFiles = (): ReadonlyMap<string, string | Buffer> =>
   new Map<string, string | Buffer>([
-    ["ghost.svg", alone(LOGO_PATH)],
-    ["ghost-small.svg", alone(LOGO_SMALL_PATH)],
-    ["lockup-on-dark.svg", beside(LETTERS.dark)],
-    ["lockup-on-light.svg", beside(LETTERS.light)],
-    ["stacked-on-dark.svg", stacked(LETTERS.dark)],
-    ["stacked-on-light.svg", stacked(LETTERS.light)],
+    ["ghost.svg", alone("light")],
+    ["ghost-on-dark.svg", alone("dark")],
+    ["ghost-small.svg", alone("light", true)],
+    ["ghost-ink.svg", document(ACROSS, DOWN, drawn("currentColor", LOGO_INK_PATH))],
+    ["lockup-on-dark.svg", beside("dark")],
+    ["lockup-on-light.svg", beside("light")],
+    ["stacked-on-dark.svg", stacked("dark")],
+    ["stacked-on-light.svg", stacked("light")],
     ["icon.svg", tile()],
     ["icon.png", png(icon(1024))],
     // A whole square: whoever shows an account's picture cuts a circle from it.

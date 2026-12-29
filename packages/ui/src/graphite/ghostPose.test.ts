@@ -66,8 +66,10 @@ describe("the living ghost", () => {
     }
   });
 
-  it("stays as smooth as the logo at every join, whatever the wind", () => {
+  it("stays as smooth as the logo at every join, whatever the wind, and its folds stay folds", () => {
     const still = joins(LOGO_OUTLINE_PATH).map(bend);
+    const folds = still.flatMap((turn, i) => (turn > 90 ? [i] : []));
+    expect(folds).toEqual([4, 7]);
     for (const wind of [
       [0, 0],
       [-180, 40],
@@ -75,9 +77,10 @@ describe("the living ghost", () => {
     ] as const)
       for (let time = 0; time < 4; time += 0.37)
         joins(body({ time, ripple: 2.4, wind })).forEach((join, i) => {
-          expect(bend(join), `join ${i} at ${time.toFixed(2)} s`).toBeLessThan(
-            (still[i] ?? 0) + 1.2,
-          );
+          expect(
+            Math.abs(bend(join) - (still[i] ?? 0)),
+            `join ${i} at ${time.toFixed(2)} s`,
+          ).toBeLessThan(folds.includes(i) ? 15 : 1.2);
         });
   });
 

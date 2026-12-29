@@ -45,19 +45,20 @@ describe("where a point of the logo is drawn", () => {
   const upright = { x: 0, y: 0, lean: 0, wide: 1, tall: 1 };
 
   it("is where the logo has it, as far as it is from the middle and as large as the ghost is", () => {
-    expect(ghostPoint([660, 480], whole, upright)).toEqual({ x: 660, y: 480 });
+    expect(ghostPoint([690, 520], whole, upright)).toEqual({ x: 690, y: 520 });
     const half = ghostPoint([across, 0], at(100, 100, across / 2), upright);
     expect(half.x).toBeCloseTo(100 + across / 4);
     expect(half.y).toBeCloseTo(100 - down / 4);
   });
 
   it("goes along as the ghost floats, leans, stretches and turns round", () => {
-    const spot = ghostPoint([660, 480], whole, { x: 10, y: 0, lean: 90, wide: -1, tall: 1 });
-    expect(spot.x).toBeCloseTo(570);
-    expect(spot.y).toBeCloseTo(380);
-    expect(ghostPoint([660, 580], whole, { ...upright, y: 5, wide: 0.5, tall: 2 })).toEqual({
-      x: 610,
-      y: 685,
+    // A hundred units to the right of the ghost's middle, and as much under that.
+    const spot = ghostPoint([690, 520], whole, { x: 10, y: 0, lean: 90, wide: -1, tall: 1 });
+    expect(spot.x).toBeCloseTo(600);
+    expect(spot.y).toBeCloseTo(420);
+    expect(ghostPoint([690, 620], whole, { ...upright, y: 5, wide: 0.5, tall: 2 })).toEqual({
+      x: 640,
+      y: 725,
     });
   });
 });

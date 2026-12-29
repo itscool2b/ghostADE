@@ -46,8 +46,8 @@ const covers = (shape: readonly Pair[]) =>
   }, 0);
 
 /** Whether a point is painted: how often what is drawn goes round it, as a drawing fills. */
-const painted = (d: string, [x, y]: Pair) =>
-  shapes(d).reduce(
+const painted = (drawn: readonly (readonly Pair[])[], [x, y]: Pair) =>
+  drawn.reduce(
     (round, shape) =>
       shape.reduce((sum, [ax, ay], i) => {
         const [bx, by] = shape[(i + 1) % shape.length] as Pair;
@@ -69,8 +69,10 @@ const box = (points: readonly Pair[]) => {
 
 describe("the cap in a turn", () => {
   it("is the logo's own cap when nothing has turned it, to less than a hundredth of its width", () => {
-    const { back, under, cap } = turnedCap(0);
-    expect(back).toBe("");
+    const drawn = turnedCap(0);
+    expect(drawn.back).toBe("");
+    const [cap, under] = [shapes(drawn.cap), shapes(drawn.under)];
+    const [logoCap, logoUnder] = [shapes(LOGO_CAP_PATH), shapes(LOGO_UNDER_PATH)];
     // Every place a few units inside the logo's cap is in this one, and the other way about.
     const near: readonly Pair[] = [
       [-5, 0],
@@ -78,19 +80,19 @@ describe("the cap in a turn", () => {
       [0, -5],
       [0, 5],
     ];
-    const deep = (d: string, point: Pair, as: boolean) =>
-      near.every(([x, y]) => painted(d, [point[0] + x, point[1] + y]) === as);
+    const deep = (shape: readonly Pair[][], point: Pair, as: boolean) =>
+      near.every(([x, y]) => painted(shape, [point[0] + x, point[1] + y]) === as);
     let seen = 0;
     for (let x = 270; x <= 1110; x += 12)
       for (let y = 10; y <= 300; y += 12) {
         const point: Pair = [x, y];
-        if (deep(LOGO_CAP_PATH, point, true)) {
+        if (deep(logoCap, point, true)) {
           expect(painted(cap, point), `${point} is in the logo's cap`).toBe(true);
           seen += 1;
-        } else if (deep(LOGO_CAP_PATH, point, false))
+        } else if (deep(logoCap, point, false))
           expect(painted(cap, point), `${point} is not`).toBe(false);
         // What is behind may go on where the ghost hides it, and is whole where it does not.
-        if (deep(LOGO_UNDER_PATH, point, true) && !painted(LOGO_CAP_PATH, point))
+        if (deep(logoUnder, point, true) && !painted(logoCap, point))
           expect(painted(under, point), `${point} is under its brim`).toBe(true);
       }
     expect(seen).toBeGreaterThan(500);
@@ -129,28 +131,30 @@ describe("the cap in a turn", () => {
     for (const turn of TURNS)
       for (const hole of opening(turn)) {
         const [crown] = shapes(turnedCap(turn).cap) as [Pair[]];
-        const solid = `M${crown.map(([x, y]) => `${x} ${y}`).join("L")}Z`;
-        const body = twirledOutline(turn, 0, () => [0, 0]);
+        const body = shapes(twirledOutline(turn, 0, () => [0, 0]));
         const { left, right, top, foot } = box(hole);
         const centre: Pair = [(left + right) / 2, (top + foot) / 2];
         if (right - left < 12) continue;
-        expect(painted(solid, centre), `${turn}`).toBe(true);
+        expect(painted([crown], centre), `${turn}`).toBe(true);
         expect(painted(body, centre), `${turn}`).toBe(true);
       }
   });
 
   it("brings its brim round over the face and takes it away behind the head", () => {
-    const brow: Pair = [620, 300];
     // At rest and from behind the brim is at the side, a quarter round it is over the face.
-    expect(painted(turnedCap(Math.PI / 2).cap, brow)).toBe(true);
-    expect(painted(turnedCap(0.2).cap, brow)).toBe(false);
-    expect(painted(turnedCap(Math.PI).cap, brow)).toBe(false);
+    const brow = (turn: number) => painted(shapes(turnedCap(turn).cap), [620, 300]);
+    expect([0.2, Math.PI / 2, Math.PI].map(brow)).toEqual([false, true, false]);
     // From the left side to the right, and what is behind the head is drawn behind it.
     expect(box(shapes(turnedCap(0).cap).flat()).left).toBeLessThan(300);
     expect(box(shapes(turnedCap(Math.PI).cap).flat()).right).toBeGreaterThan(930);
-    const away = turnedCap(1.5 * Math.PI);
-    expect(away.back).not.toBe("");
-    expect(shapes(away.cap).filter((shape) => covers(shape) > 0)).toHaveLength(1);
+    // Only the crown is in front then. Straight behind, all that is seen of the brim is what is
+    // under it.
+    for (const turn of [4, 4.4, 1.5 * Math.PI, 5, 5.5]) {
+      const away = turnedCap(turn);
+      expect(shapes(away.cap).filter((shape) => covers(shape) > 0)).toHaveLength(1);
+      expect(shapes(away.under).length).toBeGreaterThan(1);
+      if (turn === 4 || turn === 5.5) expect(away.back).not.toBe("");
+    }
   });
 
   it("never jumps, wherever it is", () => {
@@ -160,17 +164,9 @@ describe("the cap in a turn", () => {
     const seen = (turn: number) => {
       const { back, under, cap } = turnedCap(turn);
       const body = twirledOutline(turn, 1, () => [0, 0]);
-      return spots.map((spot) =>
-        painted(cap, spot)
-          ? 3
-          : painted(body, spot)
-            ? 0
-            : painted(under, spot)
-              ? 2
-              : painted(back, spot)
-                ? 3
-                : 1,
-      );
+      const layers = [cap, body, under, back].map(shapes);
+      // The back is the cap's colour too.
+      return spots.map((spot) => layers.findIndex((layer) => painted(layer, spot)) % 3);
     };
     let before = seen(0);
     for (let step = 1; step <= 100; step += 1) {
