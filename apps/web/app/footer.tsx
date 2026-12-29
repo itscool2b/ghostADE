@@ -11,8 +11,7 @@ const product: Directory = {
   links: [
     ["Features", "/#features"],
     ["Subscriptions", "/#subscriptions"],
-    ["Agents", "/#agents"],
-    ["Handoff", "/#handoff"],
+    ["Switch agents", "/#agents"],
     ["Software Factory", "/#factory"],
     ["Remote access", "/#remote"],
   ],
@@ -31,7 +30,7 @@ const development: Directory = {
   heading: "Development",
   links: [
     ["Automation", "/#automation"],
-    ["Browser", "/#annotate"],
+    ["Browser", "/#browser"],
     ["Mobile testing", "/#phone"],
     ["Code review", "/#diffs"],
     ["Plugins and MCP", "/#plugins"],

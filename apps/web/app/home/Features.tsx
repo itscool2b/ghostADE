@@ -254,10 +254,10 @@ export function Features() {
     >
       <div className="feature-head">
         <h2 className="title" id="features-title">
-          Explore Ghost
+          All features
         </h2>
         <SectionLink href="#sections" className="text-link">
-          All features <Arrow direction="down" />
+          Browse by category <Arrow direction="down" />
         </SectionLink>
         <search className="feature-search" aria-label="Feature directory">
           <Glyph name="search" />

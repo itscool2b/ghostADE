@@ -152,7 +152,7 @@ export function Agents() {
       >
         <div className="agents-intro">
           <p className="heading">
-            Plan with one agent and hand the work to another in the same chat.
+            One agent planned a shortcut for the command menu. Choose who takes over.
           </p>
           <p>Continue with</p>
         </div>

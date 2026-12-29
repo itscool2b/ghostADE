@@ -10,7 +10,7 @@ export function ProductTour({ wrap = false }: { wrap?: boolean }) {
       aria-labelledby="tour-title"
     >
       <h2 id="tour-title" className="title">
-        Take a tour of Ghost.
+        Inside the workspace
       </h2>
       <Film />
       <Thread />

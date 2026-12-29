@@ -113,6 +113,10 @@ html[data-ready] .feature-search {
   .feature-head {
     column-gap: var(--sp-2);
   }
+  .feature-head .text-link {
+    gap: var(--sp-1);
+    letter-spacing: var(--s-tracking-6);
+  }
   .feature-search {
     width: 100%;
   }
