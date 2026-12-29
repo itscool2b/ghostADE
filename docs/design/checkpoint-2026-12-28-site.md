@@ -46,6 +46,11 @@ records the measurements and source layouts.
   The checks included reduced motion on desktop and mobile and a separate page without scripts.
   WebKit also exercised playback, replay, chapter links and both approval outcomes. A scoped
   Chromium accessibility check reported no axe violations in the phone section.
+- All 12 browser checks passed in each of Chromium, Firefox and WebKit on the local site build.
+  The size checks covered 320 through 3840 CSS pixels. Chromium also swiped the subscription
+  card both ways with emulated touch input. At 568 by 320 the card and its description fit
+  side by side. The offline release fixture verified six installer links, checksums and notes
+  without JavaScript in Chromium and WebKit.
 
 This is local browser evidence. It does not establish native app behavior or a published release.
 For future changes, follow the [website rules](visual-language.md#website-composition).
