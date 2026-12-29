@@ -229,6 +229,13 @@ export const commands = {
 	 */
 	appUpdateDownload: () => typedError<UpdateStatus, UpdateError>(__TAURI_INVOKE("app_update_download")),
 	appUpdateInstall: () => typedError<UpdateStatus, UpdateError>(__TAURI_INVOKE("app_update_install")),
+	/**
+	 *  What restarting for the update ends, for the words beside the button, or nothing. Whoever then
+	 *  presses the button is not asked about it a second time.
+	 */
+	appUpdateStops: () => typedError<string | null, UpdateError>(__TAURI_INVOKE("app_update_stops")),
+	/**  Restarts Ghost where an update ended with everything stopped and nothing installed. */
+	appUpdateRestart: () => typedError<null, UpdateError>(__TAURI_INVOKE("app_update_restart")),
 	/**  The version running now and what the window recorded last. */
 	whatsNewStatus: () => typedError<WhatsNewStatus, AppError>(__TAURI_INVOKE("whats_new_status")),
 	/**
@@ -5397,7 +5404,16 @@ export type UpdateError = {
 	message: string,
 };
 
-export type UpdatePhase = "disabled" | "idle" | "checking" | "available" | "downloading" | "ready" | "waiting_for_idle" | "installing" | "restart_required" | "failed";
+export type UpdatePhase = "disabled" | "idle" | "checking" | "available" | "downloading" | "ready" | 
+/**
+ *  Ghost is about to restart, and first waits: for the person's answer, or for work to end.
+ *  The message says which.
+ */
+"waiting_for_idle" | 
+/**  Everything has stopped, or stops now. */
+"installing" | 
+/**  Everything has stopped, but the update was not installed. */
+"restart_required" | "failed";
 
 export type UpdateStatus = {
 	channel: string,

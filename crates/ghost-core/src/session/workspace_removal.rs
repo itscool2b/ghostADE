@@ -1,4 +1,5 @@
 //! Explicit, reversible removal with one-use review and owned actor/folder admission.
+use super::closing::{Of, WorkKind};
 use super::*;
 use crate::chatstore::workspace_removal::{Command, Reply, Snapshot};
 use ghost_protocol::workspace_removal::{
@@ -101,6 +102,8 @@ impl SessionManager {
         token: &str,
         lifetime: Box<dyn Send + Sync>,
     ) -> Result<(), SessionError> {
+        // Before the review is used up and anything stops: refused, it stays usable.
+        let work = self.begin(WorkKind::Projects, Of::Nobody)?;
         let review = lock(&self.shared().removals)
             .remove(token)
             .filter(|review| review.expires > Instant::now())
@@ -113,6 +116,7 @@ impl SessionManager {
             .rt
             .spawn(async move {
                 let _lifetime = lifetime;
+                let _work = work;
                 let paths = review
                     .before
                     .folders
@@ -168,11 +172,6 @@ impl SessionManager {
                 // Removal can touch any folder: the change itself waits for every change in
                 // flight, and holds the ones after it only while it is made.
                 let _organization = manager.shared().organization.exclusive().await;
-                let _maintenance = manager
-                    .shared()
-                    .live
-                    .try_maintenance()
-                    .ok_or(SessionError::ShuttingDown)?;
                 let mut reservations = Reservations::new(Arc::clone(manager.shared()));
                 let mut refused = Vec::new();
                 for (chat, _) in &review.before.chats {

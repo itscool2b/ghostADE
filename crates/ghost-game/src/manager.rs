@@ -1151,12 +1151,15 @@ impl Manager {
         }
     }
 
-    /// Stops every game. Called when Ghost quits.
+    /// Stops every game, all of them at once. Called when Ghost quits.
     pub async fn shutdown(&self) {
         let chats: Vec<String> = self.state().chats.keys().cloned().collect();
+        let mut stops = tokio::task::JoinSet::new();
         for chat_id in chats {
-            self.stop(&chat_id).await;
+            let manager = self.clone();
+            stops.spawn(async move { manager.stop(&chat_id).await });
         }
+        stops.join_all().await;
     }
 
     /// Stops the games nobody has watched or used for [`IDLE`]. The desktop calls it now and then.

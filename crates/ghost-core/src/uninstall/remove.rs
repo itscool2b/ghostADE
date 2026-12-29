@@ -187,7 +187,7 @@ fn allow_changes(path: &Path, meta: &std::fs::Metadata) {
 }
 
 /// A symbolic link, or on Windows any reparse point (junctions included).
-fn is_link(meta: &std::fs::Metadata) -> bool {
+pub(super) fn is_link(meta: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     let reparse = {
         use std::os::windows::fs::MetadataExt;

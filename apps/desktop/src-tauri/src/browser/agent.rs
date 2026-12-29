@@ -56,7 +56,7 @@ pub async fn call(browser: &Arc<Browser>, chat_id: &str, tool: &str, args: &Valu
     let idle = Arc::clone(browser);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
-        let _ = idle.on_main(host::unpark_idle).await;
+        let _ = idle.on_main("browser_rest", host::unpark_idle).await;
     });
     match reply {
         Ok(reply) => reply,
@@ -124,7 +124,9 @@ pub(super) async fn tab_for(browser: &Arc<Browser>, chat_id: &str) -> Result<Str
     }
     let id = tab.clone();
     browser
-        .on_main(move |browser| host::prepare_for_agent(browser, &id))
+        .on_main("browser_for_agent", move |browser| {
+            host::prepare_for_agent(browser, &id)
+        })
         .await??;
     Ok(tab)
 }
@@ -663,7 +665,9 @@ async fn navigate(
             browser.navigate(&tab, &url).await?;
             let id = tab.clone();
             browser
-                .on_main(move |browser| host::prepare_for_agent(browser, &id))
+                .on_main("browser_for_agent", move |browser| {
+                    host::prepare_for_agent(browser, &id)
+                })
                 .await??;
             settle(browser, &tab, before, true).await;
             tab
@@ -672,7 +676,9 @@ async fn navigate(
             let tab = browser.open_tab(chat_id, Some(url), true)?.id;
             let id = tab.clone();
             browser
-                .on_main(move |browser| host::prepare_for_agent(browser, &id))
+                .on_main("browser_for_agent", move |browser| {
+                    host::prepare_for_agent(browser, &id)
+                })
                 .await??;
             browser.agent_activity(chat_id, Some(&tab), Some("Opening the page"), true);
             settle(browser, &tab, 0, true).await;
@@ -1053,7 +1059,9 @@ async fn tabs(
             if url.is_some() {
                 let id = tab.id.clone();
                 browser
-                    .on_main(move |browser| host::prepare_for_agent(browser, &id))
+                    .on_main("browser_for_agent", move |browser| {
+                        host::prepare_for_agent(browser, &id)
+                    })
                     .await??;
                 settle(browser, &tab.id, 0, true).await;
             }

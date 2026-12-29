@@ -166,10 +166,8 @@ impl SessionManager {
 
     async fn discover_models(&self, agent_id: &str) -> Option<()> {
         let shared = self.shared();
-        let _guard = shared.live.try_maintenance()?;
-        if shared.is_shutting_down() {
-            return None;
-        }
+        // Nobody waits for a list of models: closing cuts it short.
+        shared.may_begin().ok()?;
         let detector = &shared.deps.detector;
         let agent = ghost_agents::agent_of(agent_id);
         let spec = detector.choose_connection(agent).await.ok()?;

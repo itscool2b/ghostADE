@@ -120,6 +120,13 @@ pub async fn worktree_setup_start(
         tauri::async_runtime::handle().inner().clone(),
     );
     Ok(ticket
-        .start_setup(spawner, plan.spec, size, plan.guard, plan.completion)
+        .start_setup(
+            spawner,
+            plan.spec,
+            size,
+            plan.guard,
+            plan.work,
+            plan.completion,
+        )
         .await?)
 }

@@ -261,6 +261,10 @@ let status: UpdateStatus = {
   total_bytes: null,
   message: null,
 };
+let finishCommit = () => {};
+const commit = new Promise<void>((done) => {
+  finishCommit = done;
+});
 const updates: UpdatesApi = {
   status: async () => {
     calls.push("status");
@@ -288,14 +292,28 @@ const updates: UpdatesApi = {
     status = {
       ...status,
       phase: "waiting_for_idle",
-      message: "A project terminal is open. Close it, then retry when ready.",
+      message:
+        "Finishing a commit in “Site”. Ghost restarts as soon as it is done.\n\nIf you restart now, it may be left half done.",
+    };
+    await commit;
+    status = {
+      ...status,
+      phase: "restart_required",
+      message:
+        "Ghost could not save everything, so the update was not installed. Restart Ghost, then update again.",
     };
     return structuredClone(status);
+  },
+  stops: async () => "A terminal of yours is open. Restarting closes it and ends what runs in it.",
+  restart: async () => {
+    calls.push("restart");
   },
 };
 Object.assign(window, {
   settingsFixture: {
     calls: () => [...calls],
+    /** The commit an installation waits for is done. */
+    finishCommit: () => finishCommit(),
     appearance: () => preferences.preferences.appearance,
     motion: () => preferences.preferences.motion,
     theme: () => preferences.preferences.theme,

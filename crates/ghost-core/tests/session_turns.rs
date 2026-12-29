@@ -1263,14 +1263,20 @@ async fn background_work_keeps_an_unviewed_agent_alive() {
     let h = Harness::new(vec![driver]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
-    handle.emit(DriverEvent::BackgroundWork { open: 1 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 1,
+        commands: 1,
+    });
     tokio::time::sleep(Duration::from_secs(3 * 60 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),
         Some(SessionStatus::Ready),
         "three hours unviewed with a command in the background"
     );
-    handle.emit(DriverEvent::BackgroundWork { open: 0 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 0,
+        commands: 0,
+    });
     tokio::time::sleep(Duration::from_secs(9 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),
@@ -1288,7 +1294,10 @@ async fn forgotten_background_work_does_not_hold_an_agent_for_good() {
     let h = Harness::new(vec![driver]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
-    handle.emit(DriverEvent::BackgroundWork { open: 2 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 2,
+        commands: 1,
+    });
     tokio::time::sleep(Duration::from_secs(23 * 60 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),

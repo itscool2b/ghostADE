@@ -95,7 +95,9 @@ pub(super) async fn screenshot(
     let (sender, receiver) = oneshot::channel();
     let id = tab_id.to_owned();
     browser
-        .on_main(move |_| host::snapshot(&id, region, sender))
+        .on_main("browser_picture", move |_| {
+            host::snapshot(&id, region, sender)
+        })
         .await??;
     let picture = tokio::time::timeout(TIMEOUT, receiver)
         .await

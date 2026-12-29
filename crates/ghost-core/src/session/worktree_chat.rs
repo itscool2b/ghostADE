@@ -8,6 +8,7 @@ use ghost_protocol::git::{
 };
 use ghost_protocol::worktree_setup::{WorktreeSetupInput, WorktreeSetupResult};
 
+use super::closing::{Of, Unfinished, WorkKind};
 use super::workspace::{bounded, checked_folder, missing, usable};
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
@@ -207,9 +208,8 @@ impl SessionManager {
         token: &str,
         start: bool,
     ) -> Result<WorktreeChatResult, SessionError> {
-        if self.shared().is_shutting_down() {
-            return Err(SessionError::ShuttingDown);
-        }
+        // Before the review is used up: refused, it stays usable.
+        let work = self.begin(WorkKind::Worktree, Of::Nobody)?;
         if self.deps().store.is_paused() {
             return Err(SessionError::StorageUnavailable(
                 "Wait for saving to resume before creating a chat.".into(),
@@ -244,7 +244,7 @@ impl SessionManager {
         // Copying working files reads the source, so its chats and terminals must be idle. Without a
         // copy, Git only adds a branch and a worktree registration; the source is not touched.
         let source = if prepared.bring_changes {
-            match self.hold_quiet(vec![prepared.source.clone()]).await {
+            match self.hold_quiet(&work, vec![prepared.source.clone()]).await {
                 Ok(held) => Some(held),
                 Err(error @ SessionError::FolderBusy { .. }) => {
                     // The review stays usable: stop what works there, then create it again.
@@ -277,6 +277,7 @@ impl SessionManager {
                 });
             }
         };
+        work.concerns(Of::Chat(prepared.chat_id.clone()));
         drop(source);
         drop(source_order);
         // Setup and instruction copies go behind other changes to the new worktree.
@@ -289,7 +290,7 @@ impl SessionManager {
         let mut setup = None;
         if let Some(input) = prepared.setup.clone() {
             match self
-                .new_worktree_setup(&prepared.chat_id, &worktree, input)
+                .new_worktree_setup(&work, &prepared.chat_id, &worktree, input)
                 .await
             {
                 Ok(result) => {
@@ -396,12 +397,15 @@ impl SessionManager {
     /// does. Only the new worktree is reserved: its chat has not started and the source is read.
     async fn new_worktree_setup(
         &self,
+        work: &Unfinished,
         chat_id: &str,
         worktree: &ManagedWorktree,
         input: WorktreeSetupInput,
     ) -> Result<WorktreeSetupResult, SessionError> {
         let service = self.worktrees()?;
-        let _reservations = self.hold_quiet(vec![PathBuf::from(&worktree.path)]).await?;
+        let _reservations = self
+            .hold_quiet(work, vec![PathBuf::from(&worktree.path)])
+            .await?;
         let preview = service
             .setup_preview(chat_id, &worktree.id, input)
             .await

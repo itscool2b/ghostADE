@@ -143,6 +143,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::updater::app_update_check,
             crate::updater::app_update_download,
             crate::updater::app_update_install,
+            crate::updater::app_update_stops,
+            crate::updater::app_update_restart,
             crate::whats_new::whats_new_status,
             crate::whats_new::whats_new_seen,
             crate::onboarding::setup_snapshot,

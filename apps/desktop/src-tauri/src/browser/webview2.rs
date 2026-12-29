@@ -26,6 +26,7 @@ use wry::WebViewExtWindows;
 
 use super::{Browser, BrowserError, ClearData, Finished, GoAction, Shot, host};
 use crate::sync::lock;
+use crate::watchdog::on_window;
 
 fn take(text: PWSTR) -> String {
     webview2_com::take_pwstr(text)
@@ -231,7 +232,9 @@ pub(super) fn attach(
             let tab = tab.clone();
             let app = browser.app.clone();
             // Never from inside the engine's own event: the page closes on the next turn.
-            let _ = app.run_on_main_thread(move || host::crashed(&browser, &tab, whole));
+            let _ = on_window(&app, "browser_crashed", move || {
+                host::crashed(&browser, &tab, whole);
+            });
         }
         Ok(())
     }));
@@ -273,7 +276,9 @@ pub(super) fn attach(
         if let Some(browser) = weak.upgrade() {
             let tab = tab.clone();
             let app = browser.app.clone();
-            let _ = app.run_on_main_thread(move || host::close_requested(&browser, &tab));
+            let _ = on_window(&app, "browser_close", move || {
+                host::close_requested(&browser, &tab);
+            });
         }
         Ok(())
     }));
@@ -448,7 +453,9 @@ pub(super) async fn devtools(
     let method = method.to_owned();
     let params = params.to_string();
     browser
-        .on_main(move |_| host::devtools_call(&tab, &method, &params, sender))
+        .on_main("browser_devtools", move |_| {
+            host::devtools_call(&tab, &method, &params, sender)
+        })
         .await??;
     let reply = tokio::time::timeout(Duration::from_secs(15), receiver)
         .await

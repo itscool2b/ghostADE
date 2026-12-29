@@ -52,7 +52,7 @@ pub use host::{HostAvailability, HostExecution, HostSpawner};
 pub use io::{AgentIo, LineSink, LineSource, StdinClosed, StdoutItem, TopKeys};
 pub use log::{
     Direction, LogFactory, LogLimits, LogNote, ProtocolLog, Redactor, RetentionPolicy,
-    RetentionReport,
+    RetentionReport, RotatingFile,
 };
 pub use raw::{ByteSink, RawProcess};
 pub use registry::{

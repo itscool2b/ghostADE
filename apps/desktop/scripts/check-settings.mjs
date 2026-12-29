@@ -340,21 +340,34 @@ async function checkPages(page, engine) {
     "Install and restart",
     "Keep working",
   ]);
+  // The question says what the restart ends.
+  assert.match(
+    await page.locator(".g-notice").textContent(),
+    /A terminal of yours is open\. Restarting closes it and ends what runs in it\./,
+  );
   await page.getByRole("button", { name: "Keep working", exact: true }).click();
   await page.getByRole("button", { name: "Install update", exact: true }).click();
   await page.getByRole("button", { name: "Install and restart", exact: true }).click();
-  await page.getByText("Waiting for your work to finish", { exact: true }).waitFor();
+  // Ghost names what it waits for, and there is nothing to press meanwhile.
+  await page.getByText("Waiting to restart", { exact: true }).waitFor();
+  await page.getByText("Finishing a commit in “Site”.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Waiting…" }).isDisabled(), true);
+  await settled(page);
+  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
+  await page.screenshot({ path: resolve(out, `${engine}-update.png`) });
+  // It could not be installed after all: the restart is one press.
+  await page.evaluate(() => window.settingsFixture.finishCommit());
+  await page.getByText("Ghost needs a restart", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Restart Ghost", exact: true }).click();
+  await page.waitForFunction(() => window.settingsFixture.calls().includes("restart"));
   assert.deepEqual(
     await page.evaluate(() =>
       window.settingsFixture
         .calls()
-        .filter((call) => ["check", "download", "install"].includes(call)),
+        .filter((call) => ["check", "download", "install", "restart"].includes(call)),
     ),
-    ["check", "download", "install"],
+    ["check", "download", "install", "restart"],
   );
-  await settled(page);
-  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
-  await page.screenshot({ path: resolve(out, `${engine}-update.png`) });
   await page.keyboard.press("Escape");
   await page.getByRole("heading", { name: "Back to workspace" }).waitFor();
   // Linux without GStreamer's plugins: Sounds says why, once, and its switch waits.

@@ -118,7 +118,8 @@ impl From<SessionError> for AppError {
             SessionError::TooManySubscriptions => AppErrorCode::TooManySubscriptions,
             SessionError::StorageUnavailable(_) => AppErrorCode::StorageUnavailable,
             SessionError::BlobMissing(_) => AppErrorCode::BlobMissing,
-            SessionError::ShuttingDown => AppErrorCode::ShuttingDown,
+            // Closed for good, or until the person has answered: the page treats both alike.
+            SessionError::ShuttingDown | SessionError::Closing => AppErrorCode::ShuttingDown,
             SessionError::Internal(_) => AppErrorCode::Internal,
         };
         AppError::new(code, error.to_string())
@@ -209,5 +210,8 @@ mod tests {
             assert!(codes.insert(code), "{code} is used twice");
         }
         assert_eq!(codes.len(), 17, "one case per variant");
+        let closing = AppError::from(SessionError::Closing);
+        assert_eq!(closing.code, AppErrorCode::ShuttingDown);
+        assert_eq!(closing.message, SessionError::Closing.to_string());
     }
 }

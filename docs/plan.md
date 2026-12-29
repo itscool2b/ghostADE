@@ -228,7 +228,8 @@ auracode/                        Cargo workspace + pnpm workspace
   attachments, checkpoints, logs). M0 ships one "Local" profile; M6/M7 add one per account.
 - **Storage.** UUIDv7 ids, `device_id`, tombstones (no hard deletes), portable folder identity from M0; the
   sync clock and sync-state tables arrive by migration in M7. Events append-only, compacted per turn; FTS
-  updated at compaction. DB backed up before every migration.
+  updated at compaction. What a running tool has written so far is shown live and saved every 5 seconds
+  at most. DB backed up before every migration.
 
 ## Agent integration (researched 2026-10-24)
 | Agent | Path | Notes |
@@ -345,7 +346,8 @@ consumer-grade polish. MIT/Apache code may be read for reference; never AGPL (To
     hook (`--inspect`, `--inspect-brk`, `--inspect-wait`, or a `--require` of a debugger bootloader such as
     the one VS Code's auto attach injects), which would attach to or pause every Node-based agent.
 - **Long runs:** keep the machine awake while turns run; closing the window keeps Ghost in the menu bar /
-  tray with a badge; quitting with live turns asks; app updates wait for idle.
+  tray with a badge; quitting with live turns asks; app updates ask the same way and wait only for
+  what nobody may cut short.
 - **Diagnostics:** rotating raw protocol log per session + "Copy debug bundle" (tokens redacted; also feeds
   fixtures).
 - **Security:** sanitized markdown (no raw HTML from agents), strict CSP, minimal Tauri capabilities (the

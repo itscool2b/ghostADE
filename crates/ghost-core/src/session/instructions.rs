@@ -1,6 +1,6 @@
 //! Resolves an Instructions target (global, a project folder, a worktree chat) to the folders
-//! ghost-config reads, with installed agents and Git facts. Writes stay owned through the quit
-//! and update drain, like every configuration change.
+//! ghost-config reads, with installed agents and Git facts. Ghost waits for a write before it
+//! closes, as for every change (`closing.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,7 @@ use ghost_config::instructions::{
 use ghost_process::EnvKey;
 use ghost_protocol::worktree_setup::WorktreeSetup;
 
+use super::closing::{Of, WorkKind, of_folder};
 use super::{SessionError, SessionManager, storage_error};
 
 fn invalid(message: impl Into<String>) -> SessionError {
@@ -103,8 +104,8 @@ impl SessionManager {
         })
     }
 
-    /// Applies a reviewed change inside the maintenance owner, so a quit or update waits for it
-    /// and an IPC cancellation cannot interrupt the transaction.
+    /// Applies a reviewed change. A quit or an update waits for it, and an IPC cancellation cannot
+    /// interrupt it.
     pub async fn instructions_apply(
         &self,
         prepared: Prepared,
@@ -113,14 +114,7 @@ impl SessionManager {
         self.deps()
             .rt
             .spawn_blocking(move || {
-                let _owner = manager
-                    .shared()
-                    .live
-                    .try_maintenance()
-                    .ok_or(SessionError::ShuttingDown)?;
-                if manager.shared().is_shutting_down() {
-                    return Err(SessionError::ShuttingDown);
-                }
+                let _work = manager.begin(WorkKind::Instructions, Of::Nobody)?;
                 instructions::apply(prepared).map_err(|error| invalid(error.to_string()))
             })
             .await
@@ -233,8 +227,9 @@ impl SessionManager {
             .ok_or_else(|| invalid("This project folder isn't on this device."))?;
         let worktrees = self.worktrees()?;
         let folders = vec![PathBuf::from(&folder)];
+        let work = self.begin(WorkKind::Commit, of_folder(Path::new(&folder)))?;
         // Adding one new file to Git: agents in the folder only wait.
-        let _reservation = self.hold_quiet(folders).await?;
+        let _reservation = self.hold_quiet(&work, folders).await?;
         worktrees
             .commit_instruction_file(Path::new(&folder), path)
             .await

@@ -304,6 +304,8 @@ const SURFACES = [
   // The card of the update that brings Ghost's look: its picture, and the look one press away.
   { name: "whats-new-look", query: "preview=settled&whats-new=look" },
   { name: "quit", query: "preview=settled&quit" },
+  { name: "quit-finishing", query: "preview=settled&quit=finishing" },
+  { name: "quit-saving", query: "preview=settled&quit=saving" },
   { name: "setup-welcome", query: "preview=setup", steps: onboarding(0) },
   { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
   { name: "setup-project", query: "preview=setup", steps: onboarding(2) },

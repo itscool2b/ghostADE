@@ -4,7 +4,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
+use std::time::Duration;
 
 use ghost_core::device::DeviceIdentity;
 use ghost_core::profile::ProfileMeta;
@@ -18,7 +19,8 @@ use crate::glass::GlassEffect;
 use crate::integrity::IntegrityCheck;
 use crate::launch::{LaunchMode, LaunchOptions};
 use crate::os::OsInfo;
-use crate::sessions::{self, ChatRuntime, Pages, Quit};
+use crate::quit::{self, Quit};
+use crate::sessions::{ChatRuntime, Pages};
 use crate::sync::lock;
 use crate::window::ShowOnce;
 
@@ -158,8 +160,8 @@ impl<T> Drop for ProfileLease<T> {
 }
 
 impl AppState {
-    /// `booted` is what startup produced; `chats` what [`sessions::start_chats`] built from it (the
-    /// store and the owner lock moved there).
+    /// `booted` is what startup produced; `chats` what [`crate::sessions::start_chats`] built from it
+    /// (the store and the owner lock moved there).
     pub fn new(
         booted: Booted,
         chats: Option<ChatRuntime>,
@@ -233,14 +235,14 @@ impl AppState {
     /// since read live: notices that arrived after startup (the sweep's), and the repair notice,
     /// which goes once dismissed (a reloaded page must not show it again).
     pub fn app_info(&self) -> AppInfo {
+        // Read from the disk, so before the lock everything else needs.
+        let recoveries = self
+            .data_dir
+            .as_ref()
+            .map(|root| ghost_config::instructions::recovery_notices(&root.join("instructions")));
         let runtime = lock(&self.runtime);
         let mut info = runtime.info.clone();
-        if let Some(root) = &self.data_dir {
-            info.notices
-                .extend(ghost_config::instructions::recovery_notices(
-                    &root.join("instructions"),
-                ));
-        }
+        info.notices.extend(recoveries.into_iter().flatten());
         if let Some(chats) = &runtime.chats {
             info.notices
                 .extend(lock(&chats.late_notices).iter().cloned());
@@ -256,6 +258,44 @@ impl AppState {
             .map(|recovery| recovery.notice.clone());
         (info.media, info.media_notice) = crate::browser::window_media();
         info
+    }
+
+    /// The open profile. Unlike [`Self::app_info`], this and what follows read no disk, so the
+    /// window's own thread may ask.
+    pub fn profile(&self) -> Option<ProfileMeta> {
+        lock(&self.runtime).info.profile.clone()
+    }
+
+    pub fn device(&self) -> Option<DeviceIdentity> {
+        lock(&self.runtime).info.device.clone()
+    }
+
+    pub fn app_version(&self) -> String {
+        lock(&self.runtime).info.app_version.clone()
+    }
+
+    /// The material behind the window.
+    pub fn glass(&self) -> GlassEffect {
+        lock(&self.runtime).info.glass
+    }
+
+    /// What saving is in the middle of, and for how long already. Never waits: `Err` while
+    /// somebody holds the lock that nearly everything here needs.
+    pub(crate) fn at_work(&self) -> Result<Option<(&'static str, Duration)>, ()> {
+        let runtime = match self.runtime.try_lock() {
+            Ok(runtime) => runtime,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(()),
+        };
+        Ok(runtime
+            .chats
+            .as_ref()
+            .and_then(|chats| chats.store.at_work()))
+    }
+
+    /// Whether a switch to another profile is under way.
+    pub fn profile_switching(&self) -> bool {
+        lock(&self.runtime).info.profile_switching
     }
 
     /// The data root startup chose, whether or not it could be created. `None` only when no data
@@ -436,7 +476,7 @@ impl AppState {
     /// `RunEvent::Exit`: the integrity check closes first, so one that has not begun never starts
     /// after the store closes (a running one reads through its own connection and ends with the
     /// process); then every agent process is killed and the store closes within 1 s unless the quit
-    /// flow closed it ([`sessions::exit_last_resort`]); then the demo streams stop. Only a closed
+    /// flow closed it ([`quit::exit_last_resort`]); then the demo streams stop. Only a closed
     /// connection folds SQLite's write-ahead log back into the file; a log left behind tells the
     /// next launch this one did not end cleanly.
     pub fn at_exit(&self) {
@@ -447,7 +487,7 @@ impl AppState {
             tracing::info!("the integrity check is still running; it ends with the process");
         }
         if let Some(chats) = self.chats() {
-            sessions::exit_last_resort(&self.quit, &chats);
+            quit::exit_last_resort(&self.quit, &chats);
         }
         self.demos.cancel_all();
     }
@@ -458,6 +498,7 @@ mod tests {
     use super::*;
     use crate::boot::{boot, boot_next};
     use crate::launch::{NO_GLASS_ENV, STRESS_ENV};
+    use crate::sessions;
     use ghost_core::paths::DataRoot;
     use ghost_core::store::OpenOutcome;
 
@@ -555,7 +596,7 @@ mod tests {
         state.install_profile(booted, chats, onboarding);
         assert!(!state.sessions().unwrap().automatic_checkpoints());
         assert!(previous.manager.automatic_checkpoints());
-        sessions::exit_last_resort(&Quit::default(), &previous);
+        quit::exit_last_resort(&Quit::default(), &previous);
         state.at_exit();
     }
 

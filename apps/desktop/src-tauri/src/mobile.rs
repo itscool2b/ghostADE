@@ -244,16 +244,16 @@ pub fn apply_preferences(app: &AppHandle, general: &ghost_core::onboarding::Gene
     tauri::async_runtime::spawn(async move { manager.set_enabled(enabled).await });
 }
 
-/// Ghost is quitting: its emulators save their state and stop before the app is gone.
-pub fn shutdown(app: &AppHandle) {
+/// Ghost closes: its emulators save their state and stop before the app is gone.
+pub async fn stop(app: &AppHandle) {
     if let Some(watches) = app.try_state::<Watches>() {
         watches.clear();
     }
-    if let Some(manager) = app
+    let manager = app
         .try_state::<Manager>()
-        .map(|state| state.inner().clone())
-    {
-        tauri::async_runtime::block_on(manager.shutdown());
+        .map(|state| state.inner().clone());
+    if let Some(manager) = manager {
+        manager.shutdown().await;
     }
 }
 

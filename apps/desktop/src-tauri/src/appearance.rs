@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, Theme};
 
 use crate::state::AppState;
 use crate::sync::lock;
+use crate::watchdog::on_window;
 
 /// What a profile looks like: light, dark or the system's, in a theme.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -167,7 +168,7 @@ fn waits(worn: Look, shown: Option<Theme>, next: Look) -> bool {
 /// saved preferences, which that thread may be asking for.
 pub fn choose(app: &AppHandle, look: Look) {
     let window = app.clone();
-    if let Err(error) = app.run_on_main_thread(move || follow(&window, look)) {
+    if let Err(error) = on_window(app, "look", move || follow(&window, look)) {
         tracing::warn!(%error, "the window could not follow the look that was chosen");
     }
 }
@@ -180,7 +181,7 @@ pub fn choose(app: &AppHandle, look: Look) {
 pub async fn coming(app: &AppHandle, look: Look) {
     let (done, followed) = tokio::sync::oneshot::channel();
     let window = app.clone();
-    let asked = app.run_on_main_thread(move || {
+    let asked = on_window(app, "look", move || {
         follow(&window, look);
         // A page that no longer waits has given up on it.
         let _ = done.send(());
@@ -290,7 +291,7 @@ pub fn contrast_changed(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let window = app.clone();
-        let asked = app.run_on_main_thread(move || {
+        let asked = on_window(&app, "high_contrast", move || {
             if let Some(main) = window.get_webview_window(crate::window::MAIN_WINDOW)
                 && let Ok(theme) = main.theme()
             {
@@ -306,7 +307,7 @@ pub fn contrast_changed(app: &AppHandle) {
 /// Whether the window has no material behind it.
 fn opaque(app: &AppHandle) -> bool {
     app.try_state::<AppState>()
-        .is_some_and(|state| state.app_info().glass == crate::glass::GlassEffect::None)
+        .is_some_and(|state| state.glass() == crate::glass::GlassEffect::None)
 }
 
 #[cfg(test)]

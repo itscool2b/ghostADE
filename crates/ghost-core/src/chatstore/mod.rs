@@ -569,6 +569,11 @@ impl ChatStore {
         &self.attachment_dir
     }
 
+    /// What saving is in the middle of, and for how long already. `None` while it waits for work.
+    pub fn at_work(&self) -> Option<(&'static str, Duration)> {
+        self.shared.at_work()
+    }
+
     /// How long startup's work on the database took, as far as it is known yet.
     pub fn startup_timings(&self) -> StartupTimings {
         let (recovery_ms, indexes_ms) = self.shared.startup_timings();

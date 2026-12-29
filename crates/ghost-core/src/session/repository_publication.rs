@@ -1,4 +1,5 @@
 //! Profile-bound, reviewed repository publication. No prompt, automatic commit or credential read.
+use super::closing::{Of, WorkKind, of_folder};
 use super::*;
 use crate::chatstore::organization::OrganizationCommand;
 use ghost_protocol::{
@@ -82,6 +83,7 @@ impl SessionManager {
         folder_id: &str,
         token: &str,
     ) -> Result<RepositoryPublicationResult, SessionError> {
+        let work = self.begin(WorkKind::Publish, Of::Nobody)?;
         let read = (self.clone(), folder_id.to_owned());
         let (_organization, folder) = self
             .hold_folders(move || {
@@ -97,7 +99,8 @@ impl SessionManager {
                 .path
                 .ok_or_else(|| invalid("Locate this folder before publishing."))?,
         );
-        let _reservations = self.hold_quiet(vec![path.clone()]).await?;
+        work.concerns(of_folder(&path));
+        let _reservations = self.hold_quiet(&work, vec![path.clone()]).await?;
         let service = self
             .deps()
             .worktrees

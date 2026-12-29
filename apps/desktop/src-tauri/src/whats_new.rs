@@ -100,7 +100,7 @@ pub async fn whats_new_status(
 
 /// Records that the person has seen `changes`, every change this version lists: the next
 /// version shows only what it adds to them.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn whats_new_seen(
     app: tauri::AppHandle,

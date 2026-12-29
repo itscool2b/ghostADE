@@ -30,7 +30,7 @@ fn place(state: &AppState) -> Result<Option<(PathBuf, String)>, AppError> {
     let _lease = state.sessions()?;
     Ok(state
         .chats()
-        .map(|chats| (chats.profile_dir.clone(), state.app_info().app_version)))
+        .map(|chats| (chats.profile_dir.clone(), state.app_version())))
 }
 
 /// The lists the sidebar last showed in this profile. It reads two small files and never the

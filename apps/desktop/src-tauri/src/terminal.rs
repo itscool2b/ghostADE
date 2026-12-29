@@ -12,6 +12,7 @@ impl From<TerminalError> for AppError {
     fn from(error: TerminalError) -> Self {
         let code = match error {
             TerminalError::Closed => AppErrorCode::SessionNotReady,
+            TerminalError::Closing => AppErrorCode::ShuttingDown,
             TerminalError::AlreadyOpen
             | TerminalError::Full
             | TerminalError::ChatFull
@@ -59,7 +60,7 @@ pub async fn agent_install_start(
         .validate()
         .map_err(|_| TerminalError::Resize)?;
     let ticket = state.terminals.claim(owner, &terminal_id)?;
-    let spec = state
+    let (spec, work) = state
         .sessions()?
         .prepare_agent_install(&agent_id, &revision)
         .await?;
@@ -71,7 +72,7 @@ pub async fn agent_install_start(
         chats.registry.clone(),
         tauri::async_runtime::handle().inner().clone(),
     );
-    Ok(ticket.start_install(&spawner, spec, size).await?)
+    Ok(ticket.start_install(&spawner, spec, size, work).await?)
 }
 
 #[tauri::command]
@@ -254,7 +255,7 @@ pub async fn agent_update_start(
         .validate()
         .map_err(|_| TerminalError::Resize)?;
     let ticket = state.terminals.claim(owner, &terminal_id)?;
-    let spec = state.sessions()?.prepare_agent_update(&agent_id).await?;
+    let (spec, work) = state.sessions()?.prepare_agent_update(&agent_id).await?;
     if !page.is_current() {
         return Err(TerminalError::Closed.into());
     }
@@ -263,7 +264,7 @@ pub async fn agent_update_start(
         chats.registry.clone(),
         tauri::async_runtime::handle().inner().clone(),
     );
-    Ok(ticket.start(&spawner, spec, size).await?)
+    Ok(ticket.start_update(&spawner, spec, size, work).await?)
 }
 
 #[tauri::command]

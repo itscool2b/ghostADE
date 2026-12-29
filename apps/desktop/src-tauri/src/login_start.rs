@@ -48,7 +48,7 @@ pub fn in_background(args: &[String]) -> bool {
 /// sign-in. An update's installer starts the new version itself, with the old one's arguments,
 /// `--background` included, so a start in the background by anything but Explorer is the restart
 /// of an update the person just installed, and it opens its window. This matters most for an
-/// update installed by a version from before the restart note (updater.rs `restarted_by_update`).
+/// update installed by a version from before the restart note (`quit::opens_its_window`).
 /// Not knowing reads as the shell: the window stays hidden, as it did before.
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -114,14 +114,14 @@ pub struct LoginStart {
     pub unavailable: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn login_start_status(state: State<'_, AppState>) -> LoginStart {
     status(&state)
 }
 
 /// Opens this copy of Ghost at sign-in, in the background, or stops.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn login_start_set(state: State<'_, AppState>, on: bool) -> Result<LoginStart, AppError> {
     if let Some(reason) = unavailable(&state) {

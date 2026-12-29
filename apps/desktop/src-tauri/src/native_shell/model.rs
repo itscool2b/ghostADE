@@ -75,10 +75,6 @@ pub struct Activity {
 }
 
 impl Activity {
-    pub fn work_count(&self) -> usize {
-        self.chats.len()
-    }
-
     pub fn notice_is_current(&self, chat: &str, notice: Notice) -> bool {
         match notice {
             Notice::Attention => self.chats.get(chat).is_some_and(|chat| chat.attention),
@@ -254,16 +250,13 @@ mod tests {
     fn delayed_notices_are_suppressed_after_attention_resolves_or_new_work_starts() {
         let mut state = Activity::default();
         state.update(&update("a", SessionStatus::Ready, true));
-        assert_eq!(state.work_count(), 1, "an unresolved request guards quit");
-        assert_eq!(
-            state.counts().active,
-            0,
-            "idle requests do not prevent sleep"
-        );
+        let counts = state.counts();
+        assert_eq!(counts.attention, 1);
+        assert_eq!(counts.active, 0, "idle requests do not prevent sleep");
         assert!(state.notice_is_current("a", Notice::Attention));
         state.update(&update("a", SessionStatus::Ready, false));
         assert!(!state.notice_is_current("a", Notice::Attention));
-        assert_eq!(state.work_count(), 0);
+        assert_eq!(state.counts().attention, 0);
         assert!(state.notice_is_current("a", Notice::Finished));
         state.update(&update("a", SessionStatus::Starting, false));
         assert!(!state.notice_is_current("a", Notice::Finished));

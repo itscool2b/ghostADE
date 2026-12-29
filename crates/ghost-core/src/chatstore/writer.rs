@@ -43,6 +43,7 @@ use super::{
 };
 use crate::error::CoreError;
 use crate::fsutil;
+use crate::journal;
 use crate::owner::ProfileOwner;
 use crate::store::{Store, is_damage};
 use crate::time::now_millis;
@@ -121,6 +122,14 @@ fn elapsed_ms(started: Instant) -> u64 {
     millis(started.elapsed())
 }
 
+/// The word for a pause in Ghost's own log.
+const fn reason_word(reason: PauseReason) -> &'static str {
+    match reason {
+        PauseReason::DiskFull => "disk_full",
+        PauseReason::Busy => "busy",
+    }
+}
+
 /// What the store and the writer share.
 pub(crate) struct Shared {
     pub(crate) workspace_activity: Arc<super::workspace_activity::Activity>,
@@ -151,6 +160,8 @@ pub(crate) struct Shared {
     pub(crate) config: WriterConfig,
     /// What took longest in the writer's current turn, and how long.
     longest: Mutex<(&'static str, Duration)>,
+    /// The piece of work under way, and since when.
+    under_way: Mutex<Option<(&'static str, Instant)>>,
     /// Tests: transactions committed for batches.
     #[cfg(test)]
     pub(crate) commits: std::sync::atomic::AtomicU64,
@@ -169,13 +180,16 @@ struct Piece<'a> {
 impl Drop for Piece<'_> {
     fn drop(&mut self) {
         let took = self.started.elapsed();
-        let mut longest = self
-            .shared
-            .longest
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if took > longest.1 {
-            *longest = (self.name, took);
+        *self.shared.under_way() = None;
+        {
+            let mut longest = self
+                .shared
+                .longest
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if took > longest.1 {
+                *longest = (self.name, took);
+            }
         }
         #[cfg(test)]
         {
@@ -709,6 +723,7 @@ impl Shared {
             indexes_ms: AtomicU64::new(NOT_TIMED),
             config,
             longest: Mutex::default(),
+            under_way: Mutex::default(),
             #[cfg(test)]
             commits: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
@@ -756,25 +771,46 @@ impl Shared {
     fn piece(&self, name: &'static str) -> Piece<'_> {
         #[cfg(test)]
         queries::begin();
+        let started = Instant::now();
+        *self.under_way() = Some((name, started));
         Piece {
             shared: self,
             name,
-            started: Instant::now(),
+            started,
         }
+    }
+
+    fn under_way(&self) -> MutexGuard<'_, Option<(&'static str, Instant)>> {
+        self.under_way
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The piece of work the writer is in right now, and for how long already.
+    pub(crate) fn at_work(&self) -> Option<(&'static str, Duration)> {
+        (*self.under_way()).map(|(work, since)| (work, since.elapsed()))
     }
 
     /// Ends a turn of the writer that began then, and says so when it took long.
     fn turned(&self, started: Instant) {
         let (work, took) =
             std::mem::take(&mut *self.longest.lock().unwrap_or_else(PoisonError::into_inner));
-        if started.elapsed() >= LONG_TURN {
+        let turn = started.elapsed();
+        if turn >= LONG_TURN {
+            let waiting = self.lock().items.len();
             tracing::warn!(
-                elapsed_ms = elapsed_ms(started),
+                elapsed_ms = millis(turn),
                 work,
                 work_ms = millis(took),
-                waiting = self.lock().items.len(),
+                waiting,
                 "saving took long"
             );
+            journal::entry("slow_saving")
+                .took("ms", turn)
+                .word("work", work)
+                .took("work_ms", took)
+                .count("waiting", waiting)
+                .write();
         }
     }
 
@@ -1398,6 +1434,9 @@ impl Writer {
                 ?reason,
                 "saving paused; the failed batch is kept and retried"
             );
+            journal::entry("saving_paused")
+                .word("reason", reason_word(reason))
+                .write();
         }
     }
 
@@ -1407,6 +1446,9 @@ impl Writer {
             self.shared.paused.store(false, Ordering::Release);
             self.shared.status.send_replace(StorageStatus::default());
             tracing::info!(reason = ?stall.reason, "saving resumed");
+            journal::entry("saving_resumed")
+                .word("reason", reason_word(stall.reason))
+                .write();
             self.shared.wake();
         }
     }
@@ -1420,6 +1462,7 @@ impl Writer {
         }
         if !matches!(self.mode, Mode::Damaged) {
             tracing::error!(%error, "the database is damaged; later writes go to the dead-letter file");
+            journal::entry("saving_damaged").write();
             self.mode = Mode::Damaged;
             self.shared.paused.store(false, Ordering::Release);
             self.shared.status.send_replace(StorageStatus {

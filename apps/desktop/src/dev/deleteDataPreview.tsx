@@ -179,6 +179,8 @@ const updates: UpdatesApi = {
   check: async () => structuredClone(status),
   download: async () => structuredClone(status),
   install: async () => structuredClone(status),
+  stops: async () => null,
+  restart: async () => {},
 };
 
 Object.assign(window, { deleteDataFixture: { calls: () => [...calls] } });

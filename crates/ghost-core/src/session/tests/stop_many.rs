@@ -13,7 +13,8 @@ fn working(native: &str) -> (ScriptedDriver, ghost_drivers::testing::ScriptHandl
     ])
 }
 
-fn card() -> Step {
+/// An agent's question to the person, which stays open.
+pub(super) fn card() -> Step {
     Step::EmitInTurn(DriverEvent::Permission {
         turn: None,
         request: ghost_protocol::PermissionRequest {

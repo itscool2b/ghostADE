@@ -3903,6 +3903,12 @@ details.setup-install-review[open] > summary::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* What Rust says, a paragraph a fact. */
+.app-update-said {
+  display: grid;
+  gap: var(--g-space-8);
+}
+
 /* What changed, as the release wrote it: its own line breaks, a few lines before it scrolls. */
 .app-update-notes {
   max-height: 160px;

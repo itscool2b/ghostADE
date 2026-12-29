@@ -37,7 +37,9 @@ fn operation(
     channel: Channel<DictationEvent>,
 ) -> Result<Operation, AppError> {
     let page = state.pages.for_view(view.label());
-    if state.quit.is_quitting() || !page.is_current() {
+    // Already when somebody asked Ghost to close: every recording was just ended with its words
+    // kept, and nobody would end this one.
+    if state.quit.is_leaving() || !page.is_current() {
         return Err(error("This page is no longer active.".into()));
     }
     let profile = state.sessions()?.generation();
@@ -52,7 +54,7 @@ fn operation(
         .map_err(error)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn dictation_model(webview: Webview, state: State<'_, AppState>) -> DictationModel {
     model::status(models(&webview).as_deref(), downloads(&state).as_deref())
@@ -61,7 +63,7 @@ pub fn dictation_model(webview: Webview, state: State<'_, AppState>) -> Dictatio
 /// Fetches the larger speech model, once, from its pinned address (`larger.rs`): the page supplies
 /// nothing but the wish, which also chooses the model, so dictation uses it once it is here.
 /// Progress arrives on `channel`; the download goes on if the page leaves.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn dictation_larger_download(
     webview: Webview,
@@ -103,7 +105,7 @@ pub fn dictation_larger_cancel(
 
 /// Chooses which speech model dictation uses: the larger one (`use_larger`, once it is here) or
 /// the built-in one. The next recording loads it; one in progress keeps the model it started with.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn dictation_larger_use(
     webview: Webview,
@@ -125,7 +127,7 @@ pub fn dictation_larger_use(
 }
 
 /// Deletes the larger model and its choice; dictation returns to the built-in one.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn dictation_larger_remove(
     webview: Webview,

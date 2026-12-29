@@ -26,6 +26,10 @@ keeps its data ([docs/name.md](name.md)).
   - the ACP adapters Ghost downloaded for itself;
   - Instructions backups;
   - clone recovery journals, including those in a custom data root;
+  - remote access: this computer's keys, its paired devices and its bot links;
+  - what Ghost downloaded for itself: speech models, an Android SDK with its emulators, Godot,
+    Node.js;
+  - Ghost's own log (`logs`);
   - the WebView2 profile (`EBWebView`).
 - `%APPDATA%\dev.onghost.desktop`: the window position.
 - In `%TEMP%`: the updater's downloads (`auracode-<version>-updater-*`) and the CLI's probe
@@ -272,7 +276,7 @@ Use these steps when the app is already gone.
 | Git is missing, or a repository is gone | Its worktrees count as unsaved and stay unless chosen. A registration Git could not prune is reported, with the command to run. |
 | A link or junction inside the data folder | Removed as a link; what it points to is never touched. |
 | Read-only files (Git objects in checkpoints) | The read-only attribute is cleared, then the file is removed. |
-| A data folder from `GHOST_DATA_DIR` | Only what Ghost made there goes, and the folder goes only if it ends up empty. |
+| A data folder from `GHOST_DATA_DIR` | Only what Ghost made there goes, and the folder goes only if it ends up empty. In a folder with a name anybody may use (`models`, `logs`, `game`, `devices`, `links`, `runtime`) only Ghost's own entries go when it holds anything else. |
 | A second run | A completed cleanup removes nothing further. |
 | An upgrade through the installer | Keeps everything (see the Windows uninstaller). |
 | macOS app run from a disk image or a translocated copy | "Move to the Trash" is not offered; drag the app to the Trash yourself. |

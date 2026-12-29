@@ -12,6 +12,7 @@
 
 use ghost_protocol::workspace::{BlockerState, FolderBlocker, FolderBlockers, FolderScope};
 
+use super::closing::Unfinished;
 use super::gitworkspaces::Reservations;
 use super::live::Doing;
 use super::stopping::StopScope;
@@ -36,11 +37,12 @@ impl SessionManager {
         all
     }
 
-    /// Holds `folders` for a quiet change: the chats there (stopped ones included) defer new
-    /// turns and starts until the returned guard is dropped. Refused, naming them, while one of
-    /// them works, or while another change holds an overlapping folder.
+    /// Holds `folders` for a quiet change that began (`_work`): the chats there (stopped ones
+    /// included) defer new turns and starts until the returned guard is dropped. Refused, naming
+    /// them, while one of them works, or while another change holds an overlapping folder.
     pub(super) async fn hold_quiet(
         &self,
+        _work: &Unfinished,
         folders: Vec<PathBuf>,
     ) -> Result<Reservations, SessionError> {
         if self.shared().is_shutting_down() {
@@ -54,9 +56,6 @@ impl SessionManager {
         let (folders, mut chats) = self.chats_in(folders).await?;
         let mut held = Reservations::quiet(Arc::clone(self.shared()));
         if !self.shared().live.hold_quietly(&folders) {
-            if self.shared().live.quiescing_now() {
-                return Err(SessionError::ShuttingDown);
-            }
             // Only a change that rewrites the folder keeps a quiet one out.
             return Err(self.quiet_busy(Vec::new(), true).await);
         }
@@ -110,11 +109,12 @@ impl SessionManager {
         SessionError::FolderBusy { message, blockers }
     }
 
-    /// Holds `folders` for an exclusive change: the agents there that are not working are
-    /// stopped first and waited for, then the folders are reserved. `except` (a chat moving
-    /// itself) is neither stopped nor reserved; `setup_chat` is reserved for its own setup.
+    /// Holds `folders` for an exclusive change that began (`work`): the agents there that are not
+    /// working are stopped first and waited for, then the folders are reserved. `except` (a chat
+    /// moving itself) is neither stopped nor reserved; `setup_chat` is reserved for its own setup.
     pub(super) async fn hold_exclusive(
         &self,
+        work: &Unfinished,
         folders: Vec<PathBuf>,
         except: Option<&str>,
         setup_chat: Option<&str>,
@@ -123,7 +123,7 @@ impl SessionManager {
         if !holders.is_empty() {
             self.stop_unless_working(StopScope::Chats(holders)).await;
         }
-        self.reserve_git_folders_with(folders, except, setup_chat)
+        self.reserve_git_folders_with(work, folders, except, setup_chat)
             .await
     }
 
@@ -143,9 +143,6 @@ impl SessionManager {
         }
         let spellings = self.spellings(folders.to_vec()).await;
         let live = &self.shared().live;
-        if live.quiescing_now() {
-            return Err(SessionError::ShuttingDown);
-        }
         let mut holders = live.holders(&spellings);
         holders.extend(also.iter().cloned());
         holders.retain(|chat| Some(chat.as_str()) != except);
@@ -404,7 +401,7 @@ pub(super) fn busy_message(blockers: &FolderBlockers, changing: bool) -> String 
 }
 
 /// `a`, `a and b`, `a, b and c`.
-fn join_and(items: &[String]) -> String {
+pub(super) fn join_and(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),

@@ -40,6 +40,8 @@
 //!     is separate from `RunState`: an agent may report itself idle, ready for the next prompt,
 //!     while such work runs. The session does not stop an agent as idle while the count is above
 //!     zero, since stopping it ends that work and what the agent would have done when it finished.
+//!     It says how many of them are plain shell commands: an agent with nothing left but those (a
+//!     server it started) does not work, and is no reason to keep Ghost open.
 //!
 //! Error text crosses raw: a driver holds no session redactor, so it puts stderr tails and the
 //! agent's error text into [`DriverError`] and [`DriverExit::Crashed`] unredacted, and never writes
@@ -327,10 +329,11 @@ pub enum DriverEvent {
     RunState {
         idle: bool,
     },
-    /// How many pieces of its own work the agent left running in the background (rule 10).
-    /// Untagged. A driver that never emits it has none.
+    /// How many pieces of its own work the agent left running in the background, and how many of
+    /// those are plain shell commands (rule 10). Untagged. A driver that never emits it has none.
     BackgroundWork {
         open: u32,
+        commands: u32,
     },
     Ready(ReadyInfo),
     /// After Ready, resolves a resume path to the authoritative native transcript id. The actor

@@ -204,11 +204,16 @@ build, an old preview build) report `disabled` and say to install from the downl
   straight to the newest. Until then the button installed whatever the last automatic check had
   found, up to four hours earlier (more on a computer that slept), so a copy behind by several
   quick releases updated, restarted and offered the next one, again and again.
-- **Installing** stops every chat's agent and closes terminals, saves drafts, confirms the store
-  is closed, then verifies again and installs. It never offers to discard unsaved work. It waits,
-  and says so, while a Git change or an agent's own update runs. Windows exits into the installer;
-  macOS and Linux restart. On Linux an AppImage replaces its own file and a deb or rpm installs
-  through `pkexec`.
+- **Installing** closes Ghost the way quitting does
+  ([native-shell.md](native-shell.md#quitting-and-restarting)): one question where a chat works or a
+  terminal of the person's is open, a wait that names what is being finished (a Git change, an
+  agent's own update, saving) and goes on by itself, and then every agent, terminal and the store
+  are closed, the package is verified again and installed. Nothing is stopped for an update that
+  then does not happen: Keep Ghost open leaves everything as it was, and the button is back. The
+  panel says before the press which chats, terminals and commands of agents end with it. When
+  something could not be saved, or the installer could not start after everything was closed, the
+  panel says so and offers Restart Ghost. Windows exits into the installer; macOS and Linux
+  restart. On Linux an AppImage replaces its own file and a deb or rpm installs through `pkexec`.
 - **The new version opens its window.** The installer on Windows, `reopen.rs` on a Mac and
   Tauri's restart on Linux start the new version with the old one's arguments, so a copy that opened
   at sign-in (`--background`) came back hidden in the tray after every update and had to be opened by
@@ -277,14 +282,17 @@ build, an old preview build) report `disabled` and say to install from the downl
 A development build never installs an update. Started with both
 `GHOST_UPDATE_TEST_MANIFEST=http://127.0.0.1:<port>/latest.json` and
 `GHOST_UPDATE_TEST_PUBLIC_KEY=<a test key>`, it reads that loopback server instead of GitHub,
-downloads the package it names from the same port, and verifies it against that key; Update and
-restart then says the package was verified and not installed. Any other address, or either
-variable alone, leaves updates off. A released build ignores both variables.
+downloads the package it names from the same port, and verifies it against that key. Update and
+restart then goes the whole way: it asks, waits, stops everything and closes the store as an update
+does, checks the package again, installs nothing, and opens the same build again. Any other address,
+or either variable alone, leaves updates off. A released build ignores both variables.
 
 `apps/desktop/scripts/check-app-update.mjs` checks the button and its panel in Chromium and WebKit
-against a synthetic updater, including a release that came out after the button appeared and one
-that came out after its package was downloaded. `apps/desktop/scripts/check-whats-new.mjs` checks
-the What's new card against the changelog the build carries.
+against a synthetic updater, including a release that came out after the button appeared, one that
+came out after its package was downloaded, an update that waits for a commit, one that was kept from
+happening and one that could not save. `apps/desktop/scripts/check-quit.mjs` checks the dialog Ghost
+asks and waits with. `apps/desktop/scripts/check-whats-new.mjs` checks the What's new card against
+the changelog the build carries.
 
 ### Staging
 

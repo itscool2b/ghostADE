@@ -79,11 +79,8 @@ impl SessionManager {
         policy: Option<Policy>,
     ) -> Result<bool, SessionError> {
         let _organization = self.shared().organization.exclusive().await;
-        let _maintenance = self
-            .shared()
-            .live
-            .try_maintenance()
-            .ok_or(SessionError::ShuttingDown)?;
+        // Ghost never waits for a cleanup of its own: it goes on another time.
+        self.shared().may_begin()?;
         if self
             .shared()
             .agent_terminals()

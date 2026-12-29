@@ -340,7 +340,7 @@ pub fn paint_appearance(
     if !opaque {
         let dark = matches!(theme, tauri::Theme::Dark);
         let holder = window.clone();
-        let asked = window.run_on_main_thread(move || {
+        let asked = crate::watchdog::on_window(window.app_handle(), "material", move || {
             if let Ok(content) = holder.ns_view() {
                 material::stays_dark(content, dark);
             }
@@ -714,9 +714,14 @@ pub fn show_main_once(app: &AppHandle, once: &ShowOnce) -> Result<bool, AppError
     }
 }
 
-/// Brings the main window forward: a second launch of the app lands here.
+/// Brings the main window forward: a second launch of the app lands here, as do the Dock, the tray
+/// and a notification. While everything stops there is no window to show, so Ghost opens again as
+/// soon as it has closed.
 pub fn focus_main(app: &AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
+        if state.quit.wants_again() {
+            return;
+        }
         state.window_shown.claim();
     }
     if let Some(window) = app.get_webview_window(MAIN_WINDOW)

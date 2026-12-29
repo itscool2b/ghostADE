@@ -445,7 +445,7 @@ impl ChatActor {
             && self.controls_idle()
             && self.idles_but_shown()
             && self.in_flight.is_empty()
-            && self.quiet_holds.is_empty()
+            && !self.held()
             && self.terminal_request.is_none()
             && self.pending_start.is_none()
             && !self.account_restart

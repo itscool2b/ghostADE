@@ -45,6 +45,7 @@ pub(crate) mod factory;
 pub mod game_service;
 pub mod gitworkspaces;
 pub mod ids;
+pub mod journal;
 pub mod launch_cache;
 pub mod memory_service;
 pub mod mobile_service;

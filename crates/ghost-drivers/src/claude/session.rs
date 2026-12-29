@@ -1,6 +1,6 @@
 //! One task owns control correlation, events and shutdown. Event backpressure pauses stdout but
 //! never blocks incoming commands or the process shutdown chain.
-use super::{translate, wire};
+use super::{tasks, translate, wire};
 use crate::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
     FileRewindResult, LoggedCommand, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup,
@@ -11,6 +11,7 @@ use ghost_process::{
     ShutdownPlan, SpawnSpec, StdoutItem,
 };
 use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigValue};
+use ghost_protocol::tasks::TaskKind;
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, CHOICE_CHARS, Capabilities, ErrorKind, GhostEvent,
     LimitKind, LimitSeverity, LimitWindow, NoticeLevel, PermissionOption, PermissionOptionKind,
@@ -474,8 +475,9 @@ struct Session {
     init: Value,
     ready: bool,
     idle: bool,
-    /// Background tasks Claude Code last listed as open (`background_tasks_changed`).
-    background: u32,
+    /// Background tasks Claude Code last listed as open (`background_tasks_changed`), and how many
+    /// of them are shell commands.
+    background: (u32, u32),
     turn: Option<String>,
     model: String,
     observed_model: Option<String>,
@@ -1884,12 +1886,20 @@ impl Session {
         // the command, and what Claude would have done when it finished, end with it.
         if frame["type"] == "system"
             && frame["subtype"] == "background_tasks_changed"
-            && let Some(tasks) = frame["tasks"].as_array()
+            && let Some(listed) = frame["tasks"].as_array()
         {
-            let open = u32::try_from(tasks.len()).unwrap_or(u32::MAX);
-            if open != self.background {
-                self.background = open;
-                self.outbox.push_back(DriverEvent::BackgroundWork { open });
+            let count = |tasks: usize| u32::try_from(tasks).unwrap_or(u32::MAX);
+            let open = count(listed.len());
+            let commands = count(
+                listed
+                    .iter()
+                    .filter(|task| tasks::kind(task) == TaskKind::Command)
+                    .count(),
+            );
+            if (open, commands) != self.background {
+                self.background = (open, commands);
+                self.outbox
+                    .push_back(DriverEvent::BackgroundWork { open, commands });
             }
         }
         if frame["type"] == "system" && frame["subtype"] == "commands_changed" {
@@ -2262,7 +2272,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         init: Value::Null,
         ready: false,
         idle: false,
-        background: 0,
+        background: (0, 0),
         turn: None,
         model: "default".into(),
         observed_model: None,

@@ -12,10 +12,10 @@
 //! session that did not close the database is followed by a background integrity check
 //! ([`integrity`]).
 //!
-//! Quitting ([`sessions::run_quit`]): the first exit request of any kind (the last window closing,
-//! Quit in the menu, a signal, a smoke run's verdict) is prevented while every agent stops, the
-//! store commits and closes, and the registry file goes; then the app exits with the code it was
-//! asked for. `RunEvent::Exit` is the synchronous last resort ([`state::AppState::at_exit`]).
+//! Closing ([`quit`]): the first exit request of any kind (the last window closing, Quit in the menu,
+//! a signal, a smoke run's verdict) is prevented while every agent stops, the store commits and
+//! closes, and everything else ends; then the app exits with the code it was asked for.
+//! `RunEvent::Exit` is the synchronous last resort ([`quit::at_exit`]).
 
 pub mod agent_account_commands;
 pub mod agent_installation_commands;
@@ -66,6 +66,7 @@ pub mod processes;
 pub mod profile_commands;
 pub mod project_env_commands;
 pub mod project_tools;
+pub mod quit;
 pub mod remote;
 mod remote_callback;
 #[cfg(any(target_os = "macos", all(unix, test)))]
@@ -84,6 +85,7 @@ pub mod theme_colors;
 pub mod uninstall;
 pub mod updater;
 pub mod usage_count;
+pub mod watchdog;
 pub mod whats_new;
 pub mod window;
 pub mod workspace_commands;
@@ -103,7 +105,6 @@ use tauri::{Manager, RunEvent, Webview, WindowEvent};
 
 use crate::glass::{GlassEffect, GlassPlan};
 use crate::launch::LaunchOptions;
-use crate::sessions::{AppQuitHost, ExitRequest};
 use crate::state::AppState;
 
 /// Log filter when `RUST_LOG` is unset.
@@ -135,6 +136,7 @@ pub fn run() {
     // Smoke runs and launches with their own data folder skip it (see `single_instance`).
     if launch.single_instance() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let _doing = watchdog::doing("second_start");
             // The data cleanup (an uninstall) asks this copy to quit: stop agents and terminals
             // without another question, since uninstalling is the answer.
             if uninstall::is_quit_request(&args) {
@@ -186,7 +188,7 @@ pub fn run() {
         .manage(legal_check::Published::default())
         .manage(ghost_account::Account::default())
         .on_page_load(on_page_load)
-        .invoke_handler(commands.invoke_handler())
+        .invoke_handler(watchdog::marked(commands.invoke_handler()))
         .setup(move |app| {
             setup(app, launch);
             // Never an error: see `setup`.
@@ -266,12 +268,16 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     let rt = tauri::async_runtime::handle().inner().clone();
     let chats = sessions::start_chats(&mut booted, &version, &rt, sessions::Outside::real);
     let state = AppState::new(booted, chats, &os, glass, launch, version);
-    // This start is the restart of an update the person just installed: the installer starts the
-    // new version with the old one's arguments, `--background` included (updater.rs).
-    let after_update =
-        smoke.is_none() && state.data_dir().is_some_and(updater::restarted_by_update);
+    // The person asked for this start a moment ago, by installing an update or by opening Ghost
+    // while it closed: it has the arguments of the copy before it, `--background` included.
+    let asked_for = smoke.is_none() && state.data_dir().is_some_and(quit::opens_its_window);
+    if smoke_exit {
+        // Nobody is there to answer a question before a smoke run's exit.
+        state.quit.confirm_ahead();
+    }
     let shown = Arc::clone(&state.window_shown);
     let reported = Arc::clone(&state.smoke_reported);
+    #[cfg(unix)]
     let quit = Arc::clone(&state.quit);
     let clones =
         ghost_core::cloning::Clones::new(state.data_dir().map(std::path::Path::to_path_buf));
@@ -299,21 +305,20 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     memory_commands::forward_changes(app.handle());
     coordinator_commands::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());
+    watchdog::start(app.handle().clone());
 
     #[cfg(unix)]
     {
-        let host = sessions::AppSignals {
+        let host = quit::AppSignals {
             app: app.handle().clone(),
         };
         rt.spawn(async move {
-            match sessions::SignalListener::new() {
+            match quit::SignalListener::new() {
                 Ok(listener) => listener.run(quit, host).await,
                 Err(error) => tracing::warn!(%error, "could not listen for quit signals"),
             }
         });
     }
-    #[cfg(not(unix))]
-    drop(quit);
 
     // Opened at sign-in (login_start): the window stays hidden until the tray icon, the Dock or
     // another launch opens it, and its page knows it is not seen. The restart of an update opens
@@ -322,7 +327,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     // earlier version installed.
     if login_start::in_background(&args)
         && smoke.is_none()
-        && !after_update
+        && !asked_for
         && login_start::started_by_shell()
     {
         shown.claim();
@@ -390,6 +395,7 @@ fn create_window(
 /// A page that starts loading has new channel callbacks: every subscription of its webview goes,
 /// or the frames for the old callbacks would be lost.
 fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
+    let _doing = watchdog::doing("page_load");
     let Some(state) = webview.try_state::<AppState>() else {
         return;
     };
@@ -415,6 +421,18 @@ fn on_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
 }
 
 fn on_event(app: &tauri::AppHandle, event: RunEvent) {
+    let _doing = match &event {
+        RunEvent::WindowEvent { event, .. } => Some(match event {
+            WindowEvent::CloseRequested { .. } => "window_close",
+            WindowEvent::ThemeChanged(_) => "window_theme",
+            WindowEvent::ScaleFactorChanged { .. } => "window_scale",
+            _ => "window_event",
+        }),
+        RunEvent::ExitRequested { .. } => Some("exit_requested"),
+        RunEvent::Exit => Some("exit"),
+        _ => None,
+    }
+    .map(watchdog::doing);
     match event {
         RunEvent::WindowEvent {
             label,
@@ -440,7 +458,7 @@ fn on_event(app: &tauri::AppHandle, event: RunEvent) {
             has_visible_windows: false,
             ..
         } => window::focus_main(app),
-        RunEvent::ExitRequested { code, api, .. } => on_exit_requested(app, code, &api),
+        RunEvent::ExitRequested { code, api, .. } => quit::on_exit_requested(app, code, &api),
         RunEvent::WindowEvent {
             label,
             event: WindowEvent::Focused(true),
@@ -460,102 +478,25 @@ fn on_event(app: &tauri::AppHandle, event: RunEvent) {
             event: WindowEvent::CloseRequested { api, .. },
             ..
         } if label == window::MAIN_WINDOW => {
-            if let Some(state) = app.try_state::<AppState>() {
-                state.dictation.finish_all();
-                state.speech.stop_all();
-            }
-            if native_shell::close_to_tray(app) {
+            let Some(state) = app.try_state::<AppState>() else {
+                return;
+            };
+            if state.quit.is_leaving() && !state.quit.is_done() {
+                // Ghost closes already, and what it still asks or says stands in this window.
                 api.prevent_close();
                 return;
             }
-            if let Some(state) = app.try_state::<AppState>()
-                && state.chats().is_some()
-                && !state.quit.is_done()
-            {
+            state.dictation.finish_all();
+            state.speech.stop_all();
+            if native_shell::close_to_tray(app) {
+                api.prevent_close();
+            } else if state.chats().is_some() && !state.quit.is_done() {
                 api.prevent_close();
                 app.exit(0);
             }
         }
-        RunEvent::Exit => {
-            // The browser's pages close before the window they live in.
-            browser::shutdown(app);
-            // Its emulators save their state and stop; none outlives the app.
-            mobile::shutdown(app);
-            // No game outlives the app either.
-            game::shutdown(app);
-            remote::shutdown(app);
-            if let Some(clones) = app.try_state::<Arc<ghost_core::cloning::Clones>>() {
-                clones.cancel_all();
-            }
-            if let Some(shell) = app.try_state::<Arc<native_shell::NativeShell>>() {
-                shell.shutdown();
-            }
-            if let Some(state) = app.try_state::<AppState>() {
-                state.at_exit();
-            }
-        }
+        RunEvent::Exit => quit::at_exit(app),
         _ => {}
-    }
-}
-
-/// Every first exit request, whatever its code or cause, runs the quit flow on a Tauri task; the
-/// flow's own exit request passes.
-fn on_exit_requested(app: &tauri::AppHandle, code: Option<i32>, api: &tauri::ExitRequestApi) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    if state.chats().is_none() && !state.app_info().profile_switching {
-        // Startup failed before the chats started: there is nothing to stop.
-        return;
-    }
-    match state.quit.on_exit_requested() {
-        ExitRequest::Allow => {}
-        ExitRequest::Wait => api.prevent_exit(),
-        ExitRequest::StartQuit => {
-            api.prevent_exit();
-            // What is being said goes into its draft, which the flow saves before it asks anything.
-            state.dictation.finish_all();
-            state.speech.stop_all();
-            state.terminals.close_non_project();
-            if let Some(clones) = app.try_state::<Arc<ghost_core::cloning::Clones>>() {
-                clones.cancel_all();
-            }
-            // The last window closing asks without a code; that is a normal quit.
-            let code = code.unwrap_or(0);
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let flow = tauri::async_runtime::spawn(quit(app.clone(), code));
-                if let Err(error) = flow.await {
-                    // Without this the app could never exit: every later request would wait for
-                    // a flow that is gone. `RunEvent::Exit` still kills and closes what is left.
-                    tracing::error!(%error, "the quit flow failed; exiting anyway");
-                    if let Some(state) = app.try_state::<AppState>() {
-                        state.quit.abandon();
-                    }
-                    app.exit(code);
-                }
-            });
-        }
-    }
-}
-
-/// The quit flow with the app's window, dialog and chat runtime.
-async fn quit(app: tauri::AppHandle, code: i32) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let _transition = state.transition.lock().await;
-    if let Some(chats) = state.chats() {
-        let host = AppQuitHost {
-            app: &app,
-            chats: &chats,
-        };
-        sessions::run_quit(&state.quit, &host, code).await;
-    } else {
-        // A pending unlock stopped before publishing a runtime. The transition is finished and
-        // there is no owned store left to drain.
-        state.quit.abandon();
-        app.exit(code);
     }
 }
 

@@ -374,18 +374,15 @@ impl SessionManager {
         }))
     }
 
-    /// Why a terminal could not hold its folder, named: a change rewriting the folder, or the app
-    /// pausing new work for an update, a profile switch or a folder move.
+    /// Why a terminal could not hold its folder: Ghost is about to close, or a change rewrites the
+    /// folder.
     fn folder_use_refused(&self, then: &str) -> SessionError {
-        invalid(if self.shared().live.quiescing_now() {
-            format!(
-                "Ghost is pausing new work to install an update, switch profile or move a chat's folder. Once that finishes, {then} again."
-            )
-        } else {
-            format!(
+        match self.shared().may_begin() {
+            Err(error) => error,
+            Ok(()) => invalid(format!(
                 "This folder is being changed (a worktree removed, moved or restored, or changes reverted). Once that finishes, {then} again."
-            )
-        })
+            )),
+        }
     }
 
     /// The chat's folder as project tools use it: canonical, a folder, on this device.
@@ -636,10 +633,11 @@ impl SessionManager {
             .rt
             .spawn(async move {
                 let _admission = admission;
+                let work = manager.begin(WorkKind::GitStart, Of::Chat(chat_id.clone()))?;
                 let (_organization, _) = manager.hold_chat_folder(&chat_id, &[]).await?;
                 let chat = manager.git_chat(&chat_id).await?;
                 let _reservation = manager
-                    .hold_exclusive(vec![chat.folder.clone()], None, None)
+                    .hold_exclusive(&work, vec![chat.folder.clone()], None, None)
                     .await?;
                 manager
                     .worktrees()?

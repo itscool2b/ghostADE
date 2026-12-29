@@ -131,7 +131,8 @@ impl Report {
 /// Names Ghost creates directly in a data folder, by this version or an earlier one (the
 /// account and configuration-switch files are from when Ghost had accounts). In a folder
 /// chosen with `GHOST_DATA_DIR` only these go (with their `.corrupt-*` copies and
-/// `.<name>.tmp-*` debris), since that folder may hold other things.
+/// `.<name>.tmp-*` debris) and what is Ghost's in [`COMMON_FOLDERS`], since that folder may
+/// hold other things.
 pub const DATA_ENTRIES: &[&str] = &[
     "device.json",
     "state.json",
@@ -149,6 +150,38 @@ pub const DATA_ENTRIES: &[&str] = &[
     ".config-profile-transition.lock",
     "EBWebView",
     ".window-state.json",
+    "remote.json",
+    "door.json",
+    "whats-new.json",
+    "counted.json",
+    "update-restart.json",
+];
+
+/// Folders Ghost makes in a data folder under names anybody may use, each with what tells
+/// Ghost's own entries in it. Such a folder goes whole when nothing else is in it; else only
+/// Ghost's entries do.
+const COMMON_FOLDERS: &[(&str, fn(&str) -> bool)] = &[
+    ("devices", |name| matches!(name, "android" | "ios")),
+    ("game", |name| {
+        matches!(
+            name,
+            "chats.json" | "chats.json.new" | "exporter" | "exports" | "godot" | "templates"
+        )
+    }),
+    ("links", |name| {
+        name.ends_with(".link") || name.ends_with(".link.new")
+    }),
+    ("logs", |name| {
+        name.strip_prefix("ghost.")
+            .and_then(|rest| rest.strip_suffix("log"))
+            .is_some_and(|number| {
+                number
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || byte == b'.')
+            })
+    }),
+    ("models", |name| name == "dictation"),
+    ("runtime", |name| matches!(name, "node" | "npm")),
 ];
 
 /// Looks at what a cleanup over `targets` would remove. Changes nothing, and runs only read-only
@@ -271,31 +304,60 @@ pub fn agent_account_ids(plan: &Plan) -> Vec<String> {
     ids
 }
 
-/// The entries Ghost made directly in `root`, by [`DATA_ENTRIES`].
+/// The entries Ghost made in `root`, by [`DATA_ENTRIES`] and [`COMMON_FOLDERS`].
 pub fn data_entries(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    let mut found: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| is_data_entry(&entry.file_name().to_string_lossy()))
-        .map(|entry| entry.path())
-        .collect();
+    let mut found = Vec::new();
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if DATA_ENTRIES.iter().any(|known| is_named(&name, known)) {
+            found.push(entry.path());
+        } else if let Some((_, ours)) = COMMON_FOLDERS.iter().find(|(known, _)| name == *known) {
+            found.extend(common_folder(&entry.path(), *ours));
+        }
+    }
     found.sort();
     found
 }
 
-fn is_data_entry(name: &str) -> bool {
-    DATA_ENTRIES.iter().any(|known| {
-        name == *known
-            || name
-                .strip_prefix(known)
-                .is_some_and(|rest| rest.starts_with(".corrupt-"))
-            || name
-                .strip_prefix('.')
-                .and_then(|rest| rest.strip_prefix(known))
-                .is_some_and(|rest| rest.starts_with(".tmp-"))
-    })
+/// What goes of a folder with a name anybody may use: all of it, or only Ghost's entries where it
+/// holds something else too. A link to such a folder goes as a link or stays as it is, since
+/// nothing here reaches through one.
+fn common_folder(path: &Path, ours: fn(&str) -> bool) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return Vec::new();
+    };
+    // An entry that cannot be read is somebody else's as far as anybody can tell.
+    let mut own = Vec::new();
+    let mut all = true;
+    for entry in entries {
+        match entry {
+            Ok(entry) if ours(&entry.file_name().to_string_lossy()) => own.push(entry.path()),
+            _ => all = false,
+        }
+    }
+    if all {
+        vec![path.to_path_buf()]
+    } else if std::fs::symlink_metadata(path).is_ok_and(|meta| !remove::is_link(&meta)) {
+        own
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether `name` is `known`, the copy of it that was set aside as damaged, or what a write of it
+/// left behind.
+fn is_named(name: &str, known: &str) -> bool {
+    name == known
+        || name
+            .strip_prefix(known)
+            .is_some_and(|rest| rest.starts_with(".corrupt-"))
+        || name
+            .strip_prefix('.')
+            .and_then(|rest| rest.strip_prefix(known))
+            .is_some_and(|rest| rest.starts_with(".tmp-"))
 }
 
 /// The updater's downloads (`Ghost-<version>-updater-*`, named after the product, which the

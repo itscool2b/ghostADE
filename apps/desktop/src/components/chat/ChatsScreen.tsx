@@ -20,7 +20,6 @@ import type {
 import {
   type AgentUpdate,
   availableUpdates,
-  chatsWorking,
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
@@ -764,9 +763,7 @@ export function ChatsScreen({
           onSettings={onSettings}
           ghostAway={touring.out}
           finished={finished}
-          update={
-            updates ? <AppUpdate api={updates} working={chatsWorking(snapshot.chats)} /> : undefined
-          }
+          update={updates ? <AppUpdate api={updates} /> : undefined}
           remote={onRemote ? <RemoteLight api={remote} onOpen={onRemote} /> : undefined}
           notifications={
             <Notifications

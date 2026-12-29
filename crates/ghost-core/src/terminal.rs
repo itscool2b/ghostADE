@@ -1,6 +1,7 @@
 //! Ephemeral terminal ownership. No output, input or exit state is written to the chat store.
 //! A caller reserves a page-owned slot before asynchronous preparation, so reload/close also
 //! cancels a launch that has not produced a process yet.
+use crate::session::Unfinished;
 use ghost_process::{
     ByteSink, SpawnSpec, Spawner,
     pty::{PtyControl, PtyOutput, PtySize},
@@ -10,7 +11,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -30,11 +31,19 @@ pub const MAX_CHAT_TERMINALS: usize = 8;
 pub const MAX_PROJECT_TERMINALS: usize = 8;
 const MAX_INPUT: usize = 16 * 1024;
 const READ_WAIT: Duration = Duration::from_secs(20);
+/// Installers and worktree setups are ended after this long.
+const WORK_LIMIT: Duration = Duration::from_secs(600);
+/// How long a process that was told to end is still called unfinished.
+const ENDING: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TerminalError {
     #[error("This terminal is closed or belongs to another window.")]
     Closed,
+    #[error(
+        "Ghost is about to close, restart or switch profiles, so nothing new begins. Try again once that is over."
+    )]
+    Closing,
     #[error("A terminal is already open in this window.")]
     AlreadyOpen,
     #[error("Close another terminal before opening one.")]
@@ -120,6 +129,13 @@ impl Slot {
             TerminalError::Closed
         }
     }
+    /// Whether something runs in it, or is about to.
+    fn open(&self) -> bool {
+        !*self.canceled.borrow()
+            && lock(&self.running)
+                .as_ref()
+                .is_none_or(|running| running.control.try_exited().is_none())
+    }
     fn cancel(&self) {
         self.canceled.send_replace(true);
         lock(&self.pending_setup).take();
@@ -144,18 +160,42 @@ impl Drop for Slot {
 struct Inner {
     slots: Mutex<HashMap<String, Arc<Slot>>>,
     stopped: AtomicBool,
-    quiescing: AtomicBool,
+    /// How many [`HeldTerminals`] live. Changed and asked under the lock of `slots`.
+    held: AtomicUsize,
+    /// Processes started here whose end nobody has seen yet.
+    ending: Arc<watch::Sender<usize>>,
     cleanup_guards: Mutex<Vec<Box<dyn Send + Sync>>>,
 }
 
-/// Blocks new terminal reservations without canceling any existing terminal.
-pub struct IdleTerminalGuard<'a>(&'a Inner);
+/// While one lives, no terminal opens; those that are open go on. The other half of the gate Ghost
+/// closes before it quits, restarts or switches profiles (`session/closing.rs`).
+#[must_use = "dropping it lets terminals open again"]
+pub struct HeldTerminals(Terminals);
 
-impl Drop for IdleTerminalGuard<'_> {
+impl Drop for HeldTerminals {
     fn drop(&mut self) {
-        self.0.quiescing.store(false, Ordering::Release);
+        let _slots = lock(&self.0.0.slots);
+        self.0.0.held.fetch_sub(1, Ordering::AcqRel);
     }
 }
+
+/// Counted from a process's start until its end was seen or given up.
+struct Ending(Arc<watch::Sender<usize>>);
+
+impl Ending {
+    fn of(terminals: &Terminals) -> Ending {
+        let count = Arc::clone(&terminals.0.ending);
+        count.send_modify(|count| *count += 1);
+        Ending(count)
+    }
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.send_modify(|count| *count -= 1);
+    }
+}
+
 impl Drop for Inner {
     fn drop(&mut self) {
         for slot in lock(&self.slots).values() {
@@ -207,50 +247,18 @@ impl TerminalTicket {
         }
         Ok(self.pending())
     }
-    /// A setup launch owns the caller's folder reservations through process cleanup. Startup
-    /// continues in an owned task if the IPC future disappears; its ticket still responds to Close.
-    pub async fn start_guarded(
-        self,
-        spawner: Arc<Spawner>,
-        spec: SpawnSpec,
-        size: PtySize,
-        guard: Box<dyn Send + Sync>,
-    ) -> Result<String, TerminalError> {
-        tokio::spawn(self.start_guarded_owned(
-            spawner,
-            spec,
-            size,
-            guard,
-            Some(Duration::from_secs(600)),
-            None,
-        ))
-        .await
-        .map_err(|_| TerminalError::Start("Setup startup ended unexpectedly.".into()))?
-    }
-
-    /// An agent's own interactive program, opened from Customize to change its settings. A person
-    /// works in it, so it has no ten-minute setup deadline: `limit` only ends one left open.
-    pub async fn start_native(
-        self,
-        spawner: Arc<Spawner>,
-        spec: SpawnSpec,
-        size: PtySize,
-        guard: Box<dyn Send + Sync>,
-        limit: Duration,
-    ) -> Result<String, TerminalError> {
-        tokio::spawn(self.start_guarded_owned(spawner, spec, size, guard, Some(limit), None))
-            .await
-            .map_err(|_| TerminalError::Start("The program's startup ended unexpectedly.".into()))?
-    }
-
-    /// Reports setup completion from the process owner after confirmed cleanup. Dropping this
-    /// sender on any launch error leaves the persisted attempt failed, never successful.
+    /// A setup launch owns the caller's folder reservations (`guard`) through process cleanup, and
+    /// says that it is unfinished (`work`) until then. Startup continues in an owned task if the IPC
+    /// future disappears; its ticket still responds to Close. `completion` hears how it went after
+    /// confirmed cleanup. Dropping this sender on any launch error leaves the persisted attempt
+    /// failed, never successful.
     pub async fn start_setup(
         self,
         spawner: Arc<Spawner>,
         spec: SpawnSpec,
         size: PtySize,
         guard: Box<dyn Send + Sync>,
+        work: Arc<Unfinished>,
         completion: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     ) -> Result<String, TerminalError> {
         tokio::spawn(self.start_guarded_owned(
@@ -258,7 +266,8 @@ impl TerminalTicket {
             spec,
             size,
             guard,
-            Some(Duration::from_secs(600)),
+            work,
+            Some(WORK_LIMIT),
             completion,
         ))
         .await
@@ -278,17 +287,22 @@ impl TerminalTicket {
         if self.slot.pool != Pool::Project {
             return Err(TerminalError::NotProject);
         }
-        tokio::spawn(self.start_guarded_owned(spawner, spec, size, guard, None, None))
+        tokio::spawn(self.start_guarded_owned(spawner, spec, size, guard, (), None, None))
             .await
             .map_err(|_| TerminalError::Start("Terminal startup ended unexpectedly.".into()))?
     }
 
+    /// `guard` is let go only when all of the process is known to be gone. `work`, what Ghost waits
+    /// for before it closes, ends with the process whatever is known of it: a shell whose end
+    /// nobody can confirm must not keep Ghost open.
+    #[allow(clippy::too_many_arguments)]
     async fn start_guarded_owned(
         mut self,
         spawner: Arc<Spawner>,
         spec: SpawnSpec,
         size: PtySize,
         guard: Box<dyn Send + Sync>,
+        work: impl Send + 'static,
         limit: Option<Duration>,
         completion: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     ) -> Result<String, TerminalError> {
@@ -303,14 +317,16 @@ impl TerminalTicket {
         let mut canceled = self.slot.canceled.subscribe();
         let slot = Arc::downgrade(&self.slot);
         let terminals = self.terminals.clone();
+        let ending = Ending::of(&terminals);
         self.slot.cleanup.send_replace(None);
         // This monitor is independent of output consumption, window lifetime and IPC cancellation.
         tokio::spawn(async move {
+            let _ending = ending;
             let failure = tokio::select! {
                 biased;
                 _=canceled.wait_for(|value|*value)=>Some("Setup was canceled when its terminal closed. Retry setup.".to_owned()),
                 _=control.exited()=>None,
-                _=async {match limit {Some(limit)=>tokio::time::sleep(limit).await,None=>std::future::pending().await}}=>{
+                _=passed(limit)=>{
                     if let Some(slot)=slot.upgrade(){slot.setup_timed_out.store(true,Ordering::Release);}
                     control.kill();
                     Some("Setup timed out after ten minutes. Retry setup.".to_owned())
@@ -338,6 +354,7 @@ impl TerminalTicket {
                 };
                 let _ = completion.send(result);
             }
+            drop(work);
         });
         let mut running = lock(&self.slot.running);
         if *self.slot.canceled.borrow() {
@@ -368,13 +385,17 @@ impl TerminalTicket {
         self.committed = true;
         self.id.clone()
     }
+    /// A program the person works in: a sign-in, an agent's own settings, its chat.
     pub async fn start(
         self,
         spawner: &Spawner,
         spec: SpawnSpec,
         size: PtySize,
     ) -> Result<String, TerminalError> {
-        self.start_with_limit(spawner, spec, size, None).await
+        if self.terminals.0.held.load(Ordering::Acquire) > 0 {
+            return Err(TerminalError::Closing);
+        }
+        self.start_with_limit(spawner, spec, size, None, ()).await
     }
 
     /// An installer is bounded even when the renderer stops polling. Login keeps its existing
@@ -384,9 +405,22 @@ impl TerminalTicket {
         spawner: &Spawner,
         spec: SpawnSpec,
         size: PtySize,
+        work: Unfinished,
     ) -> Result<String, TerminalError> {
-        self.start_with_limit(spawner, spec, size, Some(Duration::from_secs(600)))
+        self.start_with_limit(spawner, spec, size, Some(WORK_LIMIT), work)
             .await
+    }
+
+    /// An agent's own update. The person may have to answer it, so it has no limit; Ghost waits
+    /// for it before it closes.
+    pub async fn start_update(
+        self,
+        spawner: &Spawner,
+        spec: SpawnSpec,
+        size: PtySize,
+        work: Unfinished,
+    ) -> Result<String, TerminalError> {
+        self.start_with_limit(spawner, spec, size, None, work).await
     }
 
     async fn start_with_limit(
@@ -395,6 +429,7 @@ impl TerminalTicket {
         spec: SpawnSpec,
         size: PtySize,
         limit: Option<Duration>,
+        work: impl Send + 'static,
     ) -> Result<String, TerminalError> {
         if *self.slot.canceled.borrow() {
             return Err(TerminalError::Closed);
@@ -407,22 +442,30 @@ impl TerminalTicket {
         if *self.slot.canceled.borrow() {
             return Err(TerminalError::Closed);
         }
-        if let Some(limit) = limit {
-            let slot = Arc::downgrade(&self.slot);
-            let control = process.control.clone();
-            tokio::spawn(async move {
-                tokio::select! {
-                    biased;
-                    _ = control.exited() => {},
-                    _ = tokio::time::sleep(limit) => {
-                        if let Some(slot) = slot.upgrade() {
-                            slot.timed_out.store(true, Ordering::Release);
-                            slot.cancel();
-                        }
+        let slot = Arc::downgrade(&self.slot);
+        let control = process.control.clone();
+        let mut canceled = self.slot.canceled.subscribe();
+        let ending = Ending::of(&self.terminals);
+        tokio::spawn(async move {
+            let _ending = ending;
+            let ended = tokio::select! {
+                biased;
+                _ = control.exited() => true,
+                _ = canceled.wait_for(|value| *value) => false,
+                _ = passed(limit) => {
+                    if let Some(slot) = slot.upgrade() {
+                        slot.timed_out.store(true, Ordering::Release);
+                        slot.cancel();
                     }
+                    false
                 }
-            });
-        }
+            };
+            if !ended {
+                control.kill();
+                let _ = tokio::time::timeout(ENDING, control.exited()).await;
+            }
+            drop(work);
+        });
         *running = Some(Arc::new(Running {
             input: process.input,
             output: AsyncMutex::new(process.output),
@@ -434,17 +477,37 @@ impl TerminalTicket {
 }
 
 impl Terminals {
-    /// Only succeeds with no reserved or running terminal. Uses the reservation lock so a new
-    /// login cannot slip between the idle check and an application update.
-    pub fn try_quiesce_when_idle(&self) -> Option<IdleTerminalGuard<'_>> {
-        let slots = lock(&self.0.slots);
-        if !slots.is_empty()
-            || self.0.stopped.load(Ordering::Acquire)
-            || self.0.quiescing.swap(true, Ordering::AcqRel)
-        {
-            return None;
-        }
-        Some(IdleTerminalGuard(&self.0))
+    /// Lets no terminal open until the returned guard is dropped. Those that are open go on.
+    pub fn hold(&self) -> HeldTerminals {
+        let _slots = lock(&self.0.slots);
+        self.0.held.fetch_add(1, Ordering::AcqRel);
+        HeldTerminals(self.clone())
+    }
+
+    /// The person's own terminals in the docked panel in which something runs, or is about to.
+    pub fn open_projects(&self) -> usize {
+        self.open_in(Pool::Project)
+    }
+
+    /// Terminals for a sign-in, an installation, an agent's update or its settings in which
+    /// something runs, or is about to.
+    pub fn open_vendors(&self) -> usize {
+        self.open_in(Pool::Vendor)
+    }
+
+    fn open_in(&self, pool: Pool) -> usize {
+        lock(&self.0.slots)
+            .values()
+            .filter(|slot| slot.pool == pool && slot.open())
+            .count()
+    }
+
+    /// Waits until every process started here has ended, at most `limit`. Says whether all did.
+    pub async fn ended(&self, limit: Duration) -> bool {
+        let mut ending = self.0.ending.subscribe();
+        tokio::time::timeout(limit, ending.wait_for(|count| *count == 0))
+            .await
+            .is_ok()
     }
 
     /// A sign-in or installation terminal: one per window.
@@ -464,16 +527,18 @@ impl Terminals {
         self.reserve_in(owner, Pool::Chat)
     }
 
-    /// A project shell for the docked panel: several per window, bounded across the app. Quit
-    /// preflight keeps these until the user confirms, like every project shell.
+    /// A project shell for the docked panel: several per window, bounded across the app.
     pub fn reserve_project(&self, owner: &str) -> Result<TerminalTicket, TerminalError> {
         self.reserve_in(owner, Pool::Project)
     }
 
     fn reserve_in(&self, owner: &str, pool: Pool) -> Result<TerminalTicket, TerminalError> {
         let mut slots = lock(&self.0.slots);
-        if self.0.stopped.load(Ordering::Acquire) || self.0.quiescing.load(Ordering::Acquire) {
+        if self.0.stopped.load(Ordering::Acquire) {
             return Err(TerminalError::Closed);
+        }
+        if self.0.held.load(Ordering::Acquire) > 0 {
+            return Err(TerminalError::Closing);
         }
         let members: Vec<&Arc<Slot>> = slots.values().filter(|slot| slot.pool == pool).collect();
         match pool {
@@ -664,35 +729,21 @@ impl Terminals {
             }
         });
     }
+    /// Ends every terminal for good: Ghost closes.
     pub fn stop_all(&self) {
-        self.0.stopped.store(true, Ordering::Release);
-        self.close_all();
-    }
-    pub fn close_all(&self) {
         let mut slots = lock(&self.0.slots);
+        self.0.stopped.store(true, Ordering::Release);
         for slot in slots.values() {
             slot.cancel();
         }
         slots.clear();
     }
+}
 
-    /// Preserve general shells until quit is confirmed. Existing bounded setup/vendor shutdown
-    /// can finish before that question without leaving file mutations behind.
-    pub fn close_non_project(&self) {
-        self.close_where(|pool| pool != Pool::Project);
-    }
-    pub fn close_projects(&self) {
-        self.close_where(|pool| pool == Pool::Project);
-    }
-    fn close_where(&self, close: impl Fn(Pool) -> bool) {
-        lock(&self.0.slots).retain(|_, slot| {
-            if close(slot.pool) {
-                slot.cancel();
-                false
-            } else {
-                true
-            }
-        });
+async fn passed(limit: Option<Duration>) {
+    match limit {
+        Some(limit) => tokio::time::sleep(limit).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -719,9 +770,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let terminals = Terminals::default();
         let released = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
         let ticket = terminals.reserve("setup").unwrap();
         let id = ticket
-            .start_guarded(
+            .start_guarded_owned(
                 Spawner::new(
                     LeftoverRegistry::disabled(),
                     tokio::runtime::Handle::current(),
@@ -729,15 +781,21 @@ mod tests {
                 local_spec(folder.path()),
                 PtySize { rows: 24, cols: 80 },
                 Box::new(Guard(released.clone())),
+                Guard(finished.clone()),
+                None,
+                None,
             )
             .await
             .unwrap();
         let (_, running) = terminals.running("setup", &id).unwrap();
-        assert!(!released.load(Ordering::Acquire));
+        assert!(!released.load(Ordering::Acquire) && !finished.load(Ordering::Acquire));
+        assert!(!terminals.ended(Duration::from_millis(20)).await);
         terminals.close("setup", &id).unwrap();
         released_after_cleanup(&released, Some(&running)).await;
         assert!(running.control.try_exited().is_some());
         assert!(running.control.shutdown().await.leftovers.is_empty());
+        assert!(terminals.ended(Duration::from_secs(30)).await);
+        assert!(finished.load(Ordering::Acquire), "its work is over");
     }
 
     #[tokio::test]
@@ -797,6 +855,7 @@ mod tests {
                 local_spec(folder.path()),
                 PtySize { rows: 24, cols: 80 },
                 Box::new(Guard(released.clone())),
+                (),
                 Some(Duration::from_millis(250)),
                 Some(completion),
             )
@@ -815,29 +874,95 @@ mod tests {
         terminals.close("setup", &id).unwrap();
     }
 
-    // A harmless test-harness subprocess. The ordinary unit test returns immediately; only the
-    // explicit PTY test below supplies this marker and invokes this exact test name.
-    #[test]
-    fn updater_admission_never_cancels_a_terminal_or_reopens_permanent_stop() {
+    #[tokio::test]
+    async fn while_held_no_terminal_opens_and_open_ones_go_on() {
         let terminals = Terminals::default();
-        let pending = terminals.reserve("main").unwrap();
-        assert!(terminals.try_quiesce_when_idle().is_none());
-        drop(pending);
-        let barrier = terminals.try_quiesce_when_idle().unwrap();
+        let sign_in = terminals.reserve("main").unwrap().pending();
+        let shell = terminals.reserve_project("main").unwrap();
+        let held = terminals.hold();
+        let also = terminals.hold();
+        assert!(!*shell.slot.canceled.borrow(), "nothing is closed by it");
+        for refused in [
+            terminals.reserve("other"),
+            terminals.reserve_project("main"),
+            terminals.reserve_chat("main"),
+            terminals.reserve_setup("main"),
+        ] {
+            assert!(matches!(refused, Err(TerminalError::Closing)));
+        }
+        // What was reserved before has not begun yet either.
+        let folder = tempfile::tempdir().unwrap();
+        let spawner = Spawner::new(
+            LeftoverRegistry::disabled(),
+            tokio::runtime::Handle::current(),
+        );
+        let size = PtySize { rows: 24, cols: 80 };
+        assert!(matches!(
+            terminals
+                .claim("main", &sign_in)
+                .unwrap()
+                .start(&spawner, local_spec(folder.path()), size)
+                .await,
+            Err(TerminalError::Closing)
+        ));
+        drop(held);
         assert!(matches!(
             terminals.reserve("main"),
-            Err(TerminalError::Closed)
+            Err(TerminalError::Closing)
         ));
-        assert!(terminals.try_quiesce_when_idle().is_none());
-        drop(barrier);
+        drop(also);
         drop(terminals.reserve("main").unwrap());
-        let barrier = terminals.try_quiesce_when_idle().unwrap();
+        // Stopped for good stays stopped, whoever lets go afterwards.
+        let held = terminals.hold();
         terminals.stop_all();
-        drop(barrier);
+        assert!(*shell.slot.canceled.borrow());
+        drop(held);
         assert!(matches!(
             terminals.reserve("main"),
             Err(TerminalError::Closed)
         ));
+    }
+
+    #[tokio::test]
+    async fn only_terminals_in_which_something_runs_are_open() {
+        let folder = tempfile::tempdir().unwrap();
+        let terminals = Terminals::default();
+        let spawner = Spawner::new(
+            LeftoverRegistry::disabled(),
+            tokio::runtime::Handle::current(),
+        );
+        assert_eq!(
+            (terminals.open_projects(), terminals.open_vendors()),
+            (0, 0)
+        );
+        let reserved = terminals.reserve_project("main").unwrap();
+        let sign_in = terminals.reserve("main").unwrap();
+        assert_eq!(
+            (terminals.open_projects(), terminals.open_vendors()),
+            (1, 1)
+        );
+        drop((reserved, sign_in));
+        assert_eq!(
+            (terminals.open_projects(), terminals.open_vendors()),
+            (0, 0)
+        );
+        // A shell that ended still shows its last words, but quitting ends nothing in it.
+        let mut spec = local_spec(folder.path());
+        spec.launch
+            .set_env
+            .push(("GHOST_TERMINAL_TEST_EXIT".into(), "0".into()));
+        let id = terminals
+            .reserve_project("main")
+            .unwrap()
+            .start_project(spawner, spec, PtySize { rows: 24, cols: 80 }, Box::new(()))
+            .await
+            .unwrap();
+        let (_, running) = terminals.running("main", &id).unwrap();
+        tokio::time::timeout(Duration::from_secs(30), running.control.exited())
+            .await
+            .unwrap();
+        assert_eq!(terminals.open_projects(), 0);
+        assert!(terminals.slot("main", &id).is_ok(), "it is still there");
     }
 
     /// The product sets no deadline on owned cleanup. A force stop allows about four seconds and
@@ -867,6 +992,8 @@ mod tests {
             started.elapsed()
         );
     }
+    // A harmless test-harness subprocess. The ordinary unit test returns immediately; only the
+    // PTY tests supply this marker and invoke this exact test name.
     #[test]
     fn terminal_child() {
         if std::env::var_os("GHOST_TERMINAL_TEST_CHILD").is_none() {
@@ -897,7 +1024,7 @@ mod tests {
             let id = terminals
                 .reserve("setup")
                 .unwrap()
-                .start_setup(
+                .start_guarded_owned(
                     Spawner::new(
                         LeftoverRegistry::disabled(),
                         tokio::runtime::Handle::current(),
@@ -905,6 +1032,8 @@ mod tests {
                     spec,
                     PtySize { rows: 24, cols: 80 },
                     Box::new(()),
+                    (),
+                    None,
                     Some(completion),
                 )
                 .await
@@ -930,11 +1059,13 @@ mod tests {
         let id = terminals
             .reserve("setup")
             .unwrap()
-            .start_setup(
+            .start_guarded_owned(
                 spawner.clone(),
                 local_spec(folder.path()),
                 PtySize { rows: 24, cols: 80 },
                 Box::new(()),
+                (),
+                None,
                 Some(completion),
             )
             .await
@@ -955,11 +1086,13 @@ mod tests {
             terminals
                 .reserve("setup")
                 .unwrap()
-                .start_setup(
+                .start_guarded_owned(
                     spawner,
                     missing,
                     PtySize { rows: 24, cols: 80 },
                     Box::new(()),
+                    (),
+                    None,
                     Some(completion)
                 )
                 .await
@@ -1081,6 +1214,13 @@ mod tests {
 
     #[tokio::test]
     async fn installation_deadline_stops_its_process_without_renderer_polling() {
+        struct Work(Arc<AtomicBool>);
+        impl Drop for Work {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let over = Arc::new(AtomicBool::new(false));
         let folder = tempfile::tempdir().unwrap();
         let terminals = Terminals::default();
         let ticket = terminals.reserve("main").unwrap();
@@ -1095,15 +1235,19 @@ mod tests {
                 local_spec(folder.path()),
                 PtySize { rows: 24, cols: 80 },
                 Some(Duration::from_millis(250)),
+                Work(Arc::clone(&over)),
             )
             .await
             .unwrap();
+        assert!(!over.load(Ordering::Acquire), "unfinished while it runs");
         let slot = terminals.slot("main", &id).unwrap();
         let running = lock(&slot.running).clone().unwrap();
         // No reads are necessary for the Rust-side deadline to own cancellation.
         tokio::time::timeout(Duration::from_secs(10), running.control.exited())
             .await
             .unwrap();
+        assert!(terminals.ended(Duration::from_secs(10)).await);
+        assert!(over.load(Ordering::Acquire));
         assert!(slot.timed_out.load(Ordering::Acquire));
         assert!(matches!(
             terminals.read("main", &id).await,
@@ -1142,23 +1286,6 @@ mod tests {
     }
 
     #[test]
-    fn quit_preflight_preserves_project_slots_until_explicit_close() {
-        let terminals = Terminals::default();
-        let project = terminals.reserve_project("project").unwrap();
-        let second = terminals.reserve_project("project").unwrap();
-        let vendor = terminals.reserve("vendor").unwrap();
-        terminals.close_non_project();
-        assert!(*vendor.slot.canceled.borrow());
-        assert!(!*project.slot.canceled.borrow());
-        assert!(!*second.slot.canceled.borrow());
-        assert!(terminals.try_quiesce_when_idle().is_none());
-        terminals.close_projects();
-        assert!(*project.slot.canceled.borrow());
-        assert!(*second.slot.canceled.borrow());
-        assert!(terminals.try_quiesce_when_idle().is_some());
-    }
-
-    #[test]
     fn project_shells_share_one_bounded_pool_apart_from_vendor_terminals() {
         let terminals = Terminals::default();
         // Several shells in one window, and across windows, up to the app's cap.
@@ -1189,7 +1316,7 @@ mod tests {
         assert!(shells.iter().all(|ticket| *ticket.slot.canceled.borrow()));
         assert!(*replacement.slot.canceled.borrow());
         assert!(*sign_in.slot.canceled.borrow());
-        assert!(terminals.try_quiesce_when_idle().is_some());
+        assert!(lock(&terminals.0.slots).is_empty());
     }
 
     #[test]
@@ -1221,7 +1348,7 @@ mod tests {
         }
         terminals.drop_owner("main");
         terminals.drop_owner("library");
-        assert!(terminals.try_quiesce_when_idle().is_some());
+        assert!(lock(&terminals.0.slots).is_empty());
     }
 
     #[test]
@@ -1243,11 +1370,10 @@ mod tests {
             Err(TerminalError::AlreadyOpen)
         ));
         let shell = terminals.reserve_project("main").unwrap();
-        // Quit preflight closes terminal chats with the sign-ins and keeps project shells.
-        terminals.close_non_project();
+        terminals.stop_all();
         assert!(chats.iter().all(|ticket| *ticket.slot.canceled.borrow()));
         assert!(*sign_in.slot.canceled.borrow());
-        assert!(!*shell.slot.canceled.borrow());
+        assert!(*shell.slot.canceled.borrow());
     }
 
     #[test]
@@ -1303,7 +1429,7 @@ mod tests {
         assert!(matches!(result, Err(TerminalError::NotProject)));
         // Nothing launched, the folder guard is released and the refused slot is gone.
         assert!(released.load(Ordering::Acquire));
-        assert!(terminals.try_quiesce_when_idle().is_some());
+        assert!(lock(&terminals.0.slots).is_empty());
     }
 
     #[tokio::test]
@@ -1348,8 +1474,8 @@ mod tests {
         released_after_cleanup(first_released, Some(&first_running)).await;
         assert!(!second_released.load(Ordering::Acquire));
         assert!(terminals.running("main", second).is_ok());
-        // Confirmed quit closes the rest and still waits for owned cleanup.
-        terminals.close_projects();
+        // A quit closes the rest and still waits for owned cleanup.
+        terminals.stop_all();
         released_after_cleanup(second_released, Some(&second_running)).await;
         assert!(first_running.control.shutdown().await.leftovers.is_empty());
         assert!(second_running.control.shutdown().await.leftovers.is_empty());

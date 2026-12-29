@@ -20,6 +20,7 @@ async fn locate_refreshes_parked_actor_and_refuses_stale_review_or_live_native_h
     let (driver, _) = ScriptedDriver::new(vec![
         ready_step("native"),
         Step::Expect(CommandMatch::Shutdown),
+        Step::Exit(DriverExit::Closed),
     ]);
     let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
     let project = rig
@@ -87,6 +88,8 @@ async fn locate_refreshes_parked_actor_and_refuses_stale_review_or_live_native_h
             .await
             .is_err()
     );
+    // Nothing stopped for a move that was refused.
+    assert!(rig.manager.shared().live.contains(&chat.id));
     rig.manager.stop(&chat.id).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Stopped).await;
     assert!(rig.manager.folder_locate_apply(review).await.is_err());

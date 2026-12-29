@@ -21,6 +21,7 @@ mod agent_terminal;
 mod catalogs;
 mod changes;
 mod cloning;
+mod closing;
 mod composer;
 mod config_library;
 mod conversation;
@@ -58,6 +59,7 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
@@ -106,30 +108,6 @@ const OPTION_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// Permission denied, as `create_chat` reports it.
 const FOLDER_NOT_ALLOWED: &str = "Ghost isn't allowed to open this folder. Allow it in System Settings > Privacy & Security > Files and Folders, then try again.";
-
-/// An update admission barrier. Dropping it before shutdown lets the user continue normally.
-/// It does not close storage, so editor drafts can still be flushed while it is held.
-pub struct IdleSessionGuard<'a> {
-    live: &'a LiveAgents,
-}
-
-impl Drop for IdleSessionGuard<'_> {
-    fn drop(&mut self) {
-        self.live.resume_admission();
-    }
-}
-
-/// Keeps new agent starts, Git mutations and vendor/configuration maintenance out of a quit flow.
-/// Existing owners finish normally. Cancellation reopens admission before permanent shutdown.
-pub struct OwnedWorkDrain<'a> {
-    live: &'a LiveAgents,
-}
-
-impl Drop for OwnedWorkDrain<'_> {
-    fn drop(&mut self) {
-        self.live.end_owned_drain();
-    }
-}
 
 /// Everything the manager runs on. Every constructor that spawns tasks takes `rt`, because Tauri's
 /// `setup` hook and run-event callbacks run outside any Tokio context.
@@ -321,6 +299,8 @@ pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
     pub(crate) title: Option<String>,
+    /// Its agent, for a chat with no title yet.
+    pub(crate) agent_name: String,
     pub(crate) updated_at: Millis,
     /// What the last start found.
     pub(crate) folder_state: FolderState,
@@ -746,20 +726,14 @@ impl SessionManager {
             return Err(SessionError::ShuttingDown);
         }
         self.refuse_update_while_working(agent_id).await?;
+        let work = self.begin(WorkKind::AgentUpdate, Of::Named(self.agent_name(agent_id)))?;
         let manager = self.clone();
         let agent_id = agent_id.to_owned();
-        // Closing an IPC caller must not release update admission while its vendor installer runs.
+        // An update goes on when its caller is gone, so its work is the task's.
         self.deps()
             .rt
             .spawn(async move {
-                let _guard = manager
-                    .shared()
-                    .live
-                    .try_maintenance()
-                    .ok_or(SessionError::ShuttingDown)?;
-                if manager.shared().is_shutting_down() {
-                    return Err(SessionError::ShuttingDown);
-                }
+                let _work = work;
                 let checker = manager.clone();
                 let checked = agent_id.clone();
                 manager
@@ -827,16 +801,24 @@ impl SessionManager {
         if working == 0 {
             return Ok(());
         }
-        let name = self
-            .deps()
-            .detector
-            .agent(provider)
-            .map_or_else(|| provider.to_owned(), |spec| spec.name.to_owned());
+        let name = self.agent_name(provider);
         Err(SessionError::AgentUnavailable(if working == 1 {
             format!("{name} has a chat working. Update it once that chat finishes.")
         } else {
             format!("{name} has {working} chats working. Update it once they finish.")
         }))
+    }
+
+    /// An agent as a person knows it, by its id or that of one of its connections.
+    pub(super) fn agent_name(&self, agent_id: &str) -> String {
+        let detector = &self.deps().detector;
+        [
+            agent_id,
+            ghost_agents::installation::provider_namespace(agent_id),
+        ]
+        .into_iter()
+        .find_map(|id| detector.agent(id))
+        .map_or_else(|| agent_id.to_owned(), |spec| spec.name.to_owned())
     }
 
     /// The env agents start with: how it was resolved, and the names the scrub removes.
@@ -1692,53 +1674,6 @@ impl SessionManager {
                 .any(|entry| !entry.book.is_empty())
     }
 
-    /// Refuses live/starting/stopping agents and owned folder mutations, then atomically blocks
-    /// their admission. Parked queued prompts remain persisted for the next app launch.
-    pub fn try_quiesce_when_idle(&self) -> Option<IdleSessionGuard<'_>> {
-        if self.shared().is_shutting_down() || !self.shared().live.try_quiesce() {
-            return None;
-        }
-        Some(IdleSessionGuard {
-            live: &self.shared().live,
-        })
-    }
-
-    /// A normal quit must acquire this gate before waiting, then retain it through store closure.
-    pub fn try_drain_owned_work(&self) -> Option<OwnedWorkDrain<'_>> {
-        self.shared()
-            .live
-            .begin_owned_drain()
-            .then(|| OwnedWorkDrain {
-                live: &self.shared().live,
-            })
-    }
-
-    /// Never cancels a Git mutation or vendor updater. The caller keeps the app open on timeout.
-    pub async fn wait_owned_work(&self, deadline: Duration) -> bool {
-        tokio::time::timeout(deadline, async {
-            while self.shared().live.owned_work_count() != 0 {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .is_ok()
-    }
-
-    /// General shells require explicit quit confirmation instead of the protected mutation drain.
-    pub fn project_terminal_count(&self) -> usize {
-        self.shared().live.project_terminal_count()
-    }
-
-    pub async fn wait_project_terminals(&self, deadline: Duration) -> bool {
-        tokio::time::timeout(deadline, async {
-            while self.project_terminal_count() != 0 {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .is_ok()
-    }
-
     /// Stops every live agent gracefully within `deadline`, then kills what is left. No new starts
     /// after this; every preparation is dropped.
     pub async fn shutdown_all(&self, deadline: Duration) -> ShutdownSummary {
@@ -1895,6 +1830,7 @@ async fn supervise(
                 status: SessionStatus::Stopped,
                 needs_attention: false,
                 title: None,
+                agent_name: String::new(),
                 updated_at: now_millis(),
                 folder_state: FolderState::Ok,
             },
@@ -2058,6 +1994,11 @@ pub enum SessionError {
     BlobMissing(String),
     #[error("Ghost is shutting down.")]
     ShuttingDown,
+    /// The gate is closed (`closing.rs`), and may open again: the person can keep Ghost open.
+    #[error(
+        "Ghost is about to close, restart or switch profiles, so nothing new begins. Try again once that is over."
+    )]
+    Closing,
     #[error("Something went wrong inside Ghost: {0}")]
     Internal(String),
 }

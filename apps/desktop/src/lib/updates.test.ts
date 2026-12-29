@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UpdateStatus } from "../bindings";
-import { updateBusy, updateOffered } from "./updates";
+import { shownPhase, updateBusy, updateOffered } from "./updates";
 
 const status = (phase: UpdateStatus["phase"], version: string | null = null): UpdateStatus => ({
   channel: "stable",
@@ -46,11 +46,17 @@ describe("the Update pill", () => {
   });
 
   it("is busy only while something runs", () => {
-    expect(["checking", "downloading", "installing"].every((p) => updateBusy(p as never))).toBe(
-      true,
-    );
-    expect(["available", "ready", "failed", "idle"].some((p) => updateBusy(p as never))).toBe(
-      false,
-    );
+    for (const phase of ["checking", "downloading", "waiting_for_idle", "installing"] as const)
+      expect(updateBusy(phase)).toBe(true);
+    for (const phase of ["available", "ready", "failed", "idle", "restart_required"] as const)
+      expect(updateBusy(phase)).toBe(false);
+  });
+
+  it("says that it waits only once there is something to say", () => {
+    // Most updates wait for nothing: they go from the press to installing in one step.
+    const waiting = status("waiting_for_idle", "0.1.1571");
+    expect(shownPhase(waiting)).toBe("installing");
+    expect(shownPhase({ ...waiting, message: "Finishing a commit." })).toBe("waiting_for_idle");
+    expect(shownPhase(status("ready", "0.1.1571"))).toBe("ready");
   });
 });

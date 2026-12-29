@@ -280,7 +280,9 @@ fn build(
                 let tab = tab.clone();
                 let app = browser.app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = app.run_on_main_thread(move || crashed(&browser, &tab, false));
+                    let _ = crate::watchdog::on_window(&app, "browser_crashed", move || {
+                        crashed(&browser, &tab, false);
+                    });
                 });
             })
             .build_as_child(&window)

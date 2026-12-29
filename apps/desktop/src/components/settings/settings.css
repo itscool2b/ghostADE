@@ -347,6 +347,15 @@
   overflow-wrap: anywhere;
 }
 
+/* What Rust says in several facts: a paragraph each. */
+.settings-note > p {
+  margin: 0;
+}
+
+.settings-note > p:not(:first-child) {
+  margin-top: var(--g-space-8);
+}
+
 /* ------------------------------------------------------------- marks and states */
 
 /* A label with a chip or how it stands beside it: a bot link's level, a tool that is on. */

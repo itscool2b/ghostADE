@@ -22,8 +22,10 @@
 //! same data folder gets the error screen, saying another Ghost runs with that profile.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use ghost_core::device::{DeviceIdentity, DeviceLoad};
+use ghost_core::journal;
 use ghost_core::owner::ProfileOwner;
 use ghost_core::paths::DataRoot;
 use ghost_core::profile::{Profile, ProfileMeta, Profiles};
@@ -90,9 +92,23 @@ pub struct Booted {
     pub fatal: Option<String>,
 }
 
-/// Runs the startup sequence on the data root ghost-core resolves: the one the app uses.
+/// Runs the startup sequence on the data root ghost-core resolves: the one the app uses. What this
+/// copy notes about itself goes into that folder's log ([`journal`]) from here on.
 pub fn startup() -> Booted {
-    boot(DataRoot::resolve())
+    let began = Instant::now();
+    let root = DataRoot::resolve();
+    let log = root.as_ref().ok().cloned();
+    let booted = boot(root);
+    // A copy that does not own the profile leaves the log to the one that does.
+    if let Some(root) = log.filter(|_| booted.owner.is_some()) {
+        journal::open(&root);
+        journal::entry("started")
+            .word("os", std::env::consts::OS)
+            .version("version", env!("CARGO_PKG_VERSION"))
+            .took("ms", began.elapsed())
+            .write();
+    }
+    booted
 }
 
 /// Runs the startup sequence on `root`.

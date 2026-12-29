@@ -598,7 +598,7 @@ async function questionsIn(theme, browser, url, out, engine) {
     const next = question.getByRole("button", { name: "Next", exact: true });
     const back = question.getByRole("button", { name: "Back", exact: true });
     const freeText = question.getByTestId("question-free-text");
-    assert.equal(await question.getByTestId("question-group").count(), 1);
+    await question.getByTestId("question-group").waitFor();
     assert.equal(await next.isDisabled(), true);
     await radio.check();
     await next.focus();

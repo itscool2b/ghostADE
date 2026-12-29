@@ -101,6 +101,24 @@ fn roots_and_mapping_are_device_local_and_use_identity_compare_and_swap() {
     assert!(other.is_empty());
     db.conn().execute("INSERT INTO agent_sessions(id,chat_id,agent_id,cwd,created_at,updated_at,device_id) VALUES('native',?1,'mock','/old',1,1,'dev')",[&chat]).unwrap();
     assert!(execute(db.conn(), "dev", 3, map(Some("/old"), None)).is_err());
+    // The question that is asked before any chat is stopped has the same answer, and staying where
+    // it is, or another device, is no move.
+    let may = |device: &str, path: &str| {
+        execute(
+            db.conn(),
+            device,
+            3,
+            Command::MayLocate {
+                folder_id: folder.clone(),
+                path: path.into(),
+                previous: Some("/old".into()),
+            },
+        )
+        .is_ok()
+    };
+    assert!(!may("dev", "/new"));
+    assert!(may("dev", "/old"));
+    assert!(may("other", "/new"));
     assert_eq!(
         crate::chatstore::rows::chat(db.conn(), "dev", &chat)
             .unwrap()

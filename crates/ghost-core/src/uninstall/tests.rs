@@ -107,6 +107,25 @@ fn data_folder(root: &Path) {
         "x",
     );
     write(&root.join("EBWebView/Default/Cookies"), "cookies");
+    for file in [
+        "remote.json",
+        "door.json",
+        "whats-new.json",
+        "counted.json",
+        "update-restart.json",
+        "devices/android/avd/one.ini",
+        "devices/ios/simulators.json",
+        "game/chats.json",
+        "game/godot/4.5/godot.exe",
+        "links/a1.link",
+        "logs/ghost.log",
+        "logs/ghost.1.log",
+        "models/dictation/large.bin",
+        "runtime/node/v24.1.0/node.exe",
+        "runtime/npm/package.json",
+    ] {
+        write(&root.join(file), "x");
+    }
 }
 
 /// The person's agent homes, with configuration Ghost must never touch.
@@ -339,6 +358,17 @@ fn a_data_folder_from_the_environment_loses_only_what_auracode_made_in_it() {
         "profiles",
         "adapters",
         "EBWebView",
+        "remote.json",
+        "door.json",
+        "whats-new.json",
+        "counted.json",
+        "update-restart.json",
+        "devices",
+        "game",
+        "links",
+        "logs",
+        "models",
+        "runtime",
     ] {
         assert!(!folder.join(gone).exists(), "{gone}");
     }
@@ -353,6 +383,48 @@ fn a_data_folder_from_the_environment_loses_only_what_auracode_made_in_it() {
     let report = execute(&plan, &WorktreeChoice::KeepUnsaved, &git, &FAST);
     assert!(report.complete());
     assert!(!lone.exists());
+}
+
+/// Anybody may have folders named "models" or "logs". In a folder that Ghost shares with other
+/// things, theirs lose only what is Ghost's.
+#[test]
+fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
+    let m = machine();
+    let folder = m.home.join("chosen");
+    data_folder(&folder);
+    let theirs = [
+        "devices/printer.txt",
+        "game/level-1.map",
+        "links/bookmarks.html",
+        "logs/ghostwriter.log",
+        "logs/ghost.old.log",
+        "models/my-model.gguf",
+        "runtime/python/python.exe",
+    ];
+    for file in theirs {
+        write(&folder.join(file), "the person's own");
+    }
+    let git = GitTool::from_path();
+    let plan = plan(&Targets::data_folder(folder.clone()), &git);
+    let report = execute(&plan, &WorktreeChoice::KeepUnsaved, &git, &FAST);
+    assert!(report.complete(), "{:?}", report.failed);
+    for file in theirs {
+        assert!(folder.join(file).exists(), "{file}");
+    }
+    for gone in [
+        "devices/android",
+        "devices/ios",
+        "game/chats.json",
+        "game/godot",
+        "links/a1.link",
+        "logs/ghost.log",
+        "logs/ghost.1.log",
+        "models/dictation",
+        "runtime/node",
+        "runtime/npm",
+    ] {
+        assert!(!folder.join(gone).exists(), "{gone}");
+    }
 }
 
 #[test]
@@ -503,6 +575,48 @@ fn the_macos_layout_covers_webkit_caches_and_preferences() {
     assert!(same.shared_roots.is_empty());
 }
 
+/// Makes `link` a link to the folder `to`.
+fn link_folder(link: &Path, to: &Path) {
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    #[cfg(windows)]
+    {
+        // A junction needs no privilege, unlike a symbolic link.
+        let status = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(to)
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "{status:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, link).unwrap();
+}
+
+/// Somebody keeps the large models on another disk. Nothing is deleted through such a link.
+#[test]
+fn nothing_goes_through_a_link_with_a_name_anybody_may_use() {
+    let m = machine();
+    let elsewhere = m.home.join("elsewhere");
+    write(&elsewhere.join("ours/dictation/large.bin"), "x");
+    write(&elsewhere.join("mixed/dictation/large.bin"), "x");
+    write(&elsewhere.join("mixed/my-model.gguf"), "x");
+    let git = GitTool::from_path();
+    for (behind, link_goes) in [("ours", true), ("mixed", false)] {
+        let folder = m.home.join(behind);
+        write(&folder.join("device.json"), "{}");
+        let link = folder.join("models");
+        let to = elsewhere.join(behind);
+        link_folder(&link, &to);
+        let plan = plan(&Targets::data_folder(folder.clone()), &git);
+        let report = execute(&plan, &WorktreeChoice::KeepUnsaved, &git, &FAST);
+        assert!(report.complete(), "{:?}", report.failed);
+        assert!(!folder.join("device.json").exists());
+        assert_eq!(std::fs::symlink_metadata(&link).is_err(), link_goes);
+        assert!(to.join("dictation/large.bin").exists());
+    }
+}
+
 #[test]
 fn links_inside_the_data_folder_are_removed_as_links() {
     let m = machine();
@@ -517,20 +631,7 @@ fn links_inside_the_data_folder_are_removed_as_links() {
         .join("local")
         .join("attachments")
         .join("linked");
-    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-    #[cfg(windows)]
-    {
-        // A junction needs no privilege, unlike a symbolic link.
-        let status = Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&link)
-            .arg(&outside)
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{status:?}");
-    }
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    link_folder(&link, &outside);
     let git = GitTool::from_path();
     let report = execute(
         &plan(&targets, &git),

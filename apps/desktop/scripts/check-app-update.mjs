@@ -3,9 +3,10 @@
  * (`?preview=agent-updates&app-update=<case>`, src/dev/appUpdateFixture.ts): nothing shows while
  * the app is current; a newer version shows Update at the sidebar's foot; one button downloads,
  * installs and ends on the restart; a release that came out after the pill appeared, or after its
- * package was downloaded, is the one that installs, in one press; a failed signature and a wait
- * for work each say so and pass on the next press; the pill folds to its arrow in the rail; and
- * the panel is accessible in both appearances.
+ * package was downloaded, is the one that installs, in one press; a failed signature says so and
+ * passes on the next press; what Ghost waits for is named until it is over, and then it goes on by
+ * itself; kept open, it offers the same again; an update that could not be installed offers the
+ * restart; the pill folds to its arrow in the rail; and the panel is accessible in both appearances.
  *
  * Usage: node scripts/check-app-update.mjs [--engines chromium,webkit]
  */
@@ -67,6 +68,12 @@ try {
         const pill = page.getByTestId("app-update");
         const start = page.getByTestId("app-update-start");
         const panel = page.getByRole("region", { name: "Update Ghost" });
+        /** Installed as far as a preview goes: what is left is the restart. */
+        const over = async () => {
+          await panel.getByText("Preview: nothing was installed.").waitFor();
+          assert.equal((await pill.textContent())?.trim(), "Restart");
+          assert.equal((await start.textContent())?.trim(), "Restart Ghost");
+        };
 
         // Up to date: the footer is as it always was.
         await open("current");
@@ -98,21 +105,25 @@ try {
         assert.ok(room.clear >= 0, `the pill runs under the bell: ${JSON.stringify(room)}`);
         assert.equal(await calls(page), "", "showing the pill asks for nothing");
         await pill.click();
+        // The panel opens with what the restart ends in it: the first words are the right ones.
+        assert.match(
+          await panel.getByTestId("app-update-stops").textContent(),
+          /^“Fix the login flow” is working\. Restarting stops it\./,
+        );
         await panel.getByRole("heading", { name: "Ghost 0.1.1571" }).waitFor();
         assert.match(await panel.textContent(), /You have 0\.1\.1570/);
         assert.match(await panel.textContent(), /The Update button\./);
-        // One Cursor chat is working in this fixture: the panel says what the restart does to it.
-        assert.match(await panel.textContent(), /1 chat is working\. The restart stops it/);
+        // And follows it while it is open: that chat finished meanwhile.
+        await page.evaluate(() => window.appUpdate.stops(null));
+        await panel.getByText("Ghost restarts once. Drafts are saved first.").waitFor();
         await settled(page);
         await axe(page, `${engine} ${scheme}: the update panel`);
         await page.screenshot({ path: resolve(out, `${engine}-${scheme}-available.png`) });
         await start.click();
         await panel.getByRole("progressbar", { name: "Update download" }).waitFor();
         assert.equal(await start.isDisabled(), true, "no second start while it downloads");
-        await panel.getByText("Preview: nothing was installed.").waitFor();
+        await over();
         assert.equal(await calls(page), "download,install");
-        assert.equal((await pill.textContent())?.trim(), "Restart");
-        assert.equal(await start.count(), 0, "nothing left to press once it is installed");
 
         // A signature that does not verify: it says so, installs nothing, and the next press passes.
         await open("fail");
@@ -125,7 +136,7 @@ try {
         await settled(page);
         await axe(page, `${engine} ${scheme}: a failed update`);
         await start.click();
-        await panel.getByText("Preview: nothing was installed.").waitFor();
+        await over();
         assert.equal(await calls(page), "download,download,install");
 
         // Two releases came out after the pill appeared: one press installs the newest, not the
@@ -135,7 +146,7 @@ try {
         await panel.getByRole("heading", { name: "Ghost 0.1.1571" }).waitFor();
         await start.click();
         await panel.getByRole("heading", { name: "Ghost 0.1.1573" }).waitFor();
-        await panel.getByText("Preview: nothing was installed.").waitFor();
+        await over();
         assert.equal(await calls(page), "download,install", "one press, straight to the newest");
 
         // A package downloaded earlier, and a release since: Install fetches the new one first.
@@ -144,18 +155,43 @@ try {
         assert.equal((await start.textContent())?.trim(), "Install and restart");
         await start.click();
         await panel.getByRole("heading", { name: "Ghost 0.1.1572" }).waitFor();
-        await panel.getByText("Preview: nothing was installed.").waitFor();
+        await over();
         assert.equal(await calls(page), "install", "the newer release installs in the same press");
 
-        // Work still finishing: it waits and says why; pressing again installs.
+        // Work still finishing: it says which, and goes on by itself once that is done.
         await open("busy");
         await pill.click();
         await start.click();
-        await panel.getByText(/Wait for Git changes/).waitFor();
-        assert.equal((await start.textContent())?.trim(), "Try again");
+        await panel.getByText("Finishing a commit in “Site”.").waitFor();
+        assert.equal((await pill.textContent())?.trim(), "Waiting");
+        assert.equal((await start.textContent())?.trim(), "Waiting…");
+        assert.equal(await start.isDisabled(), true, "there is nothing to press again");
+        assert.equal(await panel.getByTestId("app-update-stops").count(), 0);
+        await settled(page);
+        await axe(page, `${engine} ${scheme}: an update that waits`);
+        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-waiting.png`) });
+        await page.evaluate(() => window.appUpdate.finish());
+        await over();
+        assert.equal(await calls(page), "download,install");
+
+        // Kept open instead: nothing went wrong, and the same is on offer again.
+        await open("kept");
+        await pill.click();
         await start.click();
-        await panel.getByText("Preview: nothing was installed.").waitFor();
-        assert.equal(await calls(page), "download,install,install");
+        await panel.getByRole("button", { name: "Install and restart" }).waitFor();
+        assert.equal(await panel.getByRole("alert").count(), 0);
+        assert.equal((await pill.textContent())?.trim(), "Update");
+
+        // Everything stopped and nothing installed: it says so, and the restart is one press.
+        await open("unsaved");
+        await pill.click();
+        await start.click();
+        await panel.getByText("Ghost could not save everything").waitFor();
+        await settled(page);
+        await axe(page, `${engine} ${scheme}: an update that was not installed`);
+        await panel.getByRole("button", { name: "Restart Ghost" }).click();
+        await page.waitForFunction(() => document.body.dataset.appUpdateCalls.endsWith(",restart"));
+        assert.equal(await calls(page), "download,install,restart");
 
         // The rail: the arrow alone, still named for a screen reader.
         await open("available");

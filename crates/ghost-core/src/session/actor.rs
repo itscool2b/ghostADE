@@ -139,6 +139,8 @@ pub(crate) enum ChatMsg {
     ReleaseQuiet {
         id: String,
     },
+    /// Ghost was about to close and stays open (`closing.rs`): what it held back goes on.
+    GateOpened,
     FolderLocated {
         reservation: String,
         record: ChatRecord,
@@ -355,7 +357,7 @@ impl ChatMsg {
             ChatMsg::ReserveRetention { reply, .. }
             | ChatMsg::ReserveWorkspace { reply, .. }
             | ChatMsg::ReserveGit { reply, .. } => drop(reply.send(Err(error))),
-            ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } => {}
+            ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } | ChatMsg::GateOpened => {}
             ChatMsg::HoldQuiet { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::FolderLocated { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Conversation { reply, .. } => drop(reply.send(Err(error))),
@@ -479,6 +481,7 @@ fn clone_error(error: &SessionError) -> SessionError {
             SessionError::StorageUnavailable(message.clone())
         }
         SessionError::ShuttingDown => SessionError::ShuttingDown,
+        SessionError::Closing => SessionError::Closing,
         other => SessionError::Internal(other.to_string()),
     }
 }
@@ -538,6 +541,9 @@ struct LiveDriver {
     /// Work of its own the agent left running in the background (`DriverEvent::BackgroundWork`).
     /// While there is any, the agent is not idle for eviction, whatever it says of itself.
     background: u32,
+    /// How many of them are plain shell commands (a server it started). An agent with nothing left
+    /// but those does not work: they end with Ghost and are no reason to keep it open.
+    background_commands: u32,
     native_scope: NativeSessionScope,
     stop: Stop,
     spawn_id: Option<String>,
@@ -1039,7 +1045,7 @@ pub(crate) struct ChatActor {
     /// Quiet changes to the chat's folder under way (a commit, a setup copy): new turns and
     /// starts wait for the last one to end.
     quiet_holds: std::collections::HashSet<String>,
-    /// A start asked for while a quiet change held the folder, Start fresh if `true`.
+    /// A start asked for while it was held back ([`Self::held`]), Start fresh if `true`.
     start_after_hold: Option<bool>,
     /// What this chat last reported to the live-agent table, so it reports only changes.
     reported: Option<Reported>,
@@ -1057,6 +1063,8 @@ struct RoomWait {
 enum Reported {
     Idle(Instant),
     Working,
+    Starting,
+    Commands(u32),
     Waiting,
     Terminal,
     Shown(Instant),
@@ -1440,6 +1448,7 @@ impl ChatActor {
                 | ChatMsg::DropOwner { .. }
                 | ChatMsg::ReleaseGit { .. }
                 | ChatMsg::ReleaseQuiet { .. }
+                | ChatMsg::GateOpened
                 | ChatMsg::Lists { .. }
                 | ChatMsg::FolderContext { .. } => {}
                 // A second quit is answered at once by `refuse`; anything else would queue work
@@ -1554,6 +1563,7 @@ impl ChatActor {
                 }
             }
             ChatMsg::ReleaseQuiet { id } => self.release_quiet(&id),
+            ChatMsg::GateOpened => self.after_hold(),
             ChatMsg::FolderLocated {
                 reservation,
                 record,
@@ -2420,9 +2430,9 @@ impl ChatActor {
             self.status,
             SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
         ) {
-            // Behind a quiet change the queue starts the agent once the change ends (release_quiet
-            // advances it), so a message discarded meanwhile starts nothing.
-            if !self.quiet_holds.is_empty() {
+            // Held back, the queue starts the agent once nothing holds it (after_hold advances it),
+            // so a message discarded meanwhile starts nothing.
+            if self.held() {
                 return;
             }
             let _ = self.start(false, false);
@@ -2436,7 +2446,7 @@ impl ChatActor {
             .as_ref()
             .is_some_and(|attempt| attempt.blocks_agent())
             && !self.organizing
-            && self.quiet_holds.is_empty()
+            && !self.held()
             && !self.steering_pending
             && self.control_pending.is_none()
             && self.controls_valid()
@@ -3426,7 +3436,7 @@ impl ChatActor {
             self.info_dirty = true;
         }
         // A start waiting for room ends here, whatever the status says (a continuation may have
-        // set it Stopped meanwhile), and so does one held back by a quiet change.
+        // set it Stopped meanwhile), and so does one held back.
         self.end_room_wait();
         self.start_after_hold = None;
         match self.status {
@@ -4051,14 +4061,14 @@ impl ChatActor {
         if self.quitting || self.shared.is_shutting_down() {
             return Err(SessionError::ShuttingDown);
         }
-        if !self.quiet_holds.is_empty()
-            && matches!(
-                self.status,
-                SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
-            )
+        if matches!(
+            self.status,
+            SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
+        ) && self.held()
         {
-            // A commit or a setup copy holds the folder: the start follows once it ends.
-            self.start_after_hold = Some(fresh || self.start_after_hold.unwrap_or(false));
+            // A commit or a setup copy holds the folder, or Ghost is about to close: the start
+            // follows once that ends.
+            self.hold_start(fresh);
             return Ok(());
         }
         match self.status {
@@ -4155,7 +4165,11 @@ impl ChatActor {
         // slot; only when none idles is the start refused, saying what the others are doing.
         match self.shared.live.admit(&self.chat_id, &self.chat.folder) {
             super::live::Admission::Admitted => {}
-            super::live::Admission::Closed => return Err(SessionError::ShuttingDown),
+            // Ghost is about to close since a moment ago.
+            super::live::Admission::Closed => {
+                self.hold_start(fresh);
+                return Ok(());
+            }
             super::live::Admission::Waiting => {
                 self.wait_for_room(fresh);
                 return Ok(());
@@ -5301,6 +5315,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             run_idle: None,
             idle_assumed: false,
             background: 0,
+            background_commands: 0,
             native_scope,
             stop: Stop::None,
             spawn_id: None,
@@ -6302,9 +6317,10 @@ The person continues this conversation here, in your terminal. Reply only that y
                     }
                 }
             }
-            DriverEvent::BackgroundWork { open } => {
+            DriverEvent::BackgroundWork { open, commands } => {
                 if let Some(driver) = &mut self.driver {
                     driver.background = open;
+                    driver.background_commands = commands;
                 }
                 // A continue on another account waited for this work to end.
                 if self.account_restart
@@ -7768,6 +7784,25 @@ The person continues this conversation here, in your terminal. Reply only that y
             .is_some_and(|driver| driver.background > 0)
     }
 
+    /// How many commands the agent left running, when nothing else is left of its work: it is
+    /// ready, waits for nothing and has nothing to send. `None` when it works or has none.
+    fn only_commands(&self) -> Option<u32> {
+        self.driver
+            .as_ref()
+            .filter(|driver| driver.background_commands > 0)
+            .filter(|driver| driver.background_commands >= driver.background)
+            .map(|driver| driver.background_commands)
+            .filter(|_| self.quiet())
+    }
+
+    /// The agent starts because its chat was opened: no message waits for it, no turn goes on.
+    fn only_starts(&self) -> bool {
+        self.status == SessionStatus::Starting
+            && self.turn.is_none()
+            && !self.continuing
+            && !self.queue.first().is_some_and(|row| !row.held)
+    }
+
     /// Idle eviction: idle long enough, by [`Self::idles`]. The live-agent table learns what the
     /// agent does whenever that changes, so a start at the limit can stop the one idle longest.
     /// An agent kept from idling only by its background work stops after the much longer
@@ -7800,13 +7835,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             Reported::Stopping
         } else if self.normalizer.has_open_requests() {
             Reported::Waiting
-        } else if self.status == SessionStatus::Ready
-            && !self.subscribers.is_empty()
-            && !self.works_in_background()
-        {
-            // With work in the background it is not "idle but for a view": stopping it for a
-            // change to the folder would end that work, so it counts as working.
+        } else if self.idles_but_shown() {
             Reported::Shown(self.last_activity)
+        } else if self.only_starts() {
+            Reported::Starting
+        } else if let Some(commands) = self.only_commands() {
+            // Not "idle but for a view": stopping it for a change to the folder would end them.
+            Reported::Commands(commands)
         } else {
             Reported::Working
         };
@@ -7820,6 +7855,8 @@ The person continues this conversation here, in your terminal. Reply only that y
                 notify: Arc::clone(&self.make_room),
             },
             Reported::Working => super::live::Activity::Working,
+            Reported::Starting => super::live::Activity::Starting,
+            Reported::Commands(commands) => super::live::Activity::Commands(commands),
             Reported::Waiting => super::live::Activity::Waiting,
             Reported::Terminal => super::live::Activity::Terminal,
             Reported::Shown(since) => super::live::Activity::Shown { since },
@@ -7868,13 +7905,20 @@ The person continues this conversation here, in your terminal. Reply only that y
         let chat_id = self.chat_id.clone();
         let task = self.shared.deps.rt.spawn(async move {
             let mut released = shared.live.released();
-            tokio::time::timeout(ROOM_WAIT, async {
-                while !shared.live.contains(&chat_id) {
-                    let _ = released.changed().await;
+            loop {
+                let admitted = tokio::time::timeout(ROOM_WAIT, async {
+                    while !shared.live.contains(&chat_id) {
+                        let _ = released.changed().await;
+                    }
+                })
+                .await
+                .is_ok();
+                // Nobody is given room while Ghost is about to close, however long the person
+                // thinks about it: the wait begins again.
+                if admitted || !shared.live.closing_now() {
+                    return admitted;
                 }
-            })
-            .await
-            .is_ok()
+            }
         });
         let abort = task.abort_handle();
         self.in_flight.push(
@@ -7987,6 +8031,28 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         self.info_dirty = true;
         self.schedule_flush();
+        self.after_hold();
+    }
+
+    /// New turns and starts wait: a quiet change is under way in the folder, or Ghost is about to
+    /// close (`closing.rs`). A turn that runs goes on.
+    fn held(&self) -> bool {
+        !self.quiet_holds.is_empty() || self.shared.live.closing_now()
+    }
+
+    /// The start waits until nothing holds it back. It keeps no slot meanwhile: a stopped chat's
+    /// Stop gives none back.
+    fn hold_start(&mut self, fresh: bool) {
+        self.start_after_hold = Some(fresh || self.start_after_hold.unwrap_or(false));
+        self.release_if_idle();
+    }
+
+    /// What was held back goes on once nothing holds it: a start that was asked for, then the
+    /// queue.
+    fn after_hold(&mut self) {
+        if self.held() {
+            return;
+        }
         if let Some(fresh) = self.start_after_hold.take()
             && let Err(error) = self.start(fresh, false)
         {
@@ -8462,7 +8528,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 after: self.hold_cause,
             });
         }
-        if self.organizing || !self.quiet_holds.is_empty() {
+        if self.organizing || self.held() {
             return Some(QueueWait::ChatChanging);
         }
         match self.status {
@@ -8549,6 +8615,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 status: self.status,
                 needs_attention: self.needs_attention,
                 title: self.chat.title.clone(),
+                agent_name: self.agent_label(),
                 updated_at: self.chat.updated_at,
                 folder_state: self.folder_state,
             },

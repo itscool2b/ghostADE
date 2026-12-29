@@ -3,6 +3,7 @@
 
 mod checkpoints;
 mod cloning;
+mod closing;
 mod controls;
 mod conversation;
 mod coordinator;
@@ -288,6 +289,13 @@ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+/// Proof that something nothing may cut short is under way, for what holds folders.
+fn work(rig: &Rig) -> Unfinished {
+    rig.manager
+        .begin(WorkKind::Commit, Of::Nobody)
+        .expect("the gate is open")
 }
 
 async fn status(rig: &Rig, chat: &str, wanted: SessionStatus) {
