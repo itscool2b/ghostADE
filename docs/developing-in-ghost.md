@@ -558,10 +558,9 @@ What on the site follows the app:
   its own controls, photographs what each step changes, then lays the parts over one another as
   the page does and compares the result with the whole window, dot for dot. What is said of each
   chapter is in `home/film-story.ts`.
-- **The agents' pictures** (`--only agents`): the app with each agent, in that agent's own theme,
-  in light, each at something else. They are chats of one invented workspace
-  (`apps/desktop/src/dev/agentWindowsPreview.tsx`). A new agent, a new theme or a new look of the
-  chat takes them again.
+- **Agent handoff** at `/#agents` uses `apps/web/app/home/Agents.tsx`. Each agent continues the
+  same command menu task in Ghost's default light theme. When the chat or agent list changes,
+  check the shared plan and each agent's reply in the browser.
 - **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
   `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
 - **The app drawn on the page**: the window in the opening, the handoff, Software Factory, the
