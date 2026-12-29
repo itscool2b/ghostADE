@@ -95,16 +95,6 @@
   right: var(--g-space-8);
 }
 
-/* On the picture's blue the cross is ink, in both appearances. */
-.whats-new-close[data-over] > .g-button {
-  color: var(--swatch-on-accent);
-}
-
-.whats-new-close[data-over] > .g-button:is(:hover, :active) {
-  background-color: color-mix(in srgb, var(--swatch-on-accent) 10%, transparent);
-  color: var(--swatch-on-accent);
-}
-
 /* ---------------------------------------------------------------------------- hero */
 
 .whats-new-hero {

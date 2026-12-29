@@ -1,4 +1,4 @@
-import { Ghost, type GhostHandle, swatch } from "@ghost/ui/graphite";
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { ArrowUpRight } from "lucide-react";
 import {
   type CSSProperties,
@@ -125,13 +125,11 @@ export function WhatsNewCard({
         </span>
         <div
           className="whats-new-panel"
-          // What stands on the picture's blue is dark on it, whichever look the page wears.
-          style={look ? swatch("light") : undefined}
           onAnimationEnd={(event) => {
             if (closing && event.target === event.currentTarget) leaving.current();
           }}
         >
-          <div className="whats-new-close" data-over={look ? "" : undefined}>
+          <div className="whats-new-close">
             <DialogClose label="Close What's new" onClick={() => close()} />
           </div>
           {look ? <NewLookPicture turned={turned} /> : null}

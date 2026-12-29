@@ -9,10 +9,10 @@ import "./new-look.css";
 const NIGHT = { x: 292, y: -26 };
 
 /**
- * The picture of Ghost's look at the head of the card that brings it: one field of the ghost's
- * blue, and the window rising out of its lower edge, in light. The ghost over the card
- * (WhatsNew.tsx) does its magic, and the night spreads through the window from where it stands, as
- * far as its middle: both looks at once. The line between them follows the pointer. Still, it is
+ * The picture of Ghost's look at the head of the card that brings it: a plain ground, and the
+ * window rising out of its lower edge, in light. The ghost over the card (WhatsNew.tsx) does its
+ * magic, and the night spreads through the window from where it stands, as far as its middle: both
+ * looks at once. The line between them follows the pointer. Still, it is
  * that last picture. Decorative: the card's words say what is new.
  */
 export function NewLookPicture({ turned }: { readonly turned: boolean }) {

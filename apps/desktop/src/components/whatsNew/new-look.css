@@ -1,17 +1,18 @@
 /*
  * The picture at the head of the card that brought Ghost's look (NewLook.tsx): the app's window, a
- * step under its own sizes, in light and in dark, one over the other on a field of the ghost's blue.
- * Each is painted from its own look's colours (--swatch-*), whichever the page wears.
+ * step under its own sizes, in light and in dark, one over the other on a plain ground, so that the
+ * one blue thing is the ghost behind the card. Each is painted from its own look's colours
+ * (--swatch-*), whichever the page wears.
  */
 .new-look {
   position: relative;
   flex: none;
   height: 152px;
   overflow: hidden;
-  background-color: var(--g-ghost);
+  background-color: var(--g-surface-3);
 }
 
-/* The window comes up out of the field's lower edge, once the card has landed. */
+/* The window comes up out of the ground's lower edge, once the card has landed. */
 .new-look-windows {
   position: absolute;
   top: 22px;
@@ -144,6 +145,11 @@
   background-color: var(--swatch-raised);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 12%, transparent);
   color: var(--swatch-muted);
+}
+
+/* The mark's tile is of the drawn window's look, too. */
+.new-look-box > .g-agent-mark {
+  background-color: var(--swatch-paper);
 }
 
 .new-look-send {

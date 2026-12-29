@@ -5,7 +5,8 @@
  * standard"):
  *
  * 1. Colour: whatever is painted is a plain grey or one of the look's own colours at full strength.
- *    What marks a changed line or a day in a chart is a colour thinned on purpose.
+ *    What marks a changed line or a day in a chart is a colour thinned on purpose. None of them is
+ *    a field: what a colour fills is a button, a mark or a line.
  * 2. Corners: 6, 10, 14, 20, or round.
  * 3. Shadows: the message box's and the one of what floats. A ring or an edge has no blur.
  * 4. Heights: a control of one line stands on the scale.
@@ -15,7 +16,7 @@
  *
  * Outside of it: logos, pictures, code and terminals in their own colours, and charts. The drawn
  * windows of the tour, What's new and Appearance are pictures of the app, at a size of their own:
- * only their colours are read.
+ * only their colours are read, and what those fill.
  *
  * The engines paint by the same sheet, so Chromium alone reads it.
  *
@@ -55,7 +56,7 @@ const surfaces = SURFACES.filter(
 assert.ok(surfaces.length > 0, `no surface matches --only ${values.only}`);
 
 /** Reads the page as it stands. Runs in the page. */
-function read({ LAYERS, CORNERS, HEIGHTS, PICTURES, DRAWN, CHARTS }) {
+function read({ LAYERS, CORNERS, HEIGHTS, FIELD, PICTURES, DRAWN, CHARTS }) {
   const root = document.documentElement;
   const found = [];
   const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -244,6 +245,8 @@ function read({ LAYERS, CORNERS, HEIGHTS, PICTURES, DRAWN, CHARTS }) {
         !token(ground).startsWith("--g-diff-")
       )
         note("tint", node, `ground ${token(ground)} ${hex(ground)}`, pseudo);
+      if (filled && !plain(ground) && Math.min(width, height) > FIELD)
+        note("field", node, `${Math.round(width)}x${Math.round(height)} of ${hex(ground)}`, pseudo);
       if (style.backgroundImage.includes("gradient("))
         for (const stop of style.backgroundImage.match(/(?:rgba?|color|oklab|oklch)\([^()]*\)/g) ??
           []) {
@@ -355,6 +358,8 @@ const LOOK = {
   LAYERS: ["--g-window", "--g-glass-layer", "--g-glass-pop", "--g-overlay", "--g-terminal-bg"],
   CORNERS: [0, 6, 10, 14, 20],
   HEIGHTS: [20, 24, 28, 30, 32, 36, 40, 44, 52, 60, 68],
+  // The side of the largest thing a colour may fill: the tallest button.
+  FIELD: 44,
   PICTURES:
     "img, canvas, video, iframe, [data-logo], .g-agent-logo, [data-agent-logo], .remote-qr, .xterm, .shiki, .mermaid-diagram, .katex",
   DRAWN: ".scene, .theme-window, .new-look",
