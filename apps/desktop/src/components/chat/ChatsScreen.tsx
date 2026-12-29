@@ -85,6 +85,7 @@ import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
 import { useOpenChat } from "./useOpenChat";
+import { readViewAhead } from "./viewAhead";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
@@ -641,6 +642,9 @@ export function ChatsScreen({
     ? organization.data.chats.find((entry) => !entry.archived)?.chat.id
     : snapshot.chats?.[0]?.id;
   const opening = sidebarOpening(snapshot, organization, workspace !== undefined);
+  // Once the lists are there and before any chat is opened (viewAhead.tsx).
+  const reads = !opening && selected === null && coming === null;
+  useEffect(() => (reads ? readViewAhead() : undefined), [reads]);
   const touring = useTour({
     setup,
     profile: info.profile?.id ?? "local",

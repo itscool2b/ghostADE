@@ -305,6 +305,11 @@ export function VirtualRows({
     paddingStart: 24 + (leading ? leadingHeight + 16 : 0),
     paddingEnd: 32,
     anchorTo: "end",
+    // Until the list is laid out and says how tall it is and where it stands, it is taken to be as
+    // tall as the window and at its end, where a chat opens. Its last rows are then drawn with it:
+    // told nothing, it was drawn empty first and everything around it was laid out twice.
+    initialRect: { width: 0, height: globalThis.innerHeight ?? 0 },
+    initialOffset: () => rows.reduce((sum, row) => sum + row.estimate + ROW_GAP, 0),
     scrollEndThreshold: endHolds(),
     useFlushSync: false,
     rangeExtractor: useCallback(

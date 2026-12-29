@@ -48,6 +48,12 @@ const AT_MOST = 100;
 const button = (page, name, options = {}) =>
   page.getByRole("button", { name, exact: true, ...options }).first();
 const pause = (page, ms) => page.waitForTimeout(ms);
+/** A hand is over what it presses before it presses it. */
+const press = async (page, what) => {
+  await what.hover();
+  await pause(page, 100);
+  await what.click();
+};
 
 const openChat = async (page) => {
   await page.getByText("Fix the checkout total", { exact: true }).first().click();
@@ -58,6 +64,16 @@ const longChat = (page) => page.getByText("Now the whole year, month by month.")
 
 /** name, address, what must be there first, and what is done while the frames are counted. */
 const SCENES = [
+  {
+    // None of what draws a chat has run yet: every round is a window that has just been opened.
+    name: "first-chat",
+    query: "preview=tour",
+    cold: true,
+    act: async (page) => {
+      await press(page, page.getByText("Add search to the catalog", { exact: true }).first());
+      await pause(page, 420);
+    },
+  },
   {
     name: "chats",
     query: "preview=tour",
@@ -128,7 +144,7 @@ const SCENES = [
     act: async (page) => {
       const model = page.locator('summary[aria-label*="Model and"]').first();
       for (let time = 0; time < 2; time += 1) {
-        await model.click();
+        await press(page, model);
         await pause(page, 320);
         await page.keyboard.press("Escape");
         await pause(page, 220);
@@ -303,7 +319,8 @@ const round = (value) => Math.round(value * 10) / 10;
 const at = (sorted, share) =>
   sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] ?? 0;
 
-async function measure(browser, scene) {
+/** A window of its own, in which nothing has run yet. */
+async function openWindow(browser) {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     colorScheme: values.theme,
@@ -312,22 +329,33 @@ async function measure(browser, scene) {
   patience(page, 20000);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Performance.enable");
-  const cost = async () => {
-    const { metrics } = await cdp.send("Performance.getMetrics");
-    const by = Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
-    return by.TaskDuration * 1000;
-  };
+  return { context, page, cdp };
+}
+
+async function measure(browser, scene) {
   const gaps = [];
   let busy = 0;
   let longest = 0;
+  let open = await openWindow(browser);
   try {
-    // The first round only warms the engine up, at full speed.
+    // The first round only warms the engine up, at full speed. A cold scene has a new window for
+    // every round after it, and waits until that has arrived.
     for (let turn = 0; turn <= Number(values.rounds); turn += 1) {
+      if (scene.cold && turn > 0) {
+        await open.context.close();
+        open = await openWindow(browser);
+      }
+      const { page, cdp } = open;
+      const cost = async () => {
+        const { metrics } = await cdp.send("Performance.getMetrics");
+        const by = Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
+        return by.TaskDuration * 1000;
+      };
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await page.goto(`${url}/?${scene.query}`);
       await scene.first?.(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await pause(page, 700);
+      await pause(page, scene.cold ? 1600 : 700);
       if (turn > 0) await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(values.slow) });
       const before = await cost();
       await page.evaluate(record);
@@ -339,7 +367,7 @@ async function measure(browser, scene) {
       for (let i = 1; i < times.length; i += 1) gaps.push(times[i] - times[i - 1]);
     }
   } finally {
-    await context.close();
+    await open.context.close();
   }
   const sorted = [...gaps].sort((a, b) => a - b);
   return {

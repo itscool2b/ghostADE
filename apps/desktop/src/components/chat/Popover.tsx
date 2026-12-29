@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { focusPickerChoice } from "./PickerChoices";
 
@@ -10,9 +10,10 @@ import { focusPickerChoice } from "./PickerChoices";
  * The panel grows out of its button as it opens and goes back toward it as it closes (motion.css);
  * focus moves at once, and with reduced motion it simply opens and closes.
  *
- * What it holds is drawn with the first opening, just before it. A chat has nine of these, and a
- * chat that opened drew them all, every model and every agent, for nobody to see. Nothing in one
- * may wait for being drawn to begin its work.
+ * What it holds is drawn when the pointer or the keyboard first comes to its button, in the moment
+ * before the press, and for a press that is quicker with the press itself. A chat has nine of these,
+ * and a chat that opened drew them all, every model and every agent, for nobody to see. Nothing in
+ * one may wait for being drawn to begin its work.
  *
  * It opens itself, in the click, and is whole and in its place in its first frame: the browser says
  * that it opened one only a frame later, and what was put right then was seen to jump. Whoever opens
@@ -67,6 +68,17 @@ export function Popover({
     },
     [isNow],
   );
+  useEffect(() => {
+    const summary = root.current?.querySelector(":scope > summary");
+    if (!summary) return;
+    const comes = () => startTransition(() => setDrawn(true));
+    summary.addEventListener("pointerenter", comes, { once: true });
+    summary.addEventListener("focus", comes, { once: true });
+    return () => {
+      summary.removeEventListener("pointerenter", comes);
+      summary.removeEventListener("focus", comes);
+    };
+  }, []);
   useEffect(() => {
     const details = root.current;
     if (!details) return;
