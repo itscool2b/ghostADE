@@ -48,6 +48,16 @@ export async function exerciseApp(driver, folder, save, checks = []) {
   };
   const windows = await driver.command("GET", "/window/handles");
   assert.equal(windows.length, 1, "expected exactly one native app window");
+  // Edge attaches to the sole WebView before Ghost has read the profile. Even a
+  // visible window can still be empty if the native first-paint fallback fired.
+  // Wait for the disposable profile's actual setup screen before switching or resizing.
+  await until("first native setup screen", () =>
+    driver.script(
+      `return document.visibilityState === 'visible' &&
+        !document.documentElement.hasAttribute('data-opening') &&
+        !!document.querySelector('.setup-shell')`,
+    ),
+  );
   await driver.command("POST", "/window", { handle: windows[0] });
   if (driver.capabilities?.setWindowRect === true)
     await driver.command("POST", "/window/rect", { width: 1200, height: 900 });

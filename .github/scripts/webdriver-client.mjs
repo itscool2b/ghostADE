@@ -57,9 +57,20 @@ export class WebDriver {
     return result.capabilities;
   }
 
-  command(method, path, body) {
+  async command(method, path, body) {
     assert(this.session, "WebDriver has no session");
-    return this.request(method, `/session/${encodeURIComponent(this.session)}${path}`, body);
+    try {
+      return await this.request(
+        method,
+        `/session/${encodeURIComponent(this.session)}${path}`,
+        body,
+      );
+    } catch (error) {
+      if (error.name === "TimeoutError") {
+        throw new Error(`WebDriver timed out during ${method} ${path}`, { cause: error });
+      }
+      throw error;
+    }
   }
 
   async close() {
