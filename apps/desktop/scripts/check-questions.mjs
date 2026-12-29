@@ -162,11 +162,16 @@ async function requestsWhole(page, url, out, engine, theme) {
   );
   await page.screenshot({ path: resolve(out, `${engine}-${theme}-request.png`) });
 
-  // The command's own backticks stay in it.
+  // The command's own backticks stay in it, and what the title says is not said again under it.
   await open("terminal");
   assert.equal(await title.textContent(), `Run ${command("terminal")}`);
   assert.equal(await title.locator("code").textContent(), command("terminal"));
-  assert.equal((await rows())[0][1], command("terminal"));
+  assert.deepEqual(
+    (await rows()).map(([, text]) => text),
+    Object.entries(REQUESTS.terminal.raw_input)
+      .filter(([name]) => name !== "command")
+      .map(([, text]) => String(text)),
+  );
 
   await open("windows");
   assert.equal(await title.textContent(), "Run this command");
@@ -230,9 +235,10 @@ async function requestsWhole(page, url, out, engine, theme) {
     ["dangerouslyDisableSandbox", "true"],
   ]);
 
+  // A sign nobody can see is written out where the command is said, and that is the title.
   await open("hidden");
   assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
-  assert.deepEqual(await rows(), [["command", "cat notes-<U+202E>txt.sh"]]);
+  assert.deepEqual(await rows(), []);
 
   await open("cut");
   await card.getByText("Only the beginning is shown here, of 48,213 bytes in all.").waitFor();

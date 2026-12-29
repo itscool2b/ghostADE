@@ -8,10 +8,10 @@ import type { Look } from "./storage";
 const LAST_LOOK = "ghost-remote-look";
 
 /**
- * The page's first words, before what it shows: they put that look on the root (its names are checked
- * once the page's scripts have come). The build hashes it into the static CSP (scripts/headers.mjs).
+ * The page's first words, before what it shows: they put that look on the root, which is light
+ * without one. The build hashes it into the static CSP (scripts/headers.mjs).
  */
-export const LOOK_SCRIPT = `(function(){try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),r=document.documentElement.dataset;if(!l||!l.theme)return;r.palette=l.theme;r.theme=l.appearance==="system"?matchMedia("(prefers-color-scheme: light)").matches?"light":"dark":l.appearance}catch(e){}})();`;
+export const LOOK_SCRIPT = `(function(){try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),a=l&&l.appearance;if(a==="dark"||a==="system"&&matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}})();`;
 
 /** Keeps the look for the next opening; with none, the next one is Ghost's own. */
 export function keepLook(look: Look | null): void {
@@ -23,7 +23,7 @@ export function keepLook(look: Look | null): void {
   }
 }
 
-/** What was kept, as it was found: whoever wears it checks its names first (lookOf, client.ts). */
+/** What was kept, as it was found: whoever wears it reads it by `lookOf` (client.ts). */
 export function keptLook(): unknown {
   try {
     return JSON.parse(localStorage.getItem(LAST_LOOK) ?? "null");

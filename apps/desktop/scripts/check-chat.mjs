@@ -3529,15 +3529,18 @@ async function sidebarRail(page, engine, theme) {
       ?.startsWith("Try the new agent"),
   );
   assert.equal(await marks.count(), 5, "the chat left open stays in the rail");
-  // A short window shows the rows that fit whole, and none over the foot. On a Mac, which
+  // A short window shows as many rows as fit whole, and none over the foot. On a Mac, which
   // Playwright's WebKit says it is, the column has the sidebar's button in it as well.
   await page.setViewportSize({ width: 960, height: 400 });
-  await page.waitForFunction(
-    () =>
-      [...document.querySelectorAll(".chat-rail > li")].filter((item) =>
-        item.checkVisibility({ visibilityProperty: true }),
-      ).length === (document.documentElement.dataset.os === "macos" ? 2 : 3),
-  );
+  await page.waitForFunction(() => {
+    const items = [...document.querySelectorAll(".chat-rail > li")];
+    const [first, second] = items.map((item) => item.getBoundingClientRect());
+    const step = second.top - first.top;
+    const foot = document.querySelector(".chat-sidebar-footer").getBoundingClientRect().top;
+    const room = Math.floor((foot - first.top + step - first.height) / step);
+    const shown = items.filter((item) => item.checkVisibility({ visibilityProperty: true }));
+    return room > 1 && room < items.length && shown.length === room;
+  });
   const fits = await page.evaluate(() => {
     const shown = [...document.querySelectorAll(".chat-rail > li")].filter((item) =>
       item.checkVisibility({ visibilityProperty: true }),

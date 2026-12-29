@@ -183,14 +183,16 @@
 
 /*
  * The page holds focus to scroll by keys. Opened it shows no ring (showDialog); reached by Tab its
- * top edge lights. The clear outline is what high contrast draws instead.
+ * top edge lights, as strong as any ring, and what is under it stays where it is. The clear outline
+ * is what high contrast draws instead.
  */
 .overlay-page:focus {
   outline: none;
 }
 
 .overlay:not([data-quiet]) .overlay-page:focus-visible {
-  border-top-color: var(--g-focus);
+  padding-top: calc(var(--g-space-12) - var(--g-space-2));
+  border-top: 2px solid var(--g-focus);
   outline: 2px solid transparent;
   outline-offset: -2px;
 }

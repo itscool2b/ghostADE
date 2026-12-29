@@ -22,17 +22,18 @@ const PREVIEW_ALT = "Many agents. One window. Under it, Ghost at work on a task.
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
-  // The remote page is a tool that fills the screen: it has no site header or footer, and it
-  // wears the paired computer's own theme and appearance.
+  // The remote page is a tool that fills the screen: it has no site header or footer, and it is as
+  // light or as dark as the paired computer.
   const tool = path === "/remote" || path.startsWith("/remote/");
   return (
     // The site is always white (owner, 23 December 2026: "Restart the website with a really nice
     // white theme"): pinned on the root, so the shared tokens do not turn dark under a dark system,
-    // with no switch and nothing stored.
+    // with no switch and nothing stored. Remote starts white too, until its computer says otherwise
+    // (useLook in pages/remote.tsx).
     <html
       lang="en"
       className="g-root"
-      data-theme={tool ? undefined : "light"}
+      data-theme="light"
       // The foot goes on from the close under the home page and is neutral under any other (footer.css).
       data-foot={tool ? undefined : path === "/" ? "close" : "page"}
       // The hashed boot script marks the root as scripted before React arrives.
@@ -44,15 +45,10 @@ export function Layout({ children }: { children: ReactNode }) {
             beside every field. What there is to read keeps clear of the camera: by the page's margin
             (--s-gutter, base.css), and in Remote by its own (remote.css). */}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="color-scheme" content={tool ? "light dark" : "light"} />
-        <meta
-          name="theme-color"
-          media={tool ? "(prefers-color-scheme: light)" : undefined}
-          content="#ffffff"
-        />
-        {/* Remote starts as light or as dark as the phone is, in Ghost's own theme; its paired computer
-            supplies the bar's colour from then on (useLook in pages/remote.tsx). */}
-        {tool && <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090b" />}
+        <meta name="color-scheme" content="light" />
+        {/* The bars of a phone's browser. In Remote the paired computer's look supplies it once it is
+            known (useLook in pages/remote.tsx). */}
+        <meta name="theme-color" content="#ffffff" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />

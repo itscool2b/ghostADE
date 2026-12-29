@@ -157,10 +157,13 @@ pub const DATA_ENTRIES: &[&str] = &[
     "update-restart.json",
 ];
 
+/// Whether an entry of a folder, by its name, is one Ghost made.
+type IsOurs = fn(&str) -> bool;
+
 /// Folders Ghost makes in a data folder under names anybody may use, each with what tells
 /// Ghost's own entries in it. Such a folder goes whole when nothing else is in it; else only
 /// Ghost's entries do.
-const COMMON_FOLDERS: &[(&str, fn(&str) -> bool)] = &[
+const COMMON_FOLDERS: &[(&str, IsOurs)] = &[
     ("devices", |name| matches!(name, "android" | "ios")),
     ("game", |name| {
         matches!(

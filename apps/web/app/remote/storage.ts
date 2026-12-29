@@ -5,11 +5,11 @@
  * only.
  */
 /**
- * How a computer looks: its theme (one of the desktop's, by its saved name) and appearance. Kept
- * with the pairing, so the page wears it before the computer answers.
+ * How a computer looks: light, dark, or as its system is. Kept with the pairing, so the page wears it
+ * before the computer answers. A pairing from before Ghost 0.31 has a theme beside it, which says
+ * nothing any more.
  */
 export interface Look {
-  readonly theme: string;
   readonly appearance: "system" | "light" | "dark";
 }
 

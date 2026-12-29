@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Accounts, Choices, RemoteAgent, RemoteClient } from "./client";
+import { Notice } from "./notice";
 import { Sheet } from "./sheet";
 
 const words = (failure: unknown): string =>
@@ -230,21 +231,26 @@ export function ChatPickers({
             </p>
           ) : null}
           {error ? (
-            <div className="g-notice" data-tone="danger" role="alert">
-              <span>{error}</span>
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-44"
-                disabled={locked}
-                onClick={() => {
-                  setError("");
-                  setSaid("");
-                  void load();
-                }}
-              >
-                Refresh
-              </button>
-            </div>
+            <Notice
+              tone="danger"
+              role="alert"
+              action={
+                <button
+                  type="button"
+                  className="g-button g-button-ghost g-button-44"
+                  disabled={locked}
+                  onClick={() => {
+                    setError("");
+                    setSaid("");
+                    void load();
+                  }}
+                >
+                  Refresh
+                </button>
+              }
+            >
+              {error}
+            </Notice>
           ) : null}
           <div className="remote-dialog-actions">
             <button
