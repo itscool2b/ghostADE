@@ -87,49 +87,31 @@ test("every built file is one the website Worker accepts", async () => {
     assert.match(path, served, `${path}: unsupported file type`);
   }
 });
-test("public pages are prerendered white, whole without JavaScript", async () => {
-  for (const path of [
-    "",
-    "features/",
-    "download/",
-    "privacy/",
-    "terms/",
-    "changelog/",
-    "plus/",
-    "plus/done/",
-    "third-party-notices/",
-    "404/",
-  ]) {
-    const html = await readFile(new URL(`${path}index.html`, root), "utf8");
-    // The site is always white: pinned on the root, so the shared tokens never turn dark, and the
-    // browser is told the page has one scheme.
-    assert.match(html, /<html[^>]*data-theme="light"/, path);
-    assert.match(html, /<meta name="color-scheme" content="light"/, path);
-    assert.match(html, /<meta name="theme-color" content="#ffffff"/, path);
-    assert.doesNotMatch(html, /prefers-color-scheme/, path);
-    assert.match(html, /<main/);
-    assert.match(html, /<h1/);
-  }
-  // The remote page wears the paired computer's own theme, so nothing is pinned there.
-  const remote = await readFile(new URL("remote/index.html", root), "utf8");
-  assert.doesNotMatch(remote, /<html[^>]*data-theme=/);
-  assert.match(remote, /<meta name="color-scheme" content="light dark"/);
-  // Its browser bar is Ghost's own window colour in either appearance until a computer is paired.
+
+test("prerendered pages follow the device appearance without JavaScript", async () => {
+  // The browser bar uses Ghost's window colours. Remote can adopt a paired computer's look later.
   const tokens = await readFile(
     new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
     "utf8",
   );
   const { light, dark } = baseTokens(tokens);
-  assert.deepEqual(
-    Array.from(
-      remote.matchAll(/<meta name="theme-color" media="([^"]+)" content="([^"]+)"/g),
-      ([, media, colour]) => [media, colour],
-    ),
-    [
-      ["(prefers-color-scheme: light)", light.window],
-      ["(prefers-color-scheme: dark)", dark.window],
-    ],
-  );
+  for (const path of allPages) {
+    const html = await pageHtml(path);
+    assert.doesNotMatch(html, /<html[^>]*data-theme=/, path);
+    assert.match(html, /<meta name="color-scheme" content="light dark"/, path);
+    const bars = html.match(/<meta name="theme-color"[^>]*>/g) ?? [];
+    assert.deepEqual(
+      bars.map((tag) => [/media="([^"]+)"/.exec(tag)?.[1], /content="([^"]+)"/.exec(tag)?.[1]]),
+      [
+        ["(prefers-color-scheme: light)", light.window],
+        ["(prefers-color-scheme: dark)", dark.window],
+      ],
+      path,
+    );
+    if (path === "remote" || path === "admin") continue;
+    assert.match(html, /<main/, path);
+    assert.match(html, /<h1/, path);
+  }
 });
 test("the download page offers each system's installers, and says how they are signed", async () => {
   const downloads = await pageHtml("download");
@@ -1042,7 +1024,7 @@ test("the site manifest and raster icons point to the generated ghost at each si
   assert.equal(manifest.short_name, "Ghost");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
-  // The splash a phone shows while the page opens is as white as the page.
+  // The manifest has a single fallback colour. The page selects its own browser bar on load.
   assert.equal(manifest.background_color, "#ffffff");
   assert.equal(manifest.theme_color, "#ffffff");
   assert.deepEqual(manifest.icons, [
