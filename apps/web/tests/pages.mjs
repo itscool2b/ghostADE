@@ -226,7 +226,7 @@ export async function zeroStrays(page, base) {
   await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
   const slot = page.locator(".error-slot");
   const at = () => slot.getAttribute("data-at");
-  const seen = () => slot.locator(".g-ghost-body:not([hidden])").count();
+  const seen = () => slot.locator(".g-ghost-whole:not([hidden])").count();
   assert.equal(await at(), "zero");
   await eventually(page, async () => (await at()) !== "zero", "it leaves the number by itself");
   await eventually(page, async () => (await seen()) === 1, "and turns up elsewhere");
@@ -257,8 +257,9 @@ export async function placesTaken(page, base) {
     ghost.remove();
     return [...document.querySelectorAll(".tier")].map((tier) => [
       tier.dataset.plan,
-      [...tier.querySelectorAll(".place")].filter((one) => getComputedStyle(one).fill === blue)
-        .length,
+      [...tier.querySelectorAll(".place use")].filter(
+        (one) => getComputedStyle(one).color === blue,
+      ).length,
       Math.round(tier.getBoundingClientRect().height),
     ]);
   });

@@ -18,7 +18,7 @@ export const HERO = "#top .hero-ghost";
 export async function ghostComes(page) {
   const icon = page.locator(`${HERO} .g-ghost-body`);
   await icon.waitFor();
-  assert.equal(await icon.evaluate((mark) => getComputedStyle(mark).fill), "rgb(140, 195, 255)");
+  assert.equal(await icon.evaluate((mark) => getComputedStyle(mark).fill), "rgb(144, 213, 253)");
   const box = await icon.boundingBox();
   assert.ok(box.width > 80 && box.height > 70);
 }

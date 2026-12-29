@@ -2,18 +2,15 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { AGENT_BRANDS } from "../../../packages/ui/src/brand.ts";
-import {
-  LOGO_COLOR,
-  LOGO_PATH,
-  LOGO_VIEWBOX,
-} from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { DENSITY, open, photographer, rest, root, sitting, web } from "./studio.mjs";
 
 /** The window that is photographed: as narrow as it can be with every name in it whole. */
 const WINDOW = { width: 1280, height: 800 };
 
-const [vw, vh] = LOGO_VIEWBOX;
-const ghost = `<svg class="out" viewBox="0 0 ${vw} ${vh}"><path fill="${LOGO_COLOR}" fill-rule="evenodd" d="${LOGO_PATH}"/></svg>`;
+const brand = (name) => readFile(resolve(root, "docs/design/brand", `${name}.svg`), "utf8");
+/** The ghost with the cap it has on that ground. */
+const ghost = async (ground) =>
+  (await brand(ground === "dark" ? "ghost-on-dark" : "ghost")).replace("<svg", '$& class="out"');
 
 /**
  * The app at work, for a picture that shows it this many points wide: the film's day, its page open
@@ -51,7 +48,7 @@ export async function opening(browser, { app, appearance, wide, width }) {
     figure { position: relative; width: ${wide}px; margin: 0 auto; }
     img { width: 100%; border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
   </style></head><body>
-    <div class="stage">${ghost}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
+    <div class="stage">${await ghost(appearance)}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
   </body></html>`;
   const page = await sitting(browser, { width, height: 1200 }, appearance);
   try {
@@ -69,18 +66,21 @@ export async function opening(browser, { app, appearance, wide, width }) {
  */
 export async function socialCard(browser, size) {
   const ui = resolve(root, "packages/ui/src");
-  const [font, graphite, base, home, lockup] = await Promise.all([
+  const [font, graphite, base, home, lockup, mark] = await Promise.all([
     readFile(resolve(ui, "fonts/timeless-sans/timeless-sans-latin.woff2")),
     readFile(resolve(ui, "graphite/tokens.css"), "utf8"),
     readFile(resolve(web, "app/styles/base.css"), "utf8"),
     readFile(resolve(web, "app/styles/home.css"), "utf8"),
-    readFile(resolve(root, "docs/design/brand/lockup-on-light.svg"), "utf8"),
+    brand("lockup-on-light"),
+    ghost("light"),
   ]);
   const agents = ["claude-code", "codex", "cursor", "grok", "opencode", "antigravity"];
   const marks = await Promise.all(
     agents.map(async (id) => {
       const icon = await readFile(resolve(ui, `graphite/agent-logos/${id}.svg`), "utf8");
-      return `<span class="hero-agent" data-brand="${id}">${icon}${AGENT_BRANDS[id].name}</span>`;
+      // In the ink that the page gives a maker's mark (Sprite.tsx).
+      const mark = icon.replace("<svg", `$& class="agent-symbol" data-brand="${id}"`);
+      return `<span class="hero-agent" data-brand="${id}">${mark}${AGENT_BRANDS[id].name}</span>`;
     }),
   );
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
@@ -100,7 +100,7 @@ export async function socialCard(browser, size) {
     <header>${lockup}<span>onghost.dev</span></header>
     <main class="hero-center">
       <h1 class="hero-title">Ecosystem for<br>all your agents</h1>
-      ${ghost}
+      ${mark}
       <p class="hero-lines"><span>Bring your own subscriptions</span><span>Switch agents mid-chat</span><span>Free and open source</span></p>
     </main>
     <footer class="hero-brands">${marks.join("")}</footer>

@@ -52,10 +52,10 @@
    * --s-lit is on the keys that belong together. What is chosen or under the hand is grey
    * (--s-chosen), as it is in the app.
    */
-  --s-ghost: #8cc3ff;
+  --s-ghost: #90d5fd;
   --s-blue: #0f5bd6;
   --s-mark: #146ef5;
-  --s-lit: #d6e8ff;
+  --s-lit: #d7f0fe;
   --s-chosen: rgb(0 0 0 / 0.06);
   --s-focus: #146ef5;
   /* The button that acts is ink. Blue stays small. */
@@ -66,7 +66,7 @@
   --s-quiet-hover: #f2f2f2;
   /* Ink as channels, for rings, fills and shades at an alpha. */
   --s-k: 23 23 23;
-  --s-selection: #bfdfff;
+  --s-selection: #c2e8fe;
   --s-green: #0f6b3a;
 
   /*
@@ -102,7 +102,7 @@
   --m-fill-hover: rgb(0 0 0 / 0.07);
   --m-card: rgb(0 0 0 / 0.025);
   --m-chosen: rgb(0 0 0 / 0.06);
-  --m-accent: #8cc3ff;
+  --m-accent: #90d5fd;
   --m-on-accent: #0d0d0d;
   --m-mark: #146ef5;
   --m-blue: #0f5bd6;
@@ -814,6 +814,17 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 /* -------------------------------------------------------------------------- shared parts */
 
 /*
+ * The app's icon where a drawing shows it: the ghost on white, on the dark page too (owner, 27
+ * December 2026), and so with the cap it has on a light ground.
+ */
+.how-tile,
+.r-icon {
+  --g-ghost-cap: #243a5e;
+  --g-ghost-under: #10213f;
+  background: #ffffff;
+}
+
+/*
  * A place for the ghost (home/Thread.tsx, home/Roost.tsx), with a ghost standing there in the
  * printed page. Once one is awake it lives in a layer over them all and goes from place to place,
  * and theirs step back; all but one with a place of its own ([data-own], home/HeroGhost.tsx).
@@ -973,8 +984,23 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
     forced-color-adjust: none;
   }
 
-  :is(.ui, .sheet, .night-sheet, .film-frame, .how, .art, .handset) :is(.g-logo, .g-ghost) {
-    color: var(--g-ghost);
+  :is(.ui, .sheet, .night-sheet, .film-frame, .how, .art, .handset) {
+    :is(.g-logo, .g-ghost) {
+      color: var(--g-ghost);
+    }
+
+    .g-ghost-eyes {
+      fill: var(--g-ghost-eyes);
+    }
+
+    .g-ghost-cap {
+      fill: var(--g-ghost-cap);
+      stroke: none;
+    }
+
+    .g-ghost-under {
+      fill: var(--g-ghost-under);
+    }
   }
 
   /* A window's edge is a firm line, where it was a faint one or a shadow. */
