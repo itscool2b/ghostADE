@@ -93,8 +93,9 @@ pub struct Booted {
 }
 
 /// Runs the startup sequence on the data root ghost-core resolves: the one the app uses. What this
-/// copy notes about itself goes into that folder's log ([`journal`]) from here on.
-pub fn startup() -> Booted {
+/// copy notes about itself goes into that folder's log ([`journal`]) from here on, first which
+/// `version` it is: the app's own, for a release's number is not this crate's.
+pub fn startup(version: &str) -> Booted {
     let began = Instant::now();
     let root = DataRoot::resolve();
     let log = root.as_ref().ok().cloned();
@@ -104,7 +105,7 @@ pub fn startup() -> Booted {
         journal::open(&root);
         journal::entry("started")
             .word("os", std::env::consts::OS)
-            .version("version", env!("CARGO_PKG_VERSION"))
+            .version("version", version)
             .took("ms", began.elapsed())
             .write();
     }
@@ -285,6 +286,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::Path;
+    use std::time::Duration;
 
     use ghost_core::paths::DATA_DIR_ENV;
 
@@ -563,11 +565,13 @@ mod tests {
     const CHILD_EXPECTS: &str = "GHOST_DESKTOP_TEST_EXPECTED_ROOT";
 
     /// The app starts exactly where ghost-core (and so the CLI) resolves, `GHOST_DATA_DIR`
-    /// included, which is what lets a smoke run start in a throwaway folder.
+    /// included, which is what lets a smoke run start in a throwaway folder. The log there says
+    /// which version started.
     #[test]
     fn startup_uses_the_data_root_aura_core_resolves() {
         if let Some(expected) = std::env::var_os(CHILD_EXPECTS) {
-            let booted = startup();
+            let booted = startup("7.8.9");
+            journal::settle(Duration::from_secs(10));
             assert_eq!(booted.fatal, None);
             assert_eq!(booted.data_dir.as_deref(), Some(Path::new(&expected)));
             let root = DataRoot::resolve().expect("resolve in child");
@@ -586,6 +590,9 @@ mod tests {
             },
         );
         assert!(started_in(&expected));
+        let log = fs::read_to_string(expected.join("logs").join("ghost.log")).expect("a log");
+        assert!(log.contains(r#""what":"started""#), "{log}");
+        assert!(log.contains(r#""version":"7.8.9""#), "{log}");
     }
 
     /// Marks the child of the next test; holds its throwaway home folder.
@@ -611,7 +618,7 @@ mod tests {
         }
 
         if let Some(home) = std::env::var_os(CHILD_HOME) {
-            let booted = startup();
+            let booted = startup("7.8.9");
             assert_eq!(booted.fatal, None);
             assert_eq!(
                 booted.data_dir,

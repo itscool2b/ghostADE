@@ -12,7 +12,7 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-29
 
-- Ghost has one clean look, in light and dark. Every other theme is gone. You keep your light or dark, and new installs start in light. Cleaning up old chats no longer makes Ghost say that the database is busy. Ghost always closes, restarts and updates when you ask, even with an agent's dev server running, and names what it waits for. Dictation keeps your words whatever the chat does. Terminals no longer blink or change size as you move around. Drawings stand still, long chats run smoother, and text you select is easy to see. The iPhone app and the remote page match. ([#312](https://github.com/itscool2b/ghostADE/pull/312))
+- Ghost has one clean look, in light and dark. Every other theme is gone. You keep your light or dark, and new installs start in light. Ghost no longer says that the database is busy. It always closes, restarts and updates when you ask, even with an agent's dev server running, and names what it waits for. If it ever hangs, a log on your computer helps to find out why. Dictation keeps your words whatever the chat does. Terminals no longer blink or resize as you move around. Drawings stand still, long chats run smoother, and text you select is easy to see. The iPhone app and the remote page match. ([#312](https://github.com/itscool2b/ghostADE/pull/312))
 
 ## 2026-12-28
 

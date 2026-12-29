@@ -234,7 +234,8 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
             return;
         }
     }
-    let mut booted = boot::startup();
+    let version = app.package_info().version.to_string();
+    let mut booted = boot::startup(&version);
 
     let os = os::OsInfo::detect();
     let plan = glass::plan(os.os, os.version, launch.no_glass);
@@ -263,7 +264,6 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
 
     let smoke = launch.smoke_plan().map(|plan| plan.scenario);
     let smoke_exit = launch.smoke_exit;
-    let version = app.package_info().version.to_string();
     // Tauri's setup hook runs outside any Tokio context, so everything that spawns gets the handle.
     let rt = tauri::async_runtime::handle().inner().clone();
     let chats = sessions::start_chats(&mut booted, &version, &rt, sessions::Outside::real);
