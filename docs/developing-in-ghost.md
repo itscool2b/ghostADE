@@ -226,7 +226,7 @@ command palette, opens the list of chapters with the introduction in it. Take th
 What's new card, begins the introduction itself, whatever was seen of it before. The window stays
 usable under a flight. Enter and the right arrow go on, the left arrow goes back and Escape ends it,
 wherever nothing else wants the key. The offer stands inside the sidebar and goes with it when that
-is folded, so it never lies on a chat. The tour holds the keyboard from the first stop to the last,
+is folded, and the chats end above it for as long as it stands there. The tour holds the keyboard from the first stop to the last,
 so nothing pressed at a card reaches the chat. Under reduced motion the ghost stands beside each
 control at once and the scenes are still.
 
@@ -314,16 +314,26 @@ Before a change that people can see is merged:
    state, a fold, tabs, a meter, a progress line, a choice card, steps, an editing sheet; in the
    desktop also a failure's red line (`.ui-error`), a tool pane (`.ui-pane`) and a row's menu
    (`RowMenu.tsx`). A part that is missing is added there,
-   once; it is never drawn beside the page that needs it. `pnpm lint` refuses raw colours,
-   spacing, radii, type sizes, weights and durations in the desktop's stylesheets, and a raw
-   height from 24 to 68px, where every height is one of the scale's.
+   once; it is never drawn beside the page that needs it. `pnpm lint` refuses raw colours, a grey
+   with a tint, spacing, radii, type sizes, weights and durations in the desktop's stylesheets, and
+   a raw height from 24 to 68px, where every height is one of the scale's. A corner is one of five:
+   6, 10, 14, 20 or round (an agent's tile alone is cut at 22%).
 2. **Organise it.** A page is a title, one line, then sections. A section is a heading, at most
    one action and one card of rows. A row is one setting with at most one line and one control.
    One filled button per view. What explains folds under one line. Anything that shows a secret
    once, or asks for more than about five things, is stepped.
-3. **Put the blue where it says something, and nowhere else**: Send, what is chosen, what is on,
-   what is going on, the focus ring, a link. The button that acts is ink. On white the ghost's
-   `#8cc3ff` is a fill with ink on it; words and thin lines take `--g-volt` and `--g-accent-line`.
+3. **One shape for one thing, and blue only where it says something.** A thing has a fill or a
+   hairline, never both, and no frame stands in a frame. A card, a notice, an empty state and a well
+   of code are the same plain fill with nothing round them. A choice among a few is words in a row
+   with one grey pill, a choice shown as a card or a picture one hairline that is ink round the
+   chosen one, and it stands on the page and never on a card. A form in a dialog has no frame of its
+   own. Labels and chips are grey, and only their word or their dot has a colour. In a chat all has
+   one edge: it starts and ends with the message box's words, and a card is as wide as the box
+   (`--ui-gutter`, `--ui-lead`). Blue is for Send, a link, the focus ring, progress and the dot of
+   what needs somebody. What is chosen is a soft grey (`--g-chosen`); what is on, and the button that
+   acts, are ink. On white the ghost's `#8cc3ff` is a fill with ink on it; words and thin lines take
+   `--g-volt` and `--g-accent-line`. What draws a picture for somebody else (a screenshot with marks
+   on it) takes its colours from the look with `lookColor` (`lib/lookColor.ts`).
 4. **Design every state**: empty, loading, error, off, busy, done, long text. Text breaks a word that
    is longer than its line by itself; in a flex row or a grid without columns of its own it needs
    `overflow-wrap: anywhere` or `minmax(0, 1fr)`. A new place for a name (a project, a branch, a
@@ -336,7 +346,10 @@ Before a change that people can see is merged:
    320 to 3840 wide, on a phone lying down and in a low laptop window, in Chromium, WebKit and
    Firefox. Nothing is cut, covered, wider than its window or lost in the middle of a large one.
    What a press brings (a review, a refusal, a result) comes into view by itself: `bringIntoView` in
-   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. A Windows screen at 125, 150
+   `lib/hooks.ts` does it, and a check asks with `scripts/whole.mjs`. A `role="alert"` that comes
+   into a dialog needs nothing for it: `Modal` brings each of them into view. Where a list goes under
+   a head or over a foot that stands still, `markEdges` (`lib/edges.ts`) shows a hairline there for
+   as long as it does. A Windows screen at 125, 150
    or 175% lays the page out in its own pixels, and so does a Chromium started with
    `--force-device-scale-factor=1.5` (and `viewport: null`). Playwright's `deviceScaleFactor` only
    enlarges the finished page: its edges on half pixels let through lines no real window shows. The
@@ -443,13 +456,21 @@ Before a change that people can see is merged:
    or a sign that is an element of its own is among the marks (a pseudo-element always is), and how
    it stands is a shape, since there is no green, amber or red. A picture keeps its colours with
    `forced-color-adjust: none`. So a new part is one name more on one of these lists:
-   `check-styles.mjs` says when it is on none, and `check-themes.mjs` reads the painted dots of
+   `check-styles.mjs` says when it is on none, and `check-appearance.mjs` reads the painted dots of
    Settings, a chat, a menu, a dialog, a request and a meter. The first asks for the very state: a
    line that is always there does not tell a choice, and one for a wide window or for one place
    counts nowhere else. A red or an amber mark needs its shape, and words on a fill of the accent
    keep both inks with `forced-color-adjust: none`. What lies over something chosen without being
    in it, as an open chat's menu button does, it cannot see: name that on the list yourself. Look at it in the white scheme and the
-   black one (DevTools, Rendering, `forced-colors`), with the app's theme the other way round too.
+   black one (DevTools, Rendering, `forced-colors`), with the app's look the other way round too.
+   Nor does anything arrive twice. A browser plays every entrance again as soon as a hidden part has
+   a box: what gives its place to something else and comes back stands in a `Kept`, or asks
+   `useComeBack` (`components/Kept.tsx`), and so is there as it was. A part whose status changes keeps
+   its key, or React builds a new one that arrives again: the empty chat, the working line. A list that
+   grows in its middle or is corrected gives its parts the key of their place, not of their words
+   (the words of a dictation). `check-calm.mjs` (`?preview=calm`) walks a chat through stopping,
+   starting, working, connecting again and Settings and back, and counts every entrance that plays,
+   every element that is replaced and every pixel that moves: none may.
    A fixture answers at once and shows none of this. `&late` (`src/dev/late.ts`) answers as late as
    the app does, and `&late=700` later still, in the fixtures of Settings, the tour, a chat's
    history, fork and retry, a project's page, Git, the project's tools, deleting data and removing
@@ -462,10 +483,14 @@ Before a change that people can see is merged:
    before the frame is painted, and nobody ever saw that. The engine's own `layout-shift` entries, which the development
    build's window gives over DevTools, are a first look and no verdict: they also name what was laid
    out but not drawn yet.
-8. **Both appearances and three themes.** Light is not dark inverted, and a theme changes every
-   colour: look at it in Ghost, in one other colorway and in one agent's theme. In light the panes
-   are pure white (cream in Bone and Gruvbox) and nothing behind the window shows; in dark the
-   sidebar stands on the window's glass.
+8. **Both looks**, Ghost Light and Ghost Dark. Light is not dark inverted: look at each. In light
+   the panes are pure white and nothing behind the window shows; in dark the sidebar stands on the
+   window's glass. `check-look.mjs` (`look-1` to `look-3`, in Chromium) opens every surface that
+   `scripts/surfaces.mjs` lists in both and reads what is really painted: it refuses a grey with a
+   tint, a corner off the five, a third shadow, a control off the heights, an edge round a fill and a
+   card in a card. **A new part gets its line in `surfaces.mjs`, one for each state it can be in**,
+   and is in the pictures of `shots.mjs` from then on. A fixture that is a page of its own
+   (`scripts/fixtures`) imports `src/dev/alone.ts`, or it wears light whatever it is asked for.
 9. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places
    [visual-language.md](design/visual-language.md#the-living-ghost) names: never in a row, a
    control, a transcript or as a loader. An empty page gets a drawing with the ghost in it
@@ -497,7 +522,8 @@ Before a change that people can see is merged:
     arguments or commands says `spellCheck={false}` itself. A ring runs around its control, and
     whatever cuts its children cuts the ring: a control that fills its box, or stands at the edge of
     one that scrolls, wears it inside (`outline-offset: -2px`). To see one, press a key first: until
-    then Chromium shows none for a focus that code gives.
+    then Chromium shows none for a focus that code gives. A dialog that a click opened, or that came
+    by itself, holds its first ring back until a key is pressed (`showDialog` in `chat/Modal.tsx`).
 11. **Motion moves, fades or scales, and has a still form.** Nothing changes layout as it moves, but
     for a fold's one row and a dialog's height, and nothing dense fades over something dense. A list
     whose rows come and go stands beside a `MakeRoom` (`components/MakeRoom.tsx`), so the other rows
@@ -511,10 +537,26 @@ Before a change that people can see is merged:
     frames say nothing. The style gate refuses what once made every small change style much of the
     window: a `:has()` whose last part names nothing (a bare tag or any element), one on the page
     itself (`:root`, `html`, `body`, `main`) that styles something else, where the part that changes
-    says so in an attribute instead, and a `::selection` that hangs on nothing. It also refuses a
+    says so in an attribute instead, a `* + *` between the children of a part, where each child is
+    asked instead (`.rows > :where(:not(:first-child))`), and a `::selection` of its own on the page
+    or on every element: the part that holds the words has it and hands it down, and only the engines
+    that do not hand it down get it for all, under `@supports not selector(::scroll-button(*))`. A
+    marked colour is a hair short of solid, for WebKit thins a solid one. It also refuses a
     `::before` or `::after` inside `:is()`, `:where()`, `:not()` or `:has()`, which a browser leaves
     out without a word. And WebKit eases a drawn part that has just come to be from fully seen: one
     with a transition stands in both states, hidden by its style in the one that does not show it.
+    **Only what changed is drawn again.** A part that stands beside a chat at work is wrapped in
+    `steady` (`lib/steady.tsx`), for which a new function under an `on…` name is no change, and takes
+    the chat's store rather than its state. A list worked out anew each time goes through `useSame`. A
+    menu draws what is in it with its first opening (`chat/Popover.tsx`), so a check asks for it once
+    it is open. The chat's frames change its state at once and its view once in each refresh of the
+    screen, so a check waits for what is drawn (`waitFor`) after a press. What counts time takes
+    `useClock`, what moves in steps the step clock (`packages/ui/src/frameClock.ts`), and what has to
+    look where something stands `keepLooking`: all of them rest in a hidden window, which a check
+    imitates with `hideWindow` (`scripts/hidden.mjs`). Chromium lays a column out twice, first at the
+    height of what is in it: what a part hides by its height keeps its box all the same. And no
+    command that touches the disk runs on the window's own thread, which stops the window for as long
+    ([native-shell.md](native-shell.md#the-windows-own-thread)).
     The chats stay mounted, hidden, behind Settings, and a hidden view measures everything at
     nothing: what measures itself asks `laidOut` (`lib/laidOut.ts`) first and keeps what it knew.
 12. **Make it findable.** A new row is in Settings' search (`settingsIndex.ts`), a new action in
@@ -525,13 +567,13 @@ Before a change that people can see is merged:
 13. **Look at it.** Open the state in a `?preview=` fixture (or the website's dev server) in Ghost's
     own browser and compare it with the references. To see everything at once,
     `node apps/desktop/scripts/shots.mjs --label after` pictures every preview surface into
-    `target/shots/after` (`--themes dark,light`, `--palette obsidian` or any theme's id, `--only`
+    `target/shots/after` (`--themes dark,light`, `--size 960x640` for the smallest window, `--only`
     for a few), and `node apps/desktop/scripts/diff-shots.mjs before after` sets two runs against
     each other, so a surface nobody meant to touch shows up. Take the second set twice first: live
     states and clocks differ between any two runs. The phone's remote page has its own fixture on
     the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
-    `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and
-    `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
+    `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&appearance=light` or
+    `dark`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
     `screenshots=true` ([ios-app.md](ios-app.md), "Checking it"). A change that was never seen drawn
     is not finished, whatever its tests say.
 14. **On the website**: white in both system appearances, every part within one window, neutral
@@ -558,7 +600,7 @@ Keep these parts in sync with the app.
   the page does and compares the result with the whole window, dot for dot. What is said of each
   chapter is in `home/film-story.ts`.
 - **Agent handoff** at `/#agents` uses `apps/web/app/home/Agents.tsx`. Each agent continues the
-  same command menu task in Ghost's default light theme. When the chat or agent list changes,
+  same command menu task in Ghost Light. When the chat or agent list changes,
   check the shared plan and each agent's reply in the browser.
 - **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
   `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
@@ -595,7 +637,8 @@ refuses the first):
 - **Something heavy that fades in.** A browser draws nothing ahead that cannot be seen yet, so the
   whole phone was drawn in the one frame its fade began. It rises solid now.
 - **A bare `::selection`** makes Chromium style every element as one page begins to fade into the
-  next and again as it ends. It hangs on what is under the root: `:where(:root) ::selection`.
+  next and again as it ends. It hangs on the body, which hands it down, and on every element only in
+  the engines that do not (`styles/base.css`).
 
 Two things stand on the root of every page before its scripts have come, and a new page needs both.
 The first script in the head writes the visitor's system there, so what names it (`ForSystem` in
@@ -603,9 +646,9 @@ The first script in the head writes the visitor's system there, so what names it
 (`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
 page under it, so in the lower half of a page that ground has the foot's colour.
 
-The remote page wears its computer's theme and brings two of its own. `remote/lastLook.ts` keeps the
-look of the computer it opens with, and the first script on the page puts it on the root, so a dark
-computer's page is never white first. And `--remote-ground` (`styles/remote.css`) is the ground of the
+The remote page is light or dark as its computer is, white until one has said so, and brings two
+things of its own. `remote/lastLook.ts` keeps the look of the computer it opens with, and the first
+script on the page puts it on the root, so a dark computer it knows is never white first. And `--remote-ground` (`styles/remote.css`) is the ground of the
 screen in front, on the root, the body and the page, for Safari's bars: a new screen with a ground of
 its own sets it there, never on itself.
 

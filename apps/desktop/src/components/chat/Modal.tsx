@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { markEdges } from "../../lib/edges";
+import { bringIntoView } from "../../lib/hooks";
 import { Hold, useHeld } from "../whole";
 import { DialogPlace } from "./dialogPlace";
 
@@ -165,7 +166,9 @@ const FOOT =
 /**
  * Everything in a dialog under its title (Graphite's `.g-dialog-body`): what scrolls when the
  * dialog is taller than the window, with its action row (its last row, or its form's) held at the
- * foot. It marks which of its edges has more of it behind, for the hairline there.
+ * foot. It marks which of its edges has more of it behind, for the hairline there, and brings what
+ * went wrong into view: in a small window it comes under the last row, out of sight of the press it
+ * answers.
  */
 export function DialogBody({
   children,
@@ -200,15 +203,22 @@ export function DialogBody({
       update();
     });
     const arrived = new MutationObserver(update);
+    const failed = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes)
+        for (const added of addedNodes)
+          if (added instanceof HTMLElement && added.matches('[role="alert"]')) bringIntoView(added);
+    });
     watch();
     update();
     rows.observe(node, { childList: true });
     arrived.observe(dialog, { attributeFilter: ["data-gliding"] });
+    failed.observe(node, { childList: true, subtree: true });
     window.addEventListener("resize", update);
     node.addEventListener("scroll", update, { passive: true });
     return () => {
       node.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
+      failed.disconnect();
       arrived.disconnect();
       rows.disconnect();
       sizes.disconnect();

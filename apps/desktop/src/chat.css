@@ -4429,7 +4429,7 @@ ul.chat-user-memory-changed {
 }
 
 /* Each row: its glyph, then what it adds over how else it can arrive. */
-.chat-add-popover .picker-choices > button {
+.chat-add-popover .picker-choices:not([data-layout]) > button {
   align-items: flex-start;
   gap: var(--g-space-12);
 }
@@ -4620,8 +4620,10 @@ ul.chat-user-memory-changed {
   }
 }
 
+/* It starts where the message's words do. */
 .composer-context-pending {
   align-self: center;
+  padding-left: var(--g-space-4);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);

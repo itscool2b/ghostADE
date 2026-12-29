@@ -239,6 +239,25 @@ const above = (home: Pose): CSSProperties => {
 };
 
 /**
+ * The sidebar's chats end above `card` while it stands over the foot of it: it is there until
+ * somebody answers it, and a chat under it could not be reached.
+ */
+function useRoom(card: RefObject<HTMLElement | null>, home: Pose | null): void {
+  useLayoutEffect(() => {
+    const sidebar = document.querySelector<HTMLElement>(".chat-sidebar");
+    const foot = sidebar?.querySelector(".chat-sidebar-footer");
+    if (!home || !card.current || !sidebar || !foot) return;
+    const room = foot.getBoundingClientRect().top - card.current.offsetTop;
+    sidebar.style.setProperty("--tour-room", `${room}px`);
+    sidebar.toggleAttribute("data-offer", true);
+    return () => {
+      sidebar.removeAttribute("data-offer");
+      sidebar.style.removeProperty("--tour-room");
+    };
+  }, [card, home]);
+}
+
+/**
  * The invitation. It never takes the keyboard: nobody asked for it. Nor does it leave the sidebar,
  * where it would lie over the message box of a small window, or of a chat with a pane beside it.
  */
@@ -257,8 +276,10 @@ function Offer({
 }) {
   const id = useId();
   const home = useHome(stage);
+  const card = useRef<HTMLElement>(null);
   const there = home !== null;
   useTourKeys({ leave: onDecline });
+  useRoom(card, home);
   useEffect(() => {
     if (there) ghost.current?.cheer();
   }, [there, ghost]);
@@ -266,6 +287,7 @@ function Offer({
   const words = offerWords(offer);
   return (
     <section
+      ref={card}
       className="tour-card tour-home tour-offer"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-body`}

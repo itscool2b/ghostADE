@@ -110,26 +110,19 @@ test("public pages are prerendered white, whole without JavaScript", async () =>
     assert.match(html, /<main/);
     assert.match(html, /<h1/);
   }
-  // The remote page wears the paired computer's own theme, so nothing is pinned there.
+  // Remote wears the look of its computer, and opens white like the rest until it knows one.
   const remote = await readFile(new URL("remote/index.html", root), "utf8");
-  assert.doesNotMatch(remote, /<html[^>]*data-theme=/);
-  assert.match(remote, /<meta name="color-scheme" content="light dark"/);
-  // Its browser bar is Ghost's own window colour in either appearance until a computer is paired.
+  assert.match(remote, /<html[^>]*data-theme="light"/);
+  assert.match(remote, /<meta name="color-scheme" content="light"/);
+  assert.deepEqual(remote.match(/<meta name="theme-color"[^>]*content="[^"]+"/g), [
+    `<meta name="theme-color" content="#ffffff"`,
+  ]);
+  // Its browser bars take the ground of the look it wears, which in light is that white.
   const tokens = await readFile(
     new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
     "utf8",
   );
-  const { light, dark } = baseTokens(tokens);
-  assert.deepEqual(
-    Array.from(
-      remote.matchAll(/<meta name="theme-color" media="([^"]+)" content="([^"]+)"/g),
-      ([, media, colour]) => [media, colour],
-    ),
-    [
-      ["(prefers-color-scheme: light)", light.window],
-      ["(prefers-color-scheme: dark)", dark.window],
-    ],
-  );
+  assert.equal(baseTokens(tokens).light.window, "#ffffff");
 });
 test("the download page offers each system's installers, and says how they are signed", async () => {
   const downloads = await pageHtml("download");

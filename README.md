@@ -51,7 +51,7 @@ oh-my-pi and Hermes**. It finds them on its own, with their versions, sign-in st
   kind of work, and reports back, with a task board, a decision log and routines.
 - **From your phone.** Follow and steer your chats from your phone's browser, or from an
   assistant like Grok through MCP.
-- **A terminal, dictation and themes**, and it updates itself.
+- **A terminal, dictation, light and dark**, and it updates itself.
 
 ## Plan with one model, build with another
 

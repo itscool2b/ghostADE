@@ -61,8 +61,8 @@ iPhone simulators of iOS 26 and 27 ("macOS" in
 [developing-in-ghost.md](../../docs/developing-in-ghost.md) says how).
 
 `test:release` builds the site with an invented release and checks the download page made from it.
-`tests/remote-ui.mjs` works the remote page in Chromium and WebKit, or in the engines you name, in
-several themes, on a development server of its own. It fills in a whole form on three phones, by touch
+`tests/remote-ui.mjs` works the remote page in Chromium and WebKit, or in the engines you name, light
+and dark, on a development server of its own. It fills in a whole form on three phones, by touch
 and by the keys; what happens on the computer meanwhile it plays through `window.remoteFixture`, which
 `app/remote/fixture.ts` puts there. CI runs it with the desktop's fixtures on macOS, and in Firefox on
 Linux.

@@ -40,7 +40,10 @@ try {
         assert.deepEqual(await calls(), ["inspect", "search", "review"]);
         await page.getByRole("button", { name: "Use on this device" }).click();
         if (scenario === "stale") {
-          await page.getByRole("alert").filter({ hasText: "folder changed" }).waitFor();
+          const refused = page.getByRole("alert").filter({ hasText: "folder changed" });
+          await refused.waitFor();
+          // It came below the dialog's edge: whoever had pressed the button saw nothing happen.
+          await whole(refused);
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
           await page.getByRole("button", { name: "Locate folder", exact: true }).click();
           await page.getByRole("button", { name: "Use on this device" }).click();

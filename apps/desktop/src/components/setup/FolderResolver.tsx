@@ -274,7 +274,7 @@ export function FolderResolver({
         </p>
       )}
       {error && (
-        <p role="alert" className="ui-error setup-alert">
+        <p ref={bringIntoView} role="alert" className="ui-error setup-alert">
           {error}
         </p>
       )}

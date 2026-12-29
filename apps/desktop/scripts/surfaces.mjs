@@ -760,10 +760,26 @@ export const SURFACES = [
     name: `profiles-${kind}`,
     query: `preview=profiles&case=${kind}`,
   })),
-  ...["available", "newer", "ready", "busy", "kept", "unsaved", "fail"].map((kind) => ({
+  // An update as it is offered, and what each case comes to once its button is pressed.
+  ...Object.entries({
+    available: null,
+    ready: null,
+    downloading: (panel) => panel.getByRole("progressbar", { name: "Update download" }),
+    newer: (panel) => panel.getByRole("heading", { name: "Ghost 0.1.1573" }),
+    busy: (panel) => panel.getByText("Finishing a commit in “Site”."),
+    kept: (panel) => panel.getByRole("button", { name: "Install and restart" }),
+    unsaved: (panel) => panel.getByRole("button", { name: "Restart Ghost" }),
+    fail: (panel) => panel.getByRole("alert"),
+  }).map(([kind, comes]) => ({
     name: `update-${kind}`,
-    query: `preview=agent-updates&app-update=${kind}`,
-    steps: (page) => page.locator(".app-update > summary").click(),
+    query: `preview=agent-updates&app-update=${kind === "downloading" ? "available" : kind}`,
+    steps: async (page) => {
+      await page.locator(".app-update > summary").click();
+      if (!comes) return;
+      const panel = page.getByRole("region", { name: "Update Ghost" });
+      await panel.getByRole("button", { name: "Update and restart", exact: true }).click();
+      await comes(panel).waitFor();
+    },
   })),
   { name: "agent-updates-legal", query: "preview=agent-updates&legal=new" },
   // One tool page of Settings with its tool off, a search that finds nothing, and a waiting page.

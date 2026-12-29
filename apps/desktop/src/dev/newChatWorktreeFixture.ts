@@ -207,10 +207,7 @@ export function newChatFixture(scenario: NewChatScenario): {
         warnings.push(
           "Reviewed working-file contents, deletions and nonignored untracked files are copied as unstaged changes. The source files and index are preserved; source staging is not recreated.",
         );
-      else
-        warnings.push(
-          `Uncommitted changes stay in the source folder. The worktree starts from the last commit on ${label}.`,
-        );
+      else warnings.push("Uncommitted changes stay in the project folder.");
       if (setup) {
         warnings.push(
           `After creation, saved setup copies ${SETUP.files.length} listed ${SETUP.files.length === 1 ? "file" : "files"} from the source folder. Existing files are never overwritten. Environment files may contain application secrets; their contents are not shown, logged or stored.`,

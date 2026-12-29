@@ -8,11 +8,11 @@ assertions or notifications.
 
 ## Window and long runs
 
-The window, its menus and its title bar follow the open profile's look: System, Light or Dark, in the
-profile's theme (`appearance.rs`, `window.rs`). In dark the window's material (Acrylic or Mica on
-Windows 11, vibrancy or Liquid Glass on macOS) shows behind the sidebar and up through the title
-bar. Light is opaque in every theme: the window's own color is under its page and in its caption.
-A dark page is clear over that material, so what is behind the page is dark for as long as the page
+The window, its menus and its title bar follow the open profile's look: Light, Dark, or whichever the
+computer has (`appearance.rs`, `window.rs`). A new profile is light, whatever the computer has. In dark
+the window's material (Acrylic or Mica on Windows 11, vibrancy or Liquid Glass on macOS) shows behind
+the sidebar and up through the title bar. Light is opaque: the window's own color is under its page and
+in its caption. A dark page is clear over that material, so what is behind the page is dark for as long as the page
 is. Turned to Light, the window waits until the page says it covers it, or a second and a half. Turned
 to System, or by the system itself, the window goes first, since what System means is known only then:
 its ground stays dark behind the old page until the new one covers it (`Behind::ground`), on a Mac
@@ -24,7 +24,7 @@ The rest of the look is in [design/visual-language.md](design/visual-language.md
 
 In Windows' high contrast the window paints nothing of its own, whatever the look: the title bar is the
 system's and what is behind the page is the scheme's ground (`contrast` in `window.rs`). Windows gives
-the title bar the scheme's ground whatever a program asks for, but takes its text color, so a theme's
+the title bar the scheme's ground whatever a program asks for, but takes its text color, so Ghost's
 grey name could not be read there. The page takes the scheme by itself (`forced-colors`). A scheme that
 comes, goes or changes while Ghost runs is heard by a hook of its own on the window: tao tells a program
 only of light and dark.

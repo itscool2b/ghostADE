@@ -1572,6 +1572,7 @@ async function folded(browser, label) {
     ".chat-inbox > summary",
     ".chat-sidebar-settings",
   ].map((part) => page.locator(part));
+  const chats = page.locator(".chat-project-scroll");
   const toggle = async (to) => {
     await page.getByRole("button", { name: `${to} sidebar`, exact: true }).click();
     // The glide begins with the first frame after it.
@@ -1617,8 +1618,23 @@ async function folded(browser, label) {
     );
     await wholeOver(offer, where);
     await atHome(where);
+    // A chat under it could not be reached, and one cut by its edge looked broken.
+    const list = await box(chats);
+    assert.ok(list.bottom <= card.top, what(`${where}: the chats end above the offer`));
   };
   await offered("offered");
+  const last = await chats.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    const rows = [...node.querySelectorAll("button")].filter((row) => row.offsetHeight > 0);
+    const foot = Math.max(...rows.map((row) => row.getBoundingClientRect().bottom));
+    const fade = Number.parseFloat(getComputedStyle(node).paddingBottom);
+    const room = node.getBoundingClientRect().bottom - fade - foot;
+    node.scrollTop = 0;
+    return { rows: rows.length, scrolls: node.scrollHeight - node.clientHeight, fade, room };
+  });
+  assert.ok(last.scrolls > 0 && last.rows > 0, what("the chats are too few to ask"));
+  assert.ok(last.fade >= 16, what("the last row fades out above the offer"));
+  assert.ok(last.room >= -1, what(`the last chat cannot be scrolled clear: ${last.room}px`));
 
   // What is opened in the sidebar is all there to press, and the card is back once it is shut.
   const makesWay = async (card, press, panel, where) => {
@@ -1709,6 +1725,12 @@ async function folded(browser, label) {
   await offered("offered after setup, and again");
   const widest = await page.evaluate(() => window.__widest);
   assert.ok(widest > 0 && widest <= 25, what(`the ghost came in again, ${widest}px wide`));
+
+  // Without the offer the chats have the whole column again.
+  await offer.getByRole("button", { name: "Not now", exact: true }).click();
+  await offer.waitFor({ state: "detached" });
+  const [list, foot] = [await box(chats), await box(page.locator(".chat-sidebar-footer"))];
+  assert.equal(foot.top - list.bottom, 8, what("the chats reach the sidebar's foot again"));
   await t.close();
 }
 

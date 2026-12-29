@@ -14,7 +14,7 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
 2. **On the iPhone: Scan pairing code** (or paste the link shown under the code). The app reads only
    `https://onghost.dev/remote#...` links, asks "Pair with this computer?" with a name for the phone, and
    pairs only after the tap. It shows each step as it happens: reaching the relay, proving the code,
-   receiving the phone's key. Then it opens the computer, in the computer's own theme.
+   receiving the phone's key. Then it opens the computer, as light or as dark as that is.
 3. **Use it.** The Inbox shows what needs you (what a request would run, with Allow and Deny right
    there), what works (with the step it is on), and what ended today. A chat reads as it does on the
    computer: messages, steps, thoughts, plans, requests, the working line. A request shows all it
@@ -29,7 +29,7 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
    Claude chat. Only names and opaque ids reach the picker. Tokens stay on the computer.
 4. **Look at the work.** In a chat, **Changes** lists the files the last turn changed, or for a chat
    on its own branch everything the branch changed; each opens as a diff (hunks with their line
-   numbers, unchanged stretches folded, the changed words marked, the code in the theme's colours).
+   numbers, unchanged stretches folded, the changed words marked, the code in its colours).
    Above them: the branch, what is not committed, the pull request with its checks and the reviews
    of people the repository trusts, and the agent's usage. **Screen** shows the chat's browser page or
    device, taken again every 3 seconds while it is open.

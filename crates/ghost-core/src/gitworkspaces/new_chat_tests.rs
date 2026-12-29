@@ -77,7 +77,7 @@ async fn new_chat_worktree_starts_from_the_current_branch_and_preserves_the_sour
         preview
             .warnings
             .iter()
-            .any(|warning| warning.contains("stay in the source folder"))
+            .any(|warning| warning.contains("stay in the project folder"))
     );
     assert!(!Path::new(&preview.path).starts_with(&rig.work));
     assert!(

@@ -541,6 +541,7 @@
   color: var(--g-red) !important;
   font-weight: var(--g-weight-regular);
   overflow-wrap: anywhere;
+  scroll-margin-block: var(--g-space-12);
 }
 
 .ui-mono {
@@ -1131,6 +1132,17 @@ details.setup-install-review[open] > summary::before {
 
 .chat-project-scroll[data-above] {
   border-top-color: var(--g-glass-rim);
+}
+
+/*
+ * While the tour is offered over the sidebar's foot (`useRoom` in Tour.tsx) the list ends above that
+ * card, and its last row fades out where it ends: cut there, it stood on the card's own edge.
+ */
+.chat-sidebar[data-offer] .chat-project-scroll {
+  margin-bottom: var(--tour-room);
+  padding-bottom: var(--g-space-24);
+  -webkit-mask-image: linear-gradient(to top, transparent, black var(--g-space-24));
+  mask-image: linear-gradient(to top, transparent, black var(--g-space-24));
 }
 
 .chat-section-label {
@@ -4071,9 +4083,13 @@ details.setup-install-review[open] > summary::before {
   }
 
   :root
-    :is(.changes-panel-scroll, .chat-project-scroll, .context-panel-content, .overlay-page):not(
-      [data-above]
-    ) {
+    :is(
+      .changes-panel-scroll,
+      .chat-project-scroll,
+      .context-panel-content,
+      .overlay-page,
+      .settings-sidebar nav
+    ):not([data-above]) {
     border-top-color: Canvas;
   }
 

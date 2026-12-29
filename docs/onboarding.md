@@ -10,9 +10,10 @@ launches never enter setup, and a setup that was finished opens straight on the 
 
 ## What is saved
 
-Progress is the profile's own state in `onboarding.json`, written by Rust: the current step,
-appearance and theme, motion, settings, the tour's stops, completion, whether the first launch has
-been, and the selected project's ID. Commands are serialized, revision checked and acknowledged
+Progress is the profile's own state in `onboarding.json`, written by Rust: the current step, the
+appearance (Light, Dark or the computer's), motion, settings, the tour's stops, completion, whether
+the first launch has been, and the selected project's ID. A file from before Ghost 0.31 may name one of
+the themes there were: it opens in Light or Dark, whichever it had, and is never set aside for it. Commands are serialized, revision checked and acknowledged
 after an atomic write. Invalid data is kept separately, and a format from a newer version is left
 unchanged. A failed save stays visible and can be retried or passed over without claiming success.
 Running setup again, from Settings, keeps the person's motion and project.

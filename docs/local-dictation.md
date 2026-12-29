@@ -26,13 +26,13 @@ focus, so Enter finishes; Enter in the message box finishes too, and Esc cancels
 
 While the microphone listens, the words heard so far appear at the cursor as ghost text, lighter
 than the draft. Phrases already settled, and words two passes agreed on, are fg-2; words still
-forming are fg-3 and may change. The theme's mark is the caret, and an empty draft reads
+forming are fg-3 and may change. The caret is the ghost's blue, and an empty draft reads
 "Listening". The message box is read-only meanwhile, and the ghost draws the draft itself with the
 box's own metrics, so dictated words sit exactly where they will land.
 
 - **Finish** closes the microphone. The last phrase settles, the final text goes into the draft at
   the selection captured when dictation began (or at the end, if the draft changed since), and one
-  sweep sets it in ink, its leading edge in the theme's mark. The caret follows the new words.
+  sweep sets it in ink, its leading edge in the ghost's blue. The caret follows the new words.
 - **Cancel** (or Esc) dissolves the words, newest first, and the draft is as it was.
 - **Failures** show inside the bar, with Try again where it can help. If the microphone stops
   mid-recording, the words already heard stay in the draft and the bar says so. Recording with no

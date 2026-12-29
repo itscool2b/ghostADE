@@ -79,7 +79,7 @@ most beautiful app of its kind, a killer onboarding, dead simple, every edge cas
 5. Every animation means something: agent marks and live labels show real state, not decoration.
 
 ## UX spec: app
-The [visual language](design/visual-language.md) governs the desktop and the website. The desktop follows the system's appearance by default and keeps a chosen Light or Dark in the profile; the website is light, without an appearance control or a stored theme. The following functional requirements remain in force.
+The [visual language](design/visual-language.md) governs the desktop and the website. The desktop has two looks, Light and Dark. A new profile is light; it keeps the look that was chosen, or follows the computer where that was asked for. The website is light, without an appearance control. The following functional requirements remain in force.
 
 - Collapsible project/chat sidebar, Needs you inbox, agent dock, account menu, main transcript,
   composer, and a right panel for Changes, Files, Plan, and Session information.
