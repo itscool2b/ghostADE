@@ -1,11 +1,7 @@
-/**
- * The home page's opening in miniature (app/styles/home.css), for the pictures the product is shown
- * with elsewhere: the app's own window and the ghost looking over its edge from behind it; on a
- * link's card the statement over them as well. The colors are the site's own tokens and the letters
- * its own face.
- */
+/** The README's desktop preview and the two social cards share Ghost's original mark. */
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { AGENT_BRANDS } from "../../../packages/ui/src/brand.ts";
 import {
   LOGO_COLOR,
   LOGO_PATH,
@@ -43,53 +39,82 @@ export async function appWindow(browser, url, { appearance, wide }) {
   return picture;
 }
 
-/**
- * One such picture, `width` points wide and `height` high, or as high as it needs to be. With
- * `statement` it is a card on white, cut off at its foot; without, only the window and the ghost,
- * and nothing behind them.
- */
-export async function opening(browser, { app, appearance, wide, width, height, statement }) {
-  const font = await readFile(
-    resolve(root, "packages/ui/src/fonts/timeless-sans/timeless-sans-latin.woff2"),
-  );
-  const [tokens] = (await readFile(resolve(web, "app/styles/base.css"), "utf8")).match(
-    /:root \{[^}]*\}/,
-  );
-  const lockup = await readFile(resolve(root, "docs/design/brand/lockup-on-light.svg"), "utf8");
+/** The desktop and ghost on a transparent background for the repository README. */
+export async function opening(browser, { app, appearance, wide, width }) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    ${tokens}
-    @font-face { font-family: "Timeless Sans"; font-weight: 100 900; src: url(data:font/woff2;base64,${font.toString("base64")}) format("woff2"); font-feature-settings: "ss01", "ss05", "ss06", "ss07"; }
     html, body { margin: 0; background: none; }
-    body { position: relative; box-sizing: border-box; overflow: hidden; color: var(--s-ink); font-family: "Timeless Sans", sans-serif; text-align: center; }
+    body { position: relative; box-sizing: border-box; overflow: hidden; padding-top: 120px; }
     svg, img { display: block; }
     svg { overflow: visible; }
-    header { position: absolute; left: ${(width - wide) / 2}px; top: 30px; }
-    header svg { height: 40px; }
-    h1 { margin: 0; font-weight: var(--s-heavy); font-size: 76px; line-height: 1.02; font-variation-settings: var(--s-cut); letter-spacing: var(--s-tracking-9); white-space: nowrap; }
     .stage { position: relative; }
-    .out { position: absolute; bottom: 100%; width: 144px; translate: -50% 33%; }
+    .out { position: absolute; bottom: 100%; width: 144px; left: 83%; translate: -50% 33%; }
     figure { position: relative; width: ${wide}px; margin: 0 auto; }
-    img { width: 100%; }
-    .card { height: ${height}px; background: var(--s-bg); padding-top: 92px; }
-    .card .stage { margin-top: 66px; }
-    .card .out { left: 87%; }
-    .card img { border-radius: 18px; box-shadow: var(--m-float); }
-    .bare { padding-top: 120px; }
-    .bare .out { left: 83%; }
-    .bare img { border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
-  </style></head><body class="${statement ? "card" : "bare"}">
-    ${statement ? `<header>${lockup}</header><h1>${statement.join("<br>")}</h1>` : ""}
+    img { width: 100%; border-radius: 15px; outline: 1px solid ${appearance === "dark" ? "rgb(255 255 255 / 0.14)" : "rgb(0 0 0 / 0.12)"}; outline-offset: -1px; }
+  </style></head><body>
     <div class="stage">${ghost}<figure><img src="data:image/png;base64,${app.toString("base64")}" alt=""></figure></div>
   </body></html>`;
-  const page = await sitting(browser, { width, height: height ?? 1200 }, appearance);
-  await page.setContent(html);
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all([...document.images].map((image) => image.decode()));
-  });
-  const picture = await page
-    .locator("body")
-    .screenshot({ omitBackground: !statement, animations: "disabled" });
-  await page.context().close();
-  return picture;
+  const page = await sitting(browser, { width, height: 1200 }, appearance);
+  try {
+    await page.setContent(html);
+    await page.locator("img").evaluate((image) => image.decode());
+    return await page.locator("body").screenshot({ omitBackground: true, animations: "disabled" });
+  } finally {
+    await page.context().close();
+  }
+}
+
+/**
+ * The homepage in the proportions of a link preview. Keep the headline, ghost and three lines
+ * on the same axis as Hero.tsx. The product lockup replaces the navigation and page controls.
+ */
+export async function socialCard(browser, size) {
+  const ui = resolve(root, "packages/ui/src");
+  const [font, graphite, base, home, lockup] = await Promise.all([
+    readFile(resolve(ui, "fonts/timeless-sans/timeless-sans-latin.woff2")),
+    readFile(resolve(ui, "graphite/tokens.css"), "utf8"),
+    readFile(resolve(web, "app/styles/base.css"), "utf8"),
+    readFile(resolve(web, "app/styles/home.css"), "utf8"),
+    readFile(resolve(root, "docs/design/brand/lockup-on-light.svg"), "utf8"),
+  ]);
+  const agents = ["claude-code", "codex", "cursor", "grok", "opencode", "antigravity"];
+  const marks = await Promise.all(
+    agents.map(async (id) => {
+      const icon = await readFile(resolve(ui, `graphite/agent-logos/${id}.svg`), "utf8");
+      return `<span class="hero-agent" data-brand="${id}">${icon}${AGENT_BRANDS[id].name}</span>`;
+    }),
+  );
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+    @font-face { font-family: "Timeless Sans"; font-weight: 300 800; src: url(data:font/woff2;base64,${font.toString("base64")}) format("woff2"); font-feature-settings: "ss01", "ss05", "ss06", "ss07"; }
+    ${graphite}
+    ${base}
+    ${home}
+    body { display: grid; grid-template-rows: auto 1fr auto; padding: var(--sp-12) var(--sp-14); box-sizing: border-box; height: 100vh; }
+    header { display: flex; align-items: center; justify-content: space-between; font-size: var(--t-5); color: var(--s-soft); }
+    header svg { height: var(--sp-10); }
+    .hero-title { font-size: var(--sp-16); }
+    .hero-center { padding: 0; }
+    .out { justify-self: center; width: 100%; }
+    .hero-lines { font-size: var(--t-6); line-height: var(--sp-8); width: 64%; }
+    .hero-brands { padding: 0; }
+  </style></head><body>
+    <header>${lockup}<span>onghost.dev</span></header>
+    <main class="hero-center">
+      <h1 class="hero-title">Agentic<br>development</h1>
+      ${ghost}
+      <p class="hero-lines"><span>Run nine coding agents</span><span>Switch agents mid-chat</span><span>Review changes together</span></p>
+    </main>
+    <footer class="hero-brands">${marks.join("")}</footer>
+  </body></html>`;
+  const page = await sitting(browser, size, "light");
+  try {
+    await page.setContent(html);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      if (document.body.scrollWidth > innerWidth || document.body.scrollHeight > innerHeight)
+        throw new Error("The social card no longer fits the preview.");
+    });
+    return await page.screenshot({ animations: "disabled" });
+  } finally {
+    await page.context().close();
+  }
 }

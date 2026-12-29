@@ -1,20 +1,19 @@
 /**
  * Takes the website's pictures of the app again, from the app itself (studio.mjs):
  *
- * - film: the film on the home page, public/product/film and app/film.json (film.mjs).
+ * - film: the tour at /features#tour, public/product/film and app/film.json (film.mjs).
  * - agents: the app at work with each agent, in that agent's own theme and always in light
  *   (home/Agents.tsx), public/product/agents. All are chats of one workspace
  *   (apps/desktop/src/dev/agentWindowsPreview.tsx) and each shows something else: a finished answer,
  *   a plan, an edit, a permission, the terminal, a diagram, waiting messages, a question, a table.
  *   Each is taken in a wide window and in an upright one, dot for dot for every screen (WINDOWS).
  * - og: the card a link to the site is shown with, public/og.jpg, and GitHub's own card for the
- *   repository, docs/design/brand/github-social.jpg, for the owner to upload. Both are the home
- *   page's opening in miniature (opening.mjs): the statement, and the app's window under it, cut off
- *   by the card's foot, with the ghost looking over its edge.
+ *   repository, docs/design/brand/github-social.jpg. Both use the homepage headline, ghost,
+ *   three lines of copy and agent marks. They render locally without the desktop fixture.
  *
  * Usage: node apps/web/scripts/product-images.mjs [--server http://127.0.0.1:1427]
  *   [--only film|agents|og] [--out folder]
- * Without --server it starts the desktop's Vite on 127.0.0.1:1427 (strictPort) and stops it after.
+ * Without --server the film and agents start Vite on 127.0.0.1:1427 and stop it afterward.
  * --out writes everything into another folder instead, to look at.
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -22,7 +21,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { film } from "./film.mjs";
-import { appWindow, opening } from "./opening.mjs";
+import { socialCard } from "./opening.mjs";
 import {
   DENSITY,
   keep,
@@ -74,8 +73,7 @@ const AGENTS = [
   ["hermes", "hermes", "hermes"],
 ];
 
-const { url, stop } =
-  wanted("film") || wanted("agents") || wanted("og") ? await preview(values.server) : {};
+const { url, stop } = wanted("film") || wanted("agents") ? await preview(values.server) : {};
 const browser = await launch();
 try {
   if (wanted("film"))
@@ -89,7 +87,7 @@ try {
   if (wanted("og")) await cards();
 } finally {
   await browser.close();
-  stop();
+  stop?.();
 }
 
 /** The app at work with each agent. */
@@ -138,8 +136,7 @@ async function serving(page) {
 }
 /** The cards a link is shown with. */
 async function cards() {
-  const [width, wide] = [1200, 1120];
-  const app = await appWindow(browser, url, { appearance: "light", wide });
+  const width = 1200;
   for (const [path, height] of [
     [values.out ? resolve(product, "og.jpg") : resolve(web, "public/og.jpg"), 630],
     [
@@ -149,14 +146,7 @@ async function cards() {
       600,
     ],
   ]) {
-    const picture = await opening(browser, {
-      app,
-      appearance: "light",
-      wide,
-      width,
-      height,
-      statement: ["Your coding agents,", "in one window."],
-    });
+    const picture = await socialCard(browser, { width, height });
     // What reads these takes JPEG. Its color is kept at every dot, so small letters stay clean.
     const card = await sharp(picture)
       .jpeg({ quality: 92, chromaSubsampling: "4:4:4", mozjpeg: true })

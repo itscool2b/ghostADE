@@ -940,7 +940,7 @@ test("a page that is not there says so, on the site's own page", async () => {
   assert.match(headers, /\n\/404\*\n {2}Content-Security-Policy: frame-ancestors 'none'\n/);
 });
 
-test("link previews show the app, and each page gives its own title, line and address", async () => {
+test("link previews describe the opening and each page gives its own title, line and address", async () => {
   // The card: the opening in miniature, 1200x630 points at two pixels to each, as a JPEG
   // (scripts/product-images.mjs).
   const card = await readFile(new URL("og.jpg", root));
@@ -971,7 +971,7 @@ test("link previews show the app, and each page gives its own title, line and ad
     assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
     assert.equal(
       meta("og:image:alt"),
-      "Your coding agents, in one window. Ghost ADE with a browser beside the chat.",
+      "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review changes together.",
     );
     for (const prefix of ["og", "twitter"]) {
       assert.equal(meta(`${prefix}:title`), title);

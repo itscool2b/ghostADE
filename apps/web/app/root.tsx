@@ -18,7 +18,8 @@ import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
-const PREVIEW_ALT = "Your coding agents, in one window. Ghost ADE with a browser beside the chat.";
+const PREVIEW_ALT =
+  "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review changes together.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
