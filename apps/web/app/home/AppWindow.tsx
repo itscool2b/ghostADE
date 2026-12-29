@@ -1,32 +1,16 @@
 import { Ghost, PixelLoader } from "@ghost/ui/graphite";
-import { type CSSProperties, useEffect, useRef } from "react";
-import { useBeats } from "../motion";
-import { Glyph, type GlyphName } from "./Glyph";
-import { Shop } from "./Shop";
+import reel from "../film.json";
+import type { PartName } from "./film-story";
+import { Glyph } from "./Glyph";
 import { SpriteMark } from "./Sprite";
-import { part, Replay, Typed } from "./scene";
-import { cheer } from "./Thread";
-
-const ASKED = "The total is a cent off. Find out why and fix it.";
-const ANSWER =
-  "Fixed. Tax was rounded on every line, so the cents drifted. Now it is rounded once, on the sum.";
-
-/**
- * What each beat brings: typed, sent, then a step at a time, the page put right, the tests passing,
- * the answer, and what it came to.
- */
-const TIMES = [2100, 700, 800, 1300, 1100, 1400, 1000, 2300, 900];
-const [SENT, READ, FAILED, EDITED, SHOWN, PASSED, ANSWERED, CHANGED, DONE] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9,
-];
 
 const PROJECTS = [
   {
-    name: "storefront",
+    name: "cadence",
     chats: [
-      { title: "Fix the checkout total", agent: "claude-code", state: "open" },
-      { title: "Faster product search", agent: "codex", state: "working" },
-      { title: "Upgrade to Node 24", agent: "cursor", state: "2h" },
+      { title: "Show the file size", agent: "claude-code", state: "open" },
+      { title: "Trim the silences", agent: "codex", state: "working" },
+      { title: "Export to MP3", agent: "cursor", state: "2h" },
     ],
   },
   {
@@ -38,42 +22,8 @@ const PROJECTS = [
   },
 ] as const;
 
-const DIFF = [
-  ["", "11", "const", " lines = cart.lines;"],
-  ["del", "12", "return", " sum(lines.map(addTax));"],
-  ["add", "12", "return", " addTax(sum(lines));"],
-  ["", "13", "", "}"],
-] as const;
-
-/** One thing the agent did: what, to what, and what came of it. */
-function Step({
-  icon,
-  did,
-  children,
-  here,
-  meta,
-}: {
-  icon: GlyphName;
-  did: string;
-  children: string;
-  here: boolean;
-  meta?: { text: string; tone: "bad" | "good" };
-}) {
-  return (
-    <p className="app-step" {...part(here)}>
-      <Glyph name={icon} />
-      {did} <span className="mono">{children}</span>
-      {meta && (
-        <span className="app-step-meta" data-tone={meta.tone}>
-          {meta.text}
-        </span>
-      )}
-    </p>
-  );
-}
-
 /** The sidebar: what there is, what needs somebody, and every project's chats, each by its agent. */
-function Sidebar({ working }: { working: boolean }) {
+function Sidebar() {
   return (
     <div className="app-side" aria-hidden="true">
       <p className="app-lights">
@@ -130,11 +80,11 @@ function Sidebar({ working }: { working: boolean }) {
           </p>
           {chats.map(({ title, agent, state }) => (
             <p className="app-chat" key={title} data-open={state === "open" ? "" : undefined}>
-              <SpriteMark agent={agent} size={16} />
+              {state === "open" ? <CurrentAgent /> : <SpriteMark agent={agent} size={16} />}
               <span className="app-name">{title}</span>
               {state === "asks" ? (
                 <i className="app-dot" />
-              ) : state === "working" || (state === "open" && working) ? (
+              ) : state === "working" ? (
                 <PixelLoader size={12} tone="volt" />
               ) : (
                 <span className="app-when">{state === "open" ? "now" : state}</span>
@@ -154,175 +104,220 @@ function Sidebar({ working }: { working: boolean }) {
   );
 }
 
-/**
- * Ghost, drawn on the page in its own light colours, doing one task: it is asked, looks, runs the
- * test, changes a line, which puts the page beside the chat right, runs it again and answers. It
- * plays once when it comes into view and rests at its end, which is what the printed page holds. A
- * picture for the eye: what it shows is said once for everyone else.
- */
-export function AppWindow() {
-  const box = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLDivElement>(null);
-  const { beat, started, done, replay, from } = useBeats(box, TIMES, { share: 0.3 });
-  const working = beat >= SENT && beat < DONE;
-  // Where the message box is still under the window's edge nobody sees it typed: the chat would only
-  // stand empty, so it begins with the question sent.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, as the film begins.
-  useEffect(() => {
-    if (!started || beat !== 0 || !field.current) return;
-    if (field.current.getBoundingClientRect().bottom > window.innerHeight) from(SENT);
-  }, [started, beat]);
-  // The ghost over the window is glad of it, if it is there to see.
-  useEffect(() => {
-    if (started && beat === PASSED) cheer();
-  }, [started, beat]);
+function CurrentAgent({ name = false }: { name?: boolean }) {
   return (
-    <div className="app-stage">
-      <div
-        className="ui app"
-        ref={box}
-        role="img"
-        aria-label="Ghost on a computer. In the sidebar, two projects with five chats, each with an agent of its own: two are at work and one needs an answer. In the open chat Claude Code was told that a checkout's total is a cent off. It read a file, ran the tests, changed one line, ran them again and said what it did. In the browser beside the chat the page shows the right total."
-        data-started={started ? "" : undefined}
-        data-beat={beat}
-      >
-        <Sidebar working={working} />
-        <div className="app-pane" aria-hidden="true">
-          <p className="app-title">
-            <span className="app-name">Fix the checkout total</span>
-            <span className="app-where">storefront</span>
-            <span className="app-works" data-on={working ? "" : undefined}>
-              <PixelLoader size={12} tone="volt" />
-              Working
-            </span>
-            <span className="app-acts">
-              <span data-on="">
-                <Glyph name="globe" />
-              </span>
-              <span>
-                <Glyph name="terminal" />
-              </span>
-              <span>
-                <Glyph name="changes" />
-              </span>
-            </span>
-          </p>
-          <div className="app-turn">
-            <p className="app-asked" {...part(beat >= SENT)}>
-              {ASKED}
+    <>
+      <span className="agent-first">
+        <SpriteMark agent="codex" size={16} />
+        {name && "Codex"}
+      </span>
+      <span className="agent-next">
+        <SpriteMark agent="claude-code" size={16} />
+        {name && "Claude Code"}
+      </span>
+    </>
+  );
+}
+
+/** The actual panes, cropped from the same lossless captures as the long tour. */
+function Capture({ part, over }: { part: PartName; over?: "page" | "diff" }) {
+  const [x = 0, y = 0, width = 0, height = 0] = reel.parts[part].box;
+  const [left = 0, top = 0, full = 1, tall = 1] = over ? reel.parts[over].box : [];
+  return (
+    <img
+      className={over ? "capture-layer" : "capture"}
+      src={`/product/film/${part}-2.webp`}
+      srcSet={reel.densities.map((d) => `/product/film/${part}-${d}.webp ${d}x`).join(", ")}
+      style={
+        over
+          ? {
+              left: `${((x - left) * 100) / full}%`,
+              top: `${((y - top) * 100) / tall}%`,
+              width: `${(width * 100) / full}%`,
+            }
+          : undefined
+      }
+      width={width}
+      height={height}
+      draggable={false}
+      alt=""
+    />
+  );
+}
+
+function Preview() {
+  return (
+    <div className="app-page">
+      <div className="app-browser">
+        <Capture part="page" />
+        <div className="app-annotation">
+          <Capture part="annotating" over="page" />
+          <Capture part="picked" over="page" />
+          <div className="app-note">
+            <p>
+              <Glyph name="pick" />
+              Download · Button
+              <Glyph name="close" />
             </p>
-            <div className="app-work">
-              <Step icon="file" did="Read" here={beat >= READ}>
-                src/checkout.ts
-              </Step>
-              <Step
-                icon="terminal"
-                did="Ran"
-                here={beat >= FAILED}
-                meta={{ text: "1 failed", tone: "bad" }}
-              >
-                pnpm test checkout
-              </Step>
-              <div className="app-diff" {...part(beat >= EDITED)}>
-                <p className="app-diff-head">
-                  <Glyph name="pencil" />
-                  Edited <span className="mono">src/checkout.ts</span>
-                  <span className="app-diff-count">
-                    <b data-tone="good">+1</b> <b data-tone="bad">−1</b>
-                  </span>
-                </p>
-                <pre>
-                  {DIFF.map(([kind, line, word, rest]) => (
-                    <span key={kind + line} data-kind={kind || undefined}>
-                      <i>{line}</i>
-                      {word && <b>{word}</b>}
-                      {rest}
-                    </span>
-                  ))}
-                </pre>
-              </div>
-              <Step
-                icon="terminal"
-                did="Ran"
-                here={beat >= PASSED}
-                meta={{ text: "12 passed", tone: "good" }}
-              >
-                pnpm test checkout
-              </Step>
-            </div>
-            <p className="app-answer" {...part(beat >= ANSWERED)}>
-              {ANSWER.split(" ").map((word, at) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a word's place in a fixed answer is its identity
-                <span key={at} style={{ "--i": at } as CSSProperties}>
-                  {word}{" "}
-                </span>
-              ))}
-            </p>
-            <p className="app-changed" {...part(beat >= CHANGED)}>
-              <Glyph name="changes" />
-              <b>Changed 1 file</b>
-              <span className="mono">checkout.ts</span>
-              <span className="app-review">Review</span>
-            </p>
-            <p className="app-after" {...part(beat >= DONE)}>
-              <Glyph name="copy" />
-              <Glyph name="speaker" />
-              <Glyph name="replay" />
-              <Glyph name="fork" />
-              14 s
-            </p>
-          </div>
-          <div className="app-box" ref={field}>
-            <p className="app-field">
-              <span className="app-hint" data-gone={beat < SENT ? "" : undefined}>
-                {working ? "Queue a message for Claude Code" : "Message Claude Code"}
-              </span>
-              <Typed on={beat < SENT}>{ASKED}</Typed>
-            </p>
-            <p className="app-tools">
-              <Glyph name="plus" />
-              <Glyph name="shield" />
-              <span className="app-tools-text">Ask for approval</span>
-              <span className="app-agent">
-                <SpriteMark agent="claude-code" size={16} />
-                Claude Code
-                <Glyph name="chevron" />
-              </span>
-              <span
-                className="app-send"
-                data-ready={beat < SENT ? "" : undefined}
-                data-busy={working ? "" : undefined}
-                data-idle={beat >= DONE ? "" : undefined}
-              >
-                <Glyph name={working ? "stop" : "up"} />
+            Show the size under Download, with the version.
+            <p>
+              <SpriteMark agent="codex" size={16} />
+              Codex
+              <Glyph name="chevron" />
+              <span className="app-send">
+                <Glyph name="up" />
               </span>
             </p>
           </div>
         </div>
-        <div className="app-page" aria-hidden="true">
-          <p className="app-tabs">
-            <span className="app-tab">
-              <Glyph name="globe" />
-              <span className="app-name">Checkout</span>
-              <Glyph name="close" />
-            </span>
-            <Glyph name="plus" />
-            <Glyph name="close" />
-          </p>
-          <p className="app-bar">
-            <Glyph name="left" />
-            <Glyph name="right" />
-            <Glyph name="replay" />
-            <span className="app-address">
-              <Glyph name="lock" />
-              <span className="app-name">localhost:3000/checkout</span>
-            </span>
-            <Glyph name="pick" />
-          </p>
-          <Shop fixed={beat >= SHOWN} />
+        <div className="app-version">
+          <Capture part="version" over="page" />
         </div>
       </div>
-      <Replay on={started && done} onClick={replay} />
+      <div className="app-changes">
+        <Capture part="diff" />
+        <Capture part="posted" over="diff" />
+        <Capture part="posted-foot" over="diff" />
+      </div>
+    </div>
+  );
+}
+
+function Plan() {
+  return (
+    <div className="app-plan">
+      <p className="app-speaker">
+        <SpriteMark agent="codex" size={18} />
+        Codex
+      </p>
+      <p className="app-answer">
+        I’ll use the file size we already fetch for the tooltip. Here’s my plan.
+      </p>
+      <div className="plan-sheet">
+        <p>
+          <Glyph name="file" />
+          Implementation plan
+        </p>
+        <ol>
+          <li>Move the file size out of the tooltip.</li>
+          <li>Show the version and size below the link.</li>
+          <li>Test the label with and without a file size.</li>
+        </ol>
+        <p className="plan-action">
+          <span>Implement with</span>
+          <SpriteMark agent="claude-code" size={16} />
+          Claude Code
+          <Glyph name="chevron" />
+          <span className="plan-accept">Accept plan</span>
+        </p>
+        <p className="plan-done">
+          <Glyph name="check" />
+          Plan accepted
+        </p>
+      </div>
+      <div className="app-takeover">
+        <p className="app-speaker">
+          <SpriteMark agent="claude-code" size={18} />
+          Claude Code
+        </p>
+        <p className="app-step">
+          <Glyph name="file" />
+          Read <span className="mono">src/Download.tsx</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Result() {
+  return (
+    <div className="app-result">
+      <p className="app-speaker">
+        <SpriteMark agent="claude-code" size={18} />
+        Claude Code
+      </p>
+      <p className="app-step">
+        <Glyph name="pencil" />
+        Edited <span className="mono">src/Download.tsx</span>
+      </p>
+      <p className="app-step">
+        <Glyph name="terminal" />
+        Ran <span className="mono">pnpm test download</span>
+        <span className="app-step-meta" data-tone="good">
+          7 passed
+        </span>
+      </p>
+      <div className="app-tests">
+        <Capture part="tests-ended" />
+      </div>
+      <div className="app-review">
+        <p className="app-answer">
+          The version and file size now appear under Download. All seven tests pass.
+        </p>
+        <p className="app-changed">
+          <Glyph name="changes" />
+          Changed 2 files<span data-tone="good">+6</span>
+          <span data-tone="bad">−3</span>
+        </p>
+        <p className="app-asked">Round it to whole megabytes.</p>
+      </div>
+    </div>
+  );
+}
+
+/** The stable shell gives each step the same sidebar, chat and composer. The radio labels
+ * describe the work for readers who cannot see the illustration. */
+export function AppWindow() {
+  return (
+    <div className="ui app" aria-hidden="true">
+      <Sidebar />
+      <div className="app-pane">
+        <p className="app-title">
+          <span className="app-name">Show the file size</span>
+          <span className="app-where">cadence</span>
+          <span className="app-acts">
+            <span>
+              <Glyph name="globe" />
+            </span>
+            <span>
+              <Glyph name="terminal" />
+            </span>
+            <span>
+              <Glyph name="changes" />
+            </span>
+          </span>
+        </p>
+        <div className="app-turn">
+          <p className="app-asked">
+            <span className="app-target">
+              <Glyph name="pick" />
+              Download · Button
+            </span>
+            Show the size under Download, with the version.
+          </p>
+          <Plan />
+          <Result />
+        </div>
+        <div className="app-box">
+          <p className="app-field app-hint">
+            Message <span className="agent-first">Codex</span>
+            <span className="agent-next">Claude Code</span>
+          </p>
+          <p className="app-tools">
+            <Glyph name="plus" />
+            <Glyph name="shield" />
+            <span className="app-tools-text">Ask for approval</span>
+            <span className="app-agent">
+              <CurrentAgent name />
+              <Glyph name="chevron" />
+            </span>
+            <span className="app-send" data-idle="">
+              <Glyph name="up" />
+            </span>
+          </p>
+        </div>
+      </div>
+      <Preview />
     </div>
   );
 }

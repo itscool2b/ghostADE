@@ -18,7 +18,7 @@ import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
-const PREVIEW_ALT = "Many agents. One window. Under it, Ghost at work on a task.";
+const PREVIEW_ALT = "Your coding agents, in one window. Ghost ADE with a browser beside the chat.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;

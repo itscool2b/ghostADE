@@ -1,11 +1,10 @@
-import { useRef } from "react";
 import catalog from "#release-catalog";
 import { counted } from "../counted";
 import type { Platform } from "../platform";
 import type { ArtifactKind } from "../release-types";
 import { Arrow, Disclosure } from "../ui";
-import { Crowd } from "./Crowd";
 import { DownloadAction, SystemGlyph } from "./Hero";
+import { Sitter } from "./Sitter";
 import { Words } from "./Words";
 
 /** In the order the line names them. */
@@ -32,29 +31,25 @@ const SYSTEMS: readonly {
   },
 ];
 
-/**
- * The close: a crowd of ghosts coming up over the horizon of a field of their own blue, and on it
- * the statement, one button, and every installer. The page's foot goes on from there on the same
- * field (footer.tsx). A link to #download opens the installers when it leads inside them (ui.tsx).
- */
 export function Close() {
   const release = catalog.release;
-  const action = useRef<HTMLDivElement>(null);
   return (
     <section className="close" id="download" aria-labelledby="close-title">
       <div className="close-field">
-        <Crowd call={action} />
         <div className="wrap close-copy">
-          <h2 id="close-title" className="title close-title" data-reveal="words">
-            <span className="close-line">
-              <Words text="Bring your" />
-            </span>{" "}
-            <span className="close-line">
-              <Words text="agents together." from={2} />
-            </span>
-          </h2>
-          <p className="lead">Free and MIT licensed for Windows, macOS and Linux.</p>
-          <div className="close-actions" ref={action}>
+          <Sitter className="close-ghost" />
+          <div className="close-pitch">
+            <h2 id="close-title" className="title close-title" data-reveal="words">
+              <span className="close-line">
+                <Words text="Start with" />
+              </span>{" "}
+              <span className="close-line">
+                <Words text="your own agents." from={2} />
+              </span>
+            </h2>
+            <p className="lead">Free and open source for Windows, macOS and Linux.</p>
+          </div>
+          <div className="close-actions">
             <DownloadAction />
           </div>
           <Disclosure className="expand" summary="All installers">

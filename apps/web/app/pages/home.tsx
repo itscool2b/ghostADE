@@ -1,23 +1,23 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
 import { Close } from "../home/Close";
+import { FactoryStory } from "../home/FactoryStory";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
 import { Hero } from "../home/Hero";
 import { Night } from "../home/Night";
+import { RemoteStory } from "../home/RemoteStory";
 import { AgentSprite } from "../home/Sprite";
-import { Statement } from "../home/Statement";
-import { Stories } from "../home/Stories";
 import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
 const description =
-  "Run Claude Code, Codex, Grok Build and every other coding agent you use side by side in one desktop app for Windows, macOS and Linux. Free and MIT licensed.";
+  "Plan with Codex, build with Claude Code and review changes in the same chat. Ghost is a free, open source desktop app for Windows, macOS and Linux.";
 
 export const meta = () => [
   ...pageMeta({
-    title: "Ghost ADE · One window for every coding agent",
+    title: "Ghost ADE · Your coding agents, in one window",
     description,
     path: "/",
   }),
@@ -63,8 +63,8 @@ export default function Home() {
       <AgentSprite />
       <Hero />
       <Agents />
-      <Stories />
-      <Statement />
+      <FactoryStory />
+      <RemoteStory />
       <Features />
       <Night />
       <Faq />

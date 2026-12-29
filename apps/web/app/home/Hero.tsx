@@ -1,9 +1,11 @@
 import type { GhostHandle } from "@ghost/ui/graphite";
-import { useCallback, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { useLocation } from "react-router";
+import { useReducedMotion } from "../motion";
 import { ForSystem, type Platform } from "../platform";
 import { AppWindow } from "./AppWindow";
+import { Glyph } from "./Glyph";
 import { HeroGhost } from "./HeroGhost";
-import { Subscriptions } from "./Subscriptions";
 import { Words } from "./Words";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
@@ -58,39 +60,137 @@ export function DownloadAction() {
   );
 }
 
-/** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
-const GLANCE = 1.4;
+const STEPS = [
+  {
+    title: "Annotate",
+    icon: "pick",
+    text: "Point to a button in the browser and tell Codex what to change.",
+  },
+  {
+    title: "Hand off",
+    icon: "flow",
+    text: "Approve the plan and give it to Claude Code in the same chat.",
+  },
+  {
+    title: "Test",
+    icon: "terminal",
+    text: "Follow the test run and see the updated page beside the chat.",
+  },
+  {
+    title: "Review",
+    icon: "changes",
+    text: "Comment on a line of code and send it back for another pass.",
+  },
+] as const;
 
 /**
- * The opening, laid out as Aside's: the statement in one line, one line under it, one button, and the
- * app at work on the white page. The ghost comes and goes from behind the app's window.
+ * The browser owns scrolling and the native radios own selection, including before hydration.
+ * A click or arrow key holds until the reader scrolls into a different step.
  */
-export function Hero() {
-  const ghost = useRef<GhostHandle>(null);
+function Walkthrough() {
+  const track = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
+  const ghost = useRef<GhostHandle>(null);
+  const { hash } = useLocation();
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    const root = track.current;
+    const frame = stage.current;
+    if (!root || !frame) return;
+    const picks = root.querySelectorAll<HTMLInputElement>('input[name="walk"]');
+    const choose = (index: number) => {
+      const input = picks[index];
+      if (input) input.checked = true;
+    };
+    let last = -1;
+    let tick = 0;
+    const sync = () => {
+      tick = 0;
+      const distance = root.offsetHeight - frame.offsetHeight;
+      if (distance <= 0) return;
+      const from =
+        Number.parseFloat(getComputedStyle(frame).top) - root.getBoundingClientRect().top;
+      const progress = Math.max(0, Math.min(1, from / distance));
+      const index = Math.round(progress * (STEPS.length - 1));
+      if (index !== last) {
+        choose(index);
+        last = index;
+      }
+      root.style.setProperty("--walk", String(progress));
+    };
+    const scroll = () => {
+      if (!tick) tick = requestAnimationFrame(sync);
+    };
+    if (!reduced) sync();
+    if (hash === "#handoff" || hash === "#switching") choose(1);
+    if (reduced) return;
+    window.addEventListener("scroll", scroll, { passive: true });
+    window.addEventListener("resize", scroll);
+    return () => {
+      cancelAnimationFrame(tick);
+      window.removeEventListener("scroll", scroll);
+      window.removeEventListener("resize", scroll);
+    };
+  }, [hash, reduced]);
+
+  return (
+    <div className="walk" ref={track}>
+      <div id="handoff" className="walk-anchor">
+        <span id="switching" />
+      </div>
+      <div className="hero-stage wrap" ref={stage}>
+        <HeroGhost ghost={ghost} stage={stage} />
+        <div className="hero-window">
+          <AppWindow />
+          <div className="walk-steps" role="radiogroup" aria-label="Follow a change in Ghost">
+            {STEPS.map(({ title, icon, text }, index) => (
+              <label className="walk-step" key={title}>
+                <input
+                  type="radio"
+                  className="sr-only"
+                  name="walk"
+                  value={index}
+                  defaultChecked={index === 0}
+                />
+                <span className="walk-label">
+                  <Glyph name={icon} />
+                  {title}
+                </span>
+                <span className="walk-description">{text}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Hero() {
   return (
     <section className="hero" id="top" aria-labelledby="hero-title">
       <div className="wrap hero-copy">
         <h1 id="hero-title" className="hero-title">
           <span className="hero-line">
-            <Words text="Many agents." />
+            <Words text="Your coding agents," />
           </span>{" "}
           <span className="hero-line">
-            <Words text="One window." from={2} />
+            <Words text="in one window." from={3} />
           </span>
         </h1>
-        <Subscriptions onRoll={glance} />
-        <div className="hero-actions">
-          <DownloadAction />
+        <div className="hero-intro">
+          <p>Plan with Codex, build with Claude Code and review the changes in the same chat.</p>
+          <div className="hero-actions">
+            <DownloadAction />
+            <a className="btn btn-lg btn-quiet" href="/features#tour">
+              <Glyph name="play" />
+              Take the tour
+            </a>
+          </div>
         </div>
       </div>
-      <div className="hero-stage" ref={stage}>
-        <HeroGhost ghost={ghost} stage={stage} />
-        <div className="wrap hero-window">
-          <AppWindow />
-        </div>
-      </div>
+      <Walkthrough />
     </section>
   );
 }

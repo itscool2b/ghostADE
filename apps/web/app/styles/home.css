@@ -19,30 +19,17 @@
     width: 76px;
   }
 }
-/* ------------------------------------------------------------------------------ the opening */
 
-/*
- * Aside's composition at Aside's size: the statement in one line, one line under it, one button, and
- * the app, as wide as the page's column. It stands on the white page itself, and nothing is behind it
- * but the ghost. On a laptop all of it is seen at once.
- */
 .hero {
-  --t-9: clamp(40px, 4.2vw, 56px);
-  /* From the button down to the window: room for as much of the ghost as looks over it. */
-  --fall: clamp(var(--sp-16), 8.9vh, var(--sp-20));
-  /* From the window up to the foot of the statement: the button, the line over it, what is between. */
-  --words: calc(var(--fall) + 106px);
-  /* Half of the window, of which the ghost's places on its edge are a share. */
-  --half: calc(min(100% - 2 * var(--s-gutter), var(--s-max)) / 2);
   position: relative;
-  /* Under the window there is room for its shade, so none of it falls into the next part. */
-  padding-block: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.6vh, var(--sp-16))) var(--sp-8);
-  overflow-x: clip;
-  text-align: center;
+  padding-top: calc(var(--s-nav-h) + clamp(var(--sp-10), 7vh, var(--sp-24)));
+  padding-bottom: var(--sp-10);
 }
 .hero-copy {
-  position: relative;
-  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max(394px, 37%);
+  gap: var(--sp-8);
+  align-items: center;
 }
 .hero-title {
   font-family: var(--s-display);
@@ -52,89 +39,157 @@
   font-variation-settings: var(--s-cut);
   letter-spacing: var(--s-tracking-9);
 }
-/* Two sentences in one line; each keeps to itself where there is no room for both. */
+
 .hero-line {
-  display: inline-block;
+  display: block;
 }
-/* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
-.byo {
-  /* On a phone the longest plan's name and the sentence round it keep to the column. */
-  --t-5: min(18px, 4.2vw);
-  /* A space's width before the mark and after the name. */
-  --plan-end: 0.28em;
-  --plan-start: 0.28em;
-  --plan-mark: 0.34em;
-  margin-top: var(--sp-4);
-  color: var(--s-ink);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
+.hero-intro {
+  max-width: 400px;
+  color: var(--s-soft);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
   letter-spacing: var(--s-tracking);
 }
-.byo-slot {
-  display: inline-block;
-  position: relative;
-  white-space: nowrap;
-  padding-left: var(--plan-start);
-}
-.byo-lead {
-  display: inline-block;
-  translate: calc(var(--room, 0em) / -2) 0;
-}
-.byo-rest {
-  display: inline-block;
-  translate: calc(var(--room, 0em) / 2) 0;
-}
-.plan {
-  position: absolute;
-  top: 0;
-  left: var(--plan-start);
-  display: inline-flex;
-  align-items: center;
-  height: var(--l-5);
-  padding-right: var(--plan-end);
-  color: var(--s-ink);
-  font-weight: var(--s-heavy);
-  white-space: pre;
-  visibility: hidden;
-  translate: calc(var(--room, 0em) / -2) 0;
-}
-.plan:is([data-now], [data-past]) {
-  visibility: visible;
-}
-/* The maker's own mark on its own plate, as tall as the line's letters (Sprite.tsx, AgentTile). */
-.plan-mark {
-  position: relative;
-  width: 1.1em;
-  height: 1.1em;
-  margin-right: var(--plan-mark);
+.hero-intro p {
+  margin: 0;
+  text-wrap: balance;
 }
 .hero-actions {
   display: flex;
-  justify-content: center;
-  margin-top: var(--sp-6);
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+}
+.walk {
+  position: relative;
+  margin-top: clamp(var(--sp-14), 8vh, var(--sp-24));
 }
 .hero-stage {
   position: relative;
-  margin-top: var(--fall);
+  --half: 50%;
 }
 .hero-window {
   position: relative;
   z-index: 1;
 }
-
-/*
- * The ghost of the opening (home/HeroGhost.tsx). It lives behind the window, which hides what is
- * below its upper edge. `--up`, `--peek` and `--out` are how far down or out it is at a place; at the
- * sides of the screen it leans in instead.
- */
+.walk-anchor {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.walk-anchor span {
+  display: block;
+}
+.walk-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-6);
+  margin-top: var(--sp-10);
+}
+.walk-step {
+  position: relative;
+  cursor: pointer;
+  color: var(--s-soft);
+  padding-top: var(--sp-4);
+  border-top: 2px solid var(--s-line);
+}
+.walk-step::before {
+  content: "";
+  position: absolute;
+  inset: -2px 0 auto;
+  height: 2px;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: var(--s-mark);
+}
+.walk-step:has(:checked)::before {
+  transform: scaleX(1);
+}
+.walk-step:has(:focus-visible) {
+  outline: 2px solid var(--s-focus);
+  outline-offset: var(--sp-1);
+}
+.walk-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: var(--s-heavy);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  letter-spacing: var(--s-tracking);
+}
+.walk-label .glyph {
+  width: var(--sp-5);
+  height: var(--sp-5);
+}
+.walk-step:is(:hover, :has(:checked)) .walk-label {
+  color: var(--s-ink);
+}
+.walk-step:has(:checked) .glyph {
+  color: var(--s-blue);
+}
+.walk-description {
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: var(--t-3);
+  line-height: var(--l-2);
+  max-width: 30ch;
+}
+@media screen and (min-width: 980px) and (min-height: 800px) and (
+    prefers-reduced-motion: no-preference
+  ) {
+  html.js .walk {
+    --travel: min(116vh, 1120px);
+  }
+  html.js .walk::after {
+    content: "";
+    display: block;
+    height: var(--travel);
+  }
+  html.js .hero-stage {
+    position: sticky;
+    top: max(calc(var(--s-nav-h) + var(--sp-16)), 50vh - 305px);
+  }
+  html.js .hero-ghost {
+    --size: min(7vh, 76px);
+  }
+  html.js .walk-anchor {
+    top: calc(var(--travel) / 3);
+  }
+  html.js .walk-steps::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    height: 2px;
+    background: var(--s-ghost);
+    transform-origin: left;
+    transform: scaleX(var(--walk, 0));
+    z-index: -1;
+  }
+  .walk-steps {
+    position: relative;
+    isolation: isolate;
+  }
+  .walk-step {
+    border-color: transparent;
+  }
+  .walk-steps::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: var(--s-line);
+    z-index: -2;
+  }
+}
 .hero-ghost {
-  --size: clamp(64px, min(8vw, 13vh), 112px);
+  --size: clamp(48px, min(5.1vw, 8vh), 76px);
   /* Near the window's end, and clear of its round corner. */
   --end: min(0.77 * var(--half), var(--half) - var(--size) / 2 - var(--sp-5));
   --down: 0 112%;
   --peek: 0 61%;
   --up: 0 33%;
-  --out: 0 -16%;
+  --out: 0 2%;
   --lean: 0deg;
   position: absolute;
   left: calc(50% + var(--end));
@@ -160,49 +215,32 @@
 }
 /* Between the button and the window's end. */
 .hero-ghost[data-at="mid"] {
-  left: calc(50% + 0.4 * var(--half));
+  left: calc(50% - 0.04 * var(--half));
 }
-.hero-ghost:is([data-at="port"], [data-at="starboard"]) {
-  --down: -112% 0;
-  --up: -34% 0;
-  --lean: 22deg;
-  left: calc(var(--size) / 2);
-  bottom: calc(100% + var(--fall) + 64px - 0.46 * var(--size));
-}
-.hero-ghost[data-at="starboard"] {
-  --down: 112% 0;
-  --up: 36% 0;
-  --lean: -20deg;
-  left: calc(100% - var(--size) / 2);
-}
-/* Out of the air at the end of the statement, on the line the letters stand on. */
-.hero-ghost[data-at="letters"] {
-  --size: calc(1.3 * var(--t-9));
-  --up: 0 0;
-  left: min(50% + 6.6 * var(--t-9), 100% - var(--size) / 2);
-  bottom: calc(100% + var(--words) + 0.2 * var(--t-9));
-}
+
 @media (prefers-reduced-motion: no-preference) {
-  /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
   .hero-title .word-in {
-    animation: word-in 1200ms var(--s-out) calc(var(--w) * 90ms + 60ms) backwards;
+    animation: word-in var(--d-slow) var(--s-out) calc(var(--w) * 55ms) backwards;
   }
-  .hero :is(.byo, .hero-actions) {
-    animation: hero-rise 1000ms var(--s-expo) 420ms backwards;
+  .hero-intro {
+    animation: hero-rise var(--d-slow) var(--s-expo) 180ms backwards;
   }
-  .hero-actions {
-    animation-delay: 500ms;
-  }
-  /* The window rises to its place, and last of all the ghost over it. */
   .hero-window {
-    animation: hero-window 1300ms var(--s-expo) 340ms backwards;
+    animation: hero-rise var(--d-arrive) var(--s-expo) 240ms backwards;
+  }
+  .walk-step::before {
+    transition: transform var(--d-soft) var(--s-expo);
+  }
+  .walk-label,
+  .walk-label .glyph {
+    transition: color var(--d-fast);
   }
   .hero-ghost {
-    animation: hero-wait 1300ms step-end backwards;
+    animation: hero-wait 920ms step-end backwards;
   }
   .hero-ghost > .g-ghost {
     transition: translate 380ms var(--s-out);
-    animation: hero-ghost 700ms var(--s-spring) 1300ms backwards;
+    animation: hero-ghost 700ms var(--s-spring) 920ms backwards;
   }
   /* Awake, it comes and goes by itself. */
   [data-thread] .hero-ghost > .g-ghost {
@@ -213,22 +251,6 @@
   }
   .hero-ghost[data-jump] > .g-ghost {
     transition: none;
-  }
-  /* The old name goes along with the words beside it; the new one is already where they will be. */
-  .byo :is(.byo-lead, .byo-rest, .plan[data-past]) {
-    transition: translate var(--d-rail) var(--s-glide);
-  }
-  /* They close up once the longer name between them is gone. */
-  .byo[data-closing] :is(.byo-lead, .byo-rest, .plan[data-past]) {
-    transition-delay: var(--d-down);
-  }
-  /* The old name is out of the slot before the new one comes up into it. */
-  .plan[data-now] > span {
-    animation: plan-in var(--d-slow) var(--s-expo) calc(180ms + var(--i, 0) * var(--s-roll))
-      backwards;
-  }
-  .plan[data-past] > span {
-    animation: plan-out var(--d-down) var(--s-swift) both;
   }
 }
 @keyframes hero-ghost {
@@ -248,47 +270,91 @@
     translate: 0 var(--sp-5);
   }
 }
-@keyframes hero-window {
-  from {
-    opacity: 0;
-    transform: translateY(var(--sp-40));
+
+@media (max-width: 1140px) {
+  .hero-copy {
+    grid-template-columns: minmax(0, 1fr) 366px;
+  }
+  .hero-actions .btn {
+    padding-inline: var(--sp-3);
   }
 }
-/* A letter rises into the slot, and leaves the same way. */
-@keyframes plan-in {
-  from {
-    opacity: 0;
-    translate: 0 0.6em;
+@media (max-width: 899px) {
+  .hero-copy {
+    grid-template-columns: 1fr;
+    gap: var(--sp-5);
+  }
+  .hero-intro {
+    max-width: 440px;
+  }
+  .hero-title {
+    --t-9: clamp(32px, 8.9vw, 52px);
   }
 }
-@keyframes plan-out {
-  to {
-    opacity: 0;
-    translate: 0 -0.4em;
+@media (max-width: 739px) {
+  .hero-title {
+    --t-9: clamp(32px, 9.4vw, 44px);
+  }
+  .hero-copy,
+  .hero-stage {
+    max-width: 374px;
+  }
+  .hero-intro {
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+  .hero-actions {
+    gap: var(--sp-2);
+  }
+  .hero-actions .btn {
+    font-size: var(--t-2);
+    padding-inline: var(--sp-3);
+  }
+  .walk-steps {
+    gap: 0;
+    margin-top: var(--sp-6);
+    padding-bottom: var(--sp-14);
+    position: relative;
+  }
+  .walk-step {
+    position: static;
+    padding: 0;
+  }
+  .walk-step::before {
+    display: none;
+  }
+  .walk-step:has(:checked) {
+    border-color: var(--s-mark);
+  }
+  .walk-label {
+    min-height: var(--s-target);
+    justify-content: center;
+    font-size: var(--t-2);
+  }
+  .walk-label .glyph {
+    display: none;
+  }
+  .walk-description {
+    position: absolute;
+    inset: auto 0 0;
+    min-height: var(--sp-12);
+    max-width: none;
+  }
+  .walk-step:not(:has(:checked)) .walk-description {
+    clip-path: inset(100%);
   }
 }
-/*
- * On a phone each sentence of the statement has a line. The ghost is small, leaps no higher than
- * the button's foot, and leans in beside the button.
- */
-@media (max-width: 539px) {
-  .hero {
-    --fall: var(--sp-16);
+@media (max-width: 389px) {
+  .hero-actions .btn:last-child .glyph {
+    display: none;
   }
-  .hero-line {
-    display: block;
+  .hero-actions .btn {
+    padding-inline: var(--sp-3);
   }
-  .hero-ghost {
-    --size: 58px;
-    --out: 0 -2%;
-  }
-  /* In the middle of what is left between the first sentence and the edge of the screen. */
-  .hero-ghost[data-at="letters"] {
-    --size: min(44px, 11.4vw);
-    left: calc(75% + 1.45 * var(--t-9));
-    bottom: calc(100% + var(--words) + 1.26 * var(--t-9));
-  }
-  .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
-    bottom: calc(100% + var(--fall) + 20px - 0.46 * var(--size));
+}
+@media (max-width: 349px) {
+  .hero-actions .btn:last-child {
+    padding-inline: var(--sp-1);
+    box-shadow: none;
   }
 }

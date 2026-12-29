@@ -5,22 +5,12 @@ import { settle } from "./Thread";
 
 /** How it stands at a place: gone below it, only its eyes over the edge, half out, or in the air. */
 type Pose = "down" | "peek" | "up" | "out";
-/**
- * What it does at a place, one after another, all over again (home.css says where each place is):
- * it leaps out from behind the window, twirls and drops back, pops out of the air behind the
- * statement, leans in from the side of the screen, or only looks over the edge first.
- */
-const VISITS: readonly { readonly at: string; readonly how: "leap" | "pop" | "lean" | "peek" }[] = [
+const VISITS = [
   { at: "home", how: "leap" },
-  { at: "letters", how: "pop" },
   { at: "west", how: "peek" },
-  { at: "starboard", how: "lean" },
-  { at: "west", how: "leap" },
-  { at: "home", how: "peek" },
-  { at: "port", how: "lean" },
   { at: "mid", how: "leap" },
-];
-
+  { at: "home", how: "peek" },
+] as const;
 /** How long it stands about between two tricks, and is away between two places, in ms. */
 const STAY = 2700;
 const AWAY = 620;
@@ -54,7 +44,7 @@ async function show(
   const stand = async (at: string, next: Pose) => {
     await ghost.appear(true);
     // It looks into the page.
-    ghost.face(at === "starboard" ? -1 : 1, true);
+    ghost.face(at === "home" ? -1 : 1, true);
     box.setAttribute("data-jump", "");
     box.dataset.at = at;
     box.dataset.pose = next;
@@ -78,45 +68,23 @@ async function show(
   }
   for (;;) {
     const { at, how } = VISITS[visit.current % VISITS.length] as (typeof VISITS)[number];
-    if (how === "pop") {
-      await ghost.vanish(true);
-      // It stands behind the words' last letter and looks back at them.
-      ghost.face(-1, true);
-      await wait(20, over);
-      box.setAttribute("data-jump", "");
-      box.dataset.at = at;
-      box.dataset.pose = "up";
-      box.getBoundingClientRect();
-      box.removeAttribute("data-jump");
-      await ghost.appear();
-      await wait(STAY * 0.6, over);
-      await ghost.vanish();
+    await stand(at, "down");
+    await pose("peek", 680);
+    if (how === "leap") {
+      await leap("twirl");
+      await pose("up", 380);
+      ghost.land();
+      watch(1.4);
+      await wait(STAY, over);
+      await leap("vanish");
     } else {
-      await stand(at, "down");
-      if (how === "lean") {
-        await pose("up", 700);
-        watch(1.8);
-        await wait(STAY * 0.8, over);
-        await pose("down", 420);
-      } else {
-        await pose("peek", 900);
-        if (how === "leap") {
-          await leap("twirl");
-          await pose("up", 380);
-          ghost.land();
-          watch(1.4);
-          await wait(STAY, over);
-          await leap("vanish");
-        } else {
-          await pose("up", 520);
-          watch(1.6);
-          await wait(STAY, over);
-          await pose("down", 420);
-        }
-      }
+      await pose("up", 520);
+      watch(1.6);
+      await wait(STAY, over);
+      await pose("down", 420);
     }
     visit.current += 1;
-    await wait(how === "leap" || how === "pop" ? STARS : AWAY, over);
+    await wait(how === "leap" ? STARS : AWAY, over);
   }
 }
 

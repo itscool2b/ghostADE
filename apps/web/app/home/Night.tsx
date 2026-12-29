@@ -94,7 +94,7 @@ function KeysScene(turn: Turn) {
   );
 }
 
-const TESTS = "pnpm test checkout";
+const TESTS = "pnpm test download";
 const FORCED = "git push --force";
 const ASKED: readonly Moment[] = [
   { name: "ask", ms: 700 },
@@ -111,7 +111,7 @@ function Said({ command, ran = false }: { command: string; ran?: boolean }) {
       <Tile glyph={ran ? "check" : "close"} />
       <span className="night-lines">
         <span className="mono">{command}</span>
-        <span>{ran ? "Allowed once. 12 passed." : "Denied. Nothing ran."}</span>
+        <span>{ran ? "Allowed once. 7 passed." : "Denied. Nothing ran."}</span>
       </span>
     </span>
   );
@@ -219,14 +219,14 @@ const CARDS: readonly {
   },
   {
     id: "approval",
-    title: "You choose what to allow",
-    text: "Commands wait for your yes, here or on your phone, unless you grant full access.",
+    title: "You approve commands",
+    text: "Allow or deny a request here or on your phone. Full access skips approval.",
     scene: (turn) => <GateScene {...turn} />,
   },
   {
     id: "relay",
-    title: "Encrypted from your phone",
-    text: "The relay carries the session to your computer but can’t read it.",
+    title: "End-to-end encryption",
+    text: "The relay connects your phone and computer without seeing the contents of your session.",
     scene: (turn) => <RelayScene {...turn} />,
   },
 ];
@@ -254,12 +254,12 @@ export function Night() {
       <div className="wrap">
         <div className="night-head">
           <h2 className="title" id="trust-title">
-            <span className="title-line">Your chats stay</span>{" "}
+            <span className="title-line">Your work stays</span>{" "}
             <span className="title-line">on your computer.</span>
           </h2>
           <p className="lead">
-            Ghost doesn’t upload your work. Your agents still send what they need to their own
-            services.
+            Ghost keeps projects and chat history on your computer. Each agent sends the context it
+            needs to its own service.
           </p>
         </div>
         <div className="night-cards">

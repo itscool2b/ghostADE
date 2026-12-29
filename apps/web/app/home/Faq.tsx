@@ -36,7 +36,7 @@ const groups: readonly Group[] = [
       },
       {
         question: "Can I use my own subscription?",
-        answer: `Yes. Each agent signs in its own way, with the plan you already pay for: ${plans}. The desktop app adds nothing to the bill.`,
+        answer: `Yes. Sign in through each agent to use your existing ${plans} plan. Ghost adds no desktop subscription.`,
       },
       {
         question: "Is remote access free?",
@@ -47,7 +47,7 @@ const groups: readonly Group[] = [
       {
         question: "Which systems are supported?",
         answer:
-          "Windows 10 or newer on x64 and ARM64, macOS 13.3 or newer on Apple silicon and Intel, and Linux on x64: Ubuntu 22.04, Debian 12, Fedora 36 or newer.",
+          "Windows 10 or newer on x64 and ARM64, macOS 13.3 or newer on Apple silicon and Intel, and x64 Linux (Ubuntu 22.04, Debian 12, Fedora 36 or newer).",
       },
     ],
   },

@@ -65,13 +65,13 @@ export async function opening(browser, { app, appearance, wide, width, height, s
     svg { overflow: visible; }
     header { position: absolute; left: ${(width - wide) / 2}px; top: 30px; }
     header svg { height: 40px; }
-    h1 { margin: 0; font-weight: var(--s-heavy); font-size: 116px; line-height: 0.98; font-variation-settings: var(--s-cut); letter-spacing: var(--s-tracking-9); white-space: nowrap; }
+    h1 { margin: 0; font-weight: var(--s-heavy); font-size: 76px; line-height: 1.02; font-variation-settings: var(--s-cut); letter-spacing: var(--s-tracking-9); white-space: nowrap; }
     .stage { position: relative; }
-    .out { position: absolute; bottom: 100%; width: 190px; translate: -50% 33%; }
+    .out { position: absolute; bottom: 100%; width: 144px; translate: -50% 33%; }
     figure { position: relative; width: ${wide}px; margin: 0 auto; }
     img { width: 100%; }
-    .card { height: ${height}px; background: var(--s-bg); padding-top: 70px; }
-    .card .stage { margin-top: 94px; }
+    .card { height: ${height}px; background: var(--s-bg); padding-top: 92px; }
+    .card .stage { margin-top: 66px; }
     .card .out { left: 87%; }
     .card img { border-radius: 18px; box-shadow: var(--m-float); }
     .bare { padding-top: 120px; }

@@ -1,12 +1,7 @@
-/*
- * The questions (home/Faq.tsx), as Aside lists them: a statement at the left over plain rows, each
- * as tall as the next, with a line between. What a few of them are about stands beside them. The
- * ghost sits at the end of the statement's line, until a question is opened: then it is there.
- */
 .faq {
   --rule: 1px solid var(--s-line);
   /* Over and under a question. A row is 50px tall. */
-  --fold: 14px;
+  --fold: var(--sp-4);
   margin-top: var(--s-section);
 }
 .faq-head {
@@ -24,7 +19,7 @@
 }
 .faq-group {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.8fr);
   grid-template-rows: auto 1fr;
   column-gap: var(--sp-5);
   border-top: var(--rule);
@@ -38,7 +33,7 @@
   color: var(--s-soft);
   font-size: var(--t-3);
   line-height: var(--l-0);
-  font-weight: 400;
+  font-weight: var(--s-heavy);
 }
 .faq-group > .text-link {
   justify-self: start;
@@ -69,7 +64,7 @@
   color: var(--s-ink);
 }
 .faq-answer {
-  max-width: 540px;
+  max-width: min(540px, 100% - var(--sp-10));
   padding-bottom: var(--sp-5);
 }
 .faq-answer > p {
@@ -113,6 +108,9 @@
 }
 
 @media (max-width: 1023px) {
+  .faq-answer {
+    max-width: 540px;
+  }
   .faq-reader {
     display: none;
   }

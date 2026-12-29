@@ -155,7 +155,7 @@ async function cards() {
       wide,
       width,
       height,
-      statement: ["Many agents.", "One window."],
+      statement: ["Your coding agents,", "in one window."],
     });
     // What reads these takes JPEG. Its color is kept at every dot, so small letters stay clean.
     const card = await sharp(picture)

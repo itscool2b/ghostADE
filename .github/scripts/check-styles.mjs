@@ -264,13 +264,6 @@ export const ALLOWLIST = [
       'Clear until its row is [aria-selected="true"], which is on the list of what is chosen.',
   },
   {
-    file: "apps/web/app/styles/chrome.css",
-    fragment: ".nav-panel .wrap",
-    by: ".nav-bar > .nav-links .nav-panel .wrap",
-    reason:
-      "A menu only in the bar, where it has its line: in a narrow window's sheet it has no edge.",
-  },
-  {
     file: "shell.css",
     fragment: '.chat-inbox-bell[data-attention="error"] > .chat-inbox-count',
     reason: "A count, not a mark: in the list it opens, what failed wears its cross.",
@@ -589,13 +582,13 @@ const SITE_SCALED = new Set([
   "chrome.css",
   "close.css",
   "faq.css",
+  "features.css",
   "film.css",
   "footer.css",
   "home.css",
   "night.css",
   "pages.css",
   "stories.css",
-  "window.css",
 ]);
 /** The sheets held to the palettes and to nothing that blurs or glows. */
 const SITE_SHEETS = [
