@@ -1511,6 +1511,11 @@ ul.chat-user-memory-changed {
   overflow-wrap: anywhere;
 }
 
+/* Opened, what it was for stands whole under its line, and is not said a second time in it. */
+.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-title {
+  display: none;
+}
+
 .chat-settled .chat-block-title {
   margin: 0;
   white-space: pre-wrap;

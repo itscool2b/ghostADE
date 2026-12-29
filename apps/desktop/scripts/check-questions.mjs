@@ -370,8 +370,8 @@ async function requestsAnswered(page, url, out, engine, theme) {
   await settled(page);
   assert.equal(await room(), 0, "an answer is still cut once it is open");
   assert.equal(
-    await rule.getByTestId("permission-title").evaluate((title) => getComputedStyle(title).opacity),
-    "0",
+    await rule.getByTestId("permission-title").isVisible(),
+    false,
     "what it was for is said twice",
   );
   assert.equal(await rule.locator(".chat-block-title").textContent(), REQUESTS.rule.title);

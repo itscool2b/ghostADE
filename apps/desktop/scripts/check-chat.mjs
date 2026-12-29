@@ -5246,12 +5246,19 @@ async function inspect(engine, launcher) {
     });
     await page.waitForTimeout(250);
     assert.ok(await page.evaluate(() => window.__chatFrames > 0), "active marks never animate");
-    // Every live indicator: the thinking marks, the sidebar's running loader and the dock's mark.
-    const live =
-      '.g-agent-mark:is([data-state="thinking"], [data-state="streaming"], [data-state="tool"]), .g-loader';
-    assert.ok(
-      (await page.locator('.g-agent-mark[data-state="thinking"]').count()) > 0,
-      "the thinking preview shows no thinking mark",
+    // Every live indicator: the mark that breathes on the working line, and the sidebar's loader.
+    // That an agent works is said once in a place, so no other mark of it moves.
+    const live = ".chat-working-mark, .g-loader";
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [
+          ".chat-working-mark",
+          ".chat-row .g-loader",
+          ".g-agent-mark:not([data-state=idle], .g-model-mark)",
+        ].map((which) => document.querySelectorAll(which).length),
+      ),
+      [1, 1, 0],
+      "that an agent works is not said once in the chat and once in the sidebar",
     );
     await page.locator(live).evaluateAll((nodes) => {
       for (const node of nodes) node.style.display = "none";
