@@ -190,6 +190,17 @@ const FIELDS: readonly Field[] = [
     "ghost",
     "The ghost's own light blue, the same in dark and in light (`--g-ghost`).",
   ),
+  field("ghostEyes", "ghost-eyes", "The ghost's eyes, white in both (`--g-ghost-eyes`)."),
+  field(
+    "ghostCap",
+    "ghost-cap",
+    "The ghost's cap: navy, and in dark a step lighter, or it would not be seen (`--g-ghost-cap`).",
+  ),
+  field(
+    "ghostUnder",
+    "ghost-under",
+    "The underside of the cap's brim and the button on top of it (`--g-ghost-under`).",
+  ),
   field(
     "accent",
     "volt",

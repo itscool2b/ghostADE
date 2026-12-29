@@ -67,15 +67,15 @@ struct PaletteTests {
         #expect(dark.pane == RGBA(hex: 0x101010))
         #expect(dark.raised == RGBA(hex: 0x1a1a1a))
         #expect(dark.primary == RGBA(hex: 0xf3f3f3))
-        #expect(dark.accentFill == RGBA(hex: 0x8cc3ff))
-        #expect(dark.accentLine == RGBA(hex: 0x8cc3ff))
+        #expect(dark.accentFill == RGBA(hex: 0x90d5fd))
+        #expect(dark.accentLine == RGBA(hex: 0x90d5fd))
         // Light is white all through, with the ghost's blue on Send and a deeper one for lines and words.
         let light = Palettes.palette(dark: false)
         for layer in [light.window, light.page, light.pane, light.raised] {
             #expect(layer == RGBA(hex: 0xffffff))
         }
         #expect(light.primary == RGBA(hex: 0x0d0d0d))
-        #expect(light.accentFill == RGBA(hex: 0x8cc3ff))
+        #expect(light.accentFill == RGBA(hex: 0x90d5fd))
         #expect(light.onAccent == RGBA(hex: 0x0d0d0d))
         #expect(light.accentLine == RGBA(hex: 0x146ef5))
         #expect(light.accent == RGBA(hex: 0x0f5bd6))
@@ -103,9 +103,17 @@ struct PaletteTests {
         }
     }
 
-    @Test("draws the ghost in its own blue in both")
+    @Test("draws the ghost in its own blue with white eyes in both, its cap a step lighter in dark")
     func ghost() {
-        for palette in Palettes.all { #expect(palette.ghost == RGBA(hex: 0x8cc3ff)) }
+        for palette in Palettes.all {
+            #expect(palette.ghost == RGBA(hex: 0x90d5fd))
+            #expect(palette.ghostEyes == RGBA(hex: 0xffffff))
+            // Its cap is seen on the window, as a sign has to be, and its brim's underside is deeper.
+            #expect(palette.ghostCap.contrast(with: palette.window) >= 3)
+            #expect(palette.ghostUnder.luminance < palette.ghostCap.luminance)
+        }
+        #expect(Palettes.palette(dark: false).ghostCap == RGBA(hex: 0x243a5e))
+        #expect(Palettes.palette(dark: true).ghostCap == RGBA(hex: 0x3a5d97))
     }
 
     @Test("cuts a row and a switch for the phone")

@@ -127,7 +127,7 @@ struct GhostLife: Sendable {
     /// The share of a trick after which it is set down.
     private static let landing = 0.74
     /// Where it is when nothing is left of it, for its stars to fly from.
-    private static let vanished = Pair(560, 330)
+    private static let vanished = GhostPose.middle - Pair(0, 150)
 
     /// Two ghosts of different seeds never move in step.
     init(seed: Int = 1) {
@@ -177,7 +177,7 @@ struct GhostLife: Sendable {
         cheerAt = -Double.infinity
         start(.appear)
         // A glint first, where it is about to be.
-        let middle = Pair(560, 480)
+        let middle = GhostPose.middle
         sparks.append(
             GhostMagic.Spark(
                 born: clock, lives: 0.4, from: middle, speed: Pair(0, -200), size: 330, spin: 3.4, dot: false,
@@ -221,8 +221,8 @@ struct GhostLife: Sendable {
     /// Throws one off the hem on the side that is coming round.
     private mutating func shed(after: Double, side: Double) {
         let lives = 0.55 + chance() * 0.35
-        let fromX = 540 + side * (380 + chance() * 90)
-        let fromY = 420 + chance() * 420
+        let fromX = 570 + side * (400 + chance() * 90)
+        let fromY = 440 + chance() * 420
         let speedX = side * (900 + chance() * 1100)
         let speedY = -(200 + chance() * 1500)
         let size = 104 * (0.6 + chance() * 0.7)

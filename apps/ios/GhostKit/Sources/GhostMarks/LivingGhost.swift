@@ -29,9 +29,9 @@ public struct GhostCue: Sendable, Equatable {
     }
 }
 
-/// The Ghost logo, alive (Ghost.tsx): the same flat shape in the same blue, which floats, ripples,
-/// blinks and looks about. `GhostLife` says how and `GhostPose` draws it. Its eyes are holes, so
-/// they show whatever is behind it.
+/// The Ghost logo, alive (Ghost.tsx): the same flat shapes in the same colours, which float, ripple,
+/// blink and look about, the cap on its head all the while. `GhostLife` says how and `GhostPose`
+/// draws it.
 ///
 /// It takes the logo's own proportion, and what it throws off in a trick flies past that without
 /// moving anything. Under Reduce Motion it is the logo standing still, asleep or awake. Always
@@ -64,7 +64,6 @@ public struct LivingGhost: View {
                 GeometryReader { area in
                     if reduceMotion {
                         GhostLogo(width: area.size.width, asleep: mood == .asleep)
-                            .fill(Color(palette.ghost))
                     } else {
                         alive(area.size)
                     }
@@ -78,13 +77,12 @@ public struct LivingGhost: View {
     private nonisolated static let reach: CGFloat = 2.5
 
     private func alive(_ size: CGSize) -> some View {
-        let blue = Color(palette.ghost)
-        let deep = Color(palette.accentLine)
+        let colors = palette
         let small = size.width <= GhostLogo.smallEyesMaxWidth
         return TimelineView(.animation(minimumInterval: 1.0 / 60, paused: napping)) { timeline in
             let moment = spirit.moment(at: timeline.date, mood: mood, calm: calm)
             Canvas { context, _ in
-                Self.draw(moment, in: &context, size: size, small: small, blue: blue, deep: deep)
+                Self.draw(moment, in: &context, size: size, small: small, colors: colors)
             }
             .onChange(of: timeline.date, initial: true) {
                 if moment.rest > Spirit.nap { napping = true }
@@ -107,9 +105,12 @@ public struct LivingGhost: View {
 
     /// Draws the ghost at a moment, `size` large, in the middle of a canvas `reach` times that.
     private nonisolated static func draw(
-        _ moment: GhostMoment, in context: inout GraphicsContext, size: CGSize, small: Bool, blue: Color,
-        deep: Color
+        _ moment: GhostMoment, in context: inout GraphicsContext, size: CGSize, small: Bool,
+        colors: Palette
     ) {
+        // What flies about it is in its own blue and in a deeper one.
+        let blue = Color(colors.ghost)
+        let deep = Color(colors.accentLine)
         let k = size.width / GhostLogoPaths.viewBox.width
         context.translateBy(x: size.width * (reach - 1) / 2, y: size.height * (reach - 1) / 2)
         context.scaleBy(x: k, y: k)
@@ -120,14 +121,15 @@ public struct LivingGhost: View {
         // Edge on, or on its way out of the air, there is nothing of it to see.
         if !moment.gone && abs(stance.wide) > 0.001 && abs(stance.tall) > 0.001 {
             // It turns and stretches about the middle of its body.
+            let middle = GhostPose.middle
             var body = context
-            body.translateBy(x: 560, y: 480 + stance.y)
+            body.translateBy(x: middle.x, y: middle.y + stance.y)
             body.rotate(by: .degrees(stance.lean))
             body.scaleBy(x: stance.wide, y: stance.tall)
-            body.translateBy(x: -560, y: -480)
-            body.fill(
-                SVGPathParser.path(moment.pose.steps(small: small)), with: .color(blue),
-                style: FillStyle(eoFill: true))
+            body.translateBy(x: -middle.x, y: -middle.y)
+            for (part, steps) in moment.pose.parts(small: small).layers where !steps.isEmpty {
+                body.fill(SVGPathParser.path(steps), with: .color(Color(colors.color(of: part))))
+            }
         }
         if !magic.before.isEmpty { context.fill(SVGPathParser.path(magic.before), with: .color(deep)) }
     }

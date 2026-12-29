@@ -52,6 +52,12 @@ public struct Palette: Sendable, Hashable {
     public let primaryDisabled: RGBA
     /// The ghost's own light blue, the same in dark and in light (`--g-ghost`).
     public let ghost: RGBA
+    /// The ghost's eyes, white in both (`--g-ghost-eyes`).
+    public let ghostEyes: RGBA
+    /// The ghost's cap: navy, and in dark a step lighter, or it would not be seen (`--g-ghost-cap`).
+    public let ghostCap: RGBA
+    /// The underside of the cap's brim and the button on top of it (`--g-ghost-under`).
+    public let ghostUnder: RGBA
     /// The ghost's blue as words, a link's, deep enough on every layer to read (`--g-volt`).
     public let accent: RGBA
     /// The ghost's blue as a fill: Send (`--g-accent`).
@@ -171,13 +177,16 @@ extension Palettes {
         primaryPressed: RGBA(hex: 0xcbcbcb),
         onPrimary: RGBA(hex: 0x0d0d0d),
         primaryDisabled: RGBA(hex: 0xffffff, alpha: 0.09),
-        ghost: RGBA(hex: 0x8cc3ff),
-        accent: RGBA(hex: 0x8cc3ff),
-        accentFill: RGBA(hex: 0x8cc3ff),
+        ghost: RGBA(hex: 0x90d5fd),
+        ghostEyes: RGBA(hex: 0xffffff),
+        ghostCap: RGBA(hex: 0x3a5d97),
+        ghostUnder: RGBA(hex: 0x24406f),
+        accent: RGBA(hex: 0x90d5fd),
+        accentFill: RGBA(hex: 0x90d5fd),
         onAccent: RGBA(hex: 0x0d0d0d),
-        accentLine: RGBA(hex: 0x8cc3ff),
+        accentLine: RGBA(hex: 0x90d5fd),
         chosen: RGBA(hex: 0xffffff, alpha: 0.09),
-        focus: RGBA(hex: 0x8cc3ff),
+        focus: RGBA(hex: 0x90d5fd),
         selection: RGBA(hex: 0x203a5a),
         hover: RGBA(hex: 0x212121),
         green: RGBA(hex: 0x5fd598),
@@ -197,7 +206,7 @@ extension Palettes {
         onPaper: RGBA(hex: 0xf3f3f3),
         codeBackground: RGBA(hex: 0x171717),
         codeText: RGBA(hex: 0xd6d6d6),
-        syntaxKeyword: RGBA(hex: 0x8cc3ff),
+        syntaxKeyword: RGBA(hex: 0x90d5fd),
         syntaxString: RGBA(hex: 0x8fdcb9),
         syntaxNumber: RGBA(hex: 0xc8aaf2),
         syntaxTitle: RGBA(hex: 0xf3f3f3),
@@ -207,7 +216,7 @@ extension Palettes {
         syntaxDeletion: RGBA(hex: 0xfe938e),
         terminalBackground: RGBA(hex: 0x101010),
         terminalText: RGBA(hex: 0xd6d6d6),
-        terminalCursor: RGBA(hex: 0x8cc3ff),
+        terminalCursor: RGBA(hex: 0x90d5fd),
         terminalCursorText: RGBA(hex: 0x101010),
         terminalSelection: RGBA(hex: 0x203a5a),
         diffHunk: RGBA(hex: 0x0c0c0c),
@@ -261,14 +270,17 @@ extension Palettes {
         primaryPressed: RGBA(hex: 0x000000),
         onPrimary: RGBA(hex: 0xffffff),
         primaryDisabled: RGBA(hex: 0x000000, alpha: 0.07),
-        ghost: RGBA(hex: 0x8cc3ff),
+        ghost: RGBA(hex: 0x90d5fd),
+        ghostEyes: RGBA(hex: 0xffffff),
+        ghostCap: RGBA(hex: 0x243a5e),
+        ghostUnder: RGBA(hex: 0x10213f),
         accent: RGBA(hex: 0x0f5bd6),
-        accentFill: RGBA(hex: 0x8cc3ff),
+        accentFill: RGBA(hex: 0x90d5fd),
         onAccent: RGBA(hex: 0x0d0d0d),
         accentLine: RGBA(hex: 0x146ef5),
         chosen: RGBA(hex: 0x000000, alpha: 0.06),
         focus: RGBA(hex: 0x146ef5),
-        selection: RGBA(hex: 0xbfdfff),
+        selection: RGBA(hex: 0xc2e8fe),
         hover: RGBA(hex: 0xf5f5f5),
         green: RGBA(hex: 0x0f6b3a),
         greenLine: RGBA(hex: 0x0f9548),
@@ -299,7 +311,7 @@ extension Palettes {
         terminalText: RGBA(hex: 0x242424),
         terminalCursor: RGBA(hex: 0x146ef5),
         terminalCursorText: RGBA(hex: 0xffffff),
-        terminalSelection: RGBA(hex: 0xbfdfff),
+        terminalSelection: RGBA(hex: 0xc2e8fe),
         diffHunk: RGBA(hex: 0xfafafa),
         diffAddLine: RGBA(hex: 0xe9f6ef),
         diffAddWord: RGBA(hex: 0xc5e8d3),

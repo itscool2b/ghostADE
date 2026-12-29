@@ -8,11 +8,12 @@ typealias Pair = SIMD2<Double>
 /// the frame clock (`LivingGhost`) and tested without a screen. It is the desktop's ghostPose.ts,
 /// point for point, and `GhostGoldens` holds the two together.
 ///
-/// It is one shape. Its crown keeps still and its feet are cloth: a wave runs down the body and out
-/// along the hem, wider the further down it goes. The curves are bent by a smooth field and their
-/// handles by that field's slope, so every join stays as smooth as it is in the logo. Its eyes are
-/// holes that look about, shut along their own lean, and curve when it is glad. It can turn round on
-/// the spot (`GhostTwirl`). With nothing going on it is exactly the logo.
+/// It is the logo's flat parts, one on the other. The head keeps still under its cap and the feet are
+/// cloth: a wave runs down the body and out along the hem, wider the further down it goes. The curves
+/// are bent by a smooth field and their handles by that field's slope, so every join stays as smooth
+/// as it is in the logo. Its eyes look about, shut to a line, and curve when it is glad. It can turn
+/// round on the spot (`GhostTwirl`), its cap with it (`GhostCap`). With nothing going on it is
+/// exactly the logo.
 struct GhostPose: Sendable, Equatable {
     /// Its own clock, in seconds: where the waves in its hem have got to.
     var time = 0.0
@@ -34,28 +35,33 @@ struct GhostPose: Sendable, Equatable {
     /// Hanging still with its eyes shut.
     static let asleep = GhostPose(glad: -1)
 
-    /// The ghost at this moment, its outline and then its eyes: filled even-odd, the eyes are holes.
-    /// `small` has the small logo's wider eyes.
-    func steps(small: Bool) -> [SVGPathParser.Command] {
-        outline() + eyes(small: small)
+    /// What the drawing turns and stretches about: the middle of its body, in the logo's units.
+    static let middle = Pair(590, 520)
+
+    /// The ghost at this moment. `small` has the small logo's larger eyes.
+    func parts(small: Bool) -> GhostParts {
+        let cap = turn == 0 ? GhostCap.worn : GhostCap.turned(by: turn)
+        return GhostParts(
+            back: cap.back, under: cap.under, body: outline(), eyes: eyes(small: small), cap: cap.cap)
     }
 
     // MARK: Its outline
 
-    /// How far the whole ghost leans, crown to feet, in radians: the lean of its eyes.
+    /// How far the ghost's body leans, head to feet, in radians.
     static let lean = 24.2 * Double.pi / 180
     /// Down the body from the crown, and across it.
     static let down = Pair(-sin(lean), cos(lean))
     static let across = Pair(cos(lean), sin(lean))
     /// The middle of its face, which the feet hang from.
-    static let face = Pair(620, 330)
+    static let face = Pair(840, 360)
 
     /// How far the cloth has moved at a point of the logo.
     func moved(_ point: Pair) -> Pair {
         let dx = point.x - Self.face.x
         let dy = point.y - Self.face.y
         let below = dx * Self.down.x + dy * Self.down.y
-        let loose = Ease.smooth((below - 40) / 800)
+        // Nothing moves where the cap sits, or it would come away from the head.
+        let loose = Ease.smooth((below - 110) / 720)
         if loose == 0 { return Pair(0, 0) }
         let beside = dx * Self.across.x + dy * Self.across.y
         let beat = time * 2.1
@@ -137,16 +143,12 @@ struct GhostPose: Sendable, Equatable {
         let up = 1 - 0.93 * max(0, min(1, shut))
         // Curved, they stand a little further apart, so the two arches never meet.
         let apart = min(1, abs(glad)) * shape.wide * 0.32 * side
-        let cx = middle.x + look.x * Self.reach.x + Self.across.x * apart
-        let cy = middle.y + look.y * Self.reach.y + Self.across.y * apart
+        let cx = middle.x + look.x * Self.reach.x + apart
+        let cy = middle.y + look.y * Self.reach.y
 
         // A point of the eye, up it and across it, on the ghost.
         func place(_ point: Pair) -> CGPoint {
-            let a = point.x * up
-            let b = point.y * narrow
-            let x = cx - Self.down.x * a + Self.across.x * b
-            let y = cy - Self.down.y * a + Self.across.y * b
-            return CGPoint(x: x, y: y)
+            CGPoint(x: cx + point.y * narrow, y: cy - point.x * up)
         }
 
         if glad == 0 {
@@ -184,6 +186,30 @@ struct GhostPose: Sendable, Equatable {
     }
 }
 
+/// A part of the logo, by what it is. The palette has a colour for each (`GhostLogo`).
+enum GhostPart: Sendable {
+    case under, body, eyes, cap
+}
+
+/// The ghost at a moment: how each of its layers is drawn, from the furthest away to the nearest.
+/// Every shape in one runs the same way round and what is cut out of it the other, so either of the
+/// rules a drawing may fill by gives the same.
+struct GhostParts: Sendable, Equatable {
+    /// The brim's top while it is behind the head: nothing, unless the ghost has turned.
+    var back: [SVGPathParser.Command] = []
+    /// The brim's underside and the button on top.
+    var under: [SVGPathParser.Command]
+    var body: [SVGPathParser.Command]
+    var eyes: [SVGPathParser.Command]
+    /// The crown, its opening cut out, and the brim's top while it is in front.
+    var cap: [SVGPathParser.Command]
+
+    /// The layers in the order they are drawn, and what each is coloured as.
+    var layers: [(part: GhostPart, steps: [SVGPathParser.Command])] {
+        [(.cap, back), (.under, under), (.body, body), (.eyes, eyes), (.cap, cap)]
+    }
+}
+
 extension Pair {
     init(_ point: CGPoint) { self.init(Double(point.x), Double(point.y)) }
 
@@ -213,7 +239,8 @@ enum Ease {
     }
 }
 
-/// The logo's own path (logoPaths.ts), taken apart once.
+/// The logo's own paths (logoPaths.ts), taken apart once, and what the ghost and its cap share when
+/// they are moved (the desktop's ghostShape.ts).
 enum GhostShape {
     struct Curve: Sendable {
         let out: Pair
@@ -222,10 +249,12 @@ enum GhostShape {
     }
 
     static let outline = read(GhostLogoPaths.outline)
+    static let cap = read(GhostLogoPaths.cap)
+    static let under = read(GhostLogoPaths.under)
     static let eyes = GhostLogoPaths.eyes.flatMap(read)
     static let smallEyes = GhostLogoPaths.smallEyes.flatMap(read)
 
-    /// Where the outline starts, and its nine curves from there.
+    /// Where the outline starts, and its curves from there.
     static let start = points(outline)[0]
     static let curves: [Curve] = {
         let all = points(outline)
@@ -249,6 +278,42 @@ enum GhostShape {
             case .close: []
             }
         }
+    }
+
+    /// Points along curves that follow each other, so many for each: a start, then three a curve.
+    static func walked(_ curves: [Pair], steps: Int) -> [Pair] {
+        var walk: [Pair] = []
+        for from in stride(from: 0, to: curves.count - 3, by: 3) {
+            let a = curves[from]
+            let b = curves[from + 1]
+            let c = curves[from + 2]
+            let d = curves[from + 3]
+            for step in 0..<steps {
+                let t = Double(step) / Double(steps)
+                let u = 1 - t
+                let i = u * u * u
+                let j = 3 * t * u * u
+                let k = 3 * t * t * u
+                let l = t * t * t
+                let x = i * a.x + j * b.x + k * c.x + l * d.x
+                let y = i * a.y + j * b.y + k * c.y + l * d.y
+                walk.append(Pair(x, y))
+            }
+        }
+        return walk
+    }
+
+    /// Through the middle of every step, with its corner as the handle: smooth, whatever it bends to.
+    static func rounded(_ points: [Pair]) -> [SVGPathParser.Command] {
+        func halfway(_ i: Int) -> CGPoint {
+            let a = points[i]
+            let b = points[(i + 1) % points.count]
+            return CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        }
+        var steps: [SVGPathParser.Command] = [.move(halfway(points.count - 1))]
+        for i in points.indices { steps.append(.quad(to: halfway(i), control: points[i].cgPoint)) }
+        steps.append(.close)
+        return steps
     }
 }
 
