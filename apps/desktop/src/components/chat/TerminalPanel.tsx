@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { laidOut } from "../../lib/laidOut";
+import { steady } from "../../lib/steady";
 import { rememberedNames } from "../../lib/terminalMemory";
 import {
   clampHeight,
@@ -67,7 +68,7 @@ export function tabStatusLine(tab: PanelTab): string | null {
  * hairline, New terminal and the shell choice, the reviewed folder in mono, and the terminal flush
  * on the pane. Ctrl+` (Cmd+` on macOS) toggles it; the top edge resizes it on the 4px grid.
  */
-export function TerminalPanel({
+export const TerminalPanel = steady(function TerminalPanel({
   chatId,
   panels,
   agent = null,
@@ -504,4 +505,4 @@ export function TerminalPanel({
       </div>
     </section>
   );
-}
+});

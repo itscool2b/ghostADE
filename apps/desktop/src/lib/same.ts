@@ -31,3 +31,20 @@ export function sameData(a: unknown, b: unknown): boolean {
 export function keep<T>(before: T, now: T): T {
   return sameData(before, now) ? before : now;
 }
+
+/** The same for a list whose parts have names: each keeps its own identity, and the list when all do. */
+export function keepEach<T>(
+  before: readonly T[] | null,
+  now: readonly T[],
+  name: (one: T) => string,
+): readonly T[] {
+  if (before === null) return now;
+  const held = new Map(before.map((one) => [name(one), one]));
+  const next = now.map((one) => {
+    const known = held.get(name(one));
+    return known === undefined ? one : keep(known, one);
+  });
+  return next.length === before.length && next.every((one, index) => one === before[index])
+    ? before
+    : next;
+}

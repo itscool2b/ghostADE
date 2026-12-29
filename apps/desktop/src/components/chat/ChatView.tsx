@@ -16,6 +16,7 @@ import type {
   PendingHandoff,
   RoleModel,
   SessionControlChange,
+  SlashCommand,
   StorageStatus,
   WorktreeRecreatePreview,
   WorktreeRun,
@@ -39,7 +40,7 @@ import { errorMessage } from "../../lib/errors";
 import { cutAt } from "../../lib/format";
 import { gamePanels } from "../../lib/game";
 import { sameFolder } from "../../lib/gitWorkspace";
-import { useMediaQuery, usePageVisible } from "../../lib/hooks";
+import { useMediaQuery, usePageVisible, useSame } from "../../lib/hooks";
 import { inTauri } from "../../lib/ipc";
 import { devicePanels } from "../../lib/mobile";
 import type { ProjectTab } from "../../lib/projectTabs";
@@ -47,6 +48,7 @@ import { editorName } from "../../lib/projectTools";
 import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from "../../lib/roles";
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
+import { steady } from "../../lib/steady";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { focusTyping } from "../../lib/typing";
 import { askRun, knownRun, runLabel } from "../../lib/worktreeRun";
@@ -96,6 +98,7 @@ import { UsageLimitCard } from "./UsageLimitCard";
 
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
@@ -113,7 +116,7 @@ function refusal({ attachError, trying }: ChatState): string {
  * (lib/chat/ahead.ts), and detaches when it unmounts (the parent keys the view by chat, so each
  * chat gets its own store). Esc interrupts the running turn, and a second Esc force-stops it.
  */
-export function ChatView({
+export const ChatView = steady(function ChatView({
   chatId,
   transport,
   joined = null,
@@ -713,18 +716,20 @@ export function ChatView({
   const resumable =
     (state.session?.native_session_id ?? null) !== null || hasTurns(state.transcript);
   const newestError = lastErrorKey(state.transcript);
-  const pendingRequests = useMemo(
-    () =>
-      live
-        ? [...state.transcript.items.values()].filter(
-            (item) =>
-              (item.kind === "permission" ||
-                (item.kind === "question" && item.request.prompt.type !== "notify")) &&
-              item.resolution === null &&
-              state.requests.get(item.request.request_id)?.gone !== true,
-          )
-        : [],
-    [state.transcript.items, state.requests, live],
+  const pendingRequests = useSame(
+    useMemo(
+      () =>
+        live
+          ? [...state.transcript.items.values()].filter(
+              (item) =>
+                (item.kind === "permission" ||
+                  (item.kind === "question" && item.request.prompt.type !== "notify")) &&
+                item.resolution === null &&
+                state.requests.get(item.request.request_id)?.gone !== true,
+            )
+          : [],
+      [state.transcript.items, state.requests, live],
+    ),
   );
   const dockedRequests = useMemo(
     () =>
@@ -2083,7 +2088,7 @@ export function ChatView({
                         agentName={agent?.name ?? state.chat.agent_name}
                         controls={controls}
                         status={status}
-                        commands={state.lists?.commands ?? []}
+                        commands={state.lists?.commands ?? NO_COMMANDS}
                         error={state.sendError ?? firstError}
                         onSend={(text, context) => {
                           setFirstError(null);
@@ -2349,4 +2354,4 @@ export function ChatView({
       </FileLinkContext.Provider>
     </ChatImagesProvider>
   );
-}
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keep, sameData } from "./same";
+import { keep, keepEach, sameData } from "./same";
 
 describe("sameData", () => {
   it("compares what JSON can hold by what it says", () => {
@@ -36,5 +36,55 @@ describe("keep", () => {
     expect(keep(before, { list: [1, 2] })).toBe(before);
     const now = { list: [1, 2, 3] };
     expect(keep(before, now)).toBe(now);
+  });
+});
+
+describe("keepEach", () => {
+  const name = (one: { id: string }) => one.id;
+
+  it("keeps a list that says the same, whoever wrote it anew", () => {
+    const before = [
+      { id: "a", at: 1 },
+      { id: "b", at: 2 },
+    ];
+    expect(
+      keepEach(
+        before,
+        [
+          { id: "a", at: 1 },
+          { id: "b", at: 2 },
+        ],
+        name,
+      ),
+    ).toBe(before);
+    expect(keepEach(null, before, name)).toBe(before);
+  });
+
+  it("keeps each part that is the same in a list that is not", () => {
+    const before = [
+      { id: "a", at: 1 },
+      { id: "b", at: 2 },
+    ];
+    const after = keepEach(
+      before,
+      [
+        { id: "b", at: 2 },
+        { id: "a", at: 3 },
+      ],
+      name,
+    );
+    expect(after).toEqual([
+      { id: "b", at: 2 },
+      { id: "a", at: 3 },
+    ]);
+    expect(after[0]).toBe(before[1]);
+    expect(after[1]).not.toBe(before[0]);
+  });
+
+  it("is a new list when one came, went or changed places", () => {
+    const before = [{ id: "a" }, { id: "b" }];
+    expect(keepEach(before, [{ id: "a" }], name)).toEqual([{ id: "a" }]);
+    expect(keepEach(before, [{ id: "a" }, { id: "b" }, { id: "c" }], name)).toHaveLength(3);
+    expect(keepEach(before, [{ id: "b" }, { id: "a" }], name)).toEqual([{ id: "b" }, { id: "a" }]);
   });
 });

@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -496,12 +497,19 @@ export function ChatsScreen({
       window.clearTimeout(timer);
     };
   }, [active, workspace, app]);
-  const liveById = new Map(snapshot.chats?.map((chat) => [chat.id, chat]));
-  const displayed = organization.data
-    ? organization.data.chats
-        .filter((entry) => entry.archived === archived)
-        .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
-    : snapshot.chats;
+  const liveById = useMemo(
+    () => new Map(snapshot.chats?.map((chat) => [chat.id, chat])),
+    [snapshot.chats],
+  );
+  const displayed = useMemo(
+    () =>
+      organization.data
+        ? organization.data.chats
+            .filter((entry) => entry.archived === archived)
+            .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
+        : snapshot.chats,
+    [organization.data, archived, liveById, snapshot.chats],
+  );
   // Saved chats first, then the live list, so a chat's current title names its agent's edits.
   const knownChats = memoryChats([
     ...(organization.data?.chats.map((entry) => entry.chat) ?? []),
@@ -545,6 +553,19 @@ export function ChatsScreen({
     (entry) => entry.role === "coordinator" && entry.project_id === selectedProject?.id,
   );
   // A new chat in a project: from its sidebar heading and from its page.
+  const team = useMemo(
+    () =>
+      member ? (
+        <CoordinatorTeam
+          api={coordinator}
+          member={member}
+          chats={snapshot.chats ?? []}
+          onOpenChat={openChat}
+          onBoard={() => setFactory({ projectId: member.project_id, task: false })}
+        />
+      ) : null,
+    [coordinator, member, snapshot.chats, openChat],
+  );
   const newChatIn = workspace
     ? (project: ProjectSummary) => {
         const data = organization.data;
@@ -827,17 +848,7 @@ export function ChatsScreen({
         {selected !== null ? (
           <ChatView
             coordinator={member?.role === "coordinator"}
-            team={
-              member ? (
-                <CoordinatorTeam
-                  api={coordinator}
-                  member={member}
-                  chats={snapshot.chats ?? []}
-                  onOpenChat={openChat}
-                  onBoard={() => setFactory({ projectId: member.project_id, task: false })}
-                />
-              ) : null
-            }
+            team={team}
             active={active}
             visited={touring.visiting}
             rehearsesView={touring.rehearsesView}

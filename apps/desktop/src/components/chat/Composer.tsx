@@ -10,6 +10,7 @@ import { fitTextarea } from "../../lib/fitTextarea";
 import { useLasting } from "../../lib/hooks";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
+import { steady } from "../../lib/steady";
 import { holdsWords } from "../../lib/typed";
 import { type Pasted, takeTyping } from "../../lib/typing";
 import { Kept } from "../Kept";
@@ -38,7 +39,7 @@ const ROW_PARTS = ".chat-composer-controls > *, .chat-composer-actions > *";
  * what follows it; choosing one inserts `/name `. Text is sent exactly as typed, and stays when
  * sending fails.
  */
-export function Composer({
+export const Composer = steady(function Composer({
   status,
   commands,
   error,
@@ -538,7 +539,7 @@ ${value}`
       ) : null}
     </div>
   );
-}
+});
 
 /**
  * "+": what can go into a message, in one menu (owner, 23 November 2026: the message box should be

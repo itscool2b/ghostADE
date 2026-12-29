@@ -14,6 +14,7 @@ import {
   taskElapsed,
   toolUsesLabel,
 } from "../../lib/chat/tasks";
+import { steady } from "../../lib/steady";
 import { MakeRoom } from "../MakeRoom";
 import { closePopover, Popover } from "./Popover";
 import "./tasks.css";
@@ -170,7 +171,7 @@ function TaskPill({
  * three collapse into one pill that lists them all. It sits in the dock's column above the queue
  * and the composer, one row high, so the composer never moves while tasks report.
  */
-export function BackgroundTasks({
+export const BackgroundTasks = steady(function BackgroundTasks({
   tasks,
   turnKey,
   live,
@@ -239,7 +240,7 @@ export function BackgroundTasks({
       )}
     </>
   );
-}
+});
 
 /** The tasks that ended before the newest turn, newest first: the strip's last pill lists them. */
 export function earlierTasks(

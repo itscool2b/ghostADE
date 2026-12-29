@@ -25,6 +25,7 @@ import { hasProcess } from "../../lib/chat/transcript";
 import type { ChatInterface } from "../../lib/chatInterface";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { inTauri } from "../../lib/ipc";
+import { steady } from "../../lib/steady";
 import { projectName } from "./ChatList";
 import { FolderContext } from "./FolderContext";
 import { commandKey, Keys } from "./Keys";
@@ -41,7 +42,7 @@ const QUIET = new Set(["ready", "stopped"]);
  * (the agent and the version that runs, the context and cost when reported) and every other action;
  * the command palette offers the same actions by name.
  */
-export function Header({
+function ChatHeader({
   state,
   listed = null,
   project = null,
@@ -562,3 +563,14 @@ export function Header({
     </header>
   );
 }
+
+/** Drawn again when what it says of the chat changes, not with every word of an answer. */
+export const Header = steady(ChatHeader, {
+  state: (state) => [
+    state.chat,
+    state.session,
+    state.usage,
+    state.actionError,
+    chatActivity(state),
+  ],
+});

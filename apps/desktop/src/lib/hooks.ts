@@ -10,6 +10,7 @@ import {
 } from "react";
 import { askAgain, letBe } from "./askAgain";
 import { turnEscape } from "./chat/turnEscape";
+import { keep } from "./same";
 import type { StreamSnapshot, StreamStore } from "./session";
 import {
   edgeKey,
@@ -55,6 +56,13 @@ export function useLasting(on: boolean, ms = SLOW_MS): boolean {
     };
   }, [on, ms]);
   return on && lasted;
+}
+
+/** `value` as it was first made, for as long as it says the same: a list worked out anew each time. */
+export function useSame<T>(value: T): T {
+  const [held] = useState(() => ({ value }));
+  held.value = keep(held.value, value);
+  return held.value;
 }
 
 /** The store's current snapshot; re-renders on every frame the stream applies. */

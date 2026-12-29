@@ -28,6 +28,7 @@ import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
 import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
+import { steady } from "../../lib/steady";
 import { deletionDate } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
@@ -202,7 +203,7 @@ function Reveal({
  * New chat and Search share the first row. The workspace tools stay above the scrolling list
  * of chats waiting on you, projects with their chats, and the way to the archive.
  */
-export function ChatList({
+export const ChatList = steady(function ChatList({
   active = true,
   chats,
   error,
@@ -798,7 +799,7 @@ export function ChatList({
       ) : null}
     </nav>
   );
-}
+});
 
 /**
  * One chat in the collapsed rail: its agent's mark in the nav's column, wearing on its shoulder what

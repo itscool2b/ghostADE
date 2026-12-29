@@ -26,6 +26,7 @@ import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
 import { workingContext, workingSince } from "../../lib/chat/working";
 import { formatDuration } from "../../lib/format";
 import { useStickToBottom } from "../../lib/hooks";
+import { steady } from "../../lib/steady";
 import type { LogMoves, LogView, StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
 import { Hold, useHeld } from "../whole";
@@ -123,7 +124,7 @@ function estimateOf(item: RenderedItem, grouped: boolean): number {
  * disclosure however many calls it made, then one tail row: the working line while the turn runs,
  * its footer once it ends, in the same place, so ending a turn moves nothing.
  */
-export function Transcript({
+export const Transcript = steady(function Transcript({
   state,
   live,
   actions,
@@ -738,7 +739,7 @@ export function Transcript({
       ) : null}
     </div>
   );
-}
+});
 
 /** A gap between two turns this short stays quiet. */
 const QUIET_GAP_MS = 1200;
