@@ -404,7 +404,7 @@ test("a selection or a highlight is never the root's own, which every view trans
   assert.deepEqual(
     wide(`
     ::selection { color: var(--g-fg-1); }
-    .away ::selection, :root::selection { color: var(--g-fg-1); }
+    .away::selection, :root::selection { color: var(--g-fg-1); }
     ::highlight(chat-find) { color: var(--g-fg-1); }`),
     [
       [2, "::selection"],
@@ -414,10 +414,22 @@ test("a selection or a highlight is never the root's own, which every view trans
   );
   assert.deepEqual(
     wide(`
-    :where(.g-root) ::selection { color: var(--g-fg-1); }
-    .chat-transcript ::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
+    :where(.g-root) > :where(body)::selection { color: var(--g-fg-1); }
+    .chat-transcript::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
     [],
   );
+});
+
+test("what is marked is not named for every element, but where an engine hands nothing down", () => {
+  const each = `:where(.g-root) ::selection { color: var(--g-fg-1); }
+    .chat *::highlight(chat-find), .chat .name::selection { color: var(--g-fg-1); }`;
+  assert.deepEqual(wide(each), [
+    [1, ":where(.g-root) ::selection"],
+    [2, ".chat *::highlight(chat-find)"],
+  ]);
+  assert.deepEqual(wide(`@supports not selector(::scroll-button(*)) { ${each} }`), []);
+  assert.deepEqual(wide(`@media (forced-colors: active) { ${each} }`), []);
+  assert.equal(wide(`@supports (color: red) { ${each} }`).length, 2);
 });
 
 test("raw hex colours fail, including ones encoded in data URLs", () => {

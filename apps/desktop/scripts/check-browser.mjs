@@ -609,7 +609,93 @@ async function checkAnnotateMode(browser, url) {
   }
 }
 
+/**
+ * The page over the panel is placed by looking, for nothing tells that an element moved or that
+ * something opened in front of it. While nothing happens that must not ask for a frame: looked for in
+ * each one, an open browser had the engine draw sixty a second for a page that stood still. What moves
+ * by itself, with no press before it, is found all the same, and a drag is followed as it goes.
+ */
+async function checkStillPane(browser, url, engine) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  patience(page);
+  try {
+    await page.addInitScript(() => {
+      const ask = window.requestAnimationFrame;
+      window.framesAsked = 0;
+      window.requestAnimationFrame = (go) => {
+        window.framesAsked += 1;
+        return ask.call(window, go);
+      };
+    });
+    await page.goto(`${url}/?preview=browser`);
+    await until(() => frameShown(page), `${engine}: the page shows over the panel`);
+    const asked = async (ms) => {
+      const before = await page.evaluate(() => window.framesAsked);
+      await page.waitForTimeout(ms);
+      return (await page.evaluate(() => window.framesAsked)) - before;
+    };
+    // What the page itself still has to settle asks for some at first.
+    await until(
+      async () => (await asked(1000)) <= 2,
+      `${engine}: an open browser stands still`,
+      15000,
+    );
+    /** Whether the page lies over its place in the panel. */
+    const inPlace = () =>
+      page.evaluate(() => {
+        const last = window.browserFixture.placements.at(-1);
+        const box = document.querySelector("[data-testid=browser-page]").getBoundingClientRect();
+        return (
+          last.visible &&
+          Math.abs(last.rect.x - box.x) < 1 &&
+          Math.abs(last.rect.y - box.y) < 1 &&
+          Math.abs(last.rect.width - box.width) < 1 &&
+          Math.abs(last.rect.height - box.height) < 1
+        );
+      });
+    assert.ok(await inPlace(), `${engine}: the page lies over its place`);
+    const nudge = (by) =>
+      page.evaluate((px) => {
+        document.querySelector("[data-testid=browser-panel]").style.marginTop = px;
+      }, by);
+    for (const by of ["40px", ""]) {
+      await nudge(by);
+      await until(inPlace, `${engine}: the page goes along when its panel is moved`, 1500);
+    }
+    // Something shows in front of the page by itself, and goes again.
+    await page.evaluate(() => {
+      const box = document.querySelector("[data-testid=browser-page]").getBoundingClientRect();
+      const note = document.createElement("div");
+      note.id = "in-front";
+      note.setAttribute("data-over-browser", "");
+      note.style.cssText = `position:fixed;left:${box.x + 20}px;top:${box.y + 20}px;width:80px;height:40px`;
+      document.body.append(note);
+    });
+    await until(async () => !(await frameShown(page)), `${engine}: the page makes way`, 2000);
+    await page.evaluate(() => document.getElementById("in-front").remove());
+    await until(() => frameShown(page), `${engine}: the page is back`, 2000);
+    // Dragged, the page is where the panel is within two frames, at every step of the way.
+    const divider = await page.getByRole("separator", { name: "Resize the browser" }).boundingBox();
+    const [x, y] = [divider.x + divider.width / 2, divider.y + divider.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const by of [30, 80, 130, 60, -40]) {
+      await page.mouse.move(x - by, y, { steps: 3 });
+      await until(inPlace, `${engine}: the page goes along with a drag`, 1000);
+    }
+    await page.mouse.up();
+    await until(
+      async () => (await asked(1000)) <= 2,
+      `${engine}: and it stands still again`,
+      15000,
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 export async function checkBrowser(browser, url, out, engine) {
+  await checkStillPane(browser, url, engine);
   await checkPicker(browser);
   await checkPickerKeys(browser);
   await checkAnnotateMode(browser, url);

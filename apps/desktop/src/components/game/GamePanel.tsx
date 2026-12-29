@@ -69,6 +69,7 @@ import {
 } from "../../lib/gameTell";
 import { useModeEscape } from "../../lib/hooks";
 import { ScreenPlayer, type ScreenState, videoPoint } from "../../lib/screen";
+import { steady } from "../../lib/steady";
 import { GameDrawing } from "../art/Drawings";
 import { AnnotationComposer } from "../browser/AnnotationComposer";
 import type { AnnotationTarget } from "../browser/BrowserPanel";
@@ -155,7 +156,7 @@ function useLingering(value: string | null, ms: number): { shown: boolean; last:
  * Getting Godot, turning Game on for a chat, a window of the game's own and Godot's editor are
  * the person's, here and nowhere else.
  */
-export function GamePanel({
+export const GamePanel = steady(function GamePanel({
   chatId,
   store,
   narrow,
@@ -351,7 +352,7 @@ export function GamePanel({
         if (pictured) image = await pngFrom(recent.picture);
         message = recentText(text, recent, name, image !== null);
       } else return;
-      const why = await (how === "send" ? annotation.send : annotation.add)(message, image);
+      const why = await (how === "send" ? annotation.onSend : annotation.onAdd)(message, image);
       if (why) {
         setNoteError(why);
         return;
@@ -367,7 +368,7 @@ export function GamePanel({
   };
   const keepTuned = async (tunables: GameTunables, changes: ReturnType<typeof turned>) => {
     if (!annotation) return "This chat cannot take a message now.";
-    const why = await annotation.send(keepText(tunables, changes, name), null);
+    const why = await annotation.onSend(keepText(tunables, changes, name), null);
     if (!why) setNotice(`Sent to ${agentName}.`);
     return why;
   };
@@ -517,7 +518,7 @@ export function GamePanel({
           agentName={agentName}
           wanted={wantedAsset}
           onWantedShown={assetShown}
-          onAdd={annotation ? (text) => annotation.add(text, null) : undefined}
+          onAdd={annotation ? (text) => annotation.onAdd(text, null) : undefined}
         />
       ) : null}
       <div className="ui-pane-stage game-stage" ref={stage} hidden={onAssets}>
@@ -647,7 +648,7 @@ export function GamePanel({
       ) : null}
     </aside>
   );
-}
+});
 
 /** What fills the pane: the game's picture, or the words for where things stand. */
 function Stage({

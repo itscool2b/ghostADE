@@ -14,6 +14,7 @@ import {
   taskElapsed,
   toolUsesLabel,
 } from "../../lib/chat/tasks";
+import { useClock } from "../../lib/hooks";
 import { steady } from "../../lib/steady";
 import { MakeRoom } from "../MakeRoom";
 import { closePopover, Popover } from "./Popover";
@@ -57,18 +58,6 @@ export function TaskMark({ display }: { readonly display: TaskStatus }) {
         <CircleStop className="chat-task-mark" data-status={display} size={14} aria-hidden="true" />
       );
   }
-}
-
-/** The wall clock, ticking each second while `running`, so elapsed times move on their own. */
-export function useClock(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [running]);
-  return now;
 }
 
 /**

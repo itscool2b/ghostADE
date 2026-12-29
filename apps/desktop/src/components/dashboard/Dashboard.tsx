@@ -17,6 +17,7 @@ import {
 } from "../../lib/dashboard";
 import { type DashboardCleared, dashboardCleared } from "../../lib/dashboardCleared";
 import { errorMessage } from "../../lib/errors";
+import { useClock } from "../../lib/hooks";
 import { chatStop } from "../../lib/ipc";
 import { type LineEditsApi, lineEditsApi } from "../../lib/lineEdits";
 import { ago } from "../../lib/plugins/format";
@@ -31,7 +32,7 @@ import {
   REFRESH_MS,
 } from "../../lib/processes";
 import { EMPTY_WORKSPACE, type WorkspaceStore } from "../../lib/workspace";
-import { TaskKindIcon, TaskMark, taskFacts, useClock } from "../chat/BackgroundTasks";
+import { TaskKindIcon, TaskMark, taskFacts } from "../chat/BackgroundTasks";
 import { projectName } from "../chat/ChatList";
 import { terminalChats } from "../chat/terminalChatRuntime";
 import { OverlayPanel } from "../OverlayPanel";

@@ -566,6 +566,12 @@ ul.chat-user-memory-changed {
   transition-duration: var(--g-dur-exit);
 }
 
+/* Out of sight behind the words it gave way to, nothing in it moves. */
+.chat-working[data-hidden]
+  :is(.chat-working-mark, .chat-working-sheen, .chat-working-sheen > span) {
+  animation-play-state: paused;
+}
+
 /*
  * The model maker's mark breathes in scale only: a vendor mark is never dimmed, recoloured or
  * filtered (third-party/brand-marks.md).
@@ -6161,15 +6167,31 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   line-height: var(--g-leading-meta);
 }
 
-/* Every match in the rendered text, and the one shown in the theme's own action colour. */
-:where(.chat-transcript) ::highlight(chat-find) {
+/*
+ * Every match in the rendered text, and the one shown in the theme's own action colour. Chromium hands
+ * them down from the transcript, the other engines need them on every element (graphite.css, "What is
+ * marked").
+ */
+:where(.chat-transcript)::highlight(chat-find) {
   background-color: var(--g-selection);
   color: var(--g-fg-1);
 }
 
-:where(.chat-transcript) ::highlight(chat-find-current) {
+:where(.chat-transcript)::highlight(chat-find-current) {
   background-color: var(--g-accent-line);
   color: var(--g-bg);
+}
+
+@supports not selector(::scroll-button(*)) {
+  :where(.chat-transcript) ::highlight(chat-find) {
+    background-color: var(--g-selection);
+    color: var(--g-fg-1);
+  }
+
+  :where(.chat-transcript) ::highlight(chat-find-current) {
+    background-color: var(--g-accent-line);
+    color: var(--g-bg);
+  }
 }
 
 /* WebKit before 17.2 draws no highlights: a sheet over the words is cut to them (findMarks.ts). */

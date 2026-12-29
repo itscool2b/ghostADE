@@ -534,6 +534,30 @@ export function highlightsRoot(selector) {
   );
 }
 
+/** Where a rule for every element is right: the engines that hand nothing down, and high contrast. */
+const ASKS_EACH =
+  /^@supports not selector\(::scroll-button\(\*\)\)$|\(forced-colors\s*:\s*active\)/;
+
+/**
+ * The selectors in a list that name what is marked for every element in a part, as
+ * `.chat ::selection` does. Chromium then works out a second style for each of them whenever it styles
+ * them: a chat that opened styled 710 elements instead of 261 (December 2026). It hands a highlight's
+ * colours down by itself, so there the part alone is enough: `.chat::selection`. The other engines
+ * look only at what is marked, so for them the rule for every element stands in
+ * `@supports not selector(::scroll-button(*))`.
+ */
+export function highlightsAll(selector) {
+  return splitTop(selector).filter((one) => {
+    const compounds = compoundsOf(one);
+    return (
+      compounds.length > 1 &&
+      /^\*?::(?:selection|highlight\(|target-text|spelling-error|grammar-error)/.test(
+        compounds.at(-1) ?? "",
+      )
+    );
+  });
+}
+
 /**
  * The selectors in a list that name a pseudo-element inside `:is()`, `:where()`, `:not()` or `:has()`,
  * where none is allowed. The browser leaves that choice out without a word and keeps the others:
@@ -976,13 +1000,21 @@ function stylesheets(dir) {
   return out.sort();
 }
 
-/** Every rule of a stylesheet, judged by its selector: `judge` gives the selectors at fault and why. */
+/**
+ * Every rule of a stylesheet, judged by its selector: `judge` gives the selectors at fault and why. It
+ * is told what the rule stands in, `@media` and the like.
+ */
 function lintSelectors(css, file, judge) {
   const text = stripComments(css);
-  return blocksOf(text)
+  const blocks = blocksOf(text);
+  const around = (at) =>
+    blocks
+      .filter(({ open, close, prelude }) => prelude.startsWith("@") && open < at && at < close)
+      .map(({ prelude }) => prelude.replace(/\s+/g, " "));
+  return blocks
     .filter(({ prelude }) => !prelude.startsWith("@"))
     .flatMap(({ open, prelude }) =>
-      judge(prelude).map(([selector, problem]) => ({
+      judge(prelude, around(open)).map(([selector, problem]) => ({
         file,
         line: text.slice(0, open).split("\n").length,
         declaration: selector.replace(/\s+/g, " "),
@@ -1003,7 +1035,7 @@ export function lintAsking(css, file) {
 
 /** The rules of one stylesheet that have Chromium style the whole page for something small. */
 export function lintWide(css, file) {
-  return lintSelectors(css, file, (list) => [
+  return lintSelectors(css, file, (list, around) => [
     ...wideAfterHas(list).map((selector) => [
       selector,
       "a :has() before a last part that names no class",
@@ -1012,6 +1044,12 @@ export function lintWide(css, file) {
       selector,
       "a selection or a highlight that is the root's too",
     ]),
+    ...(around.some((condition) => ASKS_EACH.test(condition)) ? [] : highlightsAll(list)).map(
+      (selector) => [
+        selector,
+        "a selection or a highlight for every element, and not for the part",
+      ],
+    ),
     ...restylesAfter(list).map((selector) => [
       selector,
       "what follows something, and neither is named",
@@ -1692,7 +1730,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection). What stands between a part's children is asked of each child (.rows > :where(:not(:first-child))), not of what comes after it (docs/developing-in-ghost.md, "Looks").`,
+        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight is given to the part that holds the words (.chat-transcript::highlight(found)), and to every element in it only under @supports not selector(::scroll-button(*)). What stands between a part's children is asked of each child (.rows > :where(:not(:first-child))), not of what comes after it (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }

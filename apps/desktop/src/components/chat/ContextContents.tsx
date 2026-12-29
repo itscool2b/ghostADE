@@ -1,6 +1,6 @@
 import { AgentMark, CopyButton } from "@ghost/ui/graphite";
 import { Check, Circle, FileText, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type {
   AgentEntry,
   FileMention,
@@ -16,7 +16,7 @@ import {
   takesAccounts,
   useAgentAccounts,
 } from "../../lib/agentAccounts";
-import type { ChatState } from "../../lib/chat/chatStore";
+import type { ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { autonomyLabel, costLabel, levelName, tokensLabel } from "../../lib/chat/present";
 import type { ComposerTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
@@ -30,17 +30,18 @@ export type ContextTab = "Changes" | "Files" | "Plan" | "Session";
 
 export function ContextContents({
   tab,
-  state,
+  store,
   api,
   accounts,
   agent,
 }: {
   readonly tab: Exclude<ContextTab, "Changes">;
-  readonly state: ChatState;
+  readonly store: ChatStore;
   readonly api?: ComposerTransport;
   readonly accounts?: AgentAccountsApi;
   readonly agent: AgentEntry | null;
 }) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   if (tab === "Files") return <Files state={state} api={api} />;
   if (tab === "Session") return <Session state={state} agent={agent} accounts={accounts} />;
   const plan = state.transcript.segments.findLast((segment) => segment.plan?.length)?.plan;

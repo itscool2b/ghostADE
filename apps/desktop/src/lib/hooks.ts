@@ -38,6 +38,24 @@ export function usePageVisible(): boolean {
   return useSyncExternalStore(followVisibility, pageShown, () => true);
 }
 
+/**
+ * The time, read again every second while `running`, so that what counts goes on by itself. Nobody
+ * sees it in a hidden window, and nothing is drawn again for it there. `every`: words that turn by
+ * the minute are not read each second.
+ */
+export function useClock(running: boolean, every = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  const ticks = usePageVisible() && running;
+  // Before it is painted: what comes into view after a while would show the time it last had.
+  useLayoutEffect(() => {
+    if (!ticks) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [ticks, every]);
+  return now;
+}
+
 /** How long something may take before it is said to be coming: `--g-wait`, where the page's code counts. */
 const SLOW_MS = 300;
 

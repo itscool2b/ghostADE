@@ -56,6 +56,8 @@ import {
 import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
+import { keepLooking, type Looking } from "../../lib/keepLooking";
+import { steady } from "../../lib/steady";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
 import { MakeRoom } from "../MakeRoom";
@@ -72,13 +74,13 @@ export interface AnnotationTarget {
   /** Whether the agent sees images (`null` until its session says). */
   readonly images: boolean | null;
   /** Sends the note to the chat now (or queues it): answers why not, or null. */
-  readonly send: (
+  readonly onSend: (
     text: string,
     image: Uint8Array | null,
     selection?: { label: string; details: string },
   ) => Promise<string | null>;
   /** Puts the note in the message box instead: answers why not, or null. */
-  readonly add: (
+  readonly onAdd: (
     text: string,
     image: Uint8Array | null,
     selection?: { label: string; details: string },
@@ -134,7 +136,7 @@ interface Notice {
  * places over the page area. Whatever opens over that area (a menu, a dialog, the address bar's
  * suggestions, an annotation) shows over the page's picture until it closes.
  */
-export function BrowserPanel({
+export const BrowserPanel = steady(function BrowserPanel({
   chatId,
   store,
   placement,
@@ -279,12 +281,13 @@ export function BrowserPanel({
       handover.current = false;
     };
   }, [choosing, tabId, giveKeyboard]);
+  // Looks at the page's place in the next frame: what stands in front of it may be this panel's own.
+  const looking = useRef<Looking | null>(null);
+  useEffect(() => looking.current?.again());
   useEffect(() => {
     if (!tabId) return;
-    let frame = 0;
-    let stopped = false;
-    const tick = () => {
-      if (stopped) return;
+    const look = (): boolean => {
+      let news = false;
       const node = page.current;
       let rect: BrowserRect | null = null;
       if (node && live && view === "page") {
@@ -309,11 +312,13 @@ export function BrowserPanel({
           page.current,
         );
       if (over && cover.current === "clear" && !holdRef.current) {
+        news = true;
         cover.current = "capturing";
         const settle = (image: string | null) => {
           if (cover.current !== "capturing") return;
           cover.current = "covered";
           setPicture(image);
+          looking.current?.again();
         };
         // Never wait long: past this the page hides without its picture.
         const fallback = window.setTimeout(() => settle(null), 220);
@@ -328,6 +333,7 @@ export function BrowserPanel({
           },
         );
       } else if (!over && cover.current !== "clear" && !holdRef.current) {
+        news = true;
         cover.current = "clear";
         // The page shows first; its picture goes a frame later, so nothing flashes.
         window.setTimeout(() => {
@@ -337,13 +343,14 @@ export function BrowserPanel({
       const visible = rect !== null && cover.current !== "covered" && !holdRef.current;
       const last = shown.current;
       if (last.tab !== tabId || !sameRect(last.rect, rect) || last.visible !== visible) {
+        news = true;
         shown.current = { tab: tabId, rect, visible };
         store.api.place(tabId, rect, visible).then(
           () => {
             if (visible && handover.current) giveKeyboard(tabId);
           },
           () => {
-            // The next frame tries again.
+            // The next look tries again.
             shown.current = { tab: null, rect: null, visible: false };
           },
         );
@@ -361,12 +368,13 @@ export function BrowserPanel({
           () => {},
         );
       asked.current = wants;
-      frame = requestAnimationFrame(tick);
+      return news;
     };
-    frame = requestAnimationFrame(tick);
+    const begun = keepLooking(look);
+    looking.current = begun;
     return () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
+      begun.stop();
+      looking.current = null;
       shown.current = { tab: null, rect: null, visible: false };
       cover.current = "clear";
       void store.api.place(tabId, null, false).catch(() => {});
@@ -619,7 +627,7 @@ export function BrowserPanel({
         label: selectionLabel(current),
         details: annotationText("", current, image !== null),
       };
-      const why = await (how === "send" ? target.send : target.add)(text, image, selection);
+      const why = await (how === "send" ? target.onSend : target.onAdd)(text, image, selection);
       if (why) {
         setNoteError(why);
         return;
@@ -1185,7 +1193,7 @@ export function BrowserPanel({
       ) : null}
     </aside>
   );
-}
+});
 
 function TabButton({
   tab,

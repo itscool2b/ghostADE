@@ -10,6 +10,7 @@ import {
   type WorkingContext,
   workingVerb,
 } from "../../lib/chat/working";
+import { useClock, usePageVisible } from "../../lib/hooks";
 import { send } from "../../lib/send";
 
 /** What the tail of a running turn shows in place of its footer. */
@@ -84,12 +85,12 @@ export function WorkingLine({
   const [word, setWord] = useState(() => ({ tick: 0, verb: workingVerb(number, 0, context) }));
   const [leaving, setLeaving] = useState<{ tick: number; verb: string } | null>(null);
   const [shown, setShown] = useState(visible);
-  const [hidden, setHidden] = useState(false);
+  const seen = usePageVisible();
   const reasoningId = useId();
   const keepStepsOpen = useKeepStepsOpen();
   const [readReasoning, setReadReasoning] = useState<boolean | null>(null);
   const expanded = readReasoning ?? keepStepsOpen;
-  const [now, setNow] = useState(() => Date.now());
+  const now = useClock(shown);
   const latest = useRef({ word, context });
   latest.current = { word, context };
 
@@ -105,14 +106,7 @@ export function WorkingLine({
 
   // The rotation rests while the line is hidden or the window is.
   useEffect(() => {
-    const update = () => setHidden(document.hidden);
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-
-  useEffect(() => {
-    if (still || !shown || hidden) return;
+    if (still || !shown || !seen) return;
     const timer = setTimeout(
       () => {
         const current = latest.current.word;
@@ -123,18 +117,13 @@ export function WorkingLine({
       rotationDelay(number, word.tick),
     );
     return () => clearTimeout(timer);
-  }, [still, shown, hidden, number, word.tick]);
+  }, [still, shown, seen, number, word.tick]);
 
   useEffect(() => {
     if (leaving === null) return;
     const timer = setTimeout(() => setLeaving(null), LEAVE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // The verbs differ in width; the time after them glides to its new place instead of jumping.
   const words = useRef<HTMLSpanElement>(null);

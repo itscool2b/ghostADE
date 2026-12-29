@@ -1,8 +1,11 @@
 /**
  * How smoothly the app moves: the things a person does all day, each driven by hand in the browser
  * fixtures with the processor slowed to a quarter (an ordinary laptop, not the machine Ghost
- * is built on), and the time between frames while it happens. Browser fixture evidence, no native
- * window.
+ * is built on), the time between frames while it happens and the longest the page stood still for one
+ * thing. Browser fixture evidence, no native window.
+ *
+ * It measures the app as it ships, and builds that itself: with the dev server's React, which checks
+ * and records as it goes, a chat takes twice as long to open and long lists cost another share of it.
  *
  *   node apps/desktop/scripts/measure-smooth.mjs --label before
  *   node apps/desktop/scripts/measure-smooth.mjs --label after --against before
@@ -14,13 +17,12 @@
  * run by hand before and after a change to how the app moves; a shared runner's frames say nothing,
  * so CI does not run it.
  */
-import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import { build, preview } from "vite";
 import { patience } from "./patience.mjs";
 
 const { values } = parseArgs({
@@ -40,6 +42,8 @@ const { values } = parseArgs({
 /** A frame is on time within half a frame of 60 a second, and long past three of them. */
 const ON_TIME = 25;
 const LONG = 50;
+/** What a press or a click may keep the page for, at that speed. */
+const AT_MOST = 100;
 
 const button = (page, name, options = {}) =>
   page.getByRole("button", { name, exact: true, ...options }).first();
@@ -253,34 +257,45 @@ const only = values.only.split(",").filter(Boolean);
 const wanted = SCENES.filter((scene) => only.length === 0 || only.includes(scene.name));
 if (wanted.length === 0) throw new Error(`No scene matches --only ${values.only}`);
 
-let server;
-let said = "";
-if (!values.server) {
-  const require = createRequire(import.meta.url);
-  const vite = resolve(dirname(require.resolve("vite/package.json")), "bin/vite.js");
-  server = spawn(
-    process.execPath,
-    [vite, "--host", "127.0.0.1", "--port", values.port, "--strictPort"],
-    { cwd: app, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  for (const stream of [server.stdout, server.stderr])
-    stream.on("data", (data) => {
-      said = (said + data).slice(-8192);
-    });
+/** The app as it ships, with the previews in it that the scenes show. */
+async function serve() {
+  const built = { outDir: resolve(out, "app"), emptyOutDir: true };
+  await build({
+    root: app,
+    logLevel: "error",
+    define: { "import.meta.env.DEV": "true" },
+    build: built,
+  });
+  return preview({
+    root: app,
+    configFile: false,
+    logLevel: "error",
+    build: built,
+    preview: { host: "127.0.0.1", port: Number(values.port), strictPort: true },
+  });
 }
 
-/** Runs in the page: keeps the time of every frame until it is asked for them. */
+/**
+ * Runs in the page: keeps the time of every frame, and how long the page was kept by each long task,
+ * until it is asked for them.
+ */
 const record = () => {
   const times = [];
+  const tasks = [];
   let going = true;
   const tick = (time) => {
     times.push(time);
     if (going) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
+  const keep = (list) => tasks.push(...list.map(({ duration }) => duration));
+  const watch = new PerformanceObserver((list) => keep(list.getEntries()));
+  watch.observe({ type: "longtask" });
   window.__smooth = () => {
     going = false;
-    return times;
+    keep(watch.takeRecords());
+    watch.disconnect();
+    return { times, tasks };
   };
 };
 
@@ -304,8 +319,9 @@ async function measure(browser, scene) {
   };
   const gaps = [];
   let busy = 0;
+  let longest = 0;
   try {
-    // The first round only warms the dev server and the engine up, at full speed.
+    // The first round only warms the engine up, at full speed.
     for (let turn = 0; turn <= Number(values.rounds); turn += 1) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await page.goto(`${url}/?${scene.query}`);
@@ -316,9 +332,10 @@ async function measure(browser, scene) {
       const before = await cost();
       await page.evaluate(record);
       await scene.act(page);
-      const times = await page.evaluate(() => window.__smooth());
+      const { times, tasks } = await page.evaluate(() => window.__smooth());
       if (turn === 0) continue;
       busy += (await cost()) - before;
+      longest = Math.max(longest, ...tasks);
       for (let i = 1; i < times.length; i += 1) gaps.push(times[i] - times[i - 1]);
     }
   } finally {
@@ -330,21 +347,14 @@ async function measure(browser, scene) {
     onTime: round((100 * gaps.filter((gap) => gap <= ON_TIME).length) / Math.max(1, gaps.length)),
     p95: round(at(sorted, 0.95)),
     worst: round(sorted.at(-1) ?? 0),
+    task: Math.round(longest),
     long: gaps.filter((gap) => gap > LONG).length,
     busy: Math.round(busy / Number(values.rounds)),
   };
 }
 
+const server = values.server ? null : await serve();
 try {
-  const deadline = Date.now() + 40000;
-  for (;;) {
-    if (server?.exitCode != null) throw new Error(`The preview server exited.\n${said}`);
-    try {
-      if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) break;
-    } catch {}
-    if (Date.now() > deadline) throw new Error(`The preview server did not start.\n${said}`);
-    await new Promise((done) => setTimeout(done, 200));
-  }
   const found = {};
   const queue = [...wanted];
   await Promise.all(
@@ -353,7 +363,7 @@ try {
       try {
         for (let scene = queue.shift(); scene; scene = queue.shift()) {
           found[scene.name] = await measure(browser, scene);
-          console.log(scene.name.padEnd(10), JSON.stringify(found[scene.name]));
+          console.log(scene.name.padEnd(12), JSON.stringify(found[scene.name]));
         }
       } finally {
         await browser.close();
@@ -366,12 +376,14 @@ try {
   if (values.against) {
     const before = JSON.parse(await readFile(resolve(out, `${values.against}.json`), "utf8"));
     const slower = [];
-    console.log(`\n${"".padEnd(10)} on time %      95th ms        long frames    busy ms`);
+    const heads = ["on time %", "95th ms", "worst ms", "longest task", "long frames", "busy ms"];
+    console.log(`\n${"".padEnd(12)}${heads.map((head) => head.padEnd(16)).join("")}`);
     for (const [name, now] of Object.entries(result)) {
       const then = before[name];
       if (!then) continue;
-      const pair = (key) => `${then[key]} > ${now[key]}`.padEnd(14);
-      console.log(name.padEnd(10), pair("onTime"), pair("p95"), pair("long"), pair("busy"));
+      const pair = (key) => `${then[key] ?? "?"} > ${now[key]}`.padEnd(16);
+      const parts = ["onTime", "p95", "worst", "task", "long", "busy"].map(pair).join("");
+      console.log(`${name.padEnd(12)}${parts}`);
       if (now.onTime < then.onTime - 4 && now.busy > then.busy * 1.15) slower.push(name);
     }
     if (slower.length > 0) {
@@ -379,6 +391,11 @@ try {
       process.exitCode = 1;
     }
   }
+  const kept = Object.entries(result).filter(([, { task }]) => task > AT_MOST);
+  if (kept.length > 0)
+    console.log(
+      `Kept the page for more than ${AT_MOST} ms: ${kept.map(([name, { task }]) => `${name} ${task}`).join(", ")}`,
+    );
 } finally {
-  server?.kill();
+  await server?.close();
 }

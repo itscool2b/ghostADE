@@ -24,8 +24,13 @@
   /* The shade under the phone ends with the field. Only the ghost may stand out of it, at the top. */
   clip-path: inset(calc(var(--wide) * -1) 0 0);
 }
-.away ::selection {
+.away::selection {
   color: var(--s-ink);
+}
+@supports not selector(::scroll-button(*)) {
+  .away ::selection {
+    color: var(--s-ink);
+  }
 }
 .away-in {
   position: relative;

@@ -462,7 +462,11 @@ async function menusOpenWhole(browser, what) {
     await page.goto(`${url}/?${at}`);
     const summaries = page.locator(`.chat-popover${only} > summary`).filter({ visible: true });
     await open?.(page);
-    await summaries.first().waitFor();
+    // What a menu hangs on may still be read: an update that was found shows its button a moment later.
+    await summaries
+      .nth(menus - 1)
+      .waitFor()
+      .catch(() => {});
     const count = await summaries.count();
     assert.ok(count >= menus, what(`${name} has ${count} menus, not ${menus}`));
     for (let index = 0; index < count; index += 1) {
@@ -750,7 +754,7 @@ async function inspect(engine, launcher) {
       // A real fault is an error with the way to read again; reading again clears it.
       await page.goto(`${url}/?preview=opening&fail&late=150`);
       await fault.waitFor();
-      assert.match(await fault.textContent(), /The disk is full\./);
+      assert.match(await fault.textContent(), /The disk is full, so Ghost paused saving\./);
       assert.equal(await skeleton.count(), 0);
       assert.equal(await note.count(), 0);
       await audit("fault");

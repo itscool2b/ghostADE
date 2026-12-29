@@ -8,6 +8,7 @@ import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
 import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
+import { hideWindow } from "./hidden.mjs";
 import { painted, paints } from "./painted.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -2055,17 +2056,11 @@ async function workingLifecycle(page, engine, theme) {
   assert.equal(await line.locator(".chat-working-words").getAttribute("aria-hidden"), "true");
 
   // A hidden document stops choosing new words. Bringing it back starts one fresh interval.
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await hideWindow(page, true);
   const paused = await line.getAttribute("data-test-verb");
   await page.waitForTimeout(3600);
   assert.equal(await line.getAttribute("data-test-verb"), paused, "hidden working words rotate");
-  await page.evaluate(() => {
-    delete document.hidden;
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await hideWindow(page, false);
 
   const step = (name) =>
     page.evaluate(
@@ -2616,8 +2611,51 @@ async function findInChat(page, theme) {
   await page.keyboard.type("chat");
   await count.getByText("1 of 5", { exact: true }).waitFor();
   assert.deepEqual(await highlights(), [5, 1]);
+  // Marked is what is seen in its colour: a rule an engine does not hand down marks nothing.
+  /** How much of a found or chosen range is drawn on a colour, in hundredths. */
+  const drawnOn = async (token, range) => {
+    const clip = await page.evaluate((from) => {
+      const { x, y, width, height } = window[from]().getBoundingClientRect();
+      return { x, y, width, height };
+    }, range);
+    const shot = (await page.screenshot({ clip })).toString("base64");
+    return page.evaluate(
+      async ([png, name]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const { width, height } = image;
+        const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext(
+          "2d",
+        );
+        // On what lies under it: the colour of what is chosen lets that through.
+        pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--g-bg");
+        pen.fillRect(0, 0, 1, 1);
+        pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name);
+        pen.fillRect(0, 0, 1, 1);
+        const wanted = pen.getImageData(0, 0, 1, 1).data;
+        pen.drawImage(image, 0, 0);
+        const { data } = pen.getImageData(0, 0, width, height);
+        let same = 0;
+        for (let at = 0; at < data.length; at += 4)
+          if ([0, 1, 2].every((part) => Math.abs(data[at + part] - wanted[part]) <= 14)) same += 4;
+        return Math.round((same / data.length) * 100);
+      },
+      [shot, token],
+    );
+  };
   await page.keyboard.press("Enter");
   await count.getByText("2 of 5", { exact: true }).waitFor();
+  // Never the first match: it stands in the shadow of the bar, which dims it.
+  await page.evaluate(() => {
+    const inOrder = (a, b) => a.compareBoundaryPoints(Range.START_TO_START, b);
+    window.foundNow = () => [...CSS.highlights.get("chat-find-current")][0];
+    window.foundToo = () => [...CSS.highlights.get("chat-find")].sort(inOrder).at(-1);
+    window.chosen = () => getSelection().getRangeAt(0);
+  });
+  await settled(page);
+  assert.ok((await drawnOn("--g-accent-line", "foundNow")) > 40, `${theme}: the match find is at`);
+  assert.ok((await drawnOn("--g-selection", "foundToo")) > 40, `${theme}: the other matches`);
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.press("Shift+Enter");
   await count.getByText("5 of 5", { exact: true }).waitFor();
@@ -2645,6 +2683,14 @@ async function findInChat(page, theme) {
   await page.keyboard.press("Escape");
   await bar.waitFor({ state: "detached" });
   assert.deepEqual(await highlights(), [0, 0]);
+  // What the reader marks themselves, deep in an answer.
+  await page.evaluate(() => {
+    const words = document.querySelector(".answer p");
+    getSelection().selectAllChildren(words);
+  });
+  await settled(page);
+  assert.ok((await drawnOn("--g-selection", "chosen")) > 25, `${theme}: words that are selected`);
+  await page.evaluate(() => getSelection().removeAllRanges());
   // In a long history the match's row is not rendered until find brings it into view.
   await page.goto(`${url}/?preview=history`);
   await page.locator('[data-test-turn-id="history-499"]').first().waitFor();
@@ -5213,10 +5259,7 @@ async function inspect(engine, launcher) {
       for (const node of nodes) node.style.removeProperty("display");
     });
     await page.waitForTimeout(100);
-    await page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
+    await hideWindow(page, true);
     assert.equal(await framesAtRest(page), 0, "hidden document still animates");
 
     // A plan waiting for review: the plan as prose, Accept plan, and Request changes, which

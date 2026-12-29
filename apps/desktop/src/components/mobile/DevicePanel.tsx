@@ -30,6 +30,7 @@ import {
   screenProbe,
   videoPoint,
 } from "../../lib/mobile";
+import { steady } from "../../lib/steady";
 import { PhoneDrawing } from "../art/Drawings";
 import { Notice } from "../settings/SettingsRow";
 
@@ -63,7 +64,7 @@ function useLingering(value: string | null, ms: number): { shown: boolean; last:
  * through its tools, and the header says what it is doing. Setting Android up, accepting Google's
  * licence and handing a phone to the agent happen here and nowhere else.
  */
-export function DevicePanel({
+export const DevicePanel = steady(function DevicePanel({
   chatId,
   store,
   narrow,
@@ -313,7 +314,7 @@ export function DevicePanel({
       ) : null}
     </aside>
   );
-}
+});
 
 /** The chat's device: starting, live, or stopped with its reason. */
 function HeldDevice({

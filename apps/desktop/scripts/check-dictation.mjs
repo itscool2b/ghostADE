@@ -10,6 +10,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "./audit.mjs";
+import { hideWindow } from "./hidden.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -180,11 +181,6 @@ export async function checkDictation(browser, url, out, engine) {
 
       // What takes the message box away finishes the recording, and its words are in the draft
       // when the box is back: a question in its place, another chat, a window out of sight.
-      const hide = (hidden) =>
-        page.evaluate((hidden) => {
-          Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-          document.dispatchEvent(new Event("visibilitychange"));
-        }, hidden);
       for (const [what, away, back] of [
         [
           "a question",
@@ -196,7 +192,7 @@ export async function checkDictation(browser, url, out, engine) {
           () => fixture("Switch chat").click(),
           () => fixture("Switch chat").click(),
         ],
-        ["a hidden window", () => hide(true), () => hide(false)],
+        ["a hidden window", () => hideWindow(page, true), () => hideWindow(page, false)],
       ]) {
         await open("", "Draft:");
         await mic.click();

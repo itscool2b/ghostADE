@@ -341,9 +341,19 @@ svg {
   max-width: 100%;
 }
 
-/* Below the root and never on it: Chromium would style the whole page anew at every change of page. */
-:where(:root) ::selection {
+/*
+ * Chromium hands it down from the body, and the other engines look only at what is marked: named for
+ * every element, it cost each one a second style there. Never on the root: Chromium would style the
+ * whole page anew at every change of page.
+ */
+:where(body)::selection {
   background-color: var(--s-selection);
+}
+
+@supports not selector(::scroll-button(*)) {
+  :where(:root) ::selection {
+    background-color: var(--s-selection);
+  }
 }
 
 .sprite {

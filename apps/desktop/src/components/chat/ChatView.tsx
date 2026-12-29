@@ -1549,7 +1549,7 @@ export const ChatView = steady(function ChatView({
         controls: compactControls,
         images: state.lists?.capabilities?.images ?? null,
         // As the composer sends: now, or queued after the running turn.
-        send: async (text, image, selection) => {
+        onSend: async (text, image, selection) => {
           if (pendingRequests.length > 0)
             return `Answer ${agentName}'s ${pendingRequests.length === 1 ? "request" : "requests"} first.`;
           if (!handoffLoaded || canContinueHere || handoffError !== null || state.steeringPending)
@@ -1582,7 +1582,7 @@ export const ChatView = steady(function ChatView({
           return sent ? null : (store.getSnapshot().sendError ?? "The message could not be sent.");
         },
         // Into the message box, for one message about several notes.
-        add: async (text, image, selection) => {
+        onAdd: async (text, image, selection) => {
           const composer = canvasBridge.composer;
           if (!composer) return "The message box is not ready yet. Try again in a moment.";
           if ((selection || image) && composer.full())
@@ -2196,14 +2196,15 @@ export const ChatView = steady(function ChatView({
               />
             ) : changesOpen && transport.changes ? (
               <ChangesPanel
-                state={state}
+                store={store}
                 composer={transport.composer}
                 accounts={transport.accounts}
                 agent={agent}
+                agentName={agentName}
+                canRewind={state.lists?.capabilities?.rewind === true}
                 chatId={chatId}
                 api={transport.changes}
                 status={status}
-                transcript={state.transcript}
                 onClose={() => {
                   setChangesOpen(false);
                   setRewind(null);

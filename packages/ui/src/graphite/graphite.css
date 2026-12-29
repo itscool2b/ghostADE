@@ -41,10 +41,25 @@
   font-variation-settings: var(--g-cut-italic);
 }
 
-/* Below the root and never on it: Chromium would style the whole page anew as a view transition begins and ends. */
-:where(.g-root) ::selection {
-  background-color: var(--g-selection);
+/*
+ * What is marked. Chromium hands these colours down from the body by itself. Named for every element,
+ * they cost each one a second style at every change there: a chat that opened styled 710 instead of
+ * 261 (December 2026). The other engines, which do not all hand them down, look only at what is marked.
+ * Never on the root: Chromium would style the whole page anew as a view transition begins and ends.
+ *
+ * A hair short of solid: WebKit thins a solid one until it would look the same on white, and on a
+ * dark page chosen words then stood on nearly the page's own colour.
+ */
+:where(.g-root) > :where(body)::selection {
+  background-color: color-mix(in srgb, var(--g-selection) 99%, transparent);
   color: var(--g-fg-1);
+}
+
+@supports not selector(::scroll-button(*)) {
+  :where(.g-root) ::selection {
+    background-color: color-mix(in srgb, var(--g-selection) 99%, transparent);
+    color: var(--g-fg-1);
+  }
 }
 
 :where(.g-root) :where(input, textarea, [contenteditable]) {

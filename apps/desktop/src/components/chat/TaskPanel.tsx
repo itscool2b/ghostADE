@@ -15,8 +15,10 @@ import {
   toolUsesLabel,
 } from "../../lib/chat/tasks";
 import type { ToolDisplayStatus } from "../../lib/chat/transcript";
+import { useClock } from "../../lib/hooks";
+import { steady } from "../../lib/steady";
 import { Answer } from "../Markdown";
-import { TaskKindIcon, TaskLine, TaskMark, taskFacts, useClock } from "./BackgroundTasks";
+import { TaskKindIcon, TaskLine, TaskMark, taskFacts } from "./BackgroundTasks";
 import { FullOutput, TOOL_ICON, ToolPhraseText } from "./ToolBlock";
 import "./tasks.css";
 
@@ -45,7 +47,7 @@ function stepDisplay(status: ToolStatus | null, task: TaskStatus): ToolDisplaySt
  * prompt it was given, its report once it ends, and the tasks it started. Escape closes it, and
  * focus returns to what opened it.
  */
-export function TaskPanel({
+export const TaskPanel = steady(function TaskPanel({
   item,
   tasks,
   command = null,
@@ -290,7 +292,7 @@ export function TaskPanel({
       </div>
     </aside>
   );
-}
+});
 
 function StepRow({
   step,
