@@ -71,6 +71,7 @@ export {
   type LoaderTone,
   PixelLoader,
   type PixelLoaderProps,
+  StillPicture,
 } from "./PixelLoader";
 export {
   gridPath,

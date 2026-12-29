@@ -1,5 +1,5 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
-import { AgentMark, PixelLoader } from "@ghost/ui/graphite";
+import { AgentMark, PixelLoader, StillPicture } from "@ghost/ui/graphite";
 import {
   ArrowUp,
   Check,
@@ -24,12 +24,14 @@ import "./scenes.css";
 
 /**
  * A scene: a few seconds of the app at work, drawn from its own parts at the head of a tour card,
- * with a hand that does the thing. It is told as moments, one after another, and starts over.
+ * with a hand that does the thing. It is told as moments, one after another, once: then it stands at
+ * its end, for nothing on screen starts again by itself, least of all beside words being read. What
+ * runs in it without end stands then too (`--scene-plays`, `StillPicture`), all but the ghost.
  *
  * A drawing is a function of the time alone: it asks whether a moment has come (`since`) and draws
  * what is true then. CSS carries everything from one moment to the next, on position, scale, opacity
  * and the edge a thing is cut at. So a scene costs one render a moment, never runs while it cannot be
- * seen, and its `still` moment is a finished picture for whoever asks for less motion.
+ * seen, and its `still` moment is the one picture for whoever asks for less motion.
  */
 export interface Moment {
   readonly name: string;
@@ -58,8 +60,6 @@ export interface Scene {
 /** How long the hand takes to get somewhere, and how long it is down for a press, in ms. */
 const REACH = 640;
 const PRESS = 170;
-/** How long a scene takes to go before it starts over, in ms (`--g-dur-row`). */
-const OVER = 240;
 
 /** The hand goes to a part and presses it: the two moments nearly every scene is made of. */
 export const press = (hand: string, reach = REACH): readonly Moment[] => [
@@ -100,7 +100,7 @@ function grip(part: HTMLElement, stage: HTMLElement): { readonly x: number; read
   return { x, y };
 }
 
-/** Plays a scene. Decorative: the card says in words what it shows. */
+/** Plays a scene once. Decorative: the card says in words what it shows. */
 export function ScenePlayer({
   scene,
   playing = true,
@@ -111,27 +111,23 @@ export function ScenePlayer({
   const reduced = usePrefersReducedMotion();
   const visible = useSyncExternalStore(onShowing, showing, () => true);
   const { moments } = scene;
-  const [time, setTime] = useState({ run: 0, at: 0, over: false });
+  /** The moment it has come to; past the last one it is over, and the hand is put away. */
+  const [time, setTime] = useState(0);
   const stage = useRef<HTMLDivElement>(null);
   const hand = useRef<HTMLSpanElement>(null);
-  const index = reduced ? moments.findIndex(({ name }) => name === scene.still) : time.at;
+  const over = time >= moments.length;
+  const index = reduced
+    ? moments.findIndex(({ name }) => name === scene.still)
+    : Math.min(time, moments.length - 1);
   useEffect(() => {
-    if (reduced || !playing || !visible) return;
-    const { run, at, over } = time;
-    const timer = setTimeout(
-      () => {
-        if (over) setTime({ run: run + 1, at: 0, over: false });
-        else if (at < moments.length - 1) setTime({ run, at: at + 1, over: false });
-        else setTime({ run, at, over: true });
-      },
-      over ? OVER : (moments[at]?.ms ?? OVER),
-    );
+    if (reduced || !playing || !visible || over) return;
+    const timer = setTimeout(() => setTime(time + 1), moments[time]?.ms);
     return () => clearTimeout(timer);
-  }, [reduced, playing, visible, time, moments]);
+  }, [reduced, playing, visible, over, time, moments]);
 
   const { on, press: down } = handAt(moments, index);
   // The hand goes to where its part now is. A press shows on the part as well.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: A new run draws new parts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Every moment may draw other parts.
   useLayoutEffect(() => {
     const ground = stage.current;
     const pointer = hand.current;
@@ -142,20 +138,20 @@ export function ScenePlayer({
     pointer.style.setProperty("--y", `${Math.round(y)}px`);
     if (down) part.setAttribute("data-hit", "");
     return () => part.removeAttribute("data-hit");
-  }, [on, down, time.run, index]);
+  }, [on, down, index]);
 
   const play: Play = {
     since: (name) => index >= moments.findIndex((moment) => moment.name === name),
     at: (name) => moments[index]?.name === name,
   };
   return (
-    <div className="scene" data-over={time.over ? "" : undefined} aria-hidden="true" inert>
-      <div ref={stage} key={time.run} className="scene-stage">
-        {scene.draw(play)}
+    <div className="scene" data-over={over ? "" : undefined} aria-hidden="true" inert>
+      <div ref={stage} className="scene-stage">
+        <StillPicture value={over}>{scene.draw(play)}</StillPicture>
         <span
           ref={hand}
           className="scene-hand"
-          data-away={on === null || reduced ? "" : undefined}
+          data-away={on === null || over || reduced ? "" : undefined}
           data-press={down ? "" : undefined}
         >
           <span>

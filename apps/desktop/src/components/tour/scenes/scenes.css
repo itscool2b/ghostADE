@@ -34,11 +34,11 @@
   position: absolute;
   inset: 0;
   animation: scene-up var(--g-dur-row) var(--g-ease);
-  transition: opacity var(--g-dur-row) var(--g-ease);
 }
 
-.scene[data-over] .scene-stage {
-  opacity: 0;
+/* A scene that is over: what runs in it without end stands. */
+.scene[data-over] {
+  --scene-plays: paused;
 }
 
 @keyframes scene-up {
@@ -1210,6 +1210,7 @@
   transform: translateX(calc(var(--roof) * 80px - 24px));
   animation: scene-roof var(--g-dur-hover) linear calc(var(--roof) * var(--g-dur-hover) / -6)
     infinite;
+  animation-play-state: var(--scene-plays, running);
 }
 
 .scene-roofs > span:nth-child(even) {
@@ -1231,6 +1232,7 @@
   left: 92px;
   width: 30px;
   animation: scene-hop calc(var(--g-dur-hover) / 6) var(--g-ease-out) infinite alternate;
+  animation-play-state: var(--scene-plays, running);
 }
 
 @keyframes scene-hop {
@@ -1441,6 +1443,7 @@
 .scene-speaker[data-on] .scene-voice > span {
   animation: scene-voice var(--g-dur-land) var(--g-ease-in-out)
     calc(var(--bar) * var(--g-dur-wave) * -1.7) infinite alternate;
+  animation-play-state: var(--scene-plays, running);
 }
 
 @keyframes scene-voice {

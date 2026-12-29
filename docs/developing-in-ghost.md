@@ -219,7 +219,7 @@ on a first launch and 8 ms on the next, and the work moved after startup takes a
 ## The tour
 
 The ghost flies from its place at the sidebar's foot to each control, and a card beside the control
-shows a small moving scene of what it does. A first visit is offered five stops: projects, New chat,
+shows a small scene of what it does, which plays once and stands at its end. A first visit is offered five stops: projects, New chat,
 choosing an agent, a first prompt and Search. After them come three chapters, Agents, Tools and
 Organizing, and each goes on where it was left. Take the tour, in Settings under General and in the
 command palette, opens the list of chapters with the introduction in it. Take the new tour, on the
@@ -243,7 +243,8 @@ control at once and the scenes are still.
    Set the `side` the ghost stands on and write a short title and one or two plain sentences.
 3. Draw its scene in `apps/desktop/src/components/tour/scenes/`, out of the parts in `kit.tsx`:
    four to eleven seconds of the app at work, told as named moments, one of which is the still
-   picture. Nothing in it fades over something else: `grows` opens a part out of what was pressed.
+   picture. It plays once and stands at its last moment, so that one says what was done. Nothing in it
+   fades over something else: `grows` opens a part out of what was pressed.
    `?preview=scenes&only=<id>` plays it by itself. A stop without a scene fails the tests.
 4. Where doing the thing is safe, ask for it: `try` holds the words, and
    `components/tour/tries.ts` what counts as done and what is put back after. The tour never
