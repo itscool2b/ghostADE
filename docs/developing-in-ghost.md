@@ -532,8 +532,8 @@ Before a change that people can see is merged:
     the website's development server, `/remote?fixture&view=` with a state (`empty`, `away`,
     `unpaired`, `ended`, `pair`, `chat`, `chat-empty`, `chat-factory`) and `&theme=` and
     `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
-    `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
-    "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
+    `screenshots=true` ([ios-app.md](ios-app.md), "Checking it"). A change that was never seen drawn
+    is not finished, whatever its tests say.
 14. **On the website**: white in both system appearances, every part within one window, neutral
     stages, light pictures only, one filled button in view, complete
     without JavaScript, still under reduced motion, no sideways scroll.

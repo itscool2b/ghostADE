@@ -117,16 +117,26 @@ public struct RemoteOp: Sendable, Hashable {
     }
 }
 
-/// How the computer looks: its theme and appearance, as Settings > Appearance has them.
+/// How the computer looks, as Settings > Appearance has it. A computer names a theme beside it, of
+/// which only an older Ghost had more than one: it is passed over.
 public struct Look: Codable, Hashable, Sendable {
-    public var theme: String
-    /// "system", "light" or "dark".
+    /// "light", "dark", or "system" for as the system is.
     public var appearance: String
-    public init(theme: String, appearance: String) {
-        self.theme = theme
+    public init(appearance: String) {
         self.appearance = appearance
     }
-    public static let fallback = Look(theme: "aura", appearance: "system")
+    /// White, until a computer says otherwise.
+    public static let fallback = Look(appearance: "light")
+
+    /// Whether it is dark, or nil where the phone's own system decides. A word this copy does not
+    /// know is light.
+    public var dark: Bool? {
+        switch appearance {
+        case "dark": true
+        case "system": nil
+        default: false
+        }
+    }
 }
 
 /// The computer's first sealed message of a session: it proved it holds the key.

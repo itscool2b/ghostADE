@@ -6,7 +6,7 @@ public import SwiftUI
 /// itself.
 struct DrawingLine: Sendable, Equatable {
     enum Tone: Sendable, Equatable {
-        /// The drawing's line: the theme's ink a step back from the words beside it.
+        /// The drawing's line: the ink a step back from the words beside it.
         case plain
         /// What the eye should land on: the ink of the words.
         case ink

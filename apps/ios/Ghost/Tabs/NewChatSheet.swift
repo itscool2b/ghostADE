@@ -95,7 +95,7 @@ struct NewChatSheet: View {
                         .padding([.horizontal, .bottom], 10)
                     }
                 }
-                .card(radius: 20)
+                .raisedCard()
                 field("Project") {
                     Menu {
                         ForEach(folders, id: \.folder.id) { entry in
@@ -114,7 +114,7 @@ struct NewChatSheet: View {
                         .foregroundStyle(style.fg1)
                         .padding(14)
                         .frame(minHeight: 44)
-                        .card(radius: 14)
+                        .fieldGround()
                     }
                 }
                 field("Agent") {
@@ -133,12 +133,9 @@ struct NewChatSheet: View {
                                     .foregroundStyle(chosen ? style.fg1 : style.fg2)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 44)
-                                    // The agent chosen is a selection, not the action (Start is): the
-                                    // accent's wash inside its line, as everything chosen is.
-                                    .background(chosen ? style.chosen : style.control, in: .capsule)
-                                    .overlay {
-                                        if chosen { Capsule().strokeBorder(style.chosenRim, lineWidth: 1) }
-                                    }
+                                    // Words in a row, and the chosen one on a grey: it is a selection,
+                                    // not the action (Start is).
+                                    .background(chosen ? style.chosen : .clear, in: .capsule)
                                     .contentShape(.capsule)
                                 }
                                 .buttonStyle(.plain)

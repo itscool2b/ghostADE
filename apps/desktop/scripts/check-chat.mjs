@@ -2630,8 +2630,8 @@ async function findInChat(page, theme) {
   await count.getByText("1 of 5", { exact: true }).waitFor();
   assert.deepEqual(await highlights(), [5, 1]);
   // Marked is what is seen in its colour: a rule an engine does not hand down marks nothing.
-  /** How much of a found or chosen range is drawn on a colour, in hundredths. */
-  const drawnOn = async (token, range) => {
+  /** How much of a found or chosen range is drawn on a colour at this moment, in hundredths. */
+  const share = async (token, range) => {
     const clip = await page.evaluate((from) => {
       const { x, y, width, height } = window[from]().getBoundingClientRect();
       return { x, y, width, height };
@@ -2662,6 +2662,15 @@ async function findInChat(page, theme) {
       [shot, token],
     );
   };
+  /** The same, once it is drawn: WebKit marks what was just chosen a frame after it was. */
+  const drawnOn = async (token, range, least) => {
+    let drawn = await share(token, range);
+    for (let tries = 0; drawn <= least && tries < 40; tries++) {
+      await page.waitForTimeout(50);
+      drawn = await share(token, range);
+    }
+    return drawn > least;
+  };
   await page.keyboard.press("Enter");
   await count.getByText("2 of 5", { exact: true }).waitFor();
   // Never the first match: it stands in the shadow of the bar, which dims it.
@@ -2672,8 +2681,8 @@ async function findInChat(page, theme) {
     window.chosen = () => getSelection().getRangeAt(0);
   });
   await settled(page);
-  assert.ok((await drawnOn("--g-accent-line", "foundNow")) > 40, `${theme}: the match find is at`);
-  assert.ok((await drawnOn("--g-selection", "foundToo")) > 40, `${theme}: the other matches`);
+  assert.ok(await drawnOn("--g-accent-line", "foundNow", 40), `${theme}: the match find is at`);
+  assert.ok(await drawnOn("--g-selection", "foundToo", 40), `${theme}: the other matches`);
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.press("Shift+Enter");
   await count.getByText("5 of 5", { exact: true }).waitFor();
@@ -2707,7 +2716,7 @@ async function findInChat(page, theme) {
     getSelection().selectAllChildren(words);
   });
   await settled(page);
-  assert.ok((await drawnOn("--g-selection", "chosen")) > 25, `${theme}: words that are selected`);
+  assert.ok(await drawnOn("--g-selection", "chosen", 25), `${theme}: words that are selected`);
   await page.evaluate(() => getSelection().removeAllRanges());
   // In a long history the match's row is not rendered until find brings it into view.
   await page.goto(`${url}/?preview=history`);

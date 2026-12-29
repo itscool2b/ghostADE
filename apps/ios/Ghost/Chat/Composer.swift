@@ -99,7 +99,7 @@ struct Composer: View {
                             .padding(.trailing, empty ? 5 : 0)
                         }
                         if !running || !empty {
-                            // Send is the one button in the theme's accent: the ghost's blue in Ghost.
+                            // Send is the one button in the ghost's blue.
                             Button(action: onSend) {
                                 Image(systemName: "arrow.up")
                                     .font(.body.weight(.bold))
@@ -121,7 +121,7 @@ struct Composer: View {
                 // little, in ink; the request's dot says what waits.
                 .glassEffect(
                     waiting ? Glass.regular.tint(style.fg1.opacity(0.08)).interactive() : Glass.regular.interactive(),
-                    in: .rect(cornerRadius: 24))
+                    in: .rect(cornerRadius: 20))
             }
         }
         .animation(.snappy(duration: 0.25), value: running)

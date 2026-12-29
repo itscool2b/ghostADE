@@ -98,7 +98,7 @@ struct PickersSheet: View {
                                         .foregroundStyle(style.fg1)
                                     Spacer()
                                     if (agent ?? chat.agentId) == option.id {
-                                        Image(systemName: "checkmark").foregroundStyle(style.accentLine)
+                                        Image(systemName: "checkmark").foregroundStyle(style.fg1)
                                     }
                                 }
                             }

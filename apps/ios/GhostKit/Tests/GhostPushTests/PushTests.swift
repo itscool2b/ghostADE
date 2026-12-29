@@ -132,6 +132,15 @@ private func opener(_ folder: URL) throws -> PushOpener {
     #expect(again.asking == 1)
 }
 
+@Test func whatAnOlderCopyKeptForTheWidgetsStillReads() throws {
+    let folder = try place(computers: [])
+    let old = #"{"computers":[{"hostId":"H","hostName":"Studio","asking":2,"working":1,"chats":[],"theme":"void","dark":true}],"updatedAt":0}"#
+    try Data(old.utf8).write(to: folder.appendingPathComponent("snapshot.json"))
+    let computer = try #require(SharedSnapshot.load(folder: folder).computers.first)
+    #expect(computer.asking == 2)
+    #expect(computer.dark == true)
+}
+
 @Test func unknownKindsStillRead() throws {
     let json = #"{"v":1,"id":"z","at":5,"host":"Studio","kind":"something_new","line":"Hello"}"#
     let payload = try JSONDecoder().decode(PushPayload.self, from: Data(json.utf8))

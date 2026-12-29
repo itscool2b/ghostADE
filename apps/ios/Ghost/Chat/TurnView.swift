@@ -123,7 +123,7 @@ private struct WorkedRow: View {
             }
             .padding(.vertical, 9)
             .padding(.horizontal, 14)
-            .card(radius: 14)
+            .card()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

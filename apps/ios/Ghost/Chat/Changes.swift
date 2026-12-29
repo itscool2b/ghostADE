@@ -285,7 +285,7 @@ struct BranchStrip: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .frame(minHeight: 44)
-            .card(radius: 14)
+            .card()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

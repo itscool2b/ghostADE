@@ -1,12 +1,12 @@
 import GhostTheme
 import Testing
 
-// The contrast checks from packages/ui/src/graphite/themes.test.ts, run over every generated
-// palette, Ghost included, plus the layers only the phone draws (the window, the pane, the raised
-// layer, a card and a list's row, the paper and the ink ladder over them).
+// The contrast checks from packages/ui/src/graphite/tokens.test.ts, run over both generated palettes,
+// plus the layers only the phone draws (the window, the pane, the raised layer, a card and a list's
+// row, the paper and the ink ladder over them).
 
 private let cases: [(label: String, palette: Palette)] = Palettes.all.map { palette in
-    ("\(palette.theme.name) \(palette.isDark ? "dark" : "light")", palette)
+    (palette.isDark ? "Ghost Dark" : "Ghost Light", palette)
 }
 
 /// `top` drawn over an opaque `under`, rounded to 8 bits, as the desktop test's `over` does.
@@ -22,7 +22,7 @@ private func expectContrast(
     #expect(ratio >= minimum, "\(what): \(ratio) under \(minimum)", sourceLocation: sourceLocation)
 }
 
-@Suite("Theme contrast")
+@Suite("Contrast")
 struct ContrastTests {
     @Test("keeps text readable on the page and every surface")
     func textOnSurfaces() {
@@ -51,7 +51,7 @@ struct ContrastTests {
     func controls() {
         for (label, p) in cases {
             for (surface, background) in [("surface1", p.surface1), ("surface2", p.surface2)] {
-                // The desktop's --g-outline is its strong line in every theme (the generator checks).
+                // The desktop's --g-outline is its strong line (the generator checks).
                 expectContrast(p.lineStrong, on: background, atLeast: 3, "\(label): outline on \(surface)")
                 expectContrast(p.focus, on: background, atLeast: 3, "\(label): focus on \(surface)")
             }
@@ -78,7 +78,7 @@ struct ContrastTests {
                 ("window", p.window), ("pane", p.pane), ("raised", p.raised),
                 ("card", over(p.card, p.pane)), ("row", p.row),
             ]
-            // The accent as a dot, a caret, a tick or a thin line.
+            // The ghost's blue as a dot, a caret, a meter or a thin line.
             let surfaces: [(String, RGBA)] = [("surface1", p.surface1), ("surface2", p.surface2)]
             for (ground, background) in layers + surfaces {
                 expectContrast(p.accentLine, on: background, atLeast: 3, "\(label): accentLine on \(ground)")
@@ -135,20 +135,20 @@ struct ContrastTests {
         }
     }
 
-    @Test("keeps text readable on the theme's glass over the worst plausible window material")
+    @Test("keeps text readable on the glass over the worst plausible window material")
     func glass() {
         for (label, p) in cases {
             // The desktop's --g-window-tint is the window colour, at 60% over the system's material
-            // in dark and solid in light, in every theme.
+            // in dark and solid in light.
             let tinted = p.isDark ? over(p.window.opacity(0.6), RGBA(hex: 0x3a3a3a)) : p.window
             let layer = over(p.pane, tinted)
-            let card = over(p.inkCard, layer)
+            let card = over(p.card, layer)
             let bases: [(String, RGBA)] = [
                 ("tinted", tinted),
                 ("layer", layer),
                 ("card", card),
                 ("control on card", over(p.inkControl, card)),
-                // The desktop's bar is the pane's own colour in every theme.
+                // The desktop's bar is the pane's own colour.
                 ("bar", over(p.pane, layer)),
                 ("pop", over(p.raised, layer)),
                 ("opaque", over(p.pane, p.window)),
@@ -166,12 +166,9 @@ struct ContrastTests {
         for (label, p) in cases {
             let layers: [(String, RGBA)] = [
                 ("window", p.window), ("pane", p.pane), ("raised", p.raised), ("overlay", p.overlay),
-                ("card on pane", over(p.inkCard, p.pane)),
                 ("control on pane", over(p.inkControl, p.pane)),
-                ("selected on pane", over(p.inkSelected, p.pane)),
-                ("card on raised", over(p.inkCard, p.raised)),
+                ("card on raised", over(p.card, p.raised)),
                 ("control on raised", over(p.inkControl, p.raised)),
-                ("selected on raised", over(p.inkSelected, p.raised)),
                 ("card", over(p.card, p.pane)), ("row", p.row),
             ]
             for (layer, background) in layers {
@@ -188,29 +185,21 @@ struct ContrastTests {
                 }
             }
             expectContrast(p.onPaper, on: p.paper, atLeast: 4.5, "\(label): words on the paper")
-            // What went wrong is said in ink on red's own ground, beside its mark.
-            let failure = over(p.redTint, p.pane)
-            for (name, text) in [("fg1", p.fg1), ("fg2", p.fg2)] {
-                expectContrast(text, on: failure, atLeast: 4.5, "\(label): \(name) on what failed")
-            }
-            expectContrast(p.redLine, on: failure, atLeast: 3, "\(label): redLine on what failed")
+            // What went wrong is said in ink on a card, beside its red sign.
+            expectContrast(p.redLine, on: over(p.card, p.pane), atLeast: 3, "\(label): redLine on card")
         }
     }
 
-    // Measured, not guaranteed: in dark, tertiary text (fg3) falls to between 3.6 and 4.4 on a
-    // pressed fill in many themes and to 4.35 on a hovered one over the raised layer (Bone), and fg2
-    // to a hair under 4.5 on a pressed fill over the raised layer (Grok Build). Meta text stays off
-    // those.
-    @Test("keeps primary and secondary text readable on selected, hovered and pressed fills")
+    // Measured, not guaranteed: in dark, tertiary text (fg3) falls under 4.5 on a pressed fill over the
+    // raised layer. Meta text stays off those.
+    @Test("keeps primary and secondary text readable on chosen, hovered and pressed fills")
     func interactionFills() {
         for (label, p) in cases {
-            for (state, ink) in [("selected", p.inkSelected), ("hover", p.inkHover), ("pressed", p.inkActive)] {
+            for (state, ink) in [("chosen", p.chosen), ("hover", p.inkHover), ("pressed", p.inkActive)] {
                 for (layer, under) in [("pane", p.pane), ("raised", p.raised)] {
                     let background = over(ink, under)
                     expectContrast(p.fg1, on: background, atLeast: 4.5, "\(label): fg1 on \(state) on \(layer)")
-                    if state != "pressed" || layer == "pane" {
-                        expectContrast(p.fg2, on: background, atLeast: 4.5, "\(label): fg2 on \(state) on \(layer)")
-                    }
+                    expectContrast(p.fg2, on: background, atLeast: 4.5, "\(label): fg2 on \(state) on \(layer)")
                 }
             }
         }

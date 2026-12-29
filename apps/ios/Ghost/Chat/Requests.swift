@@ -3,7 +3,7 @@ import GhostTranscript
 import GhostWire
 import SwiftUI
 
-/// "Waiting on you": the dot in the theme's accent, the words in ink.
+/// "Waiting on you": the dot in the ghost's blue, the words in ink.
 struct WaitingLine: View {
     @Environment(\.style) private var style
     var words = "Waiting on you"
@@ -45,7 +45,7 @@ struct PermissionCard: View {
                 }
             }
             .padding(14)
-            .askingCard()
+            .raisedCard()
             .accessibilityElement(children: .contain)
             .accessibilityLabel("The agent asks for permission")
         }
@@ -290,7 +290,7 @@ struct QuestionCard: View {
                 .disabled(resting)
             }
             .padding(14)
-            .askingCard()
+            .raisedCard()
             .fillsIn(card.request.requestId, written(prompt), $focus, places)
         }
     }

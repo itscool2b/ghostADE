@@ -1,53 +1,44 @@
 import UIKit
 import XCTest
 
-/// Every theme, light and dark, at the usual text size and a large one, on every main screen: the
+/// Light and dark, at the usual text size and a large one, on every main screen: the
 /// welcome, pairing and what follows it, Search and a search that finds nothing; the Inbox, New
 /// work, Settings, Projects and a project, Tonight, a chat, its changes, a request, answered and opened
-/// again, an answered question, and a form with its mistakes. The first theme's light screens come at the
-/// largest text size too. The screenshots are kept in the test results. Run on purpose only
-/// (`TEST_RUNNER_GHOST_SCREENSHOTS=1`, or the iPhone app workflow's screenshots input): each theme is eight
+/// again, an answered question, and a form with its mistakes. The light screens come at the largest text
+/// size too. The screenshots are kept in the test results. Run on purpose only
+/// (`TEST_RUNNER_GHOST_SCREENSHOTS=1`, or the iPhone app workflow's screenshots input): it is ten
 /// launches, minutes in all.
-/// `TEST_RUNNER_GHOST_SCREENSHOT_THEMES=aura,obsidian,claude` narrows the themes (the workflow's
-/// screenshot_themes input); empty means every theme.
 final class ScreenshotTests: XCTestCase {
-    static let themes = [
-        "aura", "void", "bone", "obsidian", "moss", "orchid", "gruvbox",
-        "claude", "codex", "grok", "pi", "antigravity", "cursor", "opencode", "oh_my_pi", "hermes",
-    ]
     static let sizes = [("usual", "UICTContentSizeCategoryL"), ("large", "UICTContentSizeCategoryAccessibilityL")]
 
     override func setUp() {
         continueAfterFailure = true
     }
 
-    func testEveryThemeOnTheMainScreens() throws {
-        for theme in try chosenThemes() {
-            for appearance in ["light", "dark"] {
-                for (size, category) in Self.sizes { screens(theme, appearance, size, category) }
-            }
+    func testBothLooksOnTheMainScreens() throws {
+        try onPurpose()
+        for appearance in ["light", "dark"] {
+            for (size, category) in Self.sizes { screens(appearance, size, category) }
         }
     }
 
     /// Words that are whole at the largest size of all are whole at every other. This one is to be looked at: a
     /// row that stands too far down there to be found is only missing among the pictures.
     func testTheLargestText() throws {
-        let theme = try chosenThemes()[0]
+        try onPurpose()
         XCTExpectFailure("A row may stand too far down to be found.", strict: false)
-        screens(theme, "light", "largest", "UICTContentSizeCategoryAccessibilityXXXL")
+        screens("light", "largest", "UICTContentSizeCategoryAccessibilityXXXL")
     }
 
-    private func chosenThemes() throws -> [String] {
-        let environment = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(environment["GHOST_SCREENSHOTS"] == "1", "Screenshots run on purpose: GHOST_SCREENSHOTS=1.")
-        let chosen = (environment["GHOST_SCREENSHOT_THEMES"] ?? "")
-            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return chosen.isEmpty ? Self.themes : chosen
+    private func onPurpose() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["GHOST_SCREENSHOTS"] == "1",
+            "Screenshots run on purpose: GHOST_SCREENSHOTS=1.")
     }
 
-    private func screens(_ theme: String, _ appearance: String, _ size: String, _ category: String) {
-        let name = "\(theme) \(appearance) \(size)"
-        let look = ["-themeOverride", theme, "-appearance", appearance, "-UIPreferredContentSizeCategoryName", category]
+    private func screens(_ appearance: String, _ size: String, _ category: String) {
+        let name = "\(appearance) \(size)"
+        let look = ["-appearance", appearance, "-UIPreferredContentSizeCategoryName", category]
         firstRun(name, look)
         mainScreens(name, look)
     }

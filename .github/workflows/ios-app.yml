@@ -19,13 +19,9 @@ on:
         type: boolean
         default: false
       screenshots:
-        description: Also take screenshots of every main screen in every theme, light and dark, at two text sizes
+        description: Also take screenshots of every main screen, light and dark, at two text sizes
         type: boolean
         default: false
-      screenshot_themes:
-        description: Only these themes in the screenshots, by id and comma-separated (aura,obsidian,claude); empty is every theme
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -147,8 +143,8 @@ jobs:
     name: Screenshots (Xcode ${{ inputs.xcode }})
     if: inputs.screenshots
     runs-on: ${{ inputs.xcode == '27' && 'xcode-27' || 'macos-26' }}
-    # Every theme is eight launches; all sixteen take well over an hour.
-    timeout-minutes: 180
+    # Ten launches: both looks at two text sizes, and light at the largest.
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,10 +154,9 @@ jobs:
         run: .github/scripts/fetch-xcodegen.sh
       - name: Generate the project
         run: apps/ios/scripts/project.sh
-      - name: Every theme on the main screens
+      - name: Both looks on the main screens
         env:
           TEST_RUNNER_GHOST_SCREENSHOTS: "1"
-          TEST_RUNNER_GHOST_SCREENSHOT_THEMES: ${{ inputs.screenshot_themes }}
         run: |
           # An ordinary iPhone on the general runtime first: Xcode 27 also lists a foldable's own
           # runtime (iOS-27-2-iPhone19-4), which sorts first by name and lays the app out as on a tablet.

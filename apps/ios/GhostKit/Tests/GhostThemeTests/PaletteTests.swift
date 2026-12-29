@@ -47,200 +47,99 @@ struct RGBATests {
     }
 }
 
-@Suite("Themes")
-struct ThemeTests {
-    @Test("lists the desktop's themes: Ghost, its colorways, the classics, then the agents'")
-    func order() {
-        #expect(ThemeID.allCases.map(\.rawValue) == [
-            "aura", "void", "bone", "obsidian", "moss", "orchid", "gruvbox",
-            "claude", "codex", "grok", "pi", "antigravity", "cursor", "opencode", "oh_my_pi", "hermes",
-        ])
-        #expect(ThemeID.aura.name == "Ghost")
-        #expect(ThemeID.aura.agent == nil)
-        // A colorway is Ghost's own: it has a name and no agent.
-        #expect(ThemeID.obsidian.name == "Obsidian")
-        #expect(ThemeID.obsidian.agent == nil)
-        #expect(ThemeID.void.name == "Void")
-        // A classic shows the ghost too.
-        #expect(ThemeID.gruvbox.name == "Gruvbox")
-        #expect(ThemeID.gruvbox.agent == nil)
-        #expect(ThemeID.ohMyPi.name == "oh-my-pi")
-        #expect(ThemeID.ohMyPi.agent == "oh-my-pi")
-        #expect(ThemeID.default == .aura)
-    }
-
-    @Test("reads any string, falling back to Ghost")
-    func lenient() {
-        #expect(ThemeID(lenient: "codex") == .codex)
-        #expect(ThemeID(lenient: " Hermes ") == .hermes)
-        #expect(ThemeID(lenient: "oh-my-pi") == .ohMyPi)
-        #expect(ThemeID(lenient: "OH_MY_PI") == .ohMyPi)
-        #expect(ThemeID(lenient: "Grok Build") == .grok)
-        #expect(ThemeID(lenient: "Ghost") == .aura)
-        #expect(ThemeID(lenient: "bone") == .bone)
-        #expect(ThemeID(lenient: "Orchid") == .orchid)
-        #expect(ThemeID(lenient: "Gruvbox") == .gruvbox)
-        #expect(ThemeID(lenient: "solarized") == .aura)
-        #expect(ThemeID(lenient: "") == .aura)
-        #expect(Appearance(lenient: "Dark") == .dark)
-        #expect(Appearance(lenient: "dim") == .system)
-    }
-
-    @Test("decodes a look leniently and encodes the desktop's ids")
-    func codable() throws {
-        struct Look: Codable, Equatable {
-            let theme: ThemeID
-            let appearance: Appearance
+@Suite("Ghost's two looks")
+struct PaletteTests {
+    @Test("holds Ghost Dark and Ghost Light, and nothing else")
+    func both() {
+        #expect(Palettes.all.map(\.isDark) == [true, false])
+        for dark in [true, false] {
+            let palette = Palettes.palette(dark: dark)
+            #expect(palette.isDark == dark)
+            #expect(palette.ansi.count == 16)
         }
-        let decoded = try JSONDecoder().decode(
-            [Look].self, from: Data(#"[{"theme":"oh_my_pi","appearance":"light"},{"theme":7,"appearance":"x"}]"#.utf8)
-        )
-        #expect(decoded == [Look(theme: .ohMyPi, appearance: .light), Look(theme: .aura, appearance: .system)])
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let encoded = try encoder.encode(Look(theme: .ohMyPi, appearance: .dark))
-        #expect(String(decoding: encoded, as: UTF8.self) == #"{"appearance":"dark","theme":"oh_my_pi"}"#)
     }
 
-    @Test("holds every theme in both appearances")
-    func lookup() {
-        #expect(Palettes.all.count == ThemeID.allCases.count * 2)
-        for id in ThemeID.allCases {
-            for dark in [true, false] {
-                let palette = Palettes.palette(id, dark: dark)
-                #expect(palette.theme == id)
-                #expect(palette.isDark == dark)
-                #expect(palette.ansi.count == 16)
-            }
-        }
-        #expect(Palettes.palette(.codex, appearance: .system, systemIsDark: false).isDark == false)
-        #expect(Palettes.palette(.codex, appearance: .dark, systemIsDark: false).isDark)
-    }
-
-    @Test("keeps the base palette's own values as Ghost and lays each theme over it")
+    @Test("keeps the desktop's own values")
     func values() {
-        let ghostDark = Palettes.palette(.aura, dark: true)
-        #expect(ghostDark.window == RGBA(hex: 0x08090b))
-        #expect(ghostDark.page == RGBA(hex: 0x0e0f12))
-        #expect(ghostDark.pane == RGBA(hex: 0x0e0f12))
-        #expect(ghostDark.raised == RGBA(hex: 0x181b20))
-        #expect(ghostDark.accentFill == RGBA(hex: 0x8cc3ff))
-        // Ghost in light is white all through, with the ghost's blue on Send and a deeper one for
-        // what is chosen and for words.
-        let ghostLight = Palettes.palette(.aura, dark: false)
-        for layer in [ghostLight.window, ghostLight.page, ghostLight.pane, ghostLight.raised] {
+        let dark = Palettes.palette(dark: true)
+        #expect(dark.window == RGBA(hex: 0x090909))
+        #expect(dark.page == RGBA(hex: 0x101010))
+        #expect(dark.pane == RGBA(hex: 0x101010))
+        #expect(dark.raised == RGBA(hex: 0x1a1a1a))
+        #expect(dark.primary == RGBA(hex: 0xf3f3f3))
+        #expect(dark.accentFill == RGBA(hex: 0x8cc3ff))
+        #expect(dark.accentLine == RGBA(hex: 0x8cc3ff))
+        // Light is white all through, with the ghost's blue on Send and a deeper one for lines and words.
+        let light = Palettes.palette(dark: false)
+        for layer in [light.window, light.page, light.pane, light.raised] {
             #expect(layer == RGBA(hex: 0xffffff))
         }
-        #expect(ghostLight.primary == RGBA(hex: 0x0b0d12))
-        #expect(ghostLight.accentFill == RGBA(hex: 0x8cc3ff))
-        #expect(ghostLight.onAccent == RGBA(hex: 0x0b0d12))
-        #expect(ghostLight.accentLine == RGBA(hex: 0x146ef5))
-        #expect(ghostLight.accent == RGBA(hex: 0x0f5bd6))
-        #expect(ghostLight.chosen == RGBA(hex: 0xd6e8ff))
-        #expect(ghostLight.chosenRim == RGBA(hex: 0x146ef5))
-        // A colorway keeps the button that acts in its ink and wears its colour small.
-        let obsidianDark = Palettes.palette(.obsidian, dark: true)
-        #expect(obsidianDark.page == RGBA(hex: 0x0f1218))
-        #expect(obsidianDark.window == RGBA(hex: 0x0a0c11))
-        #expect(obsidianDark.primary == RGBA(hex: 0xeef1f7))
-        #expect(obsidianDark.accentFill == obsidianDark.primary)
-        #expect(obsidianDark.accentLine == RGBA(hex: 0x8fb4ff))
-        #expect(obsidianDark.accentTint == RGBA(hex: 0x8fb4ff, alpha: 0.12))
-        let claudeDark = Palettes.palette(.claude, dark: true)
-        #expect(claudeDark.page == RGBA(hex: 0x191817))
-        #expect(claudeDark.pane == RGBA(hex: 0x21201d))
-        #expect(claudeDark.raised == RGBA(hex: 0x2a2825))
-        #expect(claudeDark.primary == RGBA(hex: 0xd97757))
-        #expect(claudeDark.accentTint == RGBA(hex: 0xe3896b, alpha: 0.12))
-        #expect(claudeDark.codeText == RGBA(hex: 0xdfdacf))
-        // Status colours are Ghost's in every theme but a classic, which wears its own (Gruvbox's
-        // faded green, red and yellow).
-        let gruvboxDark = Palettes.palette(.gruvbox, dark: true)
-        #expect(gruvboxDark.page == RGBA(hex: 0x282828))
-        #expect(gruvboxDark.green == RGBA(hex: 0xb8bb26))
-        #expect(gruvboxDark.amber == RGBA(hex: 0xfabd2f))
-        let gruvboxLight = Palettes.palette(.gruvbox, dark: false)
-        #expect(gruvboxLight.page == RGBA(hex: 0xfbf1c7))
-        #expect(gruvboxLight.red == RGBA(hex: 0x9d0006))
-        for palette in Palettes.all where palette.theme != .gruvbox {
-            let base = Palettes.palette(.aura, dark: palette.isDark)
-            #expect(palette.green == base.green)
-            #expect(palette.red == base.red)
-            #expect(palette.amber == base.amber)
-            #expect(palette.redTint == base.redTint)
-            // As a dot they are Ghost's too, but on Bone's cream, where they are a step deeper.
-            guard palette.theme != .bone || palette.isDark else { continue }
-            #expect(palette.greenLine == base.greenLine)
-            #expect(palette.redLine == base.redLine)
-            #expect(palette.amberLine == base.amberLine)
-        }
-        #expect(ghostLight.greenLine == RGBA(hex: 0x0f9548))
-        #expect(Palettes.palette(.bone, dark: false).greenLine == RGBA(hex: 0x0d8541))
-        // The brand plate is set once, in dark; light keeps Ghost's.
-        #expect(Palettes.palette(.codex, dark: true).brandPlate == RGBA(hex: 0x20252c))
-        #expect(Palettes.palette(.codex, dark: false).brandPlate == RGBA(hex: 0x1f2329))
+        #expect(light.primary == RGBA(hex: 0x0d0d0d))
+        #expect(light.accentFill == RGBA(hex: 0x8cc3ff))
+        #expect(light.onAccent == RGBA(hex: 0x0d0d0d))
+        #expect(light.accentLine == RGBA(hex: 0x146ef5))
+        #expect(light.accent == RGBA(hex: 0x0f5bd6))
+        #expect(light.greenLine == RGBA(hex: 0x0f9548))
     }
 
-    @Test("is white in light in every theme but the two that are cream on purpose")
-    func white() {
-        for palette in Palettes.all where !palette.isDark && ![.bone, .gruvbox].contains(palette.theme) {
-            #expect(palette.page == RGBA(hex: 0xffffff), "\(palette.theme.name)")
-            #expect(palette.pane == RGBA(hex: 0xffffff), "\(palette.theme.name)")
-            // The window under a sheet carries the least breath of the theme's hue, or none.
-            #expect(palette.window.luminance > 0.93, "\(palette.theme.name)")
+    @Test("draws its layers, inks and lines in plain greys")
+    func greys() {
+        for palette in Palettes.all {
+            let greys: [(String, RGBA)] = [
+                ("window", palette.window), ("page", palette.page), ("pane", palette.pane),
+                ("raised", palette.raised), ("card", palette.card), ("row", palette.row),
+                ("surface1", palette.surface1), ("surface2", palette.surface2),
+                ("surface3", palette.surface3), ("surface4", palette.surface4),
+                ("overlay", palette.overlay), ("line", palette.line), ("lineStrong", palette.lineStrong),
+                ("rim", palette.rim), ("rimStrong", palette.rimStrong),
+                ("fg1", palette.fg1), ("fg2", palette.fg2), ("fg3", palette.fg3), ("fg4", palette.fg4),
+                ("primary", palette.primary), ("chosen", palette.chosen), ("hover", palette.hover),
+                ("inkControl", palette.inkControl), ("paper", palette.paper),
+                ("codeBackground", palette.codeBackground), ("switchOn", palette.switchOn),
+            ]
+            for (name, grey) in greys {
+                #expect(grey.r == grey.g && grey.g == grey.b, "\(name) \(palette.isDark ? "dark" : "light"): \(grey)")
+            }
         }
     }
 
-    @Test("draws the ghost in its own blue in every theme")
+    @Test("draws the ghost in its own blue in both")
     func ghost() {
-        for palette in Palettes.all {
-            #expect(palette.ghost == RGBA(hex: 0x8cc3ff), "\(palette.theme.name)")
-        }
+        for palette in Palettes.all { #expect(palette.ghost == RGBA(hex: 0x8cc3ff)) }
     }
 
-    @Test("cuts a card, a row and a switch for the phone from each theme")
+    @Test("cuts a row and a switch for the phone")
     func surfaces() {
-        let dark = Palettes.palette(.aura, dark: true)
-        #expect(dark.card == dark.inkCard)
-        #expect(dark.cardEdge == dark.rim)
-        #expect(dark.row == dark.raised)
-        #expect(dark.switchOn == dark.accentLine)
-        let light = Palettes.palette(.aura, dark: false)
-        #expect(light.card == RGBA(hex: 0xffffff))
-        #expect(light.cardEdge == light.line)
-        #expect(light.row == light.surface3)
-        #expect(light.switchOn == RGBA(hex: 0x146ef5))
-        // An accent near white would swallow the knob: these two take a grey.
-        let greys = Palettes.all.filter { $0.switchOn != $0.accentLine }
-        #expect(greys.map(\.theme) == [ThemeID.void, ThemeID.grok])
+        let dark = Palettes.palette(dark: true)
+        #expect(dark.card == RGBA(hex: 0xffffff, alpha: 0.03))
+        #expect(dark.row == RGBA(hex: 0x171717))
+        // The ink is near white, which would swallow the knob.
+        #expect(dark.switchOn == dark.fg3)
+        let light = Palettes.palette(dark: false)
+        #expect(light.card == RGBA(hex: 0x000000, alpha: 0.025))
+        #expect(light.row == RGBA(hex: 0xf9f9f9))
+        #expect(light.switchOn == light.primary)
         for palette in Palettes.all {
-            #expect(palette.switchOn.contrast(with: RGBA(hex: 0xffffff)) >= 1.6, "\(palette.theme.name)")
+            #expect(palette.switchOn.contrast(with: RGBA(hex: 0xffffff)) >= 1.6)
         }
     }
 
     @Test("sets the paper as the desktop's sent message")
     func paper() {
         for palette in Palettes.all {
-            // A wash of the accent over the pane, fainter on a light one, with the ink for the words.
-            let share = palette.isDark ? 0.15 : 0.11
-            #expect(palette.paper == palette.accentLine.mixed(share, into: palette.pane).quantized)
+            // The ink mixed into the pane, a little less of it in light, with the ink for the words.
+            let share = palette.isDark ? 0.065 : 0.045
+            #expect(palette.paper == palette.fg1.mixed(share, into: palette.pane).quantized)
             #expect(palette.onPaper == palette.fg1)
         }
     }
 
-    @Test("keeps the ink ladder's strengths from tokens.css, cut from each theme's own ink")
+    @Test("keeps the ink ladder's strengths from tokens.css")
     func ink() {
-        let dark = Palettes.palette(.claude, dark: true)
-        #expect([dark.inkCard, dark.inkControl, dark.inkSelected, dark.inkHover, dark.inkActive, dark.rim, dark.rimStrong]
-            .map(\.a) == [0.04, 0.06, 0.08, 0.1, 0.16, 0.08, 0.14])
-        // A theme's fills and hairlines are its own ink, not one grey for every theme.
-        #expect(dark.inkCard.opacity(1) == RGBA(hex: 0xf5f1e8))
-        let light = Palettes.palette(.claude, dark: false)
-        #expect([light.inkCard, light.inkControl, light.inkSelected, light.inkHover, light.inkActive, light.rim, light.rimStrong]
-            .map(\.a) == [0.035, 0.05, 0.06, 0.08, 0.12, 0.08, 0.14])
-        #expect(light.inkCard.opacity(1) == RGBA(hex: 0x1f1d1a))
-        // A colorway with a colour cuts them from an ink of that colour, stronger than its text's.
-        #expect(Palettes.palette(.obsidian, dark: true).inkCard == RGBA(hex: 0xbccdf5, alpha: 0.04))
-        #expect(Palettes.palette(.obsidian, dark: true).fg1 == RGBA(hex: 0xeef1f7))
+        func strengths(_ p: Palette) -> [Double] {
+            [p.card, p.inkControl, p.inkHover, p.inkActive, p.chosen, p.rim, p.rimStrong].map(\.a)
+        }
+        #expect(strengths(Palettes.palette(dark: true)) == [0.03, 0.055, 0.09, 0.14, 0.09, 0.075, 0.13])
+        #expect(strengths(Palettes.palette(dark: false)) == [0.025, 0.045, 0.07, 0.1, 0.06, 0.07, 0.12])
     }
 }

@@ -10,7 +10,7 @@ struct NeedsYouWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ghost.needs-you", provider: SnapshotProvider()) { entry in
             NeedsYouView(entry: entry)
-                .containerBackground(for: .widget) { WidgetLook.background(entry.snapshot) }
+                .containerBackground(for: .widget) { WidgetGround(snapshot: entry.snapshot) }
         }
         .configurationDisplayName("Needs you")
         .description("What waits on you and what works on your computers.")
@@ -43,24 +43,30 @@ struct SnapshotProvider: TimelineProvider {
 }
 
 enum WidgetLook {
-    static func palette(_ snapshot: SharedSnapshot) -> Palette {
-        let first = snapshot.computers.first
-        let theme = first?.theme.flatMap(ThemeID.init(rawValue:)) ?? .default
-        return Palettes.palette(theme, dark: first?.dark ?? true)
+    /// The first computer's look, as the app wears it: white until there is one, and as the phone is
+    /// where its system decides.
+    static func palette(_ snapshot: SharedSnapshot, _ scheme: ColorScheme) -> Palette {
+        guard let first = snapshot.computers.first else { return Palettes.palette(dark: false) }
+        return Palettes.palette(dark: first.dark ?? (scheme == .dark))
     }
+}
 
-    static func background(_ snapshot: SharedSnapshot) -> Color {
-        Color(palette(snapshot).window)
-    }
+/// What a widget stands on.
+private struct WidgetGround: View {
+    @Environment(\.colorScheme) private var scheme
+    let snapshot: SharedSnapshot
+
+    var body: some View { Color(WidgetLook.palette(snapshot, scheme).window) }
 }
 
 struct NeedsYouView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.colorScheme) private var scheme
     let entry: SnapshotEntry
 
     var body: some View {
         let snapshot = entry.snapshot
-        let palette = WidgetLook.palette(snapshot)
+        let palette = WidgetLook.palette(snapshot, scheme)
         switch family {
         case .accessoryInline:
             Text(inline(snapshot))
@@ -167,7 +173,7 @@ struct NeedsYouView: View {
             .accessibilityHidden(true)
     }
 
-    /// Something waits for the person: a dot in the theme's accent, as in the app. The words are ink.
+    /// Something waits for the person: a dot in the ghost's blue, as in the app. The words are ink.
     private func waitingDot(_ palette: Palette, size: CGFloat) -> some View {
         Circle().fill(Color(palette.accentLine)).frame(width: size, height: size).widgetAccentable()
     }
@@ -224,6 +230,6 @@ extension SharedSnapshot {
             chats: [
                 .init(id: "c1", title: "Tidy the changelog", agent: "claude-code", state: "asking", updatedAt: 0),
                 .init(id: "c2", title: "Ship the iPhone app", agent: "codex", state: "working", updatedAt: 0),
-            ], theme: ThemeID.default.rawValue, dark: true)
+            ], dark: false)
     ])
 }

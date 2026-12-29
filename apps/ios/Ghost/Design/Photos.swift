@@ -49,7 +49,7 @@ struct PhotoStrip: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: 64, height: 64)
-                        .clipShape(.rect(cornerRadius: 12))
+                        .clipShape(.rect(cornerRadius: 10))
                         .overlay(alignment: .topTrailing) {
                             Button {
                                 withAnimation(.snappy) { photos.removeAll { $0 == photo } }
