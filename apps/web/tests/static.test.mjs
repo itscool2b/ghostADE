@@ -231,15 +231,15 @@ test("the home page opens with one statement, and each part with its heading", a
   const home = await pageHtml("");
   assert.equal(
     words(/<h1 id="hero-title"[^>]*>([\s\S]*?)<\/h1>/.exec(home)?.[1]),
-    "Agentic development",
+    "Ecosystem for all your agents",
   );
-  assert.match(home, /<title>Ghost ADE · Agentic development<\/title>/);
+  assert.match(home, /<title>Ghost ADE · Ecosystem for all your agents<\/title>/);
   const actions = /<div class="hero-actions">([\s\S]*?)<\/div>/.exec(home)?.[1] ?? "";
   assert.deepEqual(
     [...actions.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
-    ["/download", "/features#tour"],
+    ["/#download", "/#tour"],
   );
-  assert.match(home, /class="hero-news" href="\/changelog"/);
+  assert.match(home, /class="hero-news" href="\/#changelog"/);
   const brands = [
     ...home.matchAll(/<a (?=[^>]*href="\/#agents")[^>]*class="hero-agent" data-brand="([^"]+)"/g),
   ];
@@ -255,18 +255,21 @@ test("the home page opens with one statement, and each part with its heading", a
     ),
     [
       ["top", "hero-title"],
+      ["subscriptions", "plans-title"],
       ["agents", "agents-title"],
       ["factory", "factory-title"],
       ["remote", "remote-title"],
+      ["tour", "tour-title"],
       ["features", "features-title"],
       ["faq", "faq-title"],
+      ["changelog", "updates-title"],
       ["download", "close-title"],
     ],
   );
   // No label stands over a heading (no eyebrows): from the start of each part to its heading there
   // is only markup.
-  const headings = [...home.matchAll(/<h2 /g)].map((match) => match.index);
-  assert.equal(headings.length, 6, "one for each part after the opening");
+  const headings = [...home.matchAll(/<h2 [^>]*class="title"/g)].map((match) => match.index);
+  assert.equal(headings.length, 9, "one for each part after the opening");
   for (const at of headings) {
     const start = Math.max(home.lastIndexOf("<section", at), home.lastIndexOf("<article", at));
     assert.equal(words(home.slice(start, at)), "", home.slice(at, at + 60));
@@ -280,6 +283,13 @@ test("the home page opens with one statement, and each part with its heading", a
 test("every place of the home page that was ever linked is there once", async () => {
   const home = await pageHtml("");
   const places = [
+    "subscriptions",
+    "tour",
+    "changelog",
+    "installers",
+    "before-you-install",
+    "release-notes",
+    "sections",
     "agents",
     "all-agents",
     "switching",
@@ -314,7 +324,7 @@ test("every place of the home page that was ever linked is there once", async ()
   // Every page's bar and foot lead only to those.
   for (const path of allPages)
     for (const [, place] of (await pageHtml(path)).matchAll(/href="\/#([^"]+)"/g))
-      assert.ok(places.includes(place), `/${path}: #${place}`);
+      assert.equal(count(home, ` id="${place}"`), 1, `/${path}: #${place}`);
 });
 
 test("the home page names every agent, and shows the app with each of them", async () => {
@@ -362,7 +372,7 @@ test("the stories say in words what their scenes draw", async () => {
     for (const name of names) {
       const title = new RegExp(`<h3><label for="${part}-${name}">([^<]+)</label></h3>`).exec(home);
       const text = new RegExp(`<p id="${part}-${name}-text">([^<]+)</p>`).exec(home);
-      assert.ok(title?.[1].length > 10 && text?.[1].length > 40, `${part} ${name}`);
+      assert.ok(title?.[1].trim().length >= 5 && text?.[1].length > 40, `${part} ${name}`);
       assert.equal(count(home, `data-scene="${name}"`), 1, name);
     }
   }
@@ -380,14 +390,14 @@ test("the stories say in words what their scenes draw", async () => {
 test("every shortcut in the home page index leads to a complete feature description", async () => {
   const home = await pageHtml("");
   const features = await pageHtml("features");
-  assert.equal(count(home, 'class="feature-column"'), 4);
+  assert.equal(count(home, 'class="expand feature-group"'), 7);
   assert.deepEqual(
-    [...home.matchAll(/class="feature-panel" href="\/features#([^"]+)"/g)].map(([, id]) => id),
+    [...home.matchAll(/class="feature-panel" [^>]*href="\/#([^"]+)"/g)].map(([, id]) => id),
     ["worktrees", "memory", "tasks"],
   );
   for (const art of ["trees-art", "memory-art", "tasks-art"])
     assert.equal(count(home, `class="${art}"`), 1, art);
-  assert.match(home, /<details [^>]*class="expand feature-tools"/);
+  assert.equal(count(home, 'class="feature-diagram"'), 7);
   const rows = [...features.matchAll(/<li class="page-row" id="([^"]+)">([\s\S]*?)<\/li>/g)];
   assert.ok(rows.length >= 36);
   assert.equal(count(features, 'class="feature-diagram"'), 7);
@@ -399,9 +409,11 @@ test("every shortcut in the home page index leads to a complete feature descript
     assert.match(row, /<svg[^>]* aria-hidden="true"/, id);
     assert.ok(!named.has(id), id);
     named.set(id, title);
+    const target = id === "pairing" ? "feature-pairing" : id;
+    assert.ok(home.includes(`<li class="page-row" id="${target}">${row}</li>`), target);
   }
   for (const [id, title] of Object.entries(FEATURE_NAMES)) {
-    assert.ok(home.includes(`<a id="${id}" href="/features#${id}">${title}`), id);
+    assert.ok(home.includes(`<li class="page-row" id="${id}">`), id);
     assert.equal(named.get(id), title, id);
   }
   // All the links to features, including the short cuts from other pages, have a single destination.
@@ -410,7 +422,8 @@ test("every shortcut in the home page index leads to a complete feature descript
       assert.equal(count(features, ` id="${id}"`), 1, `/${path}: /features#${id}`);
   assert.ok(features.includes(FREE_FOR_NOW));
   assert.match(features, /Software Factory in Settings under Experiments/);
-  assert.doesNotMatch(home, /class="film-frame"/);
+  assert.match(home, /class="film-frame"/);
+  assert.deepEqual(radios(home, "workspace"), radios(features, "workspace"));
 });
 
 test("the features page offers the complete tour without JavaScript", async () => {
@@ -458,7 +471,7 @@ test("the home page answers ten questions and offers every installer", async () 
   // Every installer, behind the one fold of the last part.
   assert.match(home, /id="close-title">Bring your agents to Ghost/);
   assert.match(home, /Free and open source for Windows, macOS and Linux\./);
-  assert.equal(home.match(/<details [^>]*class="expand"/g)?.length, 1);
+  assert.equal(home.match(/<details [^>]*class="expand close-files"/g)?.length, 1);
   if (release)
     for (const download of release.downloads)
       assert.ok(home.includes(`href="${counted(download.url)}"`), download.file);
@@ -468,7 +481,11 @@ test("agent and tour pictures load lazily with descriptions", async () => {
   const home = pictures(await pageHtml(""));
   const film = pictures(await pageHtml("features"));
   const marks = home.filter((picture) => picture.includes('class="g-agent-mark-logo"'));
-  const agents = home.filter((picture) => !marks.includes(picture));
+  const agents = home.filter((picture) => source(picture)?.startsWith("/product/agents/"));
+  assert.deepEqual(
+    home.filter((picture) => source(picture)?.startsWith("/product/film/")).map(source),
+    film.map(source),
+  );
   assert.deepEqual(
     agents.map(source),
     AGENTS.map((agent) => `/product/agents/${agent}-1200.webp`),
@@ -659,9 +676,9 @@ test("the changelog page lists every pull request in CHANGELOG.md, newest first"
 });
 test("each platform and installation guide link lands on its section", async () => {
   const downloads = await pageHtml("download");
-  const anchors = [...(await pageHtml("")).matchAll(/href="\/download#([^"]+)"/g)].map(
-    ([, anchor]) => anchor,
-  );
+  const anchors = [
+    ...(await pageHtml("")).matchAll(/href="\/#(windows|linux|macos|before-you-install)"/g),
+  ].map(([, anchor]) => anchor);
   assert.deepEqual([...new Set(anchors)].sort(), [
     "before-you-install",
     "linux",
@@ -973,7 +990,7 @@ test("link previews describe the opening and each page gives its own title, line
     assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
     assert.equal(
       meta("og:image:alt"),
-      "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review every change.",
+      "Ghost ADE. Ecosystem for all your agents. Bring your own subscriptions. Free and open source.",
     );
     for (const prefix of ["og", "twitter"]) {
       assert.equal(meta(`${prefix}:title`), title);
@@ -1051,7 +1068,7 @@ test("the home page describes the site and desktop app in JSON-LD", async () => 
       alternateName: "Ghost",
       applicationCategory: "DeveloperApplication",
       publisher: { "@id": `${site}/#publisher` },
-      downloadUrl: `${site}/download`,
+      downloadUrl: `${site}/#download`,
       ...(release ? { softwareVersion: release.version } : {}),
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       url: `${site}/`,

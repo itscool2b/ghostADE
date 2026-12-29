@@ -49,7 +49,7 @@ export function SectionLink({
   ...props
 }: Pick<
   ComponentPropsWithoutRef<"a">,
-  "aria-current" | "className" | "children" | "tabIndex" | "onClick"
+  "aria-current" | "className" | "children" | "tabIndex" | "onClick" | "draggable"
 > & {
   href: string;
 }) {

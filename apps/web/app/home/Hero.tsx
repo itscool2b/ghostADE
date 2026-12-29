@@ -43,7 +43,7 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
  */
 export function DownloadAction() {
   return (
-    <a className="btn btn-primary btn-lg" href="/download" draggable={false}>
+    <SectionLink className="btn btn-primary btn-lg" href="#download" draggable={false}>
       <ForSystem>
         {(platform) => (
           <>
@@ -52,7 +52,7 @@ export function DownloadAction() {
           </>
         )}
       </ForSystem>
-    </a>
+    </SectionLink>
   );
 }
 
@@ -77,31 +77,34 @@ function AgentLink({ id }: { id: AgentBrandId }) {
 export function Hero() {
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
-      <a className="hero-news" href="/changelog">
+      <SectionLink className="hero-news" href="#changelog">
         <span>What’s new in Ghost ADE</span>
         <span className="btn btn-quiet btn-sm">
           Read the changelog <Glyph name="right" />
         </span>
-      </a>
+      </SectionLink>
       <div className="hero-center">
         <div className="hero-copy">
           <h1 id="hero-title" className="hero-title">
-            Agentic
-            <br /> development
+            Ecosystem for
+            <br /> all your agents
           </h1>
           <div className="hero-actions">
             <DownloadAction />
-            <a className="btn btn-lg btn-quiet" href="/features#tour">
+            <SectionLink className="btn btn-lg btn-quiet" href="#tour" draggable={false}>
               Take the tour
-            </a>
+            </SectionLink>
           </div>
         </div>
         <HeroGhost />
         <p className="hero-lines">
-          <span>Run nine coding agents</span> <span>Switch agents mid-chat</span>{" "}
-          <span>Review every change</span>
+          <span>Bring your own subscriptions</span> <span>Switch agents mid-chat</span>{" "}
+          <span>Free and open source</span>
         </p>
-        <p className="hero-mobile">Nine coding agents. One workspace.</p>
+        <p className="hero-mobile">
+          Bring your own subscriptions.
+          <br /> Free and open source.
+        </p>
       </div>
       <div className="hero-brands">
         {LOGOS.map((id) => (

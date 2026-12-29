@@ -172,7 +172,7 @@ html.js .hero-ghost:enabled {
 
 @media (max-width: 1079px) {
   .hero-lines {
-    width: 73%;
+    width: 78%;
   }
   .hero-agent {
     font-size: var(--t-5);

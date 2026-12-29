@@ -19,7 +19,7 @@ import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
 const PREVIEW_ALT =
-  "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review every change.";
+  "Ghost ADE. Ecosystem for all your agents. Bring your own subscriptions. Free and open source.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;

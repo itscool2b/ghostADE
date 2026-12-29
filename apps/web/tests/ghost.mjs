@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { bring, PATIENT, redrawn, settled, toTop, until } from "./page.mjs";
 
-export const PARTS = ["#top", "#agents", "#factory", "#remote", "#features", "#faq", "#download"];
+export const PARTS = [
+  "#top",
+  "#subscriptions",
+  "#agents",
+  "#factory",
+  "#remote",
+  "#tour",
+  "#features",
+  "#faq",
+  "#changelog",
+  "#download",
+];
 export const HERO = "#top .hero-ghost";
 
 export async function ghostComes(page) {

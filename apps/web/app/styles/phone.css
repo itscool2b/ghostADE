@@ -125,7 +125,7 @@
   line-height: var(--l-3);
   visibility: hidden;
 }
-.away .chapter:has(:checked) p {
+.away .chapter:where(:has(:checked)) p {
   visibility: visible;
 }
 .away .chapter-again {

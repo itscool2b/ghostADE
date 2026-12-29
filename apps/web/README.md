@@ -83,6 +83,8 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **The opening** in `app/home/Hero.tsx` places the download and tour beside the animated
   mark. Each of the six agent links selects its preview and opens the picker. On narrow screens
   swipe the row to reach the remaining links.
+- **Subscriptions** at `/#subscriptions` pairs each provider plan with its agent. Swipe the card or
+  use the arrows, then follow the link to select that agent in the preview.
 - **The agent list** in `Agents.tsx` pairs each radio with a picture of that agent in Ghost.
   Selection stays with the reader. Wide and portrait captures keep the chat legible.
   The task and window move into place as the reader scrolls. They share the phone’s
@@ -90,12 +92,14 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **Software Factory and remote access** use `Chapters.tsx` and `scene.tsx`. Their clock in
   `app/motion.ts` pauses offscreen. Without scripts or with reduced motion, each chapter shows
   its result. The phone demo also uses native disclosures for both outcomes without scripts.
-- **The feature guide** shares labels and anchor IDs in `app/feature-names.ts`. The illustrated
-  shortcuts in `app/home/Features.tsx` link straight to rows in `app/pages/features.tsx`.
-  The Tool index groups all 16 shortcuts and opens automatically for links to individual tools.
-  The guide and changelog share the section navigation in `app/pages/rail.tsx`.
-- **The longer tour** at `/features#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
+- **The feature guide** at `/#features` links three illustrated examples to their entries in
+  the directory at `/#sections`. Its 36 entries in seven groups share `app/feature-groups.tsx`
+  with the original `/features` route. Following a link to an entry opens its group.
+- **The longer tour** at `/#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
   to show a working day in eight chapters captured from Ghost.
+- **Changes and downloads** at `/#changelog` and `/#download` use the release catalog. Expanding
+  the archive loads the full history on demand. The original `/changelog` and `/download`
+  routes still work, including when scripts are off.
 - **The ghost** comes from `@ghost/ui`. The opening uses `HeroGhost.tsx` for the pointer and
   keyboard interaction. The product tour uses `Thread.tsx` to move the ghost between
   `data-perch` positions. Other pages use `Roost.tsx`.

@@ -5,17 +5,20 @@ import { FactoryStory } from "../home/FactoryStory";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
 import { Hero } from "../home/Hero";
+import { Plans } from "../home/Plans";
+import { ProductTour } from "../home/ProductTour";
 import { RemoteStory } from "../home/RemoteStory";
 import { AgentSprite } from "../home/Sprite";
+import { Updates } from "../home/Updates";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
 const description =
-  "Plan with Codex, build with Claude Code and review changes in the same chat. Ghost is a free, open source desktop app for Windows, macOS and Linux.";
+  "Bring your own subscriptions and switch between nine coding agents in the same chat. Ghost is free and open source for Windows, macOS and Linux.";
 
 export const meta = () => [
   ...pageMeta({
-    title: "Ghost ADE · Agentic development",
+    title: "Ghost ADE · Ecosystem for all your agents",
     description,
     path: "/",
   }),
@@ -40,7 +43,7 @@ export const meta = () => [
         alternateName: "Ghost",
         applicationCategory: "DeveloperApplication",
         publisher: { "@id": `${SITE}/#publisher` },
-        downloadUrl: `${SITE}/download`,
+        downloadUrl: `${SITE}/#download`,
         ...(catalog.release ? { softwareVersion: catalog.release.version } : {}),
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         url: `${SITE}/`,
@@ -60,11 +63,14 @@ export default function Home() {
     <main id="main" className="home" data-acts="">
       <AgentSprite />
       <Hero />
+      <Plans />
       <Agents />
       <FactoryStory />
       <RemoteStory />
+      <ProductTour wrap />
       <Features />
       <Faq />
+      <Updates />
       <Close />
     </main>
   );

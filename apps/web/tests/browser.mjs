@@ -373,7 +373,7 @@ async function checkBar(page) {
   assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   const product = main.locator("summary").first();
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 17);
   assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
@@ -543,6 +543,34 @@ const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.me
 
 /* -------------------------------------------------------------------------------- the passes */
 
+/** Every product destination on the landing page keeps the same document. */
+async function singlePage(page) {
+  const main = await page.locator("main").elementHandle();
+  for (const [link, hash] of [
+    [".hero-actions .btn-quiet", "tour"],
+    [".hero-actions .btn-primary", "download"],
+    [".hero-news", "changelog"],
+  ]) {
+    await page.locator(link).click();
+    await page.waitForURL(`**/#${hash}`);
+    assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
+  }
+  const all = page.locator(".all-changes > summary");
+  await all.click();
+  await page.locator(".archive-month summary").first().click();
+  assert.ok((await page.locator(".archive-month[open] .change").count()) > 0);
+  await all.click();
+  for (const id of ["codex", "cursor", "grok", "antigravity", "opencode", "claude-code"]) {
+    await page.getByRole("button", { name: "Next subscription" }).click();
+    assert.equal(await page.locator(".pass").getAttribute("data-brand"), id);
+  }
+  await page.getByRole("button", { name: "Previous subscription" }).press("Enter");
+  await page.locator(".plan-live a").click();
+  await roster(page, "opencode");
+  await page.locator(".hero-agent").first().click();
+  await roster(page, "claude-code");
+}
+
 /** Every installer has its link, by its name and to its own counted address. */
 async function installersLinked(page) {
   for (const download of release?.downloads ?? [])
@@ -584,14 +612,11 @@ async function still({ open, base, name }) {
   await page.reload();
   await ready(page);
   // The two-line opening names the platform download and links to the full tour.
-  await page.getByRole("heading", { level: 1, name: "Agentic development" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Ecosystem for all your agents" }).waitFor();
   await toTop(page);
   assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
-  assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/download");
-  assert.equal(
-    await page.locator(".hero-actions .btn-quiet").getAttribute("href"),
-    "/features#tour",
-  );
+  assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/#download");
+  assert.equal(await page.locator(".hero-actions .btn-quiet").getAttribute("href"), "/#tour");
   assert.equal(await page.locator("#faq summary:visible").count(), 10);
   assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
     "Getting started",
@@ -601,6 +626,7 @@ async function still({ open, base, name }) {
   assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
   assert.equal(await page.locator(".close .btn-primary").count(), 1);
   await featureIndex(page);
+  await singlePage(page);
   assert.equal((await page.locator("#trust .faq-item").count()) > 0, true);
   await travel(page);
   await toTop(page);
@@ -682,8 +708,8 @@ async function still({ open, base, name }) {
     "one answer at a time",
   );
   assert.equal(await questions.nth(1).getAttribute("open"), "");
-  await page.locator(".close summary").click();
-  await page.locator(".systems").waitFor();
+  await page.locator(".close-files > summary").click();
+  await page.locator(".close .installers").waitFor();
   await installersLinked(page);
   await settled(page);
   await audit(page, "every installer", ".close");
@@ -790,11 +816,11 @@ async function phone({ open, base, name }) {
   assert.deepEqual(await menu.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   assert.equal(
     await menu.getByRole("link", { name: "Features" }).getAttribute("href"),
-    "/features",
+    "/#features",
   );
   const product = menu.locator("summary").first();
   await product.click();
-  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 17);
   await product.click();
   await page.waitForFunction(() =>
     document
@@ -939,7 +965,10 @@ async function pages({ open, base, name }) {
   }
   await folds.first().locator("summary").press("Enter");
   await footer.getByRole("link", { name: "Features" }).click();
-  await page.waitForURL(`${base}/features`);
+  await page.waitForURL(`${base}/#features`);
+  await ready(page);
+  await page.locator("#features-title").waitFor();
+  await page.goto(`${base}/features`);
   await ready(page);
   await holds("the feature guide");
   await page.locator(".index-menu summary").click();
@@ -1186,7 +1215,7 @@ async function film({ open, base }) {
   const fine = await open({ ...wide, deviceScaleFactor: 2, reducedMotion: "reduce" });
   await Promise.all([
     (async () => {
-      await comeAlive(one.page, `${base}/features`);
+      await comeAlive(one.page, base);
       await filmPlays(one.page);
       await filmFits(one.page, "as it plays");
     })(),
@@ -1224,7 +1253,17 @@ async function sizes({ open, base, name }) {
     await bring(page, "#agents .agents-grid");
     await roster(page);
     assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
-    for (const part of ["agents", "factory", "remote", "features", "faq", "close"])
+    for (const part of [
+      "plans",
+      "agents",
+      "factory",
+      "remote",
+      "tour",
+      "features",
+      "faq",
+      "updates",
+      "close",
+    ])
       await headingClear(page, `#${part}-title`);
     await toTop(page);
     await checkOpening(page);
@@ -1515,8 +1554,12 @@ async function waking({ open, base }) {
       assert.equal(await page.locator("html[data-ready]").count(), 0, "it has no scripts yet");
       const words = release && system !== "none" ? `Download for ${system}` : unnamed;
       const said = drawn.filter((one) => one.startsWith(`${words} `)).length;
-      // Only the body action names the visitor’s platform.
-      assert.equal(said, 1, `${where} says "${words}": ${drawn.join(" | ")}`);
+      // Both the opening and the end offer the detected platform.
+      assert.equal(
+        said,
+        path === "" && release && system !== "none" ? 2 : 1,
+        `${where} says "${words}": ${drawn.join(" | ")}`,
+      );
       come();
       await ready(page);
       await settled(page);
@@ -1647,8 +1690,8 @@ async function scriptless({ open, base }) {
 
   await checkOpening(page);
   await featureIndex(page);
-  await page.locator(".close summary").click();
-  await page.locator(".systems").waitFor();
+  await page.locator(".close-files > summary").click();
+  await page.locator(".close .installers").waitFor();
   await installersLinked(page);
   await resize(page, 390, 844);
   await checkOpening(page);

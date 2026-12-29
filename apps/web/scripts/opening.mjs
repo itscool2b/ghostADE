@@ -94,14 +94,14 @@ export async function socialCard(browser, size) {
     .hero-title { font-size: var(--sp-16); }
     .hero-center { padding: 0; }
     .out { justify-self: center; width: 100%; }
-    .hero-lines { font-size: var(--t-6); line-height: var(--sp-8); width: 64%; }
+    .hero-lines { font-size: var(--t-5); line-height: var(--sp-8); width: 72%; }
     .hero-brands { padding: 0; }
   </style></head><body>
     <header>${lockup}<span>onghost.dev</span></header>
     <main class="hero-center">
-      <h1 class="hero-title">Agentic<br>development</h1>
+      <h1 class="hero-title">Ecosystem for<br>all your agents</h1>
       ${ghost}
-      <p class="hero-lines"><span>Run nine coding agents</span><span>Switch agents mid-chat</span><span>Review every change</span></p>
+      <p class="hero-lines"><span>Bring your own subscriptions</span><span>Switch agents mid-chat</span><span>Free and open source</span></p>
     </main>
     <footer class="hero-brands">${marks.join("")}</footer>
   </body></html>`;
