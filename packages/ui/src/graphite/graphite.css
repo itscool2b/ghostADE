@@ -959,7 +959,9 @@
   .g-ghost-cap {
     fill: currentColor;
     stroke: var(--g-ghost-ground, Canvas);
-    stroke-width: 68;
+    /* Wide enough to meet itself in the opening, and round, or the brim's corners leave spikes. */
+    stroke-width: 76;
+    stroke-linejoin: round;
     paint-order: stroke;
   }
 
