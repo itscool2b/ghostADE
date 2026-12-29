@@ -120,7 +120,7 @@ async fn what_the_session_loaded_reaches_its_lists() {
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
     let mut lists = rig.manager.lists(&chat.id).await.unwrap();
-    for _ in 0..50 {
+    for _ in 0..1000 {
         if lists.loaded.is_some() {
             break;
         }

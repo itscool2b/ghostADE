@@ -119,11 +119,11 @@ that somebody holds while they do either runs there. `src-tauri/src/watchdog.rs`
 ## Ghost's log
 
 `logs/ghost.log` in the data folder holds the few moments worth looking up when somebody says that
-Ghost hung: when it started, when saving was slow or paused, what a quit or an update waited for and
-for how long, when the window did not answer. It is one JSON object a line with times in UTC, turned
-over at 1 MiB, three files kept. It never leaves the computer. It holds kinds, times and counts and
-nothing else: an entry is made of words written in the program and of numbers, so a title, a path or a
-message has no way in (`crates/ghost-core/src/journal.rs`).
+Ghost hung: when it started and in which version, when saving was slow or paused, what a quit or an
+update waited for and for how long, when the window did not answer. It is one JSON object a line with
+times in UTC, turned over at 1 MiB, three files kept. It never leaves the computer. It holds kinds,
+times and counts and nothing else: an entry is made of words written in the program and of numbers,
+so a title, a path or a message has no way in (`crates/ghost-core/src/journal.rs`).
 
 ## Settings switches
 

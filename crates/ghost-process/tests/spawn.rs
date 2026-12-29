@@ -25,14 +25,15 @@ fn spawner() -> Arc<Spawner> {
     Spawner::new(LeftoverRegistry::disabled(), Handle::current())
 }
 
-/// Every record of a log file, once its exit note is there.
+/// Every record of a log file, once its exit note is there and it holds `count` of them. The exit and
+/// what the process said come from two tasks: on a busy machine the exit is on the disk first, and a
+/// read right after it misses the rest.
 #[cfg(test)]
-async fn log_records(path: &Path) -> Vec<serde_json::Value> {
+async fn log_records(path: &Path, count: usize) -> Vec<serde_json::Value> {
     let deadline = tokio::time::Instant::now() + STARTUP;
     loop {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && text.contains("\"exit\"")
-        {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        if text.contains("\"exit\"") && text.ends_with('\n') && text.lines().count() >= count {
             return text
                 .lines()
                 .map(|line| serde_json::from_str(line).expect("a JSON record"))
@@ -40,7 +41,7 @@ async fn log_records(path: &Path) -> Vec<serde_json::Value> {
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "no exit note in {}",
+            "not all {count} records in {}: {text}",
             path.display()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -166,7 +167,8 @@ async fn no_env_values_in_logs() {
     );
     assert_eq!(process.control.exited().await.code, Some(0));
     drop(process);
-    let records = log_records(&path).await;
+    // The spawn, the line that was sent, the two that came back and the exit.
+    let records = log_records(&path, 5).await;
     let text = std::fs::read_to_string(&path).expect("log");
     assert!(!text.contains("never-logged"), "{text}");
     let spawn = &records[0]["note"]["spawn"];
@@ -230,7 +232,8 @@ async fn noise_lines_are_dropped() {
     );
     process.control.exited().await;
     drop(process);
-    let records = log_records(&path).await;
+    // The spawn, two lines, the noise beside each and the exit.
+    let records = log_records(&path, 6).await;
     let noise: Vec<u64> = records
         .iter()
         .filter_map(|record| record["note"]["noise"]["bytes"].as_u64())

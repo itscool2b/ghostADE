@@ -739,7 +739,7 @@ async fn a_reopened_chat_names_its_access_and_keeps_a_change_for_its_next_start(
     // machine the placeholder came first and the test read it.
     let saved = ["default", "acceptEdits", "bypassPermissions"];
     let mut lists = rig.manager.lists(&chat.id).await.unwrap();
-    for _ in 0..600 {
+    for _ in 0..4000 {
         if access_values(&lists) == saved {
             break;
         }

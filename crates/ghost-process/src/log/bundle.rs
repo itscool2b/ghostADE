@@ -11,7 +11,8 @@ impl LogFactory {
     /// Reads at most the last MiB of the newest spawn's current log. Only complete JSON records
     /// are included, redacted again with the current environment's known secret literals.
     /// No renderer-supplied path, vendor configuration, credential file or network is accessed.
-    pub async fn debug_bundle(&self, chat_id: &str) -> io::Result<String> {
+    /// It opens with `version`, the running app's: a release's number is not this crate's.
+    pub async fn debug_bundle(&self, version: &str, chat_id: &str) -> io::Result<String> {
         if !is_plain_name(chat_id) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -19,17 +20,16 @@ impl LogFactory {
             ));
         }
         let factory = self.clone();
-        let chat_id = chat_id.to_owned();
+        let (version, chat_id) = (version.to_owned(), chat_id.to_owned());
         self.rt
-            .spawn_blocking(move || factory.bundle(&chat_id))
+            .spawn_blocking(move || factory.bundle(&version, &chat_id))
             .await
             .map_err(io::Error::other)?
     }
 
-    fn bundle(&self, chat_id: &str) -> io::Result<String> {
+    fn bundle(&self, version: &str, chat_id: &str) -> io::Result<String> {
         let mut output = format!(
-            "Ghost debug bundle v1\nApp: {}\nPlatform: {} / {}\nScope: newest saved protocol log; last 1 MiB; complete records only.\nTokens are redacted. Messages, code and local paths may remain. Review before sharing.\n\n",
-            env!("CARGO_PKG_VERSION"),
+            "Ghost debug bundle v1\nApp: {version}\nPlatform: {} / {}\nScope: newest saved protocol log; last 1 MiB; complete records only.\nTokens are redacted. Messages, code and local paths may remain. Review before sharing.\n\n",
             std::env::consts::OS,
             std::env::consts::ARCH
         );
@@ -161,22 +161,26 @@ not JSON
             std::sync::Arc::new(Redactor::standard()),
             tokio::runtime::Handle::current(),
         );
-        let result = factory.debug_bundle("chat").await.unwrap();
+        let result = factory.debug_bundle("7.8.9", "chat").await.unwrap();
+        assert!(
+            result.starts_with("Ghost debug bundle v1\nApp: 7.8.9\n"),
+            "{result}"
+        );
         assert!(result.contains("\"safe\":true"));
         assert!(!result.contains("DO NOT READ"));
         let mut large = b"{\"old\":true}\n".to_vec();
         large.extend(vec![b' '; MAX_BYTES as usize]);
         large.extend_from_slice(b"\n{\"newest\":true}\n");
         std::fs::write(dir.join(&name), large).unwrap();
-        let bounded = factory.debug_bundle("chat").await.unwrap();
+        let bounded = factory.debug_bundle("7.8.9", "chat").await.unwrap();
         assert!(!bounded.contains("\"old\""));
         assert!(bounded.contains("\"newest\":true"));
         assert!(bounded.contains("Earlier log bytes omitted"));
         assert!(bounded.len() < MAX_BYTES as usize + 1024);
-        assert!(factory.debug_bundle("../outside").await.is_err());
+        assert!(factory.debug_bundle("7.8.9", "../outside").await.is_err());
         assert!(
             factory
-                .debug_bundle("missing")
+                .debug_bundle("7.8.9", "missing")
                 .await
                 .unwrap()
                 .contains("No saved")
@@ -185,7 +189,7 @@ not JSON
         {
             std::fs::remove_file(dir.join(&name)).unwrap();
             std::os::unix::fs::symlink(dir.join("vendor.jsonl"), dir.join(&name)).unwrap();
-            assert!(factory.debug_bundle("chat").await.is_err());
+            assert!(factory.debug_bundle("7.8.9", "chat").await.is_err());
         }
     }
 }

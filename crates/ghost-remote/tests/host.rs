@@ -6857,7 +6857,7 @@ async fn a_notification_waits_for_a_relay_that_says_it_sends_them() {
             json!({ "id": frame["id"], "ok": true, "status": 200, "drop": false })
         ))
         .await;
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if rig.service.status().devices[0].last_push.is_some() {
             break;
         }
@@ -7018,7 +7018,7 @@ async fn apples_refusal_forgets_an_address_only_while_it_is_the_one_kept() {
             json!({ "id": frame["id"], "ok": false, "status": 400, "reason": "BadDeviceToken", "drop": true })
         ))
         .await;
-    for _ in 0..100 {
+    for _ in 0..1000 {
         if !rig.service.status().devices[0].notifications {
             break;
         }
@@ -7675,7 +7675,7 @@ async fn plan_when(
     rig: &Rig,
     ready: impl Fn(&ghost_protocol::remote::RemotePlan) -> bool,
 ) -> ghost_protocol::remote::RemotePlan {
-    for _ in 0..200 {
+    for _ in 0..2000 {
         if let Some(plan) = rig.service.status().plan.filter(|plan| ready(plan)) {
             return plan;
         }

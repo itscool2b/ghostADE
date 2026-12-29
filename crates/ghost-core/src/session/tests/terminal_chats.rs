@@ -421,7 +421,7 @@ async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
 
 /// Waits until the chat can open its terminal again: the last one has finished ending.
 async fn reopened(rig: &Rig, chat: &str) -> TerminalOpened {
-    for _ in 0..200 {
+    for _ in 0..2000 {
         if let Ok(opened) = rig.manager.open_terminal(chat).await {
             return opened;
         }
