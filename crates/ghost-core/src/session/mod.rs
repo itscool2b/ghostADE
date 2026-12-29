@@ -1496,11 +1496,16 @@ impl SessionManager {
         if !self.chats().await?.iter().any(|chat| chat.id == chat_id) {
             return Err(SessionError::ChatNotFound(chat_id.to_owned()));
         }
-        self.deps().logs.debug_bundle(chat_id).await.map_err(|_| {
-            SessionError::StorageUnavailable(
-                "The protocol log could not be read safely. Check its local permissions.".into(),
-            )
-        })
+        let deps = self.deps();
+        deps.logs
+            .debug_bundle(&deps.app_version, chat_id)
+            .await
+            .map_err(|_| {
+                SessionError::StorageUnavailable(
+                    "The protocol log could not be read safely. Check its local permissions."
+                        .into(),
+                )
+            })
     }
 
     /// What a chat whose agent has never started begins with (Settings' General page). A chat's

@@ -61,6 +61,9 @@ struct Rig {
     statuses: Arc<Statuses>,
 }
 
+/// The version of the app over these sessions: a release's, never this crate's own number.
+const APP_VERSION: &str = "7.8.9";
+
 fn launch() -> LaunchSpec {
     LaunchSpec {
         label: "fake agent".into(),
@@ -199,7 +202,7 @@ fn rig_from_store(
             logs,
             redactor,
             device_id: "device".into(),
-            app_version: "0.1.0".into(),
+            app_version: APP_VERSION.into(),
             limits: RIG_LIMITS
                 .with(std::cell::Cell::get)
                 .unwrap_or(ManagerLimits::STANDARD),
@@ -960,6 +963,33 @@ async fn read_blob(rig: &Rig, chat: &str, sha256: &str) -> Result<String, Sessio
             return Ok(text);
         }
     }
+}
+
+/// Copy debug bundle, in a chat's menu: what is pasted into a bug report opens with the version of
+/// the app that runs, and only this profile's chats have one.
+#[tokio::test]
+async fn a_debug_bundle_opens_with_the_running_apps_version() {
+    let rig = rig(vec![], WriterConfig::STANDARD, Knobs::STANDARD);
+    let chat = rig
+        .store
+        .create_chat(NewChat {
+            agent_host: Default::default(),
+            agent_id: "mock".into(),
+            folder: rig.folder.clone(),
+            device_id: "device".into(),
+            now: 1,
+        })
+        .await
+        .expect("chat");
+    let bundle = rig.manager.debug_bundle(&chat.id).await.expect("bundle");
+    assert!(
+        bundle.starts_with("Ghost debug bundle v1\nApp: 7.8.9\n"),
+        "{bundle}"
+    );
+    assert!(matches!(
+        rig.manager.debug_bundle("another").await,
+        Err(SessionError::ChatNotFound(_))
+    ));
 }
 
 /// S8 and 7.1 `chat_blob`: while saving is paused, a blob whose `PutBlob` still waits in the actor's
