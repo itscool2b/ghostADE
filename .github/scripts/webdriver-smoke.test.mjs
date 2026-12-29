@@ -253,9 +253,34 @@ test("an unselected Demo radio stops before chat creation and retains native-win
 test("resizes the native window only when its driver advertises support", async () => {
   const { driver, calls } = scenarioDriver();
   driver.capabilities = { setWindowRect: true };
+  const script = driver.script;
+  let ready = false;
+  driver.script = async (...args) => {
+    if (!ready) {
+      assert.match(args[0], /data-opening/);
+      assert.match(args[0], /\.setup-shell/);
+      assert(!calls.some(({ method }) => method === "POST"));
+      ready = true;
+      return false;
+    }
+    return script(...args);
+  };
   await exerciseApp(driver, "owned", async () => {});
+  const mounted = calls.findIndex((call) => call.script?.includes("data-opening"));
+  assert(mounted >= 0 && mounted < calls.findIndex((call) => call.path === "/window"));
   assert.deepEqual(calls.find((call) => call.path === "/window/rect").body, {
     width: 1200,
     height: 900,
+  });
+});
+
+test("a transport timeout identifies the command without disclosing its session", async () => {
+  const driver = new WebDriver("http://127.0.0.1:1234");
+  driver.session = "temporary-session";
+  driver.request = async () => {
+    throw new DOMException("request aborted", "TimeoutError");
+  };
+  await assert.rejects(driver.command("POST", "/window/rect", {}), {
+    message: "WebDriver timed out during POST /window/rect",
   });
 });

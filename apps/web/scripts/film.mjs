@@ -49,7 +49,8 @@ const SIDE = box(0, 0, CHAT, HEIGHT);
 const NOTE = "Show it under the button, with the version.";
 const COMMENT = "Round it to whole megabytes.";
 const VARIABLE = ["RELEASES_URL", "https://releases.cadence.example"];
-const COMMAND = "theme";
+// A trailing space alone changes no pixels. Capture it with the first letter of the next word.
+const COMMAND = ["n", "e", "w", " c", "h", "a", "t"];
 
 /** Which chapters one browser takes, so that several can work through the day at the same time. */
 const SHIFTS = [
@@ -719,7 +720,7 @@ async function work(day) {
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });
 
-  // A word typed in the palette finds the themes, and Settings opens on them.
+  // Find the New chat command, then inspect the agents available for the next task.
   open("appearance", reviewed);
   await mark("search", button("Search"));
   await button("Search").click();
@@ -729,67 +730,34 @@ async function work(day) {
   await wait(500);
   const asked = async () => ({ ...(await piece(palette)), over: await scrim(palette) });
   await see({ palette: await asked() });
-  const typed = ["palette", ...Array.from(COMMAND, (_, at) => `palette-${at + 1}`)];
-  for (const [at, letter] of Array.from(COMMAND).entries()) {
-    await page.keyboard.press(letter);
+  const typed = ["palette", ...COMMAND.map((_, at) => `palette-${at + 1}`)];
+  for (const [at, letter] of COMMAND.entries()) {
+    await page.keyboard.type(letter);
     await wait(400);
     await see({ [typed[at + 1]]: await asked() }, { gone: [typed[at]] });
   }
   await mark("command", palette.getByRole("option", { selected: true }));
   await page.keyboard.press("Enter");
-  const gallery = page.getByTestId("settings-themes");
-  await gallery.waitFor();
-  await page.locator('[data-setting="Theme"][data-found]').waitFor();
-  await page.locator("[data-found]").waitFor({ state: "detached" });
-  await page.evaluate(() => document.activeElement?.blur());
+  const choose = page.getByTestId("new-chat-agent").locator("summary");
+  await choose.waitFor();
+  await away();
   await wait(500);
   const all = box(0, 0, WIDTH, HEIGHT);
-  await see({ settings: all }, { gone: typed });
+  await see({ "new-chat": all }, { gone: typed });
 
-  // The drawing over the tiles wears the one the pointer is on. Chosen, the whole window does.
-  const tile = (theme) => page.getByTestId(`theme-${theme}`);
-  const drawing = async () => whole(await page.locator(".theme-preview").boundingBox());
-  const point = async (theme, gone = []) => {
-    await mark(theme, tile(theme));
-    await tile(theme).hover();
-    await wait(300);
-    const taken = {
-      [`${theme}-drawn`]: await drawing(),
-      [`${theme}-tile`]: whole(await tile(theme).boundingBox()),
-    };
-    await see(taken, { gone });
-    return Object.keys(taken);
-  };
-  const claude = await point("claude");
-  const gruvbox = await point("gruvbox", claude);
-  const orchid = await point("orchid", gruvbox);
-  const bone = await point("bone", orchid);
-  await tile("bone").click();
-  await page.locator('html[data-palette="bone"][data-theme="light"]').waitFor();
-  await wait(900);
-  await see({ bone: all }, { gone: bone });
-  if (upright) await gallery.evaluate(toItsTop);
-  await still();
-  await point("aura");
+  await mark("choose-agent", choose);
+  await choose.click();
+  await page.locator(".new-chat-agent-search input").waitFor();
+  await away();
+  await wait(500);
+  // This last frame fills the window, so it doubles as the chapter's static picture.
+  if (upright) await still();
+  else await see({ "still-appearance": all }, { gone: ["new-chat"] });
 }
-
-/** Whatever an element is scrolled in goes to its top. */
-const toItsTop = (node) => {
-  for (let up = node; up; up = up.parentElement) up.scrollTop = 0;
-};
 
 /** What lies between the window and what stands over it. */
 const scrim = (dialog) =>
   dialog.evaluate((node) => getComputedStyle(node, "::backdrop").backgroundColor);
-
-/** The whole points an element lies in. */
-const whole = ({ x, y, width, height }) =>
-  box(
-    Math.floor(x),
-    Math.floor(y),
-    Math.ceil(x + width) - Math.floor(x),
-    Math.ceil(y + height) - Math.floor(y),
-  );
 
 // ------------------------------------------------------------------------------ the pictures
 

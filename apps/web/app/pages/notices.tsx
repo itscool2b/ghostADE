@@ -19,7 +19,7 @@ export default function Notices() {
   return (
     <Page
       title="Third-party notices."
-      lead="The open source software this website is built with, and the licenses it comes under. The app lists its own in Settings, About."
+      lead="Licenses for this website’s dependencies. For software bundled with Ghost, open About in Settings."
     >
       <article className="prose">
         <pre className="notices">{text}</pre>

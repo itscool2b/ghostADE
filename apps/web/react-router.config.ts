@@ -3,6 +3,7 @@ export default {
   ssr: false,
   prerender: [
     "/",
+    "/features",
     "/download",
     "/privacy",
     "/terms",

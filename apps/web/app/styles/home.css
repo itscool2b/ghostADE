@@ -1,294 +1,328 @@
-/*
- * The home page. White, one flat blue ghost, large, plain statements and a lot of air. Every part is
- * whole in the printed page. What follows the scroll runs on the browser's own scroll timelines, off
- * the main thread; without them, without scripts or under reduced motion a part simply stands
- * finished.
- */
 .home {
   position: relative;
   overflow-wrap: anywhere;
 }
 
-/* The ghost is the page's thread (home/Thread.tsx, base.css). Over the words of a part: */
-.head-perch {
-  width: 100px;
-  margin-bottom: var(--sp-8);
-}
-@media (max-width: 1023px) {
-  .head-perch {
-    width: 76px;
-  }
-}
-/* ------------------------------------------------------------------------------ the opening */
-
-/*
- * Aside's composition at Aside's size: the statement in one line, one line under it, one button, and
- * the app, as wide as the page's column. It stands on the white page itself, and nothing is behind it
- * but the ghost. On a laptop all of it is seen at once.
- */
+/* Three independent columns keep the mark on the axis of the viewport. */
 .hero {
-  --t-9: clamp(40px, 4.2vw, 56px);
-  /* From the button down to the window: room for as much of the ghost as looks over it. */
-  --fall: clamp(var(--sp-16), 8.9vh, var(--sp-20));
-  /* From the window up to the foot of the statement: the button, the line over it, what is between. */
-  --words: calc(var(--fall) + 106px);
-  /* Half of the window, of which the ghost's places on its edge are a share. */
-  --half: calc(min(100% - 2 * var(--s-gutter), var(--s-max)) / 2);
-  position: relative;
-  /* Under the window there is room for its shade, so none of it falls into the next part. */
-  padding-block: calc(var(--s-nav-h) + clamp(var(--sp-8), 5.6vh, var(--sp-16))) var(--sp-8);
-  overflow-x: clip;
-  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: min(100svh, 1100px);
+  padding-top: var(--s-nav-h);
 }
-.hero-copy {
-  position: relative;
-  z-index: 1;
+.hero-news {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--sp-4);
+  min-height: var(--sp-16);
+  color: var(--s-ink);
+  text-decoration: none;
+  font-size: var(--t-2);
+}
+.hero-news .btn {
+  font-weight: 400;
+  gap: var(--sp-1);
+}
+.hero-news .glyph {
+  width: var(--t-1);
+  transition: translate var(--d-press) var(--s-out);
+}
+.hero-news:hover .btn {
+  background-color: var(--s-quiet-hover);
+}
+.hero-news:hover .glyph {
+  translate: 2px;
+}
+.hero-center {
+  display: grid;
+  grid-template-columns: 40% 20% 40%;
+  align-items: center;
+  padding-block: var(--sp-12) var(--sp-24);
 }
 .hero-title {
+  color: var(--s-ink);
   font-family: var(--s-display);
   font-size: var(--t-9);
-  line-height: var(--l-9);
-  font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-9);
-}
-/* Two sentences in one line; each keeps to itself where there is no room for both. */
-.hero-line {
-  display: inline-block;
-}
-/* "Bring your own subscription.", with a slot the plans roll through (Subscriptions.tsx). */
-.byo {
-  /* On a phone the longest plan's name and the sentence round it keep to the column. */
-  --t-5: min(18px, 4.2vw);
-  /* A space's width before the mark and after the name. */
-  --plan-end: 0.28em;
-  --plan-start: 0.28em;
-  --plan-mark: 0.34em;
-  margin-top: var(--sp-4);
-  color: var(--s-ink);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
-  letter-spacing: var(--s-tracking);
-}
-.byo-slot {
-  display: inline-block;
-  position: relative;
-  white-space: nowrap;
-  padding-left: var(--plan-start);
-}
-.byo-lead {
-  display: inline-block;
-  translate: calc(var(--room, 0em) / -2) 0;
-}
-.byo-rest {
-  display: inline-block;
-  translate: calc(var(--room, 0em) / 2) 0;
-}
-.plan {
-  position: absolute;
-  top: 0;
-  left: var(--plan-start);
-  display: inline-flex;
-  align-items: center;
-  height: var(--l-5);
-  padding-right: var(--plan-end);
-  color: var(--s-ink);
   font-weight: var(--s-heavy);
-  white-space: pre;
-  visibility: hidden;
-  translate: calc(var(--room, 0em) / -2) 0;
-}
-.plan:is([data-now], [data-past]) {
-  visibility: visible;
-}
-/* The maker's own mark on its own plate, as tall as the line's letters (Sprite.tsx, AgentTile). */
-.plan-mark {
-  position: relative;
-  width: 1.1em;
-  height: 1.1em;
-  margin-right: var(--plan-mark);
+  line-height: var(--l-9);
+  letter-spacing: var(--s-tracking-9);
 }
 .hero-actions {
   display: flex;
-  justify-content: center;
-  margin-top: var(--sp-6);
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-8);
 }
-.hero-stage {
-  position: relative;
-  margin-top: var(--fall);
-}
-.hero-window {
-  position: relative;
-  z-index: 1;
-}
-
-/*
- * The ghost of the opening (home/HeroGhost.tsx). It lives behind the window, which hides what is
- * below its upper edge. `--up`, `--peek` and `--out` are how far down or out it is at a place; at the
- * sides of the screen it leans in instead.
- */
 .hero-ghost {
-  --size: clamp(64px, min(8vw, 13vh), 112px);
-  /* Near the window's end, and clear of its round corner. */
-  --end: min(0.77 * var(--half), var(--half) - var(--size) / 2 - var(--sp-5));
-  --down: 0 112%;
-  --peek: 0 61%;
-  --up: 0 33%;
-  --out: 0 -16%;
-  --lean: 0deg;
-  position: absolute;
-  left: calc(50% + var(--end));
-  bottom: 100%;
-  width: var(--size);
-  margin-left: calc(var(--size) / -2);
+  color: var(--s-ghost);
+  width: min(85%, 28svh, 252px);
+  background: none;
+  justify-self: center;
+  border: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
-.hero-ghost > .g-ghost {
-  translate: var(--up);
-  rotate: var(--lean);
+html.js .hero-ghost:enabled {
+  cursor: pointer;
 }
-.hero-ghost[data-pose="down"] > .g-ghost {
-  translate: var(--down);
+.hero-mobile {
+  display: none;
 }
-.hero-ghost[data-pose="peek"] > .g-ghost {
-  translate: var(--peek);
+.hero-lines {
+  justify-self: end;
+  width: 64%;
+  display: grid;
+  gap: var(--sp-2);
+  line-height: var(--l-4);
+  font-size: var(--t-4);
+  letter-spacing: -0.02em;
 }
-.hero-ghost[data-pose="out"] > .g-ghost {
-  translate: var(--out);
+.hero-lines span {
+  display: block;
 }
-.hero-ghost[data-at="west"] {
-  left: calc(50% - var(--end));
+.hero-brands {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--sp-10);
+  gap: var(--sp-3);
 }
-/* Between the button and the window's end. */
-.hero-ghost[data-at="mid"] {
-  left: calc(50% + 0.4 * var(--half));
+.hero-agent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: var(--s-target);
+  font-weight: var(--s-heavy);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  letter-spacing: var(--s-tracking-8);
+  white-space: nowrap;
+  color: var(--s-ink);
+  text-decoration: none;
 }
-.hero-ghost:is([data-at="port"], [data-at="starboard"]) {
-  --down: -112% 0;
-  --up: -34% 0;
-  --lean: 22deg;
-  left: calc(var(--size) / 2);
-  bottom: calc(100% + var(--fall) + 64px - 0.46 * var(--size));
+.hero-agent svg {
+  width: 1.28em;
+  height: 1.28em;
+  filter: grayscale(1) brightness(0.36);
 }
-.hero-ghost[data-at="starboard"] {
-  --down: 112% 0;
-  --up: 36% 0;
-  --lean: -20deg;
-  left: calc(100% - var(--size) / 2);
+.hero-agent[data-brand="opencode"] {
+  font-family: var(--g-mono);
+  font-size: var(--t-5);
+  letter-spacing: var(--s-tracking-9);
 }
-/* Out of the air at the end of the statement, on the line the letters stand on. */
-.hero-ghost[data-at="letters"] {
-  --size: calc(1.3 * var(--t-9));
-  --up: 0 0;
-  left: min(50% + 6.6 * var(--t-9), 100% - var(--size) / 2);
-  bottom: calc(100% + var(--words) + 0.2 * var(--t-9));
+.hero-agent[data-brand="cursor"] {
+  letter-spacing: var(--s-tracking-6);
+}
+.hero-agent[data-brand="antigravity"] {
+  font-weight: 400;
+}
+.hero-agent:is(:hover, :focus-visible) svg {
+  filter: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Out of focus and then sharp, a word at a time, from the first paint: it waits for nothing. */
-  .hero-title .word-in {
-    animation: word-in 1200ms var(--s-out) calc(var(--w) * 90ms + 60ms) backwards;
+  .hero-agent svg {
+    transition:
+      filter var(--d-press) var(--s-out),
+      transform var(--d-swap) var(--s-spring);
   }
-  .hero :is(.byo, .hero-actions) {
-    animation: hero-rise 1000ms var(--s-expo) 420ms backwards;
+  .hero-agent:is(:hover, :focus-visible) svg {
+    transform: translateY(-2px) scale(1.07);
+  }
+  .hero-ghost {
+    transition: scale var(--d-swap) var(--s-spring);
+    animation: ghost-in var(--d-arrive) var(--s-expo);
+  }
+  .hero-ghost:active {
+    scale: 0.92;
+    transition-duration: var(--d-down);
+  }
+  .hero-title,
+  .hero-actions,
+  .hero-lines span {
+    animation: hero-in var(--d-slow) var(--s-expo) backwards;
+  }
+  .hero-actions,
+  .hero-lines span:nth-child(2) {
+    animation-delay: var(--d-down);
+  }
+  .hero-lines span:last-child {
+    animation-delay: var(--d-fast);
+  }
+}
+@keyframes ghost-in {
+  from {
+    transform: translateY(16%) scale(0.78) rotate(-12deg);
+    opacity: 0;
+  }
+}
+@keyframes hero-in {
+  from {
+    transform: translateY(var(--sp-4));
+    opacity: 0;
+  }
+}
+
+@media (max-width: 1079px) {
+  .hero-lines {
+    width: 78%;
+  }
+  .hero-agent {
+    font-size: var(--t-5);
+    gap: var(--sp-1);
+  }
+  .hero-actions .btn {
+    padding-inline: var(--sp-4);
+  }
+}
+@media (min-width: 860px) and (max-width: 959px) {
+  .hero-actions {
+    gap: var(--sp-2);
+  }
+  .hero-actions .btn {
+    padding-inline: var(--sp-3);
+  }
+}
+@media (max-width: 859px) {
+  .hero-center {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    gap: var(--sp-5);
+    padding-block: var(--sp-8);
+  }
+  .hero-copy {
+    display: contents;
+  }
+  .hero-ghost {
+    order: -1;
+    width: clamp(110px, 20svh, 180px);
+    margin-bottom: var(--sp-2);
+  }
+  .hero-title {
+    --t-9: var(--t-hero-mobile);
+    font-size: var(--t-9);
   }
   .hero-actions {
-    animation-delay: 500ms;
+    order: 1;
+    margin-top: var(--sp-2);
+    justify-content: center;
+    width: min(100%, 380px);
   }
-  /* The window rises to its place, and last of all the ghost over it. */
-  .hero-window {
-    animation: hero-window 1300ms var(--s-expo) 340ms backwards;
+  .hero-lines {
+    display: none;
   }
-  .hero-ghost {
-    animation: hero-wait 1300ms step-end backwards;
-  }
-  .hero-ghost > .g-ghost {
-    transition: translate 380ms var(--s-out);
-    animation: hero-ghost 700ms var(--s-spring) 1300ms backwards;
-  }
-  /* Awake, it comes and goes by itself. */
-  [data-thread] .hero-ghost > .g-ghost {
-    animation: none;
-  }
-  .hero-ghost:is([data-pose="peek"], [data-pose="out"], [data-pose="up"]) > .g-ghost {
-    transition: translate 560ms var(--s-spring);
-  }
-  .hero-ghost[data-jump] > .g-ghost {
-    transition: none;
-  }
-  /* The old name goes along with the words beside it; the new one is already where they will be. */
-  .byo :is(.byo-lead, .byo-rest, .plan[data-past]) {
-    transition: translate var(--d-rail) var(--s-glide);
-  }
-  /* They close up once the longer name between them is gone. */
-  .byo[data-closing] :is(.byo-lead, .byo-rest, .plan[data-past]) {
-    transition-delay: var(--d-down);
-  }
-  /* The old name is out of the slot before the new one comes up into it. */
-  .plan[data-now] > span {
-    animation: plan-in var(--d-slow) var(--s-expo) calc(180ms + var(--i, 0) * var(--s-roll))
-      backwards;
-  }
-  .plan[data-past] > span {
-    animation: plan-out var(--d-down) var(--s-swift) both;
-  }
-}
-@keyframes hero-ghost {
-  from {
-    translate: var(--down);
-  }
-}
-/* The window it stands behind is not there yet. HeroGhost.tsx waits for this one's end. */
-@keyframes hero-wait {
-  from {
-    visibility: hidden;
-  }
-}
-@keyframes hero-rise {
-  from {
-    opacity: 0;
-    translate: 0 var(--sp-5);
-  }
-}
-@keyframes hero-window {
-  from {
-    opacity: 0;
-    transform: translateY(var(--sp-40));
-  }
-}
-/* A letter rises into the slot, and leaves the same way. */
-@keyframes plan-in {
-  from {
-    opacity: 0;
-    translate: 0 0.6em;
-  }
-}
-@keyframes plan-out {
-  to {
-    opacity: 0;
-    translate: 0 -0.4em;
-  }
-}
-/*
- * On a phone each sentence of the statement has a line. The ghost is small, leaps no higher than
- * the button's foot, and leans in beside the button.
- */
-@media (max-width: 539px) {
-  .hero {
-    --fall: var(--sp-16);
-  }
-  .hero-line {
+  .hero-mobile {
     display: block;
+    font-size: var(--t-3);
+    line-height: var(--l-3);
+    color: var(--s-soft);
+    letter-spacing: var(--s-tracking-6);
+  }
+  .hero-brands {
+    margin-inline: calc(-1 * var(--s-gutter));
+    padding: var(--sp-7) var(--s-gutter);
+    gap: var(--sp-10);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: var(--s-gutter);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--s-ink) var(--s-gutter),
+      var(--s-ink) calc(100% - var(--s-gutter)),
+      transparent
+    );
+  }
+  .hero-brands::-webkit-scrollbar {
+    display: none;
+  }
+  .hero-agent {
+    scroll-snap-align: start;
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 599px) {
+  .hero-news {
+    gap: var(--sp-3);
+    font-size: var(--t-2);
+  }
+  .hero-news .btn {
+    font-size: inherit;
+    min-height: var(--sp-8);
+    padding-inline: var(--sp-2);
+  }
+  .hero-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .hero-agent[data-brand="opencode"] {
+    font-size: var(--t-4);
+  }
+  .hero-agent svg {
+    width: 1.18em;
+    height: 1.18em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .hero-ghost .g-ghost {
+      animation: ghost-leave linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+@keyframes ghost-leave {
+  to {
+    transform: translate(8%, -22%) rotate(12deg) scale(0.8);
+  }
+}
+@media (max-height: 715px) {
+  .hero-center {
+    padding-block: var(--sp-4);
+    gap: var(--sp-3) 0;
+  }
+  .hero-brands {
+    padding-block: var(--sp-4);
+  }
+}
+@media (max-height: 510px) and (min-width: 600px) and (max-width: 859px) {
+  .hero-center {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    text-align: left;
   }
   .hero-ghost {
-    --size: 58px;
-    --out: 0 -2%;
+    grid-area: 1 / 2 / 4;
+    width: 75%;
   }
-  /* In the middle of what is left between the first sentence and the edge of the screen. */
-  .hero-ghost[data-at="letters"] {
-    --size: min(44px, 11.4vw);
-    left: calc(75% + 1.45 * var(--t-9));
-    bottom: calc(100% + var(--words) + 1.26 * var(--t-9));
+  .hero-brands {
+    margin-inline: 0;
+    padding-inline: 0;
+    mask-image: none;
+    gap: var(--sp-1);
   }
-  .hero-ghost:is([data-at="port"], [data-at="starboard"]) {
-    bottom: calc(100% + var(--fall) + 20px - 0.46 * var(--size));
+  .hero-agent,
+  .hero-agent[data-brand="opencode"] {
+    flex-direction: column;
+    letter-spacing: var(--s-tracking-6);
+    font-size: var(--t-1);
+    min-width: var(--s-target);
+  }
+  .hero-title {
+    font-size: var(--t-7);
+  }
+  .hero-actions {
+    justify-content: start;
   }
 }

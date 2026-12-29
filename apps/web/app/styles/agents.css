@@ -1,89 +1,62 @@
-/*
- * The agents (home/Agents.tsx), as Venice sets the names of those it works for: one statement in the
- * page's largest letters, over one row of windows. The names are solid and never move. The checked
- * radio says whose turn it is: that name is blue, its line stands under the names, and the row has
- * moved its window to the middle, so all of it works without scripts.
- */
+/* A plan stays behind a live conversation. Only the checked radio's turn is visible. */
 .agents {
-  /* Which window stands in the middle. */
-  --at: 0;
   position: relative;
-  /* The room for the shade of the window above it (home.css) is a part of what is between them. */
-  padding-top: calc(var(--s-section) - var(--sp-8));
+  margin-top: var(--s-section);
 }
-/* A link to this part or the next brings it so far up that the shade over it is gone under the bar. */
-.agents,
-.agents + section,
-.agents + section .chapter-anchor {
-  scroll-margin-top: calc(-1 * var(--sp-7));
-}
-.agents:has(.name:nth-child(2) :checked) {
-  --at: 1;
-}
-.agents:has(.name:nth-child(3) :checked) {
-  --at: 2;
-}
-.agents:has(.name:nth-child(4) :checked) {
-  --at: 3;
-}
-.agents:has(.name:nth-child(5) :checked) {
-  --at: 4;
-}
-.agents:has(.name:nth-child(6) :checked) {
-  --at: 5;
-}
-.agents:has(.name:nth-child(7) :checked) {
-  --at: 6;
-}
-.agents:has(.name:nth-child(8) :checked) {
-  --at: 7;
-}
-.agents:has(.name:nth-child(9) :checked) {
-  --at: 8;
-}
-
-.roll {
-  /*
-   * As large as a part's heading, and less in a low window, so the names and the row are seen at once.
-   * No row of names is so full that it breaks elsewhere in the letters that stand in for the page's own.
-   */
-  --t-8: clamp(26px, min(3vw, 4.6vh), 38px);
-  /* The plate under a white mark is the ink of the letters it stands with. */
-  --g-brand-plate: var(--s-ink);
-  color: var(--s-ink);
-  font-family: var(--s-display);
-  font-size: var(--t-8);
-  line-height: var(--l-6);
-  font-weight: var(--s-heavy);
-  font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-8);
-}
-.roll h2 {
-  font: inherit;
-  letter-spacing: inherit;
-  text-wrap: balance;
-}
-/* No line ends with one name on its own. */
-.roll-names {
-  text-wrap: balance;
-}
-.name {
-  /* What is between a mark and its name, and what a name has over the space after it. */
-  --near: 0.17em;
-  --apart: 0.12em;
+.agents-grid {
+  --choices: clamp(288px, 24vw, 376px);
   position: relative;
-  margin-right: var(--apart);
-  white-space: nowrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, calc(var(--choices) / 2));
+  grid-template-rows: 1fr repeat(5, var(--s-target)) 0.6fr;
+  margin-top: var(--sp-12);
+}
+.agents-intro {
+  grid-area: 1 / 2 / 2 / -1;
+  align-self: end;
+  text-wrap: pretty;
+}
+.agents-intro p:last-child {
+  color: var(--s-faint);
+  margin-top: var(--sp-8);
+  margin-bottom: var(--sp-2);
+}
+.agent-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--s-soft);
   cursor: pointer;
+  min-height: var(--s-target);
+  line-height: var(--l-2);
+  border-radius: var(--r-xs);
 }
-/* Its maker's mark, as tall as the capitals and a hair more. */
-.name-mark {
-  position: relative;
-  display: inline-block;
-  width: 0.78em;
-  height: 0.78em;
-  margin-right: var(--near);
-  vertical-align: -0.03em;
+.name-mark,
+:where(.handoff-context, .handoff-answer strong) > svg:where(:not(.glyph)) {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  flex-shrink: 0;
+}
+.name-mark svg {
+  width: 100%;
+  height: 100%;
+}
+.agent-choice:where(:not(:has(:checked), :hover)) svg,
+.agent-preview svg:not(.glyph) {
+  filter: grayscale(1) brightness(0.2);
+}
+.agent-choice:hover,
+.agent-choice:has(:checked) {
+  color: var(--s-ink);
+  font-weight: var(--s-heavy);
+}
+.agent-choice:has(:checked)::after {
+  content: "";
+  width: calc(var(--sp-1) * 1.5);
+  height: calc(var(--sp-1) * 1.5);
+  background: var(--s-mark);
+  border-radius: 50%;
 }
 .agent-tile {
   position: absolute;
@@ -92,205 +65,282 @@
   height: 100%;
   border-radius: 22%;
 }
-.name:has(:checked),
-.name[data-aim] {
-  color: var(--s-mark);
-}
-/* While a hand is on the names, the one under it is the one. */
-.roll-names[data-aimed] .name:not([data-aim]) {
-  color: inherit;
-}
-.name:has(:focus-visible) {
-  border-radius: var(--r-md);
+.agent-choice:has(:focus-visible),
+.agents-grid[data-keys] .agent-choice:has(:focus) {
   outline: 2px solid var(--s-focus);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
-
-/* One cell for all nine lines, as tall as the longest of them. */
-.about {
-  /* It arrives after the names. */
-  --i: 2;
-  display: grid;
-  margin-top: var(--sp-5);
-}
-.about p {
-  --on: 0;
-  grid-area: 1 / 1;
-  max-width: 600px;
-  color: var(--s-soft);
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-  text-wrap: pretty;
+.agent-preview {
+  container-type: inline-size;
+  position: relative;
+  grid-area: 1 / 1 / -1 / 2;
+  margin-right: clamp(var(--sp-10), 9.5vw, var(--sp-40));
+  min-width: 0;
+  color: var(--m-ink);
+  min-height: clamp(436px, 32vw, 500px);
   visibility: hidden;
 }
-/* How it signs in is said first, and in ink. */
-.about b {
-  color: var(--s-ink);
-  font-weight: inherit;
-}
-.agents:has(.name:nth-child(1) :checked) .about p:nth-child(1),
-.agents:has(.name:nth-child(2) :checked) .about p:nth-child(2),
-.agents:has(.name:nth-child(3) :checked) .about p:nth-child(3),
-.agents:has(.name:nth-child(4) :checked) .about p:nth-child(4),
-.agents:has(.name:nth-child(5) :checked) .about p:nth-child(5),
-.agents:has(.name:nth-child(6) :checked) .about p:nth-child(6),
-.agents:has(.name:nth-child(7) :checked) .about p:nth-child(7),
-.agents:has(.name:nth-child(8) :checked) .about p:nth-child(8),
-.agents:has(.name:nth-child(9) :checked) .about p:nth-child(9) {
-  --on: 1;
+.agent-choice:has(:checked) + .agent-preview {
   visibility: visible;
 }
-
-/*
- * From one side of the screen to the other, three windows of it seen at a time. A window is as wide
- * as its pictures were taken for, and less where the screen is narrow or low (the pictures' `sizes`
- * in home/Agents.tsx say the same). Every measure is a multiple of 4px, a whole number of pixels on
- * every screen, so the letters in the pictures stay as sharp as they are.
- */
-.reel {
-  --wide: min(84vw, clamp(420px, 78vh, 600px));
-  --w: var(--wide);
-  --gap: var(--sp-6);
-  --step: calc(var(--w) + var(--gap));
-  position: relative;
-  margin-top: var(--sp-10);
-  /* The windows' shade ends here: none of it falls on the part below. */
-  padding-bottom: var(--sp-8);
-  container-type: inline-size;
-  overflow-x: clip;
-  touch-action: pan-y pinch-zoom;
-}
-.reel-row {
-  --side: calc((100cqw - var(--w)) / 2);
-  display: flex;
-  gap: var(--gap);
-  width: max-content;
-  padding-left: var(--side);
-  transform: translateX(calc(var(--step) * var(--at) * -1));
-}
-/*
- * Safari before 18.2 knows round(), and counts one inside another as nothing: the row stood half a
- * screen to the right. It has the plain measures above, told apart by what came with 18.2.
- */
-@supports (scrollbar-width: thin) and (width: round(down, 1px, 1px)) {
-  .reel {
-    --w: round(down, var(--wide), 4px);
-  }
-  .reel-row {
-    --side: round(down, (100cqw - var(--w)) / 2, 4px);
-  }
-}
-/*
- * The row goes round: before the first window stand the last ones, and after the last the first. Three
- * are enough on each side for the widest screens.
- */
-.agents:not(:has(.name:nth-child(n + 4) :checked)) .reel-window:nth-last-child(-n + 3) {
-  translate: calc(var(--step) * -9) 0;
-}
-.agents:has(.name:nth-child(n + 7) :checked) .reel-window:nth-child(-n + 3) {
-  translate: calc(var(--step) * 9) 0;
-}
-.reel-window {
-  flex: none;
-  width: var(--w);
-  border-radius: var(--r-md);
-  background: var(--m-window);
-  box-shadow: var(--m-pop);
-  cursor: pointer;
-  user-select: none;
-  will-change: transform;
-}
-.reel-window :is(picture, img) {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: inherit;
-}
-.reel[data-dragged] .reel-window {
-  cursor: grabbing;
-}
-/* The ghost sits on the upper edge of the window in the middle, its hem a little over it. */
-.agents-perch {
+.agent-preview::after {
+  content: "";
   position: absolute;
-  z-index: 1;
-  bottom: calc(100% - var(--sp-1));
-  left: calc(50% + var(--w) * 0.24);
-  width: 56px;
+  inset: auto calc(-1 * var(--sp-5)) calc(-1 * var(--sp-10));
+  height: 22%;
+  background: linear-gradient(to bottom, rgb(var(--s-page-k) / 0.01), var(--s-bg) 76%);
+  pointer-events: none;
 }
-
+.handoff-plan,
+.handoff-chat {
+  box-sizing: border-box;
+  position: absolute;
+  background: var(--m-window);
+  border: 1px solid var(--s-line);
+  box-shadow: var(--s-hairline);
+  border-radius: var(--r-md);
+  font-size: var(--t-3);
+  line-height: var(--l-3);
+}
+.handoff-plan {
+  inset: 18% 22% 0 0;
+  padding: 5cqw;
+  padding-top: var(--sp-16);
+}
+.handoff-plan > svg {
+  position: absolute;
+  top: 0;
+  width: var(--sp-16);
+  height: var(--sp-16);
+  translate: 0 -50%;
+}
+.handoff-plan > span {
+  color: var(--s-faint);
+}
+.handoff-plan strong {
+  display: block;
+  margin-top: var(--sp-1);
+  font-weight: var(--s-heavy);
+  font-size: var(--t-6);
+  line-height: var(--l-6);
+  letter-spacing: var(--s-tracking-7);
+}
+.handoff-plan ul {
+  list-style: none;
+  margin: var(--sp-6) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+  color: var(--s-soft);
+}
+.handoff-plan li,
+.handoff-bar,
+.handoff-context,
+.handoff-diff > span,
+.handoff-answer strong,
+.handoff-compose {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.agent-preview .glyph {
+  width: var(--sp-4);
+  height: var(--sp-4);
+  flex-shrink: 0;
+}
+.handoff-chat {
+  --inset: clamp(var(--sp-5), 3.6cqw, var(--sp-10));
+  inset: 0 0 0 auto;
+  padding: var(--sp-5) var(--inset) 0;
+  width: 58%;
+  overflow: hidden;
+}
+.handoff-bar {
+  color: var(--s-soft);
+  margin-inline: calc(var(--sp-4) - var(--inset));
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.handoff-bar .glyph:last-child {
+  margin-left: auto;
+}
+.handoff-context {
+  color: var(--s-soft);
+  margin: var(--sp-7) 0 var(--sp-5);
+  font-size: var(--t-2);
+}
+.handoff-context::after,
+.handoff-context::before {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--s-line);
+}
+.handoff-ask {
+  margin-left: auto;
+  width: fit-content;
+  background: var(--m-fill);
+  border-radius: var(--r-card);
+  padding: var(--sp-2) var(--sp-4);
+}
+.handoff-answer {
+  margin-block: var(--sp-5);
+}
+.handoff-answer strong {
+  margin-bottom: var(--sp-2);
+  font-weight: var(--s-heavy);
+}
+.handoff-answer p {
+  text-wrap: pretty;
+}
+.handoff-diff {
+  margin-top: var(--sp-4);
+  border-radius: var(--r);
+  border: 1px solid var(--m-line);
+  font: var(--t-1) / var(--l-3) var(--g-mono);
+  overflow: hidden;
+}
+.handoff-diff > span {
+  font-family: var(--g-sans);
+  font-size: var(--t-2);
+  color: var(--m-fg-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+.handoff-diff code {
+  display: block;
+  background: var(--m-add-bg);
+  color: var(--m-green);
+  padding: var(--sp-1) var(--sp-3);
+  white-space: pre-wrap;
+}
+.handoff-diff code::before {
+  content: "+";
+  margin-right: var(--sp-3);
+}
+.handoff-compose {
+  justify-content: space-between;
+  border: 1px solid var(--m-line);
+  color: var(--m-fg-3);
+  border-radius: var(--r-card);
+  padding: var(--sp-4);
+}
 @media (prefers-reduced-motion: no-preference) {
-  .name {
-    transition: color var(--d-fast) var(--s-swift);
+  .name-mark {
+    transition: translate var(--d-press) var(--s-expo);
   }
-  /* Not before the first turn: the page as it opens stands still. */
-  .roll-names[data-turned] .name:has(:checked) .name-mark {
-    animation: name-hop var(--d-soft) var(--s-out);
+  .name-mark svg {
+    transition: filter var(--d-press) var(--s-out);
   }
-  /* A line comes up, and the one before it is gone at once. */
-  .about p {
-    opacity: var(--on);
-    translate: 0 calc((1 - var(--on)) * var(--sp-3));
-    transition:
-      opacity calc(var(--on) * var(--d-swap)) var(--s-out),
-      translate calc(var(--on) * var(--d-swap)) var(--s-out);
+  .agent-choice:hover .name-mark {
+    translate: 0 -2px;
   }
-  /* The row is moved by a script (home/reel.ts); without one it finds its own way. */
-  html:not(.js, [data-ready]) .reel-row {
-    transition: transform 800ms var(--s-glide);
+  .agent-choice:has(:checked) + .agent-preview .handoff-plan {
+    translate: calc(var(--arrival, 0) * 18%) 0;
   }
-  /* It rolls in as the reader comes to it. */
-  html[data-ready] .reel[data-reveal] .reel-row {
-    translate: var(--sp-52) 0;
+  .agent-choice:has(:checked) + .agent-preview .handoff-chat {
+    translate: 0 calc(var(--arrival, 0) * 23%);
   }
-  html[data-ready] .reel[data-revealed] .reel-row {
-    translate: none;
-    transition: translate var(--d-arrive) var(--s-expo);
+  .agent-choice:has(:checked) + .agent-preview .handoff-answer {
+    animation: handoff-turn var(--d-rail) var(--s-expo) both;
+  }
+  .agent-choice:has(:checked) + .agent-preview .handoff-diff {
+    animation: handoff-turn var(--d-soft) var(--s-glide) var(--d-fast) both;
   }
 }
-@keyframes name-hop {
-  35% {
-    translate: 0 -0.16em;
-    rotate: -7deg;
+@keyframes handoff-turn {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-3));
   }
 }
-
-@media (max-width: 1023px) {
-  .reel {
-    margin-top: var(--sp-14);
+@container (max-width: 730px) {
+  .handoff-plan {
+    padding-inline: 3.5cqw;
+    padding-top: var(--sp-12);
+    font-size: var(--t-2);
   }
-  .agents-perch {
-    left: auto;
-    right: calc(50% - var(--w) / 2 + var(--sp-6));
+  .handoff-plan strong {
+    font-size: var(--t-5);
   }
-}
-/* A phone has the app's upright windows. */
-@media (max-width: 599px) {
-  .reel {
-    --wide: min(84vw, 62vh);
+  .handoff-plan > svg {
+    width: var(--sp-12);
+    height: var(--sp-12);
   }
-}
-@media (max-width: 743px) {
-  .reel {
-    --gap: var(--sp-3);
-  }
-  .about p {
-    font-size: var(--t-0);
-    line-height: var(--l-0);
+  .handoff-chat {
+    width: 60%;
+    font-size: var(--t-2);
+    line-height: var(--l-2);
   }
 }
-
-/*
- * High contrast has no blue for the name that is chosen, and no shadow for its window: there the
- * name is filled, as what is chosen is, and the window has an edge.
- */
+@media (max-width: 959px) {
+  .agents-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto repeat(3, auto) auto;
+    margin-top: var(--sp-5);
+  }
+  .agents-intro {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  .agents-intro .heading {
+    max-width: var(--s-text);
+    font-size: var(--t-4);
+    line-height: var(--l-4);
+    color: var(--s-soft);
+    font-weight: 400;
+  }
+  .agents-intro p:last-child {
+    margin-top: var(--sp-5);
+    margin-bottom: var(--sp-1);
+  }
+  .agent-preview {
+    grid-area: 5 / 1 / 6 / -1;
+    margin: var(--sp-6) 0 0;
+  }
+  .agent-choice {
+    gap: var(--sp-1);
+    font-size: var(--t-1);
+  }
+  .name-mark {
+    width: var(--sp-4);
+    height: var(--sp-4);
+  }
+}
+@container (max-width: 545px) {
+  .handoff-plan {
+    display: none;
+  }
+  .handoff-chat {
+    width: 100%;
+    --inset: var(--sp-4);
+  }
+  .handoff-context {
+    gap: var(--sp-1);
+    font-size: var(--t-1);
+  }
+  .handoff-diff {
+    font-size: var(--t-1);
+  }
+}
+@media (max-width: 420px) {
+  .agent-choice {
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--sp-14);
+  }
+  .agent-choice:has(:checked)::after {
+    display: none;
+  }
+  .agent-choice:has(:checked) {
+    background: var(--s-stage);
+  }
+}
 @media (forced-colors: active) {
-  .reel-window {
-    outline: 1px solid ButtonBorder;
+  .agent-choice:has(:checked),
+  .handoff-plan,
+  .handoff-chat {
+    outline: 1px solid CanvasText;
   }
-  .name:has(:checked) {
-    border-radius: var(--r-xs);
-    background-color: Highlight;
-    color: HighlightText;
-    forced-color-adjust: none;
+  .agent-preview::after {
+    display: none;
   }
 }

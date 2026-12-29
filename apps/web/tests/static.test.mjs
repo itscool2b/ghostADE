@@ -13,11 +13,22 @@ import {
   LOGO_VIEWBOX,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { counted } from "../app/counted.ts";
+import { directoryId, GROUPS } from "../app/feature-catalog.ts";
+import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
+import { FREE_FOR_NOW } from "../app/remote-access.ts";
 
 const root = new URL("../build/client/", import.meta.url);
 const site = "https://onghost.dev";
-const sitemapPaths = ["", "download", "changelog", "privacy", "terms", "third-party-notices"];
+const sitemapPaths = [
+  "",
+  "features",
+  "download",
+  "changelog",
+  "privacy",
+  "terms",
+  "third-party-notices",
+];
 const indexable = [...sitemapPaths, "plus"];
 const noindex = ["remote", "admin", "plus/done", "404"];
 const allPages = [...indexable, ...noindex];
@@ -79,6 +90,7 @@ test("every built file is one the website Worker accepts", async () => {
 test("public pages are prerendered white, whole without JavaScript", async () => {
   for (const path of [
     "",
+    "features/",
     "download/",
     "privacy/",
     "terms/",
@@ -220,30 +232,45 @@ test("the home page opens with one statement, and each part with its heading", a
   const home = await pageHtml("");
   assert.equal(
     words(/<h1 id="hero-title"[^>]*>([\s\S]*?)<\/h1>/.exec(home)?.[1]),
-    "Many agents. One window.",
+    "Ecosystem for all your agents",
   );
-  assert.match(home, /Bring your own subscription: (?:<!-- -->)?Claude, ChatGPT, Cursor,/);
-  // The parts in their order, each named by its own heading. The one sentence has none.
+  assert.match(home, /<title>Ghost ADE · Ecosystem for all your agents<\/title>/);
+  const actions = /<div class="hero-actions">([\s\S]*?)<\/div>/.exec(home)?.[1] ?? "";
+  assert.deepEqual(
+    [...actions.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
+    ["/#download", "/#tour"],
+  );
+  assert.match(home, /class="hero-news" href="\/#changelog"/);
+  const brands = [
+    ...home.matchAll(/<a (?=[^>]*href="\/#agents")[^>]*class="hero-agent" data-brand="([^"]+)"/g),
+  ];
+  assert.deepEqual(
+    brands.map(([, id]) => id),
+    AGENTS.slice(0, 6),
+  );
+  for (const [, id] of brands) assert.equal(count(home, `id="pick-${id}"`), 1);
+  assert.match(home, /class="[^"]*\bhero-ghost\b/);
   assert.deepEqual(
     [...home.matchAll(/<section [^>]*id="([^"]+)"[^>]*aria-labelledby="([^"]+)"/g)].map(
       ([, id, title]) => [id, title],
     ),
     [
       ["top", "hero-title"],
+      ["subscriptions", "plans-title"],
       ["agents", "agents-title"],
-      ["handoff", "handoff-title"],
       ["factory", "factory-title"],
       ["remote", "remote-title"],
+      ["tour", "tour-title"],
       ["features", "features-title"],
-      ["trust", "trust-title"],
       ["faq", "faq-title"],
+      ["changelog", "updates-title"],
       ["download", "close-title"],
     ],
   );
   // No label stands over a heading (no eyebrows): from the start of each part to its heading there
   // is only markup.
-  const headings = [...home.matchAll(/<h2 /g)].map((match) => match.index);
-  assert.equal(headings.length, 8, "one for each part but the opening and the one sentence");
+  const headings = [...home.matchAll(/<h2 [^>]*class="title"/g)].map((match) => match.index);
+  assert.equal(headings.length, 9, "one for each part after the opening");
   for (const at of headings) {
     const start = Math.max(home.lastIndexOf("<section", at), home.lastIndexOf("<article", at));
     assert.equal(words(home.slice(start, at)), "", home.slice(at, at + 60));
@@ -257,6 +284,13 @@ test("the home page opens with one statement, and each part with its heading", a
 test("every place of the home page that was ever linked is there once", async () => {
   const home = await pageHtml("");
   const places = [
+    "subscriptions",
+    "tour",
+    "changelog",
+    "installers",
+    "before-you-install",
+    "release-notes",
+    "sections",
     "agents",
     "all-agents",
     "switching",
@@ -267,6 +301,10 @@ test("every place of the home page that was ever linked is there once", async ()
     "remote",
     "pairing",
     "features",
+    "coordination",
+    "handoffs",
+    "annotate",
+    "diffs",
     "worktrees",
     "memory",
     "secrets",
@@ -287,42 +325,66 @@ test("every place of the home page that was ever linked is there once", async ()
   // Every page's bar and foot lead only to those.
   for (const path of allPages)
     for (const [, place] of (await pageHtml(path)).matchAll(/href="\/#([^"]+)"/g))
-      assert.ok(places.includes(place), `/${path}: #${place}`);
+      assert.equal(count(home, ` id="${place}"`), 1, `/${path}: #${place}`);
 });
 
-test("the home page names every agent, and shows the app with each of them", async () => {
+test("each agent continues the same plan with a distinct, accessible handoff", async () => {
   const home = await pageHtml("");
-  assert.equal(
-    words(/<div class="roll"[^>]*>([\s\S]*?)<div class="about"[^>]*>/.exec(home)?.[1]),
-    "Ghost runs the agents you already use: Claude Code, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, oh-my-pi, Hermes.",
-  );
-  assert.match(home, /role="radiogroup" aria-label="Agents Ghost runs"/);
-  assert.deepEqual(radios(home, "agent"), { values: AGENTS, chosen: "claude-code" });
-  // Its maker's mark stands before each name, and its window is a label of the same radio.
-  assert.equal(count(home, 'class="name-mark"'), AGENTS.length);
-  for (const agent of AGENTS)
-    assert.equal(count(home, `<label class="reel-window" for="pick-${agent}"`), 1, agent);
-  // Each has a line about it that its name points to.
-  for (const agent of AGENTS) {
-    const line = words(new RegExp(`<p id="agent-${agent}">([\\s\\S]*?)</p>`).exec(home)?.[1] ?? "");
-    assert.ok(line.length > 60, `${agent}: ${line}`);
-    assert.equal(count(home, `aria-describedby="agent-${agent}"`), 1, agent);
+  const section = /<section [^>]*id="agents"[^>]*>([\s\S]*?)<\/section>/.exec(home)?.[1] ?? "";
+  const choices = [...section.matchAll(/<label class="agent-choice"[^>]*>([\s\S]*?)<\/label>/g)];
+  const names = choices.map(([, label]) => words(label));
+  assert.deepEqual(names, [
+    "Claude Code",
+    "Codex",
+    "Cursor",
+    "Grok Build",
+    "OpenCode",
+    "Antigravity",
+    "Pi",
+    "oh-my-pi",
+    "Hermes",
+  ]);
+  assert.match(section, /role="radiogroup" aria-label="Agents Ghost runs"/);
+  assert.deepEqual(radios(section, "agent"), { values: AGENTS, chosen: "claude-code" });
+  assert.equal(count(section, 'class="name-mark"'), AGENTS.length);
+  assert.equal(count(section, '<figure class="agent-preview"'), AGENTS.length);
+  assert.doesNotMatch(section, /<picture|<img|\b(?:themes?|colou?rways?)\b/i);
+  assert.doesNotMatch(home, /\/product\/agents\//);
+  const answers = new Set();
+  for (const [index, agent] of AGENTS.entries()) {
+    const source = agent === "codex" ? "Claude Code" : "Codex";
+    const recipient = names[index];
+    const preview =
+      new RegExp(`<figure class="agent-preview" id="agent-${agent}">([\\s\\S]*?)</figure>`).exec(
+        section,
+      )?.[1] ?? "";
+    assert.ok(choices[index][1].includes(`aria-describedby="agent-${agent}"`), agent);
+    const plan = /class="handoff-plan"[^>]*>([\s\S]*?)<\/div>/.exec(preview)?.[1] ?? "";
+    assert.ok(words(plan).includes(`${source}’s plan`), agent);
+    assert.match(plan, /Bind the shortcut/, agent);
+    assert.ok(preview.includes(`class="handoff-chat" data-brand="${agent}"`), agent);
+    const ask = /class="handoff-ask">([^<]+)<\/p>/.exec(preview)?.[1];
+    const reply = /class="handoff-answer"><strong>([\s\S]*?)<\/strong><p>([^<]+)<\/p>/.exec(
+      preview,
+    );
+    assert.ok(ask && reply, agent);
+    assert.equal(words(reply[1]), recipient, agent);
+    answers.add(reply[2]);
+    assert.match(preview, /class="handoff-diff">[\s\S]*?<code>[^<]+<\/code>/, agent);
+    const caption = /<figcaption[^>]*>([\s\S]*?)<\/figcaption>/.exec(preview)?.[1] ?? "";
+    assert.equal(
+      words(caption),
+      `${recipient} picks up ${source}’s command menu plan. ${ask} ${reply[2]}`,
+      agent,
+    );
   }
+  assert.equal(answers.size, AGENTS.length, "each selection has a different reply");
 });
 
 test("the stories say in words what their scenes draw", async () => {
   const home = await pageHtml("");
-  // Whoever can take the chat's next turn.
-  assert.deepEqual(radios(home, "next").values, [
-    "claude-code",
-    "codex",
-    "cursor",
-    "opencode",
-    "pi",
-  ]);
   // The parts told in chapters: each a radio with its title and a sentence, the first one chosen.
   for (const [part, names] of Object.entries({
-    handoff: ["next", "plan", "limit"],
     factory: ["goal", "routes", "report"],
     remote: ["answer", "pair", "assistant"],
   })) {
@@ -330,21 +392,104 @@ test("the stories say in words what their scenes draw", async () => {
     for (const name of names) {
       const title = new RegExp(`<h3><label for="${part}-${name}">([^<]+)</label></h3>`).exec(home);
       const text = new RegExp(`<p id="${part}-${name}-text">([^<]+)</p>`).exec(home);
-      assert.ok(title?.[1].length > 10 && text?.[1].length > 40, `${part} ${name}`);
+      assert.ok(title?.[1].trim().length >= 5 && text?.[1].length > 40, `${part} ${name}`);
       assert.equal(count(home, `data-scene="${name}"`), 1, name);
     }
   }
-  assert.equal(count(home, '<article class="night-card"'), 3);
   // A drawing itself is kept from a reader, who hears what it shows.
-  const scenes = [...home.matchAll(/<div class="(?:ui scene [^"]*|screen)"[^>]*>(<[^>]*>)/g)];
-  assert.equal(scenes.length, 6 + 3 + 3, "the chapters' of two parts, the phone's, and privacy's");
+  const scenes = [...home.matchAll(/<div class="(?:routing|screen)"[^>]*>(<[^>]*>)/g)];
+  assert.equal(scenes.length, 3 + 3, "the three routing diagrams and three phone screens");
   for (const [scene, first] of scenes) assert.equal(first, '<p class="sr-only">', scene);
-  assert.match(home, /turn it on in Settings under Experiments/);
-  assert.match(home, /Ghost for iPhone/);
+  assert.match(home, /Enable Software Factory in Settings under Experiments/);
+  assert.match(home, /on your iPhone or in a browser/);
+  assert.equal(count(home, '<details class="r-static">'), 2, "both outcomes work without scripts");
+  assert.match(home, /All shortcut tests passed/);
+  assert.match(home, /Request rejected/);
 });
 
-test("the home page tells one working day, and lists what else is in the window", async () => {
+test("every shortcut in the home page index leads to a complete feature description", async () => {
   const home = await pageHtml("");
+  const features = await pageHtml("features");
+  assert.equal(count(home, 'class="expand feature-group"'), 7);
+  assert.deepEqual(
+    [...home.matchAll(/class="feature-panel" [^>]*href="\/#([^"]+)"/g)].map(([, id]) => id),
+    ["worktrees", "memory", "tasks"],
+  );
+  for (const art of ["trees-art", "memory-art", "tasks-art"])
+    assert.equal(count(home, `class="${art}"`), 1, art);
+  assert.equal(count(home, 'class="feature-diagram"'), 7);
+  const rows = [...features.matchAll(/<li class="page-row" id="([^"]+)">([\s\S]*?)<\/li>/g)];
+  const entries = GROUPS.flatMap(({ entries }) => entries);
+  assert.deepEqual(
+    rows.map(([, id]) => id),
+    entries.map(({ id }) => id),
+  );
+  assert.ok(
+    GROUPS.every(({ entries }) => entries.length > 0),
+    "every group has features",
+  );
+  assert.ok(home.includes(`placeholder="Search ${entries.length} features"`));
+  assert.deepEqual(
+    [...home.matchAll(/class="feature-next text-link" [^>]*href="\/#([^"]+)"/g)].map(
+      ([, id]) => id,
+    ),
+    [...GROUPS.slice(1).map(({ id }) => directoryId(id)), "subscriptions"],
+  );
+  assert.equal(count(features, 'class="feature-diagram"'), 7);
+  const named = new Map();
+  const links = new Map();
+  for (const [, id, row] of rows) {
+    const title = /<strong>([^<]+)<\/strong>/.exec(row)?.[1];
+    assert.ok(title, id);
+    assert.match(row, /<p>[^<]{30,}<\/p>/, id);
+    assert.match(row, /<svg[^>]* aria-hidden="true"/, id);
+    assert.ok(!named.has(id), id);
+    named.set(id, title);
+    const link = /<a class="feature-related text-link" href="\/features#([^"]+)">([^<]+)<svg/.exec(
+      row,
+    );
+    assert.ok(link, `${id} has a named continuation`);
+    assert.equal(count(row, "<a "), 1, id);
+    const [, next, label] = link;
+    links.set(id, next);
+    assert.equal(
+      label,
+      next === "sign-ins" ? "Agent sign-ins" : entries.find((item) => item.id === next)?.title,
+      id,
+    );
+    const target = directoryId(id);
+    const inline = row.replace(`/features#${next}`, `/#${directoryId(next)}`);
+    assert.ok(home.includes(`<li class="page-row" id="${target}">${inline}</li>`), target);
+  }
+  assert.equal(links.get("memory"), "handoffs");
+  assert.equal(links.get("browser"), "annotate");
+  assert.equal(links.get("device-control"), "phone");
+  // A reader can follow the whole sequence without getting stuck between two recommendations.
+  const visited = new Set();
+  let next = "setup";
+  while (!visited.has(next)) {
+    assert.ok(links.has(next), `missing feature #${next}`);
+    visited.add(next);
+    next = links.get(next);
+  }
+  assert.equal(visited.size, entries.length);
+  assert.equal(next, "setup");
+  for (const [id, title] of Object.entries(FEATURE_NAMES)) {
+    assert.ok(home.includes(`<li class="page-row" id="${id}">`), id);
+    assert.equal(named.get(id), title, id);
+  }
+  // All the links to features, including the short cuts from other pages, have a single destination.
+  for (const path of allPages)
+    for (const [, id] of (await pageHtml(path)).matchAll(/href="\/features#([^"]+)"/g))
+      assert.equal(count(features, ` id="${id}"`), 1, `/${path}: /features#${id}`);
+  assert.ok(features.includes(FREE_FOR_NOW));
+  assert.match(features, /Software Factory in Settings under Experiments/);
+  assert.match(home, /class="film-frame"/);
+  assert.deepEqual(radios(home, "workspace"), radios(features, "workspace"));
+});
+
+test("the features page offers the complete tour without JavaScript", async () => {
+  const features = await pageHtml("features");
   const views = CHAPTERS.map(({ name }) => name);
   assert.deepEqual(views, [
     "window",
@@ -356,17 +501,15 @@ test("the home page tells one working day, and lists what else is in the window"
     "dashboard",
     "appearance",
   ]);
-  assert.match(home, /role="radiogroup" aria-label="Explore the workspace"/);
-  assert.deepEqual(radios(home, "workspace"), { values: views, chosen: "window" });
-  // The list beside it: twelve, each with a title, a sentence and a drawing nobody has to see.
-  const library = /<div class="wrap library">([\s\S]*?)<\/ul>/.exec(home)?.[1] ?? "";
-  const entries = [...library.matchAll(/<li id="(\w+)"[^>]*>([\s\S]*?)<\/li>/g)];
-  assert.equal(entries.length, 12);
-  for (const [, id, entry] of entries) {
-    assert.match(entry, /<h4>[^<]{5,}<\/h4><p>[^<]{40,}<\/p>$/, id);
-    assert.match(entry, /<svg[^>]* aria-hidden="true"/, id);
+  assert.match(features, /role="radiogroup" aria-label="Explore the workspace"/);
+  assert.deepEqual(radios(features, "workspace"), { values: views, chosen: "window" });
+  for (const { name, title, copy } of CHAPTERS) {
+    assert.equal(count(features, `aria-describedby="about-${name}"`), 1, name);
+    const note = new RegExp(`<p class="film-note" id="about-${name}">([\\s\\S]*?)</p>`).exec(
+      features,
+    );
+    assert.equal(words(note?.[1] ?? ""), `${title} ${copy}`, name);
   }
-  assert.match(library, /Ghost, Void, Bone, Obsidian, Moss and Orchid/);
 });
 
 test("the home page answers ten questions and offers every installer", async () => {
@@ -375,29 +518,43 @@ test("the home page answers ten questions and offers every installer", async () 
   assert.equal(count(home, '<div class="faq-group"'), 3);
   assert.equal(home.match(/<details [^>]*class="faq-item"/g)?.length, 10);
   assert.match(home, /Can I use my own subscription\?/);
+  assert.ok(home.includes(FREE_FOR_NOW));
+  const privacy = home.split('<div class="faq-group" id="trust">')[1]?.split("</section>")[0] ?? "";
+  assert.equal(count(privacy, 'class="faq-item"'), 3);
+  assert.match(privacy, /Ghost stores its token in your operating system’s secure storage/);
+  assert.match(privacy, /Full access skips approval/);
+  assert.match(privacy, /Remote sessions use end-to-end encryption/);
+  assert.match(privacy, /Agents still send requests to their own services/);
+  assert.match(privacy, /href="\/privacy"/);
+  assert.match(
+    home,
+    /Sign in through your agent to use an existing Claude, ChatGPT, Cursor, SuperGrok, Google AI or OpenCode Go plan/,
+  );
   // Every installer, behind the one fold of the last part.
-  assert.equal(home.match(/<details [^>]*class="expand"/g)?.length, 1);
+  assert.match(home, /id="close-title">Bring your agents to Ghost/);
+  assert.match(home, /Free and open source for Windows, macOS and Linux\./);
+  assert.equal(home.match(/<details [^>]*class="expand close-files"/g)?.length, 1);
   if (release)
     for (const download of release.downloads)
       assert.ok(home.includes(`href="${counted(download.url)}"`), download.file);
 });
 
-test("every picture on the home page waits until it is near and says what it shows", async () => {
-  // The opening is type and the app drawn in the page itself, so nothing is fetched for it. The film
-  // (home/Film.tsx) is the picture each of its chapters ends on until a script plays it.
+test("tour pictures load lazily with descriptions on both pages", async () => {
   const home = pictures(await pageHtml(""));
-  const all = home.filter((picture) => !picture.includes('class="g-agent-mark-logo"'));
-  assert.deepEqual(all.map(source), [
-    ...AGENTS.map((agent) => `/product/agents/${agent}-1200.webp`),
-    ...CHAPTERS.map(({ name }) => `/product/film/still-${name}-2.webp`),
-  ]);
-  for (const picture of all) {
+  const film = pictures(await pageHtml("features"));
+  const marks = home.filter((picture) => picture.includes('class="g-agent-mark-logo"'));
+  const inline = home.filter((picture) => source(picture)?.startsWith("/product/film/"));
+  assert.deepEqual(inline.map(source), film.map(source));
+  assert.deepEqual(
+    film.map(source),
+    CHAPTERS.map(({ name }) => `/product/film/still-${name}-2.webp`),
+  );
+  for (const picture of [...inline, ...film]) {
     assert.match(picture, /width="\d+" height="\d+"/, source(picture));
     assert.match(picture, /loading="lazy"/, source(picture));
     assert.match(picture, /alt="[^"]{30,}"/, source(picture));
   }
   // The rest are the assistants' own marks on the phone's glass, each beside its name.
-  const marks = home.filter((picture) => !all.includes(picture));
   assert.equal(marks.length, 5, "the four of them, and the one that is talked to");
   for (const mark of marks) assert.match(mark, / alt="" width="\d+" height="\d+"/, source(mark));
 });
@@ -412,13 +569,9 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     new RegExp(`^\\s*${name}:\\s*([^;]+);`, "m").exec(base)?.[1].replace(/\s+/g, " ");
   for (const [name, value] of Object.entries(drawnApp(light)))
     assert.equal(ours(`--m-${name}`), value, `--m-${name}`);
-  // The page itself is the same white, ink and blue.
+  // The site has a neutral text palette and retains the desktop's blue accents.
   for (const [name, token] of Object.entries({
     "--s-bg": "glass-layer",
-    "--s-ink": "fg-1",
-    "--s-soft": "fg-2",
-    "--s-faint": "fg-3",
-    "--s-line": "line",
     "--s-ghost": "ghost",
     "--s-blue": "volt",
     "--s-mark": "accent-line",
@@ -429,6 +582,10 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
   }))
     assert.equal(ours(name), light[token], `${name} is the desktop's --g-${token}`);
   assert.equal(ours("--s-bg"), "#ffffff");
+  for (const name of ["ink", "soft", "faint", "line"]) {
+    const value = ours(`--s-${name}`);
+    assert.match(value, /^#([a-f0-9]{2})\1\1$/i, name);
+  }
 });
 test("every ghost in the HTML is the logo, whole, on every page", async () => {
   const box = `viewBox="0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}"`;
@@ -479,18 +636,7 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
   // Owner, 23 December 2026: every picture of the app is of the highest quality. So each is as many
   // whole pixels to a point of the window as it says, and is stored without losing any (webpSize).
   const reel = JSON.parse(await readFile(new URL("../app/film.json", import.meta.url), "utf8"));
-  const home = await pageHtml("");
   const wanted = new Map();
-  // Each agent's window is there for screens of 100, 150, 200 and 300 percent, and an upright one for
-  // a phone's.
-  const wide = [600, 900, 1200, 1800];
-  const tall = [720, 1080, 1224];
-  for (const agent of AGENTS) {
-    for (const width of wide)
-      wanted.set(`agents/${agent}-${width}.webp`, { width, height: (width * 640) / 960 });
-    for (const width of tall)
-      wanted.set(`agents/${agent}-tall-${width}.webp`, { width, height: (width * 720) / 576 });
-  }
   assert.deepEqual(reel.densities, [2, 3]);
   for (const density of reel.densities)
     for (const [part, { box }] of Object.entries(reel.parts))
@@ -519,21 +665,9 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
     ...moments.flatMap(({ show = [] }) => show.map((part) => [part].flat()[0])),
   ]);
   assert.deepEqual([...new Set(told)].sort(), Object.keys(reel.parts).sort());
-  // A picture is offered at every one of them, for the browser to take what its screen can show.
-  const offered = (file, widths) =>
-    widths.map((width) => `${file}${width}.webp ${width}w`).join(", ");
-  for (const agent of AGENTS) {
-    const file = `/product/agents/${agent}-`;
-    const picture = pictures(home).find((one) => one.includes(`"${file}1200.webp"`));
-    assert.ok(picture.includes(`srcSet="${offered(file, wide)}"`), agent);
-    assert.match(picture, / sizes="[^"]+" width="960" height="640"/, agent);
-    const phone = new RegExp(
-      `<source media="[^"]+" srcSet="${offered(`${file}tall-`, tall)}"[^>]*>`,
-    );
-    assert.match(phone.exec(home)?.[0] ?? "", / sizes="[^"]+" width="576" height="720"/, agent);
-  }
+  const features = await pageHtml("features");
   for (const { name } of CHAPTERS) {
-    const still = pictures(home).find((picture) => picture.includes(`/film/still-${name}-`));
+    const still = pictures(features).find((picture) => picture.includes(`/film/still-${name}-`));
     assert.match(still, / width="1440" height="900"/, name);
     for (const density of reel.densities)
       assert.ok(
@@ -544,7 +678,7 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
     const upright = new RegExp(
       `<source media="[^"]+" srcSet="/product/film/tall-${name}\\.webp"[^>]*>`,
     );
-    assert.ok(upright.exec(home)?.[0].includes(` width="${width}" height="${height}"`), name);
+    assert.ok(upright.exec(features)?.[0].includes(` width="${width}" height="${height}"`), name);
   }
 });
 test("the changelog page lists every pull request in CHANGELOG.md, newest first", async () => {
@@ -571,17 +705,23 @@ test("the changelog page lists every pull request in CHANGELOG.md, newest first"
     days,
   );
 });
-test("a link to a system's installers lands on them", async () => {
+test("each platform and installation guide link lands on its section", async () => {
   const downloads = await pageHtml("download");
-  const anchors = [...(await pageHtml("")).matchAll(/href="\/download#([^"]+)"/g)].map(
-    ([, anchor]) => anchor,
-  );
-  assert.deepEqual([...new Set(anchors)].sort(), ["linux", "macos", "windows"]);
+  const anchors = [
+    ...(await pageHtml("")).matchAll(/href="\/#(windows|linux|macos|before-you-install)"/g),
+  ].map(([, anchor]) => anchor);
+  assert.deepEqual([...new Set(anchors)].sort(), [
+    "before-you-install",
+    "linux",
+    "macos",
+    "windows",
+  ]);
   for (const anchor of anchors) assert.ok(downloads.includes(`id="${anchor}"`), anchor);
 });
 test("every page links the public repository from its header, menu and footer", async () => {
   for (const path of [
     "",
+    "features/",
     "download/",
     "privacy/",
     "terms/",
@@ -608,6 +748,7 @@ test("static CSP hashes every inline script block, including JSON-LD", async () 
   // No page may be framed, by anything: no rule lifts the global X-Frame-Options, and every
   // frame-ancestors is 'none'.
   assert.match(headers, /^\/\*\n(?: {2}.*\n)* {2}X-Frame-Options: DENY\n/);
+  assert.match(headers, /\n\/features\*\n {2}Content-Security-Policy: frame-ancestors 'none'\n/);
   assert.doesNotMatch(headers, /^ {2}! /m);
   for (const [, ancestors] of headers.matchAll(/frame-ancestors ([^;\n]*)/g))
     assert.equal(ancestors, "'none'");
@@ -661,7 +802,7 @@ test("the first script says which system the visitor has, before any other", asy
   }))
     for (const agent of agents) assert.equal(String(system(agent)), name, agent);
   // What names the system is printed for each of them and for none (platform.tsx).
-  for (const path of ["", "download", "changelog"]) {
+  for (const path of ["", "features", "download", "changelog"]) {
     const html = await pageHtml(path);
     for (const name of release ? ["Windows", "macOS", "Linux"] : [])
       assert.ok(html.includes(`data-for="${name}"`), `/${path} has its words for ${name}`);
@@ -713,21 +854,29 @@ test("the app needs no account; remote access needs a free one, made in the app"
   // The account pages are not built. Sign-in, sync and the account service were removed.
   for (const path of ["signin", "signup", "account", "verify-device"])
     await assert.rejects(access(new URL(`${path}/index.html`, root)), path);
-  for (const path of ["", "download/", "privacy/", "terms/", "changelog/", "404/"]) {
+  for (const path of ["", "features/", "download/", "privacy/", "terms/", "changelog/", "404/"]) {
     const html = await readFile(new URL(`${path}index.html`, root), "utf8");
     assert.doesNotMatch(html, /href="\/(?:signin|signup|account|verify-device)\b/, path);
     assert.doesNotMatch(html, /href="auracode:/, path);
     // The changelog is the project's history, so only its own chrome is held to the wording.
     const text = path === "changelog/" ? html.replace(/<main[\s\S]*<\/main>/, "") : html;
-    assert.doesNotMatch(text, /Sign in|Sign up|Create (?:your |an )?account|[Ii]nvit/, path);
-    assert.doesNotMatch(text, /open.source|Choose a plan|Subscribe now/i, path);
+    // The FAQ describes each agent's own sign-in. The site has no account or checkout actions.
+    assert.doesNotMatch(
+      text,
+      /Sign in(?! through your agent)|Sign up|Create (?:your |an )?account|[Ii]nvit/,
+      path,
+    );
+    assert.doesNotMatch(text, /Choose a plan|Subscribe now/i, path);
   }
   const home = await readFile(new URL("index.html", root), "utf8");
   assert.match(home, /free/);
   // The app itself needs no account; remote access needs a free Ghost account, made in the app
   // (docs/accounts.md). The page never says there is no account at all.
-  assert.match(home, /The desktop app is free, MIT licensed, and needs no account\./);
-  assert.match(home, /Remote access needs a free Ghost account, made in the app\./);
+  assert.match(
+    home,
+    /The desktop app is free and MIT licensed\. You only need a Ghost account for remote access\./,
+  );
+  assert.match(home, /Remote access requires a free Ghost account in the app\./);
   assert.doesNotMatch(home, /There is no Ghost account|without an account/);
   // What will cost something is said before it does (owner, 1 December 2026): remote access is
   // free for now, and when and past how many connections that ends.
@@ -827,7 +976,7 @@ test("a page that is not there says so, on the site's own page", async () => {
   assert.match(html, /<meta name="robots" content="noindex"\/>/);
   assert.match(
     html,
-    /<h1 class="title">This page does not exist\.(?:<!-- -->)? <span class="title-line">It may have moved\.<\/span><\/h1>/,
+    /<h1 class="page-title">This page does not exist\.(?:<!-- -->)? <span class="page-lead">It may have moved\.<\/span><\/h1>/,
   );
   assert.match(html, /<div class="error-ghost"><svg class="g-ghost"/);
   assert.match(html, /<a class="btn btn-primary btn-lg" href="\/">Go home<\/a>/);
@@ -841,7 +990,7 @@ test("a page that is not there says so, on the site's own page", async () => {
   assert.match(headers, /\n\/404\*\n {2}Content-Security-Policy: frame-ancestors 'none'\n/);
 });
 
-test("link previews show the app, and each page gives its own title, line and address", async () => {
+test("link previews describe the opening and each page gives its own title, line and address", async () => {
   // The card: the opening in miniature, 1200x630 points at two pixels to each, as a JPEG
   // (scripts/product-images.mjs).
   const card = await readFile(new URL("og.jpg", root));
@@ -870,6 +1019,10 @@ test("link previews show the app, and each page gives its own title, line and ad
     assert.equal(meta("og:image:height"), "1260");
     assert.equal(meta("twitter:card"), "summary_large_image");
     assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
+    assert.equal(
+      meta("og:image:alt"),
+      "Ghost ADE. Ecosystem for all your agents. Bring your own subscriptions. Free and open source.",
+    );
     for (const prefix of ["og", "twitter"]) {
       assert.equal(meta(`${prefix}:title`), title);
       assert.equal(meta(`${prefix}:description`), description);
@@ -946,7 +1099,7 @@ test("the home page describes the site and desktop app in JSON-LD", async () => 
       alternateName: "Ghost",
       applicationCategory: "DeveloperApplication",
       publisher: { "@id": `${site}/#publisher` },
-      downloadUrl: `${site}/download`,
+      downloadUrl: `${site}/#download`,
       ...(release ? { softwareVersion: release.version } : {}),
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       url: `${site}/`,

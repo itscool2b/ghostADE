@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 
-/**
- * A part of an inner page, laid out as Jack & Jill's: its heading and what it says about itself at
- * the left, and its rows beside them.
- */
+/** A section on the page grid, with the title and explanation next to the rows. */
 export function Part({
   id,
   title,
@@ -28,16 +25,18 @@ export function Part({
 
 /** A row of a part: a small mark, what it is about in ink, and what there is to say. */
 export function Row({
+  id,
   mark,
   title,
   children,
 }: {
+  id?: string;
   mark: ReactNode;
   title: string;
   children: ReactNode;
 }) {
   return (
-    <li className="page-row">
+    <li className="page-row" id={id}>
       <span className="row-mark" aria-hidden="true">
         {mark}
       </span>

@@ -1,10 +1,9 @@
-import type { GhostHandle } from "@ghost/ui/graphite";
-import { useCallback, useRef } from "react";
+import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import catalog from "#release-catalog";
 import { ForSystem, type Platform } from "../platform";
-import { AppWindow } from "./AppWindow";
+import { SectionLink } from "../ui";
+import { Glyph } from "./Glyph";
 import { HeroGhost } from "./HeroGhost";
-import { Subscriptions } from "./Subscriptions";
-import { Words } from "./Words";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -45,7 +44,7 @@ export function SystemGlyph({ platform }: { platform: Platform }) {
  */
 export function DownloadAction() {
   return (
-    <a className="btn btn-primary btn-lg" href="/download" draggable={false}>
+    <SectionLink className="btn btn-primary btn-lg" href="#download" draggable={false}>
       <ForSystem>
         {(platform) => (
           <>
@@ -54,42 +53,64 @@ export function DownloadAction() {
           </>
         )}
       </ForSystem>
-    </a>
+    </SectionLink>
   );
 }
 
-/** How long the ghost keeps its eyes on a plan that has just rolled in, in seconds. */
-const GLANCE = 1.4;
+const LOGOS = ["claude-code", "codex", "cursor", "grok", "opencode", "antigravity"] as const;
 
-/**
- * The opening, laid out as Aside's: the statement in one line, one line under it, one button, and the
- * app at work on the white page. The ghost comes and goes from behind the app's window.
- */
-export function Hero() {
-  const ghost = useRef<GhostHandle>(null);
-  const stage = useRef<HTMLDivElement>(null);
-  const glance = useCallback((line: Element) => ghost.current?.watch(line, GLANCE), []);
+function AgentLink({ id }: { id: AgentBrandId }) {
   return (
-    <section className="hero" id="top" aria-labelledby="hero-title">
-      <div className="wrap hero-copy">
-        <h1 id="hero-title" className="hero-title">
-          <span className="hero-line">
-            <Words text="Many agents." />
-          </span>{" "}
-          <span className="hero-line">
-            <Words text="One window." from={2} />
-          </span>
-        </h1>
-        <Subscriptions onRoll={glance} />
-        <div className="hero-actions">
-          <DownloadAction />
+    <SectionLink
+      href="#agents"
+      className="hero-agent"
+      data-brand={id}
+      onClick={() => document.getElementById(`pick-${id}`)?.click()}
+    >
+      <svg aria-hidden="true" width="30" height="30">
+        <use href={`#agent-logo-${id}`} />
+      </svg>
+      {AGENT_BRANDS[id].name}
+    </SectionLink>
+  );
+}
+
+export function Hero() {
+  return (
+    <section className="hero wrap" id="top" aria-labelledby="hero-title">
+      <SectionLink className="hero-news" href="#changelog">
+        <span>{catalog.release ? `Ghost ${catalog.release.version}` : "Ghost ADE"}</span>
+        <span className="btn btn-quiet btn-sm">
+          What’s new <Glyph name="right" />
+        </span>
+      </SectionLink>
+      <div className="hero-center">
+        <div className="hero-copy">
+          <h1 id="hero-title" className="hero-title">
+            Ecosystem for
+            <br /> all your agents
+          </h1>
+          <div className="hero-actions">
+            <DownloadAction />
+            <SectionLink className="btn btn-lg btn-quiet" href="#tour" draggable={false}>
+              Take the tour
+            </SectionLink>
+          </div>
         </div>
+        <HeroGhost />
+        <p className="hero-lines">
+          <span>Bring your own subscriptions</span> <span>Switch agents mid-chat</span>{" "}
+          <span>Free and open source</span>
+        </p>
+        <p className="hero-mobile">
+          Bring your own subscriptions.
+          <br /> Free and open source.
+        </p>
       </div>
-      <div className="hero-stage" ref={stage}>
-        <HeroGhost ghost={ghost} stage={stage} />
-        <div className="wrap hero-window">
-          <AppWindow />
-        </div>
+      <div className="hero-brands">
+        {LOGOS.map((id) => (
+          <AgentLink key={id} id={id} />
+        ))}
       </div>
     </section>
   );

@@ -1,103 +1,165 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
+import { keepSummary } from "./home/disclosures";
 import { ForSystem } from "./platform";
 import { REPOSITORY } from "./repo";
-import { Arrow, SectionLink } from "./ui";
+import { Arrow, Disclosure, SectionLink } from "./ui";
 
-const COLUMNS: readonly { heading: string; links: readonly { href: string; text: string }[] }[] = [
+type Directory = { heading: string; links: [label: string, href: string][] };
+
+const product: Directory = {
+  heading: "Product",
+  links: [
+    ["Features", "/#features"],
+    ["Ecosystem", "/#subscriptions"],
+    ["Switch agents", "/#agents"],
+    ["Software Factory", "/#factory"],
+    ["Remote access", "/#remote"],
+  ],
+};
+const workspace: Directory = {
+  heading: "Workspace",
+  links: [
+    ["Projects", "/#projects"],
+    ["Worktrees", "/#worktrees"],
+    ["Project memory", "/#memory"],
+    ["Terminal", "/#terminal"],
+    ["Preferences", "/#preferences"],
+  ],
+};
+const development: Directory = {
+  heading: "Development",
+  links: [
+    ["Automation", "/#automation"],
+    ["Browser", "/#browser"],
+    ["Mobile testing", "/#phone"],
+    ["Code review", "/#diffs"],
+    ["Plugins and MCP", "/#plugins"],
+  ],
+};
+const downloads: Directory = {
+  heading: "Download",
+  links: [
+    ["Windows", "/#windows"],
+    ["macOS", "/#macos"],
+    ["Linux", "/#linux"],
+    ["Installation", "/#before-you-install"],
+  ],
+};
+const resources: Directory = {
+  heading: "Resources",
+  links: [
+    ["Product tour", "/#tour"],
+    ["Changelog", "/#changelog"],
+    ["FAQ", "/#faq"],
+    ["GitHub", REPOSITORY],
+    ["Contact", "mailto:ghostade.support@gmail.com"],
+  ],
+};
+const legal: Directory = {
+  heading: "Legal and trust",
+  links: [
+    ["Security", "/#trust"],
+    ["Privacy", "/privacy"],
+    ["Terms", "/terms"],
+    ["Notices", "/third-party-notices"],
+  ],
+};
+
+const COLUMNS = [product, workspace, development, downloads, resources, legal];
+
+// Keep the header's routes in step with the footer directory.
+export const menus: { name: string; groups: Directory[] }[] = [
   {
-    heading: "Product",
-    links: [
-      { href: "/#features", text: "Features" },
-      { href: "/#agents", text: "Agents" },
-      { href: "/#factory", text: "Factory" },
-      { href: "/#remote", text: "Remote access" },
+    name: "Product",
+    groups: [
+      {
+        heading: "Overview",
+        links: [...product.links.slice(1), ["Security", "/#trust"], ["FAQ", "/#faq"]],
+      },
+      workspace,
+      development,
     ],
   },
   {
-    heading: "Resources",
-    links: [
-      { href: "/#faq", text: "FAQ" },
-      { href: "/#trust", text: "Security" },
-      { href: "/changelog", text: "Changelog" },
-      { href: REPOSITORY, text: "GitHub" },
-    ],
-  },
-  {
-    heading: "Download",
-    links: [
-      { href: "/download#windows", text: "Windows" },
-      { href: "/download#macos", text: "macOS" },
-      { href: "/download#linux", text: "Linux" },
-    ],
-  },
-  {
-    heading: "Legal",
-    links: [
-      { href: "/privacy", text: "Privacy" },
-      { href: "/terms", text: "Terms" },
-      { href: "/third-party-notices", text: "Notices" },
-      { href: "mailto:ghostade.support@gmail.com", text: "Contact" },
+    name: "Resources",
+    groups: [
+      {
+        heading: "Getting started",
+        links: [
+          ["Feature overview", "/#features"],
+          ["Agents and subscriptions", "/#sign-ins"],
+          ["Get Ghost", "/#download"],
+          ["Installation", "/#before-you-install"],
+          ["All installers", "/#installers"],
+        ],
+      },
+      { ...resources, links: resources.links.filter(([, url]) => url !== "/#faq") },
+      legal,
     ],
   },
 ];
 
-/**
- * The page's foot, laid out as Jack & Jill's: one panel to the end of the page, the lockup beside
- * the links, a line, and who makes it. Under the home page it goes on from the close, on the same
- * field; under any other page it has the neutral ground, and starts with the way to the app, unless
- * the page has a filled button of its own (footer.css).
- */
+export function DirectoryLinks({ links }: Pick<Directory, "links">) {
+  return (
+    <ul>
+      {links.map(([text, href]) => (
+        <li key={text}>
+          <SectionLink href={href}>
+            {text}
+            {(href === REPOSITORY || href.startsWith("mailto:")) && <Arrow direction="up-right" />}
+          </SectionLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="wrap">
         <div className="footer-call">
-          <p className="heading">Bring your agents together.</p>
-          <a className="btn btn-primary" href="/download">
+          <p className="heading">Get Ghost for your desktop.</p>
+          <SectionLink className="btn btn-primary" href="/#download">
             <ForSystem>
               {(platform) => (platform ? `Download for ${platform}` : "Download Ghost")}
             </ForSystem>
-          </a>
+          </SectionLink>
         </div>
-        <div className="footer-main">
+        <nav className="footer-links" aria-label="Footer">
+          {COLUMNS.map(({ heading, links }) => (
+            <div className="footer-col" key={heading}>
+              <p className="footer-heading">{heading}</p>
+              <DirectoryLinks links={links} />
+              <Disclosure
+                className="footer-fold"
+                name="footer"
+                summary={heading}
+                onActivate={keepSummary}
+              >
+                <DirectoryLinks links={links} />
+              </Disclosure>
+            </div>
+          ))}
+        </nav>
+        <div className="footer-base">
           <a className="footer-home" href="/" aria-label="Ghost home">
             <span className="footer-tile">
               <Ghost look />
             </span>
             <Wordmark mark={false} />
           </a>
-          <nav className="footer-links" aria-label="Footer">
-            {COLUMNS.map((column) => (
-              <div className="footer-col" key={column.heading}>
-                <p className="footer-heading">{column.heading}</p>
-                <ul>
-                  {column.links.map((link) => (
-                    <li key={link.text}>
-                      <SectionLink href={link.href}>
-                        {link.text}
-                        {(link.href === REPOSITORY || link.href.startsWith("mailto:")) && (
-                          <Arrow direction="up-right" />
-                        )}
-                      </SectionLink>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-        </div>
-        <div className="footer-base">
-          <p className="footer-legal" data-testid="footer-copyright">
-            <span>© 2026 BASH.AI LLC. All rights reserved.</span>
-            <span>
-              Ghost ADE is a product of BASH.AI LLC. Source code is available under the{" "}
-              <a href={`${REPOSITORY}/blob/main/LICENSE`}>MIT License</a>.
-            </span>
-          </p>
           <a href="#main" className="btn btn-quiet footer-top" aria-label="Back to top">
             <Arrow />
           </a>
         </div>
+        <p className="footer-legal" data-testid="footer-copyright">
+          <span>© 2026 BASH.AI LLC. All rights reserved.</span>
+          <span>
+            Ghost ADE is a product of BASH.AI LLC. Source code is available under the{" "}
+            <a href={`${REPOSITORY}/blob/main/LICENSE`}>MIT License</a>.
+          </span>
+        </p>
       </div>
     </footer>
   );
