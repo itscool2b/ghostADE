@@ -60,7 +60,6 @@
 /* The ghost's perch. Placed by its corner: the flier measures where things are laid out. */
 .setup-map-hub {
   position: absolute;
-  aspect-ratio: 1092 / 1000;
 }
 
 .setup-map-tile {

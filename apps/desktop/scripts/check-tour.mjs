@@ -21,7 +21,7 @@
  * - `chapters`: one left half way goes on where it was left, a finished one starts over, and the tour
  *   is found again in Settings and in Search.
  * - `trail`: in the air the ghost is the flat logo: its trail comes from behind it and never shows in
- *   its eyes, which are holes.
+ *   its eyes.
  * - `caps`: the keys a card names stand in line with its words, as a Mac has them and as Windows does.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
  * - `once`: every scene plays once and stands at its end without the hand, however long one looks:
