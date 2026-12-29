@@ -1289,6 +1289,7 @@ html:has(#months) {
     border-radius: var(--r-xs);
   }
   .rail a[aria-current] .g-ghost {
+    --g-ghost-ground: Highlight;
     color: HighlightText;
   }
   .change:target {

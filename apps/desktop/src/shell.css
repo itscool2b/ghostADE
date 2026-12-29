@@ -4378,6 +4378,24 @@ details.setup-install-review[open] > summary::before {
     forced-color-adjust: none;
   }
 
+  /* The ghost in a scene is its own colours there too, and no longer the one the system gave it. */
+  .scene .g-ghost {
+    color: var(--g-ghost);
+  }
+
+  .scene .g-ghost-eyes {
+    fill: var(--g-ghost-eyes);
+  }
+
+  .scene .g-ghost-cap {
+    fill: var(--g-ghost-cap);
+    stroke: none;
+  }
+
+  .scene .g-ghost-under {
+    fill: var(--g-ghost-under);
+  }
+
   .mermaid-diagram {
     --g-line-strong: var(--g-fg-2);
     --g-code-bg: var(--g-surface-1);

@@ -6,6 +6,7 @@ import { orbitClock, createFrameClock as orbitCreateFrameClock } from "../orbit/
 import { CopyButton as OrbitCopyButton } from "../orbit/index";
 import { CopyButton } from "./CopyButton";
 import { Ghost, GhostLine } from "./Ghost";
+import { GHOST_REST, ghostParts } from "./ghostPose";
 import graphiteCss from "./graphite.css?raw";
 import * as graphite from "./index";
 import { Keycap } from "./Keycap";
@@ -66,6 +67,16 @@ describe("server rendering", () => {
     expect(renderToString(createElement(Ghost, { small: true }))).toContain(
       LOGO_SMALL_EYE_PATHS.join(""),
     );
+    // Standing still it sleeps with its eyes shut. One that may move falls asleep by itself.
+    const eyes = (mood: "idle" | "asleep", still: boolean, small = false) =>
+      /g-ghost-eyes" d="([^"]+)"/.exec(
+        renderToString(createElement(Ghost, { mood, still, small })),
+      )?.[1];
+    for (const small of [false, true]) {
+      expect(eyes("asleep", true, small)).toBe(ghostParts({ ...GHOST_REST, glad: -1 }, small).eyes);
+      expect(eyes("asleep", true, small)).not.toBe(eyes("idle", true, small));
+      expect(eyes("asleep", false, small)).toBe(eyes("idle", true, small));
+    }
     // In line it is seven strokes, each one long, so any of them can draw itself.
     const line = renderToString(createElement(GhostLine, {}));
     expect(line.match(/pathLength="1"/gi)).toHaveLength(7);

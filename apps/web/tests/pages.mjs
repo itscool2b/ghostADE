@@ -257,9 +257,8 @@ export async function placesTaken(page, base) {
     ghost.remove();
     return [...document.querySelectorAll(".tier")].map((tier) => [
       tier.dataset.plan,
-      [...tier.querySelectorAll(".place use")].filter(
-        (one) => getComputedStyle(one).color === blue,
-      ).length,
+      [...tier.querySelectorAll(".place use")].filter((one) => getComputedStyle(one).color === blue)
+        .length,
       Math.round(tier.getBoundingClientRect().height),
     ]);
   });

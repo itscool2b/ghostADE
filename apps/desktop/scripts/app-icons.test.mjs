@@ -84,6 +84,28 @@ test("a Mac gets the icon in layers beside the picture that the systems before 2
   }
 });
 
+test("one ghost shows in each look a Mac has: in its colours, or drawn for one", () => {
+  const { groups } = JSON.parse(drawn.get("icons/Ghost.icon/icon.json"));
+  /** The drawings that show in an appearance. One it does not name is as in every other. */
+  const shown = (appearance) =>
+    groups.flatMap(({ layers }) =>
+      layers
+        .filter((layer) => {
+          const said = layer["hidden-specializations"];
+          const own = said.find((one) => one.appearance === appearance);
+          return !(own ?? said.find((one) => !one.appearance)).value;
+        })
+        .map((layer) => layer["image-name"]),
+    );
+  assert.deepEqual([shown("light"), shown("dark")], [["ghost.svg"], ["ghost.svg"]]);
+  // Clear and tinted icons have one colour, and three laid on each other would be one blot.
+  assert.deepEqual(shown("tinted"), ["ghost-ink.svg"]);
+  const asset = (name) => String(drawn.get(`icons/Ghost.icon/Assets/${name}`));
+  const fills = (name) => new Set(asset(name).match(/fill="[^"]+"/g));
+  assert.equal(fills("ghost.svg").size, 4, "under the cap, the ghost, its eyes and the cap");
+  assert.equal(fills("ghost-ink.svg").size, 1);
+});
+
 test("the ghost has two eyes and its cap at every size Windows draws, and stands clear of its tile", () => {
   const frames = pictures("icon.ico", drawn.get("icons/icon.ico"));
   const red = (hex) => Number.parseInt(hex.slice(1, 3), 16);

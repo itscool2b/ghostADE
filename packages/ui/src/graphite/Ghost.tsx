@@ -80,7 +80,10 @@ const stand = ({ x, y, lean, wide, tall }: GhostStance): string =>
   `translate(${-GHOST_MIDDLE[0]} ${-GHOST_MIDDLE[1]})`;
 
 /** The logo as it stands, for the markup and for a ghost that has been left. */
-const LOGO = { full: ghostParts(GHOST_REST), small: ghostParts(GHOST_REST, true) } as const;
+const UP = [ghostParts(GHOST_REST), ghostParts(GHOST_REST, true)] as const;
+/** And with its eyes shut, for one that sleeps and does not move. */
+const SHUT = { ...GHOST_REST, glad: -1 };
+const DOWN = [ghostParts(SHUT), ghostParts(SHUT, true)] as const;
 
 /**
  * The Ghost logo, alive: the same shapes in the same colours, which float, ripple, blink and look
@@ -88,8 +91,9 @@ const LOGO = { full: ghostParts(GHOST_REST), small: ghostParts(GHOST_REST, true)
  * head all the while. Always decorative: whatever shows it says the app's name in words.
  *
  * The markup holds the logo, whole. Where motion is welcome the shared frame clock moves it from
- * there while it is on screen and the page is showing; otherwise that is what stands. On a window
- * the processor paints (`data-paint="cpu"`) it only looks and blinks.
+ * there while it is on screen and the page is showing; otherwise that is what stands, with its eyes
+ * shut if it is asleep. On a window the processor paints (`data-paint="cpu"`) it only looks and
+ * blinks.
  *
  * Asked to, it does its magic (`twirl`, `vanish`, `appear` of its handle), each answering once it
  * is over. Without motion they answer at once and nothing happens, so nobody waits for one.
@@ -108,6 +112,10 @@ export function Ghost({
   const reduced = usePrefersReducedMotion();
   const moods = useRef(mood);
   moods.current = mood;
+  // One that moves falls asleep by itself, and its markup stays as it is.
+  const stands = (mood === "asleep" && (reduced || still) ? DOWN : UP)[small ? 1 : 0];
+  const left = useRef(stands);
+  left.current = stands;
   useImperativeHandle(ref, () => ({
     watch: (target, seconds) => live.current?.watch(target, seconds),
     carry: (across, down) => live.current?.carry(across, down),
@@ -127,7 +135,7 @@ export function Ghost({
     live.current = ghost;
     return () => {
       live.current = undefined;
-      ghost.leave();
+      ghost.leave(left.current);
     };
   }, [look, calm, small, still, reduced]);
   useEffect(() => live.current?.tell((life) => life.mood(mood)), [mood]);
@@ -141,11 +149,7 @@ export function Ghost({
     >
       <g className="g-ghost-whole">
         {GHOST_LAYERS.map(([layer, part]) => (
-          <path
-            key={layer}
-            className={`g-ghost-${part}`}
-            d={(small ? LOGO.small : LOGO.full)[layer]}
-          />
+          <path key={layer} className={`g-ghost-${part}`} d={stands[layer]} />
         ))}
       </g>
     </svg>
@@ -372,15 +376,15 @@ function haunt(
       life.carry(across / width, down / width);
       reconcile();
     },
-    /** Stops, and leaves the logo standing. */
-    leave: () => {
+    /** Stops, and leaves the logo standing as its markup has it. */
+    leave: (stands: GhostParts) => {
       onScreen = false;
       reconcile();
       observer.disconnect();
       document.removeEventListener("visibilitychange", reconcile);
       seen?.removeEventListener("pointermove", onMove as EventListener);
       seen?.removeEventListener("pointerleave", onLeave);
-      paint(small ? LOGO.small : LOGO.full);
+      paint(stands);
       whole.removeAttribute("transform");
       whole.removeAttribute("hidden");
       magic(null);

@@ -943,7 +943,8 @@
 
 /*
  * High contrast has its own ink, and the ghost takes it as it does wherever there is one colour: its
- * eyes are left out and its cap is set off by a gap.
+ * eyes are left out and its cap is set off by a gap. Both show the ground it stands on, which is
+ * the page's unless `--g-ghost-ground` says another.
  */
 @media (forced-colors: active) {
   .g-logo,
@@ -952,12 +953,12 @@
   }
 
   .g-ghost-eyes {
-    fill: Canvas;
+    fill: var(--g-ghost-ground, Canvas);
   }
 
   .g-ghost-cap {
-    fill: CanvasText;
-    stroke: Canvas;
+    fill: currentColor;
+    stroke: var(--g-ghost-ground, Canvas);
     stroke-width: 68;
     paint-order: stroke;
   }
