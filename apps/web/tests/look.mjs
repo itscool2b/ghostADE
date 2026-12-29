@@ -1,7 +1,6 @@
 // What the owner has ruled about how the site looks (docs/design/visual-language.md), asked of the
 // page itself: checked in a page that browser.mjs has opened, where nothing moves.
 import assert from "node:assert/strict";
-import { isDeepStrictEqual } from "node:util";
 import { PARTS } from "./ghost.mjs";
 import { eventually } from "./page.mjs";
 
@@ -17,7 +16,7 @@ export async function partsFit(page, windows = 1) {
         part,
         Math.round(document.querySelector(part).getBoundingClientRect().height),
       ]),
-    [".hero-copy", ".hero-stage", ...PARTS.filter((part) => part !== "#top")],
+    PARTS,
   );
   assert.deepEqual(
     high.filter(([, part]) => part > height * windows),
@@ -26,11 +25,7 @@ export async function partsFit(page, windows = 1) {
   );
 }
 
-/**
- * A big field of blue is the phone's and the close's, which runs on to the page's end, and nothing
- * else ever has one ("a few is fine, not a lot", 24 December 2026). The opening least of all ("that
- * blue background, like that rectangle in the hero, looks weird", 27 December).
- */
+/** Only the phone uses a large field of colour. The opening, download and footer stay white. */
 export async function fieldsBlue(page) {
   const fields = await page.evaluate(() => {
     const found = new Set();
@@ -53,7 +48,7 @@ export async function fieldsBlue(page) {
       }
     return [...found];
   });
-  assert.deepEqual(fields, ["remote", "download", "site-footer"], "the big fields of blue");
+  assert.deepEqual(fields, ["remote"], "the big fields of blue");
 }
 
 /**
@@ -62,7 +57,7 @@ export async function fieldsBlue(page) {
  */
 export async function nothingBig(page) {
   const { width } = page.viewportSize();
-  const [opening, title] = width < 600 ? [44, 32] : [64, 44];
+  const [opening, title] = width < 600 ? [52, 32] : [64, 44];
   const large = await page.evaluate(
     ([opening, title]) =>
       [...document.querySelectorAll("body *")]
@@ -112,16 +107,22 @@ export async function typeHolds(page) {
           );
       }
     };
-    // The questions' groups are named beside their rows, as quietly as an index names its pages.
+    // Inactive chapter controls use regular weight and the secondary text colour.
     ask(
-      "main :is(h1, h2, h3, h4):not(.faq-group > h3)",
+      "main :is(h1, h2, h3, h4):not(.chapter > h3, .faq-subhead > h3)",
       ({ fontWeight, color, opacity }, one) =>
         fontWeight === "500" &&
         opacity === "1" &&
         color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
     );
+    ask(".faq-subhead > h3", ({ fontWeight }) => fontWeight === "500");
     ask(
-      ":is(.lead, .about p, .chapter p, .feature-column a, .night-card > p, .faq-answer p)",
+      ".chapter > h3",
+      ({ fontWeight }, heading) =>
+        fontWeight === (heading.parentElement.querySelector("input").checked ? "500" : "400"),
+    );
+    ask(
+      ":is(.lead, .hero-lines, .chapter p, .feature-column a, .feature-caption p, .faq-answer)",
       ({ fontWeight }) => Number(fontWeight) >= 400 && Number(fontWeight) <= 500,
     );
     return wrong;
@@ -145,35 +146,51 @@ export async function facesFetched(page, where) {
   );
 }
 
-/**
- * Cards in a row are one set ("looks disorganized, especially the cards", 24 December 2026): the
- * same ground, size and margins, and their words begin on one line. The four groups of features align the same way.
- */
+/** The left panel spans both rows. Its edges align with the two panels beside it. */
 export async function cardsLevel(page) {
-  const [first, ...others] = await page.locator(".night-card").evaluateAll((cards) =>
-    cards.map((card) => {
-      const box = (what) => card.querySelector(what).getBoundingClientRect();
-      const [art, sheet, title, text] = [".night-art", ".night-sheet", "h3", ":scope > p"].map(box);
-      const { backgroundColor } = getComputedStyle(card.querySelector(".night-art"));
+  const panels = await page.locator(".feature-panel").evaluateAll((items) =>
+    items.map((panel) => {
+      const { top, bottom, left, right, width, height } = panel.getBoundingClientRect();
+      const caption = panel.querySelector(".feature-caption").getBoundingClientRect();
+      const { borderColor, borderRadius, backgroundColor } = getComputedStyle(panel);
       return {
-        ground: backgroundColor,
-        art: [art.top, art.width, art.height].map(Math.round),
-        margins: [sheet.top - art.top, art.bottom - sheet.bottom, sheet.left - art.left]
-          .concat(art.right - sheet.right)
-          .map(Math.round),
-        words: [title.top, text.top].map(Math.round),
+        top,
+        bottom,
+        left,
+        right,
+        width,
+        height,
+        frame: [borderColor, borderRadius, backgroundColor],
+        inset: [caption.left - left, bottom - caption.bottom].map(Math.round),
       };
     }),
   );
-  assert.equal(others.length, 2);
-  for (const card of others) assert.deepEqual(card, first, "privacy's three cards are one set");
-  assert.equal(new Set(first.margins).size, 1, `one margin all round: ${first.margins}`);
-  for (const item of ["svg:first-child", "h3", "ul"]) {
-    const tops = await page
-      .locator(`.feature-column > ${item}`)
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-    assert.equal(tops.length, 4);
-    assert.equal(new Set(tops).size, 1, "The four feature groups line up");
+  assert.equal(panels.length, 3);
+  const [large, upper, lower] = panels;
+  const aligned = (a, b, where) => assert.ok(Math.abs(a - b) < 1, `${where}: ${a} and ${b}`);
+  aligned(large.top, upper.top, "top edge");
+  aligned(large.bottom, lower.bottom, "bottom edge");
+  aligned(upper.left, lower.left, "second column");
+  aligned(upper.height, lower.height, "row heights");
+  aligned(upper.left - large.right, lower.top - upper.bottom, "panel gaps");
+  for (const panel of [upper, lower]) {
+    aligned(panel.width, large.width, "column widths");
+    assert.deepEqual(panel.frame, large.frame, "matching frames");
+    assert.deepEqual(panel.inset, large.inset, "matching caption margins");
+  }
+  const index = page.locator(".feature-tools");
+  const opened = await index.evaluate((node) => node.open);
+  if (!opened) await index.locator("summary").evaluate((node) => node.click());
+  try {
+    for (const item of ["h3", "ul"]) {
+      const tops = await page
+        .locator(`.feature-column > ${item}`)
+        .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
+      assert.equal(tops.length, 4);
+      assert.equal(new Set(tops).size, 1, "the tool index aligns in four columns");
+    }
+  } finally {
+    if (!opened) await index.locator("summary").evaluate((node) => node.click());
   }
 }
 
@@ -187,95 +204,61 @@ const lines = (page, what) =>
       ),
     );
 
-/**
- * Lines that are written to stand alone do: the two lines of the opening,
- * and at any width the command that waits for a yes, with what came of it.
- */
+/** The two-line title, individual agent names and one line per desktop statement. */
 export async function linesHold(page) {
-  assert.deepEqual(await lines(page, ".hero-line"), [1, 1], "the two lines of the opening");
-  const said = await page.evaluate(
-    (kept) =>
-      kept.map((words) => {
-        const walk = document.createTreeWalker(
-          document.querySelector("#trust .gate .night-sheet"),
-          NodeFilter.SHOW_TEXT,
-        );
-        while (walk.nextNode()) {
-          const at = walk.currentNode.data.indexOf(words);
-          if (at < 0) continue;
-          const range = document.createRange();
-          range.setStart(walk.currentNode, at);
-          range.setEnd(walk.currentNode, at + words.length);
-          return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size;
-        }
-        return 0;
-      }),
-    ["git push --force", "Denied. Nothing ran."],
-  );
-  assert.deepEqual(said, [1, 1], "the command and its answer keep to one line each");
+  assert.deepEqual(await lines(page, ".hero-title"), [2], "the two lines of the opening");
+  if (page.viewportSize().width >= 860) {
+    assert.deepEqual(
+      await lines(page, ".hero-lines span"),
+      [1, 1, 1],
+      "three lines beside the ghost",
+    );
+  }
+  const labels = await page
+    .locator(".hero-agent")
+    .evaluateAll((items) => items.map((item) => item.scrollWidth <= item.clientWidth + 1));
+  assert.deepEqual(labels, Array(6).fill(true), "the six agent names fit");
 }
 
-/**
- * The page ends in one field of blue: the close runs on into the foot without a line between them,
- * and at the very end all of it is in the window, the last ghost under the bar. Past the end the same
- * field goes on, under Safari's bar on an iPhone and in a bounce; where the window's scroll bar takes
- * room of its own that ground stays white, for its track shows it. Until that field is about to come
- * in the ground is the page's own: Safari's bar has its tint. A page whose window has just got another
- * size is as high as it stays a frame or two later.
- */
+/** The download fits below the bar and the foot goes all the way to the page's end on white. */
 export async function closeWhole(page) {
-  const end = () =>
-    page.evaluate(async () => {
-      const box = (what) => document.querySelector(what).getBoundingClientRect();
-      const ground = (what) => getComputedStyle(document.querySelector(what)).backgroundColor;
-      const go = async (top) => {
-        window.scrollTo({ top, behavior: "instant" });
-        // The page hears of its place in the next frame (WebKit in the one after it).
-        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
-      };
-      // The field's upper edge a third of a window under the window, and then just under it.
-      const under = async (by) => {
-        await go(box(".close-field").top + window.scrollY - window.innerHeight - by);
-        return ground("html") === ground("main");
-      };
-      const before = await under(Math.max(200, window.innerHeight / 3));
-      const nears = await under(20);
-      await go(document.documentElement.scrollHeight);
-      const bar = box(".site-nav").bottom;
-      const barred = window.innerWidth > document.documentElement.clientWidth;
-      return {
-        before,
-        nears: nears === barred,
-        one: ground(".close-field") === ground(".site-footer"),
-        past: ground("html") === ground(barred ? "main" : ".site-footer"),
-        gap: box(".site-footer").top > box(".close-field").bottom,
-        whole: Math.abs(box(".site-footer").bottom - window.innerHeight) < 1,
-        over: [...document.querySelectorAll(".close-ghost")]
-          .filter((spot) => spot.offsetWidth)
-          .filter((spot) => spot.querySelector(".g-ghost").getBoundingClientRect().top < bar)
-          .length,
-      };
-    });
   const { width, height } = page.viewportSize();
   const where = `the end of the page in a window of ${width} by ${height}`;
-  const wanted = {
-    before: true,
-    nears: true,
-    one: true,
-    past: true,
-    gap: false,
-    whole: true,
-    over: 0,
-  };
-  let seen;
+  await page
+    .locator(".close")
+    .evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
   await eventually(
     page,
-    async () => {
-      seen = await end();
-      return isDeepStrictEqual(seen, wanted);
-    },
+    () =>
+      page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        return (
+          box(".close .title").top >= box(".site-nav").bottom - 1 &&
+          box(".close summary").bottom <= innerHeight + 1
+        );
+      }),
+    `the download call fits under the bar at ${width}px`,
+  );
+  await eventually(
+    page,
+    () =>
+      page.evaluate(async () => {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        await new Promise(requestAnimationFrame);
+        const footer = document.querySelector(".site-footer").getBoundingClientRect();
+        return (
+          Math.abs(footer.bottom - innerHeight) < 1 &&
+          Math.abs(footer.top - document.querySelector(".close").getBoundingClientRect().bottom) < 1
+        );
+      }),
     where,
-  ).catch(() => assert.deepEqual(seen, wanted, where));
+  );
+  const colours = await page.evaluate(() =>
+    ["html", "main", ".site-footer"].map(
+      (s) => getComputedStyle(document.querySelector(s)).backgroundColor,
+    ),
+  );
+  assert.deepEqual(colours, Array(3).fill("rgb(255, 255, 255)"), where);
 }
 
 /**
@@ -301,13 +284,13 @@ export async function hiddenUndrawn(page) {
  * frames lays out the whole page. So whatever it stands in is a plain box.
  */
 export async function ghostsBoxed(page) {
-  const living = ":is(.thread-ghost, [data-own], .footer-tile) .g-ghost";
+  const living = ":is(.hero-ghost, .footer-tile) .g-ghost";
   const boxes = await page
     .locator(living)
     .evaluateAll((ghosts) =>
       ghosts.map(({ parentElement: box }) => [getComputedStyle(box).display, box.className]),
     );
-  assert.ok(boxes.length >= 5, `living ghosts: ${boxes.length}`);
+  assert.equal(boxes.length, 2, `living ghosts: ${boxes.length}`);
   assert.deepEqual(
     boxes.filter(([display]) => /flex|grid/.test(display)),
     [],
@@ -321,11 +304,8 @@ export async function ghostsBoxed(page) {
  */
 export async function neverEnlarged(page, where) {
   const shown = await page.evaluate(async () => {
-    const pictures = [...document.images].filter(
-      (one) =>
-        /\/product\//.test(one.currentSrc || one.src) &&
-        one.checkVisibility({ visibilityProperty: true }),
-    );
+    // All nine previews occupy the same grid cell. Check the inactive agents as well.
+    const pictures = [...document.querySelectorAll(".agent-preview img")];
     const loaded = (one) =>
       new Promise((done, broken) => {
         const tell = () =>
@@ -346,7 +326,7 @@ export async function neverEnlarged(page, where) {
     );
   });
   assert.ok(
-    shown.length >= 4 && shown.some(({ name }) => name.startsWith("page-")),
+    shown.length === 9 && new Set(shown.map(({ name }) => name)).size === 9,
     `pictures of the app ${where}: ${shown.length}`,
   );
   assert.deepEqual(
