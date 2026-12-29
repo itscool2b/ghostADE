@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
-import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.mjs";
+import { bring, decoded, eventually, hide, PATIENT, settled, toTop, until } from "./page.mjs";
 
 /** Native disclosures and fragments make the entire directory accessible before hydration. */
 export async function featureIndex(page) {
@@ -39,6 +39,8 @@ export async function featureIndex(page) {
   for (const id of ["agents", "remote", "pairing", "feature-pairing"])
     assert.ok(ids.includes(id), `#${id} still has a destination`);
   const active = index.locator(".feature-group[open]");
+  const directory = index.locator(".feature-directory");
+  const folded = await directory.evaluate((element) => element.offsetHeight);
   await groups.first().locator("summary").click();
   await groups.first().locator(".page-row").first().waitFor({ state: "visible" });
   await cards.last().press("Enter");
@@ -47,10 +49,16 @@ export async function featureIndex(page) {
     () => {
       const target = document.getElementById("tasks");
       const bounds = target.getBoundingClientRect();
+      // On a tall screen the row can already be visible when the URL changes. Wait for the
+      // router's fragment scroll before closing it or the pending navigation will reopen it.
+      const landing =
+        Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) +
+        Number.parseFloat(getComputedStyle(target).scrollMarginTop);
       return (
         location.hash === "#tasks" &&
         target.closest("details").open &&
         bounds.height > 0 &&
+        Math.abs(bounds.top - landing) < 2 &&
         bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
         bounds.bottom <= innerHeight
       );
@@ -58,8 +66,15 @@ export async function featureIndex(page) {
     null,
     "the card opens its own group and scrolls to the task row",
   );
+  await settled(page);
   assert.equal(await active.count(), 1);
   await active.locator("summary").press("Enter");
+  await until(
+    page,
+    (height) => document.querySelector(".feature-directory").offsetHeight === height,
+    folded,
+    "the feature directory returns to its folded height",
+  );
   assert.equal(await active.count(), 0);
   assert.equal(await page.locator("#tour .film").count(), 1, "the tour is part of the home page");
 }
