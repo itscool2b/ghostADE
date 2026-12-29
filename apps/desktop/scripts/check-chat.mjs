@@ -1872,6 +1872,38 @@ async function readerGoesFirst(context, engine) {
     });
   };
   const latest = page.getByTestId("jump-latest");
+  /**
+   * Whoever follows the end is owed nothing either: what the list owes is a place from before. As
+   * the view gets lower (the terminal comes up under it) there is room for that place, and until
+   * 29 December 2026 the chat went there, 248px above its end. The list drops it as soon as it
+   * hears that it has moved, which the real windows of macOS and Linux tell it late.
+   */
+  const staysInALowerView = async () => {
+    const far = await log.evaluate(async (node) => {
+      const frames = async (count) => {
+        for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame);
+      };
+      const late = (event) => event.target === node && event.stopImmediatePropagation();
+      window.__rests = true;
+      // Told where it stands between the lines and their measure, the list counts them twice.
+      window.__write(3);
+      requestAnimationFrame(() => node.dispatchEvent(new Event("scroll")));
+      await frames(5);
+      window.addEventListener("scroll", late, true);
+      node.style.marginBottom = "280px";
+      await frames(5);
+      const far = node.scrollHeight - node.scrollTop - node.clientHeight;
+      window.removeEventListener("scroll", late, true);
+      node.style.removeProperty("margin-bottom");
+      await frames(5);
+      window.__rests = false;
+      return far;
+    });
+    assert.ok(far <= 1, `${engine}: the chat stands ${far}px from its end in a lower view`);
+  };
+  await log.press("End");
+  await latest.waitFor({ state: "detached" });
+  await staysInALowerView();
   for (const [what, act] of [
     ["an arrow key", () => page.keyboard.press("ArrowUp")],
     ["a page key", () => page.keyboard.press("PageUp")],

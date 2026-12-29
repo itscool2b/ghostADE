@@ -285,14 +285,12 @@ export function VirtualRows({
         return;
       // A retry comes with nothing but its place, one the list is not at. An answer that grew by a
       // lot in one step leaves one over: its row reached past the end of the list, which went there
-      // before it was measured. Whoever follows the end is at the end either way. A reader who has
-      // let go would be taken along by as much, with every line that is written under them.
-      if (
-        stick.current?.pinned === false &&
-        options.adjustments === undefined &&
-        options.behavior === undefined &&
-        offset !== known
-      )
+      // before it was measured. The virtualizer drops it once it hears that the list has moved, and
+      // the real windows of macOS and Linux say so late. A reader who has let go would be taken
+      // along by as much, with every line that is written under them. Whoever follows the end is
+      // taken there by `follow`: in a view that got lower meanwhile (the terminal came up under it)
+      // the end is further down than the place of the retry.
+      if (options.adjustments === undefined && options.behavior === undefined && offset !== known)
         return;
       elementScroll(offset, options, instance);
       stick.current?.acknowledgeAdjustment();
