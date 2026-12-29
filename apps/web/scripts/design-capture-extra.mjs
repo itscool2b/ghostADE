@@ -1,6 +1,7 @@
 /** Additional production routes and synthetic desktop states for the complete visual review. */
 export async function captureSiteRoutes(page, theme, save, base) {
   for (const [path, title] of [
+    ["features", "Website: feature guide and tour"],
     ["download", "Website: downloads"],
     ["changelog", "Website: changelog"],
     ["privacy", "Website: privacy"],

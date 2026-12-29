@@ -1,9 +1,203 @@
-// The film of a day in the app (app/home/Film.tsx): the pictures it is where nothing moves, and the
-// film itself, checked in a page that browser.mjs has opened.
+// The complete directory on the homepage, its legacy route and the shared tour.
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
+import { directoryId, GROUPS } from "../app/feature-catalog.ts";
+import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
-import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.mjs";
+import { bring, decoded, eventually, hide, PATIENT, settled, toTop, until } from "./page.mjs";
+
+const entries = GROUPS.flatMap((group) => group.entries);
+
+/** Search uses the same titles, descriptions and groups. A link restores every entry before jumping. */
+async function featureSearch(page, index) {
+  const field = index.getByRole("searchbox", { name: "Search features" });
+  if (!(await page.locator("html[data-ready]").count())) {
+    assert.equal(await field.count(), 0, "no inactive search without scripts");
+    return;
+  }
+  const directory = index.locator("#sections");
+  const status = index.getByRole("status");
+  const visible = directory.locator(".page-row:visible");
+  const projects = GROUPS.find(({ id }) => id === "projects");
+  await field.fill("  PrOjEcTs  ");
+  assert.equal(
+    await directory.locator("#projects .page-row:visible").count(),
+    projects.entries.length,
+  );
+  assert.equal(await status.textContent(), `${await visible.count()} features found`);
+  await field.fill("project   MEMORY");
+  assert.ok(await directory.locator("#memory p").isVisible());
+  assert.equal(await directory.locator("#memory strong").textContent(), FEATURE_NAMES.memory);
+  assert.equal(await directory.locator("#tasks:visible").count(), 0);
+  const ids = await index.locator("[id]").evaluateAll((list) => list.map(({ id }) => id));
+  assert.equal(new Set(ids).size, ids.length, "a matching feature has one target");
+  await field.press("Escape");
+  assert.equal(await field.inputValue(), "");
+  assert.equal(await directory.locator(".page-row").count(), entries.length);
+
+  const memory = projects.entries.find(({ id }) => id === "memory");
+  await field.fill(memory.copy);
+  assert.equal(await status.textContent(), "1 feature found");
+  assert.equal(await visible.getAttribute("id"), memory.id);
+  await field.fill("no-result-849632");
+  assert.equal(await visible.count(), 0);
+  assert.match(await status.textContent(), /No features found/);
+  await index.getByRole("button", { name: "Clear search" }).click();
+  assert.equal(await field.inputValue(), "");
+  assert.ok(await field.evaluate((input) => input === document.activeElement));
+  assert.equal(await directory.locator("details").count(), GROUPS.length);
+
+  await field.fill("memory");
+  await index.getByRole("link", { name: "Browse by category" }).press("Enter");
+  await page.waitForURL("**/#sections");
+  assert.equal(await field.inputValue(), "");
+  assert.equal(await directory.locator(".page-row").count(), entries.length);
+}
+
+/** Native disclosures and fragments make the entire directory accessible before hydration. */
+export async function featureIndex(page) {
+  const index = page.locator("#features");
+  const cards = index.locator(".feature-panel");
+  assert.deepEqual(
+    await cards.evaluateAll((cards) =>
+      cards.map((card) => [card.pathname, card.hash, card.querySelector("h3").textContent.trim()]),
+    ),
+    ["worktrees", "memory", "tasks"].map((id) => ["/", `#${id}`, FEATURE_NAMES[id]]),
+  );
+  assert.equal(
+    await index.getByRole("link", { name: "Browse by category" }).getAttribute("href"),
+    "/#sections",
+  );
+  const groups = index.locator("#sections details.feature-group");
+  assert.deepEqual(
+    await groups.locator(".page-rows").evaluateAll((lists) => lists.map(({ id }) => id)),
+    [
+      "feature-agents",
+      "projects",
+      "automation",
+      "tools",
+      "review",
+      "feature-remote",
+      "preferences",
+    ],
+  );
+  await readRows(groups, directoryId);
+  await featureSearch(page, index);
+  const ids = await page.locator("[id]").evaluateAll((elements) => elements.map(({ id }) => id));
+  assert.equal(new Set(ids).size, ids.length, "every fragment has one destination");
+  for (const id of ["agents", "remote", "pairing", "feature-pairing"])
+    assert.ok(ids.includes(id), `#${id} still has a destination`);
+  const active = index.locator(".feature-group[open]");
+  const directory = index.locator(".feature-directory");
+  const folded = await directory.evaluate((element) => element.offsetHeight);
+  await groups.first().locator("summary").click();
+  await groups.first().locator(".page-row").first().waitFor({ state: "visible" });
+  await groups.first().locator(".feature-next").press("Enter");
+  await page.waitForURL("**/#projects");
+  await active.locator("#projects").waitFor({ state: "visible" });
+  assert.equal(await active.count(), 1);
+  const field = index.getByRole("searchbox");
+  if (await field.count()) {
+    await field.fill("memory");
+    assert.equal(await directory.locator("#tasks").count(), 0);
+  }
+  await cards.last().press("Enter");
+  await until(
+    page,
+    () => {
+      const target = document.getElementById("tasks");
+      const bounds = target.getBoundingClientRect();
+      // On a tall screen the row can already be visible when the URL changes. Wait for the
+      // router's fragment scroll before closing it or the pending navigation will reopen it.
+      const landing =
+        Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) +
+        Number.parseFloat(getComputedStyle(target).scrollMarginTop);
+      return (
+        location.hash === "#tasks" &&
+        target.closest("details").open &&
+        bounds.height > 0 &&
+        Math.abs(bounds.top - landing) < 2 &&
+        bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
+        bounds.bottom <= innerHeight
+      );
+    },
+    null,
+    "the card opens its own group and scrolls to the task row",
+  );
+  await settled(page);
+  assert.equal(await groups.locator(".page-row").count(), entries.length);
+  assert.equal(await active.count(), 1);
+  await active.locator("summary").press("Enter");
+  await until(
+    page,
+    (height) => document.querySelector(".feature-directory").offsetHeight === height,
+    folded,
+    "the feature directory returns to its folded height",
+  );
+  assert.equal(await active.count(), 0);
+  assert.equal(await page.locator("#tour .film").count(), 1, "the tour is part of the home page");
+}
+
+async function readRows(groups, target = (id) => id) {
+  const rows = await groups
+    .locator(".page-row")
+    .evaluateAll((list) =>
+      list.map((item) => [
+        item.id,
+        item.querySelector("strong").textContent,
+        item.querySelector("p").textContent.trim(),
+      ]),
+    );
+  const titles = new Map(rows.map(([id, title]) => [id, title]));
+  assert.deepEqual(
+    rows,
+    entries.map(({ id, title, copy }) => [target(id), title, copy]),
+  );
+  assert.equal(titles.size, rows.length, "each row has a distinct target");
+  assert.ok(
+    rows.every(([id, title, copy]) => id && title && copy),
+    "every tool has a description",
+  );
+  for (const [id, label] of Object.entries(FEATURE_NAMES)) {
+    assert.equal(titles.get(id), label, `the original bookmark for ${label} leads to its row`);
+  }
+}
+
+/** The rail on a wide screen and the fold on a phone reach the same groups. */
+export async function featureGroups(page) {
+  const groups = page.locator("#sections .page-part");
+  const ids = ["agents", "projects", "automation", "tools", "review", "remote", "preferences"];
+  assert.deepEqual(
+    await groups.locator("h2").evaluateAll((headings) => headings.map(({ id }) => id)),
+    ids,
+  );
+  await readRows(groups);
+  assert.equal(await page.locator("#tour .film").count(), 1, "the tour has its own anchor");
+  const menu = page.locator("#sections .index-menu");
+  if ((await menu.isVisible()) && !(await menu.evaluate(({ open }) => open))) {
+    await menu.locator("summary").click();
+  }
+  const nav = page.getByRole("navigation", { name: "Feature groups" });
+  await nav.waitFor({ state: "visible" });
+  assert.deepEqual(
+    await nav.locator("a").evaluateAll((links) => links.map(({ hash }) => hash)),
+    ids.map((id) => `#${id}`),
+  );
+  await nav.locator('a[href$="#review"]').press("Enter");
+  await until(
+    page,
+    () => {
+      const heading = document.getElementById("review").getBoundingClientRect();
+      return (
+        location.hash === "#review" &&
+        heading.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
+        heading.bottom <= innerHeight
+      );
+    },
+    null,
+    "the review heading is in view below the bar",
+  );
+}
 
 const NAMES = CHAPTERS.map(({ name }) => name);
 const chapterOf = (name) => CHAPTERS.find((chapter) => chapter.name === name);
@@ -273,13 +467,14 @@ export async function filmPlays(page) {
   await radio(page, NAMES.at(-1)).press("ArrowLeft");
   await shows(page, NAMES.at(-2));
 
-  // The last one gives the window another look, and its own again, and the day begins again.
+  // Search finds New chat, opens it, then brings up the agent chooser before the tour loops.
   await radio(page, NAMES.at(-2)).press("ArrowRight");
   await shows(page, NAMES.at(-1));
-  await page
-    .locator('.film-take[data-state="on"] [data-coming="turn"][data-in]')
-    .nth(1)
-    .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
+  for (const part of ["palette-7", "new-chat", "still-appearance"]) {
+    await page
+      .locator(`.film-take[data-state="on"] [data-in] img[src$="/film/${part}-2.webp"]`)
+      .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
+  }
   await until(
     page,
     (name) => document.querySelector(".film-frame").dataset.chapter === name,
@@ -335,7 +530,7 @@ export async function filmLessens(page) {
   await play(page).click();
 }
 
-/** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
+/** At any width the film fits in the window, with all of its chapters available under its heading. */
 const FITS = {
   inside: true,
   whole: true,
@@ -343,7 +538,7 @@ const FITS = {
   small: [],
   off: [],
   broken: [],
-  perched: true,
+  inTour: true,
 };
 export async function filmFits(page, where) {
   await bring(page, ".film");
@@ -351,7 +546,7 @@ export async function filmFits(page, where) {
     page.evaluate(() => {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
       const frame = box(".film-frame");
-      const perch = box(".film-perch");
+      const tour = box("#tour");
       const world = document.querySelector(".film-world")?.getBoundingClientRect();
       const names = [...document.querySelectorAll(".film-names label")];
       const boxes = names.map((name) => name.getBoundingClientRect());
@@ -392,7 +587,11 @@ export async function filmFits(page, where) {
               note.offsetHeight > 1.5 * Number.parseFloat(getComputedStyle(note).lineHeight),
           )
           .map((note) => note.textContent),
-        perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right + 0.5,
+        inTour:
+          box("#tour-title").bottom <= frame.top &&
+          tour.left <= frame.left &&
+          tour.right >= frame.right &&
+          tour.bottom >= frame.bottom,
       };
     });
   // It comes up to its full size with the scroll, so a page that jumped there shows it a frame later.

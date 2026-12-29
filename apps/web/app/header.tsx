@@ -1,119 +1,89 @@
 import { Wordmark } from "@ghost/ui/graphite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { ForSystem, usePlatform } from "./platform";
+import { DirectoryLinks, menus } from "./footer";
+import { Glyph } from "./home/Glyph";
 import { GitHubMark, REPOSITORY } from "./repo";
-import { SectionLink } from "./ui";
+import { Arrow, SectionLink } from "./ui";
 
-const groups = [
-  {
-    title: "Product",
-    columns: [
-      {
-        title: "Work with agents",
-        links: [
-          ["Agents", "/#agents"],
-          ["Handoff", "/#handoff"],
-          ["Software Factory", "/#factory"],
-        ],
-      },
-      {
-        title: "Tools",
-        links: [
-          ["Features", "/#features"],
-          ["Mobile testing", "/#phone"],
-          ["Remote access", "/#remote"],
-        ],
-      },
-    ],
-  },
-  {
-    title: "Resources",
-    columns: [
-      {
-        title: "Learn",
-        links: [
-          ["Security", "/#trust"],
-          ["Privacy", "/privacy"],
-          ["Changelog", "/changelog"],
-        ],
-      },
-      {
-        title: "Support",
-        links: [
-          ["Download", "/download"],
-          ["Contact", "mailto:ghostade.support@gmail.com"],
-          ["GitHub", REPOSITORY],
-        ],
-      },
-    ],
-  },
-] as const;
+function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boolean }) {
+  const hovering = useRef(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <details
+      className="nav-group"
+      name={mobile ? "mobile-navigation" : "desktop-navigation"}
+      onPointerEnter={(e) => {
+        if (mobile || e.pointerType !== "mouse") return;
+        window.clearTimeout(timer.current);
+        const menu = e.currentTarget;
+        if (menu.open) return;
+        const switching = menu.parentElement?.querySelector("details[open]");
+        const show = () => {
+          if (menu.open) return;
+          hovering.current = true;
+          menu.open = true;
+        };
+        // A diagonal path to the far column crosses the neighboring trigger.
+        if (switching) timer.current = window.setTimeout(show, 120);
+        else show();
+      }}
+      onPointerLeave={(e) => {
+        if (mobile || e.pointerType !== "mouse") return;
+        window.clearTimeout(timer.current);
+        hovering.current = false;
+        const menu = e.currentTarget;
+        if (!menu.open) return;
+        timer.current = window.setTimeout(() => {
+          if (!menu.matches(":focus-within")) menu.open = false;
+        }, 180);
+      }}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Keep a pointer-open menu visible through the first click. Keyboard activation stays native. */}
+      <summary
+        onClick={(e) => {
+          window.clearTimeout(timer.current);
+          if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
+            e.preventDefault();
+          hovering.current = false;
+        }}
+      >
+        {name}
+        <Glyph name="chevron" />
+      </summary>
+      <div className="nav-panel">
+        <div className="wrap nav-products">
+          {groups.map(({ heading, links }) => (
+            <div key={heading}>
+              <p>{heading}</p>
+              <DirectoryLinks links={links} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </details>
+  );
+}
 
-function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }) {
-  const hovering = useRef<HTMLDetailsElement | null>(null);
+function Navigation({ mobile = false, current }: { mobile?: boolean; current: string }) {
   return (
     <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
-      {groups.map((group) => (
-        <details
-          name={mobile ? "mobile-groups" : "desktop-groups"}
-          key={group.title}
-          className="nav-group"
-          onPointerEnter={(e) => {
-            if (
-              !mobile &&
-              e.pointerType === "mouse" &&
-              !e.currentTarget.closest("nav")?.querySelector("details[open]:focus-within")
-            ) {
-              hovering.current = e.currentTarget;
-              e.currentTarget.open = true;
-            }
-          }}
-          onPointerLeave={(e) => {
-            if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
-              e.currentTarget.open = false;
-          }}
-        >
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: The native summary handles keyboard activation. A pointer click keeps a hover-open menu visible. */}
-          <summary
-            onClick={(e) => {
-              if (
-                e.detail &&
-                hovering.current === e.currentTarget.parentElement &&
-                hovering.current?.open
-              )
-                e.preventDefault();
-              hovering.current = null;
-            }}
-          >
-            {group.title}
-          </summary>
-          <div className="nav-panel">
-            <div className="wrap">
-              {group.columns.map((column) => (
-                <div key={column.title}>
-                  <p>{column.title}</p>
-                  {column.links.map(([label, url]) => (
-                    <SectionLink key={url} href={url}>
-                      {label}
-                    </SectionLink>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        </details>
+      {menus.map((menu) => (
+        <Menu key={menu.name} {...menu} mobile={mobile} />
       ))}
-      <SectionLink href="/changelog" aria-current={path === "/changelog" ? "page" : undefined}>
+      <SectionLink
+        href="/#features"
+        aria-current={current === "#features" ? "location" : undefined}
+      >
+        Features
+      </SectionLink>
+      <SectionLink
+        href="/#changelog"
+        aria-current={current === "#changelog" ? "location" : undefined}
+      >
         Changelog
       </SectionLink>
-      <SectionLink href="/#faq">FAQ</SectionLink>
-      {mobile && (
-        <a className="btn btn-quiet" href={REPOSITORY}>
-          <GitHubMark />
-          GitHub
-        </a>
-      )}
     </nav>
   );
 }
@@ -121,8 +91,11 @@ function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }
 export function SiteHeader() {
   const menu = useRef<HTMLDetailsElement>(null);
   const bar = useRef<HTMLElement>(null);
-  const path = useLocation().pathname.replace(/\/+$/, "") || "/";
-  const platform = usePlatform();
+  const { pathname, hash } = useLocation();
+  const path = pathname.replace(/\/+$/, "") || "/";
+  // The fragment is not sent to the server. Apply it after hydration.
+  const [current, setCurrent] = useState("");
+  useEffect(() => setCurrent(path === "/" ? hash : ""), [path, hash]);
 
   // Default to quiet in the printed page. Once the page runs, the bar can take over when
   // neither the opening nor the close (or the way home on an error page) is in view.
@@ -131,9 +104,7 @@ export function SiteHeader() {
   const quiet = inBody !== false || here || path === "/admin";
   useEffect(() => {
     const header = menu.current?.closest("header");
-    if (!header || typeof IntersectionObserver === "undefined") return;
-    // The installer list only marks a primary file after it knows the visitor's platform.
-    if (path === "/download" && !platform) return;
+    if (!header || path === "/admin" || typeof IntersectionObserver === "undefined") return;
     const actions = document.querySelectorAll("main .btn-primary, .footer-call .btn");
     if (!actions.length) {
       setInBody(false);
@@ -152,7 +123,7 @@ export function SiteHeader() {
     );
     for (const action of actions) observer.observe(action);
     return () => observer.disconnect();
-  }, [path, platform]);
+  }, [path]);
 
   useEffect(() => {
     const header = bar.current;
@@ -197,30 +168,21 @@ export function SiteHeader() {
     >
       <div className="wrap nav-bar">
         <a className="nav-home" href="/" aria-label="Ghost home">
-          <Wordmark size={17} />
+          <Wordmark size={15} />
         </a>
-        <Navigation path={path} />
+        <Navigation current={current} />
         <div className="nav-end">
           <a className="btn btn-quiet nav-github" href={REPOSITORY} draggable={false}>
             <GitHubMark />
             GitHub
           </a>
-          <a
+          <SectionLink
             className={`btn ${quiet ? "btn-quiet" : "btn-primary"} nav-cta`}
-            href="/download"
-            draggable={false}
-            aria-current={here ? "page" : undefined}
+            href="/#download"
+            aria-current={current === "#download" ? "location" : undefined}
           >
-            {/* One flex item, so the button's gap does not open beside the word space. */}
-            <span>
-              Download
-              <ForSystem>
-                {(platform) =>
-                  platform && <span className="nav-cta-for">{` for ${platform}`}</span>
-                }
-              </ForSystem>
-            </span>
-          </a>
+            Download <Arrow direction="down" />
+          </SectionLink>
           <details className="nav-menu" ref={menu}>
             <summary className="nav-menu-button">
               <span className="sr-only">Menu</span>
@@ -230,14 +192,18 @@ export function SiteHeader() {
               </svg>
             </summary>
             <div className="nav-sheet">
-              <Navigation mobile path={path} />
-              <a
-                className={`btn ${here || inBody === null ? "btn-quiet" : "btn-primary"} btn-lg`}
-                href="/download"
-                aria-current={here ? "page" : undefined}
-              >
-                Download Ghost
+              <Navigation mobile current={current} />
+              <a href={REPOSITORY} className="btn btn-quiet btn-lg">
+                <GitHubMark />
+                GitHub
               </a>
+              <SectionLink
+                className={`btn ${here || inBody === null ? "btn-quiet" : "btn-primary"} btn-lg`}
+                href="/#download"
+                aria-current={current === "#download" ? "location" : undefined}
+              >
+                Download Ghost <Arrow direction="down" />
+              </SectionLink>
             </div>
           </details>
         </div>

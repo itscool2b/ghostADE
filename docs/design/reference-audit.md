@@ -1,19 +1,100 @@
 # Reference audit
 
-What was read in other products, and what was taken from each. What Ghost looks like is in [visual-language.md](visual-language.md), which is the authority; this file says where it came from, and the [record of 24 December 2026](checkpoint-2026-12-24-rebrand.md) what was built. References that no longer set anything are in [reference-history.md](reference-history.md).
+[Visual language](visual-language.md) sets the rules for Ghost. This audit records where the design
+decisions came from. See the [website review](checkpoint-2026-12-28-site.md) for the redesign,
+the [rebrand review](checkpoint-2026-12-24-rebrand.md) for the app and the
+[reference history](reference-history.md) for earlier work.
 
 | For | Its references |
 | --- | --- |
-| The website, the typeface, and white with one blue | [Aside, Venice, Jack & Jill and Attio Offsite](#aside-venice-jack--jill-and-attio-offsite-23-and-24-december-2026) |
+| The website | [Vercel, Cash App, The General Intelligence Company and Titan](#the-website-28-december-2026) |
+| The typeface, scale and white with one blue | [The December rebrand](#aside-venice-jack--jill-and-attio-offsite-23-and-24-december-2026) |
 | Gruvbox and the Appearance page | [Gruvbox and Appearance](#gruvbox-and-appearance-14-december-2026) |
 | The colorways, Settings and Remote access | [Ghost](#ghost-9-december-2026) |
 | The desktop's shape, density and details | [Main](#main-25-november-2026), with [Synara](#synara-the-desktops-second-model), and [the Grok Bot app](#the-grok-bot-app-17-november-2026) |
 
-Nothing of any of them ships: no code, colour value, icon, artwork or copy. The one exception is Aside's typeface, Timeless Sans, which anybody may use under its own licence; the licence stands beside the font (`packages/ui/src/fonts/timeless-sans`).
+Ghost uses its own code, colours, icons, artwork and copy. The licence for Aside’s Timeless Sans
+ships alongside the font in `packages/ui/src/fonts/timeless-sans`.
+
+## The website, 28 December 2026
+
+The order below is the owner’s priority. Each reference answers a different design question.
+Measurements describe the reference sites at the time of review. Ghost’s own sizes come from
+the shared tokens and `apps/web/app/styles/base.css`.
+
+### Vercel
+
+[Vercel](https://vercel.com/) sets the opening composition, the navigation and the rhythm of the
+controls. At 1440 by 900, the 64px header has 24px gutters, 14/20 type and compact 32px controls.
+The title starts at x24, set at 64/64 with tight tracking. Below it sit two 40px pills, 12px apart.
+The animated mark holds the center near x720, y420. Three lines of copy start near x1060. A row
+of logos is centered around y838. Related blocks stay close together lower on the page, with
+short descriptions returning to 14/20. At 390px the menu target is 44px.
+
+Ghost adopts that three-column opening and the same horizontal alignment. The two-line title is
+“Ecosystem for all your agents”. The central mark is the shared flat light blue ghost, and the six marks
+below name agents Ghost runs. At phone width the ghost leads the centered stack and the six links
+form one swipeable row. The opening and section headings keep Ghost’s limits of 64px and 44px.
+
+Two compositions lower on Vercel’s page guide the demonstrations.
+
+- **Notion** informs the overlapping plan and conversation at `#agents`. A broad product example
+  sits to the left of a short explanation and the nine agent choices. The plan stays visible
+  behind the chat. Changing the recipient shows another turn on the same keyboard shortcut
+  project, including the agent’s proposed code change.
+- **Zapier** informs Software Factory at `#factory`. A short request and three controls sit
+  beside a wide routing diagram. The heading starts on the diagram’s left edge. One line
+  from Ghost branches into three workers and their paths meet again at the result.
+
+### Cash App
+
+[Cash App](https://cash.app/) places one handset close to the centerline of a solid full-width
+field. At 1440 by 900 the phone is about 435px wide, starting near x502. The headline sits near
+the left edge and the shorter explanation and action occupy the right column. The handset acts
+as a fixed point of reference while the content changes.
+
+Following the scroll with a wheel shows two other details. The color withdraws toward the
+handset to expose white space. Further down, illustrated cards rise against a dark field.
+
+Ghost applies that unfolding motion to the feature keyboard. A single central key rises
+and the individual tools spread out in waves. Choosing a tool lifts its group and draws
+the path to a related tool. Replay starts at the central key again.
+
+The phone section uses a light neutral stage with ink text. On desktop the screen rises into view from a cropped position,
+then fits under the navigation for interaction. On departure the copy moves up first, followed
+by the phone as the stage narrows. Scrolling back reverses the sequence. The right
+column has three controls and one explanation at a time. With reduced motion or without
+scripts the full phone stays still and both approval outcomes remain available.
+
+### The General Intelligence Company
+
+[The General Intelligence Company](https://www.generalintelligencecompany.com/) uses a 1040px
+column at 1440px wide. Around scroll positions 2600 through 5400, a large statement stays above
+a short explanation on the left and a finely framed diagram about 640px wide on the right.
+The marks change from isolated squares into coordinated groups as the explanation changes.
+
+Ghost follows this progression in Software Factory. When there is room for the whole diagram,
+scrolling moves the explanation and the three worker labels through Assign, Build and Review.
+Scrolling back retraces the steps. A direct choice takes precedence. The three controls
+remain available in smaller windows and with reduced motion.
+
+The same principle of keeping related information together guides the feature directory.
+Search covers all 92 entries and keeps matches under the seven original group headings.
+Three illustrations lead to individual entries. A reader can follow one group to the next,
+then return to the keyboard. The tour, questions, release history and installers stay
+on the same page.
+
+### Titan
+
+[Titan](https://www.titan.com/) staggers short arrivals by about 100ms. Ghost uses this detail
+only for related marks, including the brief interval between paths in the routing diagram.
+The controls are available throughout.
 
 ## Aside, Venice, Jack & Jill and Attio Offsite, 23 and 24 December 2026
 
-The owner asked for the website to be started again as a white theme: to study the light mode of all four sites in full, take the best of each, and put more weight on Venice and Aside. Then: "use the aside reference for font", "remember just copy the references", "in some aspects". So a part of the site takes its composition from one of them before anything is invented, and wears Ghost's own colours, words and pictures.
+These notes describe the [24 December design](checkpoint-2026-12-24-rebrand.md). The typeface,
+small type scale, white ground and blue ghost carry forward. The 28 December references above
+now guide website composition and motion.
 
 All four were walked from top to bottom in light at 1440 pixels, as they load and as they are scrolled, with the inner pages of Aside, Venice and Jack & Jill. The figures below were read from the live pages on 24 December 2026, at 1440 and 390 pixels wide.
 

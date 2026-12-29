@@ -38,6 +38,18 @@ export function openDestination(panel: HTMLDetailsElement) {
 const byKeyboard = ({ detail, nativeEvent }: MouseEvent) =>
   detail === 0 || (nativeEvent as PointerEvent).pointerType === "";
 
+// ScrollRestoration returns to the same place. Return keyboard focus to the
+// link there as well, without keeping a removed menu or search result alive.
+const openers = new Map<string, WeakRef<HTMLAnchorElement>>();
+export function restoreSectionFocus(key: string) {
+  const link = openers.get(key)?.deref();
+  openers.delete(key);
+  if (!link?.isConnected) return;
+  const folded = link.closest("details:not([open])");
+  const target = folded ? folded.querySelector("summary") : link;
+  target?.focus({ preventScroll: true });
+}
+
 /**
  * Same-document jumps get their own router history entries. Otherwise every native fragment
  * shares the "default" scroll position, even with a fragment visited on a different page.
@@ -49,11 +61,18 @@ export function SectionLink({
   ...props
 }: Pick<
   ComponentPropsWithoutRef<"a">,
-  "aria-current" | "className" | "children" | "tabIndex" | "onClick"
+  | "aria-current"
+  | "className"
+  | "children"
+  | "tabIndex"
+  | "onClick"
+  | "draggable"
+  | "onPointerEnter"
+  | "onFocus"
 > & {
   href: string;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   if (!href.startsWith("#") && !(pathname === "/" && href.startsWith("/#"))) {
     return <a href={href} onClick={onClick} {...props} />;
   }
@@ -70,7 +89,9 @@ export function SectionLink({
         // A second visit to the same hash must reopen a previously collapsed section too.
         const panel = target.closest<HTMLDetailsElement>("details.expand");
         if (panel) openDestination(panel);
+        openers.delete(key);
         if (!byKeyboard(event)) return;
+        openers.set(key, new WeakRef(event.currentTarget));
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
       }}
@@ -78,13 +99,7 @@ export function SectionLink({
   );
 }
 
-/**
- * An inner page. A `wide` one is composed as Aside's: its title in the middle of the page (a second
- * sentence, `tone`, on its own line), one line under it, at most one thing to do (`action`), and then
- * what the page is for, across the page's column. A document has its title beside it, which stays
- * while it is read, with what it is made of under that (`beside`). Nothing stands above a title but,
- * on one page, the ghost (`art`).
- */
+/** Shared page frame. Documents keep their introduction beside the text. */
 export function Page({
   title,
   tone,
@@ -116,22 +131,24 @@ export function Page({
       data-acts={acts ? "" : undefined}
     >
       <div className="wrap page-column">
-        <header className={wide ? "page-head center-head" : "page-head"}>
+        <header className="page-head">
+          <div className="page-copy">
+            <h1 className="page-title">
+              {title}
+              {tone ? (
+                <>
+                  {" "}
+                  <span>{tone}</span>
+                </>
+              ) : null}
+            </h1>
+            {lead ? <p className="page-lead">{lead}</p> : null}
+          </div>
           {art ? (
             <div className="page-art" aria-hidden="true">
               {art}
             </div>
           ) : null}
-          <h1 className="page-title">
-            {title}
-            {tone ? (
-              <>
-                {" "}
-                <span>{tone}</span>
-              </>
-            ) : null}
-          </h1>
-          {lead ? <p className="page-lead">{lead}</p> : null}
           {action}
           {beside}
         </header>

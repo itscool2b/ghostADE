@@ -18,7 +18,8 @@ import { SiteFooter } from "./footer";
 import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
-const PREVIEW_ALT = "Many agents. One window. Under it, Ghost at work on a task.";
+const PREVIEW_ALT =
+  "Ghost ADE. Ecosystem for all your agents. Bring your own subscriptions. Free and open source.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
@@ -35,7 +36,6 @@ export function Layout({ children }: { children: ReactNode }) {
       className="g-root"
       data-theme="light"
       // The foot goes on from the close under the home page and is neutral under any other (footer.css).
-      data-foot={tool ? undefined : path === "/" ? "close" : "page"}
       // The hashed boot script marks the root as scripted before React arrives.
       suppressHydrationWarning
     >

@@ -1,106 +1,48 @@
-/*
- * The page's foot (footer.tsx): one panel to the end of the page, with the lockup, its links and who
- * makes it. Neutral under a page; under the home page the close's own field goes on in it. Its colour
- * stands on the root, which goes on in it past the end of the page (base.css); the air over the foot
- * has a white of its own. (Not a shadow: Chromium then draws the foot's words without the screen's
- * subpixels.)
- */
-html[data-foot] {
-  --s-foot: var(--s-stage);
-}
-html[data-foot="close"] {
-  --s-foot: var(--s-block);
-}
+/* Keep the same six columns of links below the close and on inner pages. */
 .site-footer {
-  --rule: rgb(var(--s-k) / 0.12);
-  position: relative;
   margin-top: var(--s-section);
-  padding-block: var(--sp-10) var(--sp-6);
-  background-color: var(--s-foot);
+  padding-block: var(--sp-10);
+  color: var(--s-ink);
+  background: var(--s-bg);
   font-size: var(--t-2);
   line-height: var(--l-2);
+  letter-spacing: -0.015em;
 }
-.site-footer::before {
-  content: "";
-  position: absolute;
-  inset: calc(-1 * var(--s-section)) 0 100%;
-  background-color: var(--s-bg);
-  pointer-events: none;
-}
-/* The close has said it all, and its field has no seam. */
 .home + .site-footer {
-  --rule: rgb(var(--s-k) / 0.18);
-  --s-focus: var(--s-ink);
-  margin-top: -1px;
-  padding-top: var(--sp-8);
-}
-.home + .site-footer::before {
-  content: none;
+  margin-top: 0;
 }
 .footer-call {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  margin-bottom: var(--sp-10);
-  padding-bottom: var(--sp-8);
-  border-bottom: 1px solid var(--rule);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--sp-8);
+  padding-block: var(--sp-12) var(--sp-32);
 }
-/*
- * One filled button in a view: a page that has its own needs none here, and a tool wants none. The
- * page says so itself. Asked with :has(), every small change in it restyled the page whole.
- */
+.footer-call .heading {
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-tracking-8);
+}
+.footer-call .btn {
+  min-height: var(--s-target);
+}
 main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   display: none;
 }
-.footer-main {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-12);
-}
-/* The lockup, with the ghost in the white tile it has on a phone, so it is its own blue on any ground. */
-.footer-home {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  border-radius: var(--r-md);
-  color: var(--s-ink);
-  text-decoration: none;
-}
-.footer-home .g-wordmark {
-  font-size: var(--t-5);
-}
-.footer-tile {
-  position: relative;
-  flex: none;
-  width: var(--s-target);
-  height: var(--s-target);
-  border-radius: var(--r-md);
-  background: var(--s-raised);
-}
-/* Not a grid's child: as one, every frame of it would lay out the whole page. */
-.footer-tile > .g-ghost {
-  position: absolute;
-  inset: 0;
-  width: 68%;
-  margin: auto;
-}
-/* The last column ends where the page does. */
 .footer-links {
   display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: space-between;
-  gap: var(--sp-8) var(--sp-6);
-  width: min(100%, 580px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-10) var(--sp-6);
 }
 .footer-heading {
+  margin-bottom: var(--sp-3);
   font-weight: var(--s-heavy);
+}
+.footer-fold {
+  display: none;
 }
 .footer-links ul {
   list-style: none;
-  margin-top: var(--sp-1);
   padding: 0;
 }
 .footer-links a {
@@ -109,66 +51,100 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   min-height: var(--sp-7);
   gap: var(--sp-1);
   border-radius: var(--r-xs);
-  background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
-  transition: background-size var(--d-swap) var(--s-out);
+  text-decoration: none;
+  color: var(--s-soft);
 }
-.footer-links a:hover {
-  background-size: 100% 1px;
+.footer-links a:is(:hover, :focus-visible) {
+  color: var(--s-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .footer-base {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-6);
-  margin-top: var(--sp-8);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--rule);
+  margin-block: var(--sp-8);
+}
+.footer-home {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--s-target);
+  font-size: var(--t-2);
+  text-decoration: none;
+}
+.footer-tile {
+  width: var(--sp-7);
+}
+.footer-base .footer-top {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  padding: 0;
+  border-radius: var(--r-xs);
+  box-shadow: var(--s-hairline);
+}
+.footer-top .arrow {
+  rotate: -90deg;
 }
 .footer-legal {
-  flex: 1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--sp-2) var(--sp-6);
+  color: var(--s-soft);
   font-size: var(--t-1);
   line-height: var(--l-1);
 }
-/* No word of it alone on a line. */
-.footer-legal > span {
-  text-wrap: balance;
+.footer-legal a {
+  text-underline-offset: 3px;
 }
-.footer-base .footer-top {
-  flex: none;
-  width: 34px;
-  padding: 0;
-  rotate: -90deg;
-}
-
-@media (max-width: 899px) {
-  .footer-main {
-    flex-direction: column;
-    gap: var(--sp-8);
+@media (prefers-reduced-motion: no-preference) {
+  .footer-links a {
+    transition: color var(--d-fast) var(--s-swift);
   }
+  .footer-links a:hover .arrow {
+    transform: translate(2px, -2px);
+  }
+}
+@media (max-width: 1023px) {
   .footer-links {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 639px) {
+@media (max-width: 743px) {
+  .site-footer {
+    padding-block: var(--sp-6);
+  }
   .footer-call {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-5);
+    padding-block: var(--sp-4) var(--sp-20);
+    gap: var(--sp-6);
   }
-  /* No wider than their names, so all four stand beside each other. Two and two are twice as high,
-     and the end of the home page, from the crowd down, was more than a window. */
-  .footer-links {
-    grid-template-columns: repeat(4, auto);
-  }
-}
-@media (max-width: 479px) {
   .footer-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--sp-4);
+    align-items: start;
+  }
+  .footer-heading,
+  .footer-col > ul {
+    display: none;
+  }
+  .footer-fold {
+    display: block;
+    border-bottom: 1px solid var(--s-line);
+  }
+  .footer-fold summary {
+    min-height: var(--s-target);
+    font-weight: var(--s-heavy);
+    gap: var(--sp-1);
+  }
+  .footer-fold ul {
+    padding-bottom: var(--sp-2);
+  }
+  .footer-fold a {
+    min-height: var(--s-target);
+  }
+  .footer-base {
+    margin-block: var(--sp-5);
   }
 }
 @media (pointer: coarse) {
@@ -177,5 +153,10 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   }
   .footer-base .footer-top {
     width: var(--s-target);
+  }
+}
+@media (forced-colors: active) {
+  .footer-base .footer-top {
+    outline: 1px solid CanvasText;
   }
 }

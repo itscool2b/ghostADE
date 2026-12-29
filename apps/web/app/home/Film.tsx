@@ -595,11 +595,6 @@ const PLAIN: readonly MarkName[] = [
   "value",
   "waiting",
   "command",
-  "bone",
-  "orchid",
-  "gruvbox",
-  "claude",
-  "aura",
 ];
 
 export function Film() {
@@ -804,7 +799,12 @@ export function Film() {
                   />
                 ) : null}
               </span>
-              <span className="film-name">{label}</span>
+              <span className="film-name">
+                {label}
+                <span className="film-position" aria-hidden="true">
+                  {index + 1} / {STORY.length}
+                </span>
+              </span>
             </label>
           ))}
         </div>

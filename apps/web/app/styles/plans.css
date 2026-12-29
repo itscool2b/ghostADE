@@ -1,0 +1,626 @@
+/* The board and its printed legends share a 960 by 610 drawing space.
+   The faces are wide diamonds. The hit regions follow the same projection. */
+.plans {
+  background: var(--s-bg);
+  border-block: 1px solid var(--s-line);
+  padding-block: clamp(var(--sp-10), 7svh, var(--sp-20)) var(--sp-6);
+  overflow: clip;
+}
+.ecosystem {
+  display: grid;
+  grid-template-columns: clamp(310px, 28%, 388px) minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr auto;
+  column-gap: clamp(var(--sp-8), 5vw, var(--sp-24));
+}
+.eco-heading {
+  grid-area: 1 / 1;
+  align-self: end;
+}
+.eco-heading p {
+  margin-top: var(--sp-5);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  color: var(--s-soft);
+  text-wrap: pretty;
+  max-width: 39ch;
+}
+.eco-explore {
+  grid-area: 2 / 1;
+  align-self: start;
+  border-top: 1px solid var(--s-line);
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-6);
+}
+.eco-detail {
+  min-height: 132px;
+}
+.eco-detail h3 {
+  font-size: var(--t-5);
+  line-height: var(--l-5);
+  letter-spacing: var(--s-tracking-6);
+  font-weight: var(--s-heavy);
+}
+.eco-detail a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  position: relative;
+}
+.eco-detail svg {
+  flex-shrink: 0;
+}
+.eco-detail svg:where(:first-child) {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  color: var(--s-blue);
+}
+.eco-detail a::after {
+  position: absolute;
+  content: "";
+  top: 50%;
+  height: var(--s-target);
+  translate: 0 -50%;
+  inset-inline: 0;
+}
+.eco-detail a:hover,
+.eco-all:hover {
+  color: var(--s-blue);
+}
+.eco-detail p {
+  margin-top: var(--sp-2);
+  color: var(--s-soft);
+  line-height: var(--l-3);
+  font-size: var(--t-3);
+  text-wrap: pretty;
+}
+.eco-actions,
+.eco-actions button,
+.eco-group {
+  display: flex;
+  align-items: center;
+}
+.eco-actions button,
+.eco-group {
+  color: var(--s-ink);
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  min-height: var(--s-target);
+  cursor: pointer;
+  gap: var(--sp-2);
+}
+.eco-actions {
+  gap: var(--sp-3);
+}
+.eco-actions button {
+  border: 1px solid var(--s-rim);
+  border-radius: var(--r-pill);
+  justify-content: center;
+  font-weight: var(--s-heavy);
+}
+.eco-actions button:hover {
+  background: var(--s-stage);
+  border-color: var(--s-pale);
+}
+.eco-actions .eco-prev {
+  flex: 0 0 var(--s-target);
+}
+.eco-actions .eco-next {
+  padding: var(--sp-2) var(--sp-4);
+  text-align: left;
+}
+.eco-next span {
+  color: var(--s-faint);
+  font-weight: 400;
+}
+.eco-actions .glyph {
+  flex-shrink: 0;
+}
+.eco-groups {
+  grid-column: 1 / -1;
+  margin-top: var(--sp-10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  border-top: 1px solid var(--s-line);
+}
+.eco-group,
+.eco-all {
+  min-height: var(--sp-16);
+  position: relative;
+  color: var(--s-faint);
+  white-space: nowrap;
+}
+.eco-group span {
+  font-size: var(--t-1);
+  color: var(--s-faint);
+  font-variant-numeric: tabular-nums;
+}
+.eco-group[aria-pressed="true"],
+.eco-group:hover {
+  color: var(--s-ink);
+}
+.eco-group[aria-pressed="true"] {
+  font-weight: var(--s-heavy);
+}
+.eco-group::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--s-mark);
+  scale: 0 1;
+}
+.eco-group[aria-pressed="true"]::before {
+  scale: 1;
+}
+.eco-board {
+  --key-edge: var(--m-rim-strong);
+  --key-face: var(--s-bg);
+  --key-wall: var(--m-line);
+  --key-side: var(--m-line-faint);
+  --key-line: var(--s-soft);
+  grid-area: 1 / 2 / 3 / 3;
+  width: min(100%, 110svh, 1040px);
+  align-self: center;
+  justify-self: center;
+  position: relative;
+  aspect-ratio: 960 / 610;
+  min-height: 365px;
+  isolation: isolate;
+  user-select: none;
+}
+.eco-key,
+.eco-center {
+  position: absolute;
+  width: 10.41667%;
+  height: 12.132%;
+  padding: 0;
+  border: none;
+  background: none;
+  translate: -50% -38.5%;
+  color: var(--key-line);
+  z-index: var(--depth);
+  pointer-events: none;
+  -webkit-tap-highlight-color: transparent;
+  scroll-margin-block: var(--sp-4);
+}
+.eco-key::after,
+.eco-replay {
+  position: absolute;
+  content: "";
+  inset: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  clip-path: polygon(0 37%, 50% 0, 100% 37%, 100% 58%, 50% 97%, 0 58%);
+}
+.eco-shell,
+.eco-tile,
+.eco-trail {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.eco-tile {
+  translate: 0 var(--lift, 0);
+  transform-origin: 50% 38.5%;
+}
+.eco-glyph {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 50%;
+  top: 38.5%;
+  width: 33%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) matrix(0.84, 0.47, -0.84, 0.47, 0, 0);
+}
+.eco-glyph svg {
+  width: 100%;
+  height: auto;
+}
+.eco-key[data-family] {
+  --key-face: var(--s-chosen);
+  --key-line: var(--s-blue);
+  --lift: -7%;
+}
+.eco-key[data-next] {
+  --key-edge: var(--s-ghost);
+  --key-wall: var(--s-ghost);
+  --key-side: var(--s-chosen);
+  --key-line: var(--s-blue);
+  --lift: -14%;
+}
+.eco-key[aria-pressed="true"] {
+  --key-face: var(--s-mark);
+  --key-side: var(--s-blue);
+  --key-wall: var(--s-blue);
+  --key-line: var(--s-on-primary);
+  --lift: -22%;
+}
+.eco-key:is(:hover, :focus-visible) {
+  --key-edge: var(--s-focus);
+  --lift: -24%;
+}
+.eco-key:focus-visible {
+  outline: none;
+  --key-edge: var(--s-ink);
+}
+.eco-key:active {
+  --lift: 2%;
+}
+.eco-center {
+  left: 50%;
+  top: 52%;
+  width: 32.5%;
+  height: 37.85%;
+  z-index: 10;
+  --key-wall: var(--s-ghost);
+  --key-side: var(--s-chosen);
+  --key-edge: var(--m-rim);
+}
+.eco-center .eco-shell {
+  height: 95%;
+  top: 1%;
+}
+.eco-center .g-ghost {
+  width: 29%;
+  position: absolute;
+  top: 37%;
+  left: 50%;
+  translate: -50% -50%;
+}
+.eco-replay {
+  display: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--s-soft);
+}
+.eco-replay .glyph {
+  position: absolute;
+  left: 75%;
+  top: 35%;
+  width: 6%;
+  height: auto;
+  opacity: 0;
+}
+.eco-replay:is(:focus-visible, :hover) .glyph {
+  opacity: 1;
+}
+.eco-center:has(:focus-visible) {
+  --key-edge: var(--s-focus);
+}
+.eco-trail {
+  z-index: 22;
+  fill: var(--s-blue);
+  stroke: var(--s-bg);
+  stroke-width: 2;
+}
+.eco-trail path {
+  stroke: var(--s-mark);
+  stroke-width: 2;
+  fill: none;
+}
+.eco-label {
+  position: absolute;
+  z-index: 23;
+  pointer-events: none;
+  translate: -50% -100%;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: var(--s-heavy);
+  background: var(--s-bg);
+  box-shadow: var(--s-paper);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eco-detail svg:where(:first-child) {
+    animation: eco-appear var(--d-base) var(--s-out) both;
+  }
+  .eco-actions .glyph,
+  .eco-detail .arrow {
+    transition: translate var(--d-press) var(--s-out);
+  }
+  .eco-prev:where(:hover) .glyph {
+    translate: -2px 0;
+  }
+  .eco-next:where(:hover) .glyph {
+    translate: 2px 0;
+  }
+  .eco-detail a:hover .arrow {
+    translate: 1px -1px;
+  }
+  html.js .eco-replay {
+    display: block;
+  }
+  .eco-tile {
+    transition:
+      translate var(--d-swap) var(--s-spring),
+      color var(--d-press);
+  }
+  .eco-group::before,
+  .eco-replay .glyph {
+    transition:
+      scale var(--d-swap) var(--s-out),
+      opacity var(--d-press);
+  }
+  .eco-center .g-ghost {
+    transition: rotate var(--d-swap) var(--s-spring);
+  }
+  .eco-center:has(:hover) .g-ghost {
+    rotate: -9deg;
+  }
+  .eco-actions button {
+    transition:
+      scale var(--d-press) var(--s-press),
+      background var(--d-fast);
+  }
+  .eco-actions button:active {
+    scale: 0.96;
+  }
+  @keyframes eco-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes eco-send {
+    0% {
+      stroke-dashoffset: 0.06;
+      opacity: 0;
+    }
+    14%,
+    76% {
+      opacity: 1;
+    }
+    100% {
+      stroke-dashoffset: -1;
+      opacity: 0;
+    }
+  }
+  .eco-trail path {
+    stroke-dasharray: 1;
+    animation: eco-draw var(--d-rail) var(--s-glide) both;
+  }
+  .eco-trail .eco-signal {
+    stroke: var(--s-blue);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 0.055 1;
+    animation: eco-send 1800ms var(--s-draw) 2 both;
+  }
+  .eco-label {
+    animation: eco-appear var(--d-base) var(--s-out) both;
+  }
+  .eco-board[data-waiting] :is(.eco-tile, .eco-label, .eco-trail) {
+    animation: none;
+    opacity: 0;
+  }
+  .eco-board[data-busy] .eco-tile {
+    animation: eco-assemble 780ms var(--s-out) var(--delay) both;
+  }
+  .eco-board[data-busy] .eco-center {
+    animation: eco-bounce 740ms var(--s-out) both;
+  }
+  .eco-board[data-busy] :is(.eco-trail, .eco-label) {
+    animation: eco-appear var(--d-swap) var(--s-out) 1350ms both;
+  }
+  .eco-board[data-busy] .eco-trail path {
+    animation-delay: 1350ms;
+  }
+  @keyframes eco-bounce {
+    0% {
+      transform: translateY(18%) scale(0.75);
+    }
+    44% {
+      transform: translateY(-15%) scale(1.07);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes eco-assemble {
+    0% {
+      opacity: 0;
+      transform: translate(calc(var(--u) * .88%), calc(var(--v) * .88% - 50%)) scale(0.24);
+    }
+    14% {
+      opacity: 1;
+    }
+    65% {
+      opacity: 1;
+      transform: translate(calc(var(--u) * -.035%), calc(var(--v) * -.035% - 26%)) scale(1.02);
+    }
+    84% {
+      transform: translate(0, 4%) scale(1);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes eco-appear {
+    from {
+      opacity: 0;
+      transform: translateY(var(--sp-2));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+.eco-choose {
+  display: none;
+}
+@media (min-width: 840px) and (max-height: 800px) {
+  .plans {
+    padding-block: var(--sp-4) var(--sp-2);
+  }
+  .eco-groups {
+    margin-top: var(--sp-4);
+  }
+  .eco-board {
+    width: min(100%, 104svh);
+  }
+  .eco-group,
+  .eco-all {
+    min-height: var(--sp-12);
+  }
+  .eco-explore {
+    margin-top: var(--sp-6);
+    padding-top: var(--sp-5);
+  }
+}
+@media (max-width: 1150px) {
+  .eco-groups {
+    gap: var(--sp-3);
+  }
+  .eco-group {
+    gap: var(--sp-1);
+  }
+}
+@media (max-width: 1023px) {
+  .eco-groups {
+    justify-content: space-between;
+  }
+  .eco-group {
+    display: none;
+  }
+  .eco-choose {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: var(--s-target);
+    border-radius: var(--r);
+  }
+  .eco-choose select {
+    cursor: pointer;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    font-size: var(--t-4);
+  }
+  .eco-choose:focus-within {
+    outline: 2px solid var(--s-focus);
+  }
+  .eco-all {
+    min-height: var(--s-target);
+  }
+  .eco-label {
+    font-size: var(--t-1);
+    padding: var(--sp-1) var(--sp-2);
+  }
+}
+@media (max-width: 839px) {
+  .ecosystem {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    max-width: 620px;
+  }
+  .eco-heading {
+    grid-area: 1 / 1;
+    text-align: center;
+  }
+  .eco-heading p {
+    margin: var(--sp-3) auto 0;
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+  .eco-board {
+    grid-area: 2 / 1;
+    margin-block: var(--sp-3);
+    width: 100%;
+  }
+  .eco-explore {
+    grid-area: 3 / 1;
+    margin: 0;
+    padding-top: var(--sp-4);
+  }
+  .eco-detail {
+    min-height: 132px;
+  }
+  .eco-groups {
+    margin-top: var(--sp-6);
+  }
+  .eco-label {
+    display: none;
+  }
+  .eco-actions {
+    gap: var(--sp-2);
+  }
+  .eco-actions .eco-next {
+    padding-inline: var(--sp-3);
+  }
+}
+@media (max-width: 580px) {
+  .eco-board {
+    width: calc(100% + var(--sp-6));
+    margin-block: var(--sp-1);
+  }
+  .eco-glyph {
+    width: 39%;
+    transform: translate(-50%, -50%) matrix(0.74, 0.64, -0.74, 0.64, 0, 0);
+  }
+  .eco-center .g-ghost {
+    width: 38%;
+  }
+  .plans {
+    scroll-margin-top: calc(-1 * var(--sp-6));
+    padding-top: var(--sp-5);
+    padding-bottom: var(--sp-3);
+  }
+  .eco-heading p {
+    max-width: 36ch;
+  }
+  .eco-detail {
+    min-height: 110px;
+    padding-bottom: var(--sp-3);
+    box-sizing: border-box;
+  }
+  .eco-groups {
+    margin-top: var(--sp-3);
+  }
+}
+@media (scripting: none) {
+  .eco-choose,
+  .eco-actions,
+  .eco-group {
+    display: none;
+  }
+  .eco-key::after {
+    pointer-events: none;
+  }
+}
+@media (forced-colors: active) {
+  .eco-label {
+    border: 1px solid CanvasText;
+  }
+  .eco-board {
+    --key-edge: CanvasText;
+    --key-line: CanvasText;
+    --key-face: Canvas;
+  }
+  .eco-key[aria-pressed="true"] {
+    --key-face: Highlight;
+    --key-line: HighlightText;
+  }
+  .eco-key:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

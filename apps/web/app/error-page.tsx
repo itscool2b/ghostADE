@@ -22,7 +22,7 @@ const AWAY = 2300;
 const NOWHERE = 380;
 
 /**
- * The zero of the big 404 is the ghost. It cannot keep to its place either: it twirls out of the
+ * The zero of the 404 is the ghost. It cannot keep to its place either: it twirls out of the
  * number, turns up on one of the fours or beside them, and pops back in. Pointed at, it is off at
  * once. In print, and where motion is not welcome, it stands there and the number is whole.
  */
@@ -73,7 +73,6 @@ function Zero() {
     };
   }, [reduced, visible]);
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: It only slips away from the hand; nothing depends on it.
     <div className="error-slot" ref={box} data-at="zero" onPointerEnter={() => caught.current?.()}>
       <div className="error-ghost">
         <Ghost ref={ghost} look />
@@ -91,7 +90,7 @@ function Zero() {
 export function ErrorPage({ missing }: { missing: boolean }) {
   return (
     <main id="main" className="page error-page" data-acts="">
-      <div className="wrap center-head">
+      <div className="wrap error-message">
         <div className="error-code" aria-hidden="true">
           {missing ? <span>4</span> : null}
           {missing ? (
@@ -103,19 +102,21 @@ export function ErrorPage({ missing }: { missing: boolean }) {
           )}
           {missing ? <span>4</span> : null}
         </div>
-        <h1 className="title">
-          {missing ? "This page does not exist." : "This page could not load."}{" "}
-          <span className="title-line">
-            {missing ? "It may have moved." : "Your local workspace is unaffected."}
-          </span>
-        </h1>
-        <div className="error-actions">
-          <a className="btn btn-primary btn-lg" href="/">
-            Go home
-          </a>
-          <a className="btn btn-quiet btn-lg" href="/download">
-            Download Ghost
-          </a>
+        <div>
+          <h1 className="page-title">
+            {missing ? "This page does not exist." : "This page could not load."}{" "}
+            <span className="page-lead">
+              {missing ? "It may have moved." : "Your local workspace is unaffected."}
+            </span>
+          </h1>
+          <div className="error-actions">
+            <a className="btn btn-primary btn-lg" href="/">
+              Go home
+            </a>
+            <a className="btn btn-quiet btn-lg" href="/download">
+              Download Ghost
+            </a>
+          </div>
         </div>
       </div>
     </main>

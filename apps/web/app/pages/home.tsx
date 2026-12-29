@@ -1,23 +1,24 @@
 import catalog from "#release-catalog";
 import { Agents } from "../home/Agents";
 import { Close } from "../home/Close";
+import { FactoryStory } from "../home/FactoryStory";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
 import { Hero } from "../home/Hero";
-import { Night } from "../home/Night";
+import { Plans } from "../home/Plans";
+import { ProductTour } from "../home/ProductTour";
+import { RemoteStory } from "../home/RemoteStory";
 import { AgentSprite } from "../home/Sprite";
-import { Statement } from "../home/Statement";
-import { Stories } from "../home/Stories";
-import { Thread } from "../home/Thread";
+import { Updates } from "../home/Updates";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
 const description =
-  "Run Claude Code, Codex, Grok Build and every other coding agent you use side by side in one desktop app for Windows, macOS and Linux. Free and MIT licensed.";
+  "Bring your own subscriptions and switch between nine coding agents in the same chat. Ghost is free and open source for Windows, macOS and Linux.";
 
 export const meta = () => [
   ...pageMeta({
-    title: "Ghost ADE · One window for every coding agent",
+    title: "Ghost ADE · Ecosystem for all your agents",
     description,
     path: "/",
   }),
@@ -42,7 +43,7 @@ export const meta = () => [
         alternateName: "Ghost",
         applicationCategory: "DeveloperApplication",
         publisher: { "@id": `${SITE}/#publisher` },
-        downloadUrl: `${SITE}/download`,
+        downloadUrl: `${SITE}/#download`,
         ...(catalog.release ? { softwareVersion: catalog.release.version } : {}),
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         url: `${SITE}/`,
@@ -62,14 +63,15 @@ export default function Home() {
     <main id="main" className="home" data-acts="">
       <AgentSprite />
       <Hero />
+      <Plans />
       <Agents />
-      <Stories />
-      <Statement />
+      <FactoryStory />
+      <RemoteStory />
+      <ProductTour wrap />
       <Features />
-      <Night />
       <Faq />
+      <Updates />
       <Close />
-      <Thread />
     </main>
   );
 }

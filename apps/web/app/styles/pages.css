@@ -1,13 +1,11 @@
-/*
- * The inner pages, in the home page's language and composed as Aside's: a title in the middle of the
- * page, one line under it, at most one thing to do, and then what the page is for, on the white page
- * and on the one neutral ground. A document has its title beside it instead, which stays while it is
- * read. None of them has a field of blue: what is blue is the ghost, a mark, or what is chosen.
- */
+/* Editorial pages use a narrower measure than the site-wide navigation. */
 .page {
-  --page-room: clamp(var(--sp-14), 6vw, var(--sp-20));
+  --page-room: clamp(var(--sp-12), 7.2vw, var(--sp-32));
+  --page-inset: clamp(var(--sp-6), 3.6vw, var(--sp-14));
+  --page-grid: minmax(0, 1fr) minmax(0, 2fr);
   position: relative;
-  padding-top: clamp(var(--sp-10), 4.6vw, var(--sp-16));
+  padding-top: var(--page-room);
+  letter-spacing: -0.015em;
 }
 /* A page that is shorter than the window: the foot still goes to the window's end. */
 body:has(> .page) {
@@ -17,22 +15,46 @@ body:has(> .page) {
 body > .page {
   flex: 1 0 auto;
 }
+.page-column {
+  --s-max: 1224px;
+}
+.page[data-layout="document"] .page-column {
+  --s-max: 1080px;
+}
 .page-head {
   display: grid;
-  gap: var(--sp-4);
-  margin-bottom: clamp(var(--sp-10), 4.2vw, var(--sp-14));
+  gap: var(--sp-6);
+  margin-bottom: var(--page-room);
+}
+.page-copy {
+  min-width: 0;
+  display: grid;
+  gap: var(--sp-3);
 }
 .page-title {
   overflow-wrap: anywhere;
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-tracking-8);
 }
-.page[data-layout="wide"] .page-lead {
-  text-wrap: balance;
+.page[data-layout="wide"] .page-head:not(:has(.page-act, .page-art)) {
+  justify-content: center;
+  text-align: center;
 }
-/* The changelog's has a link among its words: not in WebKit 18 (window.css says why). */
-@supports not (field-sizing: content) {
-  .page[data-layout="wide"] .page-lead:has(.text-link) {
-    text-wrap: wrap;
-  }
+:where(.page[data-layout="wide"] .page-head:not(:has(.page-act, .page-art))) .page-copy {
+  justify-items: center;
+}
+:where(.page[data-layout="wide"]) .page-lead {
+  max-width: 56ch;
+}
+.page[data-layout="wide"] .page-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.page[data-layout="wide"] .page-copy {
+  flex: 1 1 400px;
 }
 .page-lead .text-link {
   margin-left: var(--sp-1);
@@ -49,17 +71,11 @@ body > .page {
 .page-act {
   display: grid;
   justify-items: center;
-  gap: var(--sp-3);
-  margin-top: var(--sp-1);
+  gap: var(--sp-2);
 }
 /* What a page has to say before anything else. */
 .page-status {
   margin-bottom: var(--sp-6);
-  text-align: center;
-}
-.page-more {
-  margin-top: var(--sp-8);
-  text-align: center;
 }
 /* A name with a hyphen in it that is one word. */
 .unbroken {
@@ -69,14 +85,14 @@ body > .page {
 @media (min-width: 1024px) {
   .page[data-layout="document"] .page-column {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    column-gap: var(--sp-5);
+    grid-template-columns: var(--page-grid);
+    column-gap: var(--page-inset);
     align-items: start;
   }
   .page[data-layout="document"] .page-head {
     position: sticky;
     top: calc(var(--s-nav-h) + var(--sp-10));
-    padding-right: var(--sp-8);
+    padding-right: var(--sp-4);
   }
   .page[data-layout="document"] .page-column > :not(.page-head) {
     grid-column: 2;
@@ -89,7 +105,9 @@ body > .page {
 .page-part {
   display: grid;
   gap: var(--sp-6);
-  margin-top: var(--page-room);
+  margin-top: var(--page-inset);
+  padding-top: var(--page-inset);
+  border-top: 1px solid var(--s-line);
 }
 .part-head {
   display: grid;
@@ -101,7 +119,7 @@ body > .page {
   line-height: var(--l-3);
   text-wrap: pretty;
 }
-.page :is(.part-head, .part-top) h2 {
+:is(.part-head, .part-top) h2 {
   color: var(--s-ink);
   font-family: var(--s-display);
   font-size: var(--t-6);
@@ -111,8 +129,11 @@ body > .page {
   letter-spacing: var(--s-tracking-6);
   text-wrap: balance;
 }
-.part-head h2 + * {
+.part-head :where(h2) + * {
   margin-top: var(--sp-1);
+}
+.part-head h2 {
+  scroll-margin-top: var(--sp-4);
 }
 .part-body {
   min-width: 0;
@@ -146,8 +167,8 @@ body > .page {
 @media (min-width: 1024px) {
   .page-part,
   .part-top {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    column-gap: var(--sp-16);
+    grid-template-columns: var(--page-grid);
+    column-gap: var(--page-inset);
   }
   .part-top {
     align-items: first baseline;
@@ -167,6 +188,9 @@ body > .page {
   padding-block: var(--sp-5);
   border-top: 1px solid var(--s-line);
 }
+.page-row:target {
+  scroll-margin-top: var(--sp-4);
+}
 .page-row:first-child {
   padding-top: 0;
   border-top: 0;
@@ -179,6 +203,9 @@ body > .page {
   place-items: center;
   height: var(--l-0);
   color: var(--s-ink);
+}
+.page-row:target .row-mark {
+  color: var(--s-blue);
 }
 .row-mark svg {
   width: var(--sp-5);
@@ -235,7 +262,12 @@ body > .page {
   line-height: var(--l-0);
 }
 .page[data-layout="document"] .page-column > .prose {
-  max-width: var(--s-text);
+  max-width: 68ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page[data-layout="document"] .page-column > .prose:has(.notices) {
+  max-width: none;
 }
 .prose > :where(:not(:first-child)),
 .legal-body > :where(:not(:first-child)) {
@@ -336,27 +368,35 @@ body > .page {
   position: relative;
   display: flex;
   align-items: center;
-  min-height: var(--sp-8);
+  min-height: calc(var(--sp-8) + var(--sp-1));
   padding-block: var(--sp-1);
   padding-left: var(--sp-10);
+  padding-right: var(--sp-3);
+  border-radius: var(--r);
   box-sizing: border-box;
   color: var(--s-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
   text-decoration: none;
-  transition: color var(--d-fast) var(--s-swift);
+  transition:
+    color var(--d-fast) var(--s-swift),
+    background-color var(--d-fast) var(--s-swift);
 }
 .rail a:is(:hover, [aria-current]) {
   color: var(--s-ink);
+  background-color: var(--s-stage);
+}
+.rail a:focus-visible {
+  outline-offset: -2px;
 }
 .rail a[aria-current] {
   font-weight: 500;
 }
 .rail-ghost {
   position: absolute;
-  top: calc(50% - 13px);
-  left: var(--sp-1);
-  width: 26px;
+  top: calc(50% - var(--sp-3));
+  left: var(--sp-2);
+  width: var(--sp-6);
 }
 @media (min-width: 1024px) {
   .rail {
@@ -366,11 +406,10 @@ body > .page {
     scrollbar-width: none;
   }
   .page-head .rail {
-    max-height: calc(100svh - var(--s-nav-h) - 13rem);
-    margin-top: var(--sp-3);
+    max-height: max(var(--sp-14), 100svh - var(--s-nav-h) - 13rem);
   }
   .page-head .rail a {
-    min-height: var(--sp-7);
+    min-height: var(--sp-8);
   }
 }
 @media (pointer: coarse) {
@@ -382,91 +421,125 @@ body > .page {
 
 /* ----------------------------------------------------------------------------- download */
 
-/*
- * A column for each system: how it is installed, drawn on the neutral ground, its name, and its
- * installers. The ghost sits on the visitor's own window, and on the one pointed at.
- */
+/* Each download column keeps the file names and sizes above the expandable checksums. */
 .installers {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-10) var(--sp-5);
+  align-items: start;
+  gap: var(--sp-5);
   scroll-margin-top: var(--sp-2);
 }
 .installer-group {
-  min-width: 0;
-  scroll-margin-top: var(--sp-2);
+  --file-inset: clamp(var(--sp-4), 1.7vw, var(--sp-6));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-md);
+  scroll-margin-top: var(--sp-3);
 }
-/* It stands over the columns, outside their box. */
 .installers > .thread {
   overflow: visible;
 }
 .installer-stage {
   display: grid;
   place-items: end center;
-  height: clamp(168px, 14vw, 192px);
+  height: clamp(152px, 12vw, 184px);
   overflow: hidden;
-  border-radius: var(--r-stage);
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  border-bottom: 1px solid var(--s-line);
   background: var(--s-stage);
 }
 .installer-ghost {
   position: absolute;
   right: var(--sp-5);
   bottom: calc(100% - var(--sp-1));
-  width: 56px;
+  width: var(--s-target);
+}
+.installer-group > :is(.installer-info, .installer-files, .installer-more, .installer) {
+  margin-inline: var(--file-inset);
+}
+.installer-info {
+  padding-block: var(--file-inset);
 }
 .installer-group h2 {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-5);
-  font-size: var(--t-5);
-  line-height: var(--l-5);
+  gap: var(--sp-3);
 }
 .installer-group h2 .os-glyph {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: var(--sp-5);
+  height: var(--sp-5);
 }
 .installer-sub {
-  margin-bottom: var(--sp-4);
+  margin-top: var(--sp-1);
   color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
 }
-.installer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--sp-4);
-  padding-block: var(--sp-3);
+.installer-files {
+  padding: 0;
+  list-style: none;
   border-top: 1px solid var(--s-line);
 }
-.installer > .btn {
-  grid-area: 1 / 2 / 3 / 3;
+.installer + .installer {
+  border-top: 1px solid var(--s-line);
 }
-.installer h3 {
-  color: var(--s-ink);
+.installer a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--sp-7);
+  align-items: center;
+  column-gap: var(--sp-2);
+  min-height: var(--sp-14);
+  text-decoration: none;
   font-size: var(--t-2);
   line-height: var(--l-2);
-  font-weight: var(--s-heavy);
-  letter-spacing: var(--s-tracking);
 }
-.installer > p,
+.installer strong {
+  font-weight: 500;
+}
+.installer .arrow {
+  padding: var(--sp-2);
+  border-radius: var(--r-xs);
+  border: 1px solid var(--s-line);
+}
+.installer a:is(:hover, :focus-visible) .arrow {
+  background: var(--s-quiet-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .installer .arrow {
+    transition:
+      background-color var(--d-fast) var(--s-swift),
+      translate var(--d-press) var(--s-glide);
+  }
+  .installer a:hover .arrow {
+    translate: 0 2px;
+  }
+}
+.installer-facts,
 .installer-more {
   color: var(--s-soft);
   font-size: var(--t-2);
   line-height: var(--l-2);
+  font-variant-numeric: tabular-nums;
 }
-.installer > p:last-child {
-  grid-column: 1 / -1;
+.installer > .btn {
+  margin-block: var(--sp-3);
 }
-/* What a system's installers need, and what each one's checksum is. */
 .installer-more {
   border-top: 1px solid var(--s-line);
 }
 .installer-more summary {
-  min-height: var(--sp-12);
+  width: 100%;
+  justify-content: space-between;
+  min-height: var(--sp-14);
+}
+.installer-more .disclosure-content {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 960px) {
+  .installer-files {
+    min-height: calc(3 * var(--sp-14) + 2px);
+  }
 }
 .installer-more summary:hover {
   color: var(--s-ink);
@@ -517,11 +590,12 @@ body > .page {
   container-type: inline-size;
   box-sizing: border-box;
   width: min(232px, 100% - 2 * var(--sp-5));
-  height: 112px;
-  padding: 0 var(--sp-4);
+  height: 100px;
+  padding: 0 var(--sp-3);
   border-radius: var(--r-md) var(--r-md) 0 0;
   background: var(--s-raised);
-  box-shadow: var(--m-float);
+  border: 1px solid var(--s-line);
+  border-bottom: none;
   color: var(--s-ink);
   font-size: var(--t-1);
   line-height: var(--l-1);
@@ -543,7 +617,7 @@ body > .page {
   stroke-linejoin: round;
 }
 /* A Mac has its buttons at the left, and a window's name in the middle of it. */
-[data-system="macos"] .how-bar span {
+:where([data-system="macos"]) .how-bar span {
   position: absolute;
   inset-inline: 0;
   text-align: center;
@@ -567,7 +641,8 @@ body > .page {
   width: var(--sp-10);
   height: var(--sp-10);
   border-radius: var(--r);
-  background: var(--s-stage);
+  background: var(--s-raised);
+  box-shadow: inset 0 0 0 1px var(--s-rim);
 }
 .how-step {
   display: grid;
@@ -644,40 +719,40 @@ body > .page {
   color: var(--s-green);
 }
 
-/* ---------------------------------------------------------------------------- changelog */
+/* ------------------------------------------------------------ features and changelog */
 
 /* Jump straight to a month. The distance can be dozens of screens. */
-html:has(.archive) {
+html:has(#months) {
   scroll-behavior: auto;
 }
-.archive {
+.index-layout {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 9fr);
-  column-gap: var(--sp-5);
+  grid-template-columns: 208px minmax(0, 1fr);
+  column-gap: var(--page-inset);
   align-items: start;
   border-top: 1px solid var(--s-line);
   scroll-margin-top: var(--sp-4);
 }
-.archive .rail {
+.index-layout .rail {
   position: sticky;
   top: calc(var(--s-nav-h) + var(--sp-6));
-  margin-top: var(--sp-6);
+  margin-top: var(--page-inset);
 }
-.month-menu,
-.month-return {
+.index-menu,
+.index-return {
   display: none;
 }
-.month-menu summary {
+.index-menu summary {
   min-height: var(--s-target);
   font-size: var(--t-3);
   line-height: var(--l-3);
   font-weight: 500;
 }
-.month-menu nav {
+.index-menu nav {
   display: grid;
   padding-bottom: var(--sp-3);
 }
-.month-menu a {
+.index-menu a {
   display: flex;
   align-items: center;
   min-height: var(--s-target);
@@ -686,22 +761,31 @@ html:has(.archive) {
   line-height: var(--l-3);
   text-decoration: none;
 }
+.index-menu a:hover {
+  color: var(--s-ink);
+}
+.index-content > .page-part:first-child {
+  margin-top: 0;
+  border-top: none;
+}
+
+/* ---------------------------------------------------------------------------- changelog */
 .release-month {
-  padding-top: var(--sp-7);
+  padding-top: var(--page-inset);
 }
 .release-month + .release-month {
-  margin-top: var(--sp-10);
+  margin-top: var(--sp-5);
   border-top: 1px solid var(--s-line);
 }
 .release-month > h2 {
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-8);
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-6);
-  line-height: var(--l-6);
+  font-size: var(--t-7);
+  line-height: var(--l-7);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
-  letter-spacing: var(--s-tracking-6);
+  letter-spacing: var(--s-tracking-7);
   scroll-margin-top: var(--sp-2);
 }
 .release-month > h2:focus {
@@ -709,10 +793,14 @@ html:has(.archive) {
 }
 .release-entry {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 7fr);
-  gap: var(--sp-3) var(--sp-5);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 5fr);
+  gap: var(--sp-4) var(--sp-6);
   padding-block: var(--sp-6);
   border-top: 1px solid var(--s-line);
+}
+.release-entry:first-of-type {
+  padding-top: 0;
+  border-top: none;
 }
 .release-meta {
   align-self: start;
@@ -725,14 +813,14 @@ html:has(.archive) {
 }
 .release-meta h3 {
   color: var(--s-ink);
-  font-size: var(--t-3);
-  line-height: var(--l-3);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
   font-weight: var(--s-heavy);
   letter-spacing: var(--s-tracking);
 }
 .change-list {
   display: grid;
-  gap: var(--sp-5);
+  gap: var(--sp-6);
   padding: 0;
   list-style: none;
 }
@@ -757,10 +845,12 @@ html:has(.archive) {
 }
 .change strong {
   color: var(--s-ink);
+  font-size: var(--t-0);
+  line-height: var(--l-0);
   font-weight: 500;
 }
-.change p > span {
-  margin-top: calc(var(--sp-1) / 2);
+.change :where(p) > span {
+  margin-top: var(--sp-1);
 }
 .change-pull {
   color: var(--s-soft);
@@ -779,10 +869,13 @@ html:has(.archive) {
 @media (pointer: coarse) {
   .change-pull {
     position: relative;
+    display: inline-flex;
+    justify-content: flex-end;
+    min-width: var(--s-target);
   }
   .change-pull::after {
     position: absolute;
-    inset: calc((var(--l-3) - var(--s-target)) / 2) calc(var(--sp-2) * -1);
+    inset: calc((100% - var(--s-target)) / 2) 0;
     content: "";
   }
 }
@@ -795,25 +888,24 @@ html:has(.archive) {
 
 /* --------------------------------------------------------------------------------- plus */
 
-/*
- * The two plans as Jack & Jill's: two white cards on the neutral ground, each with its price, the
- * largest thing in it, and a place for every connection there may be, with a ghost in those it has.
- */
+/* Plans share a ground, an aligned price line and a slot for each possible connection. */
 .tiers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-4);
-  padding: var(--sp-4);
-  border-radius: var(--r-stage);
-  background: var(--s-stage);
+  gap: 1px;
+  margin: 0;
+  background: var(--s-line);
+  border-top: 1px solid var(--s-line);
+}
+.plan-comparison + .page-part {
+  margin-top: 0;
 }
 .tier {
   display: grid;
   grid-template: auto 1fr auto / minmax(0, 1fr) auto;
   gap: 0 var(--sp-6);
-  padding: var(--sp-6);
-  border-radius: var(--r-card);
-  background: var(--s-raised);
+  padding: var(--sp-8);
+  background: var(--s-bg);
 }
 .tier h3 {
   color: var(--s-ink);
@@ -845,7 +937,7 @@ html:has(.archive) {
   grid-area: 1 / 2 / 3 / 3;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: calc(var(--sp-1) * 1.5);
-  width: clamp(120px, 12vw, 160px);
+  width: clamp(112px, 10vw, 132px);
 }
 .place {
   fill: var(--s-ghost);
@@ -866,67 +958,33 @@ html:has(.archive) {
 
 .page-art {
   width: clamp(80px, 8vw, 112px);
-  margin-bottom: var(--sp-1);
-}
-.done-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-4);
-  margin: 0;
-  padding: var(--sp-4);
-  border-radius: var(--r-stage);
-  background: var(--s-stage);
-  list-style: none;
-}
-.done-cards li {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: var(--sp-1);
-  padding: var(--sp-5);
-  border-radius: var(--r-card);
-  background: var(--s-raised);
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  text-wrap: pretty;
-}
-.done-cards .row-mark {
-  width: var(--sp-10);
-  height: var(--sp-10);
-  margin-bottom: var(--sp-3);
-  border-radius: 50%;
-  background: var(--s-stage);
-}
-.done-cards h3 {
-  color: var(--s-ink);
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-  font-weight: var(--s-heavy);
-  letter-spacing: var(--s-tracking);
+  margin-right: var(--sp-10);
 }
 
 /* -------------------------------------------------------------------------------- error */
 
-/*
- * A page that is not there, or failed (error-page.tsx): alone in the middle of the window, under
- * its number, with the ghost for the zero.
- */
+/* A compact status glyph beside the explanation and next actions. */
 .page.error-page {
   display: grid;
   align-content: center;
   box-sizing: border-box;
-  min-height: calc(100svh - var(--s-nav-h));
-  padding-block: var(--sp-12);
+  min-height: clamp(340px, 56svh, 600px);
+  padding-block: var(--sp-16);
+}
+.error-message {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: var(--sp-8);
 }
 .error-code {
-  --t-9: min(34vw, 26svh, 184px);
   display: flex;
+  flex: none;
   justify-content: center;
   color: var(--s-ink);
   font-family: var(--s-display);
-  font-size: var(--t-9);
-  line-height: var(--l-9);
+  font-size: var(--t-8);
+  line-height: var(--l-8);
   font-weight: var(--s-heavy);
   font-variation-settings: var(--s-cut);
   letter-spacing: 0;
@@ -943,17 +1001,16 @@ html:has(.archive) {
   top: 0.13em;
   left: 0.01em;
 }
-.error-page .title {
-  font-size: var(--t-7);
-  line-height: var(--l-7);
-  letter-spacing: var(--s-tracking-7);
+.error-page .page-lead {
+  margin-top: var(--sp-3);
+  font-weight: 400;
+  letter-spacing: var(--s-tracking);
 }
 .error-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--sp-3);
-  margin-top: var(--sp-3);
+  gap: var(--sp-2);
+  margin-top: var(--sp-6);
 }
 /*
  * Where the ghost is when it has left the number: on the first four, over the last one's shoulder,
@@ -980,6 +1037,58 @@ html:has(.archive) {
     top: 0.5em;
     left: 0.24em;
     width: 0.34em;
+  }
+}
+
+/* The feature guide groups pairs of tools below a single illustrated heading. */
+#sections .page-part {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+#sections .part-head {
+  grid-template-columns: minmax(0, 1fr) min(32%, var(--sp-40));
+  align-items: center;
+  gap: var(--sp-5);
+}
+#sections .part-head h2 {
+  font-size: var(--t-7);
+  line-height: var(--l-7);
+  letter-spacing: var(--s-tracking-7);
+}
+#sections .page-rows {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--page-inset);
+}
+#sections .page-row {
+  align-content: start;
+  grid-template-columns: var(--sp-5) minmax(0, 1fr);
+  border-top: 1px solid var(--s-line);
+  gap: var(--sp-2) var(--sp-3);
+  padding-block: var(--sp-6);
+}
+#sections .page-row strong {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+}
+#sections .row-mark {
+  height: var(--l-4);
+}
+#sections .row-mark svg {
+  width: var(--sp-4);
+  height: var(--sp-4);
+}
+#sections .row-text {
+  max-width: 48ch;
+}
+#sections .page-row:target strong {
+  color: var(--s-blue);
+}
+@media (max-width: 679px) {
+  #sections .page-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #sections .page-row {
+    padding-block: var(--sp-5);
   }
 }
 
@@ -1090,57 +1199,35 @@ html:has(.archive) {
     width: 112px;
     margin-top: var(--sp-3);
   }
-  .done-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .done-cards li {
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: var(--sp-4);
-  }
-  .done-cards .row-mark {
-    grid-row: 1 / span 2;
-    margin-bottom: 0;
-  }
-  /* The systems stand one under another, each with its drawing beside its installers. */
-  .installers {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .installer-group {
-    display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
-    column-gap: var(--sp-6);
-    align-content: start;
-  }
-  .installer-group > :not(.installer-stage) {
-    grid-column: 2;
-  }
-  .installer-stage {
-    grid-row: 1 / span 6;
-    align-self: start;
-  }
-  .installer-group h2 {
-    margin-top: 0;
-  }
-  .archive {
+  .index-layout {
     display: block;
   }
-  .month-menu {
+  .index-menu {
     display: block;
-    padding: var(--sp-2) 0;
+    padding: var(--sp-1) 0;
     border-bottom: 1px solid var(--s-line);
   }
-  .month-return {
+  .index-return {
     display: inline-flex;
     min-height: var(--s-target);
   }
 }
+@media (max-width: 959px) {
+  .installers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-6);
+    max-width: var(--s-text);
+    margin-inline: auto;
+  }
+  .page-head:has(.page-act) {
+    flex-direction: column;
+    text-align: center;
+  }
+  .page[data-layout="wide"] .page-head:has(.page-act) .page-copy {
+    flex-basis: auto;
+  }
+}
 @media (max-width: 743px) {
-  .installer-group {
-    display: block;
-  }
-  .installer-group h2 {
-    margin-top: var(--sp-5);
-  }
   .release-entry {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1157,24 +1244,33 @@ html:has(.archive) {
   .change-pull {
     display: inline-flex;
     align-items: center;
+    justify-content: flex-start;
     justify-self: start;
     min-width: var(--s-target);
     min-height: var(--s-target);
   }
-  .tiers,
-  .done-cards {
+  .tiers {
     grid-template-columns: minmax(0, 1fr);
-    padding: var(--sp-3);
-    gap: var(--sp-3);
   }
-  .done-cards li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    padding: var(--sp-5);
+  .tier {
+    padding: var(--sp-6) 0;
   }
-  .done-cards .row-mark {
-    grid-row: auto;
-    margin-bottom: var(--sp-3);
+  .page-art {
+    margin-right: 0;
+  }
+  .error-message {
+    flex-direction: column;
+    align-items: start;
+    gap: var(--sp-5);
+  }
+}
+@media (max-width: 389px), (min-width: 960px) and (max-width: 1130px) {
+  .installer a {
+    grid-template-columns: minmax(0, 1fr) var(--sp-8);
+    align-content: center;
+  }
+  .installer .arrow {
+    grid-area: 1 / 2 / 3 / 3;
   }
 }
 @media (max-width: 359px) {
@@ -1208,7 +1304,7 @@ html:has(.archive) {
     stroke-width: 40px;
   }
   .tier,
-  .done-cards li,
+  .how-tile,
   .installer-stage {
     outline: 1px solid CanvasText;
     outline-offset: -1px;

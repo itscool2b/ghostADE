@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
+import { directoryId, GROUPS, relatedFeature } from "../app/feature-catalog.ts";
 import {
   AGENTS,
   agentsChosen,
@@ -18,19 +19,16 @@ import {
   nameOf,
   roster,
 } from "./agents.mjs";
-import { filmFits, filmLessens, filmPlays, filmStands } from "./film.mjs";
-import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
 import {
-  crowdLives,
-  ghostComes,
-  ghostFollows,
-  ghostsRest,
-  HERO,
-  headingClear,
-  heroVisits,
-  questionsRead,
-  twirlsUnderWords,
-} from "./ghost.mjs";
+  featureGroups,
+  featureIndex,
+  filmFits,
+  filmLessens,
+  filmPlays,
+  filmStands,
+} from "./film.mjs";
+import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
+import { ghostComes, ghostsRest, HERO, headingClear, heroVisits, questionsRead } from "./ghost.mjs";
 import {
   cardsLevel,
   closeWhole,
@@ -61,13 +59,8 @@ import {
   chaptersLinked,
   chaptersStand,
   chaptersTold,
-  handoffTurns,
-  libraryPlays,
-  libraryRests,
   scenesAsPrinted,
   scenesRest,
-  trustPlays,
-  windowPlays,
 } from "./stories.mjs";
 
 /** The site is white under both system appearances. Only the phone's page turns dark with a system. */
@@ -179,60 +172,48 @@ const glideTo = (page, selector) =>
 
 /* ------------------------------------------------------------------------------ the opening */
 
-/**
- * The opening: the statement's two sentences, each whole, beside each other or on a phone one under
- * the other, and the app stand in the middle of the page, the one button is on the first screen, and
- * the app's window is as wide as the page's column, so its sides stand under the bar's.
- */
+/** The opening keeps its type, mark and actions in their own columns or rows. */
 async function checkOpening(page) {
-  const seen = await page.evaluate(() => {
-    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const page = document.documentElement.clientWidth;
-    const lines = [...document.querySelectorAll(".hero-line")].map((line) => {
-      const words = [...line.children].map((word) => word.getBoundingClientRect());
-      return {
-        left: Math.min(...words.map((word) => word.left)),
-        right: Math.max(...words.map((word) => word.right)),
-        top: words[0].top,
-        // On one line, whatever the width: every word of it starts at the same height.
-        whole: words.every((word) => Math.abs(word.top - words[0].top) < 1),
-      };
-    });
-    const [first, second] = lines;
-    const beside = Math.abs(first.top - second.top) < 1;
-    const rows = beside ? [{ left: first.left, right: second.right }] : lines;
-    const app = bounds(".hero-window .app");
-    const column = bounds(".hero-copy");
-    const off = ({ left, right }) => (left + right - page) / 2;
+  await opened(page);
+  const result = await page.evaluate(() => {
+    const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const title = rect(".hero-title");
+    const actions = rect(".hero-actions");
+    const mark = rect(".hero-ghost");
+    const lines = rect(matchMedia("(min-width:860px)").matches ? ".hero-lines" : ".hero-mobile");
+    const brands = rect(".hero-brands");
+    const heading = document.querySelector(".hero-title");
+    const wide = matchMedia("(min-width:860px)").matches;
+    const landscape = matchMedia("(max-height:510px) and (min-width:600px)").matches;
     return {
-      lines: lines.length,
-      whole: lines.every((line) => line.whole),
-      beside: beside === page >= 540,
-      middle: [...rows.map(off), off(app)],
-      inside: Math.min(...lines.flatMap((line) => [line.left, page - line.right])),
-      margin: app.left,
-      below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
-      column: [app.left - column.left, column.right - app.right].map(Math.round),
+      lines: Math.round(title.height / parseFloat(getComputedStyle(heading).lineHeight)),
+      clear: wide
+        ? title.right <= mark.left && actions.right <= mark.left && mark.right <= lines.left
+        : landscape
+          ? title.right <= mark.left
+          : mark.bottom <= title.top && title.bottom <= lines.top && lines.bottom <= actions.top,
+      centered:
+        (!wide && landscape) ||
+        Math.abs(mark.left + mark.width / 2 - document.documentElement.clientWidth / 2) < 2,
+      row: brands.top > actions.bottom && brands.top > mark.bottom,
+      links: document.querySelectorAll(".hero-agent").length,
     };
   });
-  const label = JSON.stringify(seen);
-  assert.ok(
-    seen.lines === 2 && seen.whole && seen.beside,
-    `the statement is one line, and on a phone two ${label}`,
-  );
-  // The word spaces and the statement's tight letters leave the middle a few pixels off.
-  assert.ok(
-    seen.middle.every((off) => Math.abs(off) < 6),
-    `the opening is centered ${label}`,
-  );
-  assert.ok(seen.inside >= 0, `the statement is on the page ${label}`);
-  assert.ok(seen.margin >= 19, `the app keeps to the page's margin ${label}`);
-  assert.ok(seen.below > 0, `the button is on the first screen ${label}`);
   assert.deepEqual(
-    seen.column.map(Math.abs),
-    [0, 0],
-    `the window is as wide as the page's column ${label}`,
+    result,
+    { lines: 2, clear: true, centered: true, row: true, links: 6 },
+    JSON.stringify(page.viewportSize()),
   );
+}
+
+async function agentLinks(page) {
+  for (const link of await page.locator(".hero-agent").all()) {
+    await toTop(page);
+    const id = await link.getAttribute("data-brand");
+    await link.click();
+    await page.waitForURL(/#agents$/);
+    await roster(page, id);
+  }
 }
 
 async function checkButtonMotion(page, reduced) {
@@ -270,7 +251,7 @@ async function checkButtonMotion(page, reduced) {
   }
 }
 
-/** The opening has played: its words, its button and its window have come up. */
+/** The opening has played: its words, its button and its mark have come up. */
 const opened = (page) =>
   until(
     page,
@@ -280,7 +261,7 @@ const opened = (page) =>
         .getAnimations({ subtree: true })
         .every(
           ({ animationName, playState }) =>
-            !/^(?:hero|word)-/.test(animationName ?? "") || playState === "finished",
+            !/^(?:hero|ghost)-in$/.test(animationName ?? "") || playState === "finished",
         ),
     null,
     "the opening has played",
@@ -289,8 +270,8 @@ const opened = (page) =>
 /* ---------------------------------------------------------------------------------- the bar */
 
 /**
- * The bar's two buttons are ink and white. Under the pointer the filled one takes a lighter ink, and
- * the quiet one the pale step of the ghost's blue.
+ * GitHub sits on the white page. Download takes over as the filled button when the page's own
+ * button leaves the viewport. Both have at least a full target's height to press.
  */
 async function checkHeaderActions(page) {
   const buttons = page.locator(".nav-end > .btn");
@@ -300,8 +281,9 @@ async function checkHeaderActions(page) {
       if (hover) await button.hover();
       else await page.mouse.move(0, 0);
       await settled(page);
-      const { quiet, words, ground, step } = await button.evaluate((el) => {
+      const { quiet, words, ground, step, room } = await button.evaluate((el) => {
         const style = getComputedStyle(el);
+        const target = getComputedStyle(el, "::after");
         const channels = (colour) => (colour.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
         const probe = document.createElement("i");
         probe.style.color = "var(--s-step)";
@@ -313,11 +295,13 @@ async function checkHeaderActions(page) {
           words: channels(style.color),
           ground: channels(style.backgroundColor),
           step,
+          room: el.offsetHeight - Number.parseFloat(target.top) - Number.parseFloat(target.bottom),
         };
       });
       const paint = JSON.stringify({ quiet, hover, words, ground });
       const grey = (channels) => Math.max(...channels) - Math.min(...channels) < 24;
       assert.ok(words.length === 3 && ground.length === 3, paint);
+      assert.ok(room >= 44, `the button has ${room}px to press`);
       assert.ok(grey(words), `the bar's words are ink or white ${paint}`);
       if (quiet && hover) assert.deepEqual(ground, step, paint);
       else assert.ok(grey(ground), `the bar's buttons are ink and white ${paint}`);
@@ -337,7 +321,7 @@ async function oneFilled(page, where, least = 1) {
       [...document.querySelectorAll(".btn-primary")]
         .filter((button) => {
           const { top, bottom } = button.getBoundingClientRect();
-          const under = button.closest(".site-nav") ? 0 : 56;
+          const under = button.closest(".site-nav") ? 0 : 64;
           return (
             button.checkVisibility({ visibilityProperty: true }) &&
             bottom > under &&
@@ -387,23 +371,27 @@ const groundIs = (page, colour, opacity, where) =>
  */
 async function checkBar(page) {
   const main = page.getByRole("navigation", { name: "Main" });
-  assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Changelog", "FAQ"]);
+  assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   const product = main.locator("summary").first();
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 6);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
   assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
   await product.evaluate((el) => el.blur());
-  await main.locator("summary").last().hover();
+  await product.hover();
   await main.locator(".nav-panel:visible").waitFor();
+  const browserLink = main.getByRole("link", { name: "Browser", exact: true });
+  const destination = await browserLink.boundingBox();
+  await page.mouse.move(destination.x + 8, destination.y + 8, { steps: 10 });
+  assert.ok(await browserLink.evaluate((link) => link.matches(":hover")), "diagonal menu path");
   await page.mouse.move(0, 0);
   await main.locator(".nav-panel:visible").waitFor({ state: "hidden" });
   const bar = await page.locator(".site-nav").evaluate((nav) => {
     const { top, height } = nav.getBoundingClientRect();
     return { top, height, position: getComputedStyle(nav).position };
   });
-  assert.deepEqual(bar, { top: 0, height: 56, position: "sticky" });
+  assert.deepEqual(bar, { top: 0, height: 64, position: "sticky" });
   await groundIs(page, PAGE, 0, "is clear at the page's top");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
   await groundIs(page, PAGE, 1, "is white over the page");
@@ -488,7 +476,7 @@ const tooSmall = (page) =>
  * What would still wait for a script or a scroll to be seen. Only the question on the phone's sheet
  * has gone for good by the end of its scene.
  */
-const waiting = (page, kinds = "[data-reveal], .word-in, .ink, [data-part]") =>
+const waiting = (page, kinds = "[data-reveal], .ink, [data-part]") =>
   page.evaluate(
     (kinds) =>
       [...document.querySelectorAll(kinds)]
@@ -560,6 +548,165 @@ const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.me
 
 /* -------------------------------------------------------------------------------- the passes */
 
+/** Every product destination on the landing page keeps the same document. */
+async function singlePage(page) {
+  const main = await page.locator("main").elementHandle();
+  for (const [link, hash] of [
+    [".hero-actions .btn-quiet", "tour"],
+    [".hero-actions .btn-primary", "download"],
+    [".hero-news", "changelog"],
+  ]) {
+    await page.locator(link).click();
+    await page.waitForURL(`**/#${hash}`);
+    assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
+  }
+  const all = page.locator(".all-changes > summary");
+  await all.click();
+  await page.locator(".archive-month summary").first().click();
+  assert.ok((await page.locator(".archive-month[open] .change").count()) > 0);
+  await all.click();
+  await ecosystem(page);
+  assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
+  await page.locator(".hero-agent").first().click();
+  await roster(page, "claude-code");
+}
+
+const ecosystemEntries = GROUPS.flatMap(({ entries }) => entries);
+const ecosystemIds = ecosystemEntries.map(({ id }) => id);
+const ecosystemKey = (page, id) => page.locator(`.eco-key[data-feature="${id}"]`);
+
+async function featureSelected(page, id) {
+  const feature = ecosystemEntries.find((entry) => entry.id === id);
+  assert.ok(feature, `the catalog includes ${id}`);
+  for (const state of ['[aria-pressed="true"]', '[tabindex="0"]']) {
+    const selected = page.locator(`.eco-board .eco-key${state}`);
+    assert.equal(await selected.getAttribute("data-feature"), id, state);
+  }
+  const detail = page.locator(".eco-detail");
+  assert.ok(await detail.isVisible());
+  assert.equal((await detail.locator("a").textContent()).trim(), feature.title);
+  assert.equal(
+    await detail.locator("svg:first-child path").getAttribute("d"),
+    await ecosystemKey(page, id).locator(".eco-glyph path").getAttribute("d"),
+    "the current key and its description share a drawing",
+  );
+  assert.equal(await detail.locator("p").textContent(), feature.copy);
+  assert.equal(await detail.locator("a").getAttribute("href"), `/#${directoryId(id)}`);
+}
+
+/** Traverse the actual Next control. Every step should match its row in the directory. */
+async function followEcosystem(page) {
+  const visited = await page.locator("#subscriptions").evaluate(async (section, count) => {
+    const steps = [];
+    for (let i = 0; i < count; i++) {
+      const selected = section.querySelectorAll('.eco-key[aria-pressed="true"]');
+      if (selected.length !== 1) throw new Error(`Step ${i} has ${selected.length} keys selected`);
+      const trails = section.querySelectorAll(".eco-trail");
+      if (trails.length !== 1) throw new Error(`Step ${i} has ${trails.length} paths on screen`);
+      steps.push([selected[0].dataset.feature, section.querySelector(".eco-detail a").hash]);
+      section.querySelector(".eco-next").click();
+      await new Promise(requestAnimationFrame);
+    }
+    return steps;
+  }, ecosystemIds.length);
+  assert.deepEqual(visited.map(([id]) => id).sort(), [...ecosystemIds].sort());
+  for (const [i, [id, hash]] of visited.entries()) {
+    assert.equal(hash, `#${directoryId(id)}`, `directory link for ${id}`);
+    assert.equal(visited[(i + 1) % visited.length][0], relatedFeature(id).id, `after ${id}`);
+  }
+  await featureSelected(page, visited[0][0]);
+}
+
+/** The keyboard works without motion. Select a group, inspect a key and follow its link in place. */
+async function ecosystem(page) {
+  await bring(page, ".eco-board");
+  const keys = page.locator(".eco-board button.eco-key");
+  assert.deepEqual(
+    await keys.evaluateAll((keys) => keys.map((key) => key.dataset.feature).sort()),
+    [...ecosystemIds].sort(),
+  );
+  assert.equal(await page.locator(".eco-board[data-busy]").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Replay the ecosystem animation" }).count(),
+    0,
+  );
+  assert.equal(
+    await page
+      .locator(".eco-tile")
+      .evaluateAll((tiles) => tiles.flatMap((tile) => tile.getAnimations()).length),
+    0,
+    "the keys stay still under reduced motion",
+  );
+  const drawings = await keys.evaluateAll((buttons) =>
+    buttons.map((button) => button.querySelector(".eco-glyph path")?.getAttribute("d")),
+  );
+  assert.ok(drawings.every(Boolean), "each feature has an icon");
+  assert.equal(new Set(drawings).size, ecosystemIds.length, "each key has a distinct drawing");
+  const groups = page.locator(".eco-group");
+  assert.equal(await groups.count(), GROUPS.length);
+  for (const [i, group] of GROUPS.entries()) {
+    await groups.nth(i).click();
+    assert.equal(await page.locator('.eco-group[aria-pressed="true"]').count(), 1);
+    assert.equal(await groups.nth(i).getAttribute("aria-pressed"), "true", group.label);
+    await featureSelected(page, group.entries[0].id);
+  }
+  const memory = ecosystemKey(page, "memory");
+  await memory.click();
+  await featureSelected(page, "memory");
+  const from = await memory.boundingBox();
+  const left = from.x > page.viewportSize().width / 2;
+  await memory.press(left ? "ArrowLeft" : "ArrowRight");
+  const neighbor = page.locator(".eco-key:focus");
+  const to = await neighbor.boundingBox();
+  assert.ok(left ? to.x < from.x : to.x > from.x, "focus follows the arrow across the board");
+  await featureSelected(page, await neighbor.getAttribute("data-feature"));
+  await memory.press("Space");
+  await page.locator(".eco-next").press("Enter");
+  await featureSelected(page, "handoffs");
+  await page.locator(".eco-prev").click();
+  await featureSelected(page, "memory");
+  await followEcosystem(page);
+  await ecosystemKey(page, "pairing").press("Space");
+  await featureSelected(page, "pairing");
+  await page.locator(".eco-detail a").press("Enter");
+  await page.waitForURL("**/#feature-pairing");
+  const opened = page.locator("#sections details[open]");
+  await opened.locator("#feature-pairing").waitFor({ state: "visible" });
+  await settled(page);
+  await opened.locator("summary").press("Enter");
+  await opened.waitFor({ state: "hidden" });
+  await page.goBack();
+  await page.locator(".eco-detail a:focus").waitFor();
+  const { width, height } = page.viewportSize();
+  await resize(page, 844, 390);
+  await bring(page, ".eco-board");
+  await memory.focus();
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press(key);
+      const box = await neighbor.boundingBox();
+      assert.ok(box.y >= 64 && box.y + box.height <= 391, `${key} stays below the header`);
+    }
+  }
+  await resize(page, width, height);
+}
+
+async function tapEcosystem(page) {
+  await bring(page, ".eco-board");
+  await ecosystemKey(page, "browser").tap();
+  await featureSelected(page, "browser");
+  await page.locator(".eco-next").tap();
+  await featureSelected(page, "annotate");
+  const picker = page.getByRole("combobox", { name: "Pick a feature" });
+  assert.deepEqual(
+    await picker.locator("option").evaluateAll((options) => options.map((item) => item.value)),
+    ecosystemIds,
+  );
+  await picker.selectOption("remote-chat");
+  await featureSelected(page, "remote-chat");
+  await toTop(page);
+}
+
 /** Every installer has its link, by its name and to its own counted address. */
 async function installersLinked(page) {
   for (const download of release?.downloads ?? [])
@@ -579,7 +726,10 @@ async function still({ open, base, name }) {
   await page.goto(base);
   await ready(page);
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
-  assert.equal(await page.getByLabel("Appearance").count(), 0);
+  // The Appearance key explains the desktop preference. The site has no theme switch.
+  const appearance = page.getByLabel("Appearance");
+  assert.equal(await appearance.count(), 1);
+  assert.equal(await appearance.getAttribute("data-feature"), "colorways");
   assert.equal(await pageColour(page), PAGE);
   await checkOpening(page);
   await checkBar(page);
@@ -600,16 +750,12 @@ async function still({ open, base, name }) {
   await checkButtonMotion(page, true);
   await page.reload();
   await ready(page);
-  // One statement opens the page, its words in the markup, with one thing to do and one line.
-  await page.getByRole("heading", { level: 1, name: "Many agents. One window." }).waitFor();
+  // The two-line opening names the platform download and links to the full tour.
+  await page.getByRole("heading", { level: 1, name: "Ecosystem for all your agents" }).waitFor();
   await toTop(page);
-  assert.equal(await page.locator(".hero-actions a:visible").count(), 1);
-  assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/download");
-  assert.match(
-    await page.locator(".byo .sr-only").textContent(),
-    /^Bring your own subscription: (?:[\w ]+, )+[\w ]+\.$/,
-  );
-  assert.equal(await page.locator(".plan[data-now]").count(), 0, "the sentence stands by itself");
+  assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
+  assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/#download");
+  assert.equal(await page.locator(".hero-actions .btn-quiet").getAttribute("href"), "/#tour");
   assert.equal(await page.locator("#faq summary:visible").count(), 10);
   assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
     "Getting started",
@@ -618,8 +764,9 @@ async function still({ open, base, name }) {
   ]);
   assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
   assert.equal(await page.locator(".close .btn-primary").count(), 1);
-  assert.equal(await page.locator(".library li").count(), 12);
-  assert.equal(await page.locator(".night-card").count(), 3);
+  await featureIndex(page);
+  await singlePage(page);
+  assert.equal((await page.locator("#trust .faq-item").count()) > 0, true);
   await travel(page);
   await toTop(page);
   await settled(page);
@@ -647,6 +794,9 @@ async function still({ open, base, name }) {
   await closeWhole(page);
   await resize(page, 1440, 1000);
   await toTop(page);
+  // Start at a fresh document. The Tool index summary kept focus after its interaction check.
+  await page.goto(base);
+  await ready(page);
   // This Windows WebKit harness does not expose OS full-keyboard-access settings.
   // Chromium verifies Tab order; WebKit verifies the same link's explicit focus and activation.
   if (name === "webkit") await page.getByRole("link", { name: "Skip to content" }).focus();
@@ -659,20 +809,15 @@ async function still({ open, base, name }) {
   await agentsChosen(page);
   await agentsShown(page);
 
-  // Every picture to look at: a window for each agent, and the eight the film stands on.
-  assert.equal(await page.locator("main img:not([aria-hidden] img)").count(), AGENTS.length + 8);
-  assert.match(
-    await page.locator('.film-still[data-still="browser"]').getAttribute("alt"),
-    /Annotate.*Cadence.*Download/,
-  );
-  assert.match(await page.locator("#about-browser").textContent(), /Annotate sends/);
+  assert.equal(await page.locator(".agent-preview .handoff-chat").count(), AGENTS.length);
+  assert.equal(await page.locator("#agents img, #agents picture").count(), 0);
   assert.deepEqual(
     await page.getByRole("button", { name: /pause|play/i }).allTextContents(),
     [],
     "nothing offers to play or to pause",
   );
 
-  // Nothing waits unseen, and nothing moves: every part has its ghost, and every scene its end.
+  // Nothing waits unseen, and nothing moves: every scene shows its end.
   assert.deepEqual(await waiting(page), [], "nothing waits unseen");
   assert.deepEqual(
     await page.evaluate(() =>
@@ -686,14 +831,10 @@ async function still({ open, base, name }) {
   );
   await ghostsRest(page, await (await page.request.get(base)).text());
   await oneFilled(page, "on the home page");
-  await libraryRests(page);
+  await checkOpening(page);
   await scenesRest(page);
   await chaptersStand(page);
   await answerWaits(page);
-  await handoffTurns(page);
-  await filmFits(page, "at its end");
-  await filmStands(page);
-  await audit(page, "the film where nothing moves", ".features");
 
   // The questions open on the first answer and keep one open at a time.
   const questions = page.locator("details.faq-item");
@@ -707,11 +848,22 @@ async function still({ open, base, name }) {
     "one answer at a time",
   );
   assert.equal(await questions.nth(1).getAttribute("open"), "");
-  await page.locator(".close summary").click();
-  await page.locator(".systems").waitFor();
+  await page.locator(".close-files > summary").click();
+  await page.locator(".close .installers").waitFor();
   await installersLinked(page);
   await settled(page);
   await audit(page, "every installer", ".close");
+  await page.goto(`${base}/features`);
+  await ready(page);
+  await featureGroups(page);
+  await filmFits(page, "at its end");
+  await filmStands(page);
+  assert.match(
+    await page.locator('.film-still[data-still="browser"]').getAttribute("alt"),
+    /Annotate.*Cadence.*Download/,
+  );
+  assert.match(await page.locator("#about-browser").textContent(), /Annotate sends/);
+  await audit(page, "the feature guide including its tour");
   // The stored value is left as it was: the site keeps no appearance of its own.
   assert.equal(await page.evaluate(() => localStorage.getItem("auracode-appearance")), "dark");
   assert.deepEqual(failures, []);
@@ -761,8 +913,8 @@ async function phone({ open, base, name }) {
   // Before any picture of the whole page: Playwright's takes the finger away from a phone.
   assert.deepEqual(await tooSmall(page), [], "small for a finger");
   // A measure in ch used to change by a line when the page's face arrived on a slow phone.
-  const moved = await page.locator(".byo").evaluate((lead) => {
-    const app = document.querySelector(".hero-window");
+  const moved = await page.locator(".hero-mobile").evaluate((lead) => {
+    const app = document.querySelector(".hero-actions");
     const top = () => app.getBoundingClientRect().top + window.scrollY;
     const loaded = top();
     lead.style.fontFamily = "system-ui";
@@ -770,12 +922,12 @@ async function phone({ open, base, name }) {
     lead.style.removeProperty("font-family");
     return Math.abs(loaded - fallback);
   });
-  assert.ok(moved < 1, "the app stays in place when the line over it changes font");
+  assert.ok(moved < 1, "the actions stay in place when the line over it changes font");
+  await tapEcosystem(page);
   await agentsTapped(page);
-  await filmFits(page, "on a phone");
-  await filmStands(page);
+  await checkOpening(page);
   await chaptersStand(page);
-  await handoffTurns(page);
+
   await ghostsRest(page, await (await page.request.get(base)).text());
   await travel(page);
   await toTop(page);
@@ -802,14 +954,15 @@ async function phone({ open, base, name }) {
   const menu = page.getByRole("navigation", { name: "Menu" });
   await button.click();
   await menu.waitFor();
-  assert.deepEqual(await menu.locator(":scope > a").allTextContents(), [
-    "Changelog",
-    "FAQ",
-    "GitHub",
-  ]);
-  await menu.locator("summary").first().click();
-  assert.equal(await menu.getByRole("link", { name: "Features" }).count(), 1);
-  await menu.locator("summary").first().click();
+  assert.deepEqual(await menu.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
+  assert.equal(
+    await menu.getByRole("link", { name: "Features" }).getAttribute("href"),
+    "/#features",
+  );
+  const product = menu.locator("summary").first();
+  await product.click();
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
+  await product.click();
   await page.waitForFunction(() =>
     document
       .querySelector(".nav-sheet")
@@ -832,13 +985,14 @@ async function phone({ open, base, name }) {
   assert.equal(await page.locator(".nav-menu-button:focus").count(), 1);
   // Focus beyond the sheet must reveal the page underneath. WebKit here skips links on Tab.
   await button.click();
-  await page.locator(".nav-sheet > .btn").focus();
+  await page.locator(".nav-sheet > .btn").last().focus();
   if (name === "webkit") await page.locator(".hero-actions .btn-primary").focus();
   else await page.keyboard.press("Tab");
   assert.equal(await page.locator(".nav-menu[open]").count(), 0);
   assert.equal(await page.locator("main :focus").count(), 1);
   // A link to a part of this page closes the menu and goes there.
   await button.click();
+  await product.click();
   await menu.getByRole("link", { name: "FAQ" }).click();
   await menu.waitFor({ state: "hidden" });
   assert.equal(new URL(page.url()).hash, "#faq");
@@ -847,16 +1001,7 @@ async function phone({ open, base, name }) {
   // The narrowest phones still in use: nothing may scroll sideways at 320px either.
   await resize(page, 320, 640);
   assert.ok(await sideways(page), "the home page scrolls sideways at 320px");
-  assert.ok(
-    await page
-      .locator(".hero-line")
-      .evaluateAll((lines) =>
-        lines.every(
-          (line) => line.offsetHeight <= Number.parseFloat(getComputedStyle(line).lineHeight) + 2,
-        ),
-      ),
-    "each line of the statement keeps to itself",
-  );
+  await checkOpening(page);
   await roster(page);
   await linesHold(page);
   await travel(page);
@@ -924,29 +1069,56 @@ async function pages({ open, base, name }) {
   await holds("the changelog page");
   // A different fragment was visited on home. It must not restore that scroll position
   // over this jump. Choose by keyboard, then return and jump again.
-  await page.locator(".month-menu summary").click();
-  const monthLink = page.locator(".month-menu a").nth(1);
+  await page.locator(".index-menu summary").click();
+  const monthLink = page.locator(".index-menu a").nth(1);
   // The URL changes first. Wait for the router to finish positioning its destination.
   const belowBar = () =>
     until(
       page,
       () => {
         const top = document.getElementById(location.hash.slice(1))?.getBoundingClientRect().top;
-        return top >= 56 && top < 260;
+        return top >= 64 && top < 260;
       },
       null,
-      "the month comes in under the bar",
+      "the destination comes in under the bar",
     );
   await monthLink.press("Enter");
   await page.waitForURL(/#month-\d{4}-\d{2}$/);
   await belowBar();
   const month = page.locator(".release-month h2").nth(1);
   assert.ok(await month.evaluate((heading) => document.activeElement === heading), "month focus");
-  await page.locator(".month-return").nth(1).click();
+  await page.locator(".index-return").nth(1).click();
   await page.waitForURL(/#months$/);
   await belowBar();
   await monthLink.click();
   await page.waitForURL(/#month-\d{4}-\d{2}$/);
+  await belowBar();
+  // The compact footer exposes every column with the keyboard, including the complete guide.
+  const footer = page.getByRole("navigation", { name: "Footer" });
+  const folds = footer.locator(".footer-fold");
+  assert.equal(await folds.count(), 6);
+  for (const fold of await folds.all()) {
+    const summary = fold.locator("summary");
+    await summary.press("Enter");
+    assert.ok((await fold.getByRole("link").count()) > 0);
+    await summary.press("Enter");
+    assert.equal(await fold.getByRole("link").count(), 0);
+  }
+  await folds.first().locator("summary").press("Enter");
+  await footer.getByRole("link", { name: "Features" }).click();
+  await page.waitForURL(`${base}/#features`);
+  await ready(page);
+  await page.locator("#features-title").waitFor();
+  await page.goto(`${base}/features`);
+  await ready(page);
+  await holds("the feature guide");
+  await page.locator(".index-menu summary").click();
+  await page.locator('.index-menu a[href$="#review"]').press("Enter");
+  await page.waitForURL(/\/features#review$/);
+  await belowBar();
+  assert.ok(await page.locator("#review").evaluate((node) => node === document.activeElement));
+  await page.locator(".page-part:has(#review) .index-return").click();
+  await page.waitForURL(/#sections$/);
   await belowBar();
   // The Ghost Plus pages, which the Worker serves only where accounts are on: the two plans,
   // and where Stripe's Checkout comes back to. Both hold at the narrowest width.
@@ -1069,12 +1241,10 @@ async function comeAlive(page, base) {
     kept = await page.evaluate(() => document.documentElement.classList.contains("js"));
   }
   assert.ok(kept, "the page's scripts come alive in time for it to keep its motion");
-  await page.locator("main[data-thread]").waitFor();
 }
 
 /**
- * The home page in motion, under a system that asks for dark: it is white all the same, one ghost
- * goes along with the reader, and the opening, the agents and the close live. Two readers at once,
+ * The home page in motion, under a system that asks for dark: it is white all the same, and the opening, the agents and the close live. Two readers at once,
  * as each has to wait for what goes on by itself.
  */
 async function moving({ open, base, name }) {
@@ -1089,17 +1259,44 @@ async function moving({ open, base, name }) {
     (async () => {
       await comeAlive(other.page, base);
       await agentsTurn(other.page);
-      await ghostFollows(other.page);
     })(),
     (async () => {
       await comeAlive(page, base);
       await openingLives(page, name);
       await heroVisits(page);
-      await crowdLives(page);
       await everythingArrives(page);
+      await replayEcosystem(page);
     })(),
   ]);
   assert.deepEqual([...failures, ...other.failures], []);
+}
+
+/** Replay assembles the keys again, then leaves the board ready for input. */
+async function replayEcosystem(page) {
+  await bring(page, ".eco-board");
+  const board = page.locator(".eco-board");
+  const replay = page.getByRole("button", { name: "Replay the ecosystem animation" });
+  await replay.waitFor({ state: "visible" });
+  await page.locator(".eco-board[data-busy]").waitFor({ state: "detached", timeout: PATIENT });
+  await replay.click({ timeout: PATIENT });
+  await until(
+    page,
+    (count) => {
+      const tiles = document.querySelectorAll(".eco-board[data-busy] .eco-key .eco-tile");
+      return tiles.length === count && [...tiles].some((tile) => tile.getAnimations().length > 0);
+    },
+    ecosystemIds.length,
+    "the ecosystem keys animate on replay",
+  );
+  await until(
+    page,
+    () => !document.querySelector(".eco-board[data-busy]"),
+    null,
+    "the entrance finishes",
+  );
+  assert.equal(await board.locator("button.eco-key:visible").count(), ecosystemIds.length);
+  await ecosystemKey(page, "memory").click();
+  await featureSelected(page, "memory");
 }
 
 /** The opening as it comes and stands, at every width of a desktop, and the first things to press. */
@@ -1108,12 +1305,6 @@ async function openingLives(page, name) {
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
   await page.screenshot({ path: join(artifacts, `${name}-moving-top.png`) });
   await checkButtonMotion(page, false);
-  // The plans roll through the sentence by themselves and hold under the pointer.
-  await page.locator(".plan[data-now]").waitFor();
-  await page.locator(".byo").hover();
-  const plan = await page.locator(".plan[data-now]").textContent();
-  await page.waitForTimeout(3000);
-  assert.equal(await page.locator(".plan[data-now]").textContent(), plan, "a plan holds");
   await page.mouse.move(0, 0);
   // It stands the same whatever the width, before and after a scroll.
   for (const width of [1024, 1132, 1280, 1366, 1440]) {
@@ -1151,11 +1342,7 @@ async function everythingArrives(page) {
   await arrived(page);
   await settled(page);
   // A scene that was left while it played waits for the reader to come back.
-  assert.deepEqual(
-    await waiting(page, "[data-reveal], .word-in, .ink"),
-    [],
-    "nothing is left unseen",
-  );
+  assert.deepEqual(await waiting(page, "[data-reveal], .ink"), [], "nothing is left unseen");
 }
 
 /** The home page in motion: everything on it that tells itself, and what a reader can do to it. */
@@ -1170,26 +1357,25 @@ async function stories({ open, base }) {
       await comeAlive(one.page, base);
       await chaptersTold(one.page);
       await chapterKept(one.page);
-      await handoffTurns(one.page);
+
       await chaptersLinked(one.page, base);
     })(),
     (async () => {
       await comeAlive(other.page, base);
-      await trustPlays(other.page);
       await questionsRead(other.page);
-      await libraryPlays(other.page, base);
+      await featureIndex(other.page);
       await answerGiven(other.page);
     })(),
     (async () => {
       await comeAlive(small.page, base);
-      await twirlsUnderWords(small.page);
+      await heroVisits(small.page);
     })(),
   ]);
   assert.deepEqual([...one.failures, ...other.failures, ...small.failures], []);
 }
 
 /**
- * The film, while two other readers wait for theirs: one watches the opening's window, and one has a
+ * The film, while two other readers wait for theirs: one tries the opening's links, and one has a
  * screen of twice the dots, on which every picture of the app is sharp all the same.
  */
 async function film({ open, base }) {
@@ -1205,12 +1391,14 @@ async function film({ open, base }) {
     })(),
     (async () => {
       await comeAlive(other.page, base);
-      await windowPlays(other.page);
+      await agentLinks(other.page);
     })(),
     (async () => {
       await fine.page.goto(base);
       await ready(fine.page);
       await agentsShown(fine.page);
+      await fine.page.goto(`${base}/features`);
+      await ready(fine.page);
       await filmStands(fine.page);
     })(),
   ]);
@@ -1232,27 +1420,29 @@ async function sizes({ open, base, name }) {
     await resize(page, width);
     await toTop(page);
     await ghostComes(page, HERO);
-    await bring(page, "#agents .reel");
+    await bring(page, "#agents .agents-grid");
     await roster(page);
     assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
     for (const part of [
+      "plans",
       "agents",
-      "handoff",
       "factory",
       "remote",
+      "tour",
       "features",
-      "trust",
       "faq",
+      "updates",
       "close",
     ])
       await headingClear(page, `#${part}-title`);
-    await filmFits(page, `at ${width}px`);
+    await toTop(page);
+    await checkOpening(page);
   }
   await resize(page, 390, 844);
   await toTop(page);
   await ghostComes(page, HERO);
   await page.screenshot({ path: join(artifacts, `${name}-moving-phone.png`) });
-  await filmLessens(page);
+
   await chooseSecond(page, ".faq-item", 105);
 
   await resize(page, 1440);
@@ -1261,7 +1451,7 @@ async function sizes({ open, base, name }) {
   await page.mouse.move(0, 0);
   // What is out of sight rests, and so does the whole page in a hidden tab.
   await restsUnseen(page, "what goes on over the page's foot");
-  for (const part of ["#handoff", ".film"]) {
+  for (const part of [HERO]) {
     await bring(page, part);
     await hide(page, true);
     await restsUnseen(page, `what goes on in a hidden tab at ${part}`);
@@ -1289,11 +1479,20 @@ async function sizes({ open, base, name }) {
   );
   await ghostsRest(page, await (await page.request.get(base)).text());
   assert.deepEqual(await waiting(page), [], "nothing waits unseen once it is still");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await comeAlive(page, `${base}/features`);
+  for (const width of [2560, 1440, 1024, 744, 390, 320]) {
+    await resize(page, width);
+    await filmFits(page, `at ${width}px`);
+  }
+  await resize(page, 390, 844);
+  await filmLessens(page);
   assert.deepEqual(failures, []);
 }
 
 /** The home page is walked at every size, the others at the ones that change how they are laid out. */
 const ADDRESSES = [
+  "features",
   "download",
   "changelog",
   "privacy",
@@ -1389,12 +1588,10 @@ async function opensMidway({ page }, base, part) {
           const { top, bottom } = block.getBoundingClientRect();
           return bottom > 80 && top < window.innerHeight - 10;
         });
-        const waits = here
-          .flatMap((block) => [block, ...block.querySelectorAll(".word-in, .reel-row")])
-          .filter((one) => {
-            const { opacity, translate } = getComputedStyle(one);
-            return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
-          });
+        const waits = here.filter((one) => {
+          const { opacity, translate } = getComputedStyle(one);
+          return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
+        });
         window.shown.push([Math.round(window.scrollY), waits.map((one) => one.className)]);
       }
       if (now - began < 5000) requestAnimationFrame(look);
@@ -1418,7 +1615,7 @@ async function opensMidway({ page }, base, part) {
           below: left.some((block) => block.getBoundingClientRect().top > window.innerHeight),
         };
       }),
-      { above: 0, below: true },
+      { above: 0, below: part !== "trust" },
       `${what}: only what lies below still arrives`,
     );
   };
@@ -1446,12 +1643,12 @@ async function glide({ open, base }) {
   await comeAlive(page, base);
   await page.mouse.move(40, 450);
   await page.mouse.move(0, 0);
-  const rested = await glideTo(page, ".library");
+  const rested = await glideTo(page, ".feature-index");
   await toTop(page);
-  await bring(page, ".library");
+  await bring(page, ".feature-index");
   const listAt = await page.evaluate(() => Math.round(window.scrollY));
   assert.ok(Math.abs(listAt - rested) <= 2, `the glide lands on the list: ${rested}, ${listAt}`);
-  const parts = ["agents", "handoff", "trust"];
+  const parts = ["agents", "factory", "features", "trust"];
   const others = await Promise.all(parts.map(() => open(wide)));
   await Promise.all(others.map((other, at) => opensMidway(other, base, parts[at])));
   assert.deepEqual([...failures, ...others.flatMap((other) => other.failures)], []);
@@ -1480,6 +1677,7 @@ const downloadsStand = (page) =>
         .map((one) => {
           const { left, top, width, height } = one.getBoundingClientRect();
           const box = [left, top + window.scrollY, width, height];
+          // biome-ignore lint/performance/useDomNodeTextContent: textContent includes the other platforms hidden by CSS.
           return [one.innerText.trim(), ...box.map((side) => side.toFixed(1))].join(" ");
         }),
     );
@@ -1526,9 +1724,12 @@ async function waking({ open, base }) {
       assert.equal(await page.locator("html[data-ready]").count(), 0, "it has no scripts yet");
       const words = release && system !== "none" ? `Download for ${system}` : unnamed;
       const said = drawn.filter((one) => one.startsWith(`${words} `)).length;
-      // In a wide window the bar names the system too. It never says more than Download without one.
-      const most = width > 1023 && words.startsWith("Download for") ? 2 : 1;
-      assert.equal(said, most, `${where} says "${words}": ${drawn.join(" | ")}`);
+      // Both the opening and the end offer the detected platform.
+      assert.equal(
+        said,
+        path === "" && release && system !== "none" ? 2 : 1,
+        `${where} says "${words}": ${drawn.join(" | ")}`,
+      );
       come();
       await ready(page);
       await settled(page);
@@ -1550,7 +1751,7 @@ async function waking({ open, base }) {
 /**
  * The home page on a slow phone or a busy computer: its scripts come after the four seconds in which it
  * keeps its motion. It stays whole, and what is no motion works as it does everywhere: the bar, its
- * menus, and the row of agents, which no transition of its own drags behind the script.
+ * menus, and the agent picker, whose initial selection is in the markup.
  */
 async function wakesLate({ open, base }) {
   const { page, failures } = await open({
@@ -1573,13 +1774,13 @@ async function wakesLate({ open, base }) {
     "a page that waits too long for its scripts gives its motion up",
   );
   await groundIs(page, PAGE, 1, "has its line while nothing would take the page's white away");
-  const row = () =>
-    page.locator(".reel-row").evaluate((el) => getComputedStyle(el).transitionProperty);
-  assert.equal(await row(), "transform", "without a script the row finds its own way");
+  await roster(page, "claude-code");
   come();
   await ready(page);
   await groundIs(page, PAGE, 0, "is clear at the top once the scripts are there");
-  assert.notEqual(await row(), "transform", "the script moves the row, and nothing else does");
+  await nameOf(page, "codex").click();
+  await roster(page, "codex");
+  await toTop(page);
   const position = () =>
     page.locator(".site-nav").evaluate((nav) => getComputedStyle(nav).position);
   await page.getByRole("navigation", { name: "Main" }).locator("summary").first().press("Enter");
@@ -1588,6 +1789,17 @@ async function wakesLate({ open, base }) {
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
   await groundIs(page, PAGE, 1, "is white over a page that came late");
+  // A slow visit and a fast reload must reserve the same scroll distance above the FAQ.
+  // There is no fragment here to correct the browser's restored pixel position.
+  const trackHeights = () =>
+    page
+      .locator("#factory, #remote")
+      .evaluateAll((sections) => sections.map((el) => el.offsetHeight));
+  const slow = await trackHeights();
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => document.fonts.ready);
+  assert.deepEqual(await trackHeights(), slow, "the two stories keep their scroll distance");
   assert.deepEqual(failures, []);
 }
 
@@ -1601,7 +1813,15 @@ async function others({ open, base }) {
   await railFollows(page, base);
   await placesTaken(page, base);
   await thanksGlad(page, base);
-  for (const path of ["download", "changelog", "plus", "plus/done", "privacy", "no-such-page"]) {
+  for (const path of [
+    "download",
+    "features",
+    "changelog",
+    "plus",
+    "plus/done",
+    "privacy",
+    "no-such-page",
+  ]) {
     await page.goto(`${base}/${path}`);
     await ready(page);
     // The download page's own button is the only one it has, and the bar has none beside it.
@@ -1638,7 +1858,7 @@ async function scriptless({ open, base }) {
     0,
     "nothing offers what it cannot do",
   );
-  assert.ok(await page.locator(".r-ask button").isDisabled(), "nor does the question");
+  await answerWaits(page);
   for (const width of [1440, 390]) {
     await resize(page, width, 1000);
     await roster(page, "claude-code");
@@ -1648,14 +1868,14 @@ async function scriptless({ open, base }) {
   await nameOf(page, "grok").click();
   await roster(page, "grok");
   await chaptersStand(page);
-  await handoffTurns(page);
-  await filmStands(page);
-  await page.locator(".close summary").click();
-  await page.locator(".systems").waitFor();
+
+  await checkOpening(page);
+  await featureIndex(page);
+  await page.locator(".close-files > summary").click();
+  await page.locator(".close .installers").waitFor();
   await installersLinked(page);
   await resize(page, 390, 844);
-  await filmFits(page, "on a phone without scripts");
-  await filmStands(page);
+  await checkOpening(page);
   await toTop(page);
   await page.locator(".nav-menu-button").click();
   assert.equal(
@@ -1663,12 +1883,17 @@ async function scriptless({ open, base }) {
     await page.evaluate(() => window.innerWidth),
   );
   await page.locator(".nav-sheet summary").first().click();
-  await page.locator('.nav-sheet a[href="/#features"]').click();
-  await page.waitForURL("**/#features");
-  const title = await page.locator("#features-title").boundingBox();
-  assert.ok(title.y >= 0 && title.y + title.height <= 844, "Features is in view");
+  await page.locator('.nav-sheet a[href="/#faq"]').click();
+  await page.waitForURL("**/#faq");
+  const title = await page.locator("#faq-title").boundingBox();
+  assert.ok(title.y >= 0 && title.y + title.height <= 844, "Questions are in view");
   const sheet = await page.locator(".nav-sheet").boundingBox();
   assert.ok(sheet.y + sheet.height < 0, "the open menu has scrolled away");
+  await page.goto(`${base}/features`);
+  await filmFits(page, "on a phone without scripts");
+  await filmStands(page);
+  await resize(page, 1440, 1000);
+  await filmStands(page);
   // Two pages cannot do anything without scripts, and say so.
   for (const path of ["admin", "remote"]) {
     await page.goto(`${base}/${path}`);

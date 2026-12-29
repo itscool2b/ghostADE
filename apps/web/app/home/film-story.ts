@@ -100,10 +100,6 @@ const SIDE: Look = [0, 0, 868];
 /** A page over the window, and one field of it. */
 const SHEET: Look = [200, 24, 1040];
 const FIELDS: Look = [260, 28, 920];
-/** The themes in Settings, from the drawing over them to the agents' own. */
-const GALLERY: Look = [480, 0, 720];
-/** Settings, without the empty ground at its right. */
-const SETTINGS: Look = [0, 0, 1200];
 /** Upright, on a phone: one of the two panes that stand side by side, the whole of it. */
 const TALK: Look = [250, 0, 594];
 const PAGE: Look = [844, 0, 596];
@@ -126,29 +122,15 @@ const REVIEWED = [
   "posted-foot",
 ] as const satisfies readonly PartName[];
 
-/** A theme is tried on: the drawing over the tiles wears the one the pointer rests on. */
-type Tried = "bone" | "orchid" | "gruvbox" | "claude" | "aura";
-const tryOn = (
-  theme: Tried,
-  way: number,
-  stay: number,
-  before?: Tried,
-  more: Partial<Moment> = {},
-): readonly Moment[] => [
-  { ms: way, hand: theme, ...(before ? { hide: [`${before}-tile`] } : {}), ...more },
-  {
-    ms: stay,
-    show: [`${theme}-drawn`, `${theme}-tile`],
-    ...(before ? { hide: [`${before}-drawn`] } : {}),
-  },
-];
 /** The palette after each letter that is typed, and how long until the next. */
 const TYPED = [
   ["palette-1", 170],
   ["palette-2", 120],
-  ["palette-3", 140],
-  ["palette-4", 110],
-  ["palette-5", 480],
+  ["palette-3", 240],
+  ["palette-4", 140],
+  ["palette-5", 110],
+  ["palette-6", 130],
+  ["palette-7", 760],
 ] as const;
 const typing: readonly Moment[] = TYPED.map(([name, ms], at) => ({
   ms,
@@ -390,11 +372,12 @@ export const CHAPTERS = [
     ],
   },
   {
+    // Preserve the original chapter ID used by links and script-free selectors.
     name: "appearance",
-    label: "Settings",
-    title: "Set it up your way.",
-    copy: "See each theme on a whole window before you choose it.",
-    alt: "Settings in Bone, one of Ghost’s own colorways: a large preview over the tiles of all six, of Gruvbox and of every agent’s theme.",
+    label: "Search",
+    title: "Find a command.",
+    copy: "Type “new chat” in search to start a conversation with another agent.",
+    alt: "A new chat with the agent chooser open. The available agents appear below a search field.",
     base: [...REVIEWED, "dashboard", "dashboard-row"],
     moments: [
       ...press("search", 1000, {
@@ -412,16 +395,25 @@ export const CHAPTERS = [
       },
       ...typing,
       ...press("command", 560),
-      { ms: 900, hide: ["palette-5"], show: ["settings"], look: [SETTINGS, GALLERY] },
-      ...tryOn("claude", 900, 620, undefined, { look: [[364, 122, 960], GALLERY] }),
-      ...tryOn("gruvbox", 360, 560, "claude"),
-      ...tryOn("orchid", 560, 560, "gruvbox"),
-      ...tryOn("bone", 420, 520, "orchid"),
-      { ms: 170, press: true },
-      { ms: 3000, show: [["bone", "turn"]], cheer: true, look: [SETTINGS, GALLERY] },
-      ...tryOn("aura", 620, 260),
-      { ms: 170, press: true },
-      { ms: 1500, show: [["settings", "turn"]] },
+      {
+        ms: 1080,
+        hide: ["palette-7"],
+        show: ["new-chat"],
+        look: [
+          [336, 72, 1016],
+          [470, 108, 540],
+        ],
+      },
+      ...press("choose-agent", 780),
+      {
+        ms: 3200,
+        show: ["still-appearance"],
+        cheer: true,
+        look: [
+          [360, 172, 960],
+          [464, 174, 464],
+        ],
+      },
     ],
   },
 ] as const satisfies readonly Chapter[];

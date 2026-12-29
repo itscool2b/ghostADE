@@ -2,6 +2,7 @@ import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { useEffect, useRef } from "react";
 import { Glyph } from "../home/Glyph";
 import { Arrow, Page } from "../ui";
+import { Part, Row } from "./parts";
 
 export const meta = () => [
   { title: "Thank you · Ghost Plus" },
@@ -52,27 +53,23 @@ export default function PlusDone() {
       tone="Now go back to Ghost."
       lead="You can close this tab. Check Settings under Remote access in Ghost for your current plan."
     >
-      <section aria-labelledby="done-next">
-        <h2 className="sr-only" id="done-next">
-          What happens now
-        </h2>
-        <ul className="done-cards">
-          {NEXT.map(({ icon, title, text }) => (
-            <li key={title}>
-              <span className="row-mark" aria-hidden="true">
-                <Glyph name={icon} />
-              </span>
-              <h3>{title}</h3>
-              <p>{text}</p>
-            </li>
-          ))}
-        </ul>
-        <p className="page-more">
+      <Part
+        id="done-next"
+        title="What happens next"
+        lead={
           <a className="text-link" href="/plus">
             About Ghost Plus <Arrow />
           </a>
-        </p>
-      </section>
+        }
+      >
+        <ul className="page-rows">
+          {NEXT.map(({ icon, title, text }) => (
+            <Row key={title} title={title} mark={<Glyph name={icon} />}>
+              <p>{text}</p>
+            </Row>
+          ))}
+        </ul>
+      </Part>
     </Page>
   );
 }

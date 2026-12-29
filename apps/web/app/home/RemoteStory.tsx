@@ -1,76 +1,108 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { useInView, useReducedMotion } from "../motion";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
-import { AroundPhone, PhoneGhost, type PhoneGhostHandle } from "./PhoneGhost";
 import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
 
 const CHAPTERS: readonly Chapter[] = [
   {
     name: "answer",
-    title: "Answer a request",
-    text: "Your iPhone tells you when a chat needs you. Allow it once, and the work goes on.",
+    title: "Approval",
+    text: "Claude Code wants to test the new shortcuts. Try allowing or rejecting the request.",
     scene: <AnswerScreen />,
   },
   {
     name: "pair",
     id: "pairing",
-    title: "Pair your phone with a code",
-    text: "Scan the code or open the link in a browser. It works once, for ten minutes.",
+    title: "Pairing",
+    text: "Scan the code or open the link once within ten minutes to pair your phone.",
     scene: <PairScreen />,
   },
   {
     name: "assistant",
-    title: "Link an assistant",
-    text: "Grok Bot, Muse, Hermes and OpenClaw can send tasks to Ghost and receive the results.",
+    title: "Assistant",
+    text: "Send tasks to Ghost from Grok Bot, Muse, Hermes or OpenClaw and get the results back.",
     scene: <AssistantScreen />,
   },
 ];
 
-/**
- * Away from the computer: a whole phone on a field of the strong blue. Its glass is the stage of
- * every chapter (PhoneScreens.tsx), the ghost looks over its upper edge, and behind it stand a few
- * flat shapes, the round of the ghost's head, the slant of its eyes and the drips of its hem, which
- * move to another arrangement with every chapter.
- */
+function smooth(value: number) {
+  const x = Math.max(0, Math.min(1, value));
+  return x * x * (3 - 2 * x);
+}
+
+/** Follow ordinary scroll in both directions. The field measures the approach and the sticky
+ * frame measures the release. Neither is transformed, so a resize or a jump is just another frame. */
+function usePhoneScroll() {
+  const stage = useRef<HTMLDivElement>(null);
+  const nearby = useInView(stage, { rootMargin: "25% 0px" });
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const frame = stage.current;
+    const field = frame?.closest("section");
+    if (!frame || !field || reduced || !nearby) return;
+    let pending = 0;
+    const paint = () => {
+      pending = 0;
+      const { top, height } = frame.getBoundingClientRect();
+      const inset = Number.parseFloat(getComputedStyle(frame).top) || 0;
+      const distance = (field.getBoundingClientRect().top - inset) / height;
+      const released = (inset - top) / height;
+      // Settle near the start of the pin. A jump to the middle must leave the controls
+      // stationary even on the first frame, before an observer has measured the stage.
+      const rise = smooth((distance + 0.08) / 0.52);
+      const exit = smooth(released / 0.86);
+      // Narrow the stage only after both columns have passed the header.
+      const withdraw = smooth((released - 0.66) / 0.34);
+      frame.style.setProperty("--rise", rise.toFixed(4));
+      frame.style.setProperty("--exit", exit.toFixed(4));
+      frame.style.setProperty("--withdraw", withdraw.toFixed(4));
+    };
+    const move = () => {
+      if (!pending) pending = requestAnimationFrame(paint);
+    };
+    paint();
+    window.addEventListener("scroll", move, { passive: true });
+    window.addEventListener("resize", move);
+    return () => {
+      window.removeEventListener("scroll", move);
+      window.removeEventListener("resize", move);
+      cancelAnimationFrame(pending);
+      for (const key of ["--rise", "--exit", "--withdraw"]) frame.style.removeProperty(key);
+    };
+  }, [nearby, reduced]);
+  return stage;
+}
+
 export function RemoteStory() {
-  const ghost = useRef<PhoneGhostHandle>(null);
-  const around = useMemo(() => ({ ghost }), []);
+  const stage = usePhoneScroll();
   return (
-    <AroundPhone value={around}>
-      <Chapters id="remote" chapters={CHAPTERS} className="away">
-        <div className="wrap away-in">
-          <div className="away-shapes" aria-hidden="true">
-            <i data-shape="head" />
-            <i data-shape="hem" />
-            <i data-shape="hem" />
-            <i data-shape="hem" />
-            <i data-shape="dot" />
-            <i data-shape="eye" />
-            <i data-shape="eye" />
-          </div>
-          <div className="away-head" data-reveal="rise">
+    <Chapters id="remote" chapters={CHAPTERS} className="away">
+      <div className="away-stage" ref={stage}>
+        <div className="away-in wrap">
+          <div className="away-intro">
             <h2 className="title" id="remote-title">
-              Review the work from anywhere.
+              Take your agents <span className="title-line">with you.</span>
             </h2>
             <p className="lead">
-              Answer a request on your phone while your agents keep working on your computer. Use
-              Ghost for iPhone or a browser. Remote access needs a free Ghost account, made in the
-              app.
-            </p>
-            <p className="away-line">
-              The connection is outbound: Ghost connects to the relay, and your phone session stays
-              encrypted end to end.
+              Your agents keep working on your computer. Follow along on your iPhone or in a
+              browser.
             </p>
           </div>
-          <div className="away-phone" data-reveal="rise">
-            <PhoneGhost ref={ghost} />
+          <div className="away-controls">
+            <ChapterList />
+            <p className="away-line">
+              Remote access requires a free Ghost account in the app. Your computer connects out to
+              the relay. Sessions are encrypted end to end.
+            </p>
+          </div>
+          <div className="away-phone">
             <Phone>
               <ChapterScenes />
             </Phone>
           </div>
-          <ChapterList className="away-list" again />
         </div>
-      </Chapters>
-    </AroundPhone>
+      </div>
+    </Chapters>
   );
 }
