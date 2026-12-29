@@ -46,14 +46,17 @@ function Foil() {
 export function Plans() {
   const stage = useRef<HTMLDivElement>(null);
   const touch = useRef<number | null>(null);
-  const [turn, setTurn] = useState(0);
-  const index = ((turn % PLANS.length) + PLANS.length) % PLANS.length;
+  const [{ index, direction }, setCard] = useState({ index: 0, direction: 1 });
   const plan = PLANS[index];
   useScrollEntrance(stage);
   if (!plan) return null;
   const { agent, name } = plan;
   const brand = AGENT_BRANDS[agent].name;
-  const step = (delta: number) => setTurn((t) => t + delta);
+  const step = (delta: number) =>
+    setCard(({ index }) => ({
+      index: (index + delta + PLANS.length) % PLANS.length,
+      direction: delta,
+    }));
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.isPrimary || event.pointerType === "mouse") return;
     touch.current = event.clientX;
@@ -89,7 +92,13 @@ export function Plans() {
                 touch.current = null;
               }}
             >
-              <div className="pass" data-brand={agent} key={turn} aria-hidden="true">
+              <div
+                className="pass"
+                data-brand={agent}
+                data-back={direction < 0 ? "" : undefined}
+                key={agent}
+                aria-hidden="true"
+              >
                 <Foil />
                 <AgentTile agent={agent} />
                 <span className="pass-name">{name}</span>

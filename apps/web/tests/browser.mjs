@@ -571,6 +571,40 @@ async function singlePage(page) {
   await roster(page, "claude-code");
 }
 
+/** Send real touch events so the browser handles pointer capture and vertical pan arbitration. */
+async function swipePlans(page) {
+  const card = page.locator(".pass");
+  await bring(page, ".pass-deck");
+  const { x, y, width, height } = await card.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, position) =>
+    session.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: position === undefined ? [] : [{ x: x + width * position, y: y + height / 2 }],
+    });
+  try {
+    for (const [from, to, agent] of [
+      [0.75, 0.25, "codex"],
+      [0.25, 0.75, "claude-code"],
+    ]) {
+      await touch("touchStart", from);
+      await touch("touchMove", (from + to) / 2);
+      await touch("touchMove", to);
+      // Lift at rest. A fling consumes the next tap to stop the inertial scroll in Chromium.
+      await page.waitForTimeout(150);
+      await touch("touchEnd");
+      await eventually(
+        page,
+        async () => (await card.getAttribute("data-brand")) === agent,
+        `swipe to ${agent}`,
+      );
+    }
+  } finally {
+    await session.detach();
+    await toTop(page);
+  }
+}
+
 /** Every installer has its link, by its name and to its own counted address. */
 async function installersLinked(page) {
   for (const download of release?.downloads ?? [])
@@ -783,6 +817,7 @@ async function phone({ open, base, name }) {
     return Math.abs(loaded - fallback);
   });
   assert.ok(moved < 1, "the actions stay in place when the line over it changes font");
+  if (name === "chromium") await swipePlans(page);
   await agentsTapped(page);
   await checkOpening(page);
   await chaptersStand(page);
