@@ -534,8 +534,8 @@ Before a change that people can see is merged:
     `&appearance=`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
     `screenshots=true`, and `screenshot_themes` for a few themes ([ios-app.md](ios-app.md),
     "Checking it"). A change that was never seen drawn is not finished, whatever its tests say.
-14. **On the website**: white in both system appearances, every part within one window, no more blue
-    fields than the two there are, light pictures only, one filled button in view, complete
+14. **On the website**: white in both system appearances, every part within one window, neutral
+    stages, light pictures only, one filled button in view, complete
     without JavaScript, still under reduced motion, no sideways scroll.
 
 The tour stop and the changelog line below are part of the same habit: a feature is introduced
@@ -543,16 +543,15 @@ and announced when it lands, and it looks finished when it lands.
 
 ## The website
 
-The rule (owner, 8 December 2026): **whenever the app changes, keep the website in mind.**
-"whenever we make changes to app KEEP IN MIND changes to the site. doesnt ened to update site
-everytime but should keep in mind". The site shows the app and says what it does, so a change to
-the app can leave the site showing or saying something that is no longer so. The site does not
-have to change with every pull request; the question is asked with every one.
+**Hard rule, 28 December 2026.** Every new, changed, renamed or removed feature and every
+other user-visible app change includes the corresponding website update in the same change.
+Update the affected pages, descriptions, examples, tour and images. Verify the local website
+against the app before calling the work done. The owner's legal text stays untouched.
 
-What on the site follows the app:
+Keep these parts in sync with the app.
 
 - **The film** (`apps/web/app/home/Film.tsx`): one working day in the app, in eight chapters, from
-  the window with its chats to a theme tried on in Settings. It is cut from the app itself. When a
+  the window with its chats to searching for New chat and choosing an agent. It is cut from the app itself. When a
   surface it passes through looks or works differently, take it again:
   `node apps/web/scripts/product-images.mjs --only film`. The script works `?preview=film` through
   its own controls, photographs what each step changes, then lays the parts over one another as
@@ -563,16 +562,16 @@ What on the site follows the app:
   check the shared plan and each agent's reply in the browser.
 - **The link cards** (`--only og`): the opening in miniature, for the site and for GitHub.
   `node apps/web/scripts/readme-images.mjs` takes the README's pictures, light and dark.
-- **The app drawn on the page**: the window in the opening, the handoff, Software Factory, the
-  phone, the privacy cards and the library are drawn in HTML and CSS, not photographed. Their
-  colours are the desktop's own Ghost light tokens (`--m-*` in `styles/base.css`;
-  `packages/ui/scripts/drawn-app.mts` names each one's source, and the site's tests fail when
-  they differ). Colour follows by itself or fails loudly. Shapes, words and controls do not:
-  check them against the app.
-- **Its lists.** Check the agents (`home/Agents.tsx`), the twelve things in the library
-  (`home/Library.tsx`), the chapters of the stories and the film, and the questions (`Faq.tsx`).
+- **Product illustrations.** Check the handoff, Software Factory, the phone and the feature
+  illustrations against the app. These use HTML, SVG and CSS. The site checks the desktop
+  light tokens (`--m-*` in `styles/base.css`) against their sources in
+  `packages/ui/scripts/drawn-app.mts`. Check shapes, copy and controls in the browser.
+- **Its lists.** Keep the agents (`home/Agents.tsx`), the tour, the feature catalog and the FAQ
+  current. When a feature changes, update `apps/web/app/feature-catalog.ts` and its related
+  steps. The homepage keyboard, search and directory all read that catalog. Include a distinct
+  symbol for each key in `home/FeatureMark.tsx` and preserve existing bookmarks.
 - **What it claims.** The lines on games, remote access, sign-ins and approvals, the plans named
-  under the opening statement (`home/Subscriptions.tsx`;
+  in the FAQ (`home/Subscriptions.tsx`;
   [where each is from](design/checkpoint-2026-12-22-site.md#the-plans-it-names)), the systems on
   the download page, and the Ghost Plus pages. When what is true changes (a system, a limit, a
   price), the sentence changes.

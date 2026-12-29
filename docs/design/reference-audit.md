@@ -56,15 +56,13 @@ as a fixed point of reference while the content changes.
 Following the scroll with a wheel shows two other details. The color withdraws toward the
 handset to expose white space. Further down, illustrated cards rise against a dark field.
 
-Ghost uses movement around a fixed subject in the ecosystem map. “Nine agents. One project.”
-starts on white, with the blue ghost at the center. The nine marks gather around it, then
-move into rows where the reader can see each sign-in option. Lines connect the rows through
-the mark to the seven groups of features. Selecting an agent continues into the handoff.
-Selecting a workflow opens the matching group. The links work from the settled composition.
+Ghost applies that unfolding motion to the feature keyboard. A single central key rises
+and the individual tools spread out in waves. Choosing a tool lifts its group and draws
+the path to a related tool. Replay starts at the central key again.
 
-The phone section uses cobalt. On desktop the screen rises into view from a cropped position,
+The phone section uses a light neutral stage with ink text. On desktop the screen rises into view from a cropped position,
 then fits under the navigation for interaction. On departure the copy moves up first, followed
-by the phone as the blue field retreats. Scrolling back reverses the sequence. The right
+by the phone as the stage narrows. Scrolling back reverses the sequence. The right
 column has three controls and one explanation at a time. With reduced motion or without
 scripts the full phone stays still and both approval outcomes remain available.
 
@@ -83,7 +81,7 @@ remain available in smaller windows and with reduced motion.
 The same principle of keeping related information together guides the feature directory.
 Search covers all 92 entries and keeps matches under the seven original group headings.
 Three illustrations lead to individual entries. A reader can follow one group to the next,
-then return to the ecosystem map. The tour, questions, release history and installers stay
+then return to the keyboard. The tour, questions, release history and installers stay
 on the same page.
 
 ### Titan

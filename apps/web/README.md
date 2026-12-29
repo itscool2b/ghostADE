@@ -83,12 +83,11 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **The opening** in `app/home/Hero.tsx` places the download and tour beside the animated
   mark. Each of the six agent links selects an agent in the handoff demo. On narrow screens
   swipe the row to reach the remaining links.
-- **The ecosystem map** keeps the `/#subscriptions` address. “Nine agents. One project.”
-  connects nine agents and their sign-in options to the blue ghost and seven feature groups on
-  white. In `app/home/Plans.tsx`, choosing an agent opens its handoff example. Choosing a
-  workflow opens that group in the directory. Use the arrows or swipe to change the active agent.
-  `app/home/network-motion.ts` moves the agent marks around the ghost and into their links.
-  Focusing a link settles the map. Reduced motion starts with the links in place.
+- **The ecosystem keyboard** at `/#subscriptions` gives each feature in `app/feature-catalog.ts`
+  a key. `home/ecosystem.ts` places related keys together. `FeatureBoard.tsx` assembles the
+  keyboard and connects the selected feature to its next step. Follow the feature title to
+  its description in the directory. On smaller screens the feature picker lists every key
+  by name. Reduced motion starts with the finished keyboard.
 - **Agent handoff** at `/#agents` puts the command menu plan behind the next agent’s chat.
   All nine choices continue the keyboard shortcut project. `app/home/Agents.tsx` renders the
   plan, conversation and code changes in the browser using demonstration data. It sends no prompt.
@@ -103,7 +102,7 @@ shadows, eyebrows and raw colors outside `base.css`.
   the New chat command and the agent picker. Its original `appearance` ID keeps old links working.
 - **The feature guide** at `/#features` searches all 92 entries across seven groups. The
   illustrations lead to worktrees, project memory and background tasks. The full directory at
-  `/#sections` works without scripts. Each group links to the next and the last returns to the map.
+  `/#sections` works without scripts. Each group links to the next and the last returns to the keyboard.
 - **Changes and downloads** at `/#changelog` and `/#download` use the release catalog. Expanding
   the archive loads the full history on demand. The original `/changelog` and `/download`
   routes still work, including when scripts are off.

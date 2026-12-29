@@ -6,22 +6,23 @@ on a computer.
 
 ## What changed
 
-The [opening](../../apps/web/app/home/Hero.tsx) keeps Vercel’s composition. On the white
-[ecosystem map](../../apps/web/app/home/Plans.tsx), nine agent marks orbit the blue ghost and
-fan out into their own links. Seven paths on the other side lead to every group in the feature
-directory. A visitor can choose an agent to see it work or go straight to a capability.
+The [opening](../../apps/web/app/home/Hero.tsx) keeps Vercel’s composition. The
+[feature keyboard](../../apps/web/app/home/FeatureBoard.tsx) assembles around the central
+ghost. Each feature has a key, an illustration and a path to a related tool. The phone sits
+on a light neutral stage with blue progress lines. The mobile tour names and numbers the
+current chapter. Features remain searchable in seven groups.
 
 One example carries through three sections. A second agent picks up a command menu plan,
 Software Factory splits the work across three branches and the phone asks to run the shortcut
 tests. The handoff and routing layouts follow Vercel’s Notion and Zapier examples. The Factory
 diagram changes with the scroll, following The General Intelligence Company. Cash App informs
-the movement around the central mark and the phone. Titan informs the interval between line
+the assembly of the keyboard and the moving phone. Titan informs the interval between line
 strokes. The [reference audit](reference-audit.md#the-website-28-december-2026) records the
 source layouts.
 
 ## What to try
 
-1. Open `/#subscriptions`. Select an agent, then use the arrows in the
+1. Open `/#subscriptions`. Choose Project memory and follow Next to Agent handoff. Use the arrows in the
    [handoff](../../apps/web/app/home/Agents.tsx) to change who continues the plan. Compare
    the request, reply and diff. Each combines a different pair of agents on the same project.
 2. Scroll through [Software Factory](../../apps/web/app/home/FactoryStory.tsx) in both
@@ -31,15 +32,28 @@ source layouts.
    Reject for `pnpm test shortcuts`. Visit `/#pairing` and choose the assistant example.
 4. Follow Take the tour to `/#tour`. Choose Search, the eighth chapter. It types “new chat”
    and opens the agent picker. The chapter retains its original `appearance` ID.
-5. Follow a map path into the [directory](../../apps/web/app/home/Features.tsx). Each group
-   links to the next, with a return to the map after Preferences. Search for `worktree` at
+5. Use Browse by category to open the [directory](../../apps/web/app/home/Features.tsx). Each group
+   links to the next, with a return to the keyboard after Preferences. Search for `worktree` at
    `/#features`, then try a phrase with no matches. Clear the search with Escape. Open
    `/#recovery` directly to reach Worktree recovery under Projects.
 6. Open the privacy questions at `/#trust`. Choose Browse all changes at `/#changelog` to load
    the archive in place. The disclosure in `/#download` shows installer and release information
    when available, or system requirements alone.
 
-## Local checks on the revised page
+## Local checks on the keyboard and phone
+
+- The keyboard, feature picker and directory use the same 92 entries. Browser checks
+  follow Next from project memory through all 92 entries and back. They compare each
+  selected key, icon, related step and destination with the catalog, and check that
+  exactly one connection remains on the board.
+- In Chromium, WebKit and Firefox the key centers responded to hit tests from 320 to
+  3840 pixels wide. On a 390 by 844 viewport, choosing Agent handoff by name selected
+  the matching key. A separate Chromium check reached every key with arrow keys.
+- The keyboard starts assembled with reduced motion. In motion the central ghost
+  replays the assembly. Local browser checks exercised the phone's approval controls,
+  the pairing link and the chapter replay on the neutral stage.
+
+## Earlier checks on the diagram, before the feature keyboard
 
 These checks used the development server at `http://127.0.0.1:1430/` with external requests
 blocked. The [catalog](../../apps/web/app/feature-catalog.ts) has 92 entries across Agents
