@@ -5,10 +5,8 @@ import { FactoryStory } from "../home/FactoryStory";
 import { Faq } from "../home/Faq";
 import { Features } from "../home/Features";
 import { Hero } from "../home/Hero";
-import { Night } from "../home/Night";
 import { RemoteStory } from "../home/RemoteStory";
 import { AgentSprite } from "../home/Sprite";
-import { Thread } from "../home/Thread";
 import { PREVIEW_IMAGE, pageMeta, SITE, SITE_NAME } from "../meta";
 import { REPOSITORY } from "../repo";
 
@@ -17,7 +15,7 @@ const description =
 
 export const meta = () => [
   ...pageMeta({
-    title: "Ghost ADE · Your coding agents, in one window",
+    title: "Ghost ADE · Agentic development",
     description,
     path: "/",
   }),
@@ -66,10 +64,8 @@ export default function Home() {
       <FactoryStory />
       <RemoteStory />
       <Features />
-      <Night />
       <Faq />
       <Close />
-      <Thread />
     </main>
   );
 }

@@ -1,13 +1,13 @@
 import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
 import { Fragment } from "react";
 import { keys } from "./Chapters";
-import { Glyph } from "./Glyph";
+
 import { AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
-import { Perch, watch } from "./Thread";
 
 interface Shown {
   id: AgentBrandId;
+  task: string;
   caption: string;
   seen: string;
 }
@@ -15,46 +15,55 @@ interface Shown {
 const AGENTS: readonly Shown[] = [
   {
     id: "claude-code",
+    task: "Speed up the waveform",
     caption: "Review a change right under the answer.",
     seen: "Claude Code explains how it sped up a waveform and shows the file it changed.",
   },
   {
     id: "codex",
+    task: "Plan the next change",
     caption: "Edit a plan before Codex starts work.",
     seen: "Codex proposes a four-step plan to accept or change.",
   },
   {
     id: "cursor",
+    task: "Review the diff",
     caption: "See each edit line by line.",
     seen: "Cursor shows the old and new lines of a file in the chat.",
   },
   {
     id: "grok",
+    task: "Fix the broken links",
     caption: "Check a command before it runs.",
     seen: "Grok Build has fixed fifteen links and asks for permission to run a command.",
   },
   {
     id: "opencode",
+    task: "Start a dev server",
     caption: "Keep the dev server running below the chat.",
     seen: "OpenCode built a page. Its server runs in the terminal below the conversation.",
   },
   {
     id: "antigravity",
+    task: "Map the import flow",
     caption: "Read a diagram directly in the reply.",
     seen: "Antigravity uses a diagram to explain what happens on import.",
   },
   {
     id: "pi",
+    task: "Draft release notes",
     caption: "Queue your next two requests while Pi writes.",
     seen: "Pi is writing release notes with two more messages in the queue.",
   },
   {
     id: "oh-my-pi",
+    task: "Add a play shortcut",
     caption: "Answer a question without leaving the chat.",
     seen: "oh-my-pi offers two keyboard shortcuts for play and pause.",
   },
   {
     id: "hermes",
+    task: "Summarize feedback",
     caption: "Read a week of feedback in a single table.",
     seen: "Hermes groups feedback by topic and summarizes the requests.",
   },
@@ -83,16 +92,17 @@ export function Agents() {
   return (
     <section className="agents wrap" id="agents" aria-labelledby="agents-title">
       <span className="chapter-anchor" id="all-agents" />
-      <div className="agents-head" data-reveal="rise">
-        <h2 className="title" id="agents-title">
-          Nine agents, one workspace.
-        </h2>
-        <p className="lead">
-          Each agent keeps its own login and settings. Choose one to see it at work in Ghost.
-        </p>
-      </div>
+      <span className="chapter-anchor" id="handoff" />
+      <span className="chapter-anchor" id="switching" />
+      <h2 className="title" id="agents-title" data-reveal="rise">
+        Pick up where another
+        <br /> agent left off
+      </h2>
       <div className="agents-grid" role="radiogroup" aria-label="Agents Ghost runs" {...keys}>
-        {AGENTS.map(({ id, caption, seen }, index) => (
+        <p className="agents-intro heading">
+          Plan with Codex, switch to Claude Code and keep the whole conversation in Ghost.
+        </p>
+        {AGENTS.map(({ id, task, caption, seen }, index) => (
           <Fragment key={id}>
             <label className="agent-choice" id={`name-${id}`}>
               <input
@@ -103,26 +113,31 @@ export function Agents() {
                 value={id}
                 defaultChecked={index === 0}
                 aria-describedby={`agent-${id}`}
-                onChange={(event) => watch(event.currentTarget, 1.6)}
               />
               <span className="name-mark">
                 <AgentTile agent={id} />
               </span>
               {AGENT_BRANDS[id].name}
-              <Glyph name="right" />
             </label>
             <figure className="agent-preview" id={`agent-${id}`}>
+              <div className="agent-brief" aria-hidden="true">
+                <svg aria-hidden="true" width="64" height="64">
+                  <use href={`#agent-logo-${id}`} />
+                </svg>
+                <span>{AGENT_BRANDS[id].name}</span>
+                <p>{task}</p>
+              </div>
               <picture>
                 <source
                   media="(max-width: 599px)"
                   srcSet={picturesOf(id, TALL)}
-                  sizes="min(88vw, 408px)"
+                  sizes="min(100vw - 40px, 408px)"
                   {...TALL.size}
                 />
                 <img
                   src={`/product/agents/${id}-1200.webp`}
                   srcSet={picturesOf(id, WIDE)}
-                  sizes="(max-width: 839px) min(88vw, 600px), min(56vw, 600px)"
+                  sizes="(max-width: 943px) min(100vw - 48px, 600px), min(45vw, 600px)"
                   {...WIDE.size}
                   alt={seen}
                   loading="lazy"
@@ -136,7 +151,6 @@ export function Agents() {
             </figure>
           </Fragment>
         ))}
-        <Perch className="agents-perch" />
       </div>
     </section>
   );

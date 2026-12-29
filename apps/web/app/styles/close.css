@@ -1,52 +1,29 @@
 .close {
-  position: relative;
   margin-top: var(--s-section);
-  padding-top: var(--sp-16);
-}
-.close-field {
-  --s-focus: var(--s-ink);
-  --above: clamp(var(--sp-10), 5.4vw, var(--sp-20));
-  padding-block: var(--above) var(--sp-8);
-  background: var(--s-block);
+  padding-block: var(--s-section);
+  border-top: 1px solid var(--s-line);
+  text-align: center;
 }
 .close-copy {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: var(--sp-3) var(--sp-8);
+  max-width: 1060px;
 }
-.close-ghost {
-  position: absolute;
-  width: clamp(64px, 7vw, 88px);
-  bottom: calc(100% + var(--above));
-  right: var(--sp-16);
-  translate: 0 24%;
+.close .lead {
+  margin: var(--sp-4) auto var(--sp-8);
+  text-wrap: balance;
 }
-.close-pitch .lead {
-  margin-top: var(--sp-3);
-  color: var(--s-ink);
-}
-.close .expand {
-  grid-column: 1 / -1;
-}
-@media (forced-colors: active) {
-  .close-field {
-    border-top: 1px solid;
-  }
+.close-actions {
+  display: flex;
+  justify-content: center;
 }
 .close .expand > summary {
   width: fit-content;
   min-height: var(--s-target);
-  margin-left: auto;
-  border-radius: var(--r-xs);
-  color: var(--s-ink);
+  margin: var(--sp-2) auto;
   font-size: var(--t-2);
   line-height: var(--l-2);
-  font-weight: 500;
 }
-.close .expand .disclosure-icon {
-  color: var(--s-ink);
+.close .expand > summary:hover {
+  color: var(--s-soft);
 }
 .systems {
   display: grid;
@@ -61,7 +38,8 @@
   flex-direction: column;
   align-items: flex-start;
   padding: var(--sp-5);
-  border-radius: var(--r-card);
+  border-radius: var(--r-xs);
+  border: 1px solid var(--s-line);
   background: var(--s-raised);
 }
 .system .os-glyph {
@@ -111,33 +89,5 @@
   }
   .system .os-glyph {
     margin-bottom: var(--sp-4);
-  }
-
-  .close-copy {
-    grid-template-columns: 1fr;
-  }
-  .close-actions {
-    margin-top: var(--sp-3);
-  }
-  .close .expand > summary {
-    margin-left: 0;
-  }
-  .close-ghost {
-    right: var(--sp-4);
-  }
-}
-@media (max-width: 519px) {
-  .close-line {
-    display: block;
-  }
-  .close-pitch .lead {
-    max-width: 30ch;
-  }
-}
-
-@media (max-width: 743px) and (max-height: 759px) {
-  .close-field {
-    --above: var(--sp-6);
-    padding-bottom: var(--sp-4);
   }
 }

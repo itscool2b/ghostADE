@@ -1,13 +1,4 @@
-/*
- * onghost.dev. See docs/design/visual-language.md, Website composition.
- * The page is white, its statements are ink, and its blue is the ghost's own, solid and seldom. Its
- * colours are the desktop's own light theme (packages/ui, tokens.css), so the page and the app it
- * shows are one thing. A field of blue is rare: the phone and the close have one. Everything else
- * the app does is shown on the page itself or on one neutral ground, --s-stage. --s-* names colour
- * and layout, --sp-* space, --t-* and --l-* type, --r* corners and --d-* duration; --m-* is the app
- * where it is drawn on the page. A colour is solid: no part of the page stands on a tint, nothing is
- * dark, the ghost is always the flat logo, nothing glows, and nothing rests blurred.
- */
+/* onghost.dev. Shared site tokens and the desktop light tokens for product illustrations. */
 
 /*
  * What stands in until the page's own letters arrive, cut to their width and height, so a line
@@ -40,23 +31,22 @@
   --g-sans:
     "Timeless Sans", "Stand-in", "Geist Variable", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
-  /*
-   * The page, the one ground a drawing of the app stands on, the field of the ghost's own blue (the
-   * close's alone; the phone's is --s-mark), and its lighter step for what is small.
-   */
+  /* Surfaces and text. */
   --s-bg: #ffffff;
-  --s-stage: #eef1f6;
+  --s-stage: #fafafa;
   --s-block: #8cc3ff;
-  --s-step: #d6e8ff;
+  --s-step: #f2f2f2;
   --s-raised: #ffffff;
-  --s-ink: #0b0d12;
-  --s-soft: #434b58;
-  --s-faint: #5b6472;
+  --s-ink: #171717;
+  --s-soft: #4d4d4d;
+  --s-faint: #666666;
   /* Between the words of a sentence, never a word itself. */
-  --s-pale: #c3ccd8;
-  --s-line: #e0e8f1;
-  --s-line-strong: #7f8a99;
-  --s-rim: rgb(18 58 114 / 0.14);
+  --s-pale: #cccccc;
+  --s-line: #eaeaea;
+  --s-line-strong: #888888;
+  --s-rim: rgb(0 0 0 / 0.1);
+  --s-hairline: 0 0 0 1px rgb(0 0 0 / 0.075), 0 1px 2px rgb(0 0 0 / 0.04);
+  --s-paper: var(--s-hairline), 0 10px 36px -8px rgb(0 0 0 / 0.09);
   /*
    * The ghost's blue. It is too light for words and thin lines on white: --s-mark is the strong one,
    * for a bar, a line, a block with white words on it; --s-blue is the same for words, and
@@ -68,13 +58,13 @@
   --s-chosen: #d6e8ff;
   --s-focus: #146ef5;
   /* The button that acts is ink. Blue stays small. */
-  --s-primary: #0b0d12;
-  --s-primary-hover: #262c37;
+  --s-primary: #171717;
+  --s-primary-hover: #383838;
   --s-on-primary: #ffffff;
   --s-quiet: #ffffff;
-  --s-quiet-hover: #d6e8ff;
+  --s-quiet-hover: #f2f2f2;
   /* Ink and page as channels, for rings, fills and shades at an alpha. */
-  --s-k: 11 13 18;
+  --s-k: 23 23 23;
   --s-page-k: 255 255 255;
   --s-selection: #bfdfff;
   --s-green: #0f6b3a;
@@ -90,8 +80,8 @@
   --s-display: var(--g-display);
   --s-cut: var(--g-cut-statement);
   --s-heavy: 500;
-  --s-tracking-9: -0.04em;
-  --s-tracking-8: -0.03em;
+  --s-tracking-9: -0.06em;
+  --s-tracking-8: -0.05em;
   --s-tracking-7: -0.03em;
   --s-tracking-6: -0.02em;
   --s-tracking: 0em;
@@ -195,7 +185,8 @@
   --t-8: clamp(28px, 3.2vw, 44px);
   --l-8: 1.1;
   --t-9: clamp(40px, 4.6vw, 64px);
-  --l-9: 1.06;
+  --l-9: 1.02;
+  --t-hero-mobile: clamp(42px, 11.5vw, 52px);
 
   /* Corners: a mark, a field, a card, a window, a stage, and the pill. */
   --r-xs: 6px;
@@ -208,7 +199,7 @@
   /* Time and easing. */
   --s-stagger: 42ms;
   --s-roll: 24ms;
-  --s-button-lift: 2px;
+  --s-button-lift: 1px;
   --s-button-press: 0.97;
   --d-down: 100ms;
   --d-fast: 150ms;
@@ -238,11 +229,11 @@
   --s-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* Layout: the page's column inside fluid gutters, a document column inside it, the bar. */
-  --s-max: 1120px;
+  --s-max: 1512px;
   --s-text: 560px;
-  --s-gutter: max(clamp(20px, 6vw, 88px), env(safe-area-inset-left), env(safe-area-inset-right));
-  --s-section: clamp(72px, 8vw, 128px);
-  --s-nav-h: 56px;
+  --s-gutter: max(24px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --s-section: clamp(96px, 11vw, 168px);
+  --s-nav-h: 64px;
   /* The app drawn on the page, against the desktop's own measures. */
   --s-app: 0.86;
   --s-target: 44px;
@@ -663,7 +654,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 .btn-lg {
   height: 40px;
   padding: 0 var(--sp-5);
-  font-size: var(--t-0);
+  font-size: var(--t-2);
   line-height: var(--l-0);
 }
 
@@ -684,7 +675,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 
 .btn-quiet {
   background-color: var(--s-quiet);
-  box-shadow: inset 0 0 0 1px var(--s-rim);
+  box-shadow: var(--s-hairline);
   color: var(--s-ink);
 }
 
@@ -943,5 +934,11 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
   /* A sign drawn in the ink of its words: the browser would lay a ground there. */
   .disclosure-icon > span {
     background: CanvasText;
+  }
+}
+
+@media (max-width: 599px) {
+  :root {
+    --s-gutter: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
   }
 }
