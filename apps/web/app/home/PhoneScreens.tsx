@@ -3,6 +3,7 @@ import { BotMark } from "@ghost/ui/bot-mark";
 import { BOTS, type BotId, Ghost, PixelLoader } from "@ghost/ui/graphite";
 import {
   type CSSProperties,
+  type FocusEvent,
   type ReactNode,
   type RefObject,
   useLayoutEffect,
@@ -16,8 +17,8 @@ import { type Moment, type Play, press, usePlay } from "./scene";
 
 /**
  * What the phone shows, a screen for each chapter: the app's remote page (pages/remote.tsx) at its
- * own measures in Ghost Light, and what a person meets on the way to it. Each is told in moments
- * (scene.tsx) and printed as it ends, except the first, which waits for the reader's answer.
+ * own measures, in Ghost Light or Ghost Dark as the page is, and what a person meets on the way to
+ * it. Each is told in moments (scene.tsx). The printed page leaves the approval open for the reader.
  */
 
 /** One screen, as large as the glass. The one that is chosen slides in over the one before. */
@@ -107,21 +108,27 @@ const ANSWERING: readonly Moment[] = [
   { name: "locked", ms: 380 },
   { name: "knock", ms: 1280 },
   ...press("note", 480),
-  { name: "open", ms: 780, hand: null },
+  { name: "open", ms: 2800, hand: null },
+  ...press("allow", 650),
+  { name: "result", ms: 2600, hand: null },
 ];
+const REQUEST = ANSWERING.findIndex(({ name }) => name === "open");
+const RESULT = ANSWERING.findIndex(({ name }) => name === "result");
 
 const RESULTS = {
   allow: "All shortcut tests passed. Typing in a text field still works.",
   reject: "Request rejected. The tests didn’t run.",
 } as const;
 
-/** Only the notification and unlock play on their own. The decision always belongs to the reader. */
+/** The illustrated tap only changes the drawing. A real choice takes its place. */
 export function AnswerScreen() {
   const box = useRef<HTMLDivElement>(null);
   const allow = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
-  const play = usePlay(box, ANSWERING);
-  const [response, setResponse] = useState<keyof typeof RESULTS | null>(null);
+  const [editing, setEditing] = useState(false);
+  const play = usePlay(box, ANSWERING, editing);
+  const [choice, setChoice] = useState<keyof typeof RESULTS | null>(null);
+  const response = choice ?? (play.started && play.since("result") ? "allow" : null);
   const [ready, setReady] = useState(false);
   // Swap the static choices before paint when a reader replays this chapter.
   useLayoutEffect(() => setReady(true), []);
@@ -131,9 +138,18 @@ export function AnswerScreen() {
   const shook = play.started && play.during("knock", "to-note");
 
   const follow = useRef(false);
-  const answer = (next: typeof response) => {
+  // Keep a keyboard user's control in place until they leave the phone.
+  const controls = {
+    onFocus(event: FocusEvent<HTMLButtonElement>) {
+      setEditing(event.currentTarget.matches(":focus-visible"));
+      if (locked || !play.started) play.from(REQUEST);
+    },
+    onBlur: () => setEditing(false),
+  };
+  const answer = (next: keyof typeof RESULTS | null) => {
     follow.current = box.current?.contains(document.activeElement) === true;
-    setResponse(next);
+    setChoice(next);
+    play.from(next ? RESULT : REQUEST);
   };
   useLayoutEffect(() => {
     if (follow.current) (asks ? allow : again).current?.focus({ preventScroll: true });
@@ -199,12 +215,12 @@ export function AnswerScreen() {
                       className={pill}
                       aria-label={`${label}, on the phone`}
                       aria-describedby="trial-command"
-                      onFocus={() => {
-                        if (locked) play.from(ANSWERING.length);
-                      }}
+                      {...controls}
+                      data-hit={hit(play, key)}
                       onClick={() => answer(key)}
                     >
                       {label}
+                      {yes && <Touch play={play} on={key} />}
                     </button>
                   </span>
                 ) : (
@@ -220,12 +236,15 @@ export function AnswerScreen() {
             </div>
           </div>
           <div className="r-reply" data-in={asks ? undefined : ""}>
-            <p role="status">{response && RESULTS[response]}</p>
+            <p role="status" aria-live={choice ? "polite" : "off"}>
+              {response && RESULTS[response]}
+            </p>
             <button
               ref={again}
               type="button"
               className="r-pill r-again"
               hidden={asks}
+              {...controls}
               onClick={() => answer(null)}
             >
               <Sign name="again" />

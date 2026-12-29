@@ -335,7 +335,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
       ...sessionStorage,
     }));
     assert.deepEqual(Object.keys(kept), ["react-router-scroll-positions"]);
-    assert.deepEqual(Object.keys(JSON.parse(look)).sort(), ["appearance", "theme"]);
+    assert.deepEqual(Object.keys(JSON.parse(look)), ["appearance"]);
 
     // The phone slept and its socket died without closing. Coming back to the page finds that
     // out within moments and connects again: chats open without a reload.

@@ -577,9 +577,10 @@ Before a change that people can see is merged:
     `dark`. The iPhone app is pictured on GitHub's Macs: `ios-app.yml` with
     `screenshots=true` ([ios-app.md](ios-app.md), "Checking it"). A change that was never seen drawn
     is not finished, whatever its tests say.
-14. **On the website**: white in both system appearances, every part within one window, neutral
-    stages, light pictures only, one filled button in view, complete
-    without JavaScript, still under reduced motion, no sideways scroll.
+14. **On the website**, check that the page follows the device appearance as it changes. Give
+    each part one viewport, use neutral stages and light app captures, and keep one filled button
+    in view. Check for horizontal overflow, test without JavaScript and verify that reduced motion
+    stops the animations.
 
 The tour stop and the changelog line below are part of the same habit: a feature is introduced
 and announced when it lands, and it looks finished when it lands.
@@ -647,11 +648,12 @@ The first script in the head writes the visitor's system there, so what names it
 (`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
 page under it, so in the lower half of a page that ground has the foot's colour.
 
-The remote page is light or dark as its computer is, white until one has said so, and brings two
-things of its own. `remote/lastLook.ts` keeps the look of the computer it opens with, and the first
-script on the page puts it on the root, so a dark computer it knows is never white first. And `--remote-ground` (`styles/remote.css`) is the ground of the
-screen in front, on the root, the body and the page, for Safari's bars: a new screen with a ground of
-its own sets it there, never on itself.
+The remote page is light or dark as its computer is, follows the phone until one has said so, and
+brings two things of its own. `remote/lastLook.ts` keeps the look of the computer it opens with, and
+the first script on the page puts it on the root, so a dark computer it knows is never white first.
+And `--remote-ground` (`styles/remote.css`) is the ground of the screen in front, on the root, the
+body and the page, for Safari's bars: a new screen with a ground of its own sets it there, never on
+itself.
 
 When the site should change, it changes in the same pull request or the one after, to the
 standard in "Looks" above. When nothing on it is touched by the change, nothing is done.

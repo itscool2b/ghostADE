@@ -1,7 +1,8 @@
 /**
  * The app where the website draws it: each `--m-*` colour of those drawings and the desktop token it
- * is (without `--g-`). The drawings are Ghost Light, as the page is: the website's base.css holds
- * the values, and its static tests hold those to the tokens. What no drawing uses is not listed.
+ * is (without `--g-`). On the white page the drawings are Ghost Light: the website's base.css holds
+ * the values, and its static tests hold those to the tokens. On the dark page they are Ghost Dark's
+ * own tokens. What no drawing uses is not listed.
  */
 
 export const DRAWN_APP = {
@@ -18,7 +19,9 @@ export const DRAWN_APP = {
   fill: "glass-control",
   "fill-hover": "glass-control-hover",
   card: "glass-card",
+  chosen: "chosen",
   accent: "accent",
+  "on-accent": "on-accent",
   mark: "accent-line",
   blue: "volt",
   green: "green",

@@ -8,6 +8,7 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
+import sharp from "sharp";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { directoryId, GROUPS, relatedFeature } from "../app/feature-catalog.ts";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   featureGroups,
   featureIndex,
+  featureLanded,
   filmFits,
   filmLessens,
   filmPlays,
@@ -63,9 +65,32 @@ import {
   scenesRest,
 } from "./stories.mjs";
 
-/** The site is white under both system appearances, and so is the phone's page until a computer says otherwise. */
-const PAGE = "rgb(255, 255, 255)";
+const LIGHT = "rgb(255, 255, 255)";
+const DARK = "rgb(9, 9, 9)";
 const pageColour = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+/** Each surface follows the device, including the page behind a floating browser bar. */
+async function homeAppearance(page, colour) {
+  assert.equal(await page.locator("html").getAttribute("data-theme"), null);
+  const expected = {
+    html: colour,
+    body: colour,
+    ".site-nav": colour,
+    main: colour,
+    "#subscriptions": colour,
+    ".site-footer": colour,
+    // The tour is cut from the light app. Its frame stays the same colour between shots.
+    ".film-frame": LIGHT,
+  };
+  const backgrounds = await page.evaluate(
+    (selectors) =>
+      Object.fromEntries(
+        selectors.map((s) => [s, getComputedStyle(document.querySelector(s)).backgroundColor]),
+      ),
+    Object.keys(expected),
+  );
+  assert.deepEqual(backgrounds, expected, "the home page follows the device appearance");
+}
 
 const ready = (page) =>
   page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
@@ -183,7 +208,7 @@ async function checkOpening(page) {
     const brands = rect(".hero-brands");
     const heading = document.querySelector(".hero-title");
     const wide = matchMedia("(min-width:860px)").matches;
-    const landscape = matchMedia("(max-height:510px) and (min-width:600px)").matches;
+    const landscape = matchMedia("(max-height:510px) and (min-width:540px)").matches;
     return {
       lines: Math.round(title.height / parseFloat(getComputedStyle(heading).lineHeight)),
       clear: wide
@@ -203,6 +228,25 @@ async function checkOpening(page) {
     { lines: 2, clear: true, centered: true, row: true, links: 6 },
     JSON.stringify(page.viewportSize()),
   );
+}
+
+/** A visible SVG can still disappear into the page when a filter changes. Check the paint. */
+async function agentMarks(page, colour) {
+  const links = await page.locator(".hero-agent").all();
+  for (const state of ["rest", "hover", "focus"]) {
+    await page.mouse.move(0, 0);
+    if (state === "focus") await page.keyboard.press("Tab");
+    for (const link of links) {
+      if (state !== "rest") await link[state]();
+      const id = await link.getAttribute("data-brand");
+      const mark = await link.locator("svg").screenshot();
+      const ink = await sharp(mark).removeAlpha().greyscale().raw().toBuffer();
+      assert.ok(
+        ink.some((pixel) => (colour === DARK ? pixel > 96 : pixel < 160)),
+        `${id} has visible ink on ${colour} at ${state}`,
+      );
+    }
+  }
 }
 
 async function agentLinks(page) {
@@ -269,7 +313,7 @@ const opened = (page) =>
 /* ---------------------------------------------------------------------------------- the bar */
 
 /**
- * GitHub sits on the white page. Download takes over as the filled button when the page's own
+ * GitHub sits on the page. Download takes over as the filled button when the page's own
  * button leaves the viewport. Both have at least a full target's height to press.
  */
 async function checkHeaderActions(page) {
@@ -301,9 +345,9 @@ async function checkHeaderActions(page) {
       const grey = (channels) => Math.max(...channels) - Math.min(...channels) < 24;
       assert.ok(words.length === 3 && ground.length === 3, paint);
       assert.ok(room >= 44, `the button has ${room}px to press`);
-      assert.ok(grey(words), `the bar's words are ink or white ${paint}`);
+      assert.ok(grey(words), `the bar's words are neutral ${paint}`);
       if (quiet && hover) assert.deepEqual(ground, step, paint);
-      else assert.ok(grey(ground), `the bar's buttons are ink and white ${paint}`);
+      else assert.ok(grey(ground), `the bar's buttons are neutral ${paint}`);
     }
   }
   await page.mouse.move(0, 0);
@@ -364,17 +408,23 @@ const groundIs = (page, colour, opacity, where) =>
     `the bar ${where}`,
   );
 
-/**
- * The bar stays at the top. At the page's top it has no ground of its own; it takes the page's white
- * once the page has moved.
- */
-async function checkBar(page) {
+/** The bar stays at the top and takes the page's background once the page has moved. */
+async function checkBar(page, colour) {
   const main = page.getByRole("navigation", { name: "Main" });
   assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   const product = main.locator("summary").first();
+  for (const [key, link] of [
+    ["ArrowDown", "Ecosystem"],
+    ["ArrowUp", "Plugins and MCP"],
+  ]) {
+    await product.press(key);
+    assert.equal(await main.locator("a:focus").textContent(), link);
+    await page.keyboard.press("Escape");
+    assert.ok(await product.evaluate((el) => el.matches(":focus")));
+  }
   await product.press("Enter");
   assert.equal(await main.locator(".nav-group[open] a").count(), 16);
-  assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
+  assert.equal(await ground(page), `${colour} 1`, "the open menu matches the page");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
   await product.evaluate((el) => el.blur());
@@ -391,9 +441,9 @@ async function checkBar(page) {
     return { top, height, position: getComputedStyle(nav).position };
   });
   assert.deepEqual(bar, { top: 0, height: 64, position: "sticky" });
-  await groundIs(page, PAGE, 0, "is clear at the page's top");
+  await groundIs(page, colour, 0, "is clear at the page's top");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
-  await groundIs(page, PAGE, 1, "is white over the page");
+  await groundIs(page, colour, 1, "matches the page after scrolling");
   assert.equal(
     await page.locator(".site-nav").evaluate((nav) => nav.getBoundingClientRect().top),
     0,
@@ -403,7 +453,7 @@ async function checkBar(page) {
   await page.locator(".nav-cta.btn-primary").waitFor();
   await checkHeaderActions(page);
   await toTop(page);
-  await groundIs(page, PAGE, 0, "is clear again at the top");
+  await groundIs(page, colour, 0, "is clear again at the top");
   await page.locator(".nav-cta.btn-quiet").waitFor();
 }
 
@@ -551,6 +601,7 @@ const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.me
 async function singlePage(page) {
   const main = await page.locator("main").elementHandle();
   for (const [link, hash] of [
+    [".hero-next", "subscriptions"],
     [".hero-actions .btn-quiet", "tour"],
     [".hero-actions .btn-primary", "download"],
     [".hero-news", "changelog"],
@@ -559,6 +610,10 @@ async function singlePage(page) {
     await page.waitForURL(`**/#${hash}`);
     assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
   }
+  const current = page.locator('.nav-bar > .nav-links > a[href="/#changelog"][aria-current]');
+  await current.waitFor();
+  await toTop(page);
+  await current.waitFor({ state: "detached" });
   const all = page.locator(".all-changes > summary");
   await all.click();
   await page.locator(".archive-month summary").first().click();
@@ -668,10 +723,8 @@ async function ecosystem(page) {
   await ecosystemKey(page, "pairing").press("Space");
   await featureSelected(page, "pairing");
   await page.locator(".eco-detail a").press("Enter");
-  await page.waitForURL("**/#feature-pairing");
+  await featureLanded(page, "feature-pairing");
   const opened = page.locator("#sections details[open]");
-  await opened.locator("#feature-pairing").waitFor({ state: "visible" });
-  await settled(page);
   await opened.locator("summary").press("Enter");
   await opened.waitFor({ state: "hidden" });
   await page.goBack();
@@ -720,18 +773,40 @@ async function installersLinked(page) {
 /** The home page where motion is not welcome: all of it there, still, and every control working. */
 async function still({ open, base, name }) {
   const { page, failures } = await open({ reducedMotion: "reduce", colorScheme: "dark" });
-  // The site is always white: pinned on the root, with no switch and nothing read from storage.
+  // A stale preference from the old site must neither override the device nor be rewritten.
   await page.addInitScript(() => localStorage.setItem("auracode-appearance", "dark"));
   await page.goto(base);
   await ready(page);
-  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+  await homeAppearance(page, DARK);
+  await checkOpening(page);
+  await agentMarks(page, DARK);
+  await checkBar(page, DARK);
+  await audit(page, "the dark home page");
+  await page.emulateMedia({ colorScheme: "light" });
+  await homeAppearance(page, LIGHT);
+  assert.deepEqual(await page.evaluate(() => Object.entries(localStorage)), [
+    ["auracode-appearance", "dark"],
+  ]);
   // The Appearance key explains the desktop preference. The site has no theme switch.
   const appearance = page.getByLabel("Appearance");
   assert.equal(await appearance.count(), 1);
   assert.equal(await appearance.getAttribute("data-feature"), "colorways");
-  assert.equal(await pageColour(page), PAGE);
   await checkOpening(page);
-  await checkBar(page);
+  await agentMarks(page, LIGHT);
+  await checkBar(page, LIGHT);
+  // A tall screen used to expose the top of the animated keyboard before the first scroll.
+  await toTop(page);
+  for (const [width, height] of [
+    [1773, 1272],
+    [3840, 2160],
+    [568, 320],
+    [320, 568],
+  ]) {
+    await resize(page, width, height);
+    await checkOpening(page);
+    const edge = await page.locator("#subscriptions").boundingBox();
+    assert.equal(Math.round(edge.y), height, `the opening fills ${width} by ${height}`);
+  }
   // The desktop links must clear both actions from the first desktop width.
   for (const width of [881, 920, 1024, 1132, 1280, 1440]) {
     await resize(page, width, 1000);
@@ -749,6 +824,7 @@ async function still({ open, base, name }) {
   await checkButtonMotion(page, true);
   await page.reload();
   await ready(page);
+  await homeAppearance(page, LIGHT);
   // The two-line opening names the platform download and links to the full tour.
   await page.getByRole("heading", { level: 1, name: "Ecosystem for all your agents" }).waitFor();
   await toTop(page);
@@ -769,7 +845,7 @@ async function still({ open, base, name }) {
   await travel(page);
   await toTop(page);
   await settled(page);
-  await audit(page, "the home page");
+  await audit(page, "the light home page");
   // How it looks, in the window the owner looks at it in, in a laptop's and in the lowest.
   await typeHolds(page);
   await fieldsBlue(page);
@@ -907,6 +983,7 @@ async function phone({ open, base, name }) {
   });
   await page.goto(base);
   await ready(page);
+  await homeAppearance(page, DARK);
   await checkOpening(page);
   assert.ok(await sideways(page), "the home page scrolls sideways at 390px");
   // Before any picture of the whole page: Playwright's takes the finger away from a phone.
@@ -978,7 +1055,7 @@ async function phone({ open, base, name }) {
       covers: sheet.contains(hit),
     };
   });
-  assert.deepEqual(cover, { colour: PAGE, foot: true, covers: true }, "the menu covers the page");
+  assert.deepEqual(cover, { colour: DARK, foot: true, covers: true }, "the menu covers the page");
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   assert.equal(await page.locator(".nav-menu-button:focus").count(), 1);
@@ -1050,10 +1127,16 @@ async function pages({ open, base, name }) {
     colorScheme: "dark",
   });
   const holds = async (what) => {
-    assert.equal(await pageColour(page), PAGE, what);
-    assert.ok(await sideways(page), `${what} scrolls sideways at 320px`);
-    await settled(page);
-    await audit(page, what);
+    for (const [scheme, colour] of [
+      ["light", LIGHT],
+      ["dark", DARK],
+    ]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await settled(page);
+      assert.equal(await pageColour(page), colour, what);
+      assert.ok(await sideways(page), `${what} scrolls sideways at 320px`);
+      await audit(page, `${what} in ${scheme}`);
+    }
   };
   // The changelog page is built from CHANGELOG.md: by month, newest first, every change with
   // a link to its pull request, and it holds at the narrowest width.
@@ -1243,8 +1326,7 @@ async function comeAlive(page, base) {
 }
 
 /**
- * The home page in motion, under a system that asks for dark: it is white all the same, and the opening, the agents and the close live. Two readers at once,
- * as each has to wait for what goes on by itself.
+ * The dark home page in motion. Two readers at once, as each waits for its own animation.
  */
 async function moving({ open, base, name }) {
   const wide = {
@@ -1300,8 +1382,7 @@ async function replayEcosystem(page) {
 
 /** The opening as it comes and stands, at every width of a desktop, and the first things to press. */
 async function openingLives(page, name) {
-  assert.equal(await pageColour(page), PAGE);
-  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+  await homeAppearance(page, DARK);
   await page.screenshot({ path: join(artifacts, `${name}-moving-top.png`) });
   await checkButtonMotion(page, false);
   await page.mouse.move(0, 0);
@@ -1756,6 +1837,7 @@ async function wakesLate({ open, base }) {
   const { page, failures } = await open({
     viewport: { width: 1440, height: 900 },
     reducedMotion: "no-preference",
+    colorScheme: "light",
   });
   let come;
   const scripts = new Promise((go) => {
@@ -1772,11 +1854,11 @@ async function wakesLate({ open, base }) {
     null,
     "a page that waits too long for its scripts gives its motion up",
   );
-  await groundIs(page, PAGE, 1, "has its line while nothing would take the page's white away");
+  await groundIs(page, LIGHT, 1, "has its line before the scripts arrive");
   await roster(page, "claude-code");
   come();
   await ready(page);
-  await groundIs(page, PAGE, 0, "is clear at the top once the scripts are there");
+  await groundIs(page, LIGHT, 0, "is clear at the top once the scripts are there");
   await nameOf(page, "codex").click();
   await roster(page, "codex");
   await toTop(page);
@@ -1784,10 +1866,10 @@ async function wakesLate({ open, base }) {
     page.locator(".site-nav").evaluate((nav) => getComputedStyle(nav).position);
   await page.getByRole("navigation", { name: "Main" }).locator("summary").first().press("Enter");
   assert.equal(await position(), "sticky", "a menu that is open leaves the bar where it is");
-  await groundIs(page, PAGE, 1, "has the page's white behind an open menu");
+  await groundIs(page, LIGHT, 1, "has the page's white behind an open menu");
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
-  await groundIs(page, PAGE, 1, "is white over a page that came late");
+  await groundIs(page, LIGHT, 1, "is white over a page that came late");
   // A slow visit and a fast reload must reserve the same scroll distance above the FAQ.
   // There is no fragment here to correct the browser's restored pixel position.
   const trackHeights = () =>
@@ -1843,7 +1925,9 @@ async function scriptless({ open, base }) {
     colorScheme: "dark",
   });
   await page.goto(base);
-  assert.equal(await pageColour(page), PAGE, "white needs no script, under a dark system");
+  await homeAppearance(page, DARK);
+  await page.emulateMedia({ colorScheme: "light" });
+  await homeAppearance(page, LIGHT);
   assert.equal(await page.locator(".footer-top").getAttribute("href"), "#main");
   assert.equal(await page.locator("#faq summary:visible").count(), 10);
   assert.equal(await page.locator("details.faq-item[open]").count(), 1);
@@ -1899,12 +1983,15 @@ async function scriptless({ open, base }) {
     await page.getByText(/This page needs JavaScript/).waitFor();
     assert.equal(await page.locator(".script-loading").isVisible(), false, path);
   }
-  for (const scheme of ["dark", "light"]) {
+  for (const [scheme, colour] of [
+    ["dark", DARK],
+    ["light", LIGHT],
+  ]) {
     await page.emulateMedia({ colorScheme: scheme });
     assert.equal(
       await page.locator(".remote").evaluate((el) => getComputedStyle(el).backgroundColor),
-      PAGE,
-      `the phone's page is white before it knows a computer, under a ${scheme} system too`,
+      colour,
+      `the phone's page before it knows a computer follows a ${scheme} system`,
     );
   }
   await page.goto(`${base}/download`);

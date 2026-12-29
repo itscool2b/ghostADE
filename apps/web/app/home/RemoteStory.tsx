@@ -1,14 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInView, useReducedMotion } from "../motion";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
 import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
+import { Playback } from "./Playback";
 
 const CHAPTERS: readonly Chapter[] = [
   {
     name: "answer",
     title: "Approval",
-    text: "Claude Code wants to test the new shortcuts. Try allowing or rejecting the request.",
+    text: "When Claude Code asks to run a test, you can approve or reject it from your phone.",
     scene: <AnswerScreen />,
   },
   {
@@ -76,8 +77,9 @@ function usePhoneScroll() {
 
 export function RemoteStory() {
   const stage = usePhoneScroll();
+  const [held, setHeld] = useState(false);
   return (
-    <Chapters id="remote" chapters={CHAPTERS} className="away">
+    <Chapters id="remote" chapters={CHAPTERS} className="away" loop paused={held}>
       <div className="away-stage" ref={stage}>
         <div className="away-in wrap">
           <div className="away-intro">
@@ -91,6 +93,7 @@ export function RemoteStory() {
           </div>
           <div className="away-controls">
             <ChapterList />
+            <Playback subject="phone demo" held={held} onChange={setHeld} />
             <p className="away-line">
               Remote access requires a free Ghost account in the app. Your computer connects out to
               the relay. Sessions are encrypted end to end.

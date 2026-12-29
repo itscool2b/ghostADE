@@ -53,6 +53,7 @@ export async function roster(page, wanted) {
   const visible = group.locator(".agent-preview:visible");
   assert.equal(await visible.count(), 1, "one preview");
   assert.equal(await visible.getAttribute("id"), `agent-${id}`);
+  assert.equal(await visible.locator(".handoff-plan li[data-active]").count(), 1);
   assert.equal(await radio(page, id).getAttribute("aria-describedby"), `agent-${id}`);
   const source = await nameOf(page, id === "codex" ? "claude-code" : "codex").textContent();
   const recipient = await nameOf(page, id).textContent();
@@ -76,7 +77,7 @@ async function readable(page, id) {
     const text = document.createTreeWalker(figure, NodeFilter.SHOW_TEXT);
     for (let node = text.nextNode(); node; node = text.nextNode()) {
       const parent = node.parentElement;
-      // The decorative input fades out below the reply. The caption is for screen readers.
+      // The input is decorative and the caption is for screen readers.
       if (!node.textContent.trim() || parent.closest("figcaption, .handoff-compose")) continue;
       const behind = parent.closest(".handoff-plan");
       if (behind && !plan.width) continue;

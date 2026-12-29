@@ -4,59 +4,66 @@
   margin-top: var(--s-section);
 }
 .agents-grid {
-  --choices: clamp(288px, 24vw, 376px);
+  --choices: clamp(300px, 30%, 448px);
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(2, calc(var(--choices) / 2));
-  grid-template-rows: 1fr repeat(5, var(--s-target)) 0.6fr;
-  margin-top: var(--sp-12);
+  grid-template-columns: minmax(0, 1fr) repeat(3, calc(var(--choices) / 3));
+  grid-template-rows: repeat(4, auto);
 }
 .agents-intro {
   grid-area: 1 / 2 / 2 / -1;
   align-self: end;
-  text-wrap: pretty;
+  margin-bottom: var(--sp-6);
 }
-.agents-intro p:last-child {
-  color: var(--s-faint);
-  margin-top: var(--sp-8);
-  margin-bottom: var(--sp-2);
+.agents-intro .lead {
+  margin-top: var(--sp-4);
+  text-wrap: balance;
 }
 .agent-choice {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-2);
   color: var(--s-soft);
   cursor: pointer;
-  min-height: var(--s-target);
+  min-height: var(--sp-20);
+  margin: var(--sp-1);
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 1px var(--s-line);
   line-height: var(--l-2);
-  border-radius: var(--r-xs);
 }
-.name-mark,
-:where(.handoff-context, .handoff-answer strong) > svg:where(:not(.glyph)) {
-  width: var(--sp-5);
-  height: var(--sp-5);
-  flex-shrink: 0;
+.name-mark {
+  width: var(--sp-6);
+  height: var(--sp-6);
 }
 .name-mark svg {
   width: 100%;
   height: 100%;
 }
-.agent-choice:where(:not(:has(:checked), :hover)) svg,
-.agent-preview svg:not(.glyph) {
-  filter: grayscale(1) brightness(0.2);
+.agent-preview .agent-symbol,
+.agent-choice:is(:has(:checked), :hover, :focus-within) .agent-symbol {
+  filter: var(--agent-filter-color);
 }
-.agent-choice:hover,
+.agent-choice:hover {
+  color: var(--s-ink);
+  background: var(--s-stage);
+}
+.agent-choice .glyph {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  color: var(--s-blue);
+  opacity: 0;
+}
 .agent-choice:has(:checked) {
   color: var(--s-ink);
   font-weight: var(--s-heavy);
+  box-shadow: 0 0 0 1px var(--s-mark);
 }
-.agent-choice:has(:checked)::after {
-  content: "";
-  width: calc(var(--sp-1) * 1.5);
-  height: calc(var(--sp-1) * 1.5);
-  background: var(--s-mark);
-  border-radius: 50%;
+.agent-choice:where(:has(:checked)) .glyph {
+  opacity: 1;
 }
 .agent-tile {
   position: absolute;
@@ -68,58 +75,45 @@
 .agent-choice:has(:focus-visible),
 .agents-grid[data-keys] .agent-choice:has(:focus) {
   outline: 2px solid var(--s-focus);
-  outline-offset: 0;
+  outline-offset: var(--sp-1);
 }
+/* All nine turns share a grid cell. The longest sets the height, including at zoom. */
 .agent-preview {
   container-type: inline-size;
-  position: relative;
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
   grid-area: 1 / 1 / -1 / 2;
-  margin-right: clamp(var(--sp-10), 9.5vw, var(--sp-40));
+  margin-right: clamp(var(--sp-10), 5vw, var(--sp-24));
   min-width: 0;
   color: var(--m-ink);
-  min-height: clamp(436px, 32vw, 500px);
   visibility: hidden;
 }
 .agent-choice:has(:checked) + .agent-preview {
   visibility: visible;
 }
-.agent-preview::after {
-  content: "";
-  position: absolute;
-  inset: auto calc(-1 * var(--sp-5)) calc(-1 * var(--sp-10));
-  height: 22%;
-  background: linear-gradient(to bottom, rgb(var(--s-page-k) / 0.01), var(--s-bg) 76%);
-  pointer-events: none;
-}
 .handoff-plan,
 .handoff-chat {
   box-sizing: border-box;
-  position: absolute;
+  position: relative;
+  min-width: 0;
   background: var(--m-window);
-  border: 1px solid var(--s-line);
-  box-shadow: var(--s-hairline);
-  border-radius: var(--r-md);
+  border-radius: var(--r-card);
   font-size: var(--t-3);
   line-height: var(--l-3);
 }
 .handoff-plan {
-  inset: 18% 22% 0 0;
-  padding: 5cqw;
-  padding-top: var(--sp-16);
-}
-.handoff-plan > svg {
-  position: absolute;
-  top: 0;
-  width: var(--sp-16);
-  height: var(--sp-16);
-  translate: 0 -50%;
+  align-self: center;
+  margin-right: calc(-1 * var(--sp-16));
+  padding: var(--sp-10) var(--sp-16) var(--sp-10) 4cqw;
+  box-shadow: var(--s-hairline);
+  background: var(--s-stage);
 }
 .handoff-plan > span {
-  color: var(--s-faint);
+  margin-top: var(--sp-2);
+  color: var(--m-fg-2);
 }
 .handoff-plan strong {
   display: block;
-  margin-top: var(--sp-1);
   font-weight: var(--s-heavy);
   font-size: var(--t-6);
   line-height: var(--l-6);
@@ -130,11 +124,11 @@
   margin: var(--sp-6) 0 0;
   padding: 0;
   display: grid;
-  gap: var(--sp-3);
-  color: var(--s-soft);
+  gap: var(--sp-5);
+  color: var(--m-fg-3);
 }
+.handoff-plan > span,
 .handoff-plan li,
-.handoff-bar,
 .handoff-context,
 .handoff-diff > span,
 .handoff-answer strong,
@@ -143,38 +137,44 @@
   align-items: center;
   gap: var(--sp-2);
 }
-.agent-preview .glyph {
-  width: var(--sp-4);
-  height: var(--sp-4);
-  flex-shrink: 0;
+.handoff-plan li[data-active] {
+  color: var(--m-ink);
+  font-weight: var(--s-heavy);
 }
-.handoff-chat {
-  --inset: clamp(var(--sp-5), 3.6cqw, var(--sp-10));
-  inset: 0 0 0 auto;
-  padding: var(--sp-5) var(--inset) 0;
-  width: 58%;
-  overflow: hidden;
+.handoff-plan :where(li[data-active]) .glyph {
+  color: var(--m-blue);
 }
-.handoff-bar {
-  color: var(--s-soft);
-  margin-inline: calc(var(--sp-4) - var(--inset));
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-.handoff-bar .glyph:last-child {
-  margin-left: auto;
-}
-.handoff-context {
-  color: var(--s-soft);
-  margin: var(--sp-7) 0 var(--sp-5);
-  font-size: var(--t-2);
-}
-.handoff-context::after,
-.handoff-context::before {
+.handoff-plan li[data-active]::after {
   content: "";
   flex: 1;
   height: 1px;
-  background: var(--s-line);
+  background: var(--m-accent);
+  transform-origin: left;
+}
+.agent-preview svg:where(:not(.glyph)) {
+  width: var(--sp-5);
+  height: var(--sp-5);
+  flex-shrink: 0;
+}
+.handoff-chat {
+  --inset: clamp(var(--sp-4), 3.6cqw, var(--sp-10));
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-5) var(--inset);
+  box-shadow: var(--s-paper);
+}
+.handoff-context {
+  color: var(--s-soft);
+  margin: 0 calc(-1 * var(--inset)) var(--sp-6);
+  padding: 0 var(--sp-4) var(--sp-4);
+  border-bottom: 1px solid var(--m-line);
+  font-size: var(--t-2);
+}
+.handoff-context .glyph:first-child {
+  margin-right: auto;
+}
+.handoff-context .glyph:last-child {
+  margin-left: auto;
 }
 .handoff-ask {
   margin-left: auto;
@@ -197,7 +197,7 @@
   margin-top: var(--sp-4);
   border-radius: var(--r);
   border: 1px solid var(--m-line);
-  font: var(--t-1) / var(--l-3) var(--g-mono);
+  font: var(--t-1) / var(--l-2) var(--g-mono);
   overflow: hidden;
 }
 .handoff-diff > span {
@@ -206,25 +206,54 @@
   color: var(--m-fg-2);
   padding: var(--sp-2) var(--sp-3);
 }
+.handoff-diff b {
+  margin-left: auto;
+  color: var(--m-green);
+  font-size: var(--t-1);
+  font-weight: var(--s-heavy);
+}
 .handoff-diff code {
   display: block;
   background: var(--m-add-bg);
   color: var(--m-green);
-  padding: var(--sp-1) var(--sp-3);
+  padding-inline: var(--sp-3);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.handoff-diff code:first-of-type {
+  padding-top: var(--sp-2);
+}
+.handoff-diff code:last-of-type {
+  padding-bottom: var(--sp-2);
 }
 .handoff-diff code::before {
   content: "+";
   margin-right: var(--sp-3);
 }
 .handoff-compose {
+  margin-top: auto;
   justify-content: space-between;
   border: 1px solid var(--m-line);
   color: var(--m-fg-3);
   border-radius: var(--r-card);
-  padding: var(--sp-4);
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
+}
+.handoff-compose .glyph {
+  background: var(--m-chosen);
+  color: var(--m-fg-2);
+  border-radius: var(--r-pill);
+  padding: var(--sp-2);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .agent-choice {
+    transition:
+      background-color var(--d-fast) var(--s-swift),
+      box-shadow var(--d-fast) var(--s-swift),
+      scale var(--d-down) var(--s-press);
+  }
+  .agent-choice:active {
+    scale: var(--s-button-press);
+  }
   .name-mark {
     transition: translate var(--d-press) var(--s-expo);
   }
@@ -235,16 +264,24 @@
     translate: 0 -2px;
   }
   .agent-choice:has(:checked) + .agent-preview .handoff-plan {
-    translate: calc(var(--arrival, 0) * 18%) 0;
+    translate: 0 calc(var(--arrival, 0) * 10%);
+  }
+  .agent-choice:has(:checked) + .agent-preview li[data-active]::after {
+    animation: handoff-path var(--d-base) var(--s-out) both;
   }
   .agent-choice:has(:checked) + .agent-preview .handoff-chat {
-    translate: 0 calc(var(--arrival, 0) * 23%);
+    translate: 0 calc(var(--arrival, 0) * 16%);
   }
   .agent-choice:has(:checked) + .agent-preview .handoff-answer {
     animation: handoff-turn var(--d-rail) var(--s-expo) both;
   }
   .agent-choice:has(:checked) + .agent-preview .handoff-diff {
     animation: handoff-turn var(--d-soft) var(--s-glide) var(--d-fast) both;
+  }
+}
+@keyframes handoff-path {
+  from {
+    scale: 0 1;
   }
 }
 @keyframes handoff-turn {
@@ -255,92 +292,145 @@
 }
 @container (max-width: 730px) {
   .handoff-plan {
-    padding-inline: 3.5cqw;
-    padding-top: var(--sp-12);
-    font-size: var(--t-2);
+    padding-block: var(--sp-7);
+    padding-left: 3cqw;
   }
   .handoff-plan strong {
     font-size: var(--t-5);
   }
-  .handoff-plan > svg {
-    width: var(--sp-12);
-    height: var(--sp-12);
-  }
   .handoff-chat {
-    width: 60%;
     font-size: var(--t-2);
     line-height: var(--l-2);
+    padding-block: var(--sp-4);
+  }
+  .handoff-context {
+    gap: var(--sp-1);
+    margin-bottom: var(--sp-4);
+  }
+  .handoff-answer {
+    margin-block: var(--sp-4);
+  }
+}
+@media (max-width: 1120px) {
+  .agent-choice {
+    font-size: var(--t-1);
+    min-height: var(--sp-16);
+    gap: var(--sp-1);
+  }
+  .name-mark {
+    width: var(--sp-5);
+    height: var(--sp-5);
   }
 }
 @media (max-width: 959px) {
+  .agents-intro {
+    margin-bottom: var(--sp-4);
+  }
+  .agents-intro .lead {
+    font-size: var(--t-2);
+    line-height: var(--l-2);
+    margin-top: var(--sp-2);
+  }
+  .agent-preview {
+    margin-right: var(--sp-6);
+  }
+  .agent-choice {
+    min-height: var(--sp-14);
+  }
+}
+@media (max-width: 659px) {
+  .agents-grid {
+    --choices: 258px;
+  }
+  .agent-preview {
+    margin-right: var(--sp-4);
+  }
+}
+@media (max-width: 545px) {
   .agents-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: auto repeat(3, auto) auto;
-    margin-top: var(--sp-5);
+    grid-template-rows: repeat(5, auto);
   }
   .agents-intro {
     grid-area: 1 / 1 / 2 / -1;
   }
-  .agents-intro .heading {
-    max-width: var(--s-text);
-    font-size: var(--t-4);
-    line-height: var(--l-4);
-    color: var(--s-soft);
-    font-weight: 400;
-  }
-  .agents-intro p:last-child {
-    margin-top: var(--sp-5);
-    margin-bottom: var(--sp-1);
-  }
   .agent-preview {
     grid-area: 5 / 1 / 6 / -1;
-    margin: var(--sp-6) 0 0;
+    margin: var(--sp-4) 0 0;
+  }
+  .agent-choice .glyph {
+    top: var(--sp-1);
+    right: var(--sp-1);
+  }
+}
+@container (max-width: 545px) {
+  .handoff-plan,
+  .handoff-context .glyph:is(:first-child, :last-child),
+  .handoff-compose {
+    display: none;
+  }
+  .handoff-answer {
+    margin-bottom: 0;
+  }
+  .handoff-chat {
+    grid-column: 1 / -1;
+    --inset: var(--sp-4);
+  }
+  .handoff-context {
+    justify-content: center;
+    padding: 0;
+    border-bottom: 0;
+    font-size: var(--t-1);
+  }
+  .handoff-diff code {
+    padding-inline: var(--sp-2);
+  }
+  .handoff-diff code::before {
+    margin-right: var(--sp-2);
+  }
+}
+@media (max-height: 760px) and (max-width: 959px) {
+  .agents-intro {
+    margin-bottom: var(--sp-2);
   }
   .agent-choice {
-    gap: var(--sp-1);
-    font-size: var(--t-1);
+    min-height: var(--s-target);
+    line-height: var(--l-1);
   }
   .name-mark {
     width: var(--sp-4);
     height: var(--sp-4);
   }
-}
-@container (max-width: 545px) {
-  .handoff-plan {
-    display: none;
-  }
-  .handoff-chat {
-    width: 100%;
-    --inset: var(--sp-4);
-  }
-  .handoff-context {
-    gap: var(--sp-1);
-    font-size: var(--t-1);
-  }
-  .handoff-diff {
-    font-size: var(--t-1);
-  }
-}
-@media (max-width: 420px) {
-  .agent-choice {
-    flex-direction: column;
-    justify-content: center;
-    min-height: var(--sp-14);
-  }
-  .agent-choice:has(:checked)::after {
-    display: none;
-  }
-  .agent-choice:has(:checked) {
-    background: var(--s-stage);
+  @container (max-width: 545px) {
+    .handoff-chat {
+      --inset: var(--sp-3);
+      padding-block: var(--sp-3);
+    }
+    .handoff-context {
+      margin-bottom: var(--sp-2);
+    }
+    .handoff-answer,
+    .handoff-diff {
+      margin-top: var(--sp-2);
+    }
+    .handoff-answer strong {
+      margin-bottom: var(--sp-1);
+    }
+    .handoff-diff {
+      line-height: var(--l-1);
+    }
+    .handoff-diff > span {
+      padding-block: var(--sp-1);
+    }
   }
 }
 @media (forced-colors: active) {
-  .agent-choice:has(:checked),
+  .agent-choice,
   .handoff-plan,
   .handoff-chat {
     outline: 1px solid CanvasText;
   }
-  .agent-preview::after {
-    display: none;
+  .agent-choice:has(:checked) {
+    outline: 2px solid Highlight;
   }
 }

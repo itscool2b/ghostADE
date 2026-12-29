@@ -1,6 +1,6 @@
 /*
  * The remote page: a computer's chats on a phone, as light or as dark as that computer
- * (`data-theme` on the root), and white until one has said. It is built from the desktop's own
+ * (`data-theme` on the root), and as the phone until one has said. It is built from the desktop's own
  * pieces: the list on the window's colour like its sidebar, the chat on the pane's layer, the sent
  * message as the paper bubble, steps as quiet disclosures, requests and the message box as the
  * raised layer with one faint edge, and Send as a disc. Only Graphite tokens (--g-*) set colour,

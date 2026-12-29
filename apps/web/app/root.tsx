@@ -27,14 +27,10 @@ export function Layout({ children }: { children: ReactNode }) {
   // light or as dark as the paired computer.
   const tool = path === "/remote" || path.startsWith("/remote/");
   return (
-    // The site is always white (owner, 23 December 2026: "Restart the website with a really nice
-    // white theme"): pinned on the root, so the shared tokens do not turn dark under a dark system,
-    // with no switch and nothing stored. Remote starts white too, until its computer says otherwise
-    // (useLook in pages/remote.tsx).
+    // Let CSS follow the system from first paint. Only a paired remote can override it.
     <html
       lang="en"
       className="g-root"
-      data-theme="light"
       // The foot goes on from the close under the home page and is neutral under any other (footer.css).
       // The hashed boot script marks the root as scripted before React arrives.
       suppressHydrationWarning
@@ -45,10 +41,11 @@ export function Layout({ children }: { children: ReactNode }) {
             beside every field. What there is to read keeps clear of the camera: by the page's margin
             (--s-gutter, base.css), and in Remote by its own (remote.css). */}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="color-scheme" content="light" />
-        {/* The bars of a phone's browser. In Remote the paired computer's look supplies it once it is
-            known (useLook in pages/remote.tsx). */}
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="color-scheme" content="light dark" />
+        {/* The bars of a phone's browser. In Remote the paired computer's look supplies them once it
+            is known (useLook in pages/remote.tsx). */}
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090909" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />

@@ -2,7 +2,8 @@
 
 React Router 7 prerenders the public site to static HTML. The Rust Worker in `apps/web-worker`
 serves `build/client`. React uses `entry.server.tsx` during the build and `ssr:false` removes the
-server output. The public pages stay white in both system appearances.
+server output. Public pages follow the device's light or dark appearance through CSS and
+media-specific browser colours, even without JavaScript.
 
 Local projects need no Ghost account. To use remote access, create an account in the app.
 The Worker hosts the [accounts API](../../docs/accounts.md) and serves the Ghost Plus pages
@@ -94,9 +95,10 @@ shadows, eyebrows and raw colors outside `base.css`.
 - **Software Factory** at `/#factory` divides the same project among Codex, Claude Code and
   Cursor. Scrolling moves through Assign, Build and Review when the diagram fits. A selection
   with a pointer, arrow key or direct link takes priority over scrolling.
-- **Remote access** at `/#remote` asks for a decision on the shortcut tests. It shares
-  `Chapters.tsx` and `scene.tsx` with Software Factory. Both pause offscreen and show completed
-  scenes with reduced motion or without scripts. Native disclosures show the two approval outcomes.
+- **Remote access** at `/#remote` loops through Approval, Pairing and Assistant while in view.
+  The reader can pause, jump to a chapter or try either response to the shortcut test request.
+  It shares `Chapters.tsx` and `scene.tsx` with Software Factory. Both show static scenes with
+  reduced motion or without scripts. Native disclosures show the two approval outcomes.
 - **The longer tour** at `/#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
   to show a working day in eight chapters captured from Ghost. The last chapter shows Search,
   the New chat command and the agent picker. Its original `appearance` ID keeps old links working.

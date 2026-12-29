@@ -863,7 +863,7 @@ then played against the real app (`apps/relay/tests/native.mjs`):
 
 The page wears the computer's look: `ready` carries `look` (Light, Dark or System, from Settings >
 Appearance), and the page keeps it with the paired device, so the next visit opens in it before the
-computer answers. It is white until a computer has said so. `look` names a theme as well, always
+computer answers. Until a computer has said so it follows the phone. `look` names a theme as well, always
 `aura`: a page or an iPhone app from before Ghost 0.31 passes over a look without one. A theme that an
 older copy of the app names is not read. This is all it says about the computer, and it reaches only a
 browser that already proved a key.

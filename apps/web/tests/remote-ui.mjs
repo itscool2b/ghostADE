@@ -188,13 +188,13 @@ async function inspect(browser, name, appearance, still) {
       { polling: 50 },
     );
   try {
-    // Before anything is paired the page is white, however light or dark the phone is.
+    // Before anything is paired the page is as light or as dark as the phone is.
     await page.goto(`${base}remote?fixture&view=unpaired`, { timeout: 45_000 });
     await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Ghost ADE" }).getAttribute("href"), "/");
     assert.equal(
       await page.locator(".remote").evaluate((node) => getComputedStyle(node).backgroundColor),
-      "rgb(255, 255, 255)",
+      appearance === "light" ? "rgb(255, 255, 255)" : "rgb(9, 9, 9)",
     );
     await shot("unpaired");
     await barsBlend(page, "unpaired");
@@ -1326,7 +1326,7 @@ async function fillsInForm(browser, name, { width, height, covered, appearance }
  * The page opens in its computer's look and stays in it: from before its scripts have come, while
  * the pairings are read, and after. Nothing else is worn in between, as the phone goes light and
  * dark no more than when the computer follows it. Without a computer nothing is kept, and the page
- * is white. What an older Ghost left has a theme in it, which says nothing any more.
+ * follows the phone. What an older Ghost left has a theme in it, which says nothing any more.
  */
 async function opensInLook(browser, name) {
   const context = await browser.newContext({
@@ -1420,12 +1420,26 @@ async function opensInLook(browser, name) {
     await barsBlend(page, "a computer that follows the phone, dark");
     assert.equal(await ground(), "rgb(9, 9, 9)");
 
-    // The computer is gone: a white page on a dark phone too, and nothing kept of the other.
+    // A light computer's page is light from its first paint, however dark the phone is.
+    await page.goto(`${base}favicon.svg`);
+    await pair({ appearance: "light" });
+    await page.goto(`${base}remote`);
+    await listed.waitFor();
+    scripts = false;
+    await page.goto(`${base}remote`, { waitUntil: "commit" });
+    await page.locator(".remote").waitFor();
+    assert.equal(await ground(), "rgb(255, 255, 255)", `${name}: a light computer, a dark phone`);
+    scripts = true;
+
+    // The computer is gone: the page follows the phone, and nothing is kept of the other.
     await page.goto(`${base}favicon.svg`);
     await pair(null);
     await page.goto(`${base}remote`);
     await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
     assert.equal(await kept(), null);
+    assert.equal(await ground(), "rgb(9, 9, 9)");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
     assert.equal(await ground(), "rgb(255, 255, 255)");
   } finally {
     await close(context);

@@ -115,8 +115,8 @@ function relayOrigin(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 }
 
-/** Until a computer has said how it looks, the page is white, as Ghost itself is on a new computer. */
-const DEFAULT_LOOK: Look = { appearance: "light" };
+/** Until a computer has said how it looks, the page follows the phone, as the rest of the site does. */
+const DEFAULT_LOOK: Look = { appearance: "system" };
 
 /**
  * What the page wears: its computer's look. Until the pairings are read it is the look the page
@@ -155,8 +155,8 @@ function useLook({ appearance }: Look, screen: string) {
   useLayoutEffect(paintBars, [screen]);
   useEffect(
     () => () => {
-      // Leaving the page gives the site its white back.
-      document.documentElement.dataset.theme = "light";
+      // Leaving the page gives the site its own appearance back: the phone's (root.tsx).
+      delete document.documentElement.dataset.theme;
     },
     [],
   );

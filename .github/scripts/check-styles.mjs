@@ -113,6 +113,12 @@ export const ALLOWLIST = [
     reason: "The app's reduced-motion switch ends every animation at once and still fires its end.",
   },
   {
+    file: "apps/web/app/styles/features.css",
+    fragment: "font-size: 0",
+    reason:
+      "Words a small picture leaves out: they take no room and keep their box, so their row does not arrive again at every change of height.",
+  },
+  {
     file: "dev/glass-preview.css",
     reason:
       "A development fixture that paints a colourful desktop wallpaper behind the window, to test the window material; it is the world outside Ghost, not Ghost.",

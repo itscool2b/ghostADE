@@ -102,29 +102,7 @@ export async function featureIndex(page) {
     assert.equal(await directory.locator("#tasks").count(), 0);
   }
   await cards.last().press("Enter");
-  await until(
-    page,
-    () => {
-      const target = document.getElementById("tasks");
-      const bounds = target.getBoundingClientRect();
-      // On a tall screen the row can already be visible when the URL changes. Wait for the
-      // router's fragment scroll before closing it or the pending navigation will reopen it.
-      const landing =
-        Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) +
-        Number.parseFloat(getComputedStyle(target).scrollMarginTop);
-      return (
-        location.hash === "#tasks" &&
-        target.closest("details").open &&
-        bounds.height > 0 &&
-        Math.abs(bounds.top - landing) < 2 &&
-        bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
-        bounds.bottom <= innerHeight
-      );
-    },
-    null,
-    "the card opens its own group and scrolls to the task row",
-  );
-  await settled(page);
+  await featureLanded(page, "tasks");
   assert.equal(await groups.locator(".page-row").count(), entries.length);
   assert.equal(await active.count(), 1);
   await active.locator("summary").press("Enter");
@@ -136,6 +114,33 @@ export async function featureIndex(page) {
   );
   assert.equal(await active.count(), 0);
   assert.equal(await page.locator("#tour .film").count(), 1, "the tour is part of the home page");
+}
+
+export async function featureLanded(page, id) {
+  await until(
+    page,
+    (id) => {
+      const target = document.getElementById(id);
+      if (!target) return false;
+      const bounds = target.getBoundingClientRect();
+      // On a tall screen the row can already be visible when the URL changes. Wait for the
+      // router's fragment scroll before closing it or the pending navigation will reopen it.
+      const landing =
+        Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) +
+        Number.parseFloat(getComputedStyle(target).scrollMarginTop);
+      return (
+        location.hash === `#${id}` &&
+        target.closest("details").open &&
+        bounds.height > 0 &&
+        Math.abs(bounds.top - landing) < 2 &&
+        bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
+        bounds.bottom <= innerHeight
+      );
+    },
+    id,
+    `the directory opens and scrolls to #${id}`,
+  );
+  await settled(page);
 }
 
 async function readRows(groups, target = (id) => id) {
@@ -292,7 +297,7 @@ async function stands(page, name) {
 export async function filmStands(page) {
   await bring(page, ".film-frame");
   assert.equal(await group(page).getByRole("radio").count(), NAMES.length);
-  assert.equal(await page.locator(".film-fit, .film-hold").count(), 0, "nothing plays");
+  assert.equal(await page.locator(".film-fit, .film .playback").count(), 0, "nothing plays");
   for (const name of NAMES) {
     await label(page, name).click();
     await stands(page, name);

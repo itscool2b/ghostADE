@@ -8,10 +8,10 @@ import type { Look } from "./storage";
 const LAST_LOOK = "ghost-remote-look";
 
 /**
- * The page's first words, before what it shows: they put that look on the root, which is light
- * without one. The build hashes it into the static CSP (scripts/headers.mjs).
+ * The page's first words, before what it shows: they put that look on the root, which follows the
+ * phone without one. The build hashes it into the static CSP (scripts/headers.mjs).
  */
-export const LOOK_SCRIPT = `(function(){try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),a=l&&l.appearance;if(a==="dark"||a==="system"&&matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.dataset.theme="dark"}catch(e){}})();`;
+export const LOOK_SCRIPT = `(function(){try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),a=l&&l.appearance;if(a==="light"||a==="dark")document.documentElement.dataset.theme=a}catch(e){}})();`;
 
 /** Keeps the look for the next opening; with none, the next one is Ghost's own. */
 export function keepLook(look: Look | null): void {

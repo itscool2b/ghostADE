@@ -87,42 +87,31 @@ test("every built file is one the website Worker accepts", async () => {
     assert.match(path, served, `${path}: unsupported file type`);
   }
 });
-test("public pages are prerendered white, whole without JavaScript", async () => {
-  for (const path of [
-    "",
-    "features/",
-    "download/",
-    "privacy/",
-    "terms/",
-    "changelog/",
-    "plus/",
-    "plus/done/",
-    "third-party-notices/",
-    "404/",
-  ]) {
-    const html = await readFile(new URL(`${path}index.html`, root), "utf8");
-    // The site is always white: pinned on the root, so the shared tokens never turn dark, and the
-    // browser is told the page has one scheme.
-    assert.match(html, /<html[^>]*data-theme="light"/, path);
-    assert.match(html, /<meta name="color-scheme" content="light"/, path);
-    assert.match(html, /<meta name="theme-color" content="#ffffff"/, path);
-    assert.doesNotMatch(html, /prefers-color-scheme/, path);
-    assert.match(html, /<main/);
-    assert.match(html, /<h1/);
-  }
-  // Remote wears the look of its computer, and opens white like the rest until it knows one.
-  const remote = await readFile(new URL("remote/index.html", root), "utf8");
-  assert.match(remote, /<html[^>]*data-theme="light"/);
-  assert.match(remote, /<meta name="color-scheme" content="light"/);
-  assert.deepEqual(remote.match(/<meta name="theme-color"[^>]*content="[^"]+"/g), [
-    `<meta name="theme-color" content="#ffffff"`,
-  ]);
-  // Its browser bars take the ground of the look it wears, which in light is that white.
+
+test("prerendered pages follow the device appearance without JavaScript", async () => {
+  // The browser bar uses Ghost's window colours. Remote can adopt a paired computer's look later.
   const tokens = await readFile(
     new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
     "utf8",
   );
-  assert.equal(baseTokens(tokens).light.window, "#ffffff");
+  const { light, dark } = baseTokens(tokens);
+  for (const path of allPages) {
+    const html = await pageHtml(path);
+    assert.doesNotMatch(html, /<html[^>]*data-theme=/, path);
+    assert.match(html, /<meta name="color-scheme" content="light dark"/, path);
+    const bars = html.match(/<meta name="theme-color"[^>]*>/g) ?? [];
+    assert.deepEqual(
+      bars.map((tag) => [/media="([^"]+)"/.exec(tag)?.[1], /content="([^"]+)"/.exec(tag)?.[1]]),
+      [
+        ["(prefers-color-scheme: light)", light.window],
+        ["(prefers-color-scheme: dark)", dark.window],
+      ],
+      path,
+    );
+    if (path === "remote" || path === "admin") continue;
+    assert.match(html, /<main/, path);
+    assert.match(html, /<h1/, path);
+  }
 });
 test("the download page offers each system's installers, and says how they are signed", async () => {
   const downloads = await pageHtml("download");
@@ -551,6 +540,8 @@ test("tour pictures load lazily with descriptions on both pages", async () => {
   assert.equal(marks.length, 5, "the four of them, and the one that is talked to");
   for (const mark of marks) assert.match(mark, / alt="" width="\d+" height="\d+"/, source(mark));
 });
+const channels = (hex) =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(" ");
 test("the app drawn on the page wears the desktop's own colors", async () => {
   const read = async (file) =>
     (await readFile(new URL(file, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
@@ -571,7 +562,6 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     "--s-chosen": "chosen",
     "--s-focus": "focus",
     "--s-green": "green",
-    "--s-red": "red",
   }))
     assert.equal(ours(name), light[token], `${name} is the desktop's --g-${token}`);
   assert.equal(ours("--s-bg"), "#ffffff");
@@ -579,6 +569,21 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     const value = ours(`--s-${name}`);
     assert.match(value, /^#([a-f0-9]{2})\1\1$/i, name);
   }
+  // On the dark page all of them are Ghost Dark's own tokens, and a token that was renamed is
+  // missed here and not on the page. What is no colour of the light page has no dark one.
+  const dark = /\n@media \(prefers-color-scheme: dark\) \{\n([\s\S]*?)\n\}\n/.exec(base)?.[1] ?? "";
+  const named = [...dark.matchAll(/^\s*(--[sm]-[\w-]+):\s*([^;]+);/gm)];
+  assert.ok(named.length > 40, `${named.length} colours of the dark page`);
+  for (const [, name, value] of named) {
+    assert.ok(ours(name), `${name} stands on the light page too`);
+    for (const [, token] of value.matchAll(/var\(--g-([\w-]+)\)/g))
+      assert.ok(baseTokens(tokens).dark[token], `${name}: there is no --g-${token}`);
+  }
+  const ink = baseTokens(tokens).dark["fg-1"];
+  assert.ok(
+    named.some(([, name, value]) => name === "--s-k" && value === channels(ink)),
+    `--s-k is the ink of the dark page, ${channels(ink)}`,
+  );
 });
 test("every ghost in the HTML is the logo, whole, on every page", async () => {
   const box = `viewBox="0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}"`;
@@ -1035,7 +1040,7 @@ test("the site manifest and raster icons point to the generated ghost at each si
   assert.equal(manifest.short_name, "Ghost");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
-  // The splash a phone shows while the page opens is as white as the page.
+  // The manifest has a single fallback colour. The page selects its own browser bar on load.
   assert.equal(manifest.background_color, "#ffffff");
   assert.equal(manifest.theme_color, "#ffffff");
   assert.deepEqual(manifest.icons, [
