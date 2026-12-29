@@ -28,6 +28,7 @@ const content =
   `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  X-Frame-Options: DENY\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n  Content-Security-Policy: default-src 'self'; script-src 'self' ${[...hashes].join(" ")}; connect-src 'self' wss://onghost.dev wss://preview.onghost.dev wss://o7.codes wss://auracode.si; frame-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'\n\n/remote*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n\n/admin*\n  Cache-Control: no-store\n  X-Robots-Tag: noindex, nofollow\n\n/plus/done*\n  X-Robots-Tag: noindex, nofollow\n\n/404*\n  X-Robots-Tag: noindex\n` +
   [
     "/",
+    "/features*",
     "/download*",
     "/privacy*",
     "/terms*",

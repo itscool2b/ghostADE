@@ -1,9 +1,89 @@
-// The film of a day in the app (app/home/Film.tsx): the pictures it is where nothing moves, and the
-// film itself, checked in a page that browser.mjs has opened.
+// The home page's feature links, their destinations and the product tour on /features.
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
+import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
 import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.mjs";
+
+/** Every shortcut remains a native link, including when there is no script. */
+export async function featureIndex(page) {
+  const index = page.locator("#features");
+  assert.equal(await index.getByRole("heading", { level: 3 }).count(), 4);
+  assert.equal(
+    await index.getByRole("link", { name: "All features" }).getAttribute("href"),
+    "/features",
+  );
+  const links = await index
+    .locator("li a")
+    .evaluateAll((links) =>
+      links.map((link) => [
+        link.id,
+        link.textContent.trim(),
+        link.getAttribute("href"),
+        link.clientHeight >= 44,
+      ]),
+    );
+  assert.deepEqual(
+    links,
+    Object.entries(FEATURE_NAMES).map(([id, label]) => [id, label, `/features#${id}`, true]),
+  );
+  assert.equal(await page.locator(".film").count(), 0, "the tour loads only on the features page");
+}
+
+/** The rail on a wide screen and the fold on a phone reach the same groups. */
+export async function featureGroups(page) {
+  const groups = page.locator("#sections .page-part");
+  const ids = ["agents", "projects", "automation", "tools", "review", "remote", "preferences"];
+  assert.deepEqual(
+    await groups.locator("h2").evaluateAll((headings) => headings.map(({ id }) => id)),
+    ids,
+  );
+  const rows = await groups
+    .locator(".page-row")
+    .evaluateAll((list) =>
+      list.map((item) => [
+        item.id,
+        item.querySelector("strong").textContent,
+        item.querySelector("p").textContent.trim(),
+      ]),
+    );
+  assert.equal(new Set(rows.map(([id]) => id)).size, rows.length, "each row has a distinct target");
+  assert.ok(
+    rows.every(([id, title, copy]) => id && title && copy),
+    "every tool has a description",
+  );
+  for (const [id, label] of Object.entries(FEATURE_NAMES)) {
+    assert.equal(
+      rows.find(([key]) => key === id)?.[1],
+      label,
+      `the shortcut for ${label} leads to its row`,
+    );
+  }
+  assert.equal(await page.locator("#tour .film").count(), 1, "the tour has its own anchor");
+  const menu = page.locator("#sections .index-menu");
+  if ((await menu.isVisible()) && !(await menu.evaluate(({ open }) => open))) {
+    await menu.locator("summary").click();
+  }
+  const nav = page.getByRole("navigation", { name: "Feature groups" });
+  assert.deepEqual(
+    await nav.locator("a").evaluateAll((links) => links.map(({ hash }) => hash)),
+    ids.map((id) => `#${id}`),
+  );
+  await nav.locator('a[href$="#review"]').press("Enter");
+  await until(
+    page,
+    () => {
+      const heading = document.getElementById("review").getBoundingClientRect();
+      return (
+        location.hash === "#review" &&
+        heading.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
+        heading.bottom <= innerHeight
+      );
+    },
+    null,
+    "the review heading is in view below the bar",
+  );
+}
 
 const NAMES = CHAPTERS.map(({ name }) => name);
 const chapterOf = (name) => CHAPTERS.find((chapter) => chapter.name === name);
@@ -335,7 +415,7 @@ export async function filmLessens(page) {
   await play(page).click();
 }
 
-/** At any width all of the film stands in the window, its names can be pressed, its ghost sits on it. */
+/** At any width the film fits in the window, with all of its chapters available under its heading. */
 const FITS = {
   inside: true,
   whole: true,
@@ -343,7 +423,7 @@ const FITS = {
   small: [],
   off: [],
   broken: [],
-  perched: true,
+  inTour: true,
 };
 export async function filmFits(page, where) {
   await bring(page, ".film");
@@ -351,7 +431,7 @@ export async function filmFits(page, where) {
     page.evaluate(() => {
       const box = (selector) => document.querySelector(selector).getBoundingClientRect();
       const frame = box(".film-frame");
-      const perch = box(".film-perch");
+      const tour = box("#tour");
       const world = document.querySelector(".film-world")?.getBoundingClientRect();
       const names = [...document.querySelectorAll(".film-names label")];
       const boxes = names.map((name) => name.getBoundingClientRect());
@@ -392,7 +472,11 @@ export async function filmFits(page, where) {
               note.offsetHeight > 1.5 * Number.parseFloat(getComputedStyle(note).lineHeight),
           )
           .map((note) => note.textContent),
-        perched: Math.abs(perch.bottom - frame.top) < 10 && perch.right < frame.right + 0.5,
+        inTour:
+          box("#tour-title").bottom <= frame.top &&
+          tour.left <= frame.left &&
+          tour.right >= frame.right &&
+          tour.bottom >= frame.bottom,
       };
     });
   // It comes up to its full size with the scroll, so a page that jumped there shows it a frame later.
