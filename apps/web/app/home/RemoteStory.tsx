@@ -1,5 +1,5 @@
-import { useRef } from "react";
-import { useScrollEntrance } from "../motion";
+import { useEffect, useRef } from "react";
+import { useInView, useReducedMotion } from "../motion";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
 import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
@@ -7,57 +7,97 @@ import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
 const CHAPTERS: readonly Chapter[] = [
   {
     name: "answer",
-    title: "Answer a request",
-    text: "Claude Code wants to run the shortcut tests. Try allowing or rejecting the request on the phone.",
+    title: "Approval",
+    text: "Claude Code wants to test the new shortcuts. Try allowing or rejecting the request.",
     scene: <AnswerScreen />,
   },
   {
     name: "pair",
     id: "pairing",
-    title: "Pair your phone",
-    text: "Scan the code or open the link in a browser. It works once and expires in ten minutes.",
+    title: "Pairing",
+    text: "Scan the code or open the link once within ten minutes to pair your phone.",
     scene: <PairScreen />,
   },
   {
     name: "assistant",
-    title: "Send a task",
-    text: "Connect Grok Bot, Muse, Hermes or OpenClaw to send work to Ghost and get the results back.",
+    title: "Assistant",
+    text: "Send tasks to Ghost from Grok Bot, Muse, Hermes or OpenClaw and get the results back.",
     scene: <AssistantScreen />,
   },
 ];
 
-/** The handset rises into place, then holds still for input. */
-function Handset() {
-  const phone = useRef<HTMLDivElement>(null);
-  useScrollEntrance(phone);
-  return (
-    <div ref={phone} className="away-phone">
-      <Phone>
-        <ChapterScenes />
-      </Phone>
-    </div>
-  );
+function smooth(value: number) {
+  const x = Math.max(0, Math.min(1, value));
+  return x * x * (3 - 2 * x);
+}
+
+/** Follow ordinary scroll in both directions. The field measures the approach and the sticky
+ * frame measures the release. Neither is transformed, so a resize or a jump is just another frame. */
+function usePhoneScroll() {
+  const stage = useRef<HTMLDivElement>(null);
+  const nearby = useInView(stage, { rootMargin: "25% 0px" });
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const frame = stage.current;
+    const field = frame?.closest("section");
+    if (!frame || !field || reduced || !nearby) return;
+    let pending = 0;
+    const paint = () => {
+      pending = 0;
+      const { top, height } = frame.getBoundingClientRect();
+      const inset = Number.parseFloat(getComputedStyle(frame).top) || 0;
+      const distance = (field.getBoundingClientRect().top - inset) / height;
+      const released = (inset - top) / height;
+      // First the cropped screen rises, then it holds at its native size for the controls.
+      const rise = smooth((distance + 0.28) / 0.68);
+      const exit = smooth(released / 0.86);
+      // Pull the colour behind the glass only after both columns have passed the header.
+      const withdraw = smooth((released - 0.66) / 0.34);
+      frame.style.setProperty("--rise", rise.toFixed(4));
+      frame.style.setProperty("--exit", exit.toFixed(4));
+      frame.style.setProperty("--withdraw", withdraw.toFixed(4));
+    };
+    const move = () => {
+      if (!pending) pending = requestAnimationFrame(paint);
+    };
+    paint();
+    window.addEventListener("scroll", move, { passive: true });
+    window.addEventListener("resize", move);
+    return () => {
+      window.removeEventListener("scroll", move);
+      window.removeEventListener("resize", move);
+      cancelAnimationFrame(pending);
+      for (const key of ["--rise", "--exit", "--withdraw"]) frame.style.removeProperty(key);
+    };
+  }, [nearby, reduced]);
+  return stage;
 }
 
 export function RemoteStory() {
+  const stage = usePhoneScroll();
   return (
     <Chapters id="remote" chapters={CHAPTERS} className="away">
-      <div className="away-in wrap">
-        <div className="away-head">
+      <div className="away-stage" ref={stage}>
+        <div className="away-in wrap">
           <h2 className="title" id="remote-title">
             Take your agents with you.
           </h2>
-          <p>
-            Your agents keep working on your computer. Follow along on your iPhone or in a browser.
-          </p>
-        </div>
-        <Handset />
-        <div className="away-controls">
-          <ChapterList />
-          <p className="away-line">
-            Remote access requires a free Ghost account in the app. Your computer connects out to
-            the relay. Sessions are encrypted end to end.
-          </p>
+          <div className="away-controls">
+            <p className="away-lead">
+              Your agents keep working on your computer. Follow along on your iPhone or in a
+              browser.
+            </p>
+            <ChapterList />
+            <p className="away-line">
+              Remote access requires a free Ghost account in the app. Your computer connects out to
+              the relay. Sessions are encrypted end to end.
+            </p>
+          </div>
+          <div className="away-phone">
+            <Phone>
+              <ChapterScenes />
+            </Phone>
+          </div>
         </div>
       </div>
     </Chapters>

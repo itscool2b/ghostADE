@@ -105,21 +105,12 @@ export function StatusBar({ time = true }: { time?: boolean }) {
   );
 }
 
-/**
- * A phone, whole: its metal and its buttons, the black edge of its glass, and on the glass whatever
- * it shows. All of it is measured in the phone's own points, 390 across the glass as the remote
- * page is, and `--pt` (phone.css) says how large one is on this page.
- */
+/** The remote page, measured in the 390 by 844 points of the display. */
 export function Phone({ children }: { children: ReactNode }) {
   return (
     <div className="handset">
-      <i className="handset-key" data-key="action" />
-      <i className="handset-key" data-key="louder" />
-      <i className="handset-key" data-key="softer" />
-      <i className="handset-key" data-key="power" />
       <div className="handset-glass ui">
         {children}
-        <i className="handset-island" />
         <i className="handset-swipe" />
       </div>
     </div>

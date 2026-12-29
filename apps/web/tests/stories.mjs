@@ -47,7 +47,7 @@ const stage = (page, part) =>
         .map((scene) => scene.dataset.scene),
       laid: [
         document.documentElement.scrollHeight,
-        ...all(".chapter, .chapter p, .chapter-scenes").flatMap((node) => {
+        ...all(".chapter h3, .chapter p, .chapter-scenes").flatMap((node) => {
           const { left, top, width, height } = node.getBoundingClientRect();
           return [left, top + window.scrollY, width, height].map(Math.round);
         }),
@@ -66,6 +66,14 @@ export async function chaptersStand(page) {
     const group = page.locator(`#${part}`).getByRole("radiogroup").first();
     assert.equal(await group.getByRole("radio").count(), names.length, part);
     assert.equal(await group.locator("h3:visible").count(), names.length);
+    if (part === "remote") {
+      for (const label of await group.locator("label").all()) {
+        assert.ok(
+          (await label.boundingBox()).height >= 44,
+          "phone selector has a full touch target",
+        );
+      }
+    }
     for (const text of await group.locator("p").allTextContents())
       assert.ok(text.length > 40, text);
     const { laid } = await stage(page, part);
@@ -78,10 +86,11 @@ export async function chaptersStand(page) {
       assert.deepEqual((await stage(page, part)).laid, laid, `${name} moves nothing`);
     }
     assert.equal(await page.locator(`#${part} .chapter-again:visible`).count(), 0, "no replay");
-    // By keyboard, and by its words: all of a chapter is the button.
+    // Reach each control by keyboard and by its visible label or description.
     await radioOf(page, part, names[0]).press("ArrowDown");
     await shown(page, part, names[1]);
-    const text = page.locator(`#${part}-${names[2]}-text`);
+    const text =
+      part === "remote" ? titleOf(page, part, names[2]) : page.locator(`#${part}-${names[2]}-text`);
     await text.scrollIntoViewIfNeeded();
     const words = await text.boundingBox();
     await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2);
@@ -92,6 +101,10 @@ export async function chaptersStand(page) {
 async function shown(page, part, name) {
   const { chosen, seen } = await stage(page, part);
   assert.deepEqual({ chosen, seen }, { chosen: [name], seen: [name] }, `${part} shows ${name}`);
+  if (part === "remote") {
+    assert.equal(await page.locator("#remote .chapter p:visible").count(), 1);
+    assert.ok(await page.locator(`#remote-${name}-text`).isVisible());
+  }
 }
 
 /** What the scene that is seen of a part says, with its spaces folded. */
