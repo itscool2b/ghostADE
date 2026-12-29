@@ -31,10 +31,15 @@
 
 /*
  * Menus and popovers grow out of the button that opened them: Popover.tsx says where the button's
- * middle is, and a sheet's own origin stands until it has.
+ * middle is, and a sheet's own origin stands until it has. Only an open one: WebKit runs what is
+ * in a closed one as well, so the way in was over before anyone opened it, and on a Mac the menu
+ * was simply there.
  */
 .chat-popover-panel {
   transform-origin: 0 100%;
+}
+
+.chat-popover[open] > .chat-popover-panel {
   animation:
     ui-fade-in var(--g-dur-fast) var(--g-ease) both,
     ui-menu-in var(--g-dur-spring) var(--g-ease-spring) both;
@@ -315,7 +320,7 @@
     transform: none;
   }
 
-  .chat-popover-panel,
+  .chat-popover[open] > .chat-popover-panel,
   .g-dialog[open],
   .g-dialog[open]::backdrop,
   :is(.chat-banner, .conversation-notice),
@@ -333,7 +338,7 @@
 /* A popover closes at once and a check simply appears. */
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
-    .chat-popover-panel,
+    .chat-popover[open] > .chat-popover-panel,
     .chat-popover[data-closing] > .chat-popover-panel,
     .picker-choices:not([data-layout]) > button > svg
   ) {

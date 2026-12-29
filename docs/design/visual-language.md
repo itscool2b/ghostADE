@@ -226,7 +226,7 @@ Styling:
 - **Every state is drawn**: loading, empty, error, off, busy and done, long text, and the smallest window (960 by 640). A name without a space in it (a project, a branch, an address) goes on below or ends in dots, and moves nothing that stands beside it.
 - **Nothing moves by itself.** A page, a dialog and a surface over the window appear once they are whole. No answer that comes later pushes aside what was already drawn, nothing that comes back arrives a second time, and what only the network knows stands last. That something is still coming is said only when it takes long enough to wonder about.
 - **Both looks**: Ghost Light and Ghost Dark.
-- **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, and the line under the head of a page that scrolls by keys. A press of the pointer lights a field and nothing else (`lib/quietFocus.ts`).
+- **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, which firms in grey, the line under a search field in a menu, which does the same, and the line under the head of a page that scrolls by keys. A press of the pointer lights a field and nothing else (`lib/quietFocus.ts`).
 - **A still form.** What moves is whole and readable without motion.
 - **Opened and looked at** before it is called done.
 

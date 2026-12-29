@@ -3213,6 +3213,12 @@ details.setup-install-review[open] > summary::before {
   padding: 0 var(--g-space-48) 0 var(--g-space-16);
   box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
+  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+}
+
+/* The words go there: its line firms, as the message box's edge does. */
+.palette-input:has(input:focus-visible) {
+  box-shadow: inset 0 -1px var(--g-glass-rim-strong);
 }
 
 .palette-input input {
@@ -3396,18 +3402,6 @@ details.setup-install-review[open] > summary::before {
   margin: 0;
   padding: var(--g-space-16) var(--g-space-20);
   color: var(--g-fg-3);
-}
-
-/* ---------- Reduced motion (3.8) ---------- */
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-popover-panel {
-    animation: none;
-  }
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) .chat-popover-panel {
-  animation: none;
 }
 
 /*

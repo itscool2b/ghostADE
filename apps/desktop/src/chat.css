@@ -5119,10 +5119,14 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   padding: 0 var(--g-space-12);
   box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
+  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+}
+/* The words go there: its line firms, as the message box's edge does. */
+:is(.chat-picker-search, .new-chat-agent-search):has(> input:focus-visible) {
+  box-shadow: inset 0 -1px var(--g-glass-rim-strong);
 }
 :is(.chat-picker-search, .new-chat-agent-search) > svg {
   flex: none;
-  transition: color var(--g-dur-fast) var(--g-ease);
 }
 /* High contrast draws no shadow: there a line runs round it, inside the menu's round corners. */
 @media (forced-colors: active) {
