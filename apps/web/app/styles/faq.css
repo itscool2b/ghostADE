@@ -1,155 +1,86 @@
 .faq {
-  --rule: 1px solid var(--s-line);
-  /* Over and under a question. A row is 50px tall. */
-  --fold: var(--sp-4);
   margin-top: var(--s-section);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--sp-5);
 }
-.faq-head {
-  margin-bottom: var(--sp-8);
-}
-/* Its hem is on the line, and its place reaches on down the first answers (Sitter.tsx). */
-.faq-ghost {
-  --reach: calc(2 * var(--sp-36));
-  width: clamp(56px, 6vw, 80px);
-  margin-bottom: calc(-1 * (var(--sp-8) + var(--reach)));
-  padding-bottom: var(--reach);
+.faq .title {
+  max-width: 13ch;
 }
 .faq-list {
-  border-bottom: var(--rule);
+  border-bottom: 1px solid var(--s-line);
 }
 .faq-group {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(0, 1.8fr);
-  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.25fr);
   column-gap: var(--sp-5);
-  border-top: var(--rule);
 }
-.faq-items {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+.faq-group,
+.faq-item + .faq-item {
+  border-top: 1px solid var(--s-line);
 }
-.faq-group > h3 {
-  padding: var(--fold) 0;
-  color: var(--s-soft);
-  font-size: var(--t-3);
-  line-height: var(--l-0);
+.faq-item summary,
+.faq-subhead h3 {
+  padding-block: var(--sp-4);
+  line-height: var(--l-3);
   font-weight: var(--s-heavy);
 }
-.faq-group > .text-link {
-  justify-self: start;
-  align-self: start;
+.faq-subhead h3 {
+  font-size: var(--t-2);
+  color: var(--s-soft);
 }
-.faq-item {
-  position: relative;
+.faq-subhead a {
+  min-height: var(--s-target);
+  font-size: var(--t-2);
 }
-.faq-item + .faq-item {
-  border-top: var(--rule);
-}
-.faq-item > summary {
+.faq-item summary {
   gap: var(--sp-6);
-  padding: var(--fold) 0;
-  border-radius: var(--r-xs);
   color: var(--s-ink);
   font-size: var(--t-0);
-  line-height: var(--l-0);
-  font-weight: 500;
-  letter-spacing: var(--s-tracking);
 }
-.faq-item > summary:hover .faq-question {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.24em;
-}
-.faq-item .disclosure-icon {
-  color: var(--s-ink);
+.faq-item summary:is(:hover, :focus-visible) {
+  color: var(--s-blue);
 }
 .faq-answer {
-  max-width: min(540px, 100% - var(--sp-10));
+  max-width: min(var(--s-text), 100% - var(--sp-8));
   padding-bottom: var(--sp-5);
-}
-.faq-answer > p {
-  color: var(--s-soft);
-  font-size: var(--t-3);
+  font-size: var(--t-2);
   line-height: var(--l-3);
+  color: var(--s-soft);
   text-wrap: pretty;
 }
-.faq-agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  padding-top: var(--sp-3);
-}
-/* On the line under the answer, at the other end of it. It folds away with the answer. */
-.faq-reader {
-  position: absolute;
-  right: 0;
-  bottom: calc(-1 * var(--sp-1));
-  z-index: 1;
-  width: 52px;
-  pointer-events: none;
-  transform-origin: 50% 100%;
-}
-.faq-reader > .g-ghost {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.faq-item:not([open]) .faq-reader {
-  display: none;
-  scale: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .faq-item:not([open]) .faq-reader {
-    transition:
-      scale var(--d-fast) var(--s-swift),
-      display var(--d-fast) allow-discrete;
-  }
-}
-
 @media (max-width: 1023px) {
-  .faq-answer {
-    max-width: 540px;
+  .faq {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-10);
   }
-  .faq-reader {
-    display: none;
+  .faq .title {
+    max-width: none;
   }
 }
-/* What a few of them are about is a heading over them, and the ghost is on the first one's line. */
-@media (max-width: 743px) {
-  .faq-head {
-    position: relative;
-    display: block;
-    margin-bottom: var(--sp-7);
-  }
-  .faq-ghost {
-    position: absolute;
-    right: 0;
-    bottom: calc(-1 * (var(--sp-7) + var(--l-4) + var(--sp-3) + var(--reach)));
-    margin: 0;
-  }
-  .faq-list {
-    border-bottom: 0;
-  }
+@media (max-width: 680px) {
   .faq-group {
     display: block;
-    border-top: 0;
+    border-top: none;
   }
   .faq-group + .faq-group {
-    margin-top: var(--sp-10);
+    margin-top: var(--sp-8);
   }
-  .faq-group > h3 {
-    padding: 0 0 var(--sp-3);
+  .faq-subhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-1) var(--sp-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--sp-3);
+  }
+  .faq-subhead h3 {
+    padding: 0;
+    font-size: var(--t-5);
+    line-height: var(--l-5);
     color: var(--s-ink);
-    font-size: var(--t-4);
-    line-height: var(--l-4);
-    font-weight: var(--s-heavy);
-    letter-spacing: var(--s-tracking);
   }
   .faq-items {
-    border-block: var(--rule);
-  }
-  .faq-group > .text-link {
-    margin-top: var(--sp-4);
+    border-top: 1px solid var(--s-line);
   }
 }

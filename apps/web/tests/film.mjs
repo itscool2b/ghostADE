@@ -8,11 +8,23 @@ import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.
 /** Every shortcut remains a native link, including when there is no script. */
 export async function featureIndex(page) {
   const index = page.locator("#features");
-  assert.equal(await index.getByRole("heading", { level: 3 }).count(), 4);
+  assert.deepEqual(
+    await index
+      .locator(".feature-panel")
+      .evaluateAll((cards) =>
+        cards.map((card) => [card.hash, card.querySelector("h3").textContent.trim()]),
+      ),
+    ["worktrees", "memory", "tasks"].map((id) => [`#${id}`, FEATURE_NAMES[id]]),
+  );
   assert.equal(
     await index.getByRole("link", { name: "All features" }).getAttribute("href"),
     "/features",
   );
+  const summary = index.locator(".feature-tools summary");
+  const wasOpen = await index.locator(".feature-tools").evaluate(({ open }) => open);
+  if (!wasOpen) await summary.click();
+  await index.locator("li a").last().waitFor({ state: "visible" });
+  assert.equal(await index.locator(".feature-column h3").count(), 4);
   const links = await index
     .locator("li a")
     .evaluateAll((links) =>
@@ -28,6 +40,7 @@ export async function featureIndex(page) {
     Object.entries(FEATURE_NAMES).map(([id, label]) => [id, label, `/features#${id}`, true]),
   );
   assert.equal(await page.locator(".film").count(), 0, "the tour loads only on the features page");
+  if (!wasOpen) await summary.click();
 }
 
 /** The rail on a wide screen and the fold on a phone reach the same groups. */

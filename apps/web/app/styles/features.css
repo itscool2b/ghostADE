@@ -1,25 +1,206 @@
-/* The short index on the home page and its full catalogue at /features. */
+/* The three illustrated tools lead directly into the product guide. */
 .feature-index {
   margin-top: var(--s-section);
 }
 .feature-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-8);
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: clamp(var(--sp-8), 8.9vh, var(--sp-20));
 }
 .feature-head .text-link {
   min-height: var(--s-target);
 }
+.feature-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  height: clamp(456px, 64.5vh, 580px);
+  gap: var(--sp-5);
+}
+.feature-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: var(--sp-5);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-xs);
+  text-decoration: none;
+  container-type: inline-size;
+  transition: border-color var(--d-press) var(--s-swift);
+}
+.feature-panel:first-child {
+  grid-row: span 2;
+}
+.feature-panel:is(:hover, :focus-visible) {
+  border-color: var(--s-line-strong);
+}
+.feature-caption {
+  position: relative;
+  width: min(43%, 288px);
+}
+.feature-panel:first-child .feature-caption {
+  width: min(100%, 288px);
+}
+.feature-caption .arrow {
+  vertical-align: middle;
+  margin-left: var(--sp-1);
+  opacity: 0;
+}
+.feature-panel:where(:hover, :focus-visible) .arrow {
+  opacity: 1;
+}
+.feature-caption p {
+  color: var(--s-soft);
+  margin-top: calc(var(--sp-3) / 2);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: pretty;
+}
+
+/* Editor panes with different branches. Paths are shared across all three panes. */
+.trees-art {
+  position: absolute;
+  top: 2%;
+  left: 0;
+  width: 100%;
+  height: 77%;
+  color: var(--s-pale);
+}
+.tree-grid {
+  color: var(--s-line);
+}
+.tree-paper,
+.tree-tag {
+  fill: var(--s-bg);
+}
+.tree-layer:last-child {
+  color: var(--s-line-strong);
+}
+.tree-layer:last-child .tree-paper {
+  color: var(--s-soft);
+}
+.tree-code {
+  stroke: var(--s-faint);
+}
+.tree-layer:last-child :is(.tree-tag, .tree-code) {
+  stroke: var(--s-mark);
+}
+.tree-layer:last-child :is(circle, text) {
+  color: var(--s-blue);
+}
+.tree-layer text {
+  font-size: var(--t-2);
+  color: var(--s-faint);
+}
+
+/* Conversation on the right, outside the caption's column. */
+.memory-art {
+  display: grid;
+  gap: var(--sp-2);
+  position: absolute;
+  align-content: center;
+  top: var(--sp-4);
+  bottom: var(--sp-4);
+  right: var(--sp-5);
+  width: 50%;
+  color: var(--s-ink);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.memory-art > span {
+  justify-self: end;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-stage) var(--r-stage) var(--r-xs) var(--r-stage);
+  transform-origin: right bottom;
+}
+.memory-art > span:nth-child(even) {
+  justify-self: start;
+  border-radius: var(--r-stage) var(--r-stage) var(--r-stage) var(--r-xs);
+  transform-origin: left bottom;
+}
+.memory-art > span:nth-child(2) {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-2) var(--sp-2);
+  border: 0;
+  padding: 0;
+  color: var(--s-faint);
+}
+.memory-art .glyph,
+.memory-art code {
+  color: var(--s-blue);
+}
+
+/* A long set of background jobs, cropped on three sides. */
+.tasks-art {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 55%;
+  color: var(--s-line);
+}
+.tasks-art > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.task-result {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 23.5%;
+  aspect-ratio: 94 / 68;
+  left: 54%;
+  top: 42%;
+  background: var(--s-bg);
+  border: 1px solid var(--s-line-strong);
+  border-radius: var(--r-xs);
+  color: var(--s-soft);
+}
+.task-result .glyph {
+  grid-area: 1 / 1;
+  width: var(--sp-6);
+  height: var(--sp-6);
+  stroke-width: 1;
+}
+.task-result .glyph:last-child {
+  opacity: 0;
+  color: var(--s-mark);
+}
+
+/* Each column preserves the direct URLs of the previous home page. */
+.feature-tools {
+  margin-top: var(--sp-5);
+  border-block: 1px solid var(--s-line);
+}
+.feature-tools summary {
+  min-height: var(--sp-14);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: var(--s-heavy);
+}
+.feature-tools summary:is(:hover, :focus-visible) {
+  color: var(--s-blue);
+}
 .feature-columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-8) clamp(var(--sp-4), 3vw, var(--sp-12));
+  padding-block: var(--sp-4) var(--sp-5);
+  gap: var(--sp-6) clamp(var(--sp-4), 3vw, var(--sp-12));
 }
-.feature-column .heading {
-  margin-block: var(--sp-5) var(--sp-3);
+.feature-column h3 {
+  font-size: var(--t-4);
+  line-height: var(--l-4);
+  font-weight: var(--s-heavy);
+  margin-bottom: var(--sp-2);
 }
 .feature-column ul {
   list-style: none;
@@ -32,25 +213,191 @@
   gap: var(--sp-2);
   min-height: var(--s-target);
   color: var(--s-soft);
-  border-top: 1px solid var(--s-line);
   text-decoration: none;
-  font-size: var(--t-0);
-  line-height: var(--l-0);
-  transition:
-    color var(--d-fast) var(--s-swift),
-    border-color var(--d-press) var(--s-swift);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  transition: color var(--d-fast) var(--s-swift);
+}
+.feature-column a:is(:hover, :focus-visible, :target) {
+  color: var(--s-blue);
 }
 .feature-column a:target {
-  color: var(--s-blue);
-  border-color: var(--s-mark);
-}
-.feature-column a:is(:hover, :focus-visible) {
-  color: var(--s-ink);
-  border-color: var(--s-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 .feature-column .arrow {
   flex: none;
   color: var(--s-faint);
+}
+
+@container (max-width: 570px) {
+  .memory-art {
+    gap: var(--sp-1);
+    font-size: var(--t-1);
+    line-height: var(--l-1);
+  }
+  .memory-art > span {
+    padding: var(--sp-2) var(--sp-3);
+  }
+}
+@container (max-width: 475px) {
+  .memory-art {
+    top: var(--sp-4);
+    bottom: auto;
+    align-content: start;
+    width: 52%;
+  }
+  .memory-art > span:nth-child(n + 3) {
+    display: none;
+  }
+  .tasks-art {
+    width: 47%;
+  }
+  .task-result {
+    left: 26%;
+    width: 45%;
+    max-width: var(--sp-20);
+    top: 38%;
+  }
+  .feature-caption {
+    width: 50%;
+  }
+  .feature-caption .arrow {
+    display: none;
+  }
+}
+@media (max-height: 790px) {
+  .feature-head {
+    margin-bottom: var(--sp-8);
+  }
+  .memory-art > span {
+    padding-block: var(--sp-2);
+  }
+}
+@media (max-width: 820px) {
+  .feature-panels {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    height: auto;
+  }
+  .feature-panel {
+    min-height: clamp(212px, 48vw, 280px);
+  }
+  .feature-panel:first-child {
+    min-height: clamp(370px, 108vw, 560px);
+  }
+  .feature-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .feature-head {
+    margin-bottom: var(--sp-8);
+  }
+  .trees-art {
+    height: 69%;
+  }
+  .feature-column .arrow {
+    display: none;
+  }
+  .feature-panel:nth-child(2) .feature-caption {
+    width: min(100%, var(--sp-52));
+  }
+  .memory-art {
+    width: 69%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tree-layer {
+    transition: translate var(--d-rail) var(--s-glide);
+  }
+  .feature-panel:is(:hover, :focus-visible) .tree-layer:last-child {
+    translate: 0 -4%;
+  }
+  .feature-panel:is(:hover, :focus-visible) .tree-layer:nth-last-child(3) {
+    translate: 0 4%;
+  }
+  .feature-panel[data-revealed] .tree-layer {
+    animation: tree-enter var(--d-word) var(--s-glide) backwards;
+  }
+  .feature-panel[data-revealed] .tree-layer:nth-last-child(2) {
+    animation-delay: var(--d-down);
+  }
+  .feature-panel[data-revealed] .tree-layer:last-child {
+    animation-delay: calc(2 * var(--d-down));
+  }
+  .feature-panel[data-revealed] .tree-code {
+    stroke-dasharray: 1;
+    animation: feature-draw var(--d-arrive) var(--s-out) backwards;
+  }
+  .feature-panel[data-revealed] .memory-art > span {
+    animation: memory-enter var(--d-soft) var(--s-glide) backwards;
+  }
+  .feature-panel[data-revealed] .memory-art > span:nth-child(2) {
+    animation-delay: var(--d-fast);
+  }
+  .feature-panel[data-revealed] .memory-art > span:nth-child(3) {
+    animation-delay: var(--d-base);
+  }
+  .feature-panel[data-revealed] .memory-art > span:nth-child(4) {
+    animation-delay: var(--d-soft);
+  }
+  :where(.feature-panel:hover, .feature-panel:focus-visible) .memory-art .glyph {
+    animation: memory-enter var(--d-soft) var(--s-spring) backwards;
+  }
+  .feature-panel[data-revealed] .tasks-art > svg > g {
+    animation: task-arrive var(--d-slow) var(--s-glide) backwards;
+  }
+  .feature-panel[data-revealed] .tasks-art > svg > g:nth-of-type(even) {
+    animation-delay: var(--d-down);
+  }
+  :where(.feature-panel[data-revealed]) .task-result {
+    animation: memory-enter var(--d-swap) var(--s-expo) var(--d-press) backwards;
+  }
+  .task-result,
+  .task-result .glyph {
+    transition:
+      translate var(--d-swap) var(--s-out),
+      scale var(--d-swap) var(--s-out),
+      border-color var(--d-swap) var(--s-out),
+      opacity var(--d-press) var(--s-out);
+  }
+  .feature-panel:is(:hover, :focus-visible) .task-result {
+    border-color: var(--s-mark);
+    translate: 0 calc(-1 * var(--sp-2));
+  }
+  .feature-panel:is(:hover, :focus-visible) .task-result .glyph:first-child {
+    opacity: 0;
+    scale: 0.5;
+  }
+  .feature-panel:is(:hover, :focus-visible) .task-result .glyph:last-child {
+    opacity: 1;
+    scale: 1.16;
+  }
+  .feature-column a:is(:hover, :focus-visible) .arrow {
+    color: var(--s-blue);
+    transform: translateX(var(--sp-1));
+  }
+}
+@keyframes tree-enter {
+  from {
+    opacity: 0;
+    transform: translateY(15%);
+  }
+}
+@keyframes memory-enter {
+  from {
+    opacity: 0;
+    scale: 0.65;
+    translate: 0 var(--sp-2);
+  }
+}
+@keyframes task-arrive {
+  from {
+    opacity: 0;
+    translate: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-8));
+  }
 }
 
 /* Each diagram has the same axis. Only its blue paths move. */
@@ -101,59 +448,14 @@
     align-items: center;
   }
 }
-@media (max-width: 900px) {
-  .feature-columns {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .feature-column .feature-diagram {
-    max-height: var(--sp-24);
-  }
-}
-@media (max-width: 560px) {
-  .feature-head {
-    margin-bottom: var(--sp-4);
-  }
-  .feature-column .heading {
-    margin-block: var(--sp-3) var(--sp-2);
-    font-size: var(--t-5);
-    line-height: var(--l-5);
-  }
-  .feature-column a {
-    font-size: var(--t-3);
-    line-height: var(--l-3);
-    text-wrap: balance;
-  }
-}
-@media (max-width: 440px) {
-  .feature-column .arrow {
-    display: none;
-  }
-}
-@media (max-width: 440px) and (max-height: 740px) {
-  .feature-columns {
-    row-gap: var(--sp-5);
-  }
-  .feature-column .heading {
-    margin-block: var(--sp-2) var(--sp-1);
-  }
-}
+
 @media (prefers-reduced-motion: no-preference) {
-  .feature-column a:is(:hover, :focus-visible) .arrow {
-    color: var(--s-blue);
-    transform: translateX(var(--sp-1));
-  }
   .feature-diagram[data-revealed] .route-ink {
     stroke-dasharray: 1;
     animation: feature-draw var(--d-word) var(--s-glide) backwards;
   }
-  .feature-column:is(:hover, :focus-within) .route-light {
-    animation: feature-trace var(--d-word) var(--s-out);
-  }
   .feature-diagram[data-revealed] .route-wave {
     animation: feature-grow var(--d-rail) var(--s-glide) calc(var(--n) * var(--s-roll)) backwards;
-  }
-  .feature-column:is(:hover, :focus-within) .route-wave {
-    animation: feature-sound var(--d-rail) var(--s-glide) calc(var(--n) * var(--s-roll)) forwards;
   }
 }
 @keyframes feature-draw {
@@ -161,31 +463,20 @@
     stroke-dashoffset: 1;
   }
 }
-@keyframes feature-trace {
-  to {
-    stroke-dashoffset: -1.13;
-  }
-}
 @keyframes feature-grow {
   from {
     scale: 1 0.15;
   }
 }
-@keyframes feature-sound {
-  40% {
-    scale: 1 0.35;
-  }
-  70% {
-    scale: 1 1.12;
-  }
-}
 @media (forced-colors: active) {
-  .feature-diagram {
+  .feature-diagram,
+  .trees-art,
+  .memory-art,
+  .tasks-art {
     background: var(--s-bg);
     forced-color-adjust: none;
   }
   .feature-column a:target {
-    border-color: Highlight;
-    text-decoration: underline;
+    color: Highlight;
   }
 }
