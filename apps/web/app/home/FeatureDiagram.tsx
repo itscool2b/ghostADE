@@ -53,7 +53,7 @@ const DIAGRAMS = {
       {[20, 48, 76].map((y) => (
         <g key={y} transform={`translate(154 ${y})`}>
           <rect className="route-node" x="-16" y="-9" width="32" height="18" rx="5" />
-          <path className="route-ink" d={y === 20 ? "M-5 0l3 3 6-6" : "M-5 0H5"} />
+          <path className="route-ink" pathLength="1" d={y === 20 ? "M-5 0l3 3 6-6" : "M-5 0H5"} />
         </g>
       ))}
     </>

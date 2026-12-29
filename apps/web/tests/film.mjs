@@ -65,6 +65,7 @@ export async function featureGroups(page) {
     await menu.locator("summary").click();
   }
   const nav = page.getByRole("navigation", { name: "Feature groups" });
+  await nav.waitFor({ state: "visible" });
   assert.deepEqual(
     await nav.locator("a").evaluateAll((links) => links.map(({ hash }) => hash)),
     ids.map((id) => `#${id}`),
