@@ -59,6 +59,30 @@ describe("appearance preferences", () => {
     expect(localStorage.setItem).toHaveBeenCalledWith("auracode.preview.appearance", "light");
   });
 
+  it("gives a fixture page of its own the look its address names, and only while Ghost is built", async () => {
+    for (const [dev, worn] of [
+      [true, "dark"],
+      [false, "light"],
+    ] as const) {
+      vi.resetModules();
+      vi.stubEnv("DEV", dev);
+      const os = system(false);
+      const localStorage = { getItem: vi.fn(() => null), setItem: vi.fn() };
+      const root: { dataset: Record<string, string>; style: object } = { dataset: {}, style: {} };
+      // No `preview` in it: scripts/fixtures/*.html are pages of their own.
+      vi.stubGlobal("window", {
+        location: { search: "?case=normal&theme=dark" },
+        localStorage,
+        matchMedia: () => os.media,
+      });
+      vi.stubGlobal("document", { documentElement: root });
+      const appearance = await import("./appearance");
+      appearance.initializeAppearance();
+      expect(root.dataset.theme).toBe(worn);
+      expect(localStorage.getItem).not.toHaveBeenCalled();
+    }
+  });
+
   it("opens white on a dark computer, and never takes a look from browser storage", async () => {
     vi.resetModules();
     const os = system(true);
