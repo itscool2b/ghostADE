@@ -4,7 +4,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 
 - Who decided what, and when, is one line each in [The owner's rulings](#the-owners-rulings).
 - What was read in other products, and what was taken from each, is in [reference-audit.md](reference-audit.md); what no longer sets anything is in [reference-history.md](reference-history.md).
-- The current review records cover [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
+- The current review records cover [the clean look](checkpoint-2026-12-29-clean.md), [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
 - The checklist for something new is in [developing-in-ghost.md](../developing-in-ghost.md), "Looks".
 
 ## The look in short
