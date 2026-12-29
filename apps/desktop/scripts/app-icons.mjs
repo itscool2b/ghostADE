@@ -59,10 +59,10 @@ function menuBar() {
 }
 
 /**
- * The installer's side: a ghost that comes up from the foot of its panel, its whole cap in it, under
- * the name. The installer scales a bitmap by leaving out rows and columns, so this one is three times the size it is shown
- * at on a plain screen, and each of its pixels is the mean of the nine around it: whichever are left,
- * its edges stay smooth.
+ * The installer's side: a ghost that comes up from the foot of its panel, with its whole cap in it,
+ * under the name. The installer scales a bitmap by leaving out rows and columns, so this one is three
+ * times the size it is shown at on a plain screen, and each of its pixels is the mean of the nine
+ * around it: whichever are left, its edges stay smooth.
  */
 function installer() {
   const scale = 3;

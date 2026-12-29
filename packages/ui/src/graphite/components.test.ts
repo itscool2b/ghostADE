@@ -72,14 +72,14 @@ describe("server rendering", () => {
     expect(line).toContain("g-ghost g-ghost-line");
   });
 
-  it("letters the wordmark as the sheet does, over the same words as text, in its proportions", () => {
+  it("letters the wordmark as the sheet does, over the same words as text, beside the ghost", () => {
     const html = renderToString(createElement(Wordmark, { size: 16 }));
     expect(html).toContain(`<path d="${WORDMARK_PATH}"`);
     expect(html).toContain("<span>Ghost ADE</span>");
     expect(html).not.toContain("aria-label");
     expect(html).toContain("font-size:16px");
-    expect(html).toContain('width="31"');
-    expect(renderToString(createElement(Wordmark, { size: 32 }))).toContain('width="62"');
+    expect(html).toContain('width="32"');
+    expect(renderToString(createElement(Wordmark, { size: 32 }))).toContain('width="65"');
     // Alone, the lettering is as large as the text around it, unless it is given a size.
     const words = renderToString(createElement(Wordmark, { mark: false }));
     expect(words).not.toContain("g-logo");
@@ -88,7 +88,7 @@ describe("server rendering", () => {
     // Stacked, the ghost is larger and stands over the words.
     const stacked = renderToString(createElement(Wordmark, { size: 20, stacked: true }));
     expect(stacked).toContain('data-stacked="true"');
-    expect(stacked).toContain('width="59"');
+    expect(stacked).toContain('width="62"');
   });
 
   it("renders status dots as circles and live ones as the loader", () => {
