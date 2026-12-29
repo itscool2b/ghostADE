@@ -1,4 +1,5 @@
 import type reel from "../film.json";
+import type { GlyphName } from "./Glyph";
 
 /**
  * What happens in the film (Film.tsx): one working day in the app, in eight chapters that follow
@@ -58,6 +59,7 @@ export interface Moment {
 export interface Chapter {
   readonly name: string;
   readonly label: string;
+  readonly icon: GlyphName;
   readonly title: string;
   readonly copy: string;
   /** What its picture shows, for whoever cannot see it. */
@@ -142,8 +144,9 @@ export const CHAPTERS = [
   {
     name: "window",
     label: "Window",
+    icon: "panel",
     title: "Keep it all in view.",
-    copy: "Your chats, the answer and the terminal share one window.",
+    copy: "Your chats and terminal share one window.",
     alt: "Ghost’s window: chats grouped by project, an answer from Claude Code and a development server running below it.",
     base: ["side", "chat"],
     moments: [
@@ -161,6 +164,7 @@ export const CHAPTERS = [
   {
     name: "browser",
     label: "Browser",
+    icon: "globe",
     title: "Point to a change.",
     copy: "Annotate sends the agent your note, screenshot and HTML.",
     alt: "Ghost’s Annotate tool on Cadence, an audio editor. The note on its Download button asks to show the size under it, with the version.",
@@ -202,8 +206,9 @@ export const CHAPTERS = [
   {
     name: "terminal",
     label: "Terminal",
-    title: "Run the fix.",
-    copy: "Start a server or run tests in the terminal below your chat.",
+    icon: "terminal",
+    title: "Test the fix.",
+    copy: "Start a server or run tests below your chat.",
     alt: "The page shows the version and the size under its Download button, and the tests have passed in the terminal below the chat.",
     base: ["side", "terminal-beside", "page", "annotating", "sent", "read"],
     moments: [
@@ -232,8 +237,9 @@ export const CHAPTERS = [
   {
     name: "changes",
     label: "Diffs",
-    title: "Check the diff.",
-    copy: "Comment on any line. Undo the changes you don’t want.",
+    icon: "changes",
+    title: "Review each line.",
+    copy: "Leave a comment or undo a change.",
     alt: "The changes to Download.tsx beside the chat, with a comment on line 7 that asks to round the size to whole megabytes.",
     base: ["side", "page", "annotating", "version", "answered", "tests-ended"],
     moments: [
@@ -274,8 +280,9 @@ export const CHAPTERS = [
   {
     name: "project",
     label: "Project",
-    title: "See the whole project.",
-    copy: "Time worked, lines changed and tokens across its chats.",
+    icon: "folder",
+    title: "Track your project.",
+    copy: "Compare time, lines changed and tokens across chats.",
     alt: "A project’s page shows its chats, turns, time worked, lines changed, tokens and activity over the last 30 days.",
     base: REVIEWED,
     moments: [
@@ -290,6 +297,7 @@ export const CHAPTERS = [
   {
     name: "environment",
     label: "Variables",
+    icon: "key",
     title: "Set a variable once.",
     copy: "Every chat in the project gets it, with no restart.",
     alt: "The project’s Variables tab shows its variables, including one masked secret and the one that has just been added.",
@@ -329,8 +337,9 @@ export const CHAPTERS = [
   {
     name: "dashboard",
     label: "Dashboard",
-    title: "See all your chats.",
-    copy: "See who’s working and who needs your input.",
+    icon: "board",
+    title: "Check every chat.",
+    copy: "See which agents are working and which need you.",
     alt: "The dashboard shows chats by status and a year of changes made by agents.",
     base: [...REVIEWED, "added"],
     moments: [
@@ -375,8 +384,9 @@ export const CHAPTERS = [
     // Preserve the original chapter ID used by links and script-free selectors.
     name: "appearance",
     label: "Search",
+    icon: "search",
     title: "Find a command.",
-    copy: "Type “new chat” in search to start a conversation with another agent.",
+    copy: "Search for “new chat” to choose another agent.",
     alt: "A new chat with the agent chooser open. The available agents appear below a search field.",
     base: [...REVIEWED, "dashboard", "dashboard-row"],
     moments: [
