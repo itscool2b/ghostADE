@@ -547,13 +547,16 @@ impl ChatStore {
             recovered: recovered_rx,
         });
         if config.background {
-            let shared = || Arc::clone(&store.shared);
-            store.rt.spawn(merge::run(Arc::downgrade(&store), shared()));
-            store
-                .rt
-                .spawn(upkeep::run(Arc::downgrade(&store), shared()));
+            store.begin_passes();
         }
         Ok(store)
+    }
+
+    /// Starts what the store does by itself beside the writer: merging finished turns, tidying up.
+    fn begin_passes(self: &Arc<Self>) {
+        let shared = || Arc::clone(&self.shared);
+        self.rt.spawn(merge::run(Arc::downgrade(self), shared()));
+        self.rt.spawn(upkeep::run(Arc::downgrade(self), shared()));
     }
 
     /// Whether saving runs, is paused (with how much is unsaved), or failed.

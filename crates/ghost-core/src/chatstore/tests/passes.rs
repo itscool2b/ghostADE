@@ -423,7 +423,14 @@ fn years(store: &Store, rows: u32) -> [String; 2] {
 /// of work. Returns the most steps SQLite took for one piece of each kind of work in the line.
 async fn costs(rows: u32) -> BTreeMap<&'static str, queries::Cost> {
     let mut chats = None;
-    let fixture = start_in(tempfile::tempdir().expect("tempdir"), AT_ONCE, |store| {
+    // What opening and reading a chat costs goes by whether its long turn was merged by then. The
+    // passes come to that at a moment of their own, so they begin once it was read: unmerged, which
+    // costs the most, in every store.
+    let later = WriterConfig {
+        background: false,
+        ..AT_ONCE
+    };
+    let fixture = start_in(tempfile::tempdir().expect("tempdir"), later, |store| {
         chats = Some(years(store, rows));
     });
     let [open, old] = chats.expect("chats");
@@ -459,6 +466,9 @@ async fn costs(rows: u32) -> BTreeMap<&'static str, queries::Cost> {
         .expect("scroll up");
     let found = store.search("word000007".into(), false).await;
     assert!(!found.expect("search").chats.is_empty());
+    store.begin_passes();
+    let indexes = Work::Request(Request::EnsureIndexes);
+    store.shared.push(indexes, None);
     let begun = TurnRow {
         continuation_prefix: None,
         checkpoint_ref: None,
