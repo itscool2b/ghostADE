@@ -592,6 +592,8 @@ async function followEcosystem(page) {
     for (let i = 0; i < count; i++) {
       const selected = section.querySelectorAll('.eco-key[aria-pressed="true"]');
       if (selected.length !== 1) throw new Error(`Step ${i} has ${selected.length} keys selected`);
+      const trails = section.querySelectorAll(".eco-trail");
+      if (trails.length !== 1) throw new Error(`Step ${i} has ${trails.length} paths on screen`);
       steps.push([selected[0].dataset.feature, section.querySelector(".eco-detail a").hash]);
       section.querySelector(".eco-next").click();
       await new Promise(requestAnimationFrame);
@@ -626,6 +628,11 @@ async function ecosystem(page) {
     0,
     "the keys stay still under reduced motion",
   );
+  const drawings = await keys.evaluateAll((buttons) =>
+    buttons.map((button) => button.querySelector(".eco-glyph path")?.getAttribute("d")),
+  );
+  assert.ok(drawings.every(Boolean), "each feature has an icon");
+  assert.equal(new Set(drawings).size, ecosystemIds.length, "each key has a distinct drawing");
   const groups = page.locator(".eco-group");
   assert.equal(await groups.count(), GROUPS.length);
   for (const [i, group] of GROUPS.entries()) {
@@ -667,6 +674,13 @@ async function tapEcosystem(page) {
   await featureSelected(page, "browser");
   await page.locator(".eco-next").tap();
   await featureSelected(page, "annotate");
+  const picker = page.getByRole("combobox", { name: "Pick a feature" });
+  assert.deepEqual(
+    await picker.locator("option").evaluateAll((options) => options.map((item) => item.value)),
+    ecosystemIds,
+  );
+  await picker.selectOption("remote-chat");
+  await featureSelected(page, "remote-chat");
   await toTop(page);
 }
 
@@ -689,7 +703,10 @@ async function still({ open, base, name }) {
   await page.goto(base);
   await ready(page);
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
-  assert.equal(await page.getByLabel("Appearance").count(), 0);
+  // The Appearance key explains the desktop preference. The site has no theme switch.
+  const appearance = page.getByLabel("Appearance");
+  assert.equal(await appearance.count(), 1);
+  assert.equal(await appearance.getAttribute("data-feature"), "colorways");
   assert.equal(await pageColour(page), PAGE);
   await checkOpening(page);
   await checkBar(page);

@@ -50,7 +50,7 @@ export async function fieldsBlue(page) {
   const surface = await page
     .locator("#subscriptions")
     .evaluate((section) => getComputedStyle(section).backgroundColor);
-  assert.equal(surface, "rgb(255, 255, 255)", "the agent gallery stays on white");
+  assert.equal(surface, "rgb(255, 255, 255)", "the feature keyboard stays on white");
 }
 
 /**

@@ -1,294 +1,597 @@
-/* A single spread of nine prints. Its outer edges stay inside the page at desktop
-   widths. Phones show the front and two neighboring prints, with the same controls. */
+/* The board and its printed legends share a 960 by 610 drawing space.
+   The faces are wide diamonds. The hit regions follow the same projection. */
 .plans {
   background: var(--s-bg);
-  color: var(--s-ink);
-  padding-block: clamp(var(--sp-12), 9svh, var(--sp-24)) clamp(var(--sp-12), 8svh, var(--sp-24));
   border-block: 1px solid var(--s-line);
+  padding-block: clamp(var(--sp-10), 7svh, var(--sp-20)) var(--sp-6);
   overflow: clip;
 }
-.plans-copy {
+.ecosystem {
   display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: var(--sp-4);
-  text-wrap: balance;
+  grid-template-columns: clamp(310px, 28%, 388px) minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr auto;
+  column-gap: clamp(var(--sp-8), 5vw, var(--sp-24));
 }
-.plans-copy .title {
-  text-wrap: balance;
+.eco-heading {
+  grid-area: 1 / 1;
+  align-self: end;
 }
-.plans-copy p {
-  max-width: 48ch;
+.eco-heading p {
+  margin-top: var(--sp-5);
   font-size: var(--t-4);
   line-height: var(--l-4);
   color: var(--s-soft);
+  text-wrap: pretty;
+  max-width: 39ch;
 }
-.plans-gallery {
-  --pass-width: clamp(206px, min(17.5vw, 31svh), 296px);
-  --pass-height: calc(var(--pass-width) * 1.34);
-  --stride: min(54%, 9.3vw);
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-  margin-top: clamp(var(--sp-8), 6svh, var(--sp-16));
+.eco-explore {
+  grid-area: 2 / 1;
+  align-self: start;
+  border-top: 1px solid var(--s-line);
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-6);
 }
-.pass-fan {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  align-items: start;
-  justify-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  height: calc(var(--pass-height) * 1.25);
-  touch-action: pan-y pinch-zoom;
-  user-select: none;
+.eco-detail {
+  min-height: 132px;
 }
-.pass-slot {
-  grid-area: 1 / 1;
-  width: var(--pass-width);
-  height: var(--pass-height);
-  --position: var(--slot);
-  --depth: var(--distance);
-  z-index: calc(5 - var(--distance));
-  transform: translate(
-      calc(var(--position) * var(--stride)),
-      calc(5% * var(--depth) + .7% * var(--depth) * var(--depth))
-    )
-    rotate(calc(5.4deg * var(--position))) scale(calc(1 - var(--depth) * 0.041));
-}
-.agent-pass {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--r-stage);
-  background: var(--s-raised);
-  box-shadow: var(--s-paper);
-  overflow: hidden;
-  color: var(--s-ink);
-}
-.pass-slot[data-slot="0"] .agent-pass {
-  box-shadow: var(--m-float);
-}
-.pass-print {
-  height: 100%;
-  display: grid;
-  grid-template-rows: 1fr auto 1fr;
-  align-items: center;
-  pointer-events: none;
-}
-.pass-signature {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding-inline: 9%;
+.eco-detail h3 {
   font-size: var(--t-5);
+  line-height: var(--l-5);
+  letter-spacing: var(--s-tracking-6);
   font-weight: var(--s-heavy);
-  letter-spacing: var(--s-tracking-7);
 }
-.pass-signature svg {
-  width: 14%;
-  height: auto;
-  aspect-ratio: 1;
-  flex-shrink: 0;
-  filter: grayscale(1) brightness(0.22);
+.eco-detail a {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  position: relative;
 }
-.pass-slot[data-side="1"] .pass-signature {
-  flex-direction: row-reverse;
-}
-.pass-slot:not([data-slot="0"]) :is(.pass-signature span, .pass-account) {
-  visibility: hidden;
-}
-.pass-account {
-  padding-inline: 9% 22%;
-  font-size: var(--t-2);
-  color: var(--s-soft);
-}
-.pass-art {
-  width: 100%;
-  display: block;
-  overflow: visible;
-}
-.pass-hit {
-  display: none;
+.eco-detail a::after {
   position: absolute;
-  inset: 0;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: var(--s-faint);
-  cursor: pointer;
-  border-radius: inherit;
-}
-html.js .pass-hit {
-  display: block;
-}
-.pass-slot[data-side="-1"] .pass-hit {
-  right: 53%;
-}
-.pass-slot[data-side="1"] .pass-hit {
-  left: 53%;
-}
-.pass-hit .glyph {
-  position: absolute;
-  top: 90.6%;
-  right: 9%;
+  content: "";
+  top: 50%;
+  height: var(--s-target);
   translate: 0 -50%;
+  inset-inline: 0;
 }
-.pass-hit:hover {
-  color: var(--s-ink);
+.eco-detail a:hover,
+.eco-all:hover {
+  color: var(--s-blue);
 }
-.pass-hit:focus-visible {
-  outline-offset: calc(-1 * var(--sp-1));
+.eco-detail p {
+  margin-top: var(--sp-2);
+  color: var(--s-soft);
+  line-height: var(--l-3);
+  font-size: var(--t-3);
+  text-wrap: pretty;
 }
-.pass-controls,
-.pass-controls button,
-.pass-controls a {
+.eco-actions,
+.eco-actions button,
+.eco-group {
   display: flex;
   align-items: center;
-  justify-content: center;
 }
-.pass-controls {
-  position: relative;
-  gap: var(--sp-3);
-  margin: var(--sp-3) auto 0;
-}
-.pass-controls button {
-  width: var(--s-target);
-  height: var(--s-target);
-  background: var(--s-bg);
-  border-radius: var(--r-pill);
-  border: 1px solid var(--s-line);
-  padding: 0;
+.eco-actions button,
+.eco-group {
   color: var(--s-ink);
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  min-height: var(--s-target);
   cursor: pointer;
+  gap: var(--sp-2);
 }
-.pass-controls button:hover {
+.eco-actions {
+  gap: var(--sp-3);
+}
+.eco-actions button {
+  border: 1px solid var(--s-rim);
+  border-radius: var(--r-pill);
+  justify-content: center;
+  font-weight: var(--s-heavy);
+}
+.eco-actions button:hover {
   background: var(--s-stage);
   border-color: var(--s-pale);
 }
-.pass-controls a {
-  gap: var(--sp-2);
-  min-height: var(--s-target);
-  width: 196px;
-  font-weight: var(--s-heavy);
-  text-decoration: none;
+.eco-actions .eco-prev {
+  flex: 0 0 var(--s-target);
+}
+.eco-actions .eco-next {
+  padding: var(--sp-2) var(--sp-4);
+  text-align: left;
+}
+.eco-next span {
+  color: var(--s-faint);
+  font-weight: 400;
+}
+.eco-actions .glyph {
+  flex-shrink: 0;
+}
+.eco-groups {
+  grid-column: 1 / -1;
+  margin-top: var(--sp-10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  border-top: 1px solid var(--s-line);
+}
+.eco-group,
+.eco-all {
+  min-height: var(--sp-16);
+  position: relative;
+  color: var(--s-faint);
+  white-space: nowrap;
+}
+.eco-group span {
+  font-size: var(--t-1);
+  color: var(--s-faint);
+  font-variant-numeric: tabular-nums;
+}
+.eco-group[aria-pressed="true"],
+.eco-group:hover {
   color: var(--s-ink);
 }
-.pass-controls a:hover {
-  color: var(--s-blue);
+.eco-group[aria-pressed="true"] {
+  font-weight: var(--s-heavy);
 }
-@media (max-width: 959px) {
-  .plans-gallery {
-    --stride: 54%;
-  }
+.eco-group::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--s-mark);
+  scale: 0 1;
 }
-@media (max-width: 640px) {
-  .plans-gallery {
-    --pass-width: clamp(198px, 54vw, 232px);
-    --stride: min(55%, 26vw);
-  }
-  .pass-slot:not([data-slot="0"]) .pass-signature {
-    padding-inline: 25%;
-  }
-  .pass-slot:not([data-slot="0"]) .pass-signature svg {
-    width: 22%;
-  }
-  .pass-fan {
-    height: calc(var(--pass-height) * 1.21);
-  }
-  .plans-copy p {
-    font-size: var(--t-0);
-    line-height: var(--l-0);
-  }
-  .pass-controls {
-    gap: var(--sp-1);
-  }
+.eco-group[aria-pressed="true"]::before {
+  scale: 1;
 }
-@media (max-width: 640px) and (max-height: 720px) {
-  .plans {
-    padding-block: var(--sp-6);
-  }
-  .plans-copy {
-    gap: var(--sp-2);
-  }
-  .plans-gallery {
-    margin-top: var(--sp-6);
-  }
-  .pass-fan {
-    height: calc(var(--pass-height) * 1.1);
-  }
+.eco-board {
+  --key-edge: var(--m-rim-strong);
+  --key-face: var(--s-bg);
+  --key-wall: var(--m-line);
+  --key-side: var(--m-line-faint);
+  --key-line: var(--s-soft);
+  grid-area: 1 / 2 / 3 / 3;
+  width: min(100%, 110svh, 1040px);
+  align-self: center;
+  justify-self: center;
+  position: relative;
+  aspect-ratio: 960 / 610;
+  min-height: 365px;
+  isolation: isolate;
+  user-select: none;
+}
+.eco-key,
+.eco-center {
+  position: absolute;
+  width: 10.41667%;
+  height: 12.132%;
+  padding: 0;
+  border: none;
+  background: none;
+  translate: -50% -38.5%;
+  color: var(--key-line);
+  z-index: var(--depth);
+  pointer-events: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.eco-key::after,
+.eco-replay {
+  position: absolute;
+  content: "";
+  inset: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  clip-path: polygon(0 37%, 50% 0, 100% 37%, 100% 58%, 50% 97%, 0 58%);
+}
+.eco-shell,
+.eco-tile,
+.eco-trail {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.eco-tile {
+  translate: 0 var(--lift, 0);
+  transform-origin: 50% 38.5%;
+}
+.eco-glyph {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: 50%;
+  top: 38.5%;
+  width: 33%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) matrix(0.84, 0.47, -0.84, 0.47, 0, 0);
+}
+.eco-glyph svg {
+  width: 100%;
+  height: auto;
+}
+.eco-key[data-family] {
+  --key-face: var(--s-chosen);
+  --key-line: var(--s-blue);
+  --lift: -7%;
+}
+.eco-key[data-next] {
+  --key-edge: var(--s-ghost);
+  --key-wall: var(--s-ghost);
+  --key-side: var(--s-chosen);
+  --key-line: var(--s-blue);
+  --lift: -14%;
+}
+.eco-key[aria-pressed="true"] {
+  --key-face: var(--s-mark);
+  --key-side: var(--s-blue);
+  --key-wall: var(--s-blue);
+  --key-line: var(--s-on-primary);
+  --lift: -22%;
+}
+.eco-key:is(:hover, :focus-visible) {
+  --key-edge: var(--s-focus);
+  --lift: -24%;
+}
+.eco-key:focus-visible {
+  outline: none;
+  --key-edge: var(--s-ink);
+}
+.eco-key:active {
+  --lift: 2%;
+}
+.eco-center {
+  left: 50%;
+  top: 52%;
+  width: 32.5%;
+  height: 37.85%;
+  z-index: 10;
+  --key-wall: var(--s-ghost);
+  --key-side: var(--s-chosen);
+  --key-edge: var(--m-rim);
+}
+.eco-center .eco-shell {
+  height: 95%;
+  top: 1%;
+}
+.eco-center .g-ghost {
+  width: 29%;
+  position: absolute;
+  top: 37%;
+  left: 50%;
+  translate: -50% -50%;
+}
+.eco-replay {
+  display: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--s-soft);
+}
+.eco-replay .glyph {
+  position: absolute;
+  left: 75%;
+  top: 35%;
+  width: 6%;
+  height: auto;
+  opacity: 0;
+}
+.eco-replay:is(:focus-visible, :hover) .glyph {
+  opacity: 1;
+}
+.eco-center:has(:focus-visible) {
+  --key-edge: var(--s-focus);
+}
+.eco-trail {
+  z-index: 22;
+  fill: var(--s-blue);
+  stroke: var(--s-bg);
+  stroke-width: 2;
+}
+.eco-trail path {
+  stroke: var(--s-mark);
+  stroke-width: 2;
+  fill: none;
+}
+.eco-label {
+  position: absolute;
+  z-index: 23;
+  pointer-events: none;
+  translate: -50% -100%;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  font-weight: var(--s-heavy);
+  background: var(--s-bg);
+  box-shadow: var(--s-paper);
+  border-radius: var(--r);
+  padding: var(--sp-2) var(--sp-3);
+  white-space: nowrap;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pass-slot {
-    transition: transform var(--d-rail) var(--s-glide);
+  html.js .eco-replay {
+    display: block;
   }
-  .pass-slot[data-slot="0"] :is(.pass-signature span, .pass-account) {
-    animation: pass-ink var(--d-soft) var(--s-out);
+  .eco-tile {
+    transition:
+      translate var(--d-swap) var(--s-spring),
+      color var(--d-press);
   }
-  @keyframes pass-ink {
+  .eco-group::before,
+  .eco-replay .glyph {
+    transition:
+      scale var(--d-swap) var(--s-out),
+      opacity var(--d-press);
+  }
+  .eco-center .g-ghost {
+    transition: rotate var(--d-swap) var(--s-spring);
+  }
+  .eco-center:has(:hover) .g-ghost {
+    rotate: -9deg;
+  }
+  .eco-actions button {
+    transition:
+      scale var(--d-press) var(--s-press),
+      background var(--d-fast);
+  }
+  .eco-actions button:active {
+    scale: 0.96;
+  }
+  @keyframes eco-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes eco-send {
+    0% {
+      stroke-dashoffset: 0.06;
+      opacity: 0;
+    }
+    14%,
+    76% {
+      opacity: 1;
+    }
+    100% {
+      stroke-dashoffset: -1;
+      opacity: 0;
+    }
+  }
+  .eco-trail path {
+    stroke-dasharray: 1;
+    animation: eco-draw var(--d-rail) var(--s-glide) both;
+  }
+  .eco-trail .eco-signal {
+    stroke: var(--s-blue);
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 0.055 1;
+    animation: eco-send 1800ms var(--s-draw) 2 both;
+  }
+  .eco-label {
+    animation: eco-appear var(--d-base) var(--s-out) both;
+  }
+  .eco-board[data-waiting] :is(.eco-tile, .eco-label, .eco-trail) {
+    animation: none;
+    opacity: 0;
+  }
+  .eco-board[data-busy] .eco-tile {
+    animation: eco-assemble 780ms var(--s-out) var(--delay) both;
+  }
+  .eco-board[data-busy] .eco-center {
+    animation: eco-bounce 740ms var(--s-out) both;
+  }
+  .eco-board[data-busy] :is(.eco-trail, .eco-label) {
+    animation: eco-appear var(--d-swap) var(--s-out) 1350ms both;
+  }
+  .eco-board[data-busy] .eco-trail path {
+    animation-delay: 1350ms;
+  }
+  @keyframes eco-bounce {
+    0% {
+      transform: translateY(18%) scale(0.75);
+    }
+    44% {
+      transform: translateY(-15%) scale(1.07);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes eco-assemble {
+    0% {
+      opacity: 0;
+      transform: translate(calc(var(--u) * .88%), calc(var(--v) * .88% - 50%)) scale(0.24);
+    }
+    14% {
+      opacity: 1;
+    }
+    65% {
+      opacity: 1;
+      transform: translate(calc(var(--u) * -.035%), calc(var(--v) * -.035% - 26%)) scale(1.02);
+    }
+    84% {
+      transform: translate(0, 4%) scale(1);
+    }
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes eco-appear {
     from {
       opacity: 0;
-      translate: 0 var(--sp-1);
+      transform: translateY(var(--sp-2));
     }
     to {
       opacity: 1;
-      translate: none;
+      transform: none;
     }
   }
-  .agent-pass {
-    transition:
-      translate var(--d-swap) var(--s-spring),
-      box-shadow var(--d-base) var(--s-swift);
+}
+.eco-choose {
+  display: none;
+}
+@media (min-width: 840px) and (max-height: 800px) {
+  .plans {
+    padding-block: var(--sp-4) var(--sp-2);
   }
-  .pass-hit .glyph {
-    transition: rotate var(--d-swap) var(--s-out);
+  .eco-groups {
+    margin-top: var(--sp-4);
   }
-  .pass-controls button,
-  .pass-controls a .glyph {
-    transition:
-      translate var(--d-press) var(--s-out),
-      scale var(--d-press) var(--s-press),
-      background var(--d-press);
+  .eco-board {
+    width: min(100%, 104svh);
   }
-  .pass-fan[data-dragging] .pass-slot {
-    transition: none;
-    --position: calc(var(--slot) + var(--pull));
-    --depth: max(var(--position), calc(-1 * var(--position)));
+  .eco-group,
+  .eco-all {
+    min-height: var(--sp-12);
   }
-  .pass-hit:hover .glyph {
-    rotate: -55deg;
-  }
-  .pass-controls a:hover .glyph {
-    translate: var(--sp-1) 0;
-  }
-  .pass-controls button:active {
-    scale: 0.93;
+  .eco-explore {
+    margin-top: var(--sp-6);
+    padding-top: var(--sp-5);
   }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .pass-fan:not([data-dealing], [data-dragging])
-    .pass-slot:not([data-slot="0"]):has(.pass-hit:hover)
-    .agent-pass {
-    translate: 0 -8%;
+@media (max-width: 1150px) {
+  .eco-groups {
+    gap: var(--sp-3);
+  }
+  .eco-group {
+    gap: var(--sp-1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  html.js .pass-slot[data-slot="0"] .pass-hit {
+@media (max-width: 1023px) {
+  .eco-groups {
+    justify-content: space-between;
+  }
+  .eco-group {
     display: none;
+  }
+  .eco-choose {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: var(--s-target);
+    border-radius: var(--r);
+  }
+  .eco-choose select {
+    cursor: pointer;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    font-size: var(--t-4);
+  }
+  .eco-choose:focus-within {
+    outline: 2px solid var(--s-focus);
+  }
+  .eco-all {
+    min-height: var(--s-target);
+  }
+  .eco-label {
+    font-size: var(--t-1);
+    padding: var(--sp-1) var(--sp-2);
+  }
+}
+@media (max-width: 839px) {
+  .ecosystem {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    max-width: 620px;
+  }
+  .eco-heading {
+    grid-area: 1 / 1;
+    text-align: center;
+  }
+  .eco-heading p {
+    margin: var(--sp-3) auto 0;
+    font-size: var(--t-0);
+    line-height: var(--l-0);
+  }
+  .eco-board {
+    grid-area: 2 / 1;
+    margin-block: var(--sp-3);
+    width: 100%;
+  }
+  .eco-explore {
+    grid-area: 3 / 1;
+    margin: 0;
+    padding-top: var(--sp-4);
+  }
+  .eco-detail {
+    min-height: 132px;
+  }
+  .eco-groups {
+    margin-top: var(--sp-6);
+  }
+  .eco-label {
+    display: none;
+  }
+  .eco-actions {
+    gap: var(--sp-2);
+  }
+  .eco-actions .eco-next {
+    padding-inline: var(--sp-3);
+  }
+}
+@media (max-width: 580px) {
+  .eco-board {
+    width: calc(100% + var(--sp-6));
+  }
+  .eco-glyph {
+    width: 39%;
+    transform: translate(-50%, -50%) matrix(0.74, 0.64, -0.74, 0.64, 0, 0);
+  }
+  .eco-center .g-ghost {
+    width: 38%;
+  }
+  .plans {
+    padding-top: var(--sp-7);
+    padding-bottom: var(--sp-3);
+  }
+  .eco-heading p {
+    max-width: 36ch;
+  }
+  .eco-detail {
+    min-height: 120px;
+  }
+  .eco-groups {
+    margin-top: var(--sp-4);
   }
 }
 @media (scripting: none) {
-  .pass-controls button {
+  .eco-choose,
+  .eco-actions,
+  .eco-group {
     display: none;
+  }
+  .eco-key::after {
+    pointer-events: none;
   }
 }
 @media (forced-colors: active) {
-  .agent-pass {
+  .eco-label {
     border: 1px solid CanvasText;
   }
-  .pass-art,
-  .pass-signature svg {
-    forced-color-adjust: none;
+  .eco-board {
+    --key-edge: CanvasText;
+    --key-line: CanvasText;
+    --key-face: Canvas;
+  }
+  .eco-key[aria-pressed="true"] {
+    --key-face: Highlight;
+    --key-line: HighlightText;
+  }
+  .eco-key:focus-visible {
+    outline: 2px solid Highlight;
   }
 }
