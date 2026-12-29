@@ -110,9 +110,22 @@ export function SiteHeader() {
   const bar = useRef<HTMLElement>(null);
   const { pathname, hash } = useLocation();
   const path = pathname.replace(/\/+$/, "") || "/";
-  // The fragment is not sent to the server. Apply it after hydration.
+  // The fragment stays in the address after scrolling away from a link's destination.
+  // Only mark the link while the destination is visible below the sticky header.
   const [current, setCurrent] = useState(path);
-  useEffect(() => setCurrent(path === "/" ? path + hash : path), [path, hash]);
+  useEffect(() => {
+    const target = path === "/" && hash && document.getElementById(hash.slice(1));
+    if (!target || !bar.current || typeof IntersectionObserver === "undefined") {
+      setCurrent(path);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setCurrent(entry?.isIntersecting ? path + hash : path),
+      { rootMargin: `-${bar.current.offsetHeight}px 0px -1px` },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [path, hash]);
 
   // Default to quiet in the printed page. Once the page runs, the bar can take over when
   // neither the opening nor the close (or the way home on an error page) is in view.

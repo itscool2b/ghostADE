@@ -331,12 +331,14 @@ html.js .hero-ghost:enabled {
     gap: var(--sp-2) 0;
     padding-block: var(--sp-2);
   }
+  .hero-brands {
+    padding-block: var(--sp-3);
+  }
+}
+@media (max-height: 620px) and (max-width: 859px) {
   .hero-ghost {
     width: min(85%, 16svh);
     margin-bottom: 0;
-  }
-  .hero-brands {
-    padding-block: var(--sp-3);
   }
 }
 @media (max-height: 510px) and (min-width: 540px) and (max-width: 859px) {

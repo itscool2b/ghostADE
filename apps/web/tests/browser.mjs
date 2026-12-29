@@ -590,6 +590,10 @@ async function singlePage(page) {
     await page.waitForURL(`**/#${hash}`);
     assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
   }
+  const current = page.locator('.nav-bar > .nav-links > a[href="/#changelog"][aria-current]');
+  await current.waitFor();
+  await toTop(page);
+  await current.waitFor({ state: "detached" });
   const all = page.locator(".all-changes > summary");
   await all.click();
   await page.locator(".archive-month summary").first().click();
