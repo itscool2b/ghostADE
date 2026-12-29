@@ -1789,6 +1789,17 @@ async function wakesLate({ open, base }) {
   await page.keyboard.press("Escape");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
   await groundIs(page, PAGE, 1, "is white over a page that came late");
+  // A slow visit and a fast reload must reserve the same scroll distance above the FAQ.
+  // There is no fragment here to correct the browser's restored pixel position.
+  const trackHeights = () =>
+    page
+      .locator("#factory, #remote")
+      .evaluateAll((sections) => sections.map((el) => el.offsetHeight));
+  const slow = await trackHeights();
+  await page.reload();
+  await ready(page);
+  await page.evaluate(() => document.fonts.ready);
+  assert.deepEqual(await trackHeights(), slow, "the two stories keep their scroll distance");
   assert.deepEqual(failures, []);
 }
 

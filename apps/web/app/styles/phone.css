@@ -140,11 +140,14 @@
     scale: var(--s-button-press);
   }
 }
-@media (prefers-reduced-motion: no-preference) and (min-width: 960px) and (min-height: 640px) {
-  html.js .away {
+/* Match the Factory track even when scripts arrive after the motion fallback. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-width: 960px) and (
+    min-height: 640px
+  ) {
+  .away {
     min-height: calc(var(--screen-height) + min(52svh, 540px));
   }
-  html.js .away-stage {
+  .away-stage {
     position: sticky;
     top: max(var(--s-nav-h), (100svh - var(--screen-height) + var(--s-nav-h)) / 2);
     --depart: var(--exit, 0);

@@ -295,14 +295,18 @@
     radial-gradient(circle, var(--s-pale) 0.75px, transparent 1px) center / var(--sp-4) var(--sp-4);
   mask-image: radial-gradient(ellipse, black 12%, transparent 82%);
 }
-@media (min-width: 960px) and (min-height: 760px) and (prefers-reduced-motion: no-preference) {
-  html.js .factory-pin {
+/* Keep the scroll track when slow hydration clears the temporary .js class.
+   Otherwise a reload restores the reader to an entirely different section. */
+@media (scripting: enabled) and (min-width: 960px) and (min-height: 760px) and (
+    prefers-reduced-motion: no-preference
+  ) {
+  .factory-pin {
     position: sticky;
     top: var(--s-nav-h);
     min-height: calc(100svh - var(--s-nav-h));
     align-content: center;
   }
-  html.js .factory::after {
+  .factory::after {
     content: "";
     display: block;
     height: 108svh;

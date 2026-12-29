@@ -114,7 +114,7 @@ export function Chapters({
     move({ to });
   }, []);
 
-  // CSS supplies the extra distance only when the story fits, scripts are ready and motion
+  // CSS supplies the extra distance only when the story fits, scripting is enabled and motion
   // is welcome. The reader can leave the story in either direction by scrolling normally.
   useEffect(() => {
     const track = box.current;
