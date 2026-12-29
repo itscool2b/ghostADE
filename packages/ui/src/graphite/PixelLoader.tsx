@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { frameClock } from "../frameClock";
+import { stepClock } from "../frameClock";
 import { usePrefersReducedMotion } from "../motion";
 import { LOADER_STEP_MS, loaderFrame, loaderRects } from "./pixels";
 
@@ -13,7 +13,7 @@ export function loaderCellClass(level: number, tone: LoaderTone = "neutral"): st
 }
 
 /**
- * Steps a loader's cells from the shared frame clock while it is on screen, the page is visible and
+ * Steps a loader's cells from the shared step clock while it is on screen, the page is visible and
  * motion is allowed. Otherwise it owns no frame: it shows step 0, the static pattern. Steps come
  * from absolute time, so every loader at the same tempo lights the same cell at once.
  */
@@ -37,17 +37,10 @@ export function useLoaderSteps(
     if (reduced) return;
     const stepMs = LOADER_STEP_MS[tempo];
     let visible = typeof IntersectionObserver === "undefined";
-    let last = -1;
     let unsubscribe: (() => void) | null = null;
-    const frame = (time: number) => {
-      const step = Math.floor(time / stepMs);
-      if (step === last) return;
-      last = step;
-      paint(loaderFrame(step));
-    };
     const reconcile = () => {
       if (visible && !document.hidden) {
-        unsubscribe ??= frameClock().subscribe(frame);
+        unsubscribe ??= stepClock().subscribe(stepMs, (step) => paint(loaderFrame(step)));
       } else {
         unsubscribe?.();
         unsubscribe = null;

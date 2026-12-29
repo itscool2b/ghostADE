@@ -5,7 +5,16 @@
  *   import "@ghost/ui/graphite.css"; // or graphite-tokens.css for the variables alone
  */
 
-export { createFrameClock, type FrameClock, type FrameHost, frameClock } from "../frameClock";
+export {
+  createFrameClock,
+  createStepClock,
+  type FrameClock,
+  type FrameHost,
+  frameClock,
+  type StepClock,
+  type StepHost,
+  stepClock,
+} from "../frameClock";
 export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
