@@ -15,12 +15,17 @@ export type Reads<Props> = {
 const isCall = (name: string, value: unknown): value is Call =>
   typeof value === "function" && /^on[A-Z]/.test(name);
 
-/** A few settings handed over as one: `terminal={{ open, onToggle }}`. */
+/**
+ * A few settings handed over as one: `terminal={{ open, onToggle }}`. What has a method of its own
+ * is a thing, such as the way to the core: it is told by its identity, and a copy of it is another
+ * one (drafts are kept for the one they are read through, lib/composerDraft.ts).
+ */
 const isHandful = (value: unknown): value is Handful =>
   typeof value === "object" &&
   value !== null &&
   Object.getPrototypeOf(value) === Object.prototype &&
-  !isValidElement(value);
+  !isValidElement(value) &&
+  Object.entries(value).every(([key, part]) => typeof part !== "function" || isCall(key, part));
 
 const sameList = (a: readonly unknown[] | undefined, b: readonly unknown[]): boolean =>
   a !== undefined && a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
@@ -59,12 +64,11 @@ export class Held<Props extends object> {
       return same ? before : value;
     }
     if (!isHandful(value)) return value;
-    const inner = Object.fromEntries(
-      Object.entries(value).map(([key, part]) => [
-        key,
-        isCall(key, part) ? this.#call(name, key) : part,
-      ]),
-    );
+    const calls = Object.keys(value).filter((key) => isCall(key, value[key]));
+    const inner =
+      calls.length === 0
+        ? value
+        : { ...value, ...Object.fromEntries(calls.map((key) => [key, this.#call(name, key)])) };
     const same =
       isHandful(before) &&
       sameList(Object.keys(before), Object.keys(inner)) &&
@@ -94,9 +98,9 @@ export class Held<Props extends object> {
  * and `memo` takes that for a change: with every piece of a streamed answer the header, the message
  * box and all their menus were drawn again (December 2026). Here a handler, a prop called `onSomething`,
  * counts as the same however often it is written anew, and a call goes to the newest one. A handful
- * of settings is compared by what it holds. Anything else is a change when it is another value: an
- * element, a list or a function that says what to draw keeps its identity where it is made
- * (`useMemo`), or this does nothing for it.
+ * of settings is compared by what it holds. Anything else is a change when it is another value, and
+ * is handed on as it is: a thing with methods, an element, a list or a function that says what to
+ * draw keeps its identity where it is made (`useMemo`), or this does nothing for it.
  */
 export function steady<Props extends object>(
   Component: (props: Props) => ReactNode,

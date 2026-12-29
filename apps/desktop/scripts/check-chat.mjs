@@ -4102,19 +4102,26 @@ async function inspect(engine, launcher) {
       `${engine}: the queue says what a note from Annotate says`,
     );
     const calls = () => page.evaluate(() => window.queuePreview.calls());
+    // The call is made first and the list is drawn with the screen's next refresh, so what is left
+    // of it is waited for, not counted in the same moment.
+    const left = (rows) =>
+      page.waitForFunction(
+        (rows) => document.querySelectorAll('[data-testid="queued-prompt"]').length === rows,
+        rows,
+      );
     // Send now moves the next message on; the one behind it now waits for that turn.
     await page.goto(`${url}/?preview=queue-working`);
     await page.getByTestId("queue-send-now").click();
     await page.getByTestId("queued-prompt").first().waitFor();
     assert.deepEqual(await calls(), ["sendNow:queued-1"]);
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     assert.match((await page.getByTestId("queue-reason").textContent()) ?? "", /1 queued/);
     // Held after a restart: a later held message goes on its own with its row's Send; the head's
     // Send it now sends the first; Discard drops it instead; Send all releases every held one.
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByRole("button", { name: "Send this message now" }).first().click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("sendNow:queued-2"));
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     assert.equal(
       await page.getByTestId("queued-prompt").first().getAttribute("data-test-held"),
       "true",
@@ -4130,7 +4137,7 @@ async function inspect(engine, launcher) {
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByTestId("queue-discard-held").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("discard:queued-1"));
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByTestId("send-queued").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("resumeQueue"));

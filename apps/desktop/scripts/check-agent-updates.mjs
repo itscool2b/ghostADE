@@ -112,18 +112,16 @@ export async function checkAgentUpdates(browser, url, out, engine) {
 
       // New releases wait behind the bell: nothing floats over the pane, the bell has its dot.
       await page.goto(`${url}/?preview=agent-updates&theme=${theme}`);
-      await bell.waitFor();
-      await page.waitForFunction(
-        () => document.querySelectorAll('[data-testid="agent-update-banner"]').length === 6,
-      );
+      // The panel draws its notices with its first opening, so until then the bell alone says how
+      // many there are. Update all acts on the others: it is never counted as news.
+      await page.locator('[aria-label="Notifications, 6, 6 new"]').waitFor();
       assert.equal(await page.locator(".ui-toasts").count(), 0, "no update floats over the pane");
-      assert.equal(await notice("claude").isVisible(), false, "the notices wait in the panel");
+      assert.equal(await notice("claude").count(), 0, "the notices wait in the panel");
       assert.equal(await attention(), "new");
-      // Update all acts on the others: it is never counted as news.
-      assert.equal(await bell.getAttribute("aria-label"), "Notifications, 6, 6 new");
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-bell.png`) });
       await bell.click();
       await notice("claude").waitFor();
+      assert.equal(await page.getByTestId("agent-update-banner").count(), 6, "all six, at once");
       // Opening the panel counts them as seen.
       await page.waitForFunction(
         () =>

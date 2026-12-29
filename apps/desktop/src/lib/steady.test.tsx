@@ -9,6 +9,7 @@ interface Props {
   readonly rows?: readonly string[];
   readonly state?: { readonly shown: number; readonly other: number };
   readonly nameOf?: () => string;
+  readonly api?: { readonly draft: () => string; readonly onSaved?: () => string };
 }
 
 const state = (shown: number, other: number) => ({ shown, other });
@@ -48,6 +49,22 @@ describe("a component's props, held for as long as they say the same", () => {
     held.newest = props;
     expect(first.panel?.onToggle()).toBe("three");
     expect(held.hand({ title: "a" }).panel).toBeUndefined();
+  });
+
+  it("hands a thing with methods on as it is, for others know it by its identity", () => {
+    const held = new Held<Props>({ title: "a" });
+    const api = { draft: () => "one", onSaved: () => "two" };
+    expect(held.hand({ title: "a", api }).api).toBe(api);
+    expect(held.hand({ title: "a", api }).api).toBe(api);
+    const other = { ...api };
+    expect(held.hand({ title: "a", api: other }).api).toBe(other);
+  });
+
+  it("copies no settings that call nothing back", () => {
+    const held = new Held<{ size: { wide: boolean } }>({ size: { wide: true } });
+    const size = { wide: true };
+    expect(held.hand({ size }).size).toBe(size);
+    expect(held.hand({ size: { wide: true } }).size).toBe(size);
   });
 
   it("takes a prop for the same while the part that is drawn from is", () => {
