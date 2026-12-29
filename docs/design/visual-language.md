@@ -71,6 +71,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
+| 29 December | Follow the device's light or dark appearance throughout the website. Play the full phone demonstration on a loop without waiting for a click. |
 | 29 December | Keep the feature keyboard below the opening until the first scroll. Keep agent marks visible on white through hover and keyboard focus. |
 | 28 December | Show what the nine agents can do together on a white page. Connect the agents to all seven feature groups, make every entry searchable and demonstrate a project instead of promoting themes. |
 | 28 December | Keep the phone demonstration on a neutral ground. Use blue for active controls and progress. Show how the full set of features works together in one interactive example. |
@@ -357,19 +358,19 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ## Website composition
 
-The public site in `apps/web` presents Ghost on one page. Navigation moves to sections of that document. Keep the white appearance in the markup for both system appearances, with no theme switch or stored choice. The [reference audit](reference-audit.md#the-website-28-december-2026) records the four source layouts in priority order.
+The public site in `apps/web` presents Ghost on one page. Navigation moves to sections of that document. Follow the device's appearance from the first paint and as it changes, including without scripts. Light uses white and dark uses Ghost's near-black window colour. The site stores no theme preference. The [reference audit](reference-audit.md#the-website-28-december-2026) records the four source layouts in priority order.
 
 ### The rules of the page
 
 - **Use the page edges.** The wide column in `styles/base.css` reaches 1512px, with 24px outer gutters on desktop and 20px on phones. Respect safe areas. Align the lockup, the opening title and the wide sections to that grid. Align the Software Factory title with the diagram below it.
 - **Keep navigation in reach.** Center Product, Resources, Features and Changelog in the 64px bar with the lockup on the left and GitHub and Download on the right. Group menu links by task. Keep those groups together in the mobile menu. Highlight a linked section only while it is in view.
-- **Let the white space do the separating.** Use the shared neutral lines for dividers, frames and controls. Keep the feature keyboard on white. Give the phone a neutral stage and use ink for the text. Use the flat light blue ghost from the shared logo paths. Keep captures of the app in light mode.
+- **Use space to separate sections.** Use the shared neutral lines for dividers, frames and controls. Keep the feature keyboard on the page background. Give the phone a neutral stage and use ink for the text. Use the flat light blue ghost from the shared logo paths. Live examples follow the page appearance. Keep captures of the app in light mode.
 - **Follow one project.** The agents pick up a command menu plan, build keyboard shortcuts and test them. The phone asks to run the tests. Keep the task recognizable as the agent, working method and screen change. Show a result people can inspect.
 - **Keep the type hierarchy short.** Use Timeless Sans for text and Geist Mono for code. Small print is 12/16, compact labels 14/20, body text 14/22 or 15/22, and leads 16/24 or 18/26. Titles inside sections run from 20 to 24px. Section headings reach 44px and the opening alone reaches 64px. Use the shared tracking and medium weight. Start with the heading itself.
 - **Give a view one primary action.** Place the 40px Download and Take the tour pills 12px apart. Only Download is filled. The compact navigation action changes to an outline when the page’s main download action comes into view. Keep interactive targets at least 44px wherever the visible control is smaller.
 - **Keep the subject steady.** At desktop widths let a reader see the complete example and its controls together. Preserve the phone’s centerline and the bounds of the agent preview through a selection. Change dense views with a cut. Keep the focus ring visible and allow natural scrolling in both directions.
 - **Keep the page useful before scripts load.** Print the words, links, selected examples and native form controls. A script may animate a result or add replay. Reduced motion shows the completed scene and keeps the reader’s choice. Support keyboard and touch, high contrast, reflow and browser zoom. The platform action uses `ForSystem` in `platform.tsx`. Give visitors a route to the full installer list when their system is unknown.
-- **Finish on the page ground.** Keep the final action, installer list and footer on white, including the area under a floating browser bar. Use the shared parts for links, menus, disclosures and installers.
+- **Finish on the page ground.** Keep the final action, installer list and footer on the same background, including the area under a floating browser bar. Use the shared parts for links, menus, disclosures and installers.
 
 ### The parts, in order
 
@@ -379,17 +380,17 @@ The public site in `apps/web` presents Ghost on one page. Navigation moves to se
 | Ecosystem (`#subscriptions`) | Build the keyboard around Ghost as the section enters. Give each feature one illustrated key. A selection raises the keys in its group and draws the path to the next feature. Keep the current description linked to its directory entry. Use arrow keys, a pointer or the feature picker on phones. The central ghost replays the assembly. |
 | Agents (`#agents`) | Set the command menu plan behind the active chat and connect the current task to the chat. On wide screens place the heading and explanation to the right, with the nine agents in three rows below. Changing the recipient updates the active task, request, answer and diff. Keep the plan and chat in place so the reader can follow the handoff. |
 | Software Factory (`#factory`) | Put the request and three chapter controls to the left of the routing diagram. Assign shows Codex taking the shortcut, Claude Code the menu hints and Cursor the tests. Build shows three separate branches. Review collects the results. Keep the path to Settings under Experiments beside the example. |
-| Remote access (`#remote`) | On desktop, a cropped phone rises into a full-width neutral stage, settles between the title and the controls, then moves out as the stage contracts. Keep the whole display visible for interaction. Approval, Pairing and Assistant each show one explanation and one screen. Allow once and Reject change the demo locally. It runs no command and contains no live pairing code. On narrow screens place the controls above the phone. |
+| Remote access (`#remote`) | On desktop, a cropped phone rises into a full-width neutral stage, settles between the title and the controls, then moves out as the stage contracts. Loop through Approval, Pairing and Assistant. Show the tap on Allow once and the test result. Let the reader pause, choose a chapter or try either answer. The demo runs no command and contains no live pairing code. On narrow screens place the controls above the phone. |
 | Tour (`#tour`) | Keep all eight chapters in one frame. Show the full workspace on wide screens. Group chapter controls, progress and playback below the frame with a short caption. Name and number the active chapter on small screens. End with Search, typing “new chat” and opening the agent picker. |
-| All features (`#features`) | Search all 92 descriptions or follow an illustration to worktrees, project memory or background tasks. The Browse by category link leads to `#sections`. Each of the seven groups links to the next, with a return to the keyboard after Preferences. Preserve direct links to every row. |
+| All features (`#features`) | Search all 92 descriptions or follow one of three illustrated links to worktrees, project memory or background tasks. Keep the illustrations in one row on wide screens. The Browse by category link leads to `#sections`. Give each of the seven groups a diagram, a count and, where space permits, examples from the group. Each group links to the next, with a return to the keyboard after Preferences. Preserve direct links to every row. |
 | Questions (`#faq`) | Group the ten questions under Getting started, Working with agents, and Privacy and security. Open one answer at a time. Keep the privacy notice beside its group at `#trust`. |
 | Changelog (`#changelog`) | Include the latest release in the page when available. Load the archive when Browse all changes opens, with a link to the full changelog if scripts are unavailable or loading fails. |
-| Download (`#download`) | Center the platform action on white. Put the installer choices, requirements, checksums and release notes in the disclosure below. Without a release, show system requirements. Follow with the footer directory. |
+| Download (`#download`) | Center the platform action on the page. Put the installer choices, requirements, checksums and release notes in the disclosure below. Without a release, show system requirements. Follow with the footer directory. |
 
 Keep the following behavior across future changes.
 
 - Use the shared mark in `home/HeroGhost.tsx`. The ghost looks around and responds to activation with a twirl when motion is enabled.
-- `home/Chapters.tsx` uses native radios. Software Factory follows the scroll in either direction when there is room for the entire diagram. A selection takes priority over scroll position. The phone waits for the reader’s choice. A scene plays once, holds the last frame and offers replay. With reduced motion or without scripts, show the complete keyboard and selected scene immediately.
+- `home/Chapters.tsx` uses native radios. Software Factory follows the scroll in either direction when there is room for the entire diagram. A selection takes priority over scroll position and offers replay at the end. The phone repeats while visible and pauses when it leaves the screen or its tab is hidden. With reduced motion or without scripts, show the complete keyboard and selected scene immediately and leave the approval controls available.
 - Keep search local to the page. Group matches under their original headings, announce the count or the empty result and return focus to the field on clear. Escape restores the full directory. Opening a section link clears the filter so the destination is present. The seven disclosures remain usable without scripts.
 - Keep the agent marks, app glyphs and `--m-*` tokens shared. `packages/ui/scripts/drawn-app.mts` maps the website’s drawing tokens to the app.
 - Preserve the section anchors above. The older links `#all-agents`, `#switching` and `#handoff` lead to the agents. Keep `#routes`, `#report` and `#pairing` linked to their chapters and preserve the tool links in the index.
@@ -401,7 +402,7 @@ They are the app itself, from public fixtures, in light, saved without loss at e
 
 ### The other pages
 
-The product site’s main links stay on the home page. Keep the direct URLs for existing links and fallback navigation. These pages share the white frame in `ui.tsx`. Longer guides and documents have a section index that follows the reader and folds on narrow screens.
+The product site’s main links stay on the home page. Keep the direct URLs for existing links and fallback navigation. These pages share the frame in `ui.tsx` and follow the device appearance. Longer guides and documents have a section index that follows the reader and folds on narrow screens.
 
 - **Features** groups the complete catalogue under seven headings with links to individual rows. The inline tour at `/#tour` also works at its original address, `/features#tour`. The film keeps its pause, replay and chapter controls.
 - **Download** gives the visitor one primary installer when a release is available. Each platform has a row with the requirements, available files and checksums. Keep downloads on their counted links.
