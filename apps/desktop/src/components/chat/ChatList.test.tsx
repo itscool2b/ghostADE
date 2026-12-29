@@ -61,7 +61,7 @@ describe("the sidebar while the app opens", () => {
     const html = renderToStaticMarkup(
       <ChatList
         chats={null}
-        error="Ghost's database is not available: The disk is full."
+        error="The disk is full, so Ghost paused saving. Free some space, then try again."
         selected={null}
         onSelect={noop}
         onNewChat={noop}
@@ -70,7 +70,7 @@ describe("the sidebar while the app opens", () => {
       />,
     );
     expect(html).toContain('data-testid="chats-error"');
-    expect(html).toContain("The disk is full.");
+    expect(html).toContain("The disk is full, so Ghost paused saving.");
     expect(html).toContain(">Retry<");
     expect(html).not.toContain("aria-busy");
   });

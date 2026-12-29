@@ -1,4 +1,5 @@
 //! Native install review and revalidation. Starting a terminal remains a separate user action.
+use super::closing::{Of, Unfinished, WorkKind};
 use super::{SessionError, SessionManager};
 use ghost_agents::installer::{InstallPlan, prepare};
 use ghost_process::{LaunchSpec, ProcessCwd, SpawnSpec};
@@ -56,18 +57,20 @@ impl SessionManager {
 
     /// The actual executable, argv and folder must still match what the user reviewed. Refreshing
     /// availability prevents an old missing-agent screen from becoming an unintended update.
+    /// The installer's terminal keeps the [`Unfinished`] until it ends: Ghost waits for it.
     pub async fn prepare_agent_install(
         &self,
         agent_id: &str,
         revision: &str,
-    ) -> Result<SpawnSpec, SessionError> {
+    ) -> Result<(SpawnSpec, Unfinished), SessionError> {
+        let work = self.begin(WorkKind::Install, Of::Named(self.agent_name(agent_id)))?;
         let (plan, env) = self.install_plan(agent_id, true).await?;
         if plan.review.revision != revision {
             return Err(SessionError::AgentUnavailable(
                 "The installer changed. Review the installation again.".into(),
             ));
         }
-        Ok(SpawnSpec {
+        let spec = SpawnSpec {
             launch: LaunchSpec {
                 label: format!("{agent_id} installation"),
                 program: plan.program,
@@ -80,6 +83,7 @@ impl SessionManager {
             folder: plan.folder,
             env,
             max_line_bytes: ghost_process::MAX_LINE_BYTES,
-        })
+        };
+        Ok((spec, work))
     }
 }

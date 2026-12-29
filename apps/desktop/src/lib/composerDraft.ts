@@ -1,5 +1,6 @@
 import type { ComposerAnnotation, ComposerAttachment, ComposerInput } from "../bindings";
 import type { ComposerTransport } from "./composer";
+import { settleDictation } from "./dictation";
 import { errorMessage } from "./errors";
 
 interface DraftState {
@@ -180,7 +181,12 @@ export class ComposerDraftStore {
 }
 
 const drafts = new WeakMap<ComposerTransport, Map<string, ComposerDraftStore>>();
+/**
+ * Saves every draft, before the app quits or opens another profile. Words still being dictated
+ * are part of one: they settle into it first.
+ */
 export async function flushComposerDrafts(api: ComposerTransport): Promise<boolean> {
+  await settleDictation();
   const stores = [...(drafts.get(api)?.values() ?? [])];
   await Promise.all(stores.map((store) => store.flush()));
   return stores.every((store) => store.saved);

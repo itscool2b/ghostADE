@@ -4,6 +4,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 pub(crate) enum Command {
     Roots(Option<Vec<String>>),
+    /// Whether the folder may take this place at all, asked before any chat is stopped for it.
+    MayLocate {
+        folder_id: String,
+        path: String,
+        previous: Option<String>,
+    },
     Locate {
         folder_id: String,
         path: String,
@@ -14,17 +20,23 @@ pub(crate) enum Command {
 }
 pub(crate) enum Reply {
     Roots(Vec<String>),
+    MayLocate,
     Located(super::organization::Organization),
 }
 impl Command {
     pub(crate) fn writes(&self) -> bool {
-        !matches!(self, Self::Roots(None))
+        !matches!(self, Self::Roots(None) | Self::MayLocate { .. })
     }
     pub(crate) fn bytes(&self) -> usize {
         (match self {
             Self::Roots(roots) => roots
                 .as_ref()
                 .map_or(0, |roots| roots.iter().map(String::len).sum()),
+            Self::MayLocate {
+                folder_id,
+                path,
+                previous,
+            } => folder_id.len() + path.len() + previous.as_ref().map_or(0, String::len),
             Self::Locate {
                 folder_id,
                 path,
@@ -42,6 +54,30 @@ impl Command {
 }
 fn invalid(message: &str) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(message.into())
+}
+/// Agents keep what they said in a folder under its path: once one worked there on this device,
+/// the folder keeps its place.
+fn may_locate(
+    conn: &Connection,
+    device: &str,
+    folder_id: &str,
+    path: &str,
+    previous: Option<&str>,
+) -> rusqlite::Result<()> {
+    if previous == Some(path) {
+        return Ok(());
+    }
+    let native: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.folder_id=?1 AND s.device_id=?2)",
+        params![folder_id, device],
+        |row| row.get(0),
+    )?;
+    if native {
+        return Err(invalid(
+            "This folder has native agent history on this device. Use a reviewed chat handoff or a new chat instead of changing its location.",
+        ));
+    }
+    Ok(())
 }
 pub(crate) fn execute(
     conn: &Connection,
@@ -91,6 +127,15 @@ pub(crate) fn execute(
             }
             Ok(Reply::Roots(roots))
         }
+        Command::MayLocate {
+            folder_id,
+            path,
+            previous,
+        } => {
+            let path = super::stored_path_text(&path);
+            may_locate(conn, device, &folder_id, &path, previous.as_deref())?;
+            Ok(Reply::MayLocate)
+        }
         Command::Locate {
             folder_id,
             path,
@@ -108,14 +153,7 @@ pub(crate) fn execute(
             if current != (expected.into(), remote, previous.clone()) {
                 return Err(invalid("The folder changed. Review its location again."));
             }
-            if previous.as_deref() != Some(&path) {
-                let native:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.folder_id=?1 AND s.device_id=?2)",params![folder_id,device],|row|row.get(0))?;
-                if native {
-                    return Err(invalid(
-                        "This folder has native agent history on this device. Use a reviewed chat handoff or a new chat instead of changing its location.",
-                    ));
-                }
-            }
+            may_locate(conn, device, &folder_id, &path, previous.as_deref())?;
             conn.execute("INSERT INTO folder_locations(folder_id,device_id,path,last_seen_at) VALUES(?1,?2,?3,?4) ON CONFLICT(folder_id,device_id) DO UPDATE SET path=excluded.path,last_seen_at=excluded.last_seen_at",params![folder_id,device,path,now])?;
             let organization = super::organization::execute(
                 conn,

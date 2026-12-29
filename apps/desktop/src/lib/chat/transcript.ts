@@ -271,13 +271,46 @@ export function compactToolUpdates(entries: readonly Entry[]): Entry[] {
       folded.push(entry);
       continue;
     }
-    const merged: Record<string, unknown> = { ...first.event };
-    for (const [field, value] of Object.entries(event)) {
-      if (value !== null && value !== undefined) merged[field] = value;
-    }
-    folded[at] = { ...first, event: merged as GhostEvent };
+    folded[at] = { ...first, event: withUpdate(first.event, event) };
   }
   return folded;
+}
+
+/** `update` with the fields a later one of the same tool sets. */
+function withUpdate(update: GhostEvent, later: GhostEvent): GhostEvent {
+  const merged: Record<string, unknown> = { ...update };
+  for (const [field, value] of Object.entries(later)) {
+    if (value !== null && value !== undefined) merged[field] = value;
+  }
+  return merged as GhostEvent;
+}
+
+/**
+ * Adds what live frames bring to `entries`, which are kept for when the transcript is made anew. A
+ * tool at work repeats all it has so far with every piece of it, up to twenty times a second, and
+ * none of that is saved (`ToolUpdate.partial`): what it says between two saved updates is one entry
+ * here. `running` knows where that is, by tool; it starts empty whenever `entries` is made anew.
+ */
+export function keepLive(
+  entries: Entry[],
+  running: Map<string, number>,
+  fresh: readonly EventEntry[],
+): void {
+  for (const entry of fresh) {
+    const { event } = entry;
+    if (event.type === "tool_call" || (event.type === "tool_update" && !event.partial)) {
+      running.delete(event.tool_call_id);
+    } else if (event.type === "tool_update") {
+      const at = running.get(event.tool_call_id);
+      const held = at === undefined ? undefined : entries[at];
+      if (at !== undefined && held !== undefined && "event" in held) {
+        entries[at] = { ...held, event: withUpdate(held.event, event) };
+        continue;
+      }
+      running.set(event.tool_call_id, entries.length);
+    }
+    entries.push(entry);
+  }
 }
 
 /** The reducer for one event: `(model, seq, turnId, event) -> model`. */
@@ -1055,6 +1088,29 @@ function itemsOf(model: Transcript, segment: Segment, live: boolean): Item[] {
   });
 }
 
+/**
+ * How a call and a thought were last shown. They stay the same object for as long as they are shown
+ * the same, so that a turn of hundreds of calls draws only the one that changed.
+ */
+const callsShown = new WeakMap<ToolItem, ToolItem & { display: ToolDisplayStatus }>();
+const thoughtsShown = new WeakMap<ThoughtItem, ThoughtItem & { thinking: boolean }>();
+
+function toolAs(item: ToolItem, display: ToolDisplayStatus) {
+  const known = callsShown.get(item);
+  if (known?.display === display) return known;
+  const shown = { ...item, display };
+  callsShown.set(item, shown);
+  return shown;
+}
+
+function thoughtAs(item: ThoughtItem, thinking: boolean) {
+  const known = thoughtsShown.get(item);
+  if (known?.thinking === thinking) return known;
+  const shown = { ...item, thinking };
+  thoughtsShown.set(item, shown);
+  return shown;
+}
+
 function renderSegment(segment: Segment, items: readonly Item[], live: boolean): RenderedSegment {
   const refused = refusedCalls(items);
   const carded = cardedCalls(items);
@@ -1066,8 +1122,7 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
     usage: segment.usage,
     end: segment.end,
     items: items.flatMap((item): RenderedItem[] => {
-      if (item.kind === "thought")
-        return [{ ...item, thinking: thinkingNow(item, segment.end, live) }];
+      if (item.kind === "thought") return [thoughtAs(item, thinkingNow(item, segment.end, live))];
       if (item.kind !== "tool") return [item];
       const display =
         item.status === "failed" && refused.has(item.id)
@@ -1077,7 +1132,7 @@ function renderSegment(segment: Segment, items: readonly Item[], live: boolean):
       // its card is on its way, and the working line is there.
       const running = display === "pending" || display === "in_progress";
       const hasCard = item.toolName === "ExitPlanMode" || askedBy(item) !== null;
-      return hasCard && (running || carded.has(item.id)) ? [] : [{ ...item, display }];
+      return hasCard && (running || carded.has(item.id)) ? [] : [toolAs(item, display)];
     }),
   };
 }

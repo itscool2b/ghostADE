@@ -6,6 +6,7 @@ import type {
   MemoryNoteSummary,
   ProjectMemory,
   ProjectMemoryChanged,
+  StorageStatus,
 } from "../bindings";
 import { Banners } from "../components/chat/Banners";
 import { ProjectMemoryPanel } from "../components/settings/ProjectMemoryPanel";
@@ -305,6 +306,10 @@ const CHATS: MemoryChats = new Map([
   ["chat-fixture", { title: "Fix the login flow", agent: "Claude Code" }],
   ["chat-untitled", { title: null, agent: "Codex" }],
 ]);
+const PAUSED: StorageStatus = {
+  state: { state: "paused", reason: "disk_full", since: 0 },
+  unsaved_bytes: 0,
+};
 const setup = createSetupFixture();
 // `&notes=0`: a project with its brief and no note yet.
 const fixture = createProjectMemoryFixture(
@@ -329,7 +334,8 @@ export default function ProjectMemoryPreview() {
         <p className="settings-head-lead">{PAGE_LEADS.memory}</p>
       </header>
       <Banners
-        storage={null}
+        // `&saving=paused`: a second notice, which stays.
+        storage={params.get("saving") === "paused" ? PAUSED : null}
         memoryEdits={edits.notices.map((notice) => ({
           key: `${notice.projectId}:${notice.revision}`,
           ...agentEditToast(notice, CHATS, "Ghost fixture"),

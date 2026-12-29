@@ -11,7 +11,7 @@
 //! agent returns at `Ready`, and stays claimed as long as the slot: two processes on one session
 //! interleave one transcript (the Claude spike), so the second chat is refused.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,14 +20,21 @@ use ghost_process::{EnvKey, LaunchSpec, ProcessCwd, ResolvedEnv};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::closing::{Of, Work, WorkKind};
+
 /// What a live agent is doing, as its actor last reported it.
 #[derive(Debug, Clone)]
 pub(crate) enum Activity {
     /// Idle by the idle rule (ready, unwatched, nothing open, queued or running in the
     /// background) since `since`: it may be stopped to make room. `notify` asks it.
     Idle { since: Instant, notify: Arc<Notify> },
-    /// Starting, stopping, running a turn or background work, or about to send a message.
+    /// Running a turn or background work, or about to send a message.
     Working,
+    /// Starting because its chat was opened: no message waits for it, so stopping it loses nothing.
+    Starting,
+    /// Ready, with nothing left of its own but this many shell commands (a server, a build) it
+    /// started in the background.
+    Commands(u32),
     /// Waiting for the person to answer a request or question.
     Waiting,
     /// Open in the agent's own terminal.
@@ -45,6 +52,20 @@ pub(crate) enum Doing {
     Waiting,
     Terminal,
     Idle,
+}
+
+/// What stopping a chat would end, for the question before Ghost closes. An agent that idles, only
+/// starts, or stops already is none of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ends {
+    /// A turn, or a message about to go.
+    Work,
+    /// A question the person has not answered.
+    Question,
+    /// The agent's own terminal.
+    Terminal,
+    /// So many commands the agent left running.
+    Commands(u32),
 }
 
 /// The live agents by what they are doing, for a start that found no room.
@@ -66,7 +87,7 @@ pub(crate) enum Admission {
     Waiting,
     /// Every slot is taken and no agent is idle.
     Full(Occupancy),
-    /// An update or a quit closed admission.
+    /// Ghost is about to close (`closing.rs`): the start waits until the gate opens again.
     Closed,
 }
 
@@ -239,13 +260,18 @@ pub(crate) struct LiveAgents {
     inner: Mutex<Inner>,
     /// Counts the times a slot was given back, for starts and stops that wait for one.
     released: watch::Sender<u64>,
+    /// Counts the times work began or ended, or the gate moved, for whoever waits on either.
+    stirred: watch::Sender<u64>,
 }
 
 #[derive(Debug, Default)]
 struct Inner {
-    quiescing: bool,
-    maintenance: usize,
-    owned_draining: bool,
+    /// Ghost is about to close, restart or switch its profile (`closing.rs`): nothing new begins.
+    /// What runs goes on.
+    closing: bool,
+    /// What nothing may cut short, by number, in the order it began.
+    work: BTreeMap<u64, Work>,
+    next_work: u64,
     slots: HashSet<String>,
     folders: HashMap<String, Vec<PathBuf>>,
     mutations: HashSet<PathBuf>,
@@ -306,16 +332,23 @@ impl Inner {
                 Some(Activity::Terminal) => occupancy.terminals += 1,
                 Some(Activity::Shown { .. }) => occupancy.shown += 1,
                 Some(Activity::Stopping) => occupancy.stopping += 1,
-                Some(Activity::Idle { .. } | Activity::Working) | None => occupancy.working += 1,
+                Some(
+                    Activity::Idle { .. }
+                    | Activity::Working
+                    | Activity::Starting
+                    | Activity::Commands(_),
+                )
+                | None => occupancy.working += 1,
             }
         }
         occupancy
     }
 
-    /// Room goes to the waiting starts first, in the order they came.
+    /// Room goes to the waiting starts first, in the order they came. They keep their places while
+    /// Ghost is about to close: an agent that starts then would only be stopped.
     fn admit_waiting(&mut self, max: usize) -> bool {
         let mut admitted = false;
-        while self.slots.len() < max {
+        while !self.closing && self.slots.len() < max {
             let Some((chat, folder)) = self.waiting.pop_front() else {
                 break;
             };
@@ -327,11 +360,9 @@ impl Inner {
     }
 }
 
-pub(crate) struct MaintenanceGuard<'a>(&'a LiveAgents);
-impl Drop for MaintenanceGuard<'_> {
-    fn drop(&mut self) {
-        self.0.end_maintenance();
-    }
+/// Counts one more.
+fn count_up(count: &watch::Sender<u64>) {
+    count.send_modify(|count| *count = count.wrapping_add(1));
 }
 
 impl LiveAgents {
@@ -340,6 +371,7 @@ impl LiveAgents {
             max,
             inner: Mutex::new(Inner::default()),
             released: watch::Sender::new(0),
+            stirred: watch::Sender::new(0),
         }
     }
 
@@ -354,7 +386,7 @@ impl LiveAgents {
     #[cfg(test)]
     pub(crate) fn acquire(&self, chat: &str) -> bool {
         let mut inner = self.lock();
-        if inner.quiescing || inner.owned_draining {
+        if inner.closing {
             return false;
         }
         if inner.slots.contains(chat) {
@@ -372,7 +404,7 @@ impl LiveAgents {
     /// cap, the agent idle longest is asked to stop and `chat` waits for its slot.
     pub(crate) fn admit(&self, chat: &str, folder: &Path) -> Admission {
         let mut inner = self.lock();
-        if inner.quiescing || inner.owned_draining {
+        if inner.closing {
             return Admission::Closed;
         }
         if inner.slots.contains(chat) {
@@ -414,10 +446,12 @@ impl LiveAgents {
         let before = inner.waiting.len();
         inner.waiting.retain(|(waiting, _)| waiting != chat);
         let changed = inner.waiting.len() != before;
+        if !inner.slots.contains(chat) {
+            inner.activity.remove(chat);
+        }
         drop(inner);
         if changed {
-            self.released
-                .send_modify(|count| *count = count.wrapping_add(1));
+            count_up(&self.released);
         }
     }
 
@@ -425,11 +459,12 @@ impl LiveAgents {
     /// no agent stopping for it, so this one stops now.
     pub(crate) fn report(&self, chat: &str, activity: Activity) -> bool {
         let mut inner = self.lock();
-        if !inner.slots.contains(chat) {
+        let holds = inner.slots.contains(chat);
+        if !holds && !inner.waiting.iter().any(|(waiting, _)| waiting == chat) {
             inner.activity.remove(chat);
             return false;
         }
-        let idle = matches!(activity, Activity::Idle { .. });
+        let idle = holds && matches!(activity, Activity::Idle { .. });
         inner.activity.insert(chat.to_owned(), activity);
         if idle && !inner.evicting.contains(chat) && inner.waiting.len() > inner.evicting.len() {
             inner.evicting.insert(chat.to_owned());
@@ -498,77 +533,109 @@ impl LiveAgents {
         self.released.subscribe()
     }
 
-    /// Atomically excludes new starts and folder mutations while the caller prepares an update.
-    pub(crate) fn try_quiesce(&self) -> bool {
-        let mut inner = self.lock();
-        if inner.quiescing
-            || inner.owned_draining
-            || inner.maintenance > 0
-            || !inner.slots.is_empty()
-            || !inner.waiting.is_empty()
-            || !inner.mutations.is_empty()
-            || !inner.quiet.is_empty()
-            || !inner.folder_uses.is_empty()
-        {
-            return false;
+    /// Closes the gate: from now on no agent, terminal or change begins. Never refused because
+    /// something runs, only (false) when it is closed already.
+    pub(crate) fn close(&self) -> bool {
+        let closed = !std::mem::replace(&mut self.lock().closing, true);
+        if closed {
+            count_up(&self.stirred);
         }
-        inner.quiescing = true;
-        true
+        closed
     }
 
-    /// Whether an update or a quit closed admission.
-    pub(crate) fn quiescing_now(&self) -> bool {
+    /// Opens the gate again: starts that waited for room get what became free meanwhile.
+    pub(crate) fn open(&self) {
+        let mut inner = self.lock();
+        inner.closing = false;
+        inner.admit_waiting(self.max);
+        inner.ask_idle_to_stop();
+        drop(inner);
+        count_up(&self.released);
+        count_up(&self.stirred);
+    }
+
+    /// Whether the gate is closed.
+    pub(crate) fn closing_now(&self) -> bool {
+        self.lock().closing
+    }
+
+    /// Records work that nothing may cut short, and answers its number; `None` while the gate is
+    /// closed.
+    pub(crate) fn begin(&self, kind: WorkKind, of: Of) -> Option<u64> {
+        let mut inner = self.lock();
+        if inner.closing {
+            return None;
+        }
+        let id = inner.next_work;
+        inner.next_work = inner.next_work.wrapping_add(1);
+        inner.work.insert(id, Work { kind, of });
+        drop(inner);
+        count_up(&self.stirred);
+        Some(id)
+    }
+
+    /// The work turned out to concern `of`.
+    pub(crate) fn concerns(&self, id: u64, of: Of) {
+        if let Some(work) = self.lock().work.get_mut(&id) {
+            work.of = of;
+        }
+        count_up(&self.stirred);
+    }
+
+    pub(crate) fn end(&self, id: u64) {
+        self.lock().work.remove(&id);
+        count_up(&self.stirred);
+    }
+
+    /// What is still being done, the oldest first.
+    pub(crate) fn unfinished(&self) -> Vec<Work> {
+        self.lock().work.values().cloned().collect()
+    }
+
+    /// Moves whenever work begins or ends and when the gate moves.
+    pub(crate) fn stirred(&self) -> watch::Receiver<u64> {
+        self.stirred.subscribe()
+    }
+
+    /// Whether nothing is left to wait for: no agent, no start, no terminal or change in a folder,
+    /// no other work.
+    pub(crate) fn at_rest(&self) -> bool {
         let inner = self.lock();
-        inner.quiescing || inner.owned_draining
+        inner.work.is_empty()
+            && inner.slots.is_empty()
+            && inner.waiting.is_empty()
+            && inner.mutations.is_empty()
+            && inner.quiet.is_empty()
+            && inner.folder_uses.is_empty()
     }
 
-    pub(crate) fn resume_admission(&self) {
-        self.lock().quiescing = false;
-    }
-
-    pub(crate) fn try_maintenance(&self) -> Option<MaintenanceGuard<'_>> {
-        self.begin_maintenance().then(|| MaintenanceGuard(self))
-    }
-
-    pub(crate) fn begin_maintenance(&self) -> bool {
-        let mut inner = self.lock();
-        if inner.quiescing || inner.owned_draining {
-            return false;
-        }
-        let Some(count) = inner.maintenance.checked_add(1) else {
-            return false;
-        };
-        inner.maintenance = count;
-        true
-    }
-
-    pub(crate) fn end_maintenance(&self) {
-        self.lock().maintenance -= 1;
-    }
-
-    pub(crate) fn begin_owned_drain(&self) -> bool {
-        let mut inner = self.lock();
-        if inner.owned_draining || inner.quiescing {
-            return false;
-        }
-        inner.owned_draining = true;
-        true
-    }
-
-    pub(crate) fn end_owned_drain(&self) {
-        self.lock().owned_draining = false;
-    }
-
-    pub(crate) fn owned_work_count(&self) -> usize {
+    /// What stopping every agent now would end, chat by chat, the starts waiting for room
+    /// included.
+    pub(crate) fn ends(&self) -> Vec<(String, Ends)> {
         let inner = self.lock();
-        inner
-            .maintenance
-            .saturating_add(inner.mutations.len())
-            .saturating_add(inner.quiet.values().sum::<usize>())
-    }
-
-    pub(crate) fn project_terminal_count(&self) -> usize {
-        self.lock().folder_uses.values().sum()
+        let mut ends: Vec<(String, Ends)> = inner
+            .slots
+            .iter()
+            .filter(|chat| !inner.evicting.contains(*chat))
+            .chain(inner.waiting.iter().map(|(chat, _)| chat))
+            .filter_map(|chat| {
+                let ends = match inner.activity.get(chat) {
+                    Some(Activity::Working) | None => Ends::Work,
+                    Some(Activity::Waiting) => Ends::Question,
+                    Some(Activity::Terminal) => Ends::Terminal,
+                    Some(Activity::Commands(count)) => Ends::Commands(*count),
+                    Some(
+                        Activity::Idle { .. }
+                        | Activity::Shown { .. }
+                        | Activity::Starting
+                        | Activity::Stopping,
+                    ) => return None,
+                };
+                Some((chat.clone(), ends))
+            })
+            .collect();
+        ends.sort_by(|a, b| a.0.cmp(&b.0));
+        ends
     }
 
     /// Gives `chat`'s slot back, and every native session it held, once nothing of it runs; ends
@@ -588,8 +655,7 @@ impl LiveAgents {
         inner.ask_idle_to_stop();
         drop(inner);
         if held || waited || admitted {
-            self.released
-                .send_modify(|count| *count = count.wrapping_add(1));
+            count_up(&self.released);
         }
     }
 
@@ -650,29 +716,27 @@ impl LiveAgents {
     }
 
     /// One mutation may own nested paths. Check every path against prior owners before
-    /// recording any of them, so paths in this operation cannot reject one another.
+    /// recording any of them, so paths in this operation cannot reject one another. The gate is
+    /// not asked: the change asked it when it began ([`Self::begin`]) and is waited for.
     pub(crate) fn reserve_folders(&self, folders: &[PathBuf]) -> bool {
         let mut inner = self.lock();
-        if inner.quiescing
-            || inner.owned_draining
-            || folders.iter().any(|folder| {
-                inner
-                    .folder_uses
-                    .keys()
+        if folders.iter().any(|folder| {
+            inner
+                .folder_uses
+                .keys()
+                .any(|held| folder.starts_with(held) || held.starts_with(folder))
+                || inner
+                    .mutations
+                    .iter()
                     .any(|held| folder.starts_with(held) || held.starts_with(folder))
-                    || inner
-                        .mutations
-                        .iter()
-                        .any(|held| folder.starts_with(held) || held.starts_with(folder))
-                    || inner.quiet.keys().any(|held| overlap(folder, held))
-                    || inner.slots.iter().any(|chat| {
-                        inner.folders.get(chat).is_none_or(|held| {
-                            held.iter()
-                                .any(|held| folder.starts_with(held) || held.starts_with(folder))
-                        })
+                || inner.quiet.keys().any(|held| overlap(folder, held))
+                || inner.slots.iter().any(|chat| {
+                    inner.folders.get(chat).is_none_or(|held| {
+                        held.iter()
+                            .any(|held| folder.starts_with(held) || held.starts_with(folder))
                     })
-            })
-        {
+                })
+        }) {
             return false;
         }
         inner.mutations.extend(folders.iter().cloned());
@@ -683,15 +747,13 @@ impl LiveAgents {
         self.lock().mutations.remove(folder);
     }
 
-    /// A quiet hold of `folders`: agents and terminals there stay; only an exclusive change
-    /// (and an update or a quit) is kept out. False when one holds an overlapping folder.
+    /// A quiet hold of `folders`: agents and terminals there stay; only an exclusive change is
+    /// kept out. False when one holds an overlapping folder.
     pub(crate) fn hold_quietly(&self, folders: &[PathBuf]) -> bool {
         let mut inner = self.lock();
-        if inner.quiescing
-            || inner.owned_draining
-            || folders
-                .iter()
-                .any(|folder| inner.mutations.iter().any(|held| overlap(folder, held)))
+        if folders
+            .iter()
+            .any(|folder| inner.mutations.iter().any(|held| overlap(folder, held)))
         {
             return false;
         }
@@ -730,7 +792,14 @@ impl LiveAgents {
                 since.elapsed() < settle
             }
             Some(Activity::Stopping) => false,
-            Some(Activity::Working | Activity::Waiting | Activity::Terminal) | None => true,
+            Some(
+                Activity::Working
+                | Activity::Starting
+                | Activity::Commands(_)
+                | Activity::Waiting
+                | Activity::Terminal,
+            )
+            | None => true,
         }
     }
 
@@ -747,7 +816,10 @@ impl LiveAgents {
             Some(Activity::Idle { .. } | Activity::Shown { .. }) => Doing::Idle,
             Some(Activity::Waiting) => Doing::Waiting,
             Some(Activity::Terminal) => Doing::Terminal,
-            Some(Activity::Working | Activity::Stopping) | None => Doing::Working,
+            Some(
+                Activity::Working | Activity::Starting | Activity::Commands(_) | Activity::Stopping,
+            )
+            | None => Doing::Working,
         })
     }
 
@@ -774,8 +846,7 @@ impl LiveAgents {
     /// A terminal can share a folder with agents, but cannot race destructive folder operations.
     pub(crate) fn begin_folder_use(&self, folder: PathBuf) -> bool {
         let mut inner = self.lock();
-        if inner.quiescing
-            || inner.owned_draining
+        if inner.closing
             || inner
                 .mutations
                 .iter()
@@ -820,7 +891,6 @@ mod tests {
         let busy = PathBuf::from("/fixture/busy");
         assert!(live.begin_folder_use(busy.clone()));
         assert!(!live.reserve_folders(&[free.clone(), busy.clone()]));
-        assert_eq!(live.owned_work_count(), 0);
         assert!(live.begin_folder_use(free.clone()));
         live.end_folder_use(&free);
         live.end_folder_use(&busy);
@@ -838,15 +908,15 @@ mod tests {
     }
 
     #[test]
-    fn project_terminal_shares_agents_but_excludes_overlapping_mutations_and_idle_barriers() {
+    fn project_terminal_shares_agents_but_excludes_overlapping_mutations_and_a_closed_gate() {
         let live = LiveAgents::new(12);
         let folder = PathBuf::from("/fixture/project");
         assert!(live.acquire("agent"));
         assert!(live.set_folder("agent", folder.clone()));
         assert!(live.begin_folder_use(folder.clone()));
         assert!(live.begin_folder_use(folder.join("child")));
-        assert_eq!(live.project_terminal_count(), 2);
-        assert_eq!(live.owned_work_count(), 0);
+        assert_eq!(live.terminals_in(std::slice::from_ref(&folder)), 2);
+        assert!(live.unfinished().is_empty(), "nobody waits for a terminal");
         assert!(live.acquire("second"));
         assert!(live.set_folder("second", folder.clone()));
         live.release("agent");
@@ -854,110 +924,195 @@ mod tests {
         assert!(!live.reserve_folder(&folder));
         assert!(!live.reserve_folder(Path::new("/fixture")));
         assert!(!live.reserve_folder(&folder.join("child/deeper")));
-        assert!(!live.try_quiesce());
+        assert!(!live.at_rest());
         live.end_folder_use(&folder);
         assert!(!live.reserve_folder(&folder));
         live.end_folder_use(&folder.join("child"));
         assert!(live.reserve_folder(&folder));
         assert!(!live.begin_folder_use(folder.join("child")));
         live.release_folder(&folder);
-        assert!(live.try_quiesce());
+        assert!(live.at_rest());
+        assert!(live.close());
         assert!(!live.begin_folder_use(folder.clone()));
-        live.resume_admission();
-        assert!(live.begin_owned_drain());
-        assert!(!live.begin_folder_use(folder));
+        live.open();
+        assert!(live.begin_folder_use(folder));
     }
 
     #[test]
-    fn update_quiesce_excludes_agent_starts_and_git_mutations_atomically() {
+    fn a_closed_gate_lets_nothing_begin_and_what_runs_go_on() {
         let live = LiveAgents::new(12);
         let folder = Path::new("/fixture");
         assert!(live.acquire("one"));
-        assert!(!live.try_quiesce());
-        live.release("one");
-        assert!(live.reserve_folder(folder));
-        assert!(!live.try_quiesce());
-        live.release_folder(folder);
-        assert!(live.try_quiesce());
-        assert!(!live.try_quiesce());
-        assert!(!live.begin_owned_drain());
+        let commit = live
+            .begin(WorkKind::Commit, Of::Chat("one".into()))
+            .unwrap();
+        // It closes whatever runs, and once.
+        assert!(live.close());
+        assert!(live.closing_now());
+        assert!(!live.close(), "somebody else holds it");
+        assert!(live.contains("one"));
         assert!(!live.acquire("two"));
-        assert!(!live.reserve_folder(folder));
-        live.resume_admission();
-        assert!(live.acquire("two"));
+        assert_eq!(live.admit("two", folder), Admission::Closed);
+        assert!(!live.is_waiting("two"));
+        assert!(!live.begin_folder_use(folder.to_owned()));
+        assert_eq!(live.begin(WorkKind::Push, Of::Nobody), None);
+        // The commit began before: none of its later steps meets the gate.
+        live.release("one");
+        assert!(live.hold_quietly(&[folder.to_owned()]));
+        live.release_quiet(&[folder.to_owned()]);
+        assert!(live.reserve_folder(folder));
+        live.release_folder(folder);
+        assert_eq!(
+            live.unfinished(),
+            [Work {
+                kind: WorkKind::Commit,
+                of: Of::Chat("one".into())
+            }]
+        );
+        assert!(!live.at_rest());
+        live.end(commit);
+        assert!(live.unfinished().is_empty() && live.at_rest());
+        live.open();
+        assert_eq!(live.admit("two", folder), Admission::Admitted);
+        assert!(live.close(), "it can be closed again");
     }
 
     #[test]
-    fn racing_start_and_update_cannot_both_be_admitted() {
+    fn work_racing_the_gate_is_either_waited_for_or_refused() {
         for _ in 0..32 {
             let live = LiveAgents::new(12);
             let barrier = std::sync::Barrier::new(2);
             std::thread::scope(|scope| {
                 let start = scope.spawn(|| {
                     barrier.wait();
-                    live.acquire("racing")
+                    live.begin(WorkKind::Commit, Of::Nobody)
                 });
                 barrier.wait();
-                let update = live.try_quiesce();
-                assert_ne!(start.join().unwrap(), update);
+                assert!(live.close());
+                let seen = live.unfinished().len();
+                let began = start.join().unwrap().is_some();
+                assert_eq!(seen, usize::from(began), "nothing slips in unseen");
             });
         }
     }
 
     #[test]
-    fn vendor_maintenance_blocks_application_update_until_its_owner_finishes() {
-        let live = LiveAgents::new(12);
-        let first = live.try_maintenance().unwrap();
-        let second = live.try_maintenance().unwrap();
-        assert!(!live.try_quiesce());
-        drop(first);
-        assert!(!live.try_quiesce());
-        drop(second);
-        assert!(live.try_quiesce());
-        assert!(live.try_maintenance().is_none());
-        live.resume_admission();
-        assert!(live.try_maintenance().is_some());
-    }
-
-    #[test]
-    fn owned_terminal_maintenance_stays_counted_during_quit_and_preserves_session_cap() {
+    fn whoever_waits_hears_of_every_beginning_and_end() {
         let live = LiveAgents::new(1);
-        assert!(live.begin_maintenance());
+        let mut stirred = live.stirred();
+        let mut heard = move || {
+            let heard = stirred.has_changed().unwrap();
+            stirred.mark_unchanged();
+            heard
+        };
+        assert!(!heard());
+        let clone = live.begin(WorkKind::Clone, Of::Nobody).unwrap();
+        assert!(heard());
+        let install = live
+            .begin(WorkKind::Install, Of::Named("Codex".into()))
+            .unwrap();
+        assert!(heard());
+        live.concerns(clone, Of::Named("Site".into()));
+        assert!(heard());
+        assert_eq!(
+            live.unfinished(),
+            [
+                Work {
+                    kind: WorkKind::Clone,
+                    of: Of::Named("Site".into())
+                },
+                Work {
+                    kind: WorkKind::Install,
+                    of: Of::Named("Codex".into())
+                },
+            ],
+            "the oldest first"
+        );
+        // Work takes no agent's place.
         assert!(live.acquire("one"));
         assert!(!live.acquire("two"));
-        assert_eq!(live.owned_work_count(), 1);
-        assert!(live.begin_owned_drain());
-        assert!(!live.begin_maintenance());
-        assert!(live.try_maintenance().is_none());
-        assert_eq!(live.owned_work_count(), 1);
-        live.end_maintenance();
-        assert_eq!(live.owned_work_count(), 0);
-        live.end_owned_drain();
+        assert!(live.close());
+        assert!(heard());
+        live.end(clone);
+        assert!(heard());
+        live.end(install);
+        assert!(heard());
+        assert!(live.unfinished().is_empty());
+        assert!(!live.at_rest(), "an agent still runs");
         live.release("one");
-        assert!(live.try_quiesce());
+        assert!(live.at_rest());
+        live.open();
+        assert!(heard());
     }
 
     #[test]
-    fn quit_drain_waits_existing_owners_and_blocks_new_work_until_released() {
-        let live = LiveAgents::new(4);
-        let maintenance = live.try_maintenance().unwrap();
-        let folder = Path::new("owned-folder");
-        assert!(live.reserve_folder(folder));
-        assert!(live.begin_owned_drain());
-        let drain = super::super::OwnedWorkDrain { live: &live };
-        assert!(!live.begin_owned_drain());
-        assert_eq!(live.owned_work_count(), 2);
-        assert!(live.try_maintenance().is_none());
-        assert!(!live.reserve_folder(Path::new("new-folder")));
-        assert!(!live.acquire("new-chat"));
-        assert!(!live.try_quiesce());
-        drop(maintenance);
-        assert_eq!(live.owned_work_count(), 1);
-        live.release_folder(folder);
-        assert_eq!(live.owned_work_count(), 0);
-        drop(drain);
-        assert!(live.try_maintenance().is_some());
-        assert!(live.acquire("new-chat"));
+    fn stopping_ends_only_what_somebody_would_miss() {
+        let live = LiveAgents::new(9);
+        let notify = Arc::new(Notify::new());
+        for (chat, activity) in [
+            ("asks", Some(Activity::Waiting)),
+            ("commands", Some(Activity::Commands(2))),
+            ("idle", Some(idle(&notify, Duration::ZERO))),
+            ("opened", Some(Activity::Starting)),
+            (
+                "shown",
+                Some(Activity::Shown {
+                    since: Instant::now(),
+                }),
+            ),
+            ("stopping", Some(Activity::Stopping)),
+            ("terminal", Some(Activity::Terminal)),
+            ("unheard", None),
+            ("works", Some(Activity::Working)),
+        ] {
+            assert_eq!(live.admit(chat, Path::new("/fixture")), Admission::Admitted);
+            if let Some(activity) = activity {
+                live.report(chat, activity);
+            }
+        }
+        assert_eq!(
+            live.ends(),
+            [
+                ("asks", Ends::Question),
+                ("commands", Ends::Commands(2)),
+                ("terminal", Ends::Terminal),
+                ("unheard", Ends::Work),
+                ("works", Ends::Work),
+            ]
+            .map(|(chat, ends)| (chat.to_owned(), ends))
+        );
+        // A start that waits for room counts if a message waits for it, and the agent that stops
+        // for it does not.
+        let live = LiveAgents::new(1);
+        assert_eq!(live.admit("a", Path::new("/fixture")), Admission::Admitted);
+        live.report("a", idle(&notify, Duration::ZERO));
+        assert_eq!(live.admit("b", Path::new("/fixture")), Admission::Waiting);
+        live.report("b", Activity::Starting);
+        assert_eq!(live.ends(), []);
+        live.report("b", Activity::Working);
+        assert_eq!(live.ends(), [("b".to_owned(), Ends::Work)]);
+        live.cancel_wait("b");
+        assert_eq!(live.ends(), []);
+    }
+
+    #[test]
+    fn a_start_that_waits_for_room_keeps_its_place_while_the_gate_is_closed() {
+        let live = LiveAgents::new(1);
+        let notify = Arc::new(Notify::new());
+        assert_eq!(live.admit("a", Path::new("/fixture")), Admission::Admitted);
+        live.report("a", idle(&notify, Duration::ZERO));
+        assert_eq!(live.admit("b", Path::new("/fixture")), Admission::Waiting);
+        assert!(live.close());
+        live.release("a");
+        assert!(
+            live.is_waiting("b") && !live.contains("b"),
+            "an agent that started now would only be stopped"
+        );
+        assert!(!live.at_rest());
+        let released = live.released();
+        live.open();
+        assert!(live.contains("b") && !live.is_waiting("b"));
+        assert!(released.has_changed().unwrap(), "its start hears of it");
     }
 
     #[test]
@@ -1131,13 +1286,6 @@ mod tests {
         );
         live.release("work");
         assert!(live.contains("second") && !live.contains("first"));
-        // Waiting starts keep an update out until they have their slots.
-        let live = LiveAgents::new(1);
-        let notify = Arc::new(Notify::new());
-        assert_eq!(live.admit("a", Path::new("/fixture")), Admission::Admitted);
-        live.report("a", idle(&notify, Duration::ZERO));
-        assert_eq!(live.admit("b", Path::new("/fixture")), Admission::Waiting);
-        assert!(!live.try_quiesce());
     }
 
     #[test]
@@ -1155,12 +1303,12 @@ mod tests {
             "quiet changes share folders"
         );
         assert!(live.contains("agent"), "nothing was stopped");
-        assert_eq!(live.owned_work_count(), 2, "a quit waits for them");
-        assert!(!live.try_quiesce());
+        assert!(!live.at_rest());
         assert!(live.mutation_in(std::slice::from_ref(&folder)));
         live.release_quiet(&[folder.join("child")]);
+        assert!(live.mutation_in(std::slice::from_ref(&folder)));
         live.release_quiet(std::slice::from_ref(&folder));
-        assert_eq!(live.owned_work_count(), 0);
+        assert!(!live.mutation_in(std::slice::from_ref(&folder)));
         // A quiet change and an exclusive one keep each other out, nested folders included.
         let other = PathBuf::from("/fixture/other");
         assert!(live.hold_quietly(&[other.join("inner")]));

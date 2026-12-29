@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 // GhostKit: everything in the iPhone app that is not a screen. Each module builds and tests on a
-// Mac (`swift test --package-path apps/ios/GhostKit`), so the protocol, the transcript and the theme
+// Mac (`swift test --package-path apps/ios/GhostKit`), so the protocol, the transcript and the colours
 // are checked without a simulator. It depends on nothing outside Apple's SDKs.
 
 import PackageDescription
@@ -43,7 +43,7 @@ let package = Package(
         // Paired computers, their keys in the Keychain, and what the widgets read.
         .target(
             name: "GhostStore", dependencies: ["GhostWire", "GhostCrypto", "GhostClient"], swiftSettings: strict),
-        // The desktop's themes, generated from `packages/ui/src/graphite/themes.ts`.
+        // Ghost's two looks, generated from `packages/ui/src/graphite/tokens.css`.
         .target(name: "GhostTheme", swiftSettings: strict),
         // Ghost's own marks: the ghost, still and alive, the drawings, the agent tile, the pixel
         // loader, the agents' logos and the fonts.

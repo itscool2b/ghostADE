@@ -1,5 +1,7 @@
-//! Only this profile's serial writer changes chat history or releases file references.
-use super::{files::Attachments, workspace_removal::available};
+//! Archiving and deleting chats, in the profile writer's transaction. Deleting only says that the
+//! chat is gone, which takes a moment however large it is: what is left of it goes in the background
+//! ([`super::upkeep`]).
+use super::workspace_removal::available;
 use crate::onboarding::{ARCHIVE_DAYS, DELETE_DAYS, GeneralPreferences};
 use ghost_protocol::composer::ComposerInput;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -159,18 +161,13 @@ pub(crate) fn apply(
                   SELECT sha256 FROM composer_attachments WHERE chat_id=?1",
         [chat],
     )?;
+    // Only what is small. The messages, the turns and the search index are found by the tombstone.
     for table in [
-        "message_fts",
         "composer_attachments",
         "composer_drafts",
-        "project_memory_snapshots",
         "chat_roles",
-        "steering_inputs",
         "worktree_setup_attempts",
         "chat_continuations",
-        "events",
-        "turns",
-        "agent_sessions",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE chat_id=?1"), [chat])?;
     }
@@ -189,38 +186,6 @@ pub(crate) fn apply(
         params![chat, now, device],
     )?;
     Ok(true)
-}
-
-/// Run only after commit, on the writer that also imports files. An interrupted unlink can be
-/// retried later. Other chats, synchronized files and tool output may share a content address.
-pub(crate) fn collect(conn: &Connection, files: &Attachments) -> rusqlite::Result<()> {
-    let hashes = conn
-        .prepare("SELECT sha256 FROM pending_attachment_cleanup ORDER BY rowid LIMIT 32")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for hash in hashes {
-        let shared: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM composer_attachments WHERE sha256=?1)
-             OR EXISTS(SELECT 1 FROM sync_turn_files WHERE hash=?1)
-             OR CASE (SELECT tool_blob FROM attachments WHERE sha256=?1)
-                WHEN 1 THEN 1 WHEN 0 THEN 0
-                ELSE EXISTS(SELECT 1 FROM events WHERE instr(payload, ?1)>0) END",
-            [&hash],
-            |row| row.get(0),
-        )?;
-        if !shared {
-            if !files.remove(&hash) {
-                conn.execute("UPDATE pending_attachment_cleanup SET rowid=(SELECT MAX(rowid)+1 FROM pending_attachment_cleanup) WHERE sha256=?1", [&hash])?;
-                continue;
-            }
-            conn.execute("DELETE FROM attachments WHERE sha256=?1", [&hash])?;
-        }
-        conn.execute(
-            "DELETE FROM pending_attachment_cleanup WHERE sha256=?1",
-            [&hash],
-        )?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

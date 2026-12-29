@@ -16,11 +16,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { AgentEntry, AppInfo, HarnessStatus } from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
-import {
-  getAppearancePreference,
-  getTextSizePreference,
-  getThemePreference,
-} from "../lib/appearance";
+import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { AppStore } from "../lib/chat/appStore";
 import { chatSummary, FakeTransport } from "../lib/chat/testing";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
@@ -93,7 +89,6 @@ const setup: SetupApi = {
       step: "project",
       motion: "off",
       appearance: getAppearancePreference(),
-      theme: getThemePreference(),
       text_size: getTextSizePreference(),
       completed: true,
       first_project_id: null,

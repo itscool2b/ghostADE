@@ -320,9 +320,6 @@
     padding: var(--g-space-12);
     border-radius: var(--g-radius-14);
     background: var(--g-glass-card);
-    box-shadow:
-      var(--g-shadow-control),
-      inset 0 0 0 1px var(--g-glass-rim-strong);
   }
 
   .agent-chip-text {
@@ -451,7 +448,7 @@
     align-self: flex-start;
     height: var(--g-control);
     padding: 0 var(--g-space-12) 0 var(--g-space-8);
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
     color: var(--g-fg-3);
     font-size: var(--g-text-ui);
   }
@@ -507,7 +504,7 @@
 
   .tool {
     overflow: hidden;
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
     background: var(--g-surface-2);
   }
 
@@ -522,7 +519,7 @@
     width: 100%;
     min-height: var(--g-control-lg);
     padding: 0 var(--g-space-12);
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
     color: var(--g-fg-1);
     font-size: var(--g-text-ui);
     text-align: left;
@@ -599,7 +596,7 @@
   .tool-details {
     max-height: 280px;
     overflow: auto;
-    border-top: 1px solid var(--g-line-faint);
+    border-top: 1px solid var(--g-line);
     background: var(--g-surface-1);
     color: var(--g-code-fg);
     font-family: var(--g-mono);
@@ -645,7 +642,7 @@
 
   .plan {
     padding: var(--g-space-12) var(--g-space-16);
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
     background: var(--g-surface-2);
   }
 
@@ -713,7 +710,7 @@
     font-weight: var(--g-weight-semibold);
   }
 
-  .answer p + p {
+  .answer p:where(:not(:first-of-type)) {
     margin-top: var(--g-space-8);
   }
 
@@ -724,7 +721,7 @@
 
   /* The reset removes list markers; markdown lists need them back. */
   .answer ul {
-    list-style: square;
+    list-style: disc;
   }
 
   .answer ol {
@@ -792,7 +789,7 @@
 
   .answer :not(pre) > code {
     padding: var(--g-space-2) var(--g-space-4);
-    border-radius: var(--g-radius-4);
+    border-radius: var(--g-radius-6);
     background: var(--g-surface-3);
     font-size: var(--g-text-code-inline);
   }
@@ -801,7 +798,7 @@
     padding: var(--g-space-12) var(--g-space-16);
     overflow-x: auto;
     border: 1px solid var(--g-line);
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
     background: var(--g-surface-1);
     color: var(--g-code-fg);
     font-size: var(--g-text-code);

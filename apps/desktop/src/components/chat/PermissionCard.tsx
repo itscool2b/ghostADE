@@ -124,9 +124,9 @@ export function PermissionCard({
       />
     );
   const { title, rows, cut } = asked(ask);
-  // What the title says is not said twice, but for the command: it is what will be run. Nor is a
-  // note that says a row again.
-  const shown = rows.filter((row) => !row.said || row.key === "command");
+  // What the title says, character for character, is not said twice, nor is a note that says a row
+  // again.
+  const shown = rows.filter((row) => !row.said);
   const again = repeated(ask);
   const closed = resolution !== null || request?.gone === true;
   const busy = request?.busy === true;
@@ -172,8 +172,9 @@ export function PermissionCard({
     </>
   );
   if (closed) {
+    // Its line is cut where there is no room: opened, the title stands whole.
     const more =
-      shown.length > 0 ||
+      rows.length > 0 ||
       cut !== null ||
       ask.truncated !== null ||
       ask.locations.length > 0 ||

@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
-import { subscribeAppearance, subscribeTheme } from "../lib/appearance";
+import { subscribeAppearance } from "../lib/appearance";
+import { laidOut } from "../lib/laidOut";
 import { type TerminalFontOptions, type TerminalVariant, terminalFonts } from "../lib/terminalFont";
 import {
   cancelsDefault,
@@ -16,6 +17,8 @@ export interface XtermView {
   readonly term: Terminal;
   /** Fits rows and columns to the element; does nothing while it has no size. */
   fit(): void;
+  /** Fits it now, and again whenever its element has another size, until it is disposed of. */
+  follow(): void;
   dispose(): void;
 }
 
@@ -40,6 +43,19 @@ let modules: Promise<XtermModules> | null = null;
 
 /** How long a terminal waits for what it draws with. After that it opens and measures again later. */
 const FONT_PATIENCE_MS = 1000;
+
+/**
+ * WebKitGTK, Ghost's window on Linux, stops showing a canvas the moment that is given a size, and
+ * shows the new picture with the page's next frame: a terminal stood empty for a frame or two as a
+ * pane came in beside it, and now and then while its edge was dragged. There it keeps its size until
+ * its place has stood still for longer than a pane takes to come in, when nothing is seen between.
+ * It is drawn again meanwhile, for a canvas that moves shows only what is drawn as it sets out.
+ */
+const CLEARS_AT_ONCE =
+  typeof navigator !== "undefined" &&
+  /\bLinux\b.*\bAppleWebKit\b/u.test(navigator.userAgent) &&
+  !/Chrome|Android/u.test(navigator.userAgent);
+const STILL_MS = 300;
 
 /** The font a terminal of `variant` draws with now, in Ghost's own stack when it is Ghost's. */
 function fontOf(variant: TerminalVariant): TerminalFontOptions {
@@ -181,17 +197,28 @@ export function createXterm(
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch {
-    /* xterm keeps its DOM renderer. */
+    // xterm keeps its DOM renderer. It puts the canvas in the page before it knows whether it can
+    // draw on it, and where a WebGL is there and does not work, nobody takes that out again.
+    for (const canvas of host.querySelectorAll("canvas")) canvas.remove();
   }
+  // A canvas that is given a new size is empty, and xterm draws on it again one frame later: a
+  // terminal went blank for that frame whenever a pane opened beside it, and with every row its edge
+  // was dragged over. What is to be drawn is drawn as soon as the canvas has its size, before the
+  // window is painted. This observer is made after xterm's own, which corrects that size where a
+  // point is not a whole number of pixels, so it is asked after that too.
+  const canvas = host.querySelector("canvas:not(.xterm-link-layer)");
+  const sized =
+    canvas && typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => drawNow(term))
+      : null;
+  if (canvas) sized?.observe(canvas);
   // Output cannot set the OS clipboard. Copying is always the user's own action.
   const clipboard = term.parser.registerOscHandler(52, () => true);
-  // A new appearance or theme repaints every terminal, detached and inactive tabs too. Their
-  // buffers, selection and running PTY survive.
-  const repaint = () => {
+  // A new appearance repaints every terminal, detached and inactive tabs too. Their buffers,
+  // selection and running PTY survive.
+  const unsubscribeAppearance = subscribeAppearance(() => {
     term.options.theme = terminalTheme();
-  };
-  const unsubscribeAppearance = subscribeAppearance(repaint);
-  const unsubscribeTheme = subscribeTheme(repaint);
+  });
   // A new font choice, or the system's font arriving after the first paint, reflows every
   // terminal in place: its buffer and running process stay. xterm measures as the font is set, so
   // a face that is not here yet comes first.
@@ -232,17 +259,38 @@ export function createXterm(
     fitView();
   });
   const fitView = () => {
+    // Behind Settings it has no box, and its width reads as the "100%" of its sheet, which xterm's
+    // fit takes for 100 pixels: the shell, or the agent in it, was told of 12 columns and drew itself
+    // again in them. It is measured as it shows again.
+    if (!laidOut(host)) return;
     const dimensions = fitAddon.proposeDimensions();
     if (!dimensions || dimensions.cols < 2 || dimensions.rows < 1) return;
     term.resize(Math.min(1000, dimensions.cols), Math.min(1000, dimensions.rows));
   };
+  let still: ReturnType<typeof setTimeout> | undefined;
+  let place: ResizeObserver | null = null;
+  const follow = () => {
+    fitView();
+    if (place) return;
+    place = new ResizeObserver(() => {
+      if (!CLEARS_AT_ONCE) return fitView();
+      term.refresh(0, term.rows - 1);
+      drawNow(term);
+      clearTimeout(still);
+      still = setTimeout(fitView, STILL_MS);
+    });
+    place.observe(element);
+  };
   return {
     term,
     fit: fitView,
+    follow,
     dispose: () => {
       disposed = true;
+      clearTimeout(still);
+      place?.disconnect();
+      sized?.disconnect();
       unsubscribeAppearance();
-      unsubscribeTheme();
       unsubscribeFont();
       clipboard.dispose();
       held.dispose();
@@ -250,6 +298,17 @@ export function createXterm(
       host.remove();
     },
   };
+}
+
+/** What xterm keeps to draw in its next frame, by its own names: nothing it offers draws at once. */
+interface Kept {
+  readonly _core?: {
+    readonly _renderService?: { readonly _renderDebouncer?: { _innerRefresh?(): void } };
+  };
+}
+
+function drawNow(term: Terminal): void {
+  (term as unknown as Kept)._core?._renderService?._renderDebouncer?._innerRefresh?.();
 }
 
 function sameFont(one: TerminalFontOptions, other: TerminalFontOptions): boolean {
@@ -263,30 +322,29 @@ function sameFont(one: TerminalFontOptions, other: TerminalFontOptions): boolean
 /** Resolve from the root so inactive terminal tabs do not lose their palette while detached. */
 function terminalTheme(): NonNullable<Terminal["options"]["theme"]> {
   const styles = getComputedStyle(document.documentElement);
-  const color = (name: string, fallback: string) =>
-    styles.getPropertyValue(name).trim() || fallback;
+  const color = (name: string) => styles.getPropertyValue(name).trim();
   return {
-    background: color("--g-terminal-bg", color("--g-surface-1", "#141516")),
-    foreground: color("--g-terminal-fg", color("--g-code-fg", "#d4d4d4")),
-    cursor: color("--g-terminal-cursor", color("--g-fg-1", "#fafafa")),
-    cursorAccent: color("--g-terminal-cursor-text", color("--g-surface-1", "#141516")),
-    selectionBackground: color("--g-terminal-selection", color("--g-selection", "#333333")),
-    selectionForeground: color("--g-fg-1", "#fafafa"),
-    black: color("--g-ansi-black", "#4d4d4d"),
-    red: color("--g-ansi-red", "#ff6b6b"),
-    green: color("--g-ansi-green", "#3dd68c"),
-    yellow: color("--g-ansi-yellow", "#e6cc6e"),
-    blue: color("--g-ansi-blue", "#7aa7ff"),
-    magenta: color("--g-ansi-magenta", "#d69cff"),
-    cyan: color("--g-ansi-cyan", "#5cd6d6"),
-    white: color("--g-ansi-white", "#d4d4d4"),
-    brightBlack: color("--g-ansi-bright-black", "#858585"),
-    brightRed: color("--g-ansi-bright-red", "#ff8f8f"),
-    brightGreen: color("--g-ansi-bright-green", "#6ee7a8"),
-    brightYellow: color("--g-ansi-bright-yellow", "#f2dc8c"),
-    brightBlue: color("--g-ansi-bright-blue", "#a3c2ff"),
-    brightMagenta: color("--g-ansi-bright-magenta", "#e4bdff"),
-    brightCyan: color("--g-ansi-bright-cyan", "#8ae6e6"),
-    brightWhite: color("--g-ansi-bright-white", "#ededed"),
+    background: color("--g-terminal-bg"),
+    foreground: color("--g-terminal-fg"),
+    cursor: color("--g-terminal-cursor"),
+    cursorAccent: color("--g-terminal-cursor-text"),
+    selectionBackground: color("--g-terminal-selection"),
+    selectionForeground: color("--g-fg-1"),
+    black: color("--g-ansi-black"),
+    red: color("--g-ansi-red"),
+    green: color("--g-ansi-green"),
+    yellow: color("--g-ansi-yellow"),
+    blue: color("--g-ansi-blue"),
+    magenta: color("--g-ansi-magenta"),
+    cyan: color("--g-ansi-cyan"),
+    white: color("--g-ansi-white"),
+    brightBlack: color("--g-ansi-bright-black"),
+    brightRed: color("--g-ansi-bright-red"),
+    brightGreen: color("--g-ansi-bright-green"),
+    brightYellow: color("--g-ansi-bright-yellow"),
+    brightBlue: color("--g-ansi-bright-blue"),
+    brightMagenta: color("--g-ansi-bright-magenta"),
+    brightCyan: color("--g-ansi-bright-cyan"),
+    brightWhite: color("--g-ansi-bright-white"),
   };
 }

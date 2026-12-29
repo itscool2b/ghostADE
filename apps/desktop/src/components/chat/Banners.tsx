@@ -45,7 +45,7 @@ export function storageBanner(storage: StorageStatus | null): string | null {
     case "paused":
       return storage.state.reason === "disk_full"
         ? "The disk is full. Ghost paused saving and the agents are waiting. Free some space; nothing is lost unless you quit now."
-        : "Ghost's database is busy (another program is using it). Ghost paused saving and the agents are waiting; nothing is lost unless you quit now.";
+        : "Another program is using Ghost's files. Ghost paused saving and the agents are waiting; nothing is lost unless you quit now.";
     case "failed":
       return storage.state.message;
   }
@@ -441,7 +441,7 @@ export function RecoveryBannerView({
     <Toast
       level="warning"
       mark={<DatabaseBackup size={16} />}
-      title="Ghost repaired its database"
+      title="Ghost repaired your saved data"
       detail={
         <>
           {message}

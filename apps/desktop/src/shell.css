@@ -54,13 +54,7 @@
   overflow: hidden;
   border-radius: var(--ui-pane-radius);
   background-color: var(--ui-pane-fill);
-  box-shadow: var(--ui-pane-shadow);
-  outline: var(--ui-pane-outline);
-}
-
-/* The light: painted under the pane's content, never over a word. */
-.chat-main::before {
-  content: none;
+  outline: var(--ui-pane-edge);
 }
 
 .chat-main > .chat-drag {
@@ -95,17 +89,24 @@
 
 /*
  * With the right panel open on a wide window, the chat and the panel become two panes 8px apart
- * (6.1): the main frame steps back to the window, and the header and conversation share one pane.
+ * (6.1): the main frame steps back to the window, and a pane of its own is laid under the header and
+ * the conversation, so one hairline goes round the two.
  */
 @media (min-width: 1200px) {
-  .chat-main:has(.changes-panel) {
+  .chat-main:is(:has(.changes-panel), :has(.ui-pane:not([data-full]))) {
     overflow: visible;
+    outline: none;
     background-color: transparent;
-    box-shadow: none;
   }
 
-  .chat-main:has(.changes-panel)::before {
-    content: none;
+  .chat-main:is(:has(.changes-panel), :has(.ui-pane:not([data-full]))) > .chat-view::before {
+    content: "";
+    z-index: -1;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    border-radius: var(--ui-pane-radius);
+    outline: var(--ui-pane-edge);
+    background-color: var(--ui-pane-fill);
   }
 
   .chat-main:has(.changes-panel) > .chat-view {
@@ -119,11 +120,6 @@
     grid-column: 1;
     grid-row: 1;
     border-radius: var(--ui-pane-radius) var(--ui-pane-radius) 0 0;
-    background-color: var(--ui-pane-fill);
-    box-shadow:
-      inset 1px 0 var(--ui-pane-rim),
-      inset -1px 0 var(--ui-pane-rim),
-      inset 0 1px var(--ui-pane-rim-top);
   }
 
   .chat-main:has(.changes-panel) .chat-work-area {
@@ -135,21 +131,15 @@
     grid-row: 2;
     overflow: hidden;
     border-radius: 0 0 var(--ui-pane-radius) var(--ui-pane-radius);
-    background-color: var(--ui-pane-fill);
-    box-shadow:
-      inset 1px 0 var(--ui-pane-rim),
-      inset -1px 0 var(--ui-pane-rim),
-      inset 0 -1px var(--ui-pane-rim),
-      var(--g-shadow-layer);
   }
 
   .chat-main:has(.changes-panel) .changes-panel {
     grid-column: 2;
     grid-row: 1 / span 2;
     border-radius: var(--ui-pane-radius);
+    outline: var(--ui-pane-edge);
     background-color: var(--ui-pane-fill);
-    box-shadow: var(--ui-pane-shadow);
-    outline: var(--ui-pane-outline);
+    box-shadow: none;
   }
 
   /* The panel's drag handle fills the gutter between the two panes. */
@@ -164,16 +154,6 @@
    * the width (a game is wider than it is tall). On a narrow window, and in the browser's Full
    * view, it covers the chat's work area instead (Tool panes, below).
    */
-  .chat-main:has(.ui-pane:not([data-full])) {
-    overflow: visible;
-    background-color: transparent;
-    box-shadow: none;
-  }
-
-  .chat-main:has(.ui-pane:not([data-full]))::before {
-    content: none;
-  }
-
   .chat-main:has(.ui-pane:not([data-full])) > .chat-view {
     display: grid;
     grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr);
@@ -201,11 +181,6 @@
     grid-column: 1;
     grid-row: 1;
     border-radius: var(--ui-pane-radius) var(--ui-pane-radius) 0 0;
-    background-color: var(--ui-pane-fill);
-    box-shadow:
-      inset 1px 0 var(--ui-pane-rim),
-      inset -1px 0 var(--ui-pane-rim),
-      inset 0 1px var(--ui-pane-rim-top);
   }
 
   .chat-main:has(.ui-pane:not([data-full])) .chat-work-area {
@@ -217,21 +192,14 @@
     grid-row: 2;
     overflow: hidden;
     border-radius: 0 0 var(--ui-pane-radius) var(--ui-pane-radius);
-    background-color: var(--ui-pane-fill);
-    box-shadow:
-      inset 1px 0 var(--ui-pane-rim),
-      inset -1px 0 var(--ui-pane-rim),
-      inset 0 -1px var(--ui-pane-rim),
-      var(--g-shadow-layer);
   }
 
   .chat-main:has(.ui-pane:not([data-full])) .ui-pane {
     grid-column: 2;
     grid-row: 1 / span 2;
     border-radius: var(--ui-pane-radius);
+    outline: var(--ui-pane-edge);
     background-color: var(--ui-pane-fill);
-    box-shadow: var(--ui-pane-shadow);
-    outline: var(--ui-pane-outline);
   }
 }
 
@@ -256,14 +224,8 @@
   min-width: 0;
   height: auto;
   border-radius: var(--ui-pane-radius);
+  outline: var(--ui-pane-edge);
   background-color: var(--ui-pane-fill);
-  box-shadow: var(--ui-pane-shadow);
-  outline: var(--ui-pane-outline);
-}
-
-/* The pane's light, as the chat's: under the content, never over a word. */
-.pane-shell > :is(.agents-screen, .plugins-screen)::before {
-  content: none;
 }
 
 .pane-shell .agents-page {
@@ -304,7 +266,14 @@
   border: 0;
 }
 
-/* A terminal may leave less room than the drawing and its line take (267px): then the line is alone. */
+/*
+ * A terminal may leave less room than the drawing and its line take (267px): then the line is alone.
+ *
+ * What a container's height hides keeps its box, always. Chromium lays a column out twice, and in the
+ * first round such a container has no height yet: with `display: none` here the drawing was gone and
+ * back within every layout, so it drew itself again at every word that made the message box or the
+ * header change its size (owner, 28 December 2026: "it's just like spamming itself").
+ */
 .chat-transcript[data-empty] {
   container: transcript / size;
 }
@@ -315,7 +284,10 @@
   }
 
   .chat-empty > .drawing {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
@@ -340,8 +312,8 @@
 }
 
 /*
- * Native checkboxes and radios, drawn square; checked, they take the theme's mark with the check or
- * the dot in the colour of words on it, which stands up as it is chosen and folds away again.
+ * Native checkboxes and radios, drawn square; checked, they are ink with the check or the dot in the
+ * colour of words on it, which stands up as it is chosen and folds away again.
  * Switches (`.g-switch`, role="switch") keep Graphite's own drawing.
  * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) wherever it stands,
  * so a page of Settings never shows the system's blue radio. A segment's radio (.g-segment) lies
@@ -358,8 +330,8 @@
   width: 16px;
   height: 16px;
   border: 1px solid var(--g-line-strong);
-  border-radius: var(--g-radius-4);
-  background-color: var(--g-surface-1);
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-layer);
   appearance: none;
   cursor: pointer;
   transition:
@@ -382,14 +354,11 @@
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked {
-  border-color: var(--g-accent);
-  background-color: var(--g-accent);
+  border-color: var(--g-primary);
+  background-color: var(--g-primary);
 }
 
-/*
- * The check is a mask in the colour of words on the theme's mark, so it reads on it in every theme
- * and both appearances; a radio's is a dot.
- */
+/* The check is a mask in the colour of words on ink; a radio's is a dot. */
 :is(.chat-app, .g-dialog, .g-choice)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
@@ -397,7 +366,7 @@
   content: "";
   width: 10px;
   height: 10px;
-  background-color: var(--g-on-accent);
+  background-color: var(--g-on-light);
   -webkit-mask: var(--ui-check) center / 10px no-repeat;
   mask: var(--ui-check) center / 10px no-repeat;
   scale: 0;
@@ -469,7 +438,6 @@
   padding: 0;
   border-radius: var(--g-radius-10);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
@@ -483,7 +451,7 @@
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
 }
 
-.ui-rows > * + * {
+.ui-rows > :where(:not(:first-child)) {
   box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
@@ -573,6 +541,7 @@
   color: var(--g-red) !important;
   font-weight: var(--g-weight-regular);
   overflow-wrap: anywhere;
+  scroll-margin-block: var(--g-space-12);
 }
 
 .ui-mono {
@@ -588,9 +557,8 @@
   margin: 0;
   padding: var(--g-space-12) var(--g-space-16);
   overflow: auto;
-  border: 1px solid var(--g-line);
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-bg);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
   color: var(--g-code-fg);
   font-family: var(--g-mono);
   font-size: var(--g-text-code);
@@ -599,6 +567,7 @@
   tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -759,14 +728,13 @@ details.setup-install-review[open] > summary::before {
   padding: var(--g-space-4) var(--g-space-6) var(--g-space-4) var(--g-space-12);
   border-radius: var(--g-radius-pill);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
 }
 
 .ui-pane-bar-wrap {
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
 }
 
 .ui-pane-bar > :where(svg) {
@@ -811,9 +779,7 @@ details.setup-install-review[open] > summary::before {
 .ui-pane-notices > .ui-pane-bar {
   margin-bottom: 0;
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   pointer-events: auto;
   animation: ui-pane-notice-in var(--g-dur-panel) var(--g-ease) both;
 }
@@ -874,8 +840,8 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* The line belongs to the title over it, so it stands closer than what follows does. */
-.ui-pane-message h2 + p {
-  margin-top: calc(var(--g-space-8) * -1);
+.ui-pane-message > h2:has(+ p) {
+  margin-bottom: calc(var(--g-space-8) * -1);
 }
 
 /* Its lists and notices take the message's width. */
@@ -930,8 +896,10 @@ details.setup-install-review[open] > summary::before {
 /* ---------- Sidebar (6.2) ---------- */
 
 /*
- * The collapse toggle sits in the window band. New chat and Search share a row above the tools.
- * Tool, project and chat titles share a left edge. A branch connects each chat to its folder.
+ * The window's band holds Search and the fold button. Under it stand the places to go, one plain row
+ * each: an icon and a name. Then the projects and their chats. Every name starts on one line, and
+ * the only thing with a ground is what is open or under the hand: no pill, no ring, no rule and no
+ * branches (owner, 28 December 2026: "the new chat background like looks really tacky").
  */
 .chat-sidebar {
   position: relative;
@@ -942,12 +910,17 @@ details.setup-install-review[open] > summary::before {
   padding: var(--ui-titlebar-height) var(--g-space-12) var(--g-space-8);
 }
 
-.chat-sidebar-toggle {
+.chat-sidebar-toggle,
+.chat-nav-search {
   position: absolute;
   top: 12px;
   right: 12px;
   z-index: 1;
   color: var(--g-fg-3);
+}
+
+.chat-nav-search {
+  right: calc(var(--g-space-12) + var(--g-control) + var(--g-space-4));
 }
 
 /*
@@ -966,30 +939,11 @@ details.setup-install-review[open] > summary::before {
 
 .chat-nav-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--g-control-lg);
-  gap: var(--g-space-2) var(--g-space-8);
-  padding-bottom: var(--g-space-12);
-  border-bottom: 1px solid var(--g-glass-rim);
+  gap: var(--g-space-2);
 }
 
-.chat-nav-shortcut {
+.chat-nav-new {
   position: relative;
-  margin-bottom: var(--g-space-8);
-}
-
-.chat-nav-create {
-  grid-area: 1 / 1;
-  min-width: 0;
-  justify-content: flex-start;
-  gap: var(--g-space-8);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
-}
-
-/* While its page is on show the button wears what an open chat's row wears. */
-.chat-nav-create[aria-current],
-.chat-nav-create[aria-current]:is(:hover, :active) {
-  background-color: var(--g-chosen);
-  box-shadow: inset 0 0 0 1px transparent;
 }
 
 .chat-keys {
@@ -998,25 +952,29 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-4);
 }
 
-.chat-nav-actions > .chat-keys {
-  grid-area: 1 / 1;
-  place-self: center end;
-  margin: 0 var(--g-space-12) var(--g-space-8) 0;
+/* New chat's keys, as plain words at the row's end, for as long as the hand or the keyboard is on it. */
+.chat-nav-new > .chat-keys {
+  position: absolute;
+  top: 0;
+  right: var(--g-space-8);
+  align-items: center;
+  height: 100%;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity var(--g-dur-fast) var(--g-ease);
 }
 
-.chat-nav-actions .g-keycap {
-  background-color: transparent;
-  box-shadow: none;
+.chat-nav-create:is(:hover, :focus-visible) + .chat-keys {
+  opacity: 1;
+}
+
+.chat-nav-new .g-keycap {
   min-width: 0;
   padding: 0;
-  color: var(--g-fg-2);
+  background-color: transparent;
+  color: var(--g-fg-3);
   font-family: var(--g-sans);
-}
-
-.chat-nav-action,
-.chat-sidebar-search {
-  grid-column: 1 / -1;
+  font-weight: var(--g-weight-regular);
 }
 
 /*
@@ -1131,8 +1089,8 @@ details.setup-install-review[open] > summary::before {
 }
 
 /*
- * The Dashboard counts the agents at work in the shortcut's place: plain figures, no badge, after a
- * volt dot while a chat needs you.
+ * The Dashboard and Software Factory count their agents at work at the row's end: plain figures, no
+ * badge, after the blue dot while a chat needs you.
  */
 .chat-nav-count {
   display: inline-flex;
@@ -1151,7 +1109,10 @@ details.setup-install-review[open] > summary::before {
   margin-top: var(--g-space-6);
 }
 
-/* The list reaches up to the line over it, so its rows go under that line and not into thin air. */
+/*
+ * The list reaches up to the rows over it. While some of it has gone under its upper edge a hairline
+ * says so, as in a dialog; at rest there is none.
+ */
 .chat-project-scroll {
   display: flex;
   flex: 1;
@@ -1159,14 +1120,30 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-16);
   min-height: 0;
   margin: calc(var(--g-space-16) * -1) calc(var(--g-space-12) * -1) 0;
-  padding: var(--g-space-16) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-8)
+  padding: calc(var(--g-space-16) - 1px) calc(var(--g-space-12) - var(--ui-bar)) var(--g-space-8)
     var(--g-space-12);
+  border-top: 1px solid transparent;
   overflow-y: auto;
   scroll-padding-top: var(--g-space-16);
   /* The rows are as wide with a bar beside them as without. */
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+}
+
+.chat-project-scroll[data-above] {
+  border-top-color: var(--g-glass-rim);
+}
+
+/*
+ * While the tour is offered over the sidebar's foot (`useRoom` in Tour.tsx) the list ends above that
+ * card, and its last row fades out where it ends: cut there, it stood on the card's own edge.
+ */
+.chat-sidebar[data-offer] .chat-project-scroll {
+  margin-bottom: var(--tour-room);
+  padding-bottom: var(--g-space-24);
+  -webkit-mask-image: linear-gradient(to top, transparent, black var(--g-space-24));
+  mask-image: linear-gradient(to top, transparent, black var(--g-space-24));
 }
 
 .chat-section-label {
@@ -1439,7 +1416,7 @@ details.setup-install-review[open] > summary::before {
   height: var(--g-control-sm);
   padding: 0;
   border: 0;
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-6);
   background-color: transparent;
   color: var(--g-fg-3);
   cursor: pointer;
@@ -1529,7 +1506,6 @@ details.setup-install-review[open] > summary::before {
   opacity: 1;
 }
 
-/* The stem under the folder ends where the last branch starts to turn. */
 .chat-chats {
   position: relative;
   display: flex;
@@ -1544,41 +1520,9 @@ details.setup-install-review[open] > summary::before {
   display: none;
 }
 
-.chat-chats::before {
-  content: "";
-  position: absolute;
-  left: var(--g-space-16);
-  top: 0;
-  bottom: calc(var(--g-row) / 2 + var(--g-space-8));
-  border-left: 1px solid var(--g-glass-rim-strong);
-  pointer-events: none;
-}
-
-/* Keep the branch in the hit area, outside the row's fill. */
+/* A chat's name starts under its project's: the room before it is the folder's own column. */
 .chat-row {
   padding-left: calc(var(--g-space-24) + var(--g-space-12));
-}
-
-.chat-row::before {
-  left: var(--g-control);
-}
-
-.chat-row::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  left: var(--g-space-16);
-  bottom: 50%;
-  width: var(--g-space-8);
-  height: var(--g-space-8);
-  border: solid var(--g-glass-rim-strong);
-  border-width: 0 0 1px 1px;
-  border-bottom-left-radius: var(--g-radius-8);
-  transition: border-color var(--g-dur-fast) var(--g-ease);
-}
-
-.chat-row[aria-current="true"]::after {
-  border-color: var(--g-accent-line);
 }
 
 /* A quick sweep over the list leaves it quiet. Pause to see one agent without shifting titles. */
@@ -1603,13 +1547,15 @@ details.setup-install-review[open] > summary::before {
 
 /*
  * The open chat: the wash of what is chosen, which slides from the chat that was open to the one
- * that is (glide.ts).
+ * that is (glide.ts). New chat wears it while its page is on show, the Dashboard and Software
+ * Factory while they are open.
  */
 :is(.chat-row, .chat-rail-chat)[aria-current="true"] {
   color: var(--g-fg-1);
 }
 
-:is(.chat-row, .chat-rail-chat)[aria-current="true"]::before {
+:is(.chat-row, .chat-rail-chat)[aria-current="true"]::before,
+.chat-nav-action:is([aria-current="page"], [aria-expanded="true"])::before {
   background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
@@ -1888,7 +1834,7 @@ details.setup-install-review[open] > summary::before {
  * same, empty and unseen: WebKit eases a drawn part that comes to be from fully seen, and every tip
  * stood beside the rail for a moment as the sidebar folded.
  */
-:is(.chat-nav-shortcut, .chat-nav-action)[data-tip]::after {
+.chat-nav-action[data-tip]::after {
   content: "";
   position: absolute;
   opacity: 0;
@@ -1899,8 +1845,7 @@ details.setup-install-review[open] > summary::before {
 .chat-sidebar-settings[data-tip]::after,
 .chat-remote-light[data-tip]::after,
 .chat-nav-search[data-tip]::after,
-.chat-app[data-sidebar-collapsed="true"]
-  :is(.chat-nav-shortcut, .chat-nav-action, .chat-rail-chat)[data-tip]::after {
+.chat-app[data-sidebar-collapsed="true"] :is(.chat-nav-action, .chat-rail-chat)[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + 6px);
@@ -1911,11 +1856,9 @@ details.setup-install-review[open] > summary::before {
   padding: var(--g-space-4) var(--g-space-8);
   overflow: hidden;
   border: 0;
-  border-radius: var(--g-radius-6);
+  border-radius: var(--g-radius-10);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   font-size: var(--g-text-meta);
@@ -1934,7 +1877,7 @@ details.setup-install-review[open] > summary::before {
   .chat-remote-light[data-tip]:hover::after,
   .chat-nav-search[data-tip]:hover::after,
   .chat-app[data-sidebar-collapsed="true"]
-    :is(.chat-nav-shortcut, .chat-nav-action, .chat-rail-chat)[data-tip]:hover::after {
+    :is(.chat-nav-action, .chat-rail-chat)[data-tip]:hover::after {
     opacity: 1;
     transition-delay: var(--g-dur-dim);
   }
@@ -1946,6 +1889,12 @@ details.setup-install-review[open] > summary::before {
 .chat-remote-light[data-tip]::after {
   right: 0;
   left: auto;
+}
+
+/* Search stands in the window's own band, so its tip comes out under it. */
+.chat-nav-search[data-tip]::after {
+  top: calc(100% + 6px);
+  bottom: auto;
 }
 
 .chat-nav-search:focus-visible::after {
@@ -2000,32 +1949,19 @@ details.setup-install-review[open] > summary::before {
   justify-content: center;
 }
 
-.chat-app[data-sidebar-collapsed="true"] .chat-nav-actions {
-  grid-template-columns: 1fr;
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.chat-app[data-sidebar-collapsed="true"] .chat-nav-shortcut {
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  background-color: transparent;
-  box-shadow: none;
-}
-
-.chat-app[data-sidebar-collapsed="true"] .chat-nav-shortcut:is(:hover, :focus-visible) {
-  background-color: var(--g-glass-control);
-}
-
-.chat-app[data-sidebar-collapsed="true"] .chat-nav-create[aria-current] {
-  background-color: var(--g-chosen);
+/* Search comes down from the band to the head of the column, in the shape of the rows under it. */
+.chat-app[data-sidebar-collapsed="true"] .chat-nav-search {
+  --g-button-h: var(--g-row);
+  position: relative;
+  top: auto;
+  right: auto;
+  width: 100%;
+  border-radius: var(--g-radius-10);
 }
 
 .chat-app[data-sidebar-collapsed="true"]
   :is(
-    .chat-nav-actions > .chat-keys,
-    .chat-nav-shortcut > span,
+    .chat-nav-new > .chat-keys,
     .chat-nav-action > span,
     .chat-project-scroll,
     .chat-navigation > .chat-sidebar-empty,
@@ -2058,7 +1994,7 @@ details.setup-install-review[open] > summary::before {
 
 .chat-app[data-sidebar-collapsed="true"]
   :is(
-    .chat-nav-shortcut,
+    .chat-nav-search,
     .chat-nav-action,
     .chat-rail-chat,
     .chat-sidebar-settings,
@@ -2074,7 +2010,7 @@ details.setup-install-review[open] > summary::before {
 
 .chat-app[data-sidebar-collapsed="true"]
   :is(
-    .chat-nav-shortcut,
+    .chat-nav-search,
     .chat-nav-action,
     .chat-rail-chat,
     .chat-sidebar-settings,
@@ -2096,7 +2032,8 @@ details.setup-install-review[open] > summary::before {
 /*
  * The rail takes the height between the nav and the foot and holds as many whole rows as fit there
  * (30px each, 2px apart): a row that would be cut is not drawn, and the Dashboard has every chat.
- * It does not scroll, so each row's tip can stand out over the pane.
+ * It does not scroll, so each row's tip can stand out over the pane. One that is not drawn keeps its
+ * box (see .chat-empty): the mark of a chat at work began anew with every layout.
  */
 .chat-app[data-sidebar-collapsed="true"] .chat-rail {
   container: chat-rail / size;
@@ -2107,55 +2044,79 @@ details.setup-install-review[open] > summary::before {
   min-height: 0;
   margin: 0;
   padding: var(--g-space-12) 0 0;
-  border-top: 1px solid var(--g-line);
+  border-top: 1px solid var(--g-glass-rim);
   list-style: none;
 }
 
 @container chat-rail (height < 30px) {
   .chat-rail > li:nth-child(n + 1) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 62px) {
   .chat-rail > li:nth-child(n + 2) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 94px) {
   .chat-rail > li:nth-child(n + 3) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 126px) {
   .chat-rail > li:nth-child(n + 4) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 158px) {
   .chat-rail > li:nth-child(n + 5) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 190px) {
   .chat-rail > li:nth-child(n + 6) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 222px) {
   .chat-rail > li:nth-child(n + 7) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
 @container chat-rail (height < 254px) {
   .chat-rail > li:nth-child(n + 8) {
-    display: none;
+    position: absolute;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
   }
 }
 
@@ -2184,7 +2145,7 @@ details.setup-install-review[open] > summary::before {
   position: absolute;
   top: -6px;
   right: -7px;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   background-color: var(--g-window);
   box-shadow: 0 0 0 1px var(--g-window);
 }
@@ -2307,7 +2268,7 @@ details.setup-install-review[open] > summary::before {
 .chat-header-project {
   padding: 0;
   border: 0;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   background-color: transparent;
   font: inherit;
   text-align: start;
@@ -2326,7 +2287,7 @@ details.setup-install-review[open] > summary::before {
   font-weight: var(--g-weight-regular);
 }
 
-/* The status speaks only when it says something: working, waiting, failed, a sign-in. */
+/* The status speaks only when it says something the chat does not: starting, failed, a sign-in. */
 .chat-status {
   flex: none;
   max-width: 320px;
@@ -2365,13 +2326,13 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-status[data-activity="waiting"] {
-  color: var(--g-volt);
+  color: var(--g-fg-1);
   font-weight: var(--g-weight-medium);
 }
 
 /*
- * A state that asks for the person is a badge, as the Grok Bot app's "You're in control" is: a
- * pill in a faint tint of its own colour. Its mark stands where that app's dot does.
+ * A state that asks for the person is a badge: a grey pill, as every label is. Its mark says it in
+ * colour, and so does the word of one that failed.
  */
 .chat-status:is(
   [data-activity="waiting"],
@@ -2383,17 +2344,9 @@ details.setup-install-review[open] > summary::before {
   margin-left: var(--g-space-8);
   padding: 0 var(--g-space-8) 0 var(--g-space-6);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-volt-tint);
+  background-color: var(--g-glass-control);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-ui);
-}
-
-/* The theme's own red tint, which the token tests hold at 4.5:1 or better under red words. */
-.chat-status:is([data-status="failed"], [data-status="auth_required"]):not(
-  [data-quiet],
-  [data-activity="waiting"]
-) {
-  background-color: var(--g-red-tint);
 }
 
 .chat-status:is(
@@ -2482,7 +2435,7 @@ details.setup-install-review[open] > summary::before {
 /* A pane that is open: its button wears the chosen fill. */
 .chat-header .g-button-icon[aria-expanded="true"] {
   background-color: var(--g-chosen);
-  color: var(--g-volt);
+  color: var(--g-fg-1);
 }
 
 /* The menu trigger matches the round ghost icon button beside it. */
@@ -2626,6 +2579,7 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-2);
   list-style: none;
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
   transition:
     background-color var(--g-dur-micro) var(--g-ease),
@@ -2674,9 +2628,7 @@ details.setup-install-review[open] > summary::before {
   border: 0;
   border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
-    var(--g-shadow-pop);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -2708,9 +2660,8 @@ details.setup-install-review[open] > summary::before {
   min-height: var(--g-row-tall);
   padding: var(--g-space-6) var(--g-space-6) var(--g-space-6) var(--g-space-12);
   border: 0;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
 }
 
@@ -2729,12 +2680,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-banner[data-level="warning"]::before {
-  background-color: var(--g-accent-line);
-}
-
-.chat-banner[data-level="error"] {
-  background-color: var(--g-red-tint);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-warning-line);
 }
 
 .chat-banner[data-level="error"]::before {
@@ -2747,8 +2693,7 @@ details.setup-install-review[open] > summary::before {
  * Every dialog is the shared .g-dialog, the raised layer at radius 20: sm 440 (the base), .g-dialog-md 560,
  * .g-dialog-lg 760, a 16px viewport margin on every side, the title and close button in
  * .g-dialog-header. Long content scrolls the body under the title, the action row held at its
- * foot (graphite.css, .g-dialog-body). The rim is an inset hairline drawn over it all, so the
- * content starts 24px in, on the grid.
+ * foot (graphite.css, .g-dialog-body). Its hairline is the shadow's own, outside it.
  */
 .g-dialog {
   max-height: calc(100dvh - var(--g-space-32));
@@ -2757,10 +2702,6 @@ details.setup-install-review[open] > summary::before {
   border: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
-}
-
-.g-dialog::after {
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
 /* What is in it is as wide with a bar beside it as without, and the foot reaches up to the bar. */
@@ -2930,16 +2871,15 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-3);
 }
 
-/* The busy-folder warning in Chat options: New chat's well, one checkbox, nothing louder. */
+/* The busy-folder warning in Chat options: New chat's card, one checkbox, nothing louder. */
 .chat-move-busy {
   display: flex;
   flex-direction: column;
   gap: var(--g-space-4);
   width: 100%;
   padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-line);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -2953,7 +2893,7 @@ details.setup-install-review[open] > summary::before {
   font-weight: var(--g-weight-medium);
 }
 
-/* Volt: the one thing to look at before moving. */
+/* The one thing to look at before moving. */
 .chat-move-busy strong::before {
   content: "";
   flex: none;
@@ -3103,9 +3043,8 @@ details.setup-install-review[open] > summary::before {
 
 .conversation-context {
   overflow: hidden;
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-line);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
 }
 
 .conversation-context h3 {
@@ -3114,7 +3053,7 @@ details.setup-install-review[open] > summary::before {
   height: var(--g-control-lg);
   margin: 0;
   padding: 0 var(--g-space-16);
-  border-bottom: 1px solid var(--g-line-faint);
+  border-bottom: 1px solid var(--g-line);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -3145,11 +3084,8 @@ details.setup-install-review[open] > summary::before {
   line-height: var(--g-leading-term);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
-}
-
-.conversation-context pre + h3 {
-  border-top: 1px solid var(--g-line);
 }
 
 .conversation-context > p {
@@ -3164,9 +3100,8 @@ details.setup-install-review[open] > summary::before {
   margin: 0;
   padding: 0;
   overflow: auto;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
@@ -3178,7 +3113,7 @@ details.setup-install-review[open] > summary::before {
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
 }
 
-.conversation-turns li + li {
+.conversation-turns li:where(:not(:first-child)) {
   box-shadow: inset 0 1px var(--g-line);
 }
 
@@ -3281,6 +3216,12 @@ details.setup-install-review[open] > summary::before {
   padding: 0 var(--g-space-48) 0 var(--g-space-16);
   box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
+  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+}
+
+/* The words go there: its line firms, as the message box's edge does. */
+.palette-input:has(input:focus-visible) {
+  box-shadow: inset 0 -1px var(--g-glass-rim-strong);
 }
 
 .palette-input input {
@@ -3299,14 +3240,8 @@ details.setup-install-review[open] > summary::before {
   opacity: 1;
 }
 
-/* The glass and the line under it light in the theme's mark while the words go there. */
 .palette-input > svg {
   flex: none;
-  transition: color var(--g-dur-fast) var(--g-ease);
-}
-
-.palette-input:has(input:focus-visible) {
-  box-shadow: inset 0 -1px var(--g-focus);
 }
 
 /* High contrast draws no shadow: there a line runs round it, inside the window's round corners. */
@@ -3315,10 +3250,6 @@ details.setup-install-review[open] > summary::before {
     outline: 2px solid Highlight;
     outline-offset: -8px;
   }
-}
-
-.palette-input > svg:has(~ input:focus-visible) {
-  color: var(--g-accent-line);
 }
 
 .palette-scopes {
@@ -3476,18 +3407,6 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-3);
 }
 
-/* ---------- Reduced motion (3.8) ---------- */
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-popover-panel {
-    animation: none;
-  }
-}
-
-:root:is([data-motion="reduced"], [data-motion="off"]) .chat-popover-panel {
-  animation: none;
-}
-
 /*
  * The few notices that cannot wait are toasts (the rest wait behind the sidebar's bell). On 6
  * November 2026 the owner asked for them bottom right; the composer fills the pane's bottom
@@ -3524,25 +3443,27 @@ details.setup-install-review[open] > summary::before {
   flex: none;
   min-height: 0;
   padding: var(--g-space-12);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
-    var(--g-shadow-pop);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   pointer-events: auto;
+  transition:
+    opacity var(--g-dur-fast) var(--g-ease),
+    translate var(--g-dur-glide) var(--g-ease-glide);
   animation:
-    ui-fade-in var(--g-dur-fast) var(--g-ease) both,
-    ui-toast-in var(--g-dur-spring) var(--g-ease-spring) both;
+    ui-fade-in var(--g-dur-fast) var(--g-ease) backwards,
+    ui-toast-in var(--g-dur-spring) var(--g-ease-spring) backwards;
 }
 
 /*
  * A stack folds to its front toast, the next two peeking under it as card edges, until it is
- * pointed at or focused: then every toast shows. Each holds the hover to the next one, so moving
- * between them does not fold it again, and nothing else of the column keeps the pointer from the
- * page under it.
+ * pointed at or focused: then every toast comes down from behind it. Each holds the hover to the
+ * next one, so moving between them does not fold it again, and nothing else of the column keeps the
+ * pointer from the page under it. Those behind keep a box: without one, each would arrive from the
+ * window's edge again.
  */
 .ui-toasts > .chat-banner:not(:last-child)::after {
   position: absolute;
@@ -3552,13 +3473,21 @@ details.setup-install-review[open] > summary::before {
 }
 
 .ui-toasts:not(:hover, :focus-within) > .chat-banner:nth-child(n + 2) {
-  display: none;
+  position: absolute;
+  top: var(--g-space-12);
+  height: 0;
+  padding-block: 0;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 calc(var(--g-space-12) * -1);
+  transition: none;
 }
 
 .ui-toasts:not(:hover, :focus-within):has(> .chat-banner:nth-child(2)) > .chat-banner:first-child {
   margin-bottom: var(--g-space-12);
   box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
+    0 1px 0 var(--g-glass-rim),
     0 6px 0 -3px var(--ui-menu-fill),
     0 6px 0 -2px var(--g-glass-rim),
     0 12px 0 -6px var(--ui-menu-fill),
@@ -3569,12 +3498,6 @@ details.setup-install-review[open] > summary::before {
 /* A toast carries its own mark, so the banner's dot goes. */
 .ui-toasts > .chat-banner::before {
   display: none;
-}
-
-.ui-toasts > .chat-banner[data-level="error"] {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--g-red) 55%, transparent),
-    var(--g-shadow-pop);
 }
 
 .ui-toast {
@@ -3591,7 +3514,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .ui-toast[data-level="warning"] .ui-toast-mark {
-  color: var(--g-volt);
+  color: var(--g-warning-line);
 }
 
 .ui-toast[data-level="error"] .ui-toast-mark {
@@ -3860,6 +3783,12 @@ details.setup-install-review[open] > summary::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* What Rust says, a paragraph a fact. */
+.app-update-said {
+  display: grid;
+  gap: var(--g-space-8);
+}
+
 /* What changed, as the release wrote it: its own line breaks, a few lines before it scrolls. */
 .app-update-notes {
   max-height: 160px;
@@ -3970,7 +3899,7 @@ details.setup-install-review[open] > summary::before {
     .chat-diff,
     .chat-diff-comment,
     .chat-diff-comment-editor,
-    .chat-dock > :is(.chat-tasks, .chat-queue-list),
+    .chat-dock > :is(.chat-tasks, .chat-queue-list, .chat-said),
     .chat-find,
     .chat-handoff,
     .chat-held,
@@ -4038,6 +3967,7 @@ details.setup-install-review[open] > summary::before {
     .remote-kind,
     .remote-qr,
     .settings-badge,
+    .settings-notices-text,
     .task-panel-prompt,
     .task-panel-summary,
     .terminal-chat-ended,
@@ -4045,9 +3975,9 @@ details.setup-install-review[open] > summary::before {
     .tour-card,
     .tour-step,
     .ui-pane-bar,
+    .ui-pre:not(.chat-block[data-kind="error"] *, .chat-terminal-body *, .chat-tool-well *),
     .ui-rows,
     .ui-select-list,
-    .whats-new-look,
     .whats-new-panel,
     .workspace-removal-list
   ) {
@@ -4096,18 +4026,18 @@ details.setup-install-review[open] > summary::before {
       .chat-plan-foot,
       .chat-plan-outcome,
       .context-plan li,
-      .conversation-turns li + li,
+      .conversation-turns li:where(:not(:first-child)),
       .dialog-section,
-      .folder-resolver-matches > li + li,
-      .folder-resolver-roots > li + li,
+      .folder-resolver-matches > li:not(:first-child),
+      .folder-resolver-roots > li:not(:first-child),
       .git-recreate-rows,
-      .git-worktrees > li + li,
-      .new-chat-worktree-panel > section + section,
+      .git-worktrees > li:where(:not(:first-child)),
+      .new-chat-worktree-panel > section:where(:not(:first-child)),
       .setup-install-review dl,
       .settings-sidebar nav hr,
       .terminal-panel,
-      .ui-rows > * + *,
-      .workspace-removal-list > li + li
+      .ui-rows > :where(:not(:first-child)),
+      .workspace-removal-list > li:where(:not(:first-child))
     ) {
     border-top: 1px solid var(--g-line);
   }
@@ -4147,6 +4077,17 @@ details.setup-install-review[open] > summary::before {
    */
   .settings-main:not([data-stuck]) > .settings-bar {
     border-bottom-color: Canvas;
+  }
+
+  :root
+    :is(
+      .changes-panel-scroll,
+      .chat-project-scroll,
+      .context-panel-content,
+      .overlay-page,
+      .settings-sidebar nav
+    ):not([data-above]) {
+    border-top-color: Canvas;
   }
 
   :root .chat-permission-dock .chat-answers {
@@ -4190,7 +4131,10 @@ details.setup-install-review[open] > summary::before {
     .chat-agent-dot,
     .context-loaded-state:is([data-state="starting"], [data-state="needs_sign_in"]),
     .handoff-dot[data-state="running"]
-  ) {
+  ),
+  .chat-banner[data-level="warning"]::before,
+  .chat-notice[data-level="warning"]::before,
+  .git-warning::before {
     border-radius: 0;
     clip-path: var(--g-shape-waits);
   }
@@ -4318,8 +4262,7 @@ details.setup-install-review[open] > summary::before {
     forced-color-adjust: none;
   }
 
-  /* So are the rule across an answer and the dot between two facts. */
-  .chat-app .answer hr,
+  /* So is the dot between two facts. */
   .dashboard-card-dot {
     color: CanvasText;
     forced-color-adjust: none;
@@ -4412,19 +4355,18 @@ details.setup-install-review[open] > summary::before {
   }
 
   /*
-   * Pictures keep their colours: what a theme looks like, the new look, a project's own colour. So
-   * does a terminal, whose cells are drawn: the words it keeps for a screen reader lie over them,
+   * Pictures keep their colours: what light and dark look like, the new look, a project's own colour.
+   * So does a terminal, whose cells are drawn: the words it keeps for a screen reader lie over them,
    * clear, and would be given a ground.
    */
   .new-look,
   .overlay-spot,
-  .theme-stage,
   .theme-window,
   .xterm {
     forced-color-adjust: none;
   }
 
-  /* A diagram and the tour's scenes are painted from the theme's own tokens, on a ground of it. */
+  /* A diagram and the tour's scenes are painted from the look's own tokens, on a ground of it. */
   .mermaid-diagram,
   .scene {
     --g-mark: var(--g-fg-1);
@@ -4437,7 +4379,8 @@ details.setup-install-review[open] > summary::before {
   }
 
   .mermaid-diagram {
-    --g-accent: var(--g-focus);
+    --g-line-strong: var(--g-fg-2);
+    --g-code-bg: var(--g-surface-1);
     background-color: var(--g-surface-1);
   }
 

@@ -11,7 +11,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import type { ThemePreference } from "../../../bindings";
+import { MODES } from "../../settings/AppearanceModes";
 import { ThemeWindow } from "../../settings/ThemeWindow";
 import {
   Carried,
@@ -117,7 +117,7 @@ const archivedChats: Scene = {
           <In on={!archive} from="left">
             <span className="chat-section-label">Projects</span>
             <ProjectRow name="storefront" />
-            <Chats missing={since("back") ? 0 : 1} late={3}>
+            <Chats>
               <ChatRow title="Fix the checkout total" time="4m" />
               <In on={since("back")} from="above" late={3}>
                 <ChatRow title="Move the pictures" time="now" on />
@@ -127,7 +127,7 @@ const archivedChats: Scene = {
           <In on={archive} from="right">
             <span className="chat-section-label">Archived</span>
             <ProjectRow name="storefront" />
-            <Chats missing={since("restored") ? 1 : 0}>
+            <Chats>
               <In on={!since("restored")}>
                 <ChatRow title="Move the pictures" time="Nov 12" hand="old" />
               </In>
@@ -159,6 +159,7 @@ const dashboard: Scene = {
   still: "finished",
   draw: ({ since }) => (
     <>
+      <Sheet at={[8, 8, 344, 190]} />
       <Lane left={16} name="Needs you" tone="volt" />
       <Lane left={128} name="Working" live />
       <Lane left={240} name="Finished" />
@@ -216,7 +217,7 @@ function Agent({
   word: string;
 }) {
   return (
-    <span className="scene-sheet scene-task" data-asks={state === "waiting" ? "" : undefined}>
+    <span className="scene-task">
       {title}
       <span data-on="">
         <AgentMark agent={agent} size={16} state={state} />
@@ -411,59 +412,41 @@ const settings: Scene = {
   ),
 };
 
-const LOOKS: readonly { readonly id: ThemePreference; readonly name: string }[] = [
-  { id: "aura", name: "Ghost" },
-  { id: "void", name: "Void" },
-  { id: "claude", name: "Claude" },
-];
-
-/** The window turns from the button that was pressed: to dark, then to another theme. */
+/** The window turns from the button that was pressed: to dark, and back to light. */
 const themes: Scene = {
   moments: [
-    { name: "light", ms: 700, hand: null },
+    { name: "white", ms: 800, hand: null },
     ...press("dark"),
-    { name: "night", ms: 1100 },
-    ...press("claude", 600),
-    { name: "other", ms: 2300, hand: null },
+    { name: "night", ms: 1700 },
+    ...press("light", 600),
+    { name: "day", ms: 1900, hand: null },
   ],
   still: "night",
   draw: ({ since }) => (
     <>
-      <span className="scene-look" style={{ left: 28, top: 8 }}>
-        <ThemeWindow id="aura" appearance="light" />
+      <span className="scene-look">
+        <ThemeWindow appearance="light" />
         <span
           data-on={since("night") ? "" : undefined}
-          style={{ "--from": "78% 118%" } as CSSProperties}
+          style={{ "--from": "64% 118%" } as CSSProperties}
         >
-          <ThemeWindow id="aura" appearance="dark" />
+          <ThemeWindow appearance="dark" />
         </span>
         <span
-          data-on={since("other") ? "" : undefined}
-          style={{ "--from": "122% 72%" } as CSSProperties}
+          data-on={since("day") ? "" : undefined}
+          style={{ "--from": "36% 118%" } as CSSProperties}
         >
-          <ThemeWindow id="claude" appearance="dark" />
+          <ThemeWindow appearance="light" />
         </span>
       </span>
-      <Sheet at={[228, 8, 104, 96]} className="scene-side scene-looks">
-        {LOOKS.map(({ id, name }) => (
-          <span
-            key={id}
-            className="scene-nav-item"
-            aria-current={id === (since("other") ? "claude" : "aura")}
-            data-hand={id}
+      <span className="g-segmented scene-modes">
+        {MODES.map(({ value, name }) => (
+          <Segment
+            key={value}
+            on={value === (since("night") && !since("day") ? "dark" : "light")}
+            hand={value}
           >
             {name}
-          </span>
-        ))}
-      </Sheet>
-      <span className="g-segmented scene-modes">
-        {["System", "Light", "Dark"].map((mode) => (
-          <Segment
-            key={mode}
-            on={mode === (since("night") ? "Dark" : "Light")}
-            hand={mode.toLowerCase()}
-          >
-            {mode}
           </Segment>
         ))}
       </span>
@@ -562,10 +545,7 @@ export const INVITATION: Scene = {
       <>
         <Sheet at={[24, 14, 312, 180]} className="scene-window">
           <span className="scene-window-side">
-            <span className="g-button g-button-28 chat-nav-create">
-              <SquarePen size={14} />
-              New chat
-            </span>
+            <NavRow icon={SquarePen}>New chat</NavRow>
             <Lines widths={[72, 88, 60]} />
           </span>
           <span className="scene-window-pane">

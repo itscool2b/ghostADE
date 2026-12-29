@@ -5,6 +5,7 @@
 //!                              dev.onghost.desktop.dev), or $GHOST_DATA_DIR
 //!   device.json                this machine's identity, shared by every profile
 //!   state.json                 which profile is active
+//!   logs/ghost.log             Ghost's own small log (see crate::journal)
 //!   profiles/<profile id>/     one per profile (see crate::profile)
 //! ```
 //!

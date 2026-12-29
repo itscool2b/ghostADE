@@ -1,57 +1,65 @@
-//! Per-turn compaction, pure: deltas concatenated into pieces of at most 1 MiB, each tool merged into
-//! one call (or one update for another turn's tool), the last plan and usage kept, every other row
-//! verbatim, original sequence numbers kept; plus the full-text rows.
+//! What an ended turn's rows are merged into, worked out without the database: deltas joined, each
+//! tool one call (or one update for another turn's tool), the last plan and usage, every other row as
+//! it is; and the words for the search index. [`super::merge`] writes it.
 //!
 //! | Rows of one turn | Kept as |
 //! |---|---|
-//! | user, agent and thought deltas, per id | concatenated in seq order into pieces of at most 1 MiB, each piece at the seq of its first delta |
+//! | user, agent and thought deltas, per id | joined in seq order into pieces of at most 1 MiB and 256 rows, each piece at the seq of its first delta |
 //! | a tool call and its updates, for an id minted in this turn (`<turn_id>.` prefix) or called in it | one call with the final state at the call's seq (no call stored: a synthesized one at the first update's seq) |
 //! | updates for an id minted elsewhere | one merged update (the fields last set) at the first such update's seq |
 //! | plans, usage | the last of each |
-//! | a background task's updates, per task | its first row as it is (with the prompt), and its latest state at its latest row, the summary kept |
+//! | a background task's updates, per task | its first row as it is (with the prompt), and its latest state at its latest row, with whatever only an earlier row said |
 //! | a background task's steps, per task and step | the latest state at the step's first seq |
 //! | everything else, and rows that do not parse | unchanged, the payload copied verbatim |
 //!
 //! Kept rows keep their original seqs, a subset of the inputs', so `UNIQUE (chat_id, seq)` holds and
 //! order is preserved; `TurnEnded`, the turn's highest tagged seq, is always kept, so `MAX(seq)` never
-//! drops. [`apply`] runs it in one transaction, once per turn (`compacted_at`), and writes the
-//! full-text rows. A turn whose payload exceeds 32 MiB is not merged, so memory stays bounded: only
-//! its full-text rows are written, read row by row.
+//! drops. Every kept row names the rows it takes the place of, so the merge can be written step by
+//! step.
+//!
+//! A page of history may have cut the turn before it was merged ([`super::merge::Cuts`]). Whoever
+//! holds its later part gets the rows before the cut once they are merged, and both together must
+//! read as the whole turn. For a tool, a step, the plan and the usage they do by themselves, since
+//! the last row that says something counts. Text is a sum, and of a task only the latest row says
+//! where it came from: these are never joined across a cut.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 use ghost_protocol::tasks::{BackgroundTask, TaskStep};
-use ghost_protocol::{GhostEvent, Millis, ToolCall, ToolKind, ToolStatus, ToolUpdate, Truncation};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
-
-use crate::ids::new_id;
+use ghost_protocol::{GhostEvent, ToolCall, ToolKind, ToolStatus, ToolUpdate};
 
 /// What a tool block reads as before its call arrived: a synthesized call, and the live reducers'
 /// view of an update to an unknown tool.
 pub(crate) const DEFAULT_TOOL_TITLE: &str = "Tool";
 
-/// The sizes compaction works with.
+/// The sizes merging works with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CompactLimits {
-    /// The most text one merged delta carries.
+    /// The most text one merged delta carries...
     pub(crate) piece_bytes: usize,
+    /// ...and the most rows it is joined from, so that one small step can write it.
+    pub(crate) piece_rows: usize,
     /// A turn with more payload than this is not merged.
     pub(crate) merge_limit: u64,
-    /// Recovery compacts a turn with at most this much payload itself; a larger one waits for the
-    /// store's pass after startup ([`super::ChatStore`]'s leftovers), so that opening the app or a
-    /// chat never waits on it.
+    /// A turn with at most this much payload...
     pub(crate) inline_limit: u64,
+    /// ...and this many rows is merged where it stands in the writer's line. Any other waits for
+    /// the pass beside the writer ([`super::merge`]), so nothing else ever waits for it.
+    pub(crate) inline_rows: usize,
     /// The most text one full-text row carries.
     pub(crate) fts_bytes: usize,
 }
 
 impl CompactLimits {
-    /// 1 MiB pieces, no merge above 32 MiB, 1 MiB per full-text row; recovery compacts up to 1 MiB
-    /// itself.
+    /// 1 MiB pieces of 256 rows, no merge above 32 MiB, 1 MiB per full-text row; up to 256 KiB and
+    /// 512 rows are merged in the writer's line.
     pub(crate) const STANDARD: CompactLimits = CompactLimits {
         piece_bytes: 1024 * 1024,
+        piece_rows: 256,
         merge_limit: 32 * 1024 * 1024,
-        inline_limit: 1024 * 1024,
+        inline_limit: 256 * 1024,
+        inline_rows: 512,
         fts_bytes: 1024 * 1024,
     };
 }
@@ -62,16 +70,21 @@ pub(crate) struct InRow {
     pub(crate) seq: u32,
     pub(crate) kind: String,
     pub(crate) payload: String,
-    pub(crate) created_at: Millis,
 }
 
-/// A row compaction keeps.
+/// A row that stays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct KeptRow {
     pub(crate) seq: u32,
     pub(crate) kind: String,
     pub(crate) payload: String,
-    pub(crate) created_at: Millis,
+    /// Whether it says anything else than the stored row of that number.
+    pub(crate) changed: bool,
+    /// The rows it takes the place of, in order, each with the size of its payload.
+    pub(crate) takes: Vec<(u32, u64)>,
+    /// A text is the sum of its rows, so it and the rows it takes can only change together. For
+    /// everything else the last row that says something counts.
+    pub(crate) sum: bool,
 }
 
 /// One `message_fts` row: a user or agent message's text, cut to the limit.
@@ -81,7 +94,7 @@ pub(crate) struct FtsRow {
     pub(crate) text: String,
 }
 
-/// What compacting one turn gives.
+/// What merging one turn gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Compacted {
     /// In seq order.
@@ -131,29 +144,61 @@ impl DeltaKind {
     }
 }
 
-/// One delta of a merged stream.
-struct Delta {
-    seq: u32,
-    created_at: Millis,
-    text: String,
+/// Values by key, in the order their keys came.
+struct InOrder<K, V> {
+    at: HashMap<K, usize>,
+    all: Vec<(K, V)>,
 }
 
-/// A background task's rows in this turn: its first row as it is (the start, with the prompt), its
-/// latest state at its latest row, and the summary from whichever row carried it.
-struct TaskRows<'a> {
-    first: &'a InRow,
-    summary: Option<(String, Option<Truncation>)>,
-    latest: Option<(u32, Millis, BackgroundTask)>,
+impl<K: Clone + Eq + Hash, V> InOrder<K, V> {
+    fn new() -> InOrder<K, V> {
+        InOrder {
+            at: HashMap::new(),
+            all: Vec::new(),
+        }
+    }
+
+    fn entry(&mut self, key: K, new: impl FnOnce() -> V) -> &mut V {
+        let at = *self.at.entry(key.clone()).or_insert_with(|| {
+            self.all.push((key, new()));
+            self.all.len() - 1
+        });
+        &mut self.all[at].1
+    }
 }
 
-/// A tool's events in this turn.
-enum ToolEvent {
-    Call(ToolCall),
-    Update(ToolUpdate),
+/// What several rows come to, and which they are (their places in the turn, in order).
+struct Joined<T> {
+    /// The row it is kept at.
+    at: usize,
+    state: Option<T>,
+    rows: Vec<usize>,
 }
 
-/// Compacts one turn's rows (all tagged `turn_id`).
-pub(crate) fn compact(turn_id: &str, mut rows: Vec<InRow>, limits: &CompactLimits) -> Compacted {
+impl<T> Joined<T> {
+    fn at(row: usize) -> Joined<T> {
+        Joined {
+            at: row,
+            state: None,
+            rows: Vec::new(),
+        }
+    }
+
+    /// Folds one more row in.
+    fn fold(&mut self, row: usize, next: impl FnOnce(Option<T>) -> T) {
+        self.state = Some(next(self.state.take()));
+        self.rows.push(row);
+    }
+}
+
+/// Merges one turn's rows (all tagged `turn_id`). `cuts`: where pages cut it, in order; each is the
+/// first seq of the later part.
+pub(crate) fn compact(
+    turn_id: &str,
+    mut rows: Vec<InRow>,
+    limits: &CompactLimits,
+    cuts: &[u32],
+) -> Compacted {
     rows.sort_by_key(|row| row.seq);
     let parsed: Vec<Option<GhostEvent>> = rows
         .iter()
@@ -168,156 +213,145 @@ pub(crate) fn compact(turn_id: &str, mut rows: Vec<InRow>, limits: &CompactLimit
         })
         .collect();
 
+    // Which part between two cuts a row is in.
+    let part = |row: usize| cuts.partition_point(|cut| *cut <= rows[row].seq);
+
     let mut kept = Vec::new();
     let mut fts = FtsCollector::new(limits.fts_bytes);
-    let mut deltas: Vec<((DeltaKind, String), Vec<Delta>)> = Vec::new();
-    let mut delta_index: HashMap<(DeltaKind, String), usize> = HashMap::new();
-    // Tools of this turn: anchor (seq, created_at) and events in order.
-    let mut own_tools: Vec<(String, u32, Millis, Vec<ToolEvent>)> = Vec::new();
-    let mut own_index: HashMap<String, usize> = HashMap::new();
-    let mut other_tools: Vec<(String, u32, Millis, Vec<ToolUpdate>)> = Vec::new();
-    let mut other_index: HashMap<String, usize> = HashMap::new();
-    let mut last_plan: Option<&InRow> = None;
-    let mut last_usage: Option<&InRow> = None;
-    let mut tasks: Vec<TaskRows<'_>> = Vec::new();
-    let mut task_index: HashMap<String, usize> = HashMap::new();
-    // Per step: its latest state at its first row, so steps keep their order.
-    let mut steps: Vec<(u32, Millis, String, TaskStep)> = Vec::new();
-    let mut step_index: HashMap<(String, String), usize> = HashMap::new();
+    let mut texts: InOrder<(DeltaKind, String), Vec<(usize, String)>> = InOrder::new();
+    let mut announced: HashSet<String> = HashSet::new();
+    let mut own_tools: InOrder<String, Joined<ToolCall>> = InOrder::new();
+    let mut other_tools: InOrder<String, Joined<ToolUpdate>> = InOrder::new();
+    let mut plans: Vec<usize> = Vec::new();
+    let mut usages: Vec<usize> = Vec::new();
+    // Each its first row on its own, then what followed, one for each part between two cuts.
+    let mut tasks: InOrder<String, Vec<Joined<BackgroundTask>>> = InOrder::new();
+    // Per task and step, so steps keep their order.
+    let mut steps: InOrder<(String, String), Joined<TaskStep>> = InOrder::new();
 
-    for (row, event) in rows.iter().zip(parsed) {
+    for (at, event) in parsed.into_iter().enumerate() {
         let Some(event) = event else {
-            kept.push(verbatim(row));
+            kept.push(as_it_is(&rows, at, &[at]));
             continue;
         };
         fts.push(&event);
         if let Some((kind, id, text)) = DeltaKind::of(&event) {
-            let key = (kind, id.to_owned());
-            let index = *delta_index.entry(key.clone()).or_insert_with(|| {
-                deltas.push((key, Vec::new()));
-                deltas.len() - 1
-            });
-            deltas[index].1.push(Delta {
-                seq: row.seq,
-                created_at: row.created_at,
-                text: text.to_owned(),
-            });
+            texts
+                .entry((kind, id.to_owned()), Vec::new)
+                .push((at, text.to_owned()));
             continue;
         }
         match event {
             GhostEvent::ToolCall(call) => {
                 let id = call.tool_call_id.clone();
-                let index = *own_index.entry(id.clone()).or_insert_with(|| {
-                    own_tools.push((id, row.seq, row.created_at, Vec::new()));
-                    own_tools.len() - 1
-                });
-                let tool = &mut own_tools[index];
+                let tool = own_tools.entry(id.clone(), || Joined::at(at));
                 // The call anchors the block, even after an update that came first.
-                if !tool
-                    .3
-                    .iter()
-                    .any(|event| matches!(event, ToolEvent::Call(_)))
-                {
-                    tool.1 = row.seq;
-                    tool.2 = row.created_at;
+                if announced.insert(id) {
+                    tool.at = at;
                 }
-                tool.3.push(ToolEvent::Call(call));
+                tool.fold(at, |_| call);
             }
             GhostEvent::ToolUpdate(update) => {
                 let id = update.tool_call_id.clone();
                 if called.contains(&id) || id.starts_with(&prefix) {
-                    let index = *own_index.entry(id.clone()).or_insert_with(|| {
-                        own_tools.push((id, row.seq, row.created_at, Vec::new()));
-                        own_tools.len() - 1
-                    });
-                    own_tools[index].3.push(ToolEvent::Update(update));
+                    own_tools
+                        .entry(id.clone(), || Joined::at(at))
+                        .fold(at, |call| {
+                            apply_update(call.unwrap_or_else(|| default_tool(&id)), update)
+                        });
                 } else {
-                    let index = *other_index.entry(id.clone()).or_insert_with(|| {
-                        other_tools.push((id, row.seq, row.created_at, Vec::new()));
-                        other_tools.len() - 1
-                    });
-                    other_tools[index].3.push(update);
+                    other_tools
+                        .entry(id.clone(), || Joined::at(at))
+                        .fold(at, |known| {
+                            merge_update(known.unwrap_or_else(|| empty_update(&id)), update)
+                        });
                 }
             }
-            GhostEvent::PlanUpdated { .. } => last_plan = Some(row),
-            GhostEvent::UsageUpdated(_) => last_usage = Some(row),
+            GhostEvent::PlanUpdated { .. } => plans.push(at),
+            GhostEvent::UsageUpdated(_) => usages.push(at),
             GhostEvent::TaskUpdated(task) => {
-                let index = *task_index.entry(task.task_id.clone()).or_insert_with(|| {
-                    tasks.push(TaskRows {
-                        first: row,
-                        summary: None,
-                        latest: None,
+                let states = tasks.entry(task.task_id.clone(), Vec::new);
+                let goes_on = states.len() > 1
+                    && states
+                        .last()
+                        .is_some_and(|state| part(state.at) == part(at));
+                if !goes_on {
+                    let known = states.last().and_then(|state| state.state.clone());
+                    states.push(Joined {
+                        state: known,
+                        ..Joined::at(at)
                     });
-                    tasks.len() - 1
-                });
-                let rows = &mut tasks[index];
-                if let Some(summary) = &task.summary {
-                    rows.summary = Some((summary.clone(), task.summary_truncated.clone()));
                 }
-                if !std::ptr::eq(rows.first, row) {
-                    rows.latest = Some((row.seq, row.created_at, task));
+                if let Some(state) = states.last_mut() {
+                    // Its latest state stands at its latest row.
+                    state.at = at;
+                    state.fold(at, |known| match known {
+                        Some(known) => merge_task(known, task),
+                        None => task,
+                    });
                 }
             }
             GhostEvent::TaskStep { task_id, step } => {
-                let key = (task_id.clone(), step.step_id.clone());
-                match step_index.get(&key) {
-                    Some(&index) => steps[index].3 = step,
-                    None => {
-                        step_index.insert(key, steps.len());
-                        steps.push((row.seq, row.created_at, task_id, step));
-                    }
-                }
+                steps
+                    .entry((task_id, step.step_id.clone()), || Joined::at(at))
+                    .fold(at, |_| step);
             }
-            _ => kept.push(verbatim(row)),
+            _ => kept.push(as_it_is(&rows, at, &[at])),
         }
     }
 
-    for ((kind, id), parts) in deltas {
-        for (seq, created_at, text) in pieces(parts, limits.piece_bytes) {
-            kept.push(encoded(seq, created_at, &kind.event(id.clone(), text)));
+    for ((kind, id), parts) in texts.all {
+        for (from, text) in pieces(parts, limits, part) {
+            let mut piece = merged(&rows, from[0], &from, &kind.event(id.clone(), text));
+            piece.sum = true;
+            kept.push(piece);
         }
     }
-    for (id, seq, created_at, events) in own_tools {
-        let mut state: Option<ToolCall> = None;
-        for event in events {
-            state = Some(match (event, state) {
-                (ToolEvent::Call(call), _) => call,
-                (ToolEvent::Update(update), state) => {
-                    apply_update(state.unwrap_or_else(|| default_tool(&id)), update)
-                }
-            });
-        }
-        if let Some(call) = state {
-            kept.push(encoded(seq, created_at, &GhostEvent::ToolCall(call)));
+    for (_, tool) in own_tools.all {
+        if let Some(call) = tool.state {
+            let event = GhostEvent::ToolCall(call);
+            kept.push(merged(&rows, tool.at, &tool.rows, &event));
         }
     }
-    for (id, seq, created_at, updates) in other_tools {
-        let merged = updates.into_iter().fold(empty_update(&id), merge_update);
-        kept.push(encoded(seq, created_at, &GhostEvent::ToolUpdate(merged)));
+    for (_, tool) in other_tools.all {
+        if let Some(update) = tool.state {
+            let event = GhostEvent::ToolUpdate(update);
+            kept.push(merged(&rows, tool.at, &tool.rows, &event));
+        }
     }
-    for task in tasks {
-        kept.push(verbatim(task.first));
-        if let Some((seq, created_at, mut latest)) = task.latest {
-            // The first row carries the prompt; the latest says everything else.
-            latest.prompt = None;
-            if latest.summary.is_none()
-                && let Some((summary, truncated)) = task.summary
-            {
-                latest.summary = Some(summary);
-                latest.summary_truncated = truncated;
+    for (_, states) in tasks.all {
+        // The first row stays as it is, and carries the prompt.
+        let mut prompt = None;
+        for (place, task) in states.into_iter().enumerate() {
+            let Some(mut latest) = task.state else {
+                continue;
+            };
+            if place == 0 {
+                prompt = latest.prompt;
+                kept.push(as_it_is(&rows, task.at, &[task.at]));
+                continue;
             }
-            kept.push(encoded(seq, created_at, &GhostEvent::TaskUpdated(latest)));
+            if latest.prompt == prompt {
+                latest.prompt = None;
+            }
+            let event = GhostEvent::TaskUpdated(latest);
+            kept.push(merged(&rows, task.at, &task.rows, &event));
         }
     }
-    for (seq, created_at, task_id, step) in steps {
-        kept.push(encoded(
-            seq,
-            created_at,
-            &GhostEvent::TaskStep { task_id, step },
-        ));
+    for ((task_id, _), step) in steps.all {
+        if let Some(state) = step.state {
+            let event = GhostEvent::TaskStep {
+                task_id,
+                step: state,
+            };
+            kept.push(merged(&rows, step.at, &step.rows, &event));
+        }
     }
-    kept.extend(last_plan.map(verbatim));
-    kept.extend(last_usage.map(verbatim));
+    for all in [plans, usages] {
+        if let Some(&last) = all.last() {
+            kept.push(as_it_is(&rows, last, &all));
+        }
+    }
     kept.sort_by_key(|row| row.seq);
     Compacted {
         rows: kept,
@@ -325,44 +359,59 @@ pub(crate) fn compact(turn_id: &str, mut rows: Vec<InRow>, limits: &CompactLimit
     }
 }
 
-fn verbatim(row: &InRow) -> KeptRow {
+/// Row `at` as it is, in the place of all of `from`.
+fn as_it_is(rows: &[InRow], at: usize, from: &[usize]) -> KeptRow {
+    let row = &rows[at];
     KeptRow {
         seq: row.seq,
         kind: row.kind.clone(),
         payload: row.payload.clone(),
-        created_at: row.created_at,
+        changed: false,
+        takes: from
+            .iter()
+            .filter(|other| **other != at)
+            .map(|other| (rows[*other].seq, rows[*other].payload.len() as u64))
+            .collect(),
+        sum: false,
     }
 }
 
-fn encoded(seq: u32, created_at: Millis, event: &GhostEvent) -> KeptRow {
-    KeptRow {
-        seq,
-        kind: event.kind().to_owned(),
-        // These types always serialize; an empty object would only ever be skipped on reading.
-        payload: serde_json::to_string(event).unwrap_or_else(|_| "{}".to_owned()),
-        created_at,
+/// Row `at` saying `event`, in the place of all of `from`. A row on its own that already says it
+/// stays as it was written.
+fn merged(rows: &[InRow], at: usize, from: &[usize], event: &GhostEvent) -> KeptRow {
+    let mut row = as_it_is(rows, at, from);
+    if row.kind == event.kind() && from == [at] && row.takes.is_empty() {
+        return row;
     }
+    // These types always serialize; an empty object would only ever be skipped on reading.
+    let payload = serde_json::to_string(event).unwrap_or_else(|_| "{}".to_owned());
+    row.changed = payload != row.payload || row.kind != event.kind();
+    row.kind = event.kind().to_owned();
+    row.payload = payload;
+    row
 }
 
-/// Concatenates one stream's deltas into pieces of at most `limit` bytes, each starting at a delta
-/// (at that delta's seq). A single delta longer than the limit stays one piece.
-fn pieces(parts: Vec<Delta>, limit: usize) -> Vec<(u32, Millis, String)> {
-    let mut out = Vec::new();
-    let mut current: Option<(u32, Millis, String)> = None;
-    for part in parts {
-        match &mut current {
-            Some((_, _, text)) if text.len().saturating_add(part.text.len()) <= limit => {
-                text.push_str(&part.text);
+/// Joins one stream's deltas into pieces within the limits, each starting at a delta and of one
+/// `part` only. A single delta longer than the limit stays one piece.
+fn pieces(
+    deltas: Vec<(usize, String)>,
+    limits: &CompactLimits,
+    part: impl Fn(usize) -> usize,
+) -> Vec<(Vec<usize>, String)> {
+    let mut out: Vec<(Vec<usize>, String)> = Vec::new();
+    for (row, delta) in deltas {
+        match out.last_mut() {
+            Some((from, text))
+                if from.len() < limits.piece_rows
+                    && text.len().saturating_add(delta.len()) <= limits.piece_bytes
+                    && part(from[0]) == part(row) =>
+            {
+                from.push(row);
+                text.push_str(&delta);
             }
-            _ => {
-                if let Some(done) = current.take() {
-                    out.push(done);
-                }
-                current = Some((part.seq, part.created_at, part.text));
-            }
+            _ => out.push((vec![row], delta)),
         }
     }
-    out.extend(current);
     out
 }
 
@@ -413,19 +462,12 @@ pub(crate) fn apply_update(mut call: ToolCall, update: ToolUpdate) -> ToolCall {
 fn empty_update(id: &str) -> ToolUpdate {
     ToolUpdate {
         tool_call_id: id.to_owned(),
-        status: None,
-        title: None,
-        kind: None,
-        locations: None,
-        raw_input: None,
-        tool_name: None,
-        content: None,
-        truncated: None,
+        ..ToolUpdate::default()
     }
 }
 
 /// The fields last set across two updates.
-fn merge_update(into: ToolUpdate, next: ToolUpdate) -> ToolUpdate {
+pub(crate) fn merge_update(into: ToolUpdate, next: ToolUpdate) -> ToolUpdate {
     ToolUpdate {
         tool_call_id: into.tool_call_id,
         status: next.status.or(into.status),
@@ -436,62 +478,74 @@ fn merge_update(into: ToolUpdate, next: ToolUpdate) -> ToolUpdate {
         tool_name: next.tool_name.or(into.tool_name),
         content: next.content.or(into.content),
         truncated: next.truncated.or(into.truncated),
+        partial: false,
+    }
+}
+
+/// A task's next record over what is known of it, as every reader folds them: where it came from never
+/// changes, so a record that leaves it out keeps it, like the prompt and the summary.
+fn merge_task(known: BackgroundTask, next: BackgroundTask) -> BackgroundTask {
+    let (summary, summary_truncated) = match next.summary {
+        Some(summary) => (Some(summary), next.summary_truncated),
+        None => (known.summary, known.summary_truncated),
+    };
+    BackgroundTask {
+        agent_type: next.agent_type.or(known.agent_type),
+        tool_call_id: next.tool_call_id.or(known.tool_call_id),
+        parent_task_id: next.parent_task_id.or(known.parent_task_id),
+        started_at: next.started_at.or(known.started_at),
+        prompt: next.prompt.or(known.prompt),
+        summary,
+        summary_truncated,
+        task_id: next.task_id,
+        kind: next.kind,
+        title: next.title,
+        backgrounded: next.backgrounded,
+        status: next.status,
+        activity: next.activity,
+        tool_uses: next.tool_uses,
+        tokens: next.tokens,
+        duration_ms: next.duration_ms,
+        ended_at: next.ended_at,
     }
 }
 
 /// Collects one full-text row per user and agent message, each cut to the limit, in the order the
-/// messages started. A message is written once its `MessageCompleted` arrives (or at the end), so
-/// streaming a huge turn holds only the open messages.
+/// messages started: the same from a turn's pieces as from what they are merged into, also where a
+/// message went on after its end.
 pub(crate) struct FtsCollector {
     limit: usize,
-    open: Vec<(String, String)>,
-    done: Vec<FtsRow>,
+    /// By message, and whether its text was cut: then nothing after the cut belongs to it.
+    texts: InOrder<String, (String, bool)>,
 }
 
 impl FtsCollector {
     pub(crate) fn new(limit: usize) -> FtsCollector {
         FtsCollector {
             limit,
-            open: Vec::new(),
-            done: Vec::new(),
+            texts: InOrder::new(),
         }
     }
 
     pub(crate) fn push(&mut self, event: &GhostEvent) {
-        match event {
-            GhostEvent::UserMessageDelta { message_id, text }
-            | GhostEvent::MessageDelta { message_id, text } => {
-                let limit = self.limit;
-                let entry = match self.open.iter_mut().position(|(id, _)| id == message_id) {
-                    Some(index) => &mut self.open[index].1,
-                    None => {
-                        self.open.push((message_id.clone(), String::new()));
-                        let last = self.open.len() - 1;
-                        &mut self.open[last].1
-                    }
-                };
-                let room = limit.saturating_sub(entry.len());
-                if room > 0 {
-                    entry.push_str(prefix_within(text, room));
-                }
+        if let GhostEvent::UserMessageDelta { message_id, text }
+        | GhostEvent::MessageDelta { message_id, text } = event
+        {
+            let (whole, cut) = self.texts.entry(message_id.clone(), Default::default);
+            if !*cut {
+                let room = self.limit.saturating_sub(whole.len());
+                *cut = text.len() > room;
+                whole.push_str(prefix_within(text, room));
             }
-            GhostEvent::MessageCompleted { message_id } => {
-                if let Some(index) = self.open.iter().position(|(id, _)| id == message_id) {
-                    let (message_id, text) = self.open.remove(index);
-                    self.done.push(FtsRow { message_id, text });
-                }
-            }
-            _ => {}
         }
     }
 
-    pub(crate) fn finish(mut self) -> Vec<FtsRow> {
-        self.done.extend(
-            self.open
-                .into_iter()
-                .map(|(message_id, text)| FtsRow { message_id, text }),
-        );
-        self.done
+    pub(crate) fn finish(self) -> Vec<FtsRow> {
+        self.texts
+            .all
+            .into_iter()
+            .map(|(message_id, (text, _))| FtsRow { message_id, text })
+            .collect()
     }
 }
 
@@ -507,184 +561,6 @@ pub(crate) fn prefix_within(text: &str, bytes: usize) -> &str {
     &text[..end]
 }
 
-/// Compacts one ended turn in the caller's transaction, unless it is running or was compacted
-/// already. Returns whether it compacted the turn.
-pub(crate) fn apply(
-    conn: &Connection,
-    chat_id: &str,
-    turn_id: &str,
-    device_id: &str,
-    limits: &CompactLimits,
-    now: Millis,
-) -> rusqlite::Result<bool> {
-    if !waits(conn, chat_id, turn_id)? {
-        return Ok(false);
-    }
-    let fts = if turn_bytes(conn, turn_id)? > limits.merge_limit {
-        // Too big to merge in memory: only the full-text rows, read row by row.
-        collect_text(conn, turn_id, limits)?
-    } else {
-        let mut stmt = conn.prepare_cached(
-            "SELECT seq, kind, payload, created_at FROM events WHERE turn_id = ?1 ORDER BY seq",
-        )?;
-        let rows: Vec<InRow> = stmt
-            .query_map(params![turn_id], |row| {
-                Ok(InRow {
-                    seq: row.get(0)?,
-                    kind: row.get(1)?,
-                    payload: row.get(2)?,
-                    created_at: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        let compacted = compact(turn_id, rows, limits);
-        conn.prepare_cached("DELETE FROM events WHERE turn_id = ?1")?
-            .execute(params![turn_id])?;
-        let mut insert = conn.prepare_cached(
-            "INSERT INTO events (id, chat_id, turn_id, seq, kind, payload, created_at, device_id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        )?;
-        for row in &compacted.rows {
-            insert.execute(params![
-                new_id(),
-                chat_id,
-                turn_id,
-                row.seq,
-                row.kind,
-                row.payload,
-                row.created_at,
-                device_id,
-            ])?;
-        }
-        compacted.fts
-    };
-    finish(conn, chat_id, turn_id, &fts, now)?;
-    Ok(true)
-}
-
-/// Whether `turn_id` ended and is not compacted yet.
-fn waits(conn: &Connection, chat_id: &str, turn_id: &str) -> rusqlite::Result<bool> {
-    let state: Option<(String, Option<i64>)> = conn
-        .prepare_cached("SELECT status, compacted_at FROM turns WHERE id = ?1 AND chat_id = ?2")?
-        .query_row(params![turn_id, chat_id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?;
-    Ok(matches!(state, Some((status, None)) if status != "running"))
-}
-
-/// Writes a turn's full-text rows and marks it compacted.
-fn finish(
-    conn: &Connection,
-    chat_id: &str,
-    turn_id: &str,
-    fts: &[FtsRow],
-    now: Millis,
-) -> rusqlite::Result<()> {
-    let mut insert_fts = conn.prepare_cached(
-        "INSERT INTO message_fts (chat_id, message_id, text) VALUES (?1, ?2, ?3)",
-    )?;
-    for row in fts.iter().filter(|row| !row.text.is_empty()) {
-        insert_fts.execute(params![chat_id, row.message_id, row.text])?;
-    }
-    conn.prepare_cached("UPDATE turns SET compacted_at = ?2, last_event_seq = MAX(COALESCE(last_event_seq,0),COALESCE((SELECT MAX(seq) FROM events WHERE turn_id=?1),0)) WHERE id = ?1")?
-        .execute(params![turn_id, now])?;
-    Ok(())
-}
-
-/// How much payload a turn's events hold. SQLite answers `octet_length` from each row's header,
-/// so no payload is read.
-pub(crate) fn turn_bytes(conn: &Connection, turn_id: &str) -> rusqlite::Result<u64> {
-    let size: i64 = conn
-        .prepare_cached(
-            "SELECT COALESCE(SUM(octet_length(payload)), 0) FROM events WHERE turn_id = ?1",
-        )?
-        .query_row(params![turn_id], |row| row.get(0))?;
-    Ok(u64::try_from(size).unwrap_or(0))
-}
-
-/// The full-text rows of a turn too large to merge, read row by row. It only reads, so it also
-/// runs on a connection of its own, off the writer ([`save_text`] then stores what it found).
-pub(crate) fn collect_text(
-    conn: &Connection,
-    turn_id: &str,
-    limits: &CompactLimits,
-) -> rusqlite::Result<Vec<FtsRow>> {
-    let mut collector = FtsCollector::new(limits.fts_bytes);
-    let mut stmt =
-        conn.prepare_cached("SELECT payload FROM events WHERE turn_id = ?1 ORDER BY seq")?;
-    let mut rows = stmt.query(params![turn_id])?;
-    while let Some(row) = rows.next()? {
-        let payload: String = row.get(0)?;
-        if let Ok(event) = serde_json::from_str::<GhostEvent>(&payload) {
-            collector.push(&event);
-        }
-    }
-    Ok(collector.finish())
-}
-
-/// [`collect_text`] on a read-only connection of its own to the profile's database, off the
-/// writer, as line edits are counted.
-pub(crate) fn collect_text_at(
-    db: &std::path::Path,
-    turn_id: &str,
-    limits: &CompactLimits,
-) -> rusqlite::Result<Vec<FtsRow>> {
-    let conn = Connection::open_with_flags(
-        db,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(std::time::Duration::from_secs(5))?;
-    collect_text(&conn, turn_id, limits)
-}
-
-/// Stores the full-text rows [`collect_text`] read off the writer and marks the turn compacted,
-/// in the caller's transaction. The turn is checked again here: one that was compacted meanwhile,
-/// or is gone, is left alone. Returns whether it compacted the turn.
-pub(crate) fn save_text(
-    conn: &Connection,
-    chat_id: &str,
-    turn_id: &str,
-    fts: &[FtsRow],
-    now: Millis,
-) -> rusqlite::Result<bool> {
-    if !waits(conn, chat_id, turn_id)? {
-        return Ok(false);
-    }
-    finish(conn, chat_id, turn_id, fts, now)?;
-    Ok(true)
-}
-
-/// An ended turn that is not compacted yet, and how much payload it holds.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Leftover {
-    pub(crate) chat_id: String,
-    pub(crate) turn_id: String,
-    pub(crate) bytes: u64,
-}
-
-/// Every ended turn not compacted yet, oldest first.
-pub(crate) fn leftovers(conn: &Connection) -> rusqlite::Result<Vec<Leftover>> {
-    let turns: Vec<(String, String)> = conn
-        .prepare_cached(
-            "SELECT chat_id, id FROM turns WHERE status <> 'running' AND compacted_at IS NULL \
-             ORDER BY started_at, id",
-        )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    turns
-        .into_iter()
-        .map(|(chat_id, turn_id)| {
-            let bytes = turn_bytes(conn, &turn_id)?;
-            Ok(Leftover {
-                chat_id,
-                turn_id,
-                bytes,
-            })
-        })
-        .collect()
-}
-
 /// A test-only reducer over seq-ordered events: what the transcript shows. Messages and thoughts by
 /// id, each tool's final state, the last plan and usage, permissions and questions with their
 /// resolutions, the other events in order, and the order items first appeared in.
@@ -697,13 +573,17 @@ pub(crate) mod reducer {
         UiAnswer, UiRequest, UsageInfo,
     };
 
-    use super::{DeltaKind, apply_update, default_tool};
+    use ghost_protocol::tasks::{BackgroundTask, TaskStep};
+
+    use super::{DeltaKind, apply_update, default_tool, merge_task};
 
     #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
     pub(crate) enum Item {
         Text(DeltaKind, String),
         Tool(String),
         Request(String),
+        Task(String),
+        Step(String, String),
         Other(usize),
     }
 
@@ -722,6 +602,8 @@ pub(crate) mod reducer {
         pub(crate) usage: Option<UsageInfo>,
         pub(crate) permissions: BTreeMap<String, Card>,
         pub(crate) questions: BTreeMap<String, Question>,
+        pub(crate) tasks: BTreeMap<String, BackgroundTask>,
+        pub(crate) steps: BTreeMap<(String, String), TaskStep>,
         pub(crate) others: Vec<GhostEvent>,
         pub(crate) order: Vec<Item>,
     }
@@ -797,6 +679,19 @@ pub(crate) mod reducer {
                         entry.1 = Some((answer.clone(), *by));
                     }
                 }
+                GhostEvent::TaskUpdated(task) => {
+                    self.first_seen(Item::Task(task.task_id.clone()));
+                    let state = match self.tasks.remove(&task.task_id) {
+                        Some(known) => merge_task(known, task.clone()),
+                        None => task.clone(),
+                    };
+                    self.tasks.insert(task.task_id.clone(), state);
+                }
+                GhostEvent::TaskStep { task_id, step } => {
+                    let key = (task_id.clone(), step.step_id.clone());
+                    self.first_seen(Item::Step(key.0.clone(), key.1.clone()));
+                    self.steps.insert(key, step.clone());
+                }
                 other => {
                     let index = self.others.len();
                     self.first_seen(Item::Other(index));
@@ -816,7 +711,8 @@ pub(crate) mod reducer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use ghost_protocol::tasks::{TaskKind, TaskStatus, TaskStepKind};
     use ghost_protocol::{
         NoticeLevel, PermissionDecision, PermissionOption, PermissionOptionKind, PermissionRequest,
         PlanEntry, PlanStatus, ResolvedBy, StopReason, ToolContent, ToolLocation, UiPrompt,
@@ -825,14 +721,12 @@ mod tests {
 
     use super::reducer::reduce;
     use super::*;
-    use crate::chatstore::test_support::{TestDb, event_row};
 
-    fn row(seq: u32, event: &GhostEvent) -> InRow {
+    pub(crate) fn row(seq: u32, event: &GhostEvent) -> InRow {
         InRow {
             seq,
             kind: event.kind().to_owned(),
             payload: serde_json::to_string(event).expect("serialize"),
-            created_at: i64::from(seq) * 10,
         }
     }
 
@@ -842,18 +736,18 @@ mod tests {
             .collect()
     }
 
-    fn delta(id: &str, text: &str) -> GhostEvent {
+    pub(crate) fn delta(id: &str, text: &str) -> GhostEvent {
         GhostEvent::MessageDelta {
             message_id: id.into(),
             text: text.into(),
         }
     }
 
-    fn update(id: &str) -> ToolUpdate {
+    pub(crate) fn update(id: &str) -> ToolUpdate {
         empty_update(id)
     }
 
-    fn call(id: &str, title: &str) -> ToolCall {
+    pub(crate) fn call(id: &str, title: &str) -> ToolCall {
         ToolCall {
             title: title.into(),
             ..default_tool(id)
@@ -901,7 +795,7 @@ mod tests {
                 },
             ),
         ];
-        let compacted = compact("t", rows, &CompactLimits::STANDARD);
+        let compacted = compact("t", rows, &CompactLimits::STANDARD, &[]);
         let seqs: Vec<u32> = compacted.rows.iter().map(|row| row.seq).collect();
         assert_eq!(seqs, [0, 1, 3, 4, 6]);
         assert_eq!(
@@ -913,12 +807,12 @@ mod tests {
             compacted.fts,
             [
                 FtsRow {
-                    message_id: "t.m1".into(),
-                    text: "Hello".into()
-                },
-                FtsRow {
                     message_id: "t.u".into(),
                     text: "hi there".into()
+                },
+                FtsRow {
+                    message_id: "t.m1".into(),
+                    text: "Hello".into()
                 },
             ],
             "user and agent messages, no thoughts"
@@ -932,7 +826,7 @@ mod tests {
             ..CompactLimits::STANDARD
         };
         let rows: Vec<InRow> = (0..7).map(|i| row(i, &delta("t.m1", "abcd"))).collect();
-        let compacted = compact("t", rows, &limits);
+        let compacted = compact("t", rows, &limits, &[]);
         let pieces: Vec<(u32, GhostEvent)> = compacted
             .rows
             .iter()
@@ -949,9 +843,150 @@ mod tests {
         );
     }
 
+    /// What a piece says, the rows it was joined from (seq and size), and whether it is new.
+    type Piece = (GhostEvent, Vec<(u32, u64)>, bool);
+
+    /// A piece is one step's work to write, so it is joined from no more rows than that either, and
+    /// says which they were.
+    #[test]
+    fn a_piece_is_joined_from_few_rows() {
+        let limits = CompactLimits {
+            piece_rows: 3,
+            ..CompactLimits::STANDARD
+        };
+        let rows: Vec<InRow> = (0..7).map(|i| row(i, &delta("t.m1", "ab"))).collect();
+        let size = rows[0].payload.len() as u64;
+        let compacted = compact("t", rows, &limits, &[]);
+        let pieces: Vec<Piece> = compacted
+            .rows
+            .iter()
+            .map(|row| {
+                let event = serde_json::from_str(&row.payload).expect("parse");
+                (event, row.takes.clone(), row.changed)
+            })
+            .collect();
+        let of = |rows: std::ops::Range<u32>| rows.map(|seq| (seq, size)).collect::<Vec<_>>();
+        assert_eq!(
+            pieces,
+            [
+                (delta("t.m1", "ababab"), of(1..3), true),
+                (delta("t.m1", "ababab"), of(4..6), true),
+                (delta("t.m1", "ab"), Vec::new(), false),
+            ]
+        );
+        assert_eq!(compacted.fts[0].text, "ab".repeat(7), "found as one text");
+    }
+
+    /// Whoever was handed the later part of a turn while it ran, piece by piece, gets the rest of
+    /// it once it is merged: together they read as the chat did, nothing twice and nothing missing.
+    #[test]
+    fn what_a_page_cut_reads_as_before_with_what_was_merged_since() {
+        let limits = CompactLimits {
+            piece_bytes: 60,
+            ..CompactLimits::STANDARD
+        };
+        let mut rng = Rng(7);
+        let (mut cuts_tried, mut doubled) = (0, 0);
+        for seed in 1..=400u64 {
+            let timeline = generate(seed);
+            let live = reduce(timeline.events.iter().map(|(_, _, event)| event));
+            for turn in &timeline.turns {
+                let rows: Vec<InRow> = timeline
+                    .events
+                    .iter()
+                    .filter(|(_, tag, _)| tag.as_deref() == Some(turn.as_str()))
+                    .map(|(seq, _, event)| row(*seq, event))
+                    .collect();
+                let mut cuts: Vec<u32> = (0..2)
+                    .map(|_| rows[rng.below(rows.len() as u64) as usize].seq)
+                    .collect();
+                cuts.sort_unstable();
+                cuts.dedup();
+                let read = |merged: &Compacted, cut: u32| {
+                    // Everything before the cut as it is saved now, then what is held.
+                    let mut before: Vec<(u32, GhostEvent)> = timeline
+                        .events
+                        .iter()
+                        .filter(|(seq, tag, _)| *seq < cut && tag.as_deref() != Some(turn.as_str()))
+                        .map(|(seq, _, event)| (*seq, event.clone()))
+                        .chain(merged.rows.iter().filter(|row| row.seq < cut).map(|row| {
+                            let event = serde_json::from_str(&row.payload).expect("parses");
+                            (row.seq, event)
+                        }))
+                        .collect();
+                    before.sort_by_key(|(seq, _)| *seq);
+                    let held = timeline.events.iter().filter(|(seq, _, _)| *seq >= cut);
+                    reduce(
+                        before
+                            .iter()
+                            .map(|(_, event)| event)
+                            .chain(held.map(|(_, _, event)| event)),
+                    )
+                };
+                let known = compact(turn, rows.clone(), &limits, &cuts);
+                let unknown = compact(turn, rows, &limits, &[]);
+                assert_eq!(known.fts, unknown.fts, "seed {seed}: found as before");
+                for &cut in &cuts {
+                    assert_eq!(read(&known, cut), live, "seed {seed}, {turn} at {cut}");
+                    cuts_tried += 1;
+                    doubled += u32::from(read(&unknown, cut) != live);
+                }
+            }
+        }
+        assert!(cuts_tried > 1_000, "only {cuts_tried} cuts");
+        assert!(doubled > 100, "a cut nobody knows of shows: {doubled}");
+    }
+
+    /// Merging what is merged changes nothing: a pass that was stopped starts over with the turn
+    /// and writes only what is missing.
+    #[test]
+    fn merging_again_changes_nothing() {
+        // Rows are counted before merging, so a second time finds fewer: only the text's size
+        // decides where a piece ends.
+        let limits = CompactLimits {
+            piece_bytes: 24,
+            piece_rows: usize::MAX,
+            ..CompactLimits::STANDARD
+        };
+        for seed in 1..=400u64 {
+            let timeline = generate(seed);
+            for turn in &timeline.turns {
+                let rows: Vec<InRow> = timeline
+                    .events
+                    .iter()
+                    .filter(|(_, tag, _)| tag.as_deref() == Some(turn.as_str()))
+                    .map(|(seq, _, event)| row(*seq, event))
+                    .collect();
+                let once = compact(turn, rows, &limits, &[]);
+                let again = compact(
+                    turn,
+                    once.rows
+                        .iter()
+                        .map(|row| InRow {
+                            seq: row.seq,
+                            kind: row.kind.clone(),
+                            payload: row.payload.clone(),
+                        })
+                        .collect(),
+                    &limits,
+                    &[],
+                );
+                for (row, before) in again.rows.iter().zip(&once.rows) {
+                    assert_eq!(
+                        (row.seq, &row.payload),
+                        (before.seq, &before.payload),
+                        "seed {seed}"
+                    );
+                    assert!(row.takes.is_empty() && !row.changed, "seed {seed}: {row:?}");
+                }
+                assert_eq!(again.rows.len(), once.rows.len(), "seed {seed}");
+                assert_eq!(again.fts, once.fts, "seed {seed}");
+            }
+        }
+    }
+
     #[test]
     fn compaction_keeps_a_tasks_start_and_latest_state_and_each_steps_latest() {
-        use ghost_protocol::tasks::{TaskKind, TaskStatus, TaskStepKind};
         let task = |status: TaskStatus, activity: &str| BackgroundTask {
             task_id: "a".into(),
             kind: TaskKind::Agent,
@@ -1014,7 +1049,7 @@ mod tests {
                 &GhostEvent::TaskUpdated(task(TaskStatus::Completed, "Reading b.rs")),
             ),
         ];
-        let compacted = compact("t", rows, &CompactLimits::STANDARD);
+        let compacted = compact("t", rows, &CompactLimits::STANDARD, &[]);
         let kept: Vec<(u32, GhostEvent)> = compacted
             .rows
             .iter()
@@ -1062,7 +1097,7 @@ mod tests {
             row(5, &GhostEvent::ToolUpdate(second)),
             row(6, &GhostEvent::ToolUpdate(earlier_b)),
         ];
-        let compacted = compact("t", rows, &CompactLimits::STANDARD);
+        let compacted = compact("t", rows, &CompactLimits::STANDARD, &[]);
         let kept: Vec<(u32, GhostEvent)> = compacted
             .rows
             .iter()
@@ -1128,7 +1163,7 @@ mod tests {
             row(6, &usage(2)),
             row(7, &ended),
         ];
-        let compacted = compact("t", rows.clone(), &CompactLimits::STANDARD);
+        let compacted = compact("t", rows.clone(), &CompactLimits::STANDARD, &[]);
         let seqs: Vec<u32> = compacted.rows.iter().map(|row| row.seq).collect();
         assert_eq!(seqs, [3, 4, 5, 6, 7]);
         assert_eq!(
@@ -1142,169 +1177,13 @@ mod tests {
         );
     }
 
-    /// S13 and A42 through SQL: compaction rewrites the turn's rows once, keeps rows outside the
-    /// turn, writes the full-text rows, and an update to an earlier turn's tool stays an update.
-    #[test]
-    fn compaction_applies_once_and_writes_fts_rows() {
-        let db = TestDb::new();
-        let chat = db.chat("/work");
-        db.turn(&chat, "t1", 1, 0);
-        db.turn(&chat, "t2", 2, 4);
-        let mut late = update("t1.tool");
-        late.status = Some(ToolStatus::Completed);
-        db.append(
-            &chat,
-            &[
-                event_row(
-                    0,
-                    Some("t1"),
-                    &GhostEvent::TurnStarted {
-                        turn_id: "t1".into(),
-                        prompt_id: None,
-                        origin: None,
-                    },
-                ),
-                event_row(
-                    1,
-                    Some("t1"),
-                    &GhostEvent::ToolCall(call("t1.tool", "Build")),
-                ),
-                event_row(2, Some("t1"), &delta("t1.m1", "Building ")),
-                event_row(3, Some("t1"), &delta("t1.m1", "now")),
-                event_row(
-                    4,
-                    Some("t2"),
-                    &GhostEvent::TurnStarted {
-                        turn_id: "t2".into(),
-                        prompt_id: None,
-                        origin: None,
-                    },
-                ),
-                event_row(
-                    5,
-                    None,
-                    &GhostEvent::Notice {
-                        level: NoticeLevel::Info,
-                        message: "late".into(),
-                    },
-                ),
-                event_row(6, Some("t2"), &GhostEvent::ToolUpdate(late.clone())),
-                event_row(7, Some("t2"), &GhostEvent::ToolUpdate(update("t1.tool"))),
-            ],
-        );
-        db.conn()
-            .execute("UPDATE turns SET status = 'completed'", [])
-            .expect("end turns");
-        let conn = db.conn();
-        assert!(apply(conn, &chat, "t2", "dev", &CompactLimits::STANDARD, 99).expect("compact"));
-        assert!(
-            !apply(conn, &chat, "t2", "dev", &CompactLimits::STANDARD, 99).expect("again"),
-            "once"
-        );
-        assert!(apply(conn, &chat, "t1", "dev", &CompactLimits::STANDARD, 99).expect("t1"));
-        let stored = db.events(&chat);
-        let seqs: Vec<u32> = stored.iter().map(|(seq, _, _)| *seq).collect();
-        assert_eq!(seqs, [0, 1, 2, 4, 5, 6]);
-        assert_eq!(stored[2].2, delta("t1.m1", "Building now"));
-        assert_eq!(
-            stored[4],
-            (
-                5,
-                None,
-                GhostEvent::Notice {
-                    level: NoticeLevel::Info,
-                    message: "late".into()
-                }
-            )
-        );
-        assert_eq!(
-            stored[5].2,
-            GhostEvent::ToolUpdate(late),
-            "never a synthesized call"
-        );
-        let fts: Vec<(String, String)> = conn
-            .prepare("SELECT message_id, text FROM message_fts WHERE chat_id = ?1")
-            .expect("prepare")
-            .query_map(params![chat], |row| Ok((row.get(0)?, row.get(1)?)))
-            .expect("query")
-            .map(|row| row.expect("row"))
-            .collect();
-        assert_eq!(fts, [("t1.m1".to_owned(), "Building now".to_owned())]);
-        let running: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM turns WHERE compacted_at IS NULL",
-                [],
-                |row| row.get(0),
-            )
-            .expect("count");
-        assert_eq!(running, 0);
-    }
-
-    #[test]
-    fn running_turns_are_never_compacted() {
-        let db = TestDb::new();
-        let chat = db.chat("/work");
-        db.turn(&chat, "t1", 1, 0);
-        db.append(
-            &chat,
-            &[
-                event_row(0, Some("t1"), &delta("t1.m1", "a")),
-                event_row(1, Some("t1"), &delta("t1.m1", "b")),
-            ],
-        );
-        assert!(
-            !apply(db.conn(), &chat, "t1", "dev", &CompactLimits::STANDARD, 1).expect("compact")
-        );
-        assert_eq!(db.events(&chat).len(), 2);
-    }
-
-    /// S14 with a scaled-down limit: a turn over the merge limit keeps every row and gets only its
-    /// full-text rows, each capped.
-    #[test]
-    fn huge_turn_skips_merge() {
-        let db = TestDb::new();
-        let chat = db.chat("/work");
-        db.turn(&chat, "t1", 1, 0);
-        let rows: Vec<_> = (0..40)
-            .map(|i| event_row(i, Some("t1"), &delta("t1.m1", &"z".repeat(100))))
-            .collect();
-        db.append(&chat, &rows);
-        db.conn()
-            .execute("UPDATE turns SET status = 'completed'", [])
-            .expect("end");
-        let limits = CompactLimits {
-            piece_bytes: 1024,
-            merge_limit: 2_000,
-            inline_limit: 2_000,
-            fts_bytes: 250,
-        };
-        assert!(apply(db.conn(), &chat, "t1", "dev", &limits, 5).expect("compact"));
-        assert_eq!(db.events(&chat).len(), 40, "not merged");
-        let text: String = db
-            .conn()
-            .query_row(
-                "SELECT text FROM message_fts WHERE message_id = 't1.m1'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("fts");
-        assert_eq!(text.len(), 250);
-        let compacted: Option<i64> = db
-            .conn()
-            .query_row(
-                "SELECT compacted_at FROM turns WHERE id = 't1'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("turn");
-        assert_eq!(compacted, Some(5));
-    }
-
     #[test]
     fn fts_text_is_capped_on_a_character_boundary() {
         let mut collector = FtsCollector::new(5);
         collector.push(&delta("m", "ab"));
         collector.push(&delta("m", "c😀d"));
+        // It would fit, and is not what follows.
+        collector.push(&delta("m", "e"));
         assert_eq!(
             collector.finish(),
             [FtsRow {
@@ -1339,12 +1218,16 @@ mod tests {
                 .map(|_| WORDS[self.below(WORDS.len() as u64) as usize])
                 .collect()
         }
+
+        fn maybe(&mut self, percent: u64) -> Option<String> {
+            self.chance(percent).then(|| self.text())
+        }
     }
 
     /// One generated chat: every event in seq order with its turn tag.
-    struct Timeline {
-        events: Vec<(u32, Option<String>, GhostEvent)>,
-        turns: Vec<String>,
+    pub(crate) struct Timeline {
+        pub(crate) events: Vec<(u32, Option<String>, GhostEvent)>,
+        pub(crate) turns: Vec<String>,
     }
 
     fn random_update(rng: &mut Rng, id: &str) -> ToolUpdate {
@@ -1390,7 +1273,45 @@ mod tests {
         update
     }
 
-    fn generate(seed: u64) -> Timeline {
+    /// A task that goes on over turns, as agents report it: now with where it came from, now without.
+    fn random_task(rng: &mut Rng) -> GhostEvent {
+        let task_id = format!("task{}", rng.below(3));
+        if rng.chance(60) {
+            return GhostEvent::TaskStep {
+                task_id,
+                step: TaskStep {
+                    step_id: format!("step{}", rng.below(4)),
+                    kind: TaskStepKind::Tool,
+                    title: rng.text(),
+                    tool_kind: None,
+                    status: Some(ToolStatus::InProgress),
+                    text: rng.maybe(50),
+                    truncated: None,
+                },
+            };
+        }
+        GhostEvent::TaskUpdated(BackgroundTask {
+            task_id,
+            kind: TaskKind::Agent,
+            title: rng.text(),
+            agent_type: rng.maybe(30),
+            tool_call_id: rng.maybe(30),
+            parent_task_id: rng.maybe(10),
+            backgrounded: rng.chance(50),
+            status: [TaskStatus::Running, TaskStatus::Completed][rng.below(2) as usize],
+            activity: rng.maybe(50),
+            tool_uses: Some(rng.below(9) as u32),
+            tokens: None,
+            duration_ms: None,
+            started_at: Some(rng.below(99) as i64).filter(|at| at % 2 == 0),
+            ended_at: None,
+            prompt: rng.maybe(30),
+            summary: rng.maybe(30),
+            summary_truncated: None,
+        })
+    }
+
+    pub(crate) fn generate(seed: u64) -> Timeline {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let mut events = Vec::new();
         let mut turns = Vec::new();
@@ -1441,7 +1362,7 @@ mod tests {
             let mut thoughts = 0;
             let mut tools = 0;
             for _ in 0..rng.below(30) {
-                let event = match rng.below(12) {
+                let event = match rng.below(15) {
                     0..=2 => {
                         if messages == 0 || rng.chance(20) {
                             messages += 1;
@@ -1537,6 +1458,7 @@ mod tests {
                             },
                         })
                     }
+                    11..=13 => random_task(&mut rng),
                     _ => {
                         if messages > 0 && rng.chance(50) {
                             GhostEvent::MessageCompleted {
@@ -1612,6 +1534,7 @@ mod tests {
                         piece_bytes: 24,
                         ..CompactLimits::STANDARD
                     },
+                    &[],
                 );
                 assert_eq!(
                     compacted.rows.iter().map(|row| row.seq).max(),

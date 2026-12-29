@@ -1,4 +1,4 @@
-import { Ghost, type GhostHandle, swatch } from "@ghost/ui/graphite";
+import { Ghost, type GhostHandle } from "@ghost/ui/graphite";
 import { ArrowUpRight } from "lucide-react";
 import {
   type CSSProperties,
@@ -10,10 +10,9 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { SetupApi } from "../../lib/setup";
 import { type WhatsNew, whatsNewSummary } from "../../lib/whatsNew";
 import { DialogClose, showDialog } from "../chat/Modal";
-import { LookOffer, NewLookPicture } from "./NewLook";
+import { NewLookPicture } from "./NewLook";
 import "./whats-new.css";
 
 /** The website's changelog: every change, by the day it merged. */
@@ -36,22 +35,19 @@ const SPUN = 620;
  * forward cannot dismiss it unread. A window that starts hidden (at sign-in) opens the card once it
  * is shown.
  *
- * The update that changed Ghost's look brings the look with it (NewLook.tsx): its picture at the
- * card's head, the look one press away for people on another theme, and the new tour.
+ * The update that changed Ghost's look has a picture of it at the card's head (NewLook.tsx), and
+ * the one that changed the tour offers it.
  */
 export function WhatsNewCard({
   found,
   onClose,
   onTour,
-  setup,
 }: {
   readonly found: WhatsNew;
   /** Called once the card has gone; the caller then unmounts it. */
   readonly onClose: () => void;
   /** Takes the tour, once the card has gone. */
   readonly onTour?: () => void;
-  /** Where a theme chosen on the card is saved; the profile's own preferences by default. */
-  readonly setup?: Pick<SetupApi, "snapshot" | "apply">;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const ghost = useRef<GhostHandle>(null);
@@ -67,7 +63,7 @@ export function WhatsNewCard({
     const node = dialog.current;
     if (!node) return;
     const show = () => {
-      if (!node.open && document.visibilityState === "visible") showDialog(node);
+      if (!node.open && document.visibilityState === "visible") showDialog(node, true);
     };
     show();
     document.addEventListener("visibilitychange", show);
@@ -96,7 +92,7 @@ export function WhatsNewCard({
     else then();
   };
   const versionWords = `in Ghost ${found.version}`;
-  const { look } = found;
+  const { look, tour } = found;
   return createPortal(
     <dialog
       ref={dialog}
@@ -129,13 +125,11 @@ export function WhatsNewCard({
         </span>
         <div
           className="whats-new-panel"
-          // What stands on the picture's blue takes its colour from Ghost's own theme.
-          style={look ? swatch("aura", "light") : undefined}
           onAnimationEnd={(event) => {
             if (closing && event.target === event.currentTarget) leaving.current();
           }}
         >
-          <div className="whats-new-close" data-over={look ? "" : undefined}>
+          <div className="whats-new-close">
             <DialogClose label="Close What's new" onClick={() => close()} />
           </div>
           {look ? <NewLookPicture turned={turned} /> : null}
@@ -150,13 +144,6 @@ export function WhatsNewCard({
               {whatsNewSummary(found)}
             </p>
           </header>
-          {look ? (
-            <LookOffer
-              movedFrom={look.movedFrom}
-              api={setup}
-              onWorn={() => void ghost.current?.twirl()}
-            />
-          ) : null}
           {/*
            * The changes scroll under the hero and over the foot; the list is a stop for Tab, so a
            * long run of them scrolls from the keyboard too.
@@ -194,7 +181,7 @@ export function WhatsNewCard({
               Full changelog
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
-            {look && onTour ? (
+            {tour && onTour ? (
               <button
                 type="button"
                 className="g-button"

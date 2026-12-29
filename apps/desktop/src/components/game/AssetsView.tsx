@@ -675,7 +675,7 @@ export function AssetsView({
           Looking through the folder
         </p>
       ) : all.length === 0 ? (
-        <div className="ui-pane-message" data-testid="game-assets-none" data-boil-host="">
+        <div className="ui-pane-message" data-testid="game-assets-none">
           <AssetsDrawing />
           <h2>No art or sound here yet</h2>
           <p>

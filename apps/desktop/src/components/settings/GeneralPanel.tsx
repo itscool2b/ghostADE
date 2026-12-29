@@ -2,15 +2,17 @@ import { AgentMark } from "@ghost/ui/graphite";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
   AgentEntry,
+  AppearancePreference,
   AppInfo,
   Autonomy,
   ConfigChoice,
   DetectedEditors,
   ProjectEditor,
 } from "../../bindings";
-import { DEFAULT_TEXT_SIZE, getThemePreference } from "../../lib/appearance";
+import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
 import { chatInterfaces } from "../../lib/chatInterface";
+import { useResolvedAppearance } from "../../lib/hooks";
 import { useModelChoices } from "../../lib/modelChoices";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
@@ -21,7 +23,6 @@ import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
-import { ThemeGallery } from "./ThemeGallery";
 
 /** One line under Autonomy for the level chosen. */
 export function autonomyDetail(autonomy: Autonomy): string {
@@ -353,39 +354,33 @@ export function GeneralPage({
 }
 
 /**
- * Settings' Appearance page: light or dark as pictures of the window in the chosen theme, then
- * the theme (a large drawing of it and every theme as a small one), then motion and text size.
- * How terminals draw their text is Settings > Terminal's.
+ * Settings' Appearance page: light or dark as two pictures of the window, and whether Ghost follows
+ * the computer instead; then motion and text size. How terminals draw their text is Settings >
+ * Terminal's.
  */
 export function AppearancePage({ prefs }: { readonly prefs: Preferences }) {
   const shown = prefs.shown;
   const disabled = !prefs.saved;
-  const theme = shown?.theme ?? getThemePreference();
+  const worn = useResolvedAppearance();
+  const appearance = shown?.appearance ?? worn;
+  const choose = (value: AppearancePreference) => prefs.change({ type: "appearance", value });
   return (
     <>
-      <Section
-        title="Mode"
-        setting="Mode"
-        note="System follows your computer's light or dark setting."
-      >
-        <AppearanceModes
-          value={shown?.appearance ?? "system"}
-          theme={theme}
-          disabled={disabled}
-          onChange={(value) => prefs.change({ type: "appearance", value })}
-        />
-      </Section>
-      <Section
-        title="Theme"
-        setting="Theme"
-        note="Ghost's colorways, Gruvbox, and a theme for each agent. Every one works in light and dark."
-      >
-        <Card className="settings-theme-card">
-          <ThemeGallery
-            value={theme}
-            disabled={disabled}
-            onChange={(value) => prefs.change({ type: "theme", value })}
-          />
+      <Section title="Light or dark" setting="Light or dark">
+        <AppearanceModes value={appearance} disabled={disabled} onChange={choose} />
+        <Card>
+          <Row
+            title="Follow my computer"
+            detail="Ghost turns light or dark when your computer does."
+          >
+            <Switch
+              label="Follow my computer"
+              checked={appearance === "system"}
+              disabled={disabled}
+              onChange={(follow) => choose(follow ? "system" : worn)}
+              testId="settings-appearance-follow"
+            />
+          </Row>
         </Card>
       </Section>
       <Section title="Motion and text">

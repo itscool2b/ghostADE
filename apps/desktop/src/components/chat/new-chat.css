@@ -235,15 +235,6 @@
   color: var(--g-fg-3);
 }
 
-.new-chat-interface > .g-segmented {
-  height: var(--g-control);
-  padding: var(--g-space-2);
-}
-
-.new-chat-interface .g-segment {
-  height: var(--g-control-sm);
-}
-
 /* Start: a pill with its words, or the chat's solid 28px disc once there are words to send. */
 .new-chat-start {
   --g-button-h: var(--g-control);
@@ -375,11 +366,6 @@
     box-shadow var(--g-dur-micro) var(--g-ease),
     color var(--g-dur-fast) var(--g-ease),
     transform var(--g-dur-fast) var(--g-ease-out);
-}
-
-.new-chat-agent .g-agent-mark,
-.new-chat-unavailable .g-agent-mark {
-  border-radius: var(--g-radius-6);
 }
 
 @media (hover: hover) {
@@ -518,7 +504,7 @@
 }
 
 .new-chat-agent > svg {
-  color: var(--g-accent-line);
+  color: var(--g-fg-1);
 }
 
 .new-chat-agent > small {
@@ -583,15 +569,14 @@
   border-radius: var(--g-radius-pill);
 }
 
-/* A folder with running chats: a calm well, one volt dot, the names, and an explicit consent. */
+/* A folder with running chats: a plain card, one dot, the names, and an explicit consent. */
 .new-chat-busy {
   display: flex;
   flex-direction: column;
   gap: var(--g-space-4);
   padding: var(--g-space-12) var(--new-chat-axis);
   border-radius: var(--g-radius-14);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -678,7 +663,7 @@
 }
 
 .new-chat-below > .new-chat-more > summary:focus-visible {
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
 }
@@ -811,7 +796,7 @@
   font-weight: var(--g-weight-medium);
 }
 
-.new-chat-unavailable strong + span {
+.new-chat-unavailable li > span > span {
   color: var(--g-fg-3);
   overflow-wrap: anywhere;
 }
@@ -951,7 +936,7 @@
   padding: var(--g-space-4) 0;
 }
 
-.new-chat-worktree-panel > section + section {
+.new-chat-worktree-panel > section:where(:not(:first-child)) {
   box-shadow: inset 0 1px var(--g-glass-rim);
 }
 
@@ -1020,10 +1005,8 @@
   min-width: 0;
 }
 
-/* Branch names are machine data: mono in both fields, on the panel's surface as the picker's. */
+/* Branch names are machine data: mono in both fields. */
 .new-chat-worktree-field :is(.g-select, .g-input) {
-  height: var(--g-control-lg);
-  background-color: var(--g-surface-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-code);
   line-height: var(--g-leading-code);

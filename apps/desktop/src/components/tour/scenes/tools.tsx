@@ -498,17 +498,9 @@ const toolResults: Scene = {
       <In on={since("open")} from="above" className="scene-call">
         <FileText size={14} /> Read src/checkout.ts
       </In>
-      <In
-        on={since("open")}
-        from="above"
-        late={1}
-        hand="failed"
-        className="scene-call scene-call-failed"
-      >
+      <In on={since("open")} from="above" late={1} hand="failed" className="scene-call">
         <Terminal size={14} /> pnpm test checkout
-        <span className="g-chip" data-tone="red">
-          Failed
-        </span>
+        <span className="scene-failed">Failed</span>
       </In>
       <In on={since("why")} from="above" className="scene-output">
         <span>rounds the total once</span>

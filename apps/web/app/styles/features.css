@@ -541,9 +541,16 @@ html.js .feature-directory:has([data-jump]) .feature-group::details-content {
   .memory-art > span {
     padding-inline: var(--sp-2);
   }
-  .memory-art > span:nth-child(n + 3),
+  /* Out of sight and still a box: taken off the page, they would arrive again at every change of height. */
+  .memory-art > span:nth-child(n + 3) {
+    position: absolute;
+    height: 0;
+    padding-block: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
   .memory-art > span > span {
-    display: none;
+    font-size: 0;
   }
   .memory-art > span:nth-child(2) {
     margin-bottom: 0;

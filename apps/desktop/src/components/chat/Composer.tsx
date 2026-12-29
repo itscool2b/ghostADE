@@ -7,10 +7,14 @@ import type { ComposerContext, ComposerTransport } from "../../lib/composer";
 import { composing } from "../../lib/composing";
 import { errorMessage } from "../../lib/errors";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { useLasting } from "../../lib/hooks";
 import type { ProjectEnvApi } from "../../lib/projectEnv";
 import { type SecretShape, secretShape } from "../../lib/secretShapes";
+import { steady } from "../../lib/steady";
 import { holdsWords } from "../../lib/typed";
 import { type Pasted, takeTyping } from "../../lib/typing";
+import { Kept } from "../Kept";
+import { MakeRoom } from "../MakeRoom";
 import { VariableDialog, type VariableDraft } from "../project/VariableForm";
 import type { CanvasBridge } from "./CanvasPane";
 import { ContextChips, MentionMenu, useComposerContext } from "./ComposerContext";
@@ -26,13 +30,16 @@ import { closePopover, Popover } from "./Popover";
 import { SlashMenu } from "./SlashMenu";
 import { TypingAgain } from "./TypingAgain";
 
+/** What stands in the row under the message, for the way it takes when something joins it. */
+const ROW_PARTS = ".chat-composer-controls > *, .chat-composer-actions > *";
+
 /**
  * The message box: Enter sends, Shift+Enter starts a new line; Send, and Stop while a turn runs or
  * starts (Force stop while it cancels). A leading `/` opens the agent's slash commands, filtered by
  * what follows it; choosing one inserts `/name `. Text is sent exactly as typed, and stays when
  * sending fails.
  */
-export function Composer({
+export const Composer = steady(function Composer({
   status,
   commands,
   error,
@@ -47,6 +54,7 @@ export function Composer({
   chatId,
   contextApi,
   blocked = false,
+  away = false,
   runningTasks = 0,
   canvas,
   variables,
@@ -65,7 +73,10 @@ export function Composer({
   readonly agentName?: string;
   readonly chatId?: string;
   readonly contextApi?: ComposerTransport;
+  /** Sending waits. Writing and dictating go on: what is said only goes into the draft. */
   readonly blocked?: boolean;
+  /** Out of sight: a request stands in its place, or another page is in front of the chat. */
+  readonly away?: boolean;
   /** Background tasks running now: Stop ends them with the turn, and says so. */
   readonly runningTasks?: number;
   /** The chat's canvas: whether it is open, its toggle, and the link it adds to the draft through. */
@@ -144,7 +155,7 @@ ${value}`
     input,
     text,
     setText,
-    disabled: blocked || sending || !context.ready,
+    away,
   });
   const dictating = dictation?.busy ?? false;
   // A key pasted into the box, offered a place among the project's secrets until it is saved,
@@ -236,7 +247,10 @@ ${value}`
     const field = input.current;
     if (!field) return;
     const ghost = ghostNode.current;
-    fitTextarea(field, 48, fitMax, () => ghost?.scrollHeight ?? 0);
+    // Once the words are set, the draft holds them itself.
+    fitTextarea(field, 48, fitMax, () =>
+      ghost && ghost.dataset.mode !== "set" ? ghost.scrollHeight : 0,
+    );
     if (ghost) revealDictation(ghost, field);
   }, [text, hint, dictation?.layout, fitMax]);
   const fieldId = useId();
@@ -252,6 +266,12 @@ ${value}`
     !context.mentions.length &&
     !context.annotations.length;
   const working = status === "running" || status === "starting";
+  /** What stands at the row's end: Send, Stop in its place, or Stop beside Send and its other way. */
+  const ends =
+    !working && status !== "cancelling" ? "send" : empty ? "stop" : `both ${status} ${steerable}`;
+  /** Stop takes Send's place where it stands. Only what comes beside them makes the row move. */
+  const room = ends.startsWith("both") ? ends : "one";
+  const row = useRef<HTMLDivElement>(null);
 
   const send = async (steer = liveFirst, redirect = false): Promise<void> => {
     if (sending || dictating || context.busy || blocked || empty) return;
@@ -440,7 +460,8 @@ ${value}`
           />
         ) : null}
       </div>
-      <div className="chat-composer-controls" hidden={dictation?.open}>
+      <MakeRoom list={row} parts={ROW_PARTS} order={room} still={dictation?.open} />
+      <Kept className="chat-composer-controls" list={row} away={dictation?.open ?? false}>
         {contextApi || canvas || variables ? (
           <AddMenu
             onAttach={contextApi ? () => void context.pick() : null}
@@ -456,10 +477,7 @@ ${value}`
         {controls}
         <div className="chat-composer-actions" data-running={working ? "" : undefined}>
           {dictation ? (
-            <DictationButton
-              dictation={dictation}
-              disabled={blocked || sending || !context.ready}
-            />
+            <DictationButton dictation={dictation} disabled={away || sending || !context.ready} />
           ) : null}
           <StopButton
             status={status}
@@ -468,7 +486,7 @@ ${value}`
             quiet={!empty && status !== "cancelling"}
             runningTasks={runningTasks}
           />
-          {working && empty ? null : (
+          {ends === "stop" ? null : (
             <SendControls
               status={status}
               steerable={steerable}
@@ -481,7 +499,7 @@ ${value}`
             />
           )}
         </div>
-      </div>
+      </Kept>
       {dictation?.open ? <DictationBar dictation={dictation} /> : null}
       {error !== null || context.error !== null || mentionError !== null ? (
         <span role="alert" className="ui-error" data-testid="composer-error">
@@ -521,7 +539,7 @@ ${value}`
       ) : null}
     </div>
   );
-}
+});
 
 /**
  * "+": what can go into a message, in one menu (owner, 23 November 2026: the message box should be
@@ -732,8 +750,12 @@ export function SendControls({
   );
 }
 
+/** How long a stop may take before the same button offers to force it. */
+const FORCE_AFTER_MS = 1000;
+
 /**
- * Stop while a turn runs or the agent starts; Force stop while the turn cancels. Stop is the solid
+ * Stop while a turn runs or the agent starts; Force stop, in the same place, once stopping takes
+ * longer than a moment (so the second press of a double click never forces it). Stop is the solid
  * circle while the message box is empty, and steps back to a soft one once there is a message to
  * queue, so the solid circle is always the next thing Enter does.
  */
@@ -755,34 +777,33 @@ export function StopButton({
     runningTasks > 0
       ? `Also ends ${runningTasks} background ${runningTasks === 1 ? "task" : "tasks"}.`
       : undefined;
-  if (status === "cancelling") {
-    return (
-      <button
-        type="button"
-        className="g-button g-button-danger chat-force-stop"
-        data-testid="composer-force-stop"
-        onClick={onForceStop}
-        title="Force stop (Esc)"
-      >
-        Force stop
-      </button>
-    );
-  }
-  if (status === "running" || status === "starting") {
-    return (
-      <button
-        type="button"
-        className={`g-button g-button-icon chat-send ${quiet ? "" : "g-button-primary"}`}
-        data-testid="composer-stop"
-        data-quiet={quiet ? "" : undefined}
-        onClick={onStop}
-        aria-label="Stop"
-        aria-description={ends}
-        title={ends ? `Stop (Esc). ${ends}` : "Stop (Esc)"}
-      >
-        <Square size={10} fill="currentColor" strokeWidth={0} />
-      </button>
-    );
-  }
-  return null;
+  const stopping = status === "cancelling";
+  // A chat that opens while its agent is being stopped offers it at once.
+  const [opened] = useState(stopping);
+  const lasts = useLasting(stopping, FORCE_AFTER_MS) || (stopping && opened);
+  if (!stopping && status !== "running" && status !== "starting") return null;
+  const look = lasts ? "g-button-danger" : quiet || stopping ? "" : "g-button-primary";
+  return (
+    <button
+      type="button"
+      className={`g-button g-button-icon chat-send ${look}`}
+      data-testid={lasts ? "composer-force-stop" : stopping ? "composer-stopping" : "composer-stop"}
+      data-quiet={look === "" ? "" : undefined}
+      aria-disabled={stopping && !lasts ? true : undefined}
+      onClick={lasts ? onForceStop : stopping ? undefined : onStop}
+      aria-label={lasts ? "Force stop" : stopping ? "Stopping" : "Stop"}
+      aria-description={stopping ? undefined : ends}
+      title={
+        lasts
+          ? "Force stop (Esc)"
+          : stopping
+            ? "Stopping…"
+            : ends
+              ? `Stop (Esc). ${ends}`
+              : "Stop (Esc)"
+      }
+    >
+      <Square size={10} fill="currentColor" strokeWidth={0} />
+    </button>
+  );
 }

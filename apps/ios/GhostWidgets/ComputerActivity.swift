@@ -66,8 +66,8 @@ private func summary(_ state: GhostActivityAttributes.ContentState, name: String
     return "\(name): " + (parts.isEmpty ? "all done" : parts.joined(separator: " · "))
 }
 
-/// The colours of an activity, which stands on black in light and in dark: Ghost's own.
-private let look = Palettes.palette(.default, dark: true)
+/// The colours of an activity, which stands on black in light and in dark.
+private let look = Palettes.palette(dark: true)
 
 /// The ghost standing still in its own blue: up while work runs or something waits, asleep when all
 /// is done. A Live Activity does not animate.

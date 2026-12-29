@@ -1,14 +1,16 @@
 /**
  * Scripted dictation UI checks (src/dev/dictationPreview.tsx). No audio hardware or native
  * commands: the fixture plays a recording a word at a time. Covers the bar, the live ghost text,
- * finishing and cancelling, failures inside the bar, chat switching, the ghost's alignment with
- * the message box, and the finishing and cancelling animations with full motion.
+ * finishing and cancelling, failures inside the bar, everything that may happen around a recording
+ * without costing its words (a status change, a question, another chat, a hidden window, an end from
+ * outside), the ghost's alignment with the message box, and the animations with full motion.
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import AxeBuilder from "./audit.mjs";
+import { hideWindow } from "./hidden.mjs";
 import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -158,15 +160,67 @@ export async function checkDictation(browser, url, out, engine) {
         assert.equal(await ghost.count(), 0);
       }
 
-      // Leaving the chat cancels; its late result never reaches the draft.
+      // Only Esc and Cancel give words up. What merely holds a message back (the agent goes through
+      // its starts, a setting is being saved) leaves the recording alone.
+      await open("", "Draft:");
       await mic.click();
       await fixture("Hear words").click();
-      await fixture("Switch chat").click();
-      await input.waitFor({ state: "detached" });
+      await fixture("Hold sending").click();
+      await fixture("Hear words").click();
+      assert.equal(await bar.getAttribute("data-state"), "listening");
+      assert.match(await ghost.textContent(), /^Draft: Add a regression test for the$/);
+      await fixture("Hold sending").click();
+      await finish.click();
       await fixture("Complete transcription").click();
-      await fixture("Switch chat").click();
-      await input.waitFor();
-      assert.equal(await input.inputValue(), "Add a Add a regression. regression test for the.");
+      await bar.waitFor({ state: "detached" });
+      assert.equal(await input.inputValue(), "Draft: Add a regression test for the.");
+      // The microphone is there whenever writing is, also while a message has to wait.
+      await fixture("Hold sending").click();
+      assert.equal(await mic.isEnabled(), true);
+      await fixture("Hold sending").click();
+
+      // What takes the message box away finishes the recording, and its words are in the draft
+      // when the box is back: a question in its place, another chat, a window out of sight.
+      for (const [what, away, back] of [
+        [
+          "a question",
+          () => fixture("Ask a question").click(),
+          () => fixture("Ask a question").click(),
+        ],
+        [
+          "another chat",
+          () => fixture("Switch chat").click(),
+          () => fixture("Switch chat").click(),
+        ],
+        ["a hidden window", () => hideWindow(page, true), () => hideWindow(page, false)],
+      ]) {
+        await open("", "Draft:");
+        await mic.click();
+        await fixture("Hear words").click();
+        assert.equal(await page.getByLabel("Microphone", { exact: true }).textContent(), "open");
+        await away();
+        await page.waitForFunction(
+          () => document.querySelector('[aria-label="Microphone"]').textContent === "closed",
+          undefined,
+          { timeout: 2000 },
+        );
+        // Esc is for what is in front now, never for the words on their way.
+        if (what === "a question") await page.keyboard.press("Escape");
+        await fixture("Complete transcription").click();
+        await back();
+        await input.waitFor();
+        await bar.waitFor({ state: "detached" });
+        assert.equal(await input.inputValue(), "Draft: Add a regression.", what);
+        assert.equal(await ghost.count(), 0, what);
+      }
+
+      // Ended from outside (the window closes, the app quits), it keeps the words it showed.
+      await open("", "Draft:");
+      await mic.click();
+      await fixture("Hear words").click();
+      await fixture("End from outside").click();
+      await bar.waitFor({ state: "detached" });
+      assert.equal(await input.inputValue(), "Draft: Add a regression");
 
       // A microphone that drops keeps what it heard, and says so in the bar.
       await open("", "Draft:");
@@ -244,8 +298,9 @@ export async function checkDictation(browser, url, out, engine) {
     const fixture = (name) => ({
       click: () => page.getByRole("button", { name, exact: true }).evaluate((node) => node.click()),
     });
+    // Three lines: past the box's least height, so a padding that differs by a pixel shows.
     const draft =
-      "Line the ghost up with the message box so that nothing moves when the dictated words land in it";
+      "Line the ghost up with the message box so that nothing moves when the dictated words land in it, however long the draft was before anyone pressed the microphone, and whether it takes one line, two or three of them, since a box that grows by a pixel as the recording starts and drops by one as it ends reads as a flicker";
     await page.goto(`${url}/?preview=dictation&theme=dark&draft=${encodeURIComponent(draft)}`);
     await input.waitFor();
     await page.waitForFunction(
@@ -267,8 +322,35 @@ export async function checkDictation(browser, url, out, engine) {
     await mic.click();
     await page.getByRole("meter", { name: "Microphone level" }).waitFor();
     await page.waitForTimeout(400);
+    assert.ok(box.height > 70, `the draft takes several lines: ${box.height}`);
     assert.deepEqual(await input.boundingBox(), box);
     assert.equal(await differingPixels(page, drawn, await page.screenshot({ clip })), 0);
+
+    // A word heard differently changes where it stands; the words after it do not come in again.
+    await fixture("Hear words").click();
+    await fixture("Hear words").click();
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      window.entered = [];
+      document.addEventListener("animationstart", (event) => {
+        if (event.animationName === "dictation-word-in")
+          window.entered.push(event.target.textContent.trim());
+      });
+    });
+    await fixture("Revise words").click();
+    await page.waitForTimeout(200);
+    assert.match(await ghost.textContent(), /Add only a regression test for the$/);
+    assert.deepEqual(await page.evaluate(() => window.entered), ["the"]);
+    await page.keyboard.press("Escape");
+    await ghost.waitFor({ state: "detached" });
+    await page.reload();
+    await input.waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="composer-input"]').disabled,
+    );
+    await input.press("End");
+    await mic.click();
+    await page.getByRole("meter", { name: "Microphone level" }).waitFor();
 
     await fixture("Hear words").click();
     await page.getByRole("button", { name: "Finish dictation", exact: true }).click();

@@ -361,7 +361,7 @@ async fn git_folder_reservations_refuse_live_agents_and_block_starts_until_relea
     status(&rig, &chat.id, SessionStatus::Ready).await;
     assert!(
         rig.manager
-            .reserve_git_folders(vec![rig.folder.clone()])
+            .reserve_git_folders(&work(&rig), vec![rig.folder.clone()])
             .await
             .is_err()
     );
@@ -369,7 +369,7 @@ async fn git_folder_reservations_refuse_live_agents_and_block_starts_until_relea
     eventually("retired", || !rig.manager.shared().live.contains(&chat.id)).await;
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone()])
+        .reserve_git_folders(&work(&rig), vec![rig.folder.clone()])
         .await
         .expect("reserve");
     assert!(
@@ -409,7 +409,7 @@ async fn a_saved_held_queue_neither_blocks_git_nor_becomes_an_agent_prompt() {
     // A held message waits for the person, so it does not stand in the way of Git.
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone()])
+        .reserve_git_folders(&work(&rig), vec![rig.folder.clone()])
         .await
         .expect("a held message does not block Git");
     drop(reservation);
@@ -484,7 +484,7 @@ async fn a_commit_beside_an_idle_agent_holds_its_new_turns_until_it_ends() {
     // While a quiet change holds the folder, a new message waits for it...
     let held = rig
         .manager
-        .hold_quiet(vec![rig.folder.clone()])
+        .hold_quiet(&work(&rig), vec![rig.folder.clone()])
         .await
         .expect("quiet hold");
     assert!(
@@ -510,7 +510,11 @@ async fn a_commit_beside_an_idle_agent_holds_its_new_turns_until_it_ends() {
     drop(held);
     handle.wait_for(CommandMatch::Prompt).await;
     // A working agent refuses a quiet change, by name.
-    match rig.manager.hold_quiet(vec![rig.folder.clone()]).await {
+    match rig
+        .manager
+        .hold_quiet(&work(&rig), vec![rig.folder.clone()])
+        .await
+    {
         Err(SessionError::FolderBusy { message, blockers }) => {
             assert_eq!(blockers.chats.len(), 1);
             assert_eq!(blockers.chats[0].chat_id, chat.id);
@@ -530,8 +534,8 @@ async fn a_commit_beside_an_idle_agent_holds_its_new_turns_until_it_ends() {
 #[tokio::test]
 async fn a_quiet_change_names_only_the_chats_in_its_way() {
     let (idle, idle_handle) = ScriptedDriver::new(vec![ready_step("idle")]);
-    let (work, work_handle) = working_driver("work");
-    let rig = rig(vec![idle, work], WriterConfig::STANDARD, Knobs::STANDARD);
+    let (busy, busy_handle) = working_driver("work");
+    let rig = rig(vec![idle, busy], WriterConfig::STANDARD, Knobs::STANDARD);
     let idle = rig
         .manager
         .create_chat("mock", &rig.folder)
@@ -548,8 +552,12 @@ async fn a_quiet_change_names_only_the_chats_in_its_way() {
         .send(&busy.id, "keep working".into())
         .await
         .expect("send");
-    work_handle.wait_for(CommandMatch::Prompt).await;
-    match rig.manager.hold_quiet(vec![rig.folder.clone()]).await {
+    busy_handle.wait_for(CommandMatch::Prompt).await;
+    match rig
+        .manager
+        .hold_quiet(&work(&rig), vec![rig.folder.clone()])
+        .await
+    {
         Err(SessionError::FolderBusy { message, blockers }) => {
             let named: Vec<_> = blockers.chats.iter().map(|chat| &chat.chat_id).collect();
             assert_eq!(named, [&busy.id], "only the working chat is in the way");
@@ -581,7 +589,8 @@ async fn a_start_held_by_a_quiet_change_is_dropped_by_stop_or_a_discarded_messag
         .await
         .expect("saved chat")
         .id;
-    let quiet = || rig.manager.hold_quiet(vec![rig.folder.clone()]);
+    let change = work(&rig);
+    let quiet = || rig.manager.hold_quiet(&change, vec![rig.folder.clone()]);
     // A message sent while the change holds the folder, then discarded.
     let held = quiet().await.expect("quiet hold");
     let sent = rig

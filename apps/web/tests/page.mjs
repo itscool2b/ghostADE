@@ -50,7 +50,8 @@ export async function decoded(photo) {
 
 /**
  * Wait for transitions and two paint frames in WebKit. Only the phone's elapsed-time bar
- * runs continuously during normal playback. It has no effect on the layout.
+ * runs continuously during normal playback. It has no effect on the layout. WebKit goes on
+ * listing a transition that has finished while its link stood in a closed disclosure.
  */
 export async function settled(page) {
   await until(
@@ -61,6 +62,7 @@ export async function settled(page) {
         .every(
           (animation) =>
             !(animation instanceof CSSTransition) ||
+            animation.playState === "finished" ||
             (animation.transitionProperty === "scale" &&
               animation.effect?.target?.matches("#remote .chapter-bar i")),
         ),

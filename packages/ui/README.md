@@ -28,8 +28,7 @@ import { AgentMark, Ghost, Keycap, Wordmark } from "@ghost/ui/graphite";
 | `@ghost/ui/graphite` | the components, and the plain functions behind them |
 | `@ghost/ui/graphite.css` | the typefaces, the tokens, the base layer (opt in with `.g-root`) and the `g-*` parts |
 | `@ghost/ui/graphite-tokens.css` | the `--g-*` variables alone |
-| `@ghost/ui/themes.css` | every theme but Ghost's own, which is the tokens themselves |
-| `@ghost/ui/art` | `Boil`, the hand-drawn line that moves, for the drawings in empty places |
+| `@ghost/ui/art` | `LineArt`, a line that draws itself once and then stands, for the drawings in empty places |
 | `@ghost/ui` | the agents' names and colors, whether motion is welcome, the springs; and the first look's orb and glass, which only the Design Lab and the app's stress test still draw |
 | `@ghost/ui/orbit` | an earlier look, kept for the Design Lab |
 
@@ -57,15 +56,14 @@ Everything about it is in `src/graphite`, and it is always the same flat, light 
 It is decoration: the words beside it say what is so. It never stands in a list, a control, the
 message box or a transcript, and it is never a loader (that is `PixelLoader`).
 
-## Tokens and themes
+## Tokens
 
-- `graphite/tokens.css` holds Ghost's own look, light and dark: the colors, the type roles, the radii,
-  the spacing and the motion. Timeless Sans is the typeface, Geist stands in for the scripts it
-  lacks, and code is Geist Mono. `tokens.ts` mirrors the colors and the times for code, and
-  `tokens.test.ts` keeps the two in step, checks the contrast on every layer and refuses blur.
-- `graphite/themes.ts` is the source of every other theme: the colorways, the classics and one for
-  each agent. A theme changes colors and nothing else, and the ghost keeps its blue in all of them.
-  `themes.css` is written from it, and `themes.test.ts` fails on drift or on contrast.
+- `graphite/tokens.css` holds the two looks there are, Ghost Light and Ghost Dark: the colors, the type
+  roles, the radii, the spacing and the motion. White or near black, plain greys, and the ghost's blue
+  where it means something. Timeless Sans is the typeface, Geist stands in for the scripts it lacks, and
+  code is Geist Mono. `tokens.ts` mirrors the colors and the times for code, and `tokens.test.ts` keeps
+  the two in step, with the colors the desktop's native window takes. It checks the contrast on every
+  layer, and refuses a grey with a tint in it, a sixth corner and blur.
 - Every part is one class, and its states sit inside `:where()`, so one class of the app's own, loaded
   later, always wins.
 
@@ -90,7 +88,6 @@ Each runs with plain Node, from the root of the repository.
 
 | Script | What it writes |
 | --- | --- |
-| `node packages/ui/scripts/write-themes.mts` | `themes.css`, and the colors the desktop's native window takes |
 | `node packages/ui/scripts/write-brand.mts` | the logo's files in `docs/design/brand` |
 
 `scripts/icon.mts` draws icons as pixels. The desktop's icons (`pnpm --filter @ghost/desktop icons`),

@@ -18,21 +18,27 @@
 //!   reads it once more before it stops anything: a release that came out since is fetched
 //!   instead, and one that was taken down is not installed. So a copy several versions behind
 //!   updates once, straight to the newest, instead of once for every version it missed.
+//! - **How Ghost closes for it** is how it always closes (quit/mod.rs): one question where the
+//!   person has something to decide, by name what it waits for, and never a refusal that leaves
+//!   them without a way on. Nothing is stopped before the last answer, so an update that does not
+//!   happen after all has cost them nothing.
 //! - No credential is read or sent, the webview has no updater permission, and a development
-//!   build never installs anything (it can exercise the flow against a loopback test server).
-use std::path::Path;
+//!   build never installs anything (it can go all the way against a loopback test server, and
+//!   restarts as it was).
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use ghost_core::journal;
+use ghost_core::session::{Leaving, Stops};
+use serde::Serialize;
 use tauri::{Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{
-    sessions::{self, AppQuitHost, ExitRequest, QuitHost, QuitOutcome, QuitQuestion},
+    quit::{self, AppQuitHost, Left, Window},
     state::AppState,
     sync::lock,
 };
@@ -133,8 +139,12 @@ pub enum UpdatePhase {
     Available,
     Downloading,
     Ready,
+    /// Ghost is about to restart, and first waits: for the person's answer, or for work to end.
+    /// The message says which.
     WaitingForIdle,
+    /// Everything has stopped, or stops now.
     Installing,
+    /// Everything has stopped, but the update was not installed.
     RestartRequired,
     Failed,
 }
@@ -186,6 +196,9 @@ pub struct Updates {
     automatic: AtomicBool,
     source: Option<Source>,
     inner: Mutex<Inner>,
+    /// What the page last said beside its button that a restart ends (`app_update_stops`). Pressing
+    /// the button agrees to it.
+    said: Mutex<Option<Stops>>,
 }
 
 impl Default for Updates {
@@ -231,6 +244,7 @@ impl Updates {
                     message,
                 },
             }),
+            said: Mutex::default(),
         }
     }
 
@@ -278,10 +292,18 @@ impl Updates {
         inner.status.phase = phase;
         inner.status.message = message;
     }
+    /// Ghost waits before it restarts. `message`: for what.
+    pub(crate) fn waits(&self, message: Option<String>) {
+        self.phase(UpdatePhase::WaitingForIdle, message);
+    }
+    /// There is no way back: everything stops, and then the update is installed.
+    pub(crate) fn installs(&self) {
+        self.phase(UpdatePhase::Installing, None);
+    }
 }
 
 fn available(state: &AppState, updates: &Updates) -> Result<Source, UpdateError> {
-    if state.quit.is_quitting() {
+    if state.quit.is_leaving() {
         return Err(error("Ghost is already closing."));
     }
     if !cfg!(any(windows, target_os = "macos", target_os = "linux")) || state.launch.is_smoke() {
@@ -535,7 +557,10 @@ pub fn start_automatic_checks(app: tauri::AppHandle) {
             #[cfg(windows)]
             if released {
                 let _ = tauri::async_runtime::spawn_blocking(|| {
-                    crate::old_installers::remove(&std::env::temp_dir(), SystemTime::now());
+                    crate::old_installers::remove(
+                        &std::env::temp_dir(),
+                        std::time::SystemTime::now(),
+                    );
                 })
                 .await;
             }
@@ -736,71 +761,64 @@ async fn bounded_response(
     Ok(bytes)
 }
 
-/// Updates never accept the ordinary quit flow's option to discard unsaved work.
-struct UpdateQuit<H>(H);
-impl<H: QuitHost> QuitHost for UpdateQuit<H> {
-    fn owned_work_guard(&self) -> Option<Box<dyn Send + '_>> {
-        // install retains the transition, session-idle and terminal-idle barriers through this
-        // entire flow and installation. Ordinary drain admission correctly refuses that state.
-        Some(Box::new(()))
-    }
-    async fn wait_owned_work(&self, deadline: Duration) -> bool {
-        self.0.wait_owned_work(deadline).await
-    }
-    fn owned_work_blocked(&self) {
-        self.0.owned_work_blocked();
-    }
-    async fn flush_drafts(&self) -> bool {
-        self.0.flush_drafts().await
-    }
-    fn hide_window(&self) {} // Keep progress and any failure visible.
-    fn show_window(&self) {
-        self.0.show_window();
-    }
-    fn storage(&self) -> ghost_protocol::session::StorageStatus {
-        self.0.storage()
-    }
-    async fn ask_to_quit_unsaved(&self, _question: QuitQuestion) -> bool {
-        false
-    }
-    async fn stop_sessions(&self, deadline: Duration) -> ghost_core::session::ShutdownSummary {
-        self.0.stop_sessions(deadline).await
-    }
-    async fn close_store(&self, deadline: Duration) -> bool {
-        self.0.close_store(deadline).await
-    }
-    fn close_registry(&self) {
-        self.0.close_registry();
-    }
-    fn exit(&self, _code: i32) {} // Only the verified installer can exit after successful cleanup.
+/// What restarting for the update ends, for the words beside the button, or nothing. Whoever then
+/// presses the button is not asked about it a second time.
+#[tauri::command]
+#[specta::specta]
+pub async fn app_update_stops(
+    state: State<'_, AppState>,
+    updates: State<'_, Updates>,
+) -> Result<Option<String>, UpdateError> {
+    let Some(chats) = state.chats() else {
+        return Ok(None);
+    };
+    let stops = chats.manager.stops(state.terminals.open_projects());
+    let words = stops.ahead(Leaving::Restart);
+    *lock(&updates.said) = Some(stops);
+    Ok(words)
 }
+
+/// Restarts Ghost where an update ended with everything stopped and nothing installed.
+#[tauri::command]
+#[specta::specta]
+pub async fn app_update_restart(app: tauri::AppHandle) -> Result<(), UpdateError> {
+    if !app.state::<AppState>().quit.is_done() {
+        return Err(error("No update is waiting for a restart."));
+    }
+    quit::restart(&app);
+    Ok(())
+}
+
+const NOT_SAVED: &str = "Ghost could not save everything, so the update was not installed. Restart Ghost, then update again.";
+const NOT_INSTALLED: &str = "The update could not be installed. Restart Ghost, then update again.";
 
 #[tauri::command]
 #[specta::specta]
 pub async fn app_update_install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
-    // Installation and cleanup outlive a lost/reloaded IPC caller.
-    match tauri::async_runtime::spawn(install(app.clone())).await {
-        Ok(result) => result,
-        Err(_) => {
-            let state = app.state::<AppState>();
-            if state.quit.is_quitting() {
-                state.quit.abandon();
-            }
-            let updates = app.state::<Updates>();
-            updates.phase(
-                UpdatePhase::RestartRequired,
-                Some("The update task failed. Restart Ghost before retrying.".into()),
-            );
-            Ok(updates.report(&app))
-        }
+    // Closing and installing outlive a page that is gone or loaded again.
+    if let Ok(result) = tauri::async_runtime::spawn(install(app.clone())).await {
+        return result;
     }
+    let state = app.state::<AppState>();
+    let updates = app.state::<Updates>();
+    if state.quit.is_quitting() {
+        // Everything has stopped, or was about to: only a restart helps.
+        state.quit.finish();
+        updates.phase(UpdatePhase::RestartRequired, Some(NOT_INSTALLED.into()));
+    } else {
+        if updates.snapshot().phase == UpdatePhase::WaitingForIdle {
+            state.quit.keep_running();
+        }
+        updates.phase(
+            UpdatePhase::Failed,
+            Some("The update could not be installed. Try again.".into()),
+        );
+    }
+    Ok(updates.report(&app))
 }
 
 async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
     let state = app.state::<AppState>();
-    let _transition = state.transition.try_lock().map_err(|_| {
-        error("Wait for the profile transition to finish before installing an update.")
-    })?;
     let updates = app.state::<Updates>();
     let source = available(&state, &updates)?;
     let _operation = updates.begin()?;
@@ -831,319 +849,115 @@ async fn install(app: tauri::AppHandle) -> Result<UpdateStatus, UpdateError> {
         }
         Err(err) => {
             tracing::info!(error = %err.message, "installing the verified update without a fresh manifest");
-            updates.phase(UpdatePhase::Ready, None);
         }
     }
-    if source.test {
-        // A development build stops here: the package is verified once more and nothing is
-        // installed, no chat is stopped and the app keeps running.
-        return Ok(rehearse(&app, &updates).await);
-    }
-    let chats = state.chats().ok_or_else(|| {
-        error("The current profile is unavailable. Restart Ghost before updating.")
-    })?;
-    if !matches!(
-        chats.manager.storage_status().state,
-        ghost_protocol::session::StorageState::Ok
-    ) {
-        updates.phase(
-            UpdatePhase::WaitingForIdle,
-            Some("Resolve the storage error before installing an update.".into()),
-        );
-        return Ok(updates.report(&app));
-    }
-    // The person chose to install and restart (its confirmation says so). Terminals close first:
-    // a chat open in its terminal gets its session back as that terminal ends, which Stop cannot
-    // do. Then the chats' agents stop, each resuming its session after the restart, and
-    // admission closes as before.
-    crate::terminal::end_terminal_chats(&state, None);
-    state.terminals.close_all();
-    let report = chats
-        .manager
-        .stop_all(ghost_core::session::StopScope::All, Duration::from_secs(30))
-        .await;
-    let _ = chats
-        .manager
-        .wait_project_terminals(Duration::from_secs(10))
-        .await;
-    let Some(_sessions) = chats.manager.try_quiesce_when_idle() else {
-        let reason = if report.stopping.is_empty() {
-            "Wait for Git changes and agent updates to finish, then retry installation.".to_owned()
-        } else {
-            let names = chats.manager.chat_names(report.stopping).await;
-            ghost_core::session::still_stopping(&names, "Retry installation in a moment.")
-        };
-        updates.phase(UpdatePhase::WaitingForIdle, Some(reason));
-        return Ok(updates.report(&app));
-    };
-    let Some(_terminals) = state.terminals.try_quiesce_when_idle() else {
-        updates.phase(
-            UpdatePhase::WaitingForIdle,
-            Some("Terminals are still closing. Retry installation in a moment.".into()),
-        );
-        return Ok(updates.report(&app));
-    };
-    if state.quit.on_exit_requested() != ExitRequest::StartQuit {
+    updates.phase(UpdatePhase::Ready, None);
+    if !state.quit.begin_restart() {
         return Err(error("Ghost is already closing."));
     }
-    updates.phase(UpdatePhase::Installing, None);
-    let outcome = sessions::run_quit(
-        &state.quit,
-        &UpdateQuit(AppQuitHost {
-            app: &app,
-            chats: &chats,
-        }),
-        0,
+    updates.waits(None);
+    match close(&app, &state, &updates).await {
+        Left::Kept => {
+            updates.phase(UpdatePhase::Ready, None);
+            return Ok(updates.report(&app));
+        }
+        // The person quit while the update waited. It is offered again at the next start.
+        Left::Stopped {
+            leaving: Leaving::Quit,
+            ..
+        } => {
+            quit::end(&app, 0);
+            // What this holds stays held until the process ends.
+            return std::future::pending().await;
+        }
+        Left::Stopped { saved: false, .. } => {
+            state.quit.finish();
+            updates.phase(UpdatePhase::RestartRequired, Some(NOT_SAVED.into()));
+            return Ok(updates.report(&app));
+        }
+        Left::Stopped { saved: true, .. } => {}
+    }
+    if put_in_place(&app, &updates, source.test).await {
+        quit::restart(&app);
+        return std::future::pending().await;
+    }
+    quit::forget_restart(&app);
+    state.quit.finish();
+    updates.phase(UpdatePhase::RestartRequired, Some(NOT_INSTALLED.into()));
+    Ok(updates.report(&app))
+}
+
+/// Closes Ghost for the update, all but the exit, exactly as quitting does.
+async fn close(app: &tauri::AppHandle, state: &AppState, updates: &Updates) -> Left {
+    let switched = quit::unless_kept(
+        &Window(app),
+        Leaving::Restart,
+        "Ghost is switching profiles and restarts as soon as that is done.",
+        state.transition.lock(),
     )
     .await;
-    match outcome {
-        QuitOutcome::Kept => {
-            updates.phase(
-                UpdatePhase::Ready,
-                Some("Save your drafts and resolve storage errors before installing.".into()),
-            );
-            return Ok(updates.report(&app));
-        }
-        QuitOutcome::Exited {
-            saved: true,
-            summary: Some(summary),
-        } if summary.forced == 0 => {}
-        _ => {
-            updates.phase(UpdatePhase::RestartRequired, Some("Cleanup could not be confirmed. The update was not installed. Restart Ghost before retrying.".into()));
-            return Ok(updates.report(&app));
-        }
-    }
-    state.terminals.stop_all();
-    if let Some(shell) = app.try_state::<std::sync::Arc<crate::native_shell::NativeShell>>() {
-        shell.shutdown();
-    }
-    let pending = lock(&updates.inner)
-        .pending
-        .take()
-        .ok_or_else(|| error("The verified update is no longer available."))?;
-    let bytes = pending
-        .bytes
-        .ok_or_else(|| error("The verified update is no longer available."))?;
+    // Without a profile there are no chats, and no page with an update's button either.
+    let (Some(_transition), Some(chats)) = (switched, state.chats()) else {
+        state.quit.keep_running();
+        return Left::Kept;
+    };
+    let said = lock(&updates.said).clone();
+    let host = AppQuitHost {
+        app,
+        state,
+        chats: &chats,
+        update: Some(updates),
+    };
+    quit::leave(&state.quit, &host, said.as_ref()).await
+}
+
+/// Installs the verified package, which checks it again. On Windows Ghost ends here, once the
+/// installer runs, and the installer starts the new version. On a Mac this returns, and so it does
+/// on Linux once the AppImage is replaced or pkexec has installed the deb or rpm.
+///
+/// A development build checks the package again too, and that is all: an update would replace the
+/// installed app, which may be running the session that built it.
+async fn put_in_place(app: &tauri::AppHandle, updates: &Updates, test: bool) -> bool {
+    let Some(Pending {
+        update,
+        bytes: Some(bytes),
+    }) = lock(&updates.inner).pending.take()
+    else {
+        return false;
+    };
+    journal::entry("installing")
+        .version("version", &update.version)
+        .yes("test", test)
+        .write();
     // The new version opens its window, though the installer starts it with this copy's own
-    // arguments: `--background` too, where this copy opened at sign-in (`restarted_by_update`).
-    let data_dir = state.data_dir().map(Path::to_path_buf);
-    if let Some(dir) = &data_dir {
-        mark_restart(dir, now_secs(), &app.package_info().version.to_string());
-    }
-    // install verifies the package again. On Windows it exits after launching NSIS. macOS returns,
-    // and so does Linux once the AppImage is replaced or pkexec has installed the deb or rpm.
-    match tauri::async_runtime::spawn_blocking(move || pending.update.install(bytes)).await {
-        Ok(Ok(())) => {
-            // On a Mac the new version opens once this copy is gone, or the Dock has two of them.
-            #[cfg(target_os = "macos")]
-            match crate::reopen::once_gone(&app) {
-                Ok(()) => {
-                    app.exit(0);
-                    // As in Tauri's restart, what this holds stays held until the process ends.
-                    return std::future::pending().await;
-                }
-                Err(error) => tracing::warn!(%error, "opening the new version beside this one"),
-            }
-            app.restart()
+    // arguments: `--background` too, where this copy opened at sign-in.
+    quit::mark_restart(app);
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        // Windows ends the process from in here.
+        journal::settle(Duration::from_millis(200));
+        if test {
+            update.verify(&bytes).map(drop)
+        } else {
+            update.install(bytes)
         }
-        _ => {
-            if let Some(dir) = &data_dir {
-                clear_restart(dir);
-            }
-            updates.phase(
-                UpdatePhase::RestartRequired,
-                Some(
-                    "The installer failed after storage closed. Restart Ghost and retry the update."
-                        .into(),
-                ),
-            );
-            Ok(updates.report(&app))
+    })
+    .await;
+    match installed {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            tracing::error!(%error, "the update could not be installed");
+            false
+        }
+        Err(error) => {
+            tracing::error!(%error, "installing the update broke off");
+            false
         }
     }
-}
-
-/// The note a copy leaves in its data folder as it installs an update, for the version it installs.
-/// Windows' installer starts the new version with this copy's arguments, and so do reopen.rs on a Mac
-/// and Tauri's restart on Linux, so a copy that opened at sign-in (`--background`, login_start.rs)
-/// came back hidden in the tray after every update and had to be opened by hand (owner,
-/// 30 November 2026: "it updates, yeah, but then I have to click the app again"). The note tells
-/// the new version that the person just pressed Install, so it opens its window.
-const RESTART_FILE: &str = "update-restart.json";
-/// A start this long after the installation began is not its restart: a start at sign-in the next
-/// morning stays in the tray as it should.
-const RESTART_WITHIN: u64 = 15 * 60;
-
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
-struct Restart {
-    /// Seconds since 1970 when the installation began.
-    at: u64,
-    /// The version that installed the update.
-    from: String,
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
-fn mark_restart(dir: &Path, at: u64, from: &str) {
-    let note = Restart {
-        at,
-        from: from.to_owned(),
-    };
-    let written = serde_json::to_vec(&note)
-        .map_err(std::io::Error::other)
-        .and_then(|bytes| std::fs::write(dir.join(RESTART_FILE), bytes));
-    if let Err(error) = written {
-        tracing::warn!(%error, "could not leave the update's restart note; the new version may open hidden");
-    }
-}
-
-fn clear_restart(dir: &Path) {
-    let _ = std::fs::remove_file(dir.join(RESTART_FILE));
-}
-
-/// Whether this launch is the restart of an update this copy began installing a moment ago, so its
-/// window opens even when it was started in the background. The note is read once and removed,
-/// whatever it says.
-pub fn restarted_by_update(dir: &Path) -> bool {
-    restarted_at(dir, now_secs())
-}
-
-fn restarted_at(dir: &Path, now: u64) -> bool {
-    let path = dir.join(RESTART_FILE);
-    let Ok(bytes) = std::fs::read(&path) else {
-        return false;
-    };
-    let _ = std::fs::remove_file(&path);
-    let Ok(note) = serde_json::from_slice::<Restart>(&bytes) else {
-        return false;
-    };
-    // A note from the future beyond a little clock drift is not believed either.
-    let recent = note.at <= now.saturating_add(60) && now.saturating_sub(note.at) <= RESTART_WITHIN;
-    if recent {
-        tracing::info!(from = %note.from, "restarted after installing an update");
-    }
-    recent
-}
-
-/// What a development build does instead of installing: checks the downloaded package against
-/// its signature again, shows the installing state for a moment, and says nothing was installed.
-async fn rehearse(app: &tauri::AppHandle, updates: &Updates) -> UpdateStatus {
-    let verified = {
-        let inner = lock(&updates.inner);
-        inner.pending.as_ref().is_some_and(|pending| {
-            pending
-                .bytes
-                .as_ref()
-                .is_some_and(|bytes| pending.update.verify(bytes).is_ok())
-        })
-    };
-    if !verified {
-        updates.phase(
-            UpdatePhase::Failed,
-            Some(
-                "The update signature or signed version is invalid. Nothing was installed.".into(),
-            ),
-        );
-        return updates.report(app);
-    }
-    updates.phase(UpdatePhase::Installing, None);
-    tokio::time::sleep(Duration::from_secs(2)).await;
-    updates.phase(
-        UpdatePhase::Ready,
-        Some("Development build: the update was verified and not installed.".into()),
-    );
-    updates.report(app)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct FakeQuit {
-        drafts: bool,
-        saved: bool,
-        calls: Mutex<Vec<&'static str>>,
-    }
-    impl QuitHost for FakeQuit {
-        fn owned_work_guard(&self) -> Option<Box<dyn Send + '_>> {
-            // Match a real host while install already holds the stronger idle admission barrier.
-            None
-        }
-        async fn flush_drafts(&self) -> bool {
-            lock(&self.calls).push("flush");
-            self.drafts
-        }
-        fn hide_window(&self) {
-            lock(&self.calls).push("hide");
-        }
-        fn show_window(&self) {
-            lock(&self.calls).push("show");
-        }
-        fn storage(&self) -> ghost_protocol::session::StorageStatus {
-            ghost_protocol::session::StorageStatus {
-                state: ghost_protocol::session::StorageState::Ok,
-                unsaved_bytes: 0,
-            }
-        }
-        async fn ask_to_quit_unsaved(&self, _: QuitQuestion) -> bool {
-            lock(&self.calls).push("discard");
-            true
-        }
-        async fn stop_sessions(&self, _: Duration) -> ghost_core::session::ShutdownSummary {
-            lock(&self.calls).push("stop");
-            ghost_core::session::ShutdownSummary {
-                sessions: 0,
-                graceful: 0,
-                forced: 0,
-                took: Duration::ZERO,
-            }
-        }
-        async fn close_store(&self, _: Duration) -> bool {
-            lock(&self.calls).push("save");
-            self.saved
-        }
-        fn close_registry(&self) {
-            lock(&self.calls).push("registry");
-        }
-        fn exit(&self, _: i32) {
-            lock(&self.calls).push("exit");
-        }
-    }
-
-    #[tokio::test]
-    async fn update_cleanup_never_offers_to_discard_an_unsaved_draft() {
-        let quit = sessions::Quit::default();
-        assert_eq!(quit.on_exit_requested(), ExitRequest::StartQuit);
-        let host = UpdateQuit(FakeQuit {
-            drafts: false,
-            saved: true,
-            calls: Mutex::new(Vec::new()),
-        });
-        assert_eq!(sessions::run_quit(&quit, &host, 0).await, QuitOutcome::Kept);
-        assert_eq!(*lock(&host.0.calls), ["flush", "show"]);
-        assert!(!quit.is_quitting(), "the user can retry after saving");
-    }
-
-    #[tokio::test]
-    async fn update_cleanup_waits_for_storage_and_never_exits_the_app_itself() {
-        for saved in [true, false] {
-            let quit = sessions::Quit::default();
-            assert_eq!(quit.on_exit_requested(), ExitRequest::StartQuit);
-            let host = UpdateQuit(FakeQuit {
-                drafts: true,
-                saved,
-                calls: Mutex::new(Vec::new()),
-            });
-            let outcome = sessions::run_quit(&quit, &host, 0).await;
-            assert!(
-                matches!(outcome, QuitOutcome::Exited { saved: actual, .. } if actual == saved)
-            );
-            assert_eq!(*lock(&host.0.calls), ["flush", "stop", "save", "registry"]);
-        }
-    }
 
     const RELEASE: &str = "https://github.com/itscool2b/ghostADE/releases/download";
 
@@ -1373,43 +1187,26 @@ mod tests {
     }
 
     #[test]
-    fn the_restart_of_an_update_opens_its_window_once_and_only_soon_after() {
-        let dir = tempfile::tempdir().unwrap();
-        let note = dir.path().join(RESTART_FILE);
-        // No note: an ordinary start.
-        assert!(!restarted_at(dir.path(), 1_000));
-        // A note from a moment ago is this start's, and is used up.
-        mark_restart(dir.path(), 1_000, "0.16.1");
-        assert!(note.exists());
-        assert!(restarted_at(dir.path(), 1_030));
-        assert!(!note.exists());
-        assert!(!restarted_at(dir.path(), 1_031), "read once");
-        // At the edge of the window, and past it.
-        mark_restart(dir.path(), 1_000, "0.16.1");
-        assert!(restarted_at(dir.path(), 1_000 + RESTART_WITHIN));
-        mark_restart(dir.path(), 1_000, "0.16.1");
-        assert!(!restarted_at(dir.path(), 1_001 + RESTART_WITHIN));
-        assert!(!note.exists(), "an old note goes too");
-        // A note from well in the future, or one that makes no sense, is not believed.
-        mark_restart(dir.path(), 10_000, "0.16.1");
-        assert!(!restarted_at(dir.path(), 1_000));
-        std::fs::write(&note, b"not json").unwrap();
-        assert!(!restarted_at(dir.path(), 1_000));
-        assert!(!note.exists());
-        // A little clock drift is fine.
-        mark_restart(dir.path(), 1_050, "0.16.1");
-        assert!(restarted_at(dir.path(), 1_000));
-        // An installation that failed takes its note back.
-        mark_restart(dir.path(), 1_000, "0.16.1");
-        clear_restart(dir.path());
-        assert!(!note.exists());
-    }
-
-    #[test]
     fn chunk_bounds_apply_without_content_length_and_before_allocation() {
         assert_eq!(check_size(5, 5, 10).unwrap(), 10);
         assert!(check_size(5, 6, 10).is_err());
         assert!(check_size(usize::MAX, 1, usize::MAX).is_err());
+    }
+    /// The panels say what the dialog says, and the button's own check never runs over it.
+    #[test]
+    fn while_ghost_waits_the_status_says_for_what() {
+        let updates = Updates::with_source(None);
+        let words = "Finishing a commit in “Site”. Ghost restarts as soon as it is done.";
+        updates.waits(Some(words.into()));
+        let status = updates.snapshot();
+        assert_eq!(status.phase, UpdatePhase::WaitingForIdle);
+        assert_eq!(status.message.as_deref(), Some(words));
+        updates.installs();
+        let status = updates.snapshot();
+        assert_eq!(
+            (status.phase, status.message),
+            (UpdatePhase::Installing, None)
+        );
     }
     #[test]
     fn abandoned_operations_unlock_retry_and_keep_failure_visible() {

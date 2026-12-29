@@ -3,7 +3,7 @@ public import SwiftUI
 
 /// The colour of a loader's lit head cell; the trail stays grey.
 public enum LoaderTone: String, CaseIterable, Sendable {
-    /// The theme's accent, as its lines and dots have it: working is what it is for.
+    /// The ghost's blue, as lines and dots have it: working is what it is for.
     case accent
     case green
     case red

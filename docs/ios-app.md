@@ -14,7 +14,7 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
 2. **On the iPhone: Scan pairing code** (or paste the link shown under the code). The app reads only
    `https://onghost.dev/remote#...` links, asks "Pair with this computer?" with a name for the phone, and
    pairs only after the tap. It shows each step as it happens: reaching the relay, proving the code,
-   receiving the phone's key. Then it opens the computer, in the computer's own theme.
+   receiving the phone's key. Then it opens the computer, as light or as dark as that is.
 3. **Use it.** The Inbox shows what needs you (what a request would run, with Allow and Deny right
    there), what works (with the step it is on), and what ended today. A chat reads as it does on the
    computer: messages, steps, thoughts, plans, requests, the working line. A request shows all it
@@ -29,7 +29,7 @@ and every part of Ghost reachable from the phone. Android is a later, separate a
    Claude chat. Only names and opaque ids reach the picker. Tokens stay on the computer.
 4. **Look at the work.** In a chat, **Changes** lists the files the last turn changed, or for a chat
    on its own branch everything the branch changed; each opens as a diff (hunks with their line
-   numbers, unchanged stretches folded, the changed words marked, the code in the theme's colours).
+   numbers, unchanged stretches folded, the changed words marked, the code in its colours).
    Above them: the branch, what is not committed, the pull request with its checks and the reviews
    of people the repository trusts, and the agent's usage. **Screen** shows the chat's browser page or
    device, taken again every 3 seconds while it is open.
@@ -109,7 +109,7 @@ phone once.
 | Session | `GhostKit/Sources/GhostClient` | One actor per computer: the relay's frames, the handshake (exactly one welcome per hello), sealing in send order through one writer, the first request held alone until the computer accepts the socket, keep-alive, waking a quiet socket, backing off. |
 | Transcript | `GhostKit/Sources/GhostTranscript` | The desktop's reducer (`apps/desktop/src/lib/chat/transcript.ts` and its helpers) and its rule for what a request shows (`asked.ts` beside it) ported line by line, held to goldens the real TypeScript writes (`apps/ios/scripts/write-goldens.mts`). |
 | Keys | `GhostKit/Sources/GhostStore` | Device keys in the Keychain, on this device only, readable after the first unlock; the list of computers beside them. A fresh install starts with none. |
-| Look | `GhostKit/Sources/GhostTheme`, `GhostMarks` | The desktop's themes (Ghost's own looks, Gruvbox and one per agent), generated from `packages/ui/src/graphite/themes.ts`; the ghost, standing still (`GhostLogo`) and alive (`LivingGhost`); the agents' marks and logos and the pixel loader; Timeless Sans and Geist Mono; and the desktop's drawings for empty screens, traced out of `apps/desktop/src/components/art/Drawings.tsx` by `apps/ios/scripts/write-drawings.mts`. |
+| Look | `GhostKit/Sources/GhostTheme`, `GhostMarks` | The desktop's two looks, Light and Dark, generated from `packages/ui/src/graphite/tokens.css`; the ghost, standing still (`GhostLogo`) and alive (`LivingGhost`); the agents' marks and logos and the pixel loader; Timeless Sans and Geist Mono; and the desktop's drawings for empty screens, traced out of `apps/desktop/src/components/art/Drawings.tsx` by `apps/ios/scripts/write-drawings.mts`. |
 | Words | `GhostMarkdown`, `GhostHighlight` | Markdown from Foundation's parser; code coloured by the desktop's own highlight.js, run in JavaScriptCore. |
 | A computer in a box | `GhostKit/Sources/GhostMockHost` | The desktop's half of the protocol with a scripted agent, for tests, previews, screenshots and the app's mock mode (`-GhostBackend mock`). Its chats are timed from the moment it starts, so their ages read as a real computer's would. |
 | The app | `apps/ios/Ghost` | SwiftUI: pairing, the tabs, chats, settings. |
@@ -122,21 +122,24 @@ connection, and records the device as Ghost for iPhone with its version.
 ## Look
 
 Liquid Glass for the navigation layer (the tab bar, toolbars, the composer, the strip above the
-tabs) and Ghost's own solid layers, type and marks for everything inside, in the computer's theme.
+tabs) and Ghost's own solid layers, type and marks for everything inside, light or dark as the
+computer is.
 "iPhone app composition" in [design/visual-language.md](design/visual-language.md) has the rules;
 this is how they are kept here.
 
-- **Colours.** `GhostStyle` (`Ghost/Design/Style.swift`) is the theme as every screen reads it
-  (`@Environment(\.style)`), made from the generated palette. What acts is ink. The accent comes in
-  three: `accent` for words (a link, what a row of Settings does), `accentLine` for a dot, a caret, a
-  tick or a thin line, and `accentFill` for Send alone. `chosen` and its rim mark the one picked
-  among several. A switch that is on is `switchOn`: the accent, but grey in the two dark themes whose
-  accent is nearly white (Void and Grok Build), so that its white knob can be told from it. Status is
-  a dot or a tick in `greenLine`, `redLine` or `amberLine`, beside words in ink.
-- **Grounds** (`Ghost/Design/Components.swift`). `card()`; `askingCard()` for what waits for the
-  person; `failureCard()` for what went wrong, with its words in ink; `choiceRow(chosen:)` for one of
-  several; and `style.row` behind the rows of a grouped list. `ContrastTests` holds words and marks to
-  reading on each of them in every theme.
+- **Colours.** `GhostStyle` (`Ghost/Design/Style.swift`) is the look as every screen reads it
+  (`@Environment(\.style)`), made from the generated palette. Every layer, ink and line is a plain
+  grey, and what acts is ink. The ghost's blue comes in three: `accent` for words (a link, what a row
+  of Settings does), `accentLine` for a dot, a caret, a meter or a thin line, and `accentFill` for Send
+  alone. `chosen` is the grey under the one picked among several, and its tick is ink. A switch that is
+  on is `switchOn`: the ink in light, a middle grey in dark, where the ink is nearly white and its
+  white knob could not be told from it. Status is a dot or a tick in `greenLine`, `redLine` or
+  `amberLine`, beside words in ink.
+- **Grounds** (`Ghost/Design/Components.swift`). `card()`, a fill and nothing round it;
+  `raisedCard()` for what waits for the person and the message boxes; `fieldGround(wrong:)` for a
+  field; `FailureWords` for what went wrong, a red sign beside words in ink; `choiceRow(chosen:)` for
+  one of several; and `style.row` behind the rows of a grouped list. `ContrastTests` holds words and
+  marks to reading on each of them in both looks.
 - **The ghost.** `LivingGhost` is the logo alive: it floats, ripples, blinks and looks about, waits,
   sleeps, cheers, twirls, and pops out of the air. Its poses, moods and tricks are the desktop's
   (`ghostPose.ts`, `ghostLife.ts`), held to goldens the TypeScript writes. It is always its own light
@@ -153,8 +156,10 @@ this is how they are kept here.
 - **The icon** is the ghost on its tile as the owner's sheet sets it, in layers (`AppIcon.icon`), written
   by `apps/ios/scripts/write-icon.mjs`: on white in light and in dark, and a white ghost where icons are
   tinted or clear. As one picture iOS would light it: a bright edge, a shadow at its foot.
-- **The phone's own theme.** The app wears the theme of the computer in view. Settings > Theme lists
-  them all with a spot of each one's colour, for a phone that should wear another.
+- **Light or dark.** The app is light or dark as the computer in view is, and white until one says
+  otherwise. Settings > Appearance has the phone's own choice beside it: System, Light or Dark. An
+  older Ghost still names a theme; the app passes over it. The widget wears the same look, and the
+  phone's own light or dark where the choice is the system's.
 
 ## Checking it
 
@@ -166,7 +171,7 @@ this is how they are kept here.
   away and comes back, a live turn answered, a quiet socket replaced, an operation not offered, a
   photo uploaded in chunks, a brief saved only over the version it was read from, tonight's queue,
   rename and archive, changes and diffs), the transcript goldens, the living ghost against the
-  desktop's, pose by pose and moment by moment, markdown, the theme's contrast.
+  desktop's, pose by pose and moment by moment, markdown, the contrast of both looks.
 - `node apps/ios/scripts/e2e.mjs`: the Swift client against the relay in the Workers runtime and
   the desktop's real connection task (`demo_host`), through the app path.
 - The app on a simulator: `apps/ios/scripts/project.sh`, then build and run the `Ghost` scheme; the UI
@@ -176,13 +181,11 @@ this is how they are kept here.
   Paste and wait for the app's answer: the system's paste control reports itself on to the tests even
   when it is drawn off.
 - `.github/workflows/ios-app.yml` (by hand): all of the above on GitHub's Macs. With
-  `screenshots=true` it photographs every main screen in each theme, light and dark, at the usual
-  and a large text size: the welcome, pairing and its answer, Search and a search that finds nothing,
-  then with the demo computer paired the Inbox, New work, Settings, Projects, a project, Tonight, a
-  chat, its changes and a request. `screenshot_themes` narrows the themes (`aura,obsidian,claude` is
-  Ghost, one colorway and one agent's theme); empty takes all sixteen. The pictures are the artifact
-  `ios-screenshot-pictures-xcode-27`, with a `manifest.json` naming each one's theme, appearance
-  and text size.
+  `screenshots=true` it photographs every main screen, light and dark, at the usual and a large text
+  size: the welcome, pairing and its answer, Search and a search that finds nothing, then with the
+  demo computer paired the Inbox, New work, Settings, Projects, a project, Tonight, a chat, its
+  changes and a request. The pictures are the artifact `ios-screenshot-pictures-xcode-27`, with a
+  `manifest.json` naming each one's appearance and text size.
 
 From 26 November to 10 December 2026 the UI tests did not all pass there: four failed on every run
 (opening a chat and sending, changes and a diff, renaming, and the accessibility audit) and a fifth

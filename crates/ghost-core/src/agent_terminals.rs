@@ -795,12 +795,23 @@ impl AgentTerminals {
         }
     }
 
-    /// Commands that run now, in every chat.
-    pub fn running(&self) -> usize {
+    /// The commands that run now, in every chat, as they were typed.
+    pub fn running_commands(&self) -> Vec<String> {
         lock(&self.inner.terminals)
             .iter()
             .filter(|t| t.running())
-            .count()
+            .map(|t| t.info().command)
+            .collect()
+    }
+
+    /// Waits until every command has ended, at most `limit`. Says whether all did.
+    pub async fn ended(&self, limit: Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + limit;
+        let all: Vec<Arc<Terminal>> = lock(&self.inner.terminals).clone();
+        for terminal in &all {
+            terminal.wait(None, deadline).await;
+        }
+        all.iter().all(|terminal| !terminal.running())
     }
 }
 
@@ -1238,7 +1249,9 @@ mod tests {
         // The limit is per chat: another chat still starts, and numbers its own.
         let other = start("other").await.unwrap();
         assert_eq!(other.info().name, "t1");
-        assert_eq!(terminals.running(), MAX_RUNNING_PER_CHAT + 1);
+        assert_eq!(terminals.running_commands().len(), MAX_RUNNING_PER_CHAT + 1);
+        assert_eq!(terminals.running_commands()[0], running[0].info().command);
+        assert!(!terminals.ended(Duration::from_millis(20)).await);
         // A command that waits for text finds it.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
         assert_eq!(running[0].wait(Some("up"), deadline).await, Waited::Found);
@@ -1252,10 +1265,11 @@ mod tests {
 
         // Turning the agent terminal off stops what runs and keeps it listed.
         terminals.stop_running();
+        assert!(terminals.ended(Duration::from_secs(30)).await);
         for terminal in running.iter().chain([&other, &fifth]) {
-            ended(terminal).await;
+            assert!(!terminal.info().running);
         }
-        assert_eq!(terminals.running(), 0);
+        assert!(terminals.running_commands().is_empty());
         assert_eq!(terminals.list("chat").len(), 5);
         assert!(terminals.list("chat").iter().all(|info| info.stopped));
         // Turned on again, a command starts.
@@ -1390,7 +1404,7 @@ mod tests {
         assert_eq!(code, None);
         assert!(String::from_utf8_lossy(&output).contains("Ghost could not start this command"));
         assert_eq!(*lock(&heard), vec![false]);
-        assert_eq!(terminals.running(), 0);
+        assert!(terminals.running_commands().is_empty());
 
         let long = "x".repeat(MAX_COMMAND + 1);
         assert_eq!(

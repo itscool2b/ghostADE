@@ -65,7 +65,7 @@ struct PairSheet: View {
                     .submitLabel(.done)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 46)
-                    .background(style.control, in: .rect(cornerRadius: 14))
+                    .fieldGround()
             }
             .padding(.top, 20)
         } actions: {

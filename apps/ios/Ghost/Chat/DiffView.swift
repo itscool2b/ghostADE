@@ -6,7 +6,7 @@ import SwiftUI
 /// A change, unified: each hunk with three lines around it, the unchanged stretches between folded
 /// ("12 unchanged lines", a tap opens them), line numbers beside, added and removed lines tinted in
 /// the status colours, the words that changed within a changed line marked, the code in the
-/// theme's colours, and each hunk scrolling sideways on its own.
+/// look's colours, and each hunk scrolling sideways on its own.
 struct DiffView: View {
     @Environment(\.style) private var style
     let old: String?
@@ -66,7 +66,7 @@ struct DiffView: View {
     private struct Key: Equatable {
         let old: String?
         let new: String
-        /// The theme too: its code colours change with it.
+        /// The look too: its code colours change with it.
         let look: GhostStyle
     }
 
@@ -261,7 +261,7 @@ nonisolated struct DiffModel: Sendable {
     }
 }
 
-/// Both sides of a diff in the theme's code colours, line by line.
+/// Both sides of a diff in the look's code colours, line by line.
 struct DiffColours {
     struct Side {
         let lines: [AttributedString]

@@ -901,16 +901,11 @@ mod tests {
         let big = GhostEvent::ToolUpdate(ToolUpdate {
             tool_call_id: "tool-1".into(),
             status: Some(ToolStatus::Completed),
-            title: None,
-            kind: None,
-            locations: None,
-            raw_input: None,
-            tool_name: None,
             content: Some(vec![ToolContent::Text {
                 text: "x".repeat(2_000),
                 truncated: None,
             }]),
-            truncated: None,
+            ..ToolUpdate::default()
         });
         let mut batcher = FrameBatcher::with_max_bytes("s", 512);
         batcher.push(delta("m", "before"));

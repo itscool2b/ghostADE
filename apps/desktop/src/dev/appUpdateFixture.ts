@@ -10,10 +10,13 @@
  * - `ready`: 0.1.1571 is downloaded and verified, and 0.1.1572 came out since: Install and restart
  *   fetches 0.1.1572 first, then installs it.
  * - `fail`: the first download fails as an invalid signature does; trying again passes.
- * - `busy`: installing waits once for work to finish, then passes.
+ * - `busy`: Ghost first finishes a commit, and says so until `window.appUpdate.finish()`.
+ * - `kept`: asked what the restart ends, the person kept Ghost open.
+ * - `unsaved`: everything stopped, but not everything was saved, so nothing was installed.
  * - `current`: the app is up to date, so nothing shows.
  *
  * `document.body.dataset.appUpdateCalls` lists the operations asked for, in order.
+ * `window.appUpdate.stops(words)` changes what the restart ends.
  */
 import type { UpdateStatus } from "../bindings";
 import type { UpdatesApi } from "../lib/updates";
@@ -50,7 +53,20 @@ export function fakeUpdates(kind: string): UpdatesApi {
         : "0.1.1571";
   let downloaded = kind === "ready" ? "0.1.1571" : null;
   let failures = kind === "fail" ? 1 : 0;
-  let waits = kind === "busy" ? 1 : 0;
+  let stops: string | null =
+    "“Fix the login flow” is working. Restarting stops it. What it wrote is kept; send a message to go on.";
+  let finish = () => {};
+  const finished = new Promise<void>((done) => {
+    finish = done;
+  });
+  Object.assign(window, {
+    appUpdate: {
+      finish: () => finish(),
+      stops: (words: string | null) => {
+        stops = words;
+      },
+    },
+  });
   const calls: string[] = [];
   const called = (name: string) => {
     calls.push(name);
@@ -104,13 +120,17 @@ export function fakeUpdates(kind: string): UpdatesApi {
       await read();
       if (status.phase === "available") await fetch();
       if (status.phase === "idle") return structuredClone(status);
-      if (waits > 0) {
-        waits--;
+      status = { ...status, phase: "waiting_for_idle", message: null };
+      if (kind === "busy") {
         status = {
           ...status,
-          phase: "waiting_for_idle",
-          message: "Wait for Git changes and agent updates to finish, then retry installation.",
+          message:
+            "Finishing a commit in “Site”. Ghost restarts as soon as it is done.\n\nIf you restart now, it may be left half done.",
         };
+        await finished;
+      } else await pause(300);
+      if (kind === "kept") {
+        status = { ...status, phase: "ready", message: null };
         return structuredClone(status);
       }
       status = { ...status, phase: "installing", message: null };
@@ -118,9 +138,14 @@ export function fakeUpdates(kind: string): UpdatesApi {
       status = {
         ...status,
         phase: "restart_required",
-        message: "Preview: nothing was installed.",
+        message:
+          kind === "unsaved"
+            ? "Ghost could not save everything, so the update was not installed. Restart Ghost, then update again."
+            : "Preview: nothing was installed.",
       };
       return structuredClone(status);
     },
+    stops: async () => stops,
+    restart: async () => called("restart"),
   };
 }

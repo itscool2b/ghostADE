@@ -167,7 +167,7 @@
   color: var(--s-soft);
   margin: 0 calc(-1 * var(--inset)) var(--sp-6);
   padding: 0 var(--sp-4) var(--sp-4);
-  border-bottom: 1px solid var(--m-line-faint);
+  border-bottom: 1px solid var(--m-line);
   font-size: var(--t-2);
 }
 .handoff-context .glyph:first-child {
@@ -239,7 +239,7 @@
   padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4);
 }
 .handoff-compose .glyph {
-  background: var(--m-selected);
+  background: var(--m-chosen);
   color: var(--m-fg-2);
   border-radius: var(--r-pill);
   padding: var(--sp-2);

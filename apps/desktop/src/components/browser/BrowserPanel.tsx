@@ -56,6 +56,10 @@ import {
 import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
+import { keepLooking, type Looking } from "../../lib/keepLooking";
+import { laidOut } from "../../lib/laidOut";
+import { lookColor } from "../../lib/lookColor";
+import { steady } from "../../lib/steady";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
 import { MakeRoom } from "../MakeRoom";
@@ -72,13 +76,13 @@ export interface AnnotationTarget {
   /** Whether the agent sees images (`null` until its session says). */
   readonly images: boolean | null;
   /** Sends the note to the chat now (or queues it): answers why not, or null. */
-  readonly send: (
+  readonly onSend: (
     text: string,
     image: Uint8Array | null,
     selection?: { label: string; details: string },
   ) => Promise<string | null>;
   /** Puts the note in the message box instead: answers why not, or null. */
-  readonly add: (
+  readonly onAdd: (
     text: string,
     image: Uint8Array | null,
     selection?: { label: string; details: string },
@@ -106,18 +110,6 @@ function rememberMediaNotice(notice: string): void {
   }
 }
 
-/** A colour from the theme as `rgb()`, for the page's highlight and the annotation's outline. */
-function themeColor(token: string, fallback: string): string {
-  if (typeof document === "undefined") return fallback;
-  const probe = document.createElement("span");
-  probe.style.color = `var(${token})`;
-  probe.style.display = "none";
-  document.body.append(probe);
-  const value = getComputedStyle(probe).color;
-  probe.remove();
-  return /^rgba?\(/.test(value) ? value : fallback;
-}
-
 interface Notice {
   readonly key: number;
   readonly text: string;
@@ -134,7 +126,7 @@ interface Notice {
  * places over the page area. Whatever opens over that area (a menu, a dialog, the address bar's
  * suggestions, an annotation) shows over the page's picture until it closes.
  */
-export function BrowserPanel({
+export const BrowserPanel = steady(function BrowserPanel({
   chatId,
   store,
   placement,
@@ -165,6 +157,8 @@ export function BrowserPanel({
   const status = store.status();
   const agent = store.agent(chatId);
   const page = useRef<HTMLDivElement>(null);
+  /** How large the page was when it last had a box: behind Settings it has none. */
+  const pageWas = useRef({ width: 800, height: 600 });
   const address = useRef<AddressBarHandle>(null);
   const panel = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -279,12 +273,13 @@ export function BrowserPanel({
       handover.current = false;
     };
   }, [choosing, tabId, giveKeyboard]);
+  // Looks at the page's place in the next frame: what stands in front of it may be this panel's own.
+  const looking = useRef<Looking | null>(null);
+  useEffect(() => looking.current?.again());
   useEffect(() => {
     if (!tabId) return;
-    let frame = 0;
-    let stopped = false;
-    const tick = () => {
-      if (stopped) return;
+    const look = (): boolean => {
+      let news = false;
       const node = page.current;
       let rect: BrowserRect | null = null;
       if (node && live && view === "page") {
@@ -309,11 +304,13 @@ export function BrowserPanel({
           page.current,
         );
       if (over && cover.current === "clear" && !holdRef.current) {
+        news = true;
         cover.current = "capturing";
         const settle = (image: string | null) => {
           if (cover.current !== "capturing") return;
           cover.current = "covered";
           setPicture(image);
+          looking.current?.again();
         };
         // Never wait long: past this the page hides without its picture.
         const fallback = window.setTimeout(() => settle(null), 220);
@@ -328,6 +325,7 @@ export function BrowserPanel({
           },
         );
       } else if (!over && cover.current !== "clear" && !holdRef.current) {
+        news = true;
         cover.current = "clear";
         // The page shows first; its picture goes a frame later, so nothing flashes.
         window.setTimeout(() => {
@@ -337,13 +335,14 @@ export function BrowserPanel({
       const visible = rect !== null && cover.current !== "covered" && !holdRef.current;
       const last = shown.current;
       if (last.tab !== tabId || !sameRect(last.rect, rect) || last.visible !== visible) {
+        news = true;
         shown.current = { tab: tabId, rect, visible };
         store.api.place(tabId, rect, visible).then(
           () => {
             if (visible && handover.current) giveKeyboard(tabId);
           },
           () => {
-            // The next frame tries again.
+            // The next look tries again.
             shown.current = { tab: null, rect: null, visible: false };
           },
         );
@@ -361,12 +360,13 @@ export function BrowserPanel({
           () => {},
         );
       asked.current = wants;
-      frame = requestAnimationFrame(tick);
+      return news;
     };
-    frame = requestAnimationFrame(tick);
+    const begun = keepLooking(look);
+    looking.current = begun;
     return () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
+      begun.stop();
+      looking.current = null;
       shown.current = { tab: null, rect: null, visible: false };
       cover.current = "clear";
       void store.api.place(tabId, null, false).catch(() => {});
@@ -426,14 +426,7 @@ export function BrowserPanel({
       setNoteError(null);
       setFrozen(false);
       releasePicture();
-      store.api
-        .annotate(
-          tab.id,
-          !annotating,
-          themeColor("--g-volt", "rgb(59, 130, 246)"),
-          themeColor("--g-bg", "rgb(255, 255, 255)"),
-        )
-        .catch(fail);
+      store.api.annotate(tab.id, !annotating, lookColor("volt"), lookColor("bg")).catch(fail);
     },
     [tab, live, annotating, store, fail, releasePicture],
   );
@@ -465,6 +458,9 @@ export function BrowserPanel({
               return;
             }
             setNoteError(null);
+            // Held from now, not from the next drawing: the picture of what was open before may be
+            // about to go, and took this one with it.
+            holdRef.current = true;
             setPicture(event.pick.screenshot ?? null);
             setFrozen(true);
             setNote({ pick: event.pick, elements: event.pick.elements ?? [] });
@@ -609,17 +605,12 @@ export function BrowserPanel({
       const image =
         target.images === false
           ? null
-          : await annotationImage(
-              current,
-              themeColor("--g-volt", "rgb(59, 130, 246)"),
-              2048,
-              themeColor("--g-bg", "rgb(255, 255, 255)"),
-            );
+          : await annotationImage(current, lookColor("volt"), 2048, lookColor("bg"));
       const selection = {
         label: selectionLabel(current),
         details: annotationText("", current, image !== null),
       };
-      const why = await (how === "send" ? target.send : target.add)(text, image, selection);
+      const why = await (how === "send" ? target.onSend : target.onAdd)(text, image, selection);
       if (why) {
         setNoteError(why);
         return;
@@ -660,9 +651,9 @@ export function BrowserPanel({
   const setZoom = (next: number) => {
     if (tab) store.api.zoom(tab.id, next).catch(fail);
   };
-  const pageSize = page.current
-    ? { width: page.current.clientWidth, height: page.current.clientHeight }
-    : { width: 800, height: 600 };
+  if (page.current && laidOut(page.current))
+    pageWas.current = { width: page.current.clientWidth, height: page.current.clientHeight };
+  const pageSize = pageWas.current;
   // The note's picture is the page's view in the page's own pixels; it and its marks scale
   // together to the panel's width (the page may be zoomed, or the panel resized since).
   const pickView = note?.pick.viewport;
@@ -1033,7 +1024,7 @@ export function BrowserPanel({
           />
         ) : !status?.enabled || status.unavailable ? (
           <div className="browser-empty">
-            <div className="ui-pane-message" role="status" data-boil-host="">
+            <div className="ui-pane-message" role="status">
               <BrowserDrawing />
               <h2>{status?.unavailable ? "The browser cannot run here" : "The browser is off"}</h2>
               <p>{status?.unavailable ?? "Turn it on in Settings > Browser."}</p>
@@ -1185,7 +1176,7 @@ export function BrowserPanel({
       ) : null}
     </aside>
   );
-}
+});
 
 function TabButton({
   tab,

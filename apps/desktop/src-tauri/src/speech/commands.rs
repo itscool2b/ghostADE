@@ -73,7 +73,7 @@ fn operation(
 }
 
 /// Whether reading aloud can run here, and the voices to choose from.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn speech_status(webview: Webview) -> SpeechStatus {
     model::status(models(&webview).as_deref())

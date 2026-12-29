@@ -609,48 +609,50 @@ export function InstructionsPanel({
         </p>
       ) : null}
 
-      <Section title="Sharing" id="instructions-sharing">
-        <div className="g-card settings-group">
-          <div className="instructions-mode-choice">
-            <h3>How instructions are shared</h3>
-            <p>{snapshot ? modeSentence(snapshot) : "Reading files…"}</p>
-            <fieldset
-              className="instructions-mode-options"
-              disabled={!snapshot || pending !== null}
-              inert={switching}
-              data-testid="instructions-mode"
-            >
-              <legend className="sr-only">How instructions are shared</legend>
-              {(
+      <Section
+        title="Sharing"
+        id="instructions-sharing"
+        note={snapshot ? modeSentence(snapshot) : "Reading files…"}
+      >
+        <fieldset
+          className="instructions-mode"
+          disabled={!snapshot || pending !== null}
+          inert={switching}
+          data-testid="instructions-mode"
+        >
+          <legend className="sr-only">How instructions are shared</legend>
+          <div className="g-choices">
+            {(
+              [
                 [
-                  [
-                    "universal",
-                    "Shared instructions",
-                    "Maintain one shared source. Ghost shows how each agent reads it.",
-                  ],
-                  [
-                    "per_agent",
-                    "Agent-specific files",
-                    "Edit native files separately. Some agents may read the same files.",
-                  ],
-                ] as const
-              ).map(([value, label, description]) => (
-                <label key={value} className="g-choice">
-                  <input
-                    type="radio"
-                    name="instructions-mode"
-                    value={value}
-                    checked={snapshot?.mode === "none" ? view === value : snapshot?.mode === value}
-                    onChange={() => switchMode(value)}
-                  />
-                  <span className="g-choice-text">
-                    <strong className="g-choice-name">{label}</strong>
-                    <span className="g-choice-line">{description}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+                  "universal",
+                  "Shared instructions",
+                  "Maintain one shared source. Ghost shows how each agent reads it.",
+                ],
+                [
+                  "per_agent",
+                  "Agent-specific files",
+                  "Edit native files separately. Some agents may read the same files.",
+                ],
+              ] as const
+            ).map(([value, label, description]) => (
+              <label key={value} className="g-choice">
+                <input
+                  type="radio"
+                  name="instructions-mode"
+                  value={value}
+                  checked={snapshot?.mode === "none" ? view === value : snapshot?.mode === value}
+                  onChange={() => switchMode(value)}
+                />
+                <span className="g-choice-text">
+                  <strong className="g-choice-name">{label}</strong>
+                  <span className="g-choice-line">{description}</span>
+                </span>
+              </label>
+            ))}
           </div>
+        </fieldset>
+        <div className="g-card settings-group">
           <Row
             title="Copy into new worktree chats"
             detail={

@@ -14,9 +14,8 @@ struct DrawingTests {
             for line in drawing.behind + drawing.before {
                 let bounds = try SVGPathParser.path(line.path).boundingRect
                 #expect(bounds.width > 0 || bounds.height > 0, "\(drawing)")
-                // The wobble moves a line about a unit at most: it never leaves the frame by more.
-                #expect(bounds.minX >= -2 && bounds.minY >= -2, "\(drawing): \(bounds)")
-                #expect(bounds.maxX <= box.width + 2 && bounds.maxY <= box.height + 2, "\(drawing): \(bounds)")
+                #expect(bounds.minX >= 0 && bounds.minY >= 0, "\(drawing): \(bounds)")
+                #expect(bounds.maxX <= box.width && bounds.maxY <= box.height, "\(drawing): \(bounds)")
                 #expect((0...12).contains(line.turn), "\(drawing)")
             }
         }

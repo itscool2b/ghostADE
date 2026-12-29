@@ -714,7 +714,9 @@ async function work(day) {
   await panel.waitFor();
   await wait(900);
   // Its row in the sidebar is lit behind it, as far as the panel leaves it in sight.
-  await see({ dashboard: await over(), "dashboard-row": box(8, 90, 120, 38) });
+  const dashboard = await over();
+  const [x, y, , h] = (await piece(board)).box;
+  await see({ dashboard, "dashboard-row": box(x, y, dashboard.box[0] - x, h) });
   await mark("waiting", panel.locator(".dashboard-card-head").first());
   await still();
   await page.keyboard.press("Escape");

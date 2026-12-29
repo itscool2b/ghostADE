@@ -861,11 +861,12 @@ then played against the real app (`apps/relay/tests/native.mjs`):
   word: the list had held the reason, and the list is off screen while a chat opens. The
   reason is kept above the list now, and a chat that closes by itself says why.
 
-The page wears the computer's theme: `ready` carries `look` (the theme's id and Light, Dark or
-System from Settings > Appearance), the page checks the id against the themes it ships and keeps
-it with the paired device, so the next visit is themed before the computer answers. A copy of
-the app that sends no `look` gets the default theme. The theme's name is all it says about the
-computer, and it reaches only a browser that already proved a key.
+The page wears the computer's look: `ready` carries `look` (Light, Dark or System, from Settings >
+Appearance), and the page keeps it with the paired device, so the next visit opens in it before the
+computer answers. Until a computer has said so it follows the phone. `look` names a theme as well, always
+`aura`: a page or an iPhone app from before Ghost 0.31 passes over a look without one. A theme that an
+older copy of the app names is not read. This is all it says about the computer, and it reaches only a
+browser that already proved a key.
 
 ### Staying reachable while nobody is at the computer
 

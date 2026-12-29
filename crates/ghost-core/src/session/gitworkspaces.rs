@@ -6,6 +6,7 @@ use ghost_protocol::git::{
     WorktreeRecoveryAction, WorktreeRecoveryPreview, WorktreeRelocationPreview,
 };
 
+use super::closing::{Of, Unfinished, WorkKind};
 use super::*;
 
 #[derive(Clone)]
@@ -175,6 +176,7 @@ impl SessionManager {
         let id = id.to_owned();
         let token = token.to_owned();
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::Worktree, Of::Nobody)?;
             let service=manager.worktrees()?;
             let read = (Arc::clone(&service), id.clone());
             let (_organization, (record, folders)) = manager.hold_folders(move || {
@@ -185,7 +187,8 @@ impl SessionManager {
                     Ok((folders.clone(), (record, folders)))
                 })
             }).await?;
-            let _reservations=manager.hold_exclusive(folders, None, None).await?;
+            work.concerns(Of::Chat(record.chat_id.clone()));
+            let _reservations=manager.hold_exclusive(&work, folders, None, None).await?;
             let result=if recreate {service.recreate_apply(&record.chat_id,&id,&token).await}else{service.recovery_apply(&record.chat_id,&id,&token).await}.map_err(|error|invalid(error.to_string()))?;
             if recreate && result.error.is_none() {
                 manager.copy_worktree_instructions_quietly(&result.worktree).await;
@@ -255,11 +258,12 @@ impl SessionManager {
         let chat_id = chat_id.to_owned();
         let token = token.to_owned();
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::PullRequest, Of::Chat(chat_id.clone()))?;
             manager.git_chat(&chat_id).await?;
             let service = manager.worktrees()?;
             let (_organization, folders) = manager.hold_ready_worktrees(&service, &chat_id).await?;
             // Publishing pushes the branch and opens the request: agents there only wait.
-            let _reservations = manager.hold_quiet(folders).await?;
+            let _reservations = manager.hold_quiet(&work, folders).await?;
             service.pull_request_apply(&chat_id, &token).await.map_err(|error|invalid(error.to_string()))
         }).await.map_err(|_| invalid("The publishing task ended unexpectedly. Refresh GitHub to check the branch and pull request before retrying."))?
     }
@@ -336,9 +340,10 @@ impl SessionManager {
         self.deps()
             .rt
             .spawn(async move {
+                let work = manager.begin(WorkKind::Commit, Of::Chat(chat_id.clone()))?;
                 let (_organization, chat) = manager.hold_git_chat(&chat_id).await?;
                 // An idle agent may stay; its next turn waits for the commit.
-                let _reservations = manager.hold_quiet(vec![chat.folder.clone()]).await?;
+                let _reservations = manager.hold_quiet(&work, vec![chat.folder.clone()]).await?;
                 manager
                     .worktrees()?
                     .commit_apply(&chat.folder, &token)
@@ -377,6 +382,7 @@ impl SessionManager {
         self.deps()
             .rt
             .spawn(async move {
+                let _work = manager.begin(WorkKind::Push, Of::Chat(chat_id.clone()))?;
                 let chat = manager.git_chat(&chat_id).await?;
                 manager
                     .worktrees()?
@@ -543,9 +549,10 @@ impl SessionManager {
         self.deps()
             .rt
             .spawn(async move {
+                let work = manager.begin(WorkKind::Worktree, Of::Chat(chat_id.clone()))?;
                 let (_organization, chat) = manager.hold_git_chat(&chat_id).await?;
                 let _reservations = manager
-                    .hold_exclusive(vec![chat.folder], None, None)
+                    .hold_exclusive(&work, vec![chat.folder], None, None)
                     .await?;
                 let mut result = manager
                     .worktrees()?
@@ -590,34 +597,42 @@ impl SessionManager {
         // A dropped IPC reply does not release reservations while the owned Git command runs.
         // The task finishes journaling success or recovery before releasing actors and folders.
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::Worktree, Of::Chat(chat_id.clone()))?;
             manager.git_chat(&chat_id).await?;
             let service=manager.worktrees()?;
             // Conservatively reserve every active worktree owned by this chat as well as sources.
             // The service still binds the token to one exact record before mutation.
             let (_organization, folders) = manager.hold_ready_worktrees(&service, &chat_id).await?;
-            let _reservations=manager.hold_exclusive(folders, None, None).await?;
+            let _reservations=manager.hold_exclusive(&work, folders, None, None).await?;
             service.action_apply(&chat_id,&token).await.map_err(|error|invalid(error.to_string()))
         }).await.map_err(|_|invalid("The Git task ended unexpectedly. Review its recovery record before trying again."))?
     }
 
+    /// Reserves `folders` for a change that began (`work`): it is waited for when Ghost closes, so
+    /// a gate that closed since does not stop it halfway.
     pub(super) async fn reserve_git_folders(
         &self,
+        work: &Unfinished,
         folders: Vec<PathBuf>,
     ) -> Result<Reservations, SessionError> {
-        self.reserve_git_folders_with(folders, None, None).await
+        self.reserve_git_folders_with(work, folders, None, None)
+            .await
     }
 
     /// The setup command's terminal rewrites the worktree for as long as it runs.
     pub(super) async fn reserve_setup_folders(
         &self,
+        work: &Unfinished,
         folders: Vec<PathBuf>,
         chat_id: &str,
     ) -> Result<Reservations, SessionError> {
-        self.hold_exclusive(folders, None, Some(chat_id)).await
+        self.hold_exclusive(work, folders, None, Some(chat_id))
+            .await
     }
 
     pub(super) async fn reserve_git_folders_with(
         &self,
+        _work: &Unfinished,
         folders: Vec<PathBuf>,
         except: Option<&str>,
         setup_chat: Option<&str>,
@@ -633,9 +648,6 @@ impl SessionManager {
         let (folders, chats) = self.chats_in(folders).await?;
         let mut reservations = Reservations::new(Arc::clone(self.shared()));
         if !self.shared().live.reserve_folders(&folders) {
-            if self.shared().live.quiescing_now() {
-                return Err(SessionError::ShuttingDown);
-            }
             return Err(self.folder_busy(&folders, Vec::new(), except).await);
         }
         reservations.folders.clone_from(&folders);
@@ -698,6 +710,7 @@ impl SessionManager {
         let worktree_id = worktree_id.to_owned();
         let token = token.to_owned();
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::Worktree, Of::Chat(chat_id.clone()))?;
             manager.git_chat(&chat_id).await?;
             let service = manager.worktrees()?;
             let read = (Arc::clone(&service), chat_id.clone(), worktree_id.clone());
@@ -709,7 +722,7 @@ impl SessionManager {
                     Ok((folders.clone(), folders))
                 })
             }).await?;
-            let _reservations = manager.hold_exclusive(folders, None, None).await?;
+            let _reservations = manager.hold_exclusive(&work, folders, None, None).await?;
             service.recovery_apply(&chat_id, &worktree_id, &token).await
                 .map_err(|error| invalid(error.to_string()))
         }).await.map_err(|_| invalid("The recovery task ended unexpectedly. Its saved state and files remain available for review."))?
@@ -741,6 +754,7 @@ impl SessionManager {
         let worktree_id = worktree_id.to_owned();
         let token = token.to_owned();
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::Worktree, Of::Chat(chat_id.clone()))?;
             manager.git_chat(&chat_id).await?;
             let service = manager.worktrees()?;
             let read = (Arc::clone(&service), chat_id.clone(), worktree_id.clone());
@@ -752,7 +766,7 @@ impl SessionManager {
                     Ok((folders.clone(), folders))
                 })
             }).await?;
-            let _reservations = manager.hold_exclusive(folders, None, None).await?;
+            let _reservations = manager.hold_exclusive(&work, folders, None, None).await?;
             let result = service.recreate_apply(&chat_id, &worktree_id, &token).await
                 .map_err(|error| invalid(error.to_string()))?;
             if result.error.is_none() {
@@ -823,6 +837,7 @@ impl SessionManager {
         let chat_id = chat_id.to_owned();
         let token = token.to_owned();
         self.deps().rt.spawn(async move {
+            let work = manager.begin(WorkKind::Worktree, Of::Chat(chat_id.clone()))?;
             let prepared = lock(&manager.shared().continuations).remove(&token)
                 .ok_or_else(|| invalid("This relocation preview expired or was already used."))?;
             if prepared.expires <= Instant::now() || prepared.apply.source_chat != chat_id {
@@ -840,7 +855,7 @@ impl SessionManager {
             // Other chats are reserved here. Continue serializes the moving chat's own admission
             // and persistence barrier, while folder reservations prevent any new native process.
             let _reservations = match manager.hold_exclusive(
-                vec![relocation.from.clone(), relocation.to.clone()], Some(&chat_id), None,
+                &work, vec![relocation.from.clone(), relocation.to.clone()], Some(&chat_id), None,
             ).await {
                 Ok(reservations) => reservations,
                 Err(error @ SessionError::FolderBusy { .. }) => {

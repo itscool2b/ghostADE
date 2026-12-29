@@ -118,7 +118,7 @@ const STATUS_LABEL: Record<ToolDisplayStatus, string> = {
   stopped: "Stopped",
 };
 
-/** One outline glyph per kind, 14px on a 1.5 stroke, in the row's gutter. */
+/** One outline glyph per kind, 14px on a 1.5 stroke, at the row's head. */
 export const TOOL_ICON = {
   read: FileText,
   edit: FilePenLine,
@@ -313,7 +313,7 @@ export function ToolBlock({
             toggle();
           }}
         >
-          <span className="chat-gutter">
+          <span className="chat-lead">
             {display === "failed" ? (
               <StatusDot tone="red" />
             ) : display === "stopped" || display === "declined" ? (
@@ -323,6 +323,7 @@ export function ToolBlock({
             )}
           </span>
           <ToolPhraseText title={title} kind={tool.toolKind} display={display} sheen={running} />
+          <ChevronRight className="chat-tool-chevron" size={12} aria-hidden="true" />
           {delta ? (
             <span
               className="chat-diff-totals chat-tool-delta"
@@ -335,7 +336,6 @@ export function ToolBlock({
           <span className="chat-tool-status" data-status={display}>
             {STATUS_LABEL[display]}
           </span>
-          <ChevronRight className="chat-tool-chevron" size={12} aria-hidden="true" />
         </summary>
         <div
           className="chat-reveal"

@@ -16,13 +16,14 @@ import type {
   PendingHandoff,
   RoleModel,
   SessionControlChange,
+  SlashCommand,
   StorageStatus,
   WorktreeRecreatePreview,
   WorktreeRun,
 } from "../../bindings";
 import { modelText, takesAccounts } from "../../lib/agentAccounts";
 import { browserPanels } from "../../lib/browser";
-import { ChatStore } from "../../lib/chat/chatStore";
+import { type ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { FileLinkContext, type FileLinks, FileResolver } from "../../lib/chat/fileLinks";
 import { takeFirstMessage } from "../../lib/chat/firstMessage";
 import { errorActions } from "../../lib/chat/present";
@@ -39,7 +40,7 @@ import { errorMessage } from "../../lib/errors";
 import { cutAt } from "../../lib/format";
 import { gamePanels } from "../../lib/game";
 import { sameFolder } from "../../lib/gitWorkspace";
-import { useMediaQuery, usePageVisible } from "../../lib/hooks";
+import { useMediaQuery, usePageVisible, useSame } from "../../lib/hooks";
 import { inTauri } from "../../lib/ipc";
 import { devicePanels } from "../../lib/mobile";
 import type { ProjectTab } from "../../lib/projectTabs";
@@ -47,6 +48,7 @@ import { editorName } from "../../lib/projectTools";
 import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from "../../lib/roles";
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
+import { steady } from "../../lib/steady";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { focusTyping } from "../../lib/typing";
 import { askRun, knownRun, runLabel } from "../../lib/worktreeRun";
@@ -54,6 +56,7 @@ import { ChatDrawing } from "../art/Drawings";
 import { type AnnotationTarget, BrowserPanel } from "../browser/BrowserPanel";
 import { NewAssets } from "../game/AssetsView";
 import { GamePanel } from "../game/GamePanel";
+import { Kept } from "../Kept";
 import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
@@ -95,16 +98,25 @@ import { UsageLimitCard } from "./UsageLimitCard";
 
 const noSubscribe = () => () => {};
 const noVersion = () => 0;
+const NO_COMMANDS: readonly SlashCommand[] = [];
 
 /** How long a stopped chat stays in front before its agent starts: clicking through starts none. */
 export const OPEN_START_DELAY_MS = 1000;
+
+/** How long what an action came to stays on screen, in milliseconds. */
+const noteStay = (failed: boolean) => (failed ? 10_000 : 4000);
+
+/** Why the chat could not be opened, and whether anybody has to do something about it. */
+function refusal({ attachError, trying }: ChatState): string {
+  return trying === null ? (attachError ?? "") : `${attachError} Ghost keeps trying.`;
+}
 
 /**
  * One open chat: its store joins the chat when the view mounts, if it was not joined ahead of it
  * (lib/chat/ahead.ts), and detaches when it unmounts (the parent keys the view by chat, so each
  * chat gets its own store). Esc interrupts the running turn, and a second Esc force-stops it.
  */
-export function ChatView({
+export const ChatView = steady(function ChatView({
   chatId,
   transport,
   joined = null,
@@ -340,6 +352,7 @@ export function ChatView({
   const [canContinueHere, setCanContinueHere] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffLoaded, setHandoffLoaded] = useState(!transport.conversation);
+  const [handoffReading, setHandoffReading] = useState(false);
   const [handoffRevision, setHandoffRevision] = useState(0);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const setup = state.session?.worktree_setup;
@@ -637,7 +650,7 @@ export function ChatView({
   const [fileNote, setFileNote] = useState<{ text: string; failed: boolean } | null>(null);
   useEffect(() => {
     if (!fileNote) return;
-    const clear = setTimeout(() => setFileNote(null), fileNote.failed ? 10_000 : 4000);
+    const clear = setTimeout(() => setFileNote(null), noteStay(fileNote.failed));
     return () => clearTimeout(clear);
   }, [fileNote]);
   const fileLinks = useMemo<FileLinks | null>(
@@ -660,12 +673,17 @@ export function ChatView({
         : null,
     [files, resolver, opensIn, chatId],
   );
+  // Every status change reads the hand-over again, and the last answer stands meanwhile, also when
+  // the reading fails: an agent goes through several while it starts, and Send must not blink off
+  // at each. The core checks a message against it anyway. Only what this view changed itself (a
+  // revision) waits for the new answer.
+  const handoffKnown = useRef<number | null>(null);
   useEffect(() => {
     void status;
-    void handoffRevision;
     if (!transport.conversation || state.phase !== "live") return;
     let stale = false;
-    setHandoffLoaded(false);
+    if (handoffKnown.current !== handoffRevision) setHandoffLoaded(false);
+    setHandoffReading(true);
     void Promise.all([
       transport.conversation.pending(chatId),
       transport.conversation.turns(chatId, null),
@@ -676,10 +694,14 @@ export function ChatView({
           setCanContinueHere(history.can_continue_here === true && value === null);
           setHandoffError(null);
           setHandoffLoaded(true);
+          setHandoffReading(false);
+          handoffKnown.current = handoffRevision;
         }
       })
       .catch((error) => {
-        if (!stale) setHandoffError(errorMessage(error));
+        if (stale) return;
+        setHandoffReading(false);
+        if (handoffKnown.current !== handoffRevision) setHandoffError(errorMessage(error));
       });
     return () => {
       stale = true;
@@ -694,18 +716,20 @@ export function ChatView({
   const resumable =
     (state.session?.native_session_id ?? null) !== null || hasTurns(state.transcript);
   const newestError = lastErrorKey(state.transcript);
-  const pendingRequests = useMemo(
-    () =>
-      live
-        ? [...state.transcript.items.values()].filter(
-            (item) =>
-              (item.kind === "permission" ||
-                (item.kind === "question" && item.request.prompt.type !== "notify")) &&
-              item.resolution === null &&
-              state.requests.get(item.request.request_id)?.gone !== true,
-          )
-        : [],
-    [state.transcript.items, state.requests, live],
+  const pendingRequests = useSame(
+    useMemo(
+      () =>
+        live
+          ? [...state.transcript.items.values()].filter(
+              (item) =>
+                (item.kind === "permission" ||
+                  (item.kind === "question" && item.request.prompt.type !== "notify")) &&
+                item.resolution === null &&
+                state.requests.get(item.request.request_id)?.gone !== true,
+            )
+          : [],
+      [state.transcript.items, state.requests, live],
+    ),
   );
   const dockedRequests = useMemo(
     () =>
@@ -805,6 +829,7 @@ export function ChatView({
     state.phase === "live" &&
     status === "stopped" &&
     handoffLoaded &&
+    !handoffReading &&
     handoff === null &&
     !canContinueHere &&
     handoffError === null &&
@@ -1487,11 +1512,11 @@ export function ChatView({
         data-test-phase={state.phase}
       >
         {state.phase === "failed" ? (
-          <div className="g-empty chat-refused" data-boil-host="">
+          <div className="g-empty chat-refused">
             <ChatDrawing />
             <strong className="g-empty-title">This chat could not be opened</strong>
             <p role="alert" data-testid="chat-attach-error">
-              {state.attachError}
+              {refusal(state)}
             </p>
             <TypingAgain
               chat={chatId}
@@ -1499,7 +1524,7 @@ export function ChatView({
               data-testid="chat-reattach"
               onClick={() => void store.reattach()}
             >
-              Retry
+              {state.trying === "asked" ? "Trying again…" : "Retry"}
             </TypingAgain>
           </div>
         ) : (
@@ -1524,7 +1549,7 @@ export function ChatView({
         controls: compactControls,
         images: state.lists?.capabilities?.images ?? null,
         // As the composer sends: now, or queued after the running turn.
-        send: async (text, image, selection) => {
+        onSend: async (text, image, selection) => {
           if (pendingRequests.length > 0)
             return `Answer ${agentName}'s ${pendingRequests.length === 1 ? "request" : "requests"} first.`;
           if (!handoffLoaded || canContinueHere || handoffError !== null || state.steeringPending)
@@ -1557,7 +1582,7 @@ export function ChatView({
           return sent ? null : (store.getSnapshot().sendError ?? "The message could not be sent.");
         },
         // Into the message box, for one message about several notes.
-        add: async (text, image, selection) => {
+        onAdd: async (text, image, selection) => {
           const composer = canvasBridge.composer;
           if (!composer) return "The message box is not ready yet. Try again in a moment.";
           if ((selection || image) && composer.full())
@@ -1725,7 +1750,7 @@ export function ChatView({
               {state.phase === "failed" ? (
                 <div className="chat-banner" data-level="error">
                   <span role="alert" data-testid="chat-attach-error">
-                    {state.attachError}
+                    {refusal(state)}
                   </span>
                   <button
                     type="button"
@@ -1733,7 +1758,7 @@ export function ChatView({
                     data-testid="chat-reattach"
                     onClick={() => void store.reattach()}
                   >
-                    Retry
+                    {state.trying === "asked" ? "Trying again…" : "Retry"}
                   </button>
                 </div>
               ) : null}
@@ -1782,6 +1807,7 @@ export function ChatView({
                       bridge={canvasBridge}
                       images={state.lists?.capabilities?.images ?? null}
                       dictation={transport.composer.dictation}
+                      away={!active}
                       onClose={() => setCanvasOpen(false)}
                     />
                   ) : (
@@ -1798,6 +1824,16 @@ export function ChatView({
                     </TaskLinkContext.Provider>
                   )}
                   <div className="chat-dock">
+                    {fileNote ? (
+                      <p
+                        className="chat-said"
+                        role={fileNote.failed ? "alert" : "status"}
+                        style={{ "--stay": `${noteStay(fileNote.failed)}ms` } as CSSProperties}
+                        data-testid="file-note"
+                      >
+                        {fileNote.text}
+                      </p>
+                    ) : null}
                     {gameUsable && gameStore && gameStore.freshAssets(chatId).length > 0 ? (
                       <NewAssets
                         assets={gameStore.freshAssets(chatId)}
@@ -1826,15 +1862,6 @@ export function ChatView({
                             Dismiss
                           </button>
                         ) : null}
-                      </p>
-                    ) : null}
-                    {fileNote ? (
-                      <p
-                        className="conversation-notice"
-                        role={fileNote.failed ? "alert" : "status"}
-                        data-testid="file-note"
-                      >
-                        {fileNote.text}
                       </p>
                     ) : null}
                     {recreateNote ? (
@@ -2039,7 +2066,7 @@ export function ChatView({
                         ) : null}
                       </RequestDock>
                     ) : null}
-                    <div className="chat-compose-slot" hidden={pendingRequests.length > 0}>
+                    <Kept className="chat-compose-slot" away={pendingRequests.length > 0}>
                       <Composer
                         preferSteer={coordinator}
                         blocked={
@@ -2051,6 +2078,7 @@ export function ChatView({
                           state.steeringPending ||
                           state.controlSaving !== null
                         }
+                        away={!active || pendingRequests.length > 0}
                         chatId={chatId}
                         runningTasks={runningTasks}
                         contextApi={transport.composer}
@@ -2060,7 +2088,7 @@ export function ChatView({
                         agentName={agent?.name ?? state.chat.agent_name}
                         controls={controls}
                         status={status}
-                        commands={state.lists?.commands ?? []}
+                        commands={state.lists?.commands ?? NO_COMMANDS}
                         error={state.sendError ?? firstError}
                         onSend={(text, context) => {
                           setFirstError(null);
@@ -2068,7 +2096,7 @@ export function ChatView({
                         }}
                         onRedirect={
                           coordinator &&
-                          state.phase === "live" &&
+                          state.phase !== "failed" &&
                           status === "running" &&
                           state.openTurnId &&
                           !state.queue.length &&
@@ -2079,7 +2107,7 @@ export function ChatView({
                             : undefined
                         }
                         onSteer={
-                          state.phase === "live" &&
+                          state.phase !== "failed" &&
                           status === "running" &&
                           state.lists?.capabilities?.steer &&
                           transport.composer?.steer &&
@@ -2100,7 +2128,7 @@ export function ChatView({
                             : undefined
                         }
                       />
-                    </div>
+                    </Kept>
                   </div>
                 </>
               )}
@@ -2168,14 +2196,15 @@ export function ChatView({
               />
             ) : changesOpen && transport.changes ? (
               <ChangesPanel
-                state={state}
+                store={store}
                 composer={transport.composer}
                 accounts={transport.accounts}
                 agent={agent}
+                agentName={agentName}
+                canRewind={state.lists?.capabilities?.rewind === true}
                 chatId={chatId}
                 api={transport.changes}
                 status={status}
-                transcript={state.transcript}
                 onClose={() => {
                   setChangesOpen(false);
                   setRewind(null);
@@ -2326,4 +2355,4 @@ export function ChatView({
       </FileLinkContext.Provider>
     </ChatImagesProvider>
   );
-}
+});

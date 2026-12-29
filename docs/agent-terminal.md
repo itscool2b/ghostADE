@@ -34,7 +34,8 @@ window's side is `lib/agentTerminal.ts`, `lib/terminalPanel.ts` and
 - **A window that opens later** (a reload, a second window) shows each command's output from the
   start, from the last megabyte Ghost keeps of it, and says when earlier output was not kept.
 - Output is never saved: commands end when Ghost quits, and their tabs are not offered back after
-  a restart.
+  a restart. A command never keeps Ghost from quitting or updating and is no reason to ask, a dev
+  server that has run for days included. The update panel names the ones that will end.
 
 ## The tools
 

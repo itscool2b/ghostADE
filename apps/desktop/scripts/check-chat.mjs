@@ -8,6 +8,7 @@ import AxeBuilder, { settled } from "./audit.mjs";
 import { choose } from "./choose.mjs";
 import { takeClock } from "./clock.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
+import { hideWindow } from "./hidden.mjs";
 import { painted, paints } from "./painted.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -1871,6 +1872,38 @@ async function readerGoesFirst(context, engine) {
     });
   };
   const latest = page.getByTestId("jump-latest");
+  /**
+   * Whoever follows the end is owed nothing either: what the list owes is a place from before. As
+   * the view gets lower (the terminal comes up under it) there is room for that place, and until
+   * 29 December 2026 the chat went there, 248px above its end. The list drops it as soon as it
+   * hears that it has moved, which the real windows of macOS and Linux tell it late.
+   */
+  const staysInALowerView = async () => {
+    const far = await log.evaluate(async (node) => {
+      const frames = async (count) => {
+        for (let frame = 0; frame < count; frame += 1) await new Promise(requestAnimationFrame);
+      };
+      const late = (event) => event.target === node && event.stopImmediatePropagation();
+      window.__rests = true;
+      // Told where it stands between the lines and their measure, the list counts them twice.
+      window.__write(3);
+      requestAnimationFrame(() => node.dispatchEvent(new Event("scroll")));
+      await frames(5);
+      window.addEventListener("scroll", late, true);
+      node.style.marginBottom = "280px";
+      await frames(5);
+      const far = node.scrollHeight - node.scrollTop - node.clientHeight;
+      window.removeEventListener("scroll", late, true);
+      node.style.removeProperty("margin-bottom");
+      await frames(5);
+      window.__rests = false;
+      return far;
+    });
+    assert.ok(far <= 1, `${engine}: the chat stands ${far}px from its end in a lower view`);
+  };
+  await log.press("End");
+  await latest.waitFor({ state: "detached" });
+  await staysInALowerView();
   for (const [what, act] of [
     ["an arrow key", () => page.keyboard.press("ArrowUp")],
     ["a page key", () => page.keyboard.press("PageUp")],
@@ -2073,17 +2106,11 @@ async function workingLifecycle(page, engine, theme) {
   assert.equal(await line.locator(".chat-working-words").getAttribute("aria-hidden"), "true");
 
   // A hidden document stops choosing new words. Bringing it back starts one fresh interval.
-  await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await hideWindow(page, true);
   const paused = await line.getAttribute("data-test-verb");
   await page.waitForTimeout(3600);
   assert.equal(await line.getAttribute("data-test-verb"), paused, "hidden working words rotate");
-  await page.evaluate(() => {
-    delete document.hidden;
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await hideWindow(page, false);
 
   const step = (name) =>
     page.evaluate(
@@ -2634,8 +2661,60 @@ async function findInChat(page, theme) {
   await page.keyboard.type("chat");
   await count.getByText("1 of 5", { exact: true }).waitFor();
   assert.deepEqual(await highlights(), [5, 1]);
+  // Marked is what is seen in its colour: a rule an engine does not hand down marks nothing.
+  /** How much of a found or chosen range is drawn on a colour at this moment, in hundredths. */
+  const share = async (token, range) => {
+    const clip = await page.evaluate((from) => {
+      const { x, y, width, height } = window[from]().getBoundingClientRect();
+      return { x, y, width, height };
+    }, range);
+    const shot = (await page.screenshot({ clip })).toString("base64");
+    return page.evaluate(
+      async ([png, name]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const { width, height } = image;
+        const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext(
+          "2d",
+        );
+        // On what lies under it: the colour of what is chosen lets that through.
+        pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--g-bg");
+        pen.fillRect(0, 0, 1, 1);
+        pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name);
+        pen.fillRect(0, 0, 1, 1);
+        const wanted = pen.getImageData(0, 0, 1, 1).data;
+        pen.drawImage(image, 0, 0);
+        const { data } = pen.getImageData(0, 0, width, height);
+        let same = 0;
+        for (let at = 0; at < data.length; at += 4)
+          if ([0, 1, 2].every((part) => Math.abs(data[at + part] - wanted[part]) <= 14)) same += 4;
+        return Math.round((same / data.length) * 100);
+      },
+      [shot, token],
+    );
+  };
+  /** The same, once it is drawn: WebKit marks what was just chosen a frame after it was. */
+  const drawnOn = async (token, range, least) => {
+    let drawn = await share(token, range);
+    for (let tries = 0; drawn <= least && tries < 40; tries++) {
+      await page.waitForTimeout(50);
+      drawn = await share(token, range);
+    }
+    return drawn > least;
+  };
   await page.keyboard.press("Enter");
   await count.getByText("2 of 5", { exact: true }).waitFor();
+  // Never the first match: it stands in the shadow of the bar, which dims it.
+  await page.evaluate(() => {
+    const inOrder = (a, b) => a.compareBoundaryPoints(Range.START_TO_START, b);
+    window.foundNow = () => [...CSS.highlights.get("chat-find-current")][0];
+    window.foundToo = () => [...CSS.highlights.get("chat-find")].sort(inOrder).at(-1);
+    window.chosen = () => getSelection().getRangeAt(0);
+  });
+  await settled(page);
+  assert.ok(await drawnOn("--g-accent-line", "foundNow", 40), `${theme}: the match find is at`);
+  assert.ok(await drawnOn("--g-selection", "foundToo", 40), `${theme}: the other matches`);
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.press("Shift+Enter");
   await count.getByText("5 of 5", { exact: true }).waitFor();
@@ -2663,6 +2742,14 @@ async function findInChat(page, theme) {
   await page.keyboard.press("Escape");
   await bar.waitFor({ state: "detached" });
   assert.deepEqual(await highlights(), [0, 0]);
+  // What the reader marks themselves, deep in an answer.
+  await page.evaluate(() => {
+    const words = document.querySelector(".answer p");
+    getSelection().selectAllChildren(words);
+  });
+  await settled(page);
+  assert.ok(await drawnOn("--g-selection", "chosen", 25), `${theme}: words that are selected`);
+  await page.evaluate(() => getSelection().removeAllRanges());
   // In a long history the match's row is not rendered until find brings it into view.
   await page.goto(`${url}/?preview=history`);
   await page.locator('[data-test-turn-id="history-499"]').first().waitFor();
@@ -2993,8 +3080,16 @@ async function fileLinks(page, theme) {
   assert.equal(await answer.getByRole("button", { name: /1\.2\.3/ }).count(), 0);
   const opens = () => page.evaluate(() => window.fileOpens ?? []);
   const note = page.getByTestId("file-note");
+  // What it says floats over the chat: the message box and the words above it stay where they are.
+  const places = async () => [
+    await answer.boundingBox(),
+    await page.locator(".chat-composer").boundingBox(),
+  ];
+  await links.nth(0).hover();
+  const before = await places();
   await links.nth(0).click();
   await note.getByText("Opened src/components/Sidebar.tsx in Cursor.", { exact: true }).waitFor();
+  assert.deepEqual(await places(), before, "the note about a file moved the chat");
   assert.equal(
     await links.nth(0).getAttribute("title"),
     "Open src/components/Sidebar.tsx, line 18, in Cursor",
@@ -3148,7 +3243,7 @@ async function richAnswer(page, theme) {
     await diagram
       .locator(".node rect")
       .evaluateAll((all) => [...new Set(all.map((box) => box.getAttribute("rx")))]),
-    ["8px"],
+    ["10px"],
   );
   await diagram.getByRole("button", { name: "Code", exact: true }).click();
   assert.match(await diagram.locator("pre code").textContent(), /flowchart LR/);
@@ -3493,18 +3588,21 @@ async function sidebarRail(page, engine, theme) {
       ?.startsWith("Try the new agent"),
   );
   assert.equal(await marks.count(), 5, "the chat left open stays in the rail");
-  // A short window shows the rows that fit whole, and none over the foot. On a Mac, which
+  // A short window shows as many rows as fit whole, and none over the foot. On a Mac, which
   // Playwright's WebKit says it is, the column has the sidebar's button in it as well.
   await page.setViewportSize({ width: 960, height: 400 });
-  await page.waitForFunction(
-    () =>
-      [...document.querySelectorAll(".chat-rail > li")].filter(
-        (item) => getComputedStyle(item).display !== "none",
-      ).length === (document.documentElement.dataset.os === "macos" ? 2 : 3),
-  );
+  await page.waitForFunction(() => {
+    const items = [...document.querySelectorAll(".chat-rail > li")];
+    const [first, second] = items.map((item) => item.getBoundingClientRect());
+    const step = second.top - first.top;
+    const foot = document.querySelector(".chat-sidebar-footer").getBoundingClientRect().top;
+    const room = Math.floor((foot - first.top + step - first.height) / step);
+    const shown = items.filter((item) => item.checkVisibility({ visibilityProperty: true }));
+    return room > 1 && room < items.length && shown.length === room;
+  });
   const fits = await page.evaluate(() => {
-    const shown = [...document.querySelectorAll(".chat-rail > li")].filter(
-      (item) => getComputedStyle(item).display !== "none",
+    const shown = [...document.querySelectorAll(".chat-rail > li")].filter((item) =>
+      item.checkVisibility({ visibilityProperty: true }),
     );
     return (
       shown.at(-1).getBoundingClientRect().bottom <=
@@ -4112,19 +4210,26 @@ async function inspect(engine, launcher) {
       `${engine}: the queue says what a note from Annotate says`,
     );
     const calls = () => page.evaluate(() => window.queuePreview.calls());
+    // The call is made first and the list is drawn with the screen's next refresh, so what is left
+    // of it is waited for, not counted in the same moment.
+    const left = (rows) =>
+      page.waitForFunction(
+        (rows) => document.querySelectorAll('[data-testid="queued-prompt"]').length === rows,
+        rows,
+      );
     // Send now moves the next message on; the one behind it now waits for that turn.
     await page.goto(`${url}/?preview=queue-working`);
     await page.getByTestId("queue-send-now").click();
     await page.getByTestId("queued-prompt").first().waitFor();
     assert.deepEqual(await calls(), ["sendNow:queued-1"]);
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     assert.match((await page.getByTestId("queue-reason").textContent()) ?? "", /1 queued/);
     // Held after a restart: a later held message goes on its own with its row's Send; the head's
     // Send it now sends the first; Discard drops it instead; Send all releases every held one.
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByRole("button", { name: "Send this message now" }).first().click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("sendNow:queued-2"));
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     assert.equal(
       await page.getByTestId("queued-prompt").first().getAttribute("data-test-held"),
       "true",
@@ -4140,7 +4245,7 @@ async function inspect(engine, launcher) {
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByTestId("queue-discard-held").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("discard:queued-1"));
-    assert.equal(await page.getByTestId("queued-prompt").count(), 1);
+    await left(1);
     await page.goto(`${url}/?preview=queue-held`);
     await page.getByTestId("send-queued").click();
     await page.waitForFunction(() => window.queuePreview.calls().includes("resumeQueue"));
@@ -4411,6 +4516,23 @@ async function inspect(engine, launcher) {
     await page.waitForFunction(
       () => document.activeElement?.getAttribute("data-picker-value") === "claude",
     );
+    // Closed and opened again at once: the menu is still on its way out, or, with reduced motion,
+    // is closed and the browser has yet to say so. Its list takes the keyboard all the same.
+    for (const reducedMotion of ["reduce", "no-preference"]) {
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion });
+      await pill.locator("summary").evaluate((summary) => {
+        summary.focus();
+        summary.click();
+        summary.click();
+      });
+      await page
+        .waitForFunction(
+          () => document.activeElement?.getAttribute("data-picker-value") === "claude",
+        )
+        .catch(() =>
+          assert.fail(`${engine}, motion ${reducedMotion}: opened again without its list`),
+        );
+    }
     // The arrow keys move through the agents; a letter jumps to its agent: X is Codex, P is Pi.
     await page.keyboard.press("ArrowDown");
     assert.notEqual(
@@ -5200,12 +5322,19 @@ async function inspect(engine, launcher) {
     });
     await page.waitForTimeout(250);
     assert.ok(await page.evaluate(() => window.__chatFrames > 0), "active marks never animate");
-    // Every live indicator: the thinking marks, the sidebar's running loader and the dock's mark.
-    const live =
-      '.g-agent-mark:is([data-state="thinking"], [data-state="streaming"], [data-state="tool"]), .g-loader';
-    assert.ok(
-      (await page.locator('.g-agent-mark[data-state="thinking"]').count()) > 0,
-      "the thinking preview shows no thinking mark",
+    // Every live indicator: the mark that breathes on the working line, and the sidebar's loader.
+    // That an agent works is said once in a place, so no other mark of it moves.
+    const live = ".chat-working-mark, .g-loader";
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [
+          ".chat-working-mark",
+          ".chat-row .g-loader",
+          ".g-agent-mark:not([data-state=idle], .g-model-mark)",
+        ].map((which) => document.querySelectorAll(which).length),
+      ),
+      [1, 1, 0],
+      "that an agent works is not said once in the chat and once in the sidebar",
     );
     await page.locator(live).evaluateAll((nodes) => {
       for (const node of nodes) node.style.display = "none";
@@ -5216,10 +5345,7 @@ async function inspect(engine, launcher) {
       for (const node of nodes) node.style.removeProperty("display");
     });
     await page.waitForTimeout(100);
-    await page.evaluate(() => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
+    await hideWindow(page, true);
     assert.equal(await framesAtRest(page), 0, "hidden document still animates");
 
     // A plan waiting for review: the plan as prose, Accept plan, and Request changes, which

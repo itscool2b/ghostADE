@@ -66,10 +66,6 @@ impl Default for Switches {
 }
 
 impl NativeShell {
-    pub fn active_work_count(&self) -> usize {
-        lock(&self.activity).work_count()
-    }
-
     /// Settings' switches take effect at once: turning keep-awake off while an agent works
     /// releases the assertion now; turning it on during work takes it.
     pub fn apply_preferences(&self, general: &GeneralPreferences) {
@@ -293,12 +289,6 @@ pub fn close_to_tray(app: &tauri::AppHandle) -> bool {
     };
     if !shell.tray_ready.load(Ordering::Acquire)
         || !shell.switches.keep_in_tray.load(Ordering::Acquire)
-    {
-        return false;
-    }
-    if app
-        .try_state::<AppState>()
-        .is_some_and(|state| state.quit.is_quitting())
     {
         return false;
     }
@@ -536,8 +526,7 @@ fn install_notification_actions(app: &tauri::AppHandle) {
                 .and_then(serde_json::Value::as_str)
                 == handler_app
                     .state::<AppState>()
-                    .app_info()
-                    .profile
+                    .profile()
                     .as_ref()
                     .map(|profile| profile.id.as_str())
         {
@@ -582,7 +571,7 @@ fn show_notification(app: &tauri::AppHandle, epoch: u64, chat: &str, notice: Not
     if !shell.notifications_enabled() || !current() {
         return;
     }
-    let Some(profile) = app.state::<AppState>().app_info().profile else {
+    let Some(profile) = app.state::<AppState>().profile() else {
         return;
     };
     let id = (shell.notification_id.fetch_add(1, Ordering::Relaxed) % i32::MAX as u32 + 1) as i32;
@@ -665,15 +654,16 @@ mod profile_tests {
             title: None,
             updated_at: 1,
         };
+        let working = || lock(&shell.activity).counts().active;
         shell.send_at(0, &update).unwrap();
-        assert_eq!(shell.active_work_count(), 1);
+        assert_eq!(working(), 1);
         let epoch = shell.reset_profile();
-        assert_eq!(shell.active_work_count(), 0);
+        assert_eq!(working(), 0);
         assert!(lock(&shell.pending_chat).is_none());
         assert!(shell.send_at(0, &update).is_err());
-        assert_eq!(shell.active_work_count(), 0);
+        assert_eq!(working(), 0);
         shell.send_at(epoch, &update).unwrap();
-        assert_eq!(shell.active_work_count(), 1);
+        assert_eq!(working(), 1);
     }
 }
 

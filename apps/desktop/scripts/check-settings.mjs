@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder, { settled } from "./audit.mjs";
+import { checkAppearance } from "./check-appearance.mjs";
 import { checkAutomaticCheckpoints } from "./check-automatic-checkpoints.mjs";
 import { checkFactorySettings } from "./check-factory-settings.mjs";
 import { checkGitReview } from "./check-git-review.mjs";
@@ -18,7 +19,6 @@ import { checkSettingsNavigation } from "./check-settings-navigation.mjs";
 import { checkSetupRecovery } from "./check-setup-recovery.mjs";
 import { checkSteering } from "./check-steering.mjs";
 import { checkTerminalSettings } from "./check-terminal-settings.mjs";
-import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { checkEngines, engineList } from "./engines.mjs";
@@ -27,16 +27,16 @@ import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: each engine and each part is a check of
-// its own in browser-checks.mjs, so that several machines can share them. Parts 2 and 4 are the themes
-// in light and in dark, longer with every theme added; part 3 is Remote access and Software Factory;
-// part 1 is everything else. Without `--part`, all four run.
+// `[server URL] [--engines chromium,webkit] [--part 1|2|3]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Part 2 is Appearance and the
+// two looks; part 3 is Remote access and Software Factory; part 1 is everything else. Without
+// `--part`, all three run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { engines: { type: "string", default: engineList() }, part: { type: "string" } },
 });
-if (values.part !== undefined && !["1", "2", "3", "4"].includes(values.part))
-  throw new Error(`--part is 1, 2, 3 or 4, not ${values.part}`);
+if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
+  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
 const launchers = checkEngines().filter(([engine]) => values.engines.split(",").includes(engine));
 assert.ok(launchers.length > 0, `No supported engine in --engines ${values.engines}`);
@@ -340,21 +340,34 @@ async function checkPages(page, engine) {
     "Install and restart",
     "Keep working",
   ]);
+  // The question says what the restart ends.
+  assert.match(
+    await page.locator(".g-notice").textContent(),
+    /A terminal of yours is open\. Restarting closes it and ends what runs in it\./,
+  );
   await page.getByRole("button", { name: "Keep working", exact: true }).click();
   await page.getByRole("button", { name: "Install update", exact: true }).click();
   await page.getByRole("button", { name: "Install and restart", exact: true }).click();
-  await page.getByText("Waiting for your work to finish", { exact: true }).waitFor();
+  // Ghost names what it waits for, and there is nothing to press meanwhile.
+  await page.getByText("Waiting to restart", { exact: true }).waitFor();
+  await page.getByText("Finishing a commit in “Site”.").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Waiting…" }).isDisabled(), true);
+  await settled(page);
+  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
+  await page.screenshot({ path: resolve(out, `${engine}-update.png`) });
+  // It could not be installed after all: the restart is one press.
+  await page.evaluate(() => window.settingsFixture.finishCommit());
+  await page.getByText("Ghost needs a restart", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Restart Ghost", exact: true }).click();
+  await page.waitForFunction(() => window.settingsFixture.calls().includes("restart"));
   assert.deepEqual(
     await page.evaluate(() =>
       window.settingsFixture
         .calls()
-        .filter((call) => ["check", "download", "install"].includes(call)),
+        .filter((call) => ["check", "download", "install", "restart"].includes(call)),
     ),
-    ["check", "download", "install"],
+    ["check", "download", "install", "restart"],
   );
-  await settled(page);
-  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
-  await page.screenshot({ path: resolve(out, `${engine}-update.png`) });
   await page.keyboard.press("Escape");
   await page.getByRole("heading", { name: "Back to workspace" }).waitFor();
   // Linux without GStreamer's plugins: Sounds says why, once, and its switch waits.
@@ -424,20 +437,14 @@ try {
           `${engine}: settings persistence failures, focus, accessibility and explicit updater actions passed`,
         );
       }
+      if (runs("2")) {
+        await timed("Appearance", () => checkAppearance(browser, url, out, engine));
+        console.log(`${engine}: Appearance and both looks passed`);
+      }
       if (runs("3")) {
         await timed("Remote access", () => checkRemote(browser, url, out, engine));
         await timed("Software Factory", () => checkFactorySettings(browser, url, out, engine));
         console.log(`${engine}: Remote access and Software Factory passed`);
-      }
-      for (const [part, appearance] of [
-        ["2", "light"],
-        ["4", "dark"],
-      ]) {
-        if (!runs(part)) continue;
-        await timed(`themes in ${appearance}`, () =>
-          checkThemes(browser, url, out, engine, appearance),
-        );
-        console.log(`${engine}: every theme in ${appearance} passed`);
       }
       console.log(`${engine}: seconds: ${seconds.join(", ")}`);
     } finally {

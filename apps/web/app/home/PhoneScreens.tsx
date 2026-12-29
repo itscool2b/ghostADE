@@ -17,8 +17,8 @@ import { type Moment, type Play, press, usePlay } from "./scene";
 
 /**
  * What the phone shows, a screen for each chapter: the app's remote page (pages/remote.tsx) at its
- * own measures in Ghost light, and what a person meets on the way to it. Each is told in moments
- * (scene.tsx). The printed page leaves the approval open for the reader.
+ * own measures, in Ghost Light or Ghost Dark as the page is, and what a person meets on the way to
+ * it. Each is told in moments (scene.tsx). The printed page leaves the approval open for the reader.
  */
 
 /** One screen, as large as the glass. The one that is chosen slides in over the one before. */
@@ -182,8 +182,8 @@ export function AnswerScreen() {
           <div className="r-past" aria-hidden="true">
             <p className="r-asked">Add a keyboard shortcut for the command menu.</p>
             <p className="r-steps">
-              <Sign name="fold" />
               Worked for 18 s · 2 steps
+              <Sign name="fold" />
             </p>
             <p>I bound the command menu to Ctrl + K on Windows and ⌘ + K on Mac.</p>
             <pre>
@@ -200,7 +200,7 @@ export function AnswerScreen() {
               Waiting on you
             </p>
             <p className="r-ask-what" id="trial-command">
-              Run {COMMAND}
+              Run <code>{COMMAND}</code>
             </p>
             <div className="r-ask-ways">
               {(["allow", "reject"] as const).map((key) => {

@@ -23,8 +23,8 @@ const PREVIEW_ALT =
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
-  // The remote page is a tool that fills the screen: it has no site header or footer, and it
-  // wears the paired computer's own theme and appearance.
+  // The remote page is a tool that fills the screen: it has no site header or footer, and it is as
+  // light or as dark as the paired computer.
   const tool = path === "/remote" || path.startsWith("/remote/");
   return (
     // Let CSS follow the system from first paint. Only a paired remote can override it.
@@ -42,8 +42,10 @@ export function Layout({ children }: { children: ReactNode }) {
             (--s-gutter, base.css), and in Remote by its own (remote.css). */}
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="color-scheme" content="light dark" />
+        {/* The bars of a phone's browser. In Remote the paired computer's look supplies them once it
+            is known (useLook in pages/remote.tsx). */}
         <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090b" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#090909" />
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
         <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />

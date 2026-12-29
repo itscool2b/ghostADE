@@ -183,14 +183,9 @@ impl Translator {
         } else if let Some(args) = args {
             out.push(GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: tool_id,
-                status: None,
-                title: None,
-                kind: None,
                 locations: Some(locations),
                 raw_input: Some(args.clone()),
-                tool_name: None,
-                content: None,
-                truncated: None,
+                ..ToolUpdate::default()
             }));
         }
         // State is bounded independently of how long extensions keep an agent run alive.
@@ -346,13 +341,8 @@ impl Translator {
                     out.push(GhostEvent::ToolUpdate(ToolUpdate {
                         tool_call_id: id(native),
                         status: Some(status),
-                        title: None,
-                        kind: None,
-                        locations: None,
-                        raw_input: None,
-                        tool_name: None,
                         content: result.map(tool_content),
-                        truncated: None,
+                        ..ToolUpdate::default()
                     }));
                 }
             }

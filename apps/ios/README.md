@@ -9,7 +9,7 @@ browser remote at `onghost.dev/remote` does. How it works and what it may do is 
 
 | Folder | What it holds |
 |---|---|
-| `GhostKit/` | A Swift package with everything that is not a screen, testable on a Mac: `GhostWire` (the messages), `GhostCrypto` (the sealed channel and pairing links), `GhostClient` (one computer's session), `GhostTranscript` (the desktop's transcript reducer, ported), `GhostStore` (paired computers and their keys), `GhostTheme` (the desktop's themes, generated), `GhostMarks` (the ghost, still and alive, the agents' marks, the pixel loader, the drawings, fonts), `GhostMarkdown`, `GhostHighlight` (highlight.js in JavaScriptCore), `GhostMockHost` (a computer in a box), `GhostPush` (sealed notifications opened on the phone, their words, the keys shared with the notification extension, the widgets' snapshot, the Live Activity's state). |
+| `GhostKit/` | A Swift package with everything that is not a screen, testable on a Mac: `GhostWire` (the messages), `GhostCrypto` (the sealed channel and pairing links), `GhostClient` (one computer's session), `GhostTranscript` (the desktop's transcript reducer, ported), `GhostStore` (paired computers and their keys), `GhostTheme` (the desktop's two looks, generated), `GhostMarks` (the ghost, still and alive, the agents' marks, the pixel loader, the drawings, fonts), `GhostMarkdown`, `GhostHighlight` (highlight.js in JavaScriptCore), `GhostMockHost` (a computer in a box), `GhostPush` (sealed notifications opened on the phone, their words, the keys shared with the notification extension, the widgets' snapshot, the Live Activity's state). |
 | `Ghost/` | The app: `App/` (models, entry, notifications), `Design/` (style and shared parts), `Pairing/`, `Tabs/`, `Chat/`, `Settings/`. |
 | `GhostNotificationService/` | The notification extension: opens each sealed notification and writes its words. |
 | `GhostWidgets/` | The Needs you widget and the Live Activity. |
@@ -44,7 +44,7 @@ pnpm --filter @ghost/ios check
 # the buttons the extension would set, to try answering from a notification.
 node apps/ios/scripts/push.mjs --udid <simulator> [--kind asking|finished|failed|resolved] [--buttons]
 
-# Screenshots of every theme, light and dark, at two text sizes (minutes; kept in the results).
+# Screenshots of the main screens, light and dark, at two text sizes (minutes; kept in the results).
 TEST_RUNNER_GHOST_SCREENSHOTS=1 xcodebuild test -project apps/ios/Ghost.xcodeproj -scheme Ghost \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:GhostUITests/ScreenshotTests
 ```

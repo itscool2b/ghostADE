@@ -1,5 +1,5 @@
 import { ChevronDown, Search } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import type {
   AgentEntry,
   Autonomy,
@@ -169,10 +169,9 @@ export function Pickers({
   const id = useId();
   const [query, setQuery] = useState("");
   // A long model list folds after its first few; "More models" opens the rest until it closes.
-  const [open, setOpen] = useState(false);
   const [allModels, setAllModels] = useState(false);
-  const columns = useRef<HTMLDivElement>(null);
-  useWheelChain(columns);
+  // How often the menu was closed: Plan and build is folded again, and forgets a refusal.
+  const [closings, setClosings] = useState(0);
   const target = optionsTarget(status);
   const choicesEnabled = target !== "none";
   // Mode changes wait for an idle agent, as the session requires.
@@ -251,11 +250,10 @@ export function Pickers({
           shortcut={compact ? undefined : "."}
           className="chat-model-popover"
           onOpenChange={(show) => {
-            setOpen(show);
-            if (!show) {
-              setQuery("");
-              setAllModels(false);
-            }
+            if (show) return;
+            setQuery("");
+            setAllModels(false);
+            setClosings((count) => count + 1);
           }}
           trigger={
             <>
@@ -275,7 +273,7 @@ export function Pickers({
         >
           {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's anonymous content box gives its flex children no definite height, so the model list could not scroll on its own below the thinking level. */}
           <div
-            ref={columns}
+            ref={chainWheel}
             role="group"
             className="chat-model-columns"
             aria-label="Model and thinking"
@@ -397,7 +395,8 @@ export function Pickers({
                 ))}
               </details>
             ) : null}
-            {open && !compact ? roles : null}
+            {/* There before the menu opens: it came a frame later, and the menu jumped by a row. */}
+            {compact ? null : <Fragment key={closings}>{roles}</Fragment>}
           </div>
         </Popover>
       </div>
@@ -420,27 +419,24 @@ export function Pickers({
  * A wheel over the model and agent lists scrolls them; once they reach their end, it scrolls the
  * menu itself (on a short window the menu scrolls too), instead of stopping or scrolling the chat.
  */
-function useWheelChain(root: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const element = root.current;
-    if (!element) return;
-    const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.deltaY === 0 || !(event.target instanceof Element)) return;
-      const list = event.target.closest<HTMLElement>(".chat-model-scroll");
-      const panel = element.closest<HTMLElement>(".chat-popover-panel");
-      if (!list || !panel || panel.scrollHeight <= panel.clientHeight + 1) return;
-      const down = event.deltaY > 0;
-      const atEnd = down
-        ? list.scrollTop + list.clientHeight >= list.scrollHeight - 1
-        : list.scrollTop <= 0;
-      if (!atEnd) return;
-      event.preventDefault();
-      const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-      panel.scrollTop += event.deltaY * line;
-    };
-    element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
-  }, [root]);
+function chainWheel(element: HTMLElement | null) {
+  if (!element) return;
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.deltaY === 0 || !(event.target instanceof Element)) return;
+    const list = event.target.closest<HTMLElement>(".chat-model-scroll");
+    const panel = element.closest<HTMLElement>(".chat-popover-panel");
+    if (!list || !panel || panel.scrollHeight <= panel.clientHeight + 1) return;
+    const down = event.deltaY > 0;
+    const atEnd = down
+      ? list.scrollTop + list.clientHeight >= list.scrollHeight - 1
+      : list.scrollTop <= 0;
+    if (!atEnd) return;
+    event.preventDefault();
+    const line = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    panel.scrollTop += event.deltaY * line;
+  };
+  element.addEventListener("wheel", onWheel, { passive: false });
+  return () => element.removeEventListener("wheel", onWheel);
 }
 
 function OptionPicker({

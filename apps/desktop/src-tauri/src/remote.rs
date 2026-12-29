@@ -269,8 +269,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
     };
     let (relay, site) = origins();
     let host_name = state
-        .app_info()
-        .device
+        .device()
         .map(|device| device.name)
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| "This computer".into());
@@ -342,8 +341,7 @@ struct Unavailable(String);
 /// The open profile's id, which a device or a bot link is bound to; empty while none is open.
 fn open_profile(state: &AppState) -> String {
     state
-        .app_info()
-        .profile
+        .profile()
         .map(|profile| profile.id)
         .unwrap_or_default()
 }
@@ -383,7 +381,7 @@ fn refused(error: RegistryError) -> AppError {
     AppError::new(code, error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_status(app: tauri::AppHandle) -> Result<RemoteStatus, AppError> {
     Ok(service(&app)?.status())
@@ -391,7 +389,7 @@ pub fn remote_status(app: tauri::AppHandle) -> Result<RemoteStatus, AppError> {
 
 /// Turns remote access on or off. Off closes the connection at once; paired devices and bot
 /// links stay saved, and work again when it is back on.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<RemoteStatus, AppError> {
     let service = service(&app)?;
@@ -402,7 +400,7 @@ pub fn remote_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<Remote
 /// Keeps the computer awake for remote access, or stops: it does not sleep on its own while
 /// remote access is on and a paired device or a bot link can reach it. The screen still turns
 /// off.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_set_keep_awake(app: tauri::AppHandle, on: bool) -> Result<RemoteStatus, AppError> {
     let service = service(&app)?;
@@ -411,7 +409,7 @@ pub fn remote_set_keep_awake(app: tauri::AppHandle, on: bool) -> Result<RemoteSt
 }
 
 /// Opens a pairing link, good once and for ten minutes. It replaces the link before it.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_pair(app: tauri::AppHandle) -> Result<RemotePairing, AppError> {
     let service = service(&app)?;
@@ -423,7 +421,7 @@ pub fn remote_pair(app: tauri::AppHandle) -> Result<RemotePairing, AppError> {
     service.pair().map_err(refused)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_cancel_pairing(app: tauri::AppHandle) -> Result<RemoteStatus, AppError> {
     let service = service(&app)?;
@@ -432,7 +430,7 @@ pub fn remote_cancel_pairing(app: tauri::AppHandle) -> Result<RemoteStatus, AppE
 }
 
 /// Removes a paired device. Its open sessions end and its key stops working.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_remove_device(app: tauri::AppHandle, id: String) -> Result<RemoteStatus, AppError> {
     let service = service(&app)?;
@@ -440,7 +438,7 @@ pub fn remote_remove_device(app: tauri::AppHandle, id: String) -> Result<RemoteS
     Ok(service.status())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_account_switching(
     app: tauri::AppHandle,
@@ -463,7 +461,7 @@ pub fn remote_account_switching(
 /// is `read`, `chats` or `full`; `approve` lets its bot answer what an agent asks permission
 /// for, and `full_access` lets it turn on full access (full control only). Both are off unless
 /// the person chose them.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_create_bot(
     app: tauri::AppHandle,
@@ -505,7 +503,7 @@ pub fn remote_local_program() -> Result<String, AppError> {
 /// path, for an assistant on this computer that starts Ghost's helper with `--link-file`: the
 /// address then never sits in the assistant's own settings. Removing the link removes the file,
 /// and renewing the link rewrites it.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_bot_link_file(
     state: State<'_, AppState>,
@@ -563,7 +561,7 @@ pub async fn remote_create_automation(
 
 /// A new address for a bot link, shown once: the old one stops working at once, and a link that
 /// expired unused works again. What the link may do stays.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_renew_bot(app: tauri::AppHandle, id: String) -> Result<RemoteBotLink, AppError> {
     let link = service(&app)?
@@ -735,7 +733,7 @@ pub async fn remote_test_bot_callback(
 /// Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
 /// "Send test notification" does: at most one every ten seconds, and only through a relay that
 /// sends notifications. The status says when Apple last took one for it.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn remote_test_notification(
     app: tauri::AppHandle,
@@ -864,13 +862,13 @@ impl AppBackend {
     }
 }
 
-/// The open profile's theme and appearance, by their saved names, for a paired page to wear.
+/// Light, dark or the computer's own, as the open profile has it, for a paired page to wear.
 fn look(state: &AppState) -> Option<ghost_remote::Look> {
     let preferences = state.setup_service()?.preferences().ok()?;
-    let name = |value: serde_json::Value| value.as_str().map(str::to_owned);
+    let appearance = serde_json::to_value(preferences.appearance).ok()?;
     Some(ghost_remote::Look {
-        theme: name(serde_json::to_value(preferences.theme).ok()?)?,
-        appearance: name(serde_json::to_value(preferences.appearance).ok()?)?,
+        theme: ghost_remote::THEME.to_owned(),
+        appearance: appearance.as_str()?.to_owned(),
     })
 }
 
@@ -1378,11 +1376,7 @@ impl Backend for AppBackend {
                 })
                 .collect();
             Ok(Overview {
-                host_name: state
-                    .app_info()
-                    .device
-                    .map(|device| device.name)
-                    .unwrap_or_default(),
+                host_name: state.device().map(|device| device.name).unwrap_or_default(),
                 projects: snapshot.projects,
                 chats: snapshot.chats,
                 agents,

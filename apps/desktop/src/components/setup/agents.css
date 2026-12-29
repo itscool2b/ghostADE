@@ -61,9 +61,8 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   list-style: none;
 }
 
@@ -297,9 +296,8 @@
   align-items: center;
   gap: var(--g-space-12);
   padding: var(--g-space-64) var(--g-space-24);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -317,7 +315,7 @@
 .agents-joined {
   margin-bottom: var(--g-space-32);
   padding: 0 var(--g-space-16);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-glass-card);
 }
 
@@ -379,9 +377,8 @@
   inset: calc(var(--g-space-20) * -1) 0;
   z-index: -2;
   clip-path: inset(var(--g-space-20) 0);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   pointer-events: none;
 }
 
@@ -486,9 +483,8 @@
 
 .agent-pane {
   min-width: 0;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .agent-pane:empty {
@@ -562,7 +558,6 @@
  */
 .agent-detail {
   padding: 0 var(--g-space-16) var(--g-space-16) var(--g-space-64);
-  background-color: var(--g-glass-control);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -573,7 +568,6 @@
 .agent-pane-body > .agent-detail {
   margin-top: var(--g-space-16);
   padding: 0;
-  background-color: transparent;
   animation: none;
 }
 
@@ -762,7 +756,7 @@
 /* The pulse itself (.ui-pulse) is motion.css's, shared with New chat and the Agents page. */
 
 /*
- * Found: a green-tinted circle grows into the slot and its check follows it in, both eased out;
+ * Found: a grey circle grows into the slot and its green check follows it in, both eased out;
  * the word and the version settle into place once. Under the hand nothing moves again.
  */
 .agent-row-found {
@@ -772,7 +766,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background-color: var(--g-green-tint);
+  background-color: var(--g-glass-control);
   color: var(--g-green);
   animation: agent-found var(--g-dur-panel) var(--g-ease-out) both;
 }
@@ -934,8 +928,7 @@
   padding: var(--g-space-12);
   overflow: auto;
   border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);

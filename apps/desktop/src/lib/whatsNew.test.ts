@@ -4,6 +4,7 @@ import {
   loadWhatsNew,
   markSeen,
   NEW_LOOK,
+  NEW_TOUR,
   olderThan,
   SHOWN,
   type WhatsNewApi,
@@ -29,7 +30,6 @@ const data = (...pulls: number[]): WhatsNewData => ({
 const status = (seen: WhatsNewStatus["seen"], current = "0.18.0"): WhatsNewStatus => ({
   current,
   seen,
-  moved_from: null,
 });
 
 describe("what the card shows", () => {
@@ -44,30 +44,29 @@ describe("what the card shows", () => {
       from: "0.17.0",
       changes: [change(251), change(250)],
       more: 0,
-      look: null,
+      look: false,
+      tour: false,
     });
   });
 
-  it("brings the look with the version that has it, from any version before, and only then", () => {
-    const at = (current: string, from: string | null, moved: WhatsNewStatus["moved_from"] = null) =>
-      whatsNewFor(
-        {
-          ...status(from === null ? null : { version: from, changes: [240] }, current),
-          moved_from: moved,
-        },
+  it("brings the look and the tour with the version that has them, from any before, and only then", () => {
+    const at = (current: string, from: string | null) => {
+      const found = whatsNewFor(
+        status(from === null ? null : { version: from, changes: [240] }, current),
         data(...(from === null ? BEFORE_WHATS_NEW : []), 240, 300),
         true,
       );
-    expect(at(NEW_LOOK, "0.29.2")?.look).toEqual({ movedFrom: null });
-    // The versions that had it first may be skipped, and a copy may have kept no record at all.
-    expect(at("0.31.4", "0.17.0")?.look).toEqual({ movedFrom: null });
-    expect(at("1.0.0", null)?.look).toEqual({ movedFrom: null });
-    // It says which theme it took a profile off.
-    expect(at(NEW_LOOK, "0.29.2", "gruvbox")?.look).toEqual({ movedFrom: "gruvbox" });
+      return [found?.look, found?.tour];
+    };
+    // Whoever had the tour has it still.
+    expect(at(NEW_LOOK, "0.30.2")).toEqual([true, false]);
+    expect(at(NEW_TOUR, "0.29.2")).toEqual([false, true]);
+    // The versions that had them first may be skipped, and a copy may have kept no record at all.
+    expect(at("0.32.4", "0.17.0")).toEqual([true, true]);
+    expect(at("1.0.0", null)).toEqual([true, true]);
     // Not before that version, nor again after it.
-    expect(at("0.29.3", "0.29.2")?.look).toBeNull();
-    expect(at("0.30.1", NEW_LOOK)?.look).toBeNull();
-    expect(at("0.31.0", "0.30.4", "gruvbox")?.look).toBeNull();
+    expect(at("0.29.3", "0.29.2")).toEqual([false, false]);
+    expect(at("0.31.1", NEW_LOOK)).toEqual([false, false]);
   });
 
   it("knows which of two versions came first", () => {

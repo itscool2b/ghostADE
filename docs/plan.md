@@ -79,7 +79,7 @@ most beautiful app of its kind, a killer onboarding, dead simple, every edge cas
 5. Every animation means something: agent marks and live labels show real state, not decoration.
 
 ## UX spec: app
-The [visual language](design/visual-language.md) governs the desktop and the website. The desktop follows the system's appearance by default and keeps a chosen Light or Dark in the profile; the website is light, without an appearance control or a stored theme. The following functional requirements remain in force.
+The [visual language](design/visual-language.md) governs the desktop and the website. The desktop has two looks, Light and Dark. A new profile is light; it keeps the look that was chosen, or follows the computer where that was asked for. The website is light, without an appearance control. The following functional requirements remain in force.
 
 - Collapsible project/chat sidebar, Needs you inbox, agent dock, account menu, main transcript,
   composer, and a right panel for Changes, Files, Plan, and Session information.
@@ -228,7 +228,8 @@ auracode/                        Cargo workspace + pnpm workspace
   attachments, checkpoints, logs). M0 ships one "Local" profile; M6/M7 add one per account.
 - **Storage.** UUIDv7 ids, `device_id`, tombstones (no hard deletes), portable folder identity from M0; the
   sync clock and sync-state tables arrive by migration in M7. Events append-only, compacted per turn; FTS
-  updated at compaction. DB backed up before every migration.
+  updated at compaction. What a running tool has written so far is shown live and saved every 5 seconds
+  at most. DB backed up before every migration.
 
 ## Agent integration (researched 2026-10-24)
 | Agent | Path | Notes |
@@ -345,7 +346,8 @@ consumer-grade polish. MIT/Apache code may be read for reference; never AGPL (To
     hook (`--inspect`, `--inspect-brk`, `--inspect-wait`, or a `--require` of a debugger bootloader such as
     the one VS Code's auto attach injects), which would attach to or pause every Node-based agent.
 - **Long runs:** keep the machine awake while turns run; closing the window keeps Ghost in the menu bar /
-  tray with a badge; quitting with live turns asks; app updates wait for idle.
+  tray with a badge; quitting with live turns asks; app updates ask the same way and wait only for
+  what nobody may cut short.
 - **Diagnostics:** rotating raw protocol log per session + "Copy debug bundle" (tokens redacted; also feeds
   fixtures).
 - **Security:** sanitized markdown (no raw HTML from agents), strict CSP, minimal Tauri capabilities (the

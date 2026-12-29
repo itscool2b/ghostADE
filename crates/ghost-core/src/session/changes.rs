@@ -1,3 +1,4 @@
+use super::closing::{Of, Unfinished, WorkKind};
 use super::*;
 use ghost_protocol::changes::{
     ChangeDiff, ChangesSnapshot, HunkRevert, NativeRewind, RevertPreview, RevertResult,
@@ -6,6 +7,8 @@ use ghost_protocol::changes::{
 pub(super) struct FolderMutation {
     shared: Arc<Shared>,
     folder: PathBuf,
+    /// The undo itself, which the chat's actor finishes: done when the folder is free again.
+    _work: Unfinished,
 }
 
 impl Drop for FolderMutation {
@@ -139,9 +142,7 @@ impl SessionManager {
         chat_id: &str,
         token: &str,
     ) -> Result<RevertResult, SessionError> {
-        if self.shared().is_shutting_down() {
-            return Err(SessionError::ShuttingDown);
-        }
+        let work = self.begin(WorkKind::Undo, Of::Chat(chat_id.to_owned()))?;
         let (_organization, chat) = self.hold_chat_folder(chat_id, &[]).await?;
         folder_id(&chat)?;
         self.checkpoint_service()?;
@@ -164,6 +165,7 @@ impl SessionManager {
         let guard = Arc::new(FolderMutation {
             shared: Arc::clone(self.shared()),
             folder,
+            _work: work,
         });
         self.ask(chat_id, |reply| ChatMsg::Revert {
             token: token.into(),

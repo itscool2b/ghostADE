@@ -34,7 +34,6 @@
   /* Surfaces and text. */
   --s-bg: #ffffff;
   --s-stage: #fafafa;
-  --s-block: #8cc3ff;
   --s-step: #f2f2f2;
   --s-raised: #ffffff;
   --s-ink: #171717;
@@ -50,12 +49,14 @@
   /*
    * The ghost's blue. It is too light for words and thin lines on white: --s-mark is the strong one,
    * for a bar, a line, a block with white words on it; --s-blue is the same for words, and
-   * --s-chosen is under what is chosen.
+   * --s-lit is on the keys that belong together. What is chosen or under the hand is grey
+   * (--s-chosen), as it is in the app.
    */
   --s-ghost: #8cc3ff;
   --s-blue: #0f5bd6;
   --s-mark: #146ef5;
-  --s-chosen: #d6e8ff;
+  --s-lit: #d6e8ff;
+  --s-chosen: rgb(0 0 0 / 0.06);
   --s-focus: #146ef5;
   /* The button that acts is ink. Blue stays small. */
   --s-primary: #171717;
@@ -63,14 +64,10 @@
   --s-on-primary: #ffffff;
   --s-quiet: #ffffff;
   --s-quiet-hover: #f2f2f2;
-  /* Ink and page as channels, for rings, fills and shades at an alpha. */
+  /* Ink as channels, for rings, fills and shades at an alpha. */
   --s-k: 23 23 23;
-  --s-page-k: 255 255 255;
   --s-selection: #bfdfff;
   --s-green: #0f6b3a;
-  --s-red: #b3231f;
-  --s-green-bg: #e9f6ef;
-  --s-red-bg: #fdeeee;
 
   /*
    * One face, as at Aside, and set as Aside and Grok set theirs (owner, 24 December 2026: "copy the
@@ -87,59 +84,42 @@
   --s-tracking: 0em;
 
   /*
-   * The app drawn on the page, in Ghost light: each the desktop's own token, which static.test.mjs
-   * holds them to (packages/ui/scripts/drawn-app.mts).
+   * The app drawn on the page, in Ghost Light: each the desktop's own token, which static.test.mjs
+   * holds them to (packages/ui/scripts/drawn-app.mts). In Ghost Dark they are those tokens (below).
    */
-  --m-k: 11 13 18;
-  --m-ink: #0b0d12;
+  --m-k: 13 13 13;
+  --m-ink: #0d0d0d;
   --m-on-ink: #ffffff;
-  --m-fg-2: #434b58;
-  --m-fg-3: #5b6472;
+  --m-fg-2: #454545;
+  --m-fg-3: #666666;
   --m-window: #ffffff;
   --m-surface: #ffffff;
   --m-raised: #ffffff;
-  --m-line: #e0e8f1;
-  --m-line-faint: #eef3f9;
-  --m-ring: rgb(16 42 82 / 0.07);
-  --m-rim: rgb(18 58 114 / 0.08);
-  --m-rim-strong: rgb(18 58 114 / 0.14);
-  --m-fill: rgb(24 96 190 / 0.05);
-  --m-fill-hover: rgb(24 96 190 / 0.08);
-  --m-card: rgb(24 96 190 / 0.035);
-  --m-selected: #d6e8ff;
+  --m-line: #ededed;
+  --m-rim: rgb(0 0 0 / 0.07);
+  --m-rim-strong: rgb(0 0 0 / 0.12);
+  --m-fill: rgb(0 0 0 / 0.045);
+  --m-fill-hover: rgb(0 0 0 / 0.07);
+  --m-card: rgb(0 0 0 / 0.025);
+  --m-chosen: rgb(0 0 0 / 0.06);
   --m-accent: #8cc3ff;
-  --m-on-accent: #0b0d12;
+  --m-on-accent: #0d0d0d;
   --m-mark: #146ef5;
   --m-blue: #0f5bd6;
   --m-green: #0f6b3a;
   --m-red: #b3231f;
-  --m-amber: #8a4a00;
-  --m-amber-bg: #fdf3e6;
   --m-add-bg: #e9f6ef;
-  --m-del-bg: #fdeeee;
-  --m-code: #f7fafe;
-  --m-code-fg: #1f2530;
-  --m-keyword: #1a5fb8;
-  --m-string: #0d6b50;
-  --m-number: #6f3bab;
-  --m-function: #0b0d12;
-  --m-type: #1a5fb8;
-  --m-attr: #0b0d12;
-  --m-comment: #5b6472;
-  --m-terminal: #ffffff;
-  --m-terminal-fg: #1f2530;
-  --m-terminal-green: #0f6b3a;
-  --m-terminal-blue: #1a5fb8;
-  --m-terminal-yellow: #7a5200;
-  --m-control: 0 1px 3px rgb(16 42 82 / 0.14);
+  --m-code: #f9f9f9;
+  --m-code-fg: #242424;
+  --m-inline: 0 4px 14px -6px rgb(0 0 0 / 0.08);
   --m-pop:
-    0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
-    0 4px 8px -4px rgb(16 42 82 / 0.08);
-  --m-paper: #e5effe;
+    0 0 0 1px rgb(0 0 0 / 0.07), 0 12px 28px -8px rgb(0 0 0 / 0.14),
+    0 3px 8px -4px rgb(0 0 0 / 0.06);
+  --m-paper: #f4f4f4;
   /* A window over the page: the ring of the app's own layers, and the shade under it. */
   --m-float:
-    0 0 0 1px rgb(16 42 82 / 0.07), 0 32px 64px -24px rgb(16 42 82 / 0.2),
-    0 12px 24px -12px rgb(16 42 82 / 0.1);
+    0 0 0 1px rgb(0 0 0 / 0.07), 0 32px 64px -24px rgb(0 0 0 / 0.2),
+    0 12px 24px -12px rgb(0 0 0 / 0.1);
 
   /* Space: one scale on a 4px grid. */
   --sp-1: 4px;
@@ -258,20 +238,17 @@
     --s-paper: var(--g-shadow-pop);
     --s-blue: var(--g-volt);
     --s-mark: var(--g-accent-line);
-    --s-chosen: var(--g-selection);
+    --s-lit: var(--g-selection);
+    --s-chosen: var(--g-chosen);
     --s-focus: var(--g-focus);
     --s-primary: var(--g-primary);
     --s-primary-hover: var(--g-primary-hover);
     --s-on-primary: var(--g-on-light);
     --s-quiet: var(--s-bg);
     --s-quiet-hover: var(--s-step);
-    --s-k: 242 244 248;
-    --s-page-k: 8 9 11;
+    --s-k: 243 243 243;
     --s-selection: var(--g-selection);
     --s-green: var(--g-green);
-    --s-red: var(--g-red);
-    --s-green-bg: var(--g-green-tint);
-    --s-red-bg: var(--g-red-tint);
   }
 
   /* Live drawings use the app palette. The tour's overlays stay with its light captures. */
@@ -285,21 +262,22 @@
     --m-surface: var(--g-glass-layer);
     --m-raised: var(--g-glass-pop);
     --m-line: var(--g-line);
-    --m-line-faint: var(--g-line-faint);
     --m-rim: var(--g-glass-rim);
     --m-rim-strong: var(--g-glass-rim-strong);
     --m-fill: var(--g-glass-control);
     --m-fill-hover: var(--g-glass-control-hover);
-    --m-selected: var(--g-chosen);
+    --m-card: var(--g-card);
+    --m-chosen: var(--g-chosen);
     --m-mark: var(--g-accent-line);
     --m-blue: var(--g-volt);
     --m-green: var(--g-green);
+    --m-red: var(--g-red);
     --m-add-bg: var(--g-diff-add-line);
     --m-code: var(--g-code-bg);
     --m-code-fg: var(--g-code-fg);
-    --m-control: var(--g-shadow-control);
+    --m-inline: var(--g-shadow-inline);
     --m-pop: var(--g-shadow-pop);
-    --m-paper: var(--g-chosen);
+    --m-paper: color-mix(in srgb, var(--g-fg-1) 6.5%, var(--g-glass-layer));
     --m-float: var(--g-shadow-pop);
   }
 }
@@ -384,9 +362,19 @@ svg {
   max-width: 100%;
 }
 
-/* Below the root and never on it: Chromium would style the whole page anew at every change of page. */
-:where(:root) ::selection {
+/*
+ * Chromium hands it down from the body, and the other engines look only at what is marked: named for
+ * every element, it cost each one a second style there. Never on the root: Chromium would style the
+ * whole page anew at every change of page.
+ */
+:where(body)::selection {
   background-color: var(--s-selection);
+}
+
+@supports not selector(::scroll-button(*)) {
+  :where(:root) ::selection {
+    background-color: var(--s-selection);
+  }
 }
 
 .sprite {

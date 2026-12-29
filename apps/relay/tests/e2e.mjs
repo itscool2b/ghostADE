@@ -230,7 +230,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await tab.getByText("Demo agent · Idle").waitFor();
     const worked = tab.locator(".remote-work > summary").last();
     await worked.click();
-    await tab.getByText("Run npm test: Allow once").waitFor();
+    await tab.getByText("You chose: Allow once · Run npm test").waitFor();
     await worked.click();
     assert.equal(await card.count(), 0, "an answered request still asked");
     if (shots) await tab.screenshot({ path: join(shots, `${engine}-chat.png`) });
@@ -283,7 +283,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await card.getByText("Run npm test").waitFor();
     await tab.getByRole("button", { name: "Stop" }).click();
     await tab.getByText("Stopped", { exact: true }).waitFor();
-    await tab.getByText("Run npm test: declined").waitFor();
+    await tab.getByText("Closed when the turn ended · Run npm test").waitFor();
     assert.equal(await tab.getByRole("button", { name: "Stop" }).count(), 0);
 
     // An agent that asks in its own words, as Claude Code does: the script itself stands below them,
@@ -335,7 +335,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
       ...sessionStorage,
     }));
     assert.deepEqual(Object.keys(kept), ["react-router-scroll-positions"]);
-    assert.deepEqual(Object.keys(JSON.parse(look)).sort(), ["appearance", "theme"]);
+    assert.deepEqual(Object.keys(JSON.parse(look)), ["appearance"]);
 
     // The phone slept and its socket died without closing. Coming back to the page finds that
     // out within moments and connects again: chats open without a reload.
@@ -380,7 +380,7 @@ async function browserFlow(engine, launcher, host, first, shots) {
     await laptop.getByText("Done. The form now checks the email before it submits:").waitFor();
 
     await laptop.locator(".remote-work > summary").last().click();
-    await laptop.getByText("Run npm test: Reject").waitFor();
+    await laptop.getByText("You chose: Reject · Run npm test").waitFor();
 
     // Forgetting unpairs: this browser has nothing left, and its key opens nothing.
     await laptop.getByRole("button", { name: "All chats" }).click();

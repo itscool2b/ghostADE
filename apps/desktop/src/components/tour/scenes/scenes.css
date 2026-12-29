@@ -21,6 +21,7 @@
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   text-align: left;
+  -webkit-user-select: none;
   user-select: none;
   contain: strict;
 }
@@ -34,11 +35,11 @@
   position: absolute;
   inset: 0;
   animation: scene-up var(--g-dur-row) var(--g-ease);
-  transition: opacity var(--g-dur-row) var(--g-ease);
 }
 
-.scene[data-over] .scene-stage {
-  opacity: 0;
+/* A scene that is over: what runs in it without end stands. */
+.scene[data-over] {
+  --scene-plays: paused;
 }
 
 @keyframes scene-up {
@@ -50,7 +51,7 @@
 /* -------------------------------------------------------------------------- the hand */
 
 /*
- * An arrow in the theme's ink with the page's colour round it. Across and down run on two curves of
+ * An arrow in ink with the page's colour round it. Across and down run on two curves of
  * their own, so its way bends as a hand's does. The tip is what points: it sits on the part.
  */
 .scene-hand,
@@ -273,13 +274,11 @@
   overflow: hidden;
   border-radius: var(--g-radius-14);
   background-color: var(--scene-sheet);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
-    var(--g-shadow-control);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
-/* What lies on a sheet or on a lane is a step lighter than it where the window is dark. */
-.scene :is(.g-menu, .scene-over, .scene-note, .scene-comment, .scene-task) {
+/* What lies on a sheet is a step lighter than it where the window is dark. */
+.scene :is(.g-menu, .scene-over, .scene-note, .scene-comment) {
   background-color: var(--scene-lifted);
 }
 
@@ -289,13 +288,6 @@
 
 .scene-side .chat-section-label {
   margin: 0;
-}
-
-/* The stem the chats hang on grows and shrinks with their number: it always ends at the last one. */
-.scene-chats::before {
-  clip-path: inset(0 0 calc(var(--missing) * (var(--g-row) + var(--g-space-2))));
-  transition: clip-path var(--g-dur-ink) var(--g-ease-spring)
-    calc(var(--late, 0) * var(--g-dur-wave));
 }
 
 .scene-page {
@@ -350,7 +342,7 @@
 /* The check that says which one is chosen: it draws itself where it lands. */
 .scene-check {
   flex: none;
-  color: var(--g-accent-line);
+  color: var(--g-fg-1);
   transition:
     opacity var(--g-dur-fast) var(--g-ease),
     transform var(--g-dur-land) var(--g-ease-spring);
@@ -418,7 +410,7 @@
   white-space: nowrap;
 }
 
-/* The send button: grey while there is nothing to send, then the theme's mark. */
+/* The send button: grey while there is nothing to send, then the ghost's blue. */
 .scene-send {
   position: relative;
   display: grid;
@@ -462,11 +454,11 @@
   color: var(--g-on-light);
 }
 
-/* A message you sent: paper in the theme's mark, as in the chat. */
+/* A message you sent: a grey paper, as in the chat. */
 .scene-said {
   display: inline-block;
   padding: var(--g-space-6) var(--g-space-12);
-  border-radius: var(--g-radius-14);
+  border-radius: var(--g-radius-20);
   background-color: var(--ui-paper);
   color: var(--ui-paper-ink);
 }
@@ -489,9 +481,8 @@
   box-sizing: border-box;
   height: var(--g-control-sm);
   padding: 0 var(--g-space-8) 0 var(--g-space-6);
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-6);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-1);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -589,11 +580,9 @@
   min-width: var(--g-row-plain);
   height: var(--g-row-plain);
   padding: 0 var(--g-space-12);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-10);
   background-color: var(--scene-sheet);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim-strong),
-    var(--g-shadow-control);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   font-size: var(--g-text-prose);
@@ -695,7 +684,6 @@
   padding: var(--g-space-6) var(--g-space-12);
   border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
   background-color: var(--ui-tray-fill);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
 .scene-tray > .scene-quiet {
@@ -843,16 +831,13 @@
   white-space: nowrap;
 }
 
-/* The board: three lanes with their names on them, and tasks that cross them. */
+/* The board: three names over their columns, and tasks that cross them. */
 .scene-lane {
   position: absolute;
-  top: 8px;
-  bottom: -14px;
+  top: 18px;
   box-sizing: border-box;
   width: 104px;
-  padding: var(--g-space-6) var(--g-space-12);
-  border-radius: var(--g-radius-14);
-  background-color: var(--g-glass-control);
+  padding: 0 var(--g-space-6);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -867,6 +852,8 @@
   height: calc(var(--g-row-card) - var(--g-space-8));
   padding: var(--g-space-6) var(--g-space-8);
   border-radius: var(--g-radius-10);
+  /* A card's grey, made solid: the tasks pass over one another. */
+  background-color: color-mix(in srgb, var(--g-fg-1) 4%, var(--scene-sheet));
 }
 
 .scene-task > span {
@@ -912,9 +899,7 @@
   padding: var(--g-space-16) var(--g-space-8) var(--g-space-8);
   border-radius: var(--g-radius-14);
   background-color: var(--scene-sheet);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim-strong),
-    var(--g-shadow-control);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
 
 .scene-phone-foot {
@@ -1101,7 +1086,7 @@
   width: 5px;
   height: var(--g-control-sm);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-accent-line);
+  background-color: var(--g-line-strong);
 }
 
 /* Held by the hand, it goes exactly where the hand goes. */
@@ -1122,7 +1107,7 @@
   height: 200px;
   overflow: hidden;
   border: 4px solid var(--g-surface-4);
-  border-radius: var(--g-radius-22);
+  border-radius: var(--g-radius-20);
   background-color: var(--scene-sheet);
 }
 
@@ -1149,7 +1134,7 @@
   height: var(--g-control);
   padding: var(--g-space-6) var(--g-space-8);
   overflow: hidden;
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -1226,6 +1211,7 @@
   transform: translateX(calc(var(--roof) * 80px - 24px));
   animation: scene-roof var(--g-dur-hover) linear calc(var(--roof) * var(--g-dur-hover) / -6)
     infinite;
+  animation-play-state: var(--scene-plays, running);
 }
 
 .scene-roofs > span:nth-child(even) {
@@ -1247,6 +1233,7 @@
   left: 92px;
   width: 30px;
   animation: scene-hop calc(var(--g-dur-hover) / 6) var(--g-ease-out) infinite alternate;
+  animation-play-state: var(--scene-plays, running);
 }
 
 @keyframes scene-hop {
@@ -1286,7 +1273,7 @@
   position: relative;
   width: 18px;
   height: 20px;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   background-color: var(--scene-sheet);
 }
 
@@ -1352,7 +1339,7 @@
   align-items: center;
   gap: var(--g-space-8);
   padding: var(--g-space-6) var(--g-space-6) var(--g-space-6) var(--g-space-12);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   box-shadow: var(--g-shadow-pop);
 }
 
@@ -1378,8 +1365,11 @@
   transform: rotate(90deg);
 }
 
-.scene-call > .g-chip {
+.scene-failed {
   margin-left: auto;
+  color: var(--g-red);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
 }
 
 .scene-output {
@@ -1388,7 +1378,6 @@
   padding: var(--g-space-8) var(--g-space-12);
   border-radius: var(--g-radius-10);
   background-color: var(--g-code-bg);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
@@ -1430,7 +1419,7 @@
 }
 
 .scene-speaker[data-on] {
-  color: var(--g-accent-line);
+  color: var(--g-fg-1);
 }
 
 .scene-speaker svg {
@@ -1455,6 +1444,7 @@
 .scene-speaker[data-on] .scene-voice > span {
   animation: scene-voice var(--g-dur-land) var(--g-ease-in-out)
     calc(var(--bar) * var(--g-dur-wave) * -1.7) infinite alternate;
+  animation-play-state: var(--scene-plays, running);
 }
 
 @keyframes scene-voice {
@@ -1488,7 +1478,7 @@
   width: 56px;
   height: calc(var(--g-tile) + var(--g-space-2));
   overflow: hidden;
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   background-color: var(--scene-sheet);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
 }
@@ -1552,7 +1542,7 @@
 .scene-bars > span {
   flex: 1;
   height: 100%;
-  border-radius: var(--g-radius-4) var(--g-radius-4) 0 0;
+  border-radius: var(--g-radius-6) var(--g-radius-6) 0 0;
   background-color: var(--g-accent-line);
   transform: scaleY(0);
   transform-origin: 50% 100%;
@@ -1601,14 +1591,6 @@
   color: inherit;
 }
 
-.scene-task {
-  transition: box-shadow var(--g-dur-base) var(--g-ease);
-}
-
-.scene-task[data-asks] {
-  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
-}
-
 /* From what happened to who sees to it: a line that draws itself. */
 .scene-wire {
   position: absolute;
@@ -1618,14 +1600,14 @@
   stroke-width: 1.5;
 }
 
-.scene-wire > path + path {
+.scene-wire > path:not(:first-child) {
   stroke: var(--g-accent-line);
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
   transition: stroke-dashoffset var(--g-dur-flight) var(--g-ease-glide);
 }
 
-.scene-wire > path + path[data-on] {
+.scene-wire > path:not(:first-child)[data-on] {
   stroke-dashoffset: 0;
 }
 
@@ -1722,7 +1704,7 @@
   align-items: center;
   height: var(--g-control);
   padding: 0 var(--g-space-8);
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   color: var(--g-fg-2);
   white-space: nowrap;
 }
@@ -1751,32 +1733,30 @@
 /* A window that turns: the next look comes out of the button that was pressed, in a circle. */
 .scene-look {
   position: absolute;
+  top: 8px;
+  left: 94px;
   width: 172px;
   overflow: hidden;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   box-shadow: 0 0 0 1px var(--g-glass-rim-strong);
 }
 
-.scene-look > span + span {
+.scene-look > span:not(:first-child) {
   position: absolute;
   inset: 0;
   clip-path: circle(0% at var(--from));
   transition: clip-path var(--g-dur-draw) var(--g-ease-glide);
 }
 
-.scene-look > span + span[data-on] {
+.scene-look > span:not(:first-child)[data-on] {
   clip-path: circle(150% at var(--from));
-}
-
-.scene-looks {
-  display: grid;
-  align-content: start;
 }
 
 .scene-modes {
   position: absolute;
-  bottom: 10px;
-  left: 28px;
+  inset: auto 0 10px;
+  width: fit-content;
+  margin-inline: auto;
   font-size: var(--g-text-meta);
 }
 

@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   lintAsking,
+  lintReplayed,
   lintRingless,
   lintSent,
   lintStylesheet,
@@ -27,7 +28,7 @@ test("a stylesheet on Graphite's tokens passes", () => {
       margin: 0 calc(var(--g-space-8) * -1);
       padding: var(--g-space-12) var(--g-space-16);
       gap: 1px;
-      border-radius: var(--g-radius-8);
+      border-radius: var(--g-radius-10);
       color: var(--g-fg-1);
       font-size: var(--g-text-ui);
       line-height: var(--g-leading-ui);
@@ -65,6 +66,33 @@ test("what follows a :has() names a class, for every :has() on the page restyles
     .row:has(.menu) :is(.time, .mark) { opacity: 0; }
     .row:has(.menu)::before { opacity: 0; }
     @supports selector(:has(a)) { .row small { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("what follows something names it or itself, for a new row restyles every part of its kind", () => {
+  assert.deepEqual(
+    wide(`
+    /* .rows > * + * is only written about here. */
+    .rows > * + * { border-top: 1px solid var(--g-line); }
+    .card, .card > * + *::before { content: ""; }
+    .head h2 + p, .name, .body :where(.mark, p + ul) { margin: 0; }
+    @media (width < 400px) { .rows > *
+      ~ :not(.quiet) .word, .rows > :not(.quiet) + ::after { margin: 0; } }`),
+    [
+      [3, ".rows > * + *"],
+      [4, ".card > * + *::before"],
+      [5, ".head h2 + p"],
+      [5, ".body :where(.mark, p + ul)"],
+      [7, ".rows > * ~ :not(.quiet) .word"],
+      [7, ".rows > :not(.quiet) + ::after"],
+    ],
+  );
+  assert.deepEqual(
+    wide(`
+    .rows > :where(:not(:first-child))::before { content: ""; }
+    .rows > * + .row, .row + *, .row ~ p, input:checked ~ small { margin: 0; }
+    .row:has(> li + li) { margin: calc(1px + var(--g-space-2)); }`),
     [],
   );
 });
@@ -118,6 +146,34 @@ test("a pseudo-element stands outside the brackets the browser would drop it fro
     .row:has(> .menu)::before { opacity: 0; }
     :root[data-turn]::view-transition-old(root) { animation: none; }
     @supports selector(:is(::before)) { .row { opacity: 0; } }`),
+    [],
+  );
+});
+
+test("what a container's height hides keeps a box, or its entrances play again", () => {
+  const replayed = (css) =>
+    lintReplayed(css, "shell.css").map(({ line, declaration }) => [line, declaration]);
+  assert.deepEqual(
+    replayed(`
+    @container transcript (height < 267px) { .drawing { display: none; } }
+    @container (width > 400px) and (min-height: 20px) { .row { color: red; display:none } }
+    @container rail (orientation: landscape) { @media print { .row > b { display: none; } } }`),
+    [
+      [2, "display: none"],
+      [3, "display:none"],
+      [4, "display: none"],
+    ],
+  );
+  assert.deepEqual(
+    replayed(`
+    /* @container (height < 9px) { .row { display: none; } } is only written about here. */
+    @container transcript (width < 267px) { .drawing { display: none; } }
+    @container line-height-box (width < 267px) { .drawing { display: none; } }
+    @media (height < 700px) { .drawing { display: none; } }
+    @container transcript (height < 267px) {
+      .drawing { position: absolute; height: 0; overflow: hidden; visibility: hidden; }
+      .row { display: grid; }
+    }`),
     [],
   );
 });
@@ -348,7 +404,7 @@ test("a selection or a highlight is never the root's own, which every view trans
   assert.deepEqual(
     wide(`
     ::selection { color: var(--g-fg-1); }
-    .away ::selection, :root::selection { color: var(--g-fg-1); }
+    .away::selection, :root::selection { color: var(--g-fg-1); }
     ::highlight(chat-find) { color: var(--g-fg-1); }`),
     [
       [2, "::selection"],
@@ -358,10 +414,22 @@ test("a selection or a highlight is never the root's own, which every view trans
   );
   assert.deepEqual(
     wide(`
-    :where(.g-root) ::selection { color: var(--g-fg-1); }
-    .chat-transcript ::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
+    :where(.g-root) > :where(body)::selection { color: var(--g-fg-1); }
+    .chat-transcript::highlight(chat-find), .name::selection { color: var(--g-fg-1); }`),
     [],
   );
+});
+
+test("what is marked is not named for every element, but where an engine hands nothing down", () => {
+  const each = `:where(.g-root) ::selection { color: var(--g-fg-1); }
+    .chat *::highlight(chat-find), .chat .name::selection { color: var(--g-fg-1); }`;
+  assert.deepEqual(wide(each), [
+    [1, ":where(.g-root) ::selection"],
+    [2, ".chat *::highlight(chat-find)"],
+  ]);
+  assert.deepEqual(wide(`@supports not selector(::scroll-button(*)) { ${each} }`), []);
+  assert.deepEqual(wide(`@media (forced-colors: active) { ${each} }`), []);
+  assert.equal(wide(`@supports (color: red) { ${each} }`).length, 2);
 });
 
 test("raw hex colours fail, including ones encoded in data URLs", () => {
@@ -388,6 +456,25 @@ test("raw colour functions and named colours fail outside the token files", () =
   );
   // The token files define the palette.
   assert.deepEqual(problems(".a { --g-fg-1: #ededed; }", "ui-tokens.css"), []);
+});
+
+test("a ground is a plain grey: a colour mixed into one fails", () => {
+  const tinted = (css) => problems(css).filter((problem) => problem.startsWith("a tinted ground"));
+  assert.equal(
+    tinted(`
+    .row { background-color: color-mix(in srgb, var(--g-accent) 8%, var(--g-bg)); }
+    .notice { background: color-mix(in srgb, transparent, var(--g-red-line) 10%); }
+    .card { background-image: linear-gradient(color-mix(in oklab, var(--g-volt) 4%, transparent), transparent); }`)
+      .length,
+    3,
+  );
+  assert.deepEqual(
+    tinted(`
+    .row { background-color: color-mix(in srgb, var(--g-fg-1) 4%, var(--g-bg)); }
+    .dot { background-color: var(--g-accent-line); }
+    .link { text-decoration-color: color-mix(in srgb, var(--g-volt) 36%, transparent); }`),
+    [],
+  );
 });
 
 test("a soft shadow must be a shadow token; hairline rings pass", () => {
@@ -527,7 +614,13 @@ test("spacing must use --g-space-* tokens", () => {
 test("radii must use --g-radius-* tokens", () => {
   assert.equal(problems(".a { border-radius: 10px; }").length, 1);
   assert.equal(problems(".a { border-top-left-radius: 2px; }").length, 1);
-  assert.deepEqual(problems(".a { border-radius: 0 var(--g-radius-8) var(--g-radius-8) 0; }"), []);
+  assert.match(problems(".a { border-radius: 30%; }")[0], /^30% radius/);
+  assert.deepEqual(
+    problems(".a { border-radius: 0 var(--g-radius-10) var(--g-radius-10) 0; }"),
+    [],
+  );
+  // A circle, and an app's own mark, which keeps its shape at any size.
+  assert.deepEqual(problems(".a { border-radius: 50%; } .b { border-radius: 22%; }"), []);
 });
 
 test("type sizes and line heights must use tokens", () => {
@@ -645,6 +738,15 @@ test("what an older WebKit cannot take fails, on the website too", async () => {
   assert.equal(older(".lead { text-wrap: balance; }").length, 1);
   assert.deepEqual(older(".lead { text-wrap: var(--g-balance); }"), []);
   assert.deepEqual(lintOlder(".lead { text-wrap: balance; }", "apps/web/app/styles/x.css"), []);
+  // What can be selected is said under WebKit's own name too, in the same rule and with the same word.
+  assert.deepEqual(older(".log { user-select: text; }"), [[1, "user-select: text"]]);
+  assert.equal(older(".log { -webkit-user-select: none; user-select: text; }").length, 1);
+  assert.equal(older(".log { -webkit-user-select: text; } p { user-select: text; }").length, 1);
+  assert.deepEqual(older(".log { -webkit-user-select: text; user-select: text; }"), []);
+  assert.deepEqual(
+    older("@media print { .log { user-select: all; -webkit-user-select: all } }"),
+    [],
+  );
 });
 
 test("eyebrows fail wherever they hide", async () => {

@@ -188,7 +188,6 @@ impl ChatActor {
         let (saved, barrier) = oneshot::channel();
         self.queue_op(Op::Barrier(saved));
         let store = Arc::clone(&self.store);
-        let rt = self.shared.deps.rt.clone();
         let command = Command::Begin {
             chat_id: self.chat_id.clone(),
             turn_id: turn_id.clone(),
@@ -206,13 +205,11 @@ impl ChatActor {
         self.in_flight.push(
             async move {
                 let result = async {
-                    await_reply(&rt, barrier, Duration::from_secs(5))
-                        .await
-                        .map_err(|_| {
-                            SessionError::StorageUnavailable(
-                                "The steering message is still saving. It was not sent.".into(),
-                            )
-                        })?;
+                    store.answer(barrier).await.map_err(|_| {
+                        SessionError::StorageUnavailable(
+                            "The steering message is still saving. It was not sent.".into(),
+                        )
+                    })?;
                     store
                         .steering(command)
                         .await

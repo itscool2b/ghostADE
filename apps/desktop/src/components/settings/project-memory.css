@@ -35,7 +35,7 @@
   letter-spacing: var(--g-tracking-title);
 }
 
-.project-memory > .settings-section-heading > h2 + p {
+.project-memory > .settings-section-heading > p {
   margin-top: var(--g-space-4);
 }
 

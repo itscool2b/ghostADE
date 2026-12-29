@@ -1,5 +1,6 @@
 //! Explicit vendor terminals: sign-in, account tokens and updates. No vendor command runs while
 //! inspecting this plan; only the terminal the person starts runs it.
+use super::closing::{Of, Unfinished, WorkKind};
 use super::{SessionError, SessionManager};
 use ghost_agents::maintenance::{
     MaintenanceCommand, MaintenanceError, check_unchanged, customize_command, login_command,
@@ -31,9 +32,14 @@ impl SessionManager {
     /// The agent's own update command (the one Update runs in the background), in a terminal the
     /// person watches: when the background update fails, its output and any prompt it asks show
     /// here instead of being lost. The same channel rules apply; nothing runs that Update would not.
-    pub async fn prepare_agent_update(&self, agent_id: &str) -> Result<SpawnSpec, SessionError> {
+    /// Its terminal keeps the [`Unfinished`] until it ends: Ghost waits for it.
+    pub async fn prepare_agent_update(
+        &self,
+        agent_id: &str,
+    ) -> Result<(SpawnSpec, Unfinished), SessionError> {
         // The same command replaces the same files: it waits for working chats as Update does.
         self.refuse_update_while_working(agent_id).await?;
+        let work = self.begin(WorkKind::AgentUpdate, Of::Named(self.agent_name(agent_id)))?;
         let env = self.deps().env.get().await;
         let mut spec = self
             .prepare_vendor_terminal(agent_id, "update", |installation| {
@@ -43,7 +49,7 @@ impl SessionManager {
         spec.launch.startup_timeout = Duration::from_secs(30);
         // The background update's failure is not the agent's news any more: this run is.
         self.deps().detector.forget_update(agent_id);
-        Ok(spec)
+        Ok((spec, work))
     }
 
     /// The agent's own program, for Customize: what a person gets by typing its name in a

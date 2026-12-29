@@ -136,9 +136,7 @@ impl GitWorkspaces {
             warnings.push("Reviewed working-file contents, deletions and nonignored untracked files are copied as unstaged changes. The source files and index are preserved; source staging is not recreated.".into());
             warnings.extend(transfer.warnings.clone());
         } else if !source.view.files.is_empty() {
-            warnings.push(format!(
-                "Uncommitted changes stay in the source folder. The worktree starts from the last commit on {starting_label}."
-            ));
+            warnings.push("Uncommitted changes stay in the project folder.".into());
         }
         if transfer.is_none() && !source.view.blockers.is_empty() {
             warnings.push(format!(

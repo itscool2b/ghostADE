@@ -1,5 +1,16 @@
 import { ArrowDownToLine } from "lucide-react";
-import { type UpdatesApi, updateBusy, updateOffered, useAppUpdate } from "../../lib/updates";
+import { useState } from "react";
+import type { UpdateStatus } from "../../bindings";
+import {
+  RESTARTS_ONCE,
+  shownPhase,
+  type UpdatesApi,
+  updateBusy,
+  updateOffered,
+  useAppUpdate,
+  useStops,
+} from "../../lib/updates";
+import { Paragraphs } from "../Paragraphs";
 import { Popover } from "./Popover";
 
 const MB = 1_048_576;
@@ -11,29 +22,20 @@ const MB = 1_048_576;
  * opens the version, what changed and one button, Update and restart, which downloads the
  * package, checks its signature and installs it. The button reads the release feed again first,
  * so it installs the newest version there is, even one released after the pill appeared (the
- * heading then names that one). The panel says first what the restart does to work under way,
- * and follows the download and the installation as they run.
+ * heading then names that one). The panel says first what the restart ends, by name, and follows
+ * the download, what Ghost waits for before it restarts, and the installation as they run.
  */
-export function AppUpdate({
-  api,
-  working,
-}: {
-  readonly api: UpdatesApi;
-  /** Chats with a turn under way now: they stop for the restart and pick up after it. */
-  readonly working: number;
-}) {
-  const { status, error, busy, update } = useAppUpdate(api);
-  if (!status || !updateOffered(status)) return null;
-  const { phase } = status;
+export function AppUpdate({ api }: { readonly api: UpdatesApi }) {
+  const { status, error, busy, update, restart } = useAppUpdate(api);
+  const [open, setOpen] = useState(false);
+  const offered = updateOffered(status);
+  const phase = status ? shownPhase(status) : "idle";
+  /** The button is still to be pressed, or what it asked for has stopped nothing yet. */
+  const ahead = !["waiting_for_idle", "installing", "restart_required"].includes(phase);
+  const { stops, read } = useStops(api, offered && ahead, open);
+  if (!status || !offered) return null;
   const running = busy || updateBusy(phase);
-  const word =
-    phase === "downloading"
-      ? "Downloading"
-      : phase === "installing"
-        ? "Installing"
-        : phase === "restart_required"
-          ? "Restart"
-          : "Update";
+  const word = WORD[phase] ?? "Update";
   const version = status.version ? `Ghost ${status.version}` : "A newer Ghost";
   return (
     <Popover
@@ -41,8 +43,17 @@ export function AppUpdate({
       label="Update Ghost"
       triggerLabel={`${word}: ${version} is available`}
       tip="Update Ghost"
+      onOpenChange={setOpen}
       trigger={
-        <span className="app-update-pill" data-testid="app-update" data-phase={phase}>
+        <span
+          className="app-update-pill"
+          data-testid="app-update"
+          data-phase={phase}
+          onPointerEnter={() => {
+            // Whoever comes to press it finds the words as they are now.
+            if (ahead) void read();
+          }}
+        >
           <ArrowDownToLine size={14} aria-hidden="true" />
           <span className="app-update-word">{word}</span>
         </span>
@@ -76,41 +87,49 @@ export function AppUpdate({
       ) : null}
       {/* A failure comes as the status's message and as the error: it is said once, as the alert. */}
       {status.message && status.message !== error ? (
-        <p className="app-update-note" role="status">
-          {status.message}
-        </p>
+        <div className="app-update-said" role="status">
+          <Paragraphs text={status.message} className="app-update-note" />
+        </div>
       ) : null}
       {error ? (
         <p className="app-update-note ui-error" role="alert">
           {error}
         </p>
       ) : null}
-      {phase === "restart_required" || phase === "installing" ? null : (
-        <>
-          <p className="app-update-note">
-            {working > 0
-              ? `${working === 1 ? "1 chat is" : `${working} chats are`} working. The restart stops ${working === 1 ? "it" : "them"}, and ${working === 1 ? "it picks" : "they pick"} up where ${working === 1 ? "it was" : "they were"}. Drafts are saved first.`
-              : "Ghost restarts once. Chats pick up where they were, and drafts are saved first."}
-          </p>
-          <button
-            type="button"
-            className="g-button g-button-primary g-button-28 app-update-action"
-            data-testid="app-update-start"
-            disabled={running}
-            onClick={() => void update()}
-          >
-            {phase === "checking"
-              ? "Checking…"
-              : phase === "downloading"
-                ? "Downloading…"
-                : phase === "failed" || phase === "waiting_for_idle"
-                  ? "Try again"
-                  : phase === "ready"
-                    ? "Install and restart"
-                    : "Update and restart"}
-          </button>
-        </>
+      {ahead ? (
+        <div className="app-update-said" data-testid="app-update-stops">
+          <Paragraphs text={stops ?? RESTARTS_ONCE} className="app-update-note" />
+        </div>
+      ) : null}
+      {phase === "installing" ? null : (
+        <button
+          type="button"
+          className="g-button g-button-primary g-button-28 app-update-action"
+          data-testid="app-update-start"
+          disabled={running}
+          onClick={() => void (phase === "restart_required" ? restart() : update())}
+        >
+          {BUTTON[phase] ?? "Update and restart"}
+        </button>
       )}
     </Popover>
   );
 }
+
+/** The pill's word, while it is not "Update". */
+const WORD: Partial<Record<UpdateStatus["phase"], string>> = {
+  downloading: "Downloading",
+  waiting_for_idle: "Waiting",
+  installing: "Installing",
+  restart_required: "Restart",
+};
+
+/** The button's words, while they are not "Update and restart". */
+const BUTTON: Partial<Record<UpdateStatus["phase"], string>> = {
+  checking: "Checking…",
+  downloading: "Downloading…",
+  ready: "Install and restart",
+  waiting_for_idle: "Waiting…",
+  restart_required: "Restart Ghost",
+  failed: "Try again",
+};

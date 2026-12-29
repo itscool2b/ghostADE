@@ -128,10 +128,7 @@ async fn settled(rig: &Rig, clones: &crate::cloning::Clones, id: &str) -> CloneR
     })
     .await
     .expect("clone settled");
-    eventually("clone reservations released", || {
-        rig.manager.shared().live.owned_work_count() == 0
-    })
-    .await;
+    eventually("clone reservations released", || rig.manager.at_rest()).await;
     record
 }
 
@@ -152,7 +149,10 @@ async fn session_clone_start_reserves_its_parent_and_destination_and_clones_real
     assert!(recovered.can_add && recovered.can_open);
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), rig.folder.join("complete")])
+        .reserve_git_folders(
+            &work(&rig),
+            vec![rig.folder.clone(), rig.folder.join("complete")],
+        )
         .await
         .unwrap();
     drop(reservation);
@@ -200,7 +200,7 @@ async fn session_clone_start_rejects_external_overlapping_owners_and_releases_fa
         }
         let reservation = rig
             .manager
-            .reserve_git_folders(vec![rig.folder.clone()])
+            .reserve_git_folders(&work(&rig), vec![rig.folder.clone()])
             .await
             .expect("failed admission released all paths");
         drop(reservation);
@@ -222,7 +222,10 @@ async fn session_clone_failure_releases_parent_and_destination() {
     assert!(!rig.folder.join("failure").exists());
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), rig.folder.join("failure")])
+        .reserve_git_folders(
+            &work(&rig),
+            vec![rig.folder.clone(), rig.folder.join("failure")],
+        )
         .await
         .unwrap();
     drop(reservation);
@@ -251,7 +254,7 @@ async fn session_clone_cancel_stops_real_git_before_releasing_its_folders() {
     assert!(rig.folder.join("cancel").is_dir());
     assert!(
         rig.manager
-            .reserve_git_folders(vec![rig.folder.clone()])
+            .reserve_git_folders(&work(&rig), vec![rig.folder.clone()])
             .await
             .is_err()
     );
@@ -262,7 +265,10 @@ async fn session_clone_cancel_stops_real_git_before_releasing_its_folders() {
     assert!(!rig.folder.join("cancel").exists());
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), rig.folder.join("cancel")])
+        .reserve_git_folders(
+            &work(&rig),
+            vec![rig.folder.clone(), rig.folder.join("cancel")],
+        )
         .await
         .unwrap();
     drop(reservation);
@@ -291,7 +297,10 @@ async fn nested_git_reservations_keep_both_requested_chat_actors_reserved() {
     }
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![child.clone(), rig.folder.clone(), child.clone()])
+        .reserve_git_folders(
+            &work(&rig),
+            vec![child.clone(), rig.folder.clone(), child.clone()],
+        )
         .await
         .unwrap();
     for chat in &chats {
@@ -311,7 +320,7 @@ async fn nested_git_reservations_keep_both_requested_chat_actors_reserved() {
     drop(reservation);
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), child])
+        .reserve_git_folders(&work(&rig), vec![rig.folder.clone(), child])
         .await
         .expect("dropping the guard releases actors and folders");
     drop(reservation);
@@ -344,11 +353,11 @@ async fn refused_actor_releases_the_whole_nested_folder_reservation() {
     answer.await.unwrap().unwrap();
     assert!(
         rig.manager
-            .reserve_git_folders(vec![rig.folder.clone(), child.clone()])
+            .reserve_git_folders(&work(&rig), vec![rig.folder.clone(), child.clone()])
             .await
             .is_err()
     );
-    assert_eq!(rig.manager.shared().live.owned_work_count(), 0);
+    assert!(rig.manager.at_rest());
     mailbox
         .send(ChatMsg::ReleaseGit {
             id: "existing".into(),
@@ -356,7 +365,7 @@ async fn refused_actor_releases_the_whole_nested_folder_reservation() {
         .unwrap();
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), child])
+        .reserve_git_folders(&work(&rig), vec![rig.folder.clone(), child])
         .await
         .unwrap();
     drop(reservation);
@@ -377,15 +386,23 @@ async fn canceled_actor_acquisition_releases_the_whole_nested_folder_reservation
         })
         .await
         .unwrap();
+    let work_held = work(&rig);
+    let folder = live::normalize_path(rig.folder.clone());
+    let held = || {
+        rig.manager
+            .shared()
+            .live
+            .mutation_in(std::slice::from_ref(&folder))
+    };
     let mut acquisition = Box::pin(
         rig.manager
-            .reserve_git_folders(vec![rig.folder.clone(), child.clone()]),
+            .reserve_git_folders(&work_held, vec![rig.folder.clone(), child.clone()]),
     );
     // On this single-thread runtime, stop polling as soon as folders are held and the
     // real actor's reservation reply is pending, before it can process its mailbox.
     std::future::poll_fn(|cx| {
         assert!(std::future::Future::poll(acquisition.as_mut(), cx).is_pending());
-        if rig.manager.shared().live.owned_work_count() > 0 {
+        if held() {
             std::task::Poll::Ready(())
         } else {
             std::task::Poll::Pending
@@ -393,10 +410,10 @@ async fn canceled_actor_acquisition_releases_the_whole_nested_folder_reservation
     })
     .await;
     drop(acquisition);
-    assert_eq!(rig.manager.shared().live.owned_work_count(), 0);
+    assert!(!held());
     let reservation = rig
         .manager
-        .reserve_git_folders(vec![rig.folder.clone(), child])
+        .reserve_git_folders(&work(&rig), vec![rig.folder.clone(), child])
         .await
         .expect("cancel releases the pending real actor too");
     drop(reservation);

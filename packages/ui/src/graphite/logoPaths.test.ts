@@ -103,7 +103,7 @@ describe("the logo", () => {
     );
     expect(file).toContain(LOGO_PATH);
     expect(file).toContain(LOGO_COLOR);
-    // One declaration: no theme and neither appearance recolours the ghost.
+    // One declaration: neither light nor dark recolours the ghost.
     expect(tokensCss.match(/--g-ghost:\s*([^;]+);/g)).toEqual([`--g-ghost: ${LOGO_COLOR};`]);
   });
 

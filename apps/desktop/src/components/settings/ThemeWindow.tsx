@@ -1,35 +1,29 @@
 import { swatch } from "@ghost/ui/graphite";
-import type { ReactNode } from "react";
-import type { ThemePreference } from "../../bindings";
+import type { ResolvedAppearance } from "../../lib/appearance";
 import "./theme-window.css";
 
 /**
- * A small drawing of the window in a theme: the window under a sidebar with three rows (the first
- * chosen), the pane with a sent message, two lines of an answer and its code, and the message box
- * with the caret and the send button in the theme's mark. Every length is a share of the drawing, so
- * it draws the same at any width. Decorative: the choice's name says what it shows. An agent's theme
- * draws its agent's mark at the sidebar's head.
+ * A small drawing of the window in light or in dark, whichever the page wears: the window under a
+ * sidebar with three rows (the first chosen), the pane with a sent message, two lines of an answer
+ * and its code, and the message box with the caret and the send button in the ghost's blue. Every
+ * length is a share of the drawing, so it draws the same at any width. Decorative: the choice's name
+ * says what it shows.
  */
 export function ThemeWindow({
-  id,
   appearance,
   className,
-  mark,
 }: {
-  readonly id: ThemePreference;
-  readonly appearance: "dark" | "light";
+  readonly appearance: ResolvedAppearance;
   readonly className?: string;
-  readonly mark?: ReactNode;
 }) {
   return (
     <span
       className={className ? `theme-window ${className}` : "theme-window"}
-      style={swatch(id, appearance)}
+      style={swatch(appearance)}
       data-appearance={appearance}
       aria-hidden="true"
     >
       <span className="theme-window-side">
-        {mark ? <span className="theme-window-mark settings-theme-mark">{mark}</span> : null}
         <span className="theme-window-row" data-on="" />
         <span className="theme-window-row" />
         <span className="theme-window-row" data-short="" />

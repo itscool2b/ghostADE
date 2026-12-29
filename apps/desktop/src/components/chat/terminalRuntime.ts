@@ -73,7 +73,6 @@ function xtermRuntime(
   host.className = "terminal-panel-host";
   let view: XtermView | null = null;
   let connection: Connection | null = null;
-  let observer: ResizeObserver | null = null;
   let opening: Promise<void> | null = null;
   let disposed = false;
   let wantsFocus = false;
@@ -93,11 +92,7 @@ function xtermRuntime(
       variant: "shell",
     });
     view = opened;
-    observer = new ResizeObserver(() => {
-      if (host.isConnected) opened.fit();
-    });
-    observer.observe(host);
-    opened.fit();
+    opened.follow();
     connection = connect(opened);
     if (wantsFocus && host.isConnected) opened.term.focus();
     wantsFocus = false;
@@ -129,7 +124,6 @@ function xtermRuntime(
       if (disposed) return;
       disposed = true;
       host.remove();
-      observer?.disconnect();
       const closing = connection?.close();
       view?.dispose();
       view = null;

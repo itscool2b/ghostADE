@@ -1,0 +1,920 @@
+/**
+ * Every surface of the app that a preview can show, for whatever goes through all of them: the
+ * pictures (shots.mjs) and the check of what is painted (check-look.mjs). A part that is new gets
+ * its line here, with the states it has: waiting, empty, refused, open, under the pointer.
+ *
+ * A surface has a `name`, which begins the way its neighbours' names do (`--only settings` takes all
+ * of them), and its `query`, or for a page of its own its `page`. Then, where it needs them: `steps`
+ * that bring it about, `tall` when there is more of it than a window shows, and `hover` when the
+ * pointer is part of it and has to stay where the steps left it.
+ */
+
+const press = (name) => async (page) => {
+  await page.getByRole("button", { name, exact: true }).first().click();
+  await page.getByRole("dialog").first().waitFor();
+};
+
+/** One step after another. */
+const then =
+  (...steps) =>
+  async (page) => {
+    for (const step of steps) await step(page);
+  };
+
+/** A tab of Remote access (Devices, Bots, Automations), by its name. */
+const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+
+/** A button inside the open dialog, by its name. */
+const inDialog = (name) => (page) =>
+  page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
+
+/** A row that opens, by the name it wears. */
+const open = (name) => (page) =>
+  page
+    .getByRole("button", { name: new RegExp(`^${name}`), expanded: false })
+    .first()
+    .click();
+
+/** A picker or menu of the chat, opened by the name its button wears (or the name's end). */
+const picker = (name) => (page) =>
+  page
+    .locator(`summary[aria-label="${name}"], summary[aria-label$="${name}"]`)
+    .locator("visible=true")
+    .first()
+    .click();
+
+/** A key in the shape Anthropic gives them, put together here so no file holds one whole. */
+const pastedKey = ["sk", "ant", "api03", "Q".repeat(44) + "w".repeat(44)].join("-");
+
+/** The message box's "+" menu, its variable dialog, and a key pasted into the box. */
+const composerMenu = picker("Add to message");
+const composerDialog = then(composerMenu, async (page) => {
+  await page.getByTestId("composer-variable").click();
+  await page.getByTestId("variable-dialog").waitFor();
+});
+const composerKey = async (page) => {
+  const box = page.getByTestId("composer-input");
+  await box.focus();
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, pastedKey);
+  await box.fill(`Use this key: ${pastedKey}`);
+  await page.getByTestId("composer-secret").waitFor();
+};
+
+/** Onboarding, walked to the step whose heading starts with `heading`. */
+const ONBOARDING = [
+  ["Get started", /^Found 3 agents\./],
+  ["Continue", /^Add a first project\./],
+  ["Continue", /^Optional tools/],
+];
+const onboarding = (count, tool) => async (page) => {
+  await page.getByRole("button", { name: "Get started" }).waitFor();
+  for (const [button, heading] of ONBOARDING.slice(0, count)) {
+    await page.getByRole("button", { name: button, exact: true }).click();
+    await page.getByRole("heading", { name: heading }).waitFor();
+  }
+  if (tool) await page.getByRole("button", { name: tool }).click();
+};
+
+/** The microphone of the dictation fixture pressed, and then its controls: what it is to hear. */
+const dictate =
+  (...heard) =>
+  async (page) => {
+    await page.getByRole("button", { name: "Dictate a message", exact: true }).click();
+    await page.getByTestId("dictation-bar").waitFor();
+    // The fixture's controls act without taking the focus, as the engine does.
+    for (const name of heard)
+      await page.getByRole("button", { name, exact: true }).evaluate((node) => node.click());
+  };
+
+const SETTINGS_PAGES = [
+  "general",
+  "appearance",
+  "chats",
+  "voice",
+  "shortcuts",
+  "agents",
+  "plugins",
+  "browser",
+  "mobile",
+  "game",
+  "terminal",
+  "instructions",
+  "memory",
+  "experiments",
+  "remote",
+  "privacy",
+  "about",
+];
+
+const CHAT_MODES = [
+  "settled",
+  "streaming",
+  "thinking",
+  "permission",
+  "plan",
+  "error",
+  "new",
+  "diff",
+  "recorded-thinking",
+  "recorded-tools",
+  "terminal-panel",
+  "missing-worktree",
+  "tasks",
+  "tasks-many",
+  "working-long",
+  "tool-details",
+  "rich-answer",
+  "file-links",
+  "long-output",
+  "long-prompt",
+  "memory-prompt",
+  "memory-notes",
+  "focus-group",
+  "new-worktree",
+  "new-offline",
+  "new-setup",
+  "new-unavailable",
+  "new-plain",
+  "queue-starting",
+  "queue-working",
+  "queue-finishing",
+  "queue-answer",
+  "queue-held",
+  "queue-failed",
+  "queue-missing",
+];
+
+const OTHER_MODES = [
+  "project-chat",
+  "customize",
+  "project-memory",
+  "header-labels",
+  "setup-recovery",
+  "plugins",
+  "plugins-pi",
+  "plugins-update",
+  "plugins-failed",
+  "plugins-progressive",
+  "tour",
+  "agent-marks",
+  "accounts",
+  "images",
+  "questions",
+  "factory",
+  "dashboard",
+  "project",
+  "opening",
+  "agent-updates",
+  "browser",
+  "device",
+  "game",
+  "canvas",
+  "terminal-chat",
+  "dictation",
+  "steering",
+  "worktree-setup",
+  "profiles",
+  "chat-dialogs",
+  "project-tools",
+  "git",
+  "git-missing",
+  "git-conflict",
+  "chat-options",
+  "instructions",
+  "delete-data",
+  "agents",
+  "agents-installing",
+  "new-project",
+  "project-settings",
+  "clone",
+  "clone-running",
+  "clone-error",
+];
+
+const REMOTE = "preview=settings&page=remote&remote=on";
+
+export const SURFACES = [
+  ...CHAT_MODES.map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
+  {
+    name: "chat-tools-open",
+    query: "preview=tool-details",
+    // Every call of the turn opened, so each kind (a read, a search, a fetch, an edit, a command,
+    // an MCP call) is seen as it reads when someone looks inside.
+    steps: async (page) => {
+      await page.getByTestId("tool-group").filter({ hasText: "browsed 2 pages" }).click();
+      await page.evaluate(() => {
+        for (const summary of document.querySelectorAll(".chat-tool-head")) {
+          const details = summary.parentElement;
+          if (details && !details.open) summary.click();
+        }
+      });
+    },
+    tall: true,
+  },
+  { name: "menu-chat", query: "preview=settled", steps: picker("Chat details and controls") },
+  { name: "menu-add", query: "preview=settled", steps: picker("Add to message") },
+  { name: "menu-access", query: "preview=settled", steps: picker("Access level") },
+  { name: "menu-mode", query: "preview=settled", steps: picker("Working mode") },
+  {
+    name: "menu-agent",
+    query: "preview=settled",
+    // Its name is its own text, with the state for a screen reader: no aria-label to go by.
+    steps: (page) =>
+      page
+        .locator("summary")
+        .filter({ hasText: /Agent$/ })
+        .first()
+        .click(),
+  },
+  {
+    name: "menu-account",
+    query: "preview=settled",
+    steps: (page) => page.locator('summary[aria-label^="Account"]').first().click(),
+  },
+  {
+    name: "menu-model",
+    query: "preview=settled",
+    steps: (page) => page.locator('summary[aria-label*="Model and"]').first().click(),
+  },
+  {
+    name: "search",
+    query: "preview=settled",
+    steps: (page) => page.getByRole("button", { name: "Search", exact: true }).click(),
+  },
+  {
+    name: "changes",
+    query: "preview=diff",
+    steps: (page) => page.getByRole("button", { name: "Changes", exact: true }).click(),
+  },
+  {
+    name: "sidebar-collapsed",
+    query: "preview=settled",
+    steps: (page) => page.getByRole("button", { name: "Collapse sidebar", exact: true }).click(),
+  },
+  {
+    name: "browser-history",
+    query: "preview=browser",
+    steps: async (page) => {
+      await page.locator(".browser-menu > summary").click();
+      await page.locator(".browser-menu").getByRole("button", { name: "History" }).click();
+      await page.getByTestId("browser-history").waitFor();
+    },
+  },
+  {
+    name: "browser-start",
+    query: "preview=browser",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "New tab", exact: true }).click();
+      await page.getByTestId("browser-start").waitFor();
+    },
+  },
+  {
+    name: "browser-suggest",
+    query: "preview=browser",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "New tab", exact: true }).click();
+      await page.getByTestId("browser-start").waitFor();
+      await page.getByRole("combobox", { name: "Address and search" }).pressSequentially("lo");
+    },
+  },
+  { name: "whats-new", query: "preview=settled&whats-new=update" },
+  // The card of the update that brings Ghost's look, and the one that offers its tour as well.
+  { name: "whats-new-look", query: "preview=settled&whats-new=look" },
+  { name: "whats-new-before", query: "preview=settled&whats-new=before" },
+  { name: "quit", query: "preview=settled&quit" },
+  { name: "quit-finishing", query: "preview=settled&quit=finishing" },
+  { name: "quit-saving", query: "preview=settled&quit=saving" },
+  { name: "setup-welcome", query: "preview=setup", steps: onboarding(0) },
+  { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
+  { name: "setup-project", query: "preview=setup", steps: onboarding(2) },
+  { name: "setup-extras", query: "preview=setup", steps: onboarding(3) },
+  { name: "setup-assistant", query: "preview=setup", steps: onboarding(3, /^Link an assistant/) },
+  { name: "setup-phone", query: "preview=setup", steps: onboarding(3, /^Test mobile apps/) },
+  {
+    name: "tour-offer",
+    query: "preview=tour&offer",
+    steps: (page) => page.getByTestId("tour-offer").waitFor(),
+  },
+  {
+    name: "tour-topics",
+    query: "preview=tour&go",
+    steps: (page) => page.getByTestId("tour-topics").waitFor(),
+  },
+  {
+    name: "tour-stop",
+    query: "preview=tour&go&open",
+    steps: async (page) => {
+      await page.getByTestId("tour-topic-tools").click();
+      await page.locator('[data-stop="chat-view"][data-placed]').waitFor();
+      await page.locator('[data-testid="tour-ghost"]:not([data-flying])').waitFor();
+    },
+  },
+  ...OTHER_MODES.map((mode) => ({ name: mode, query: `preview=${mode}` })),
+  {
+    name: "images-document",
+    query: "preview=images",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "View Brief.pdf", exact: true }).click();
+      await page.getByRole("dialog", { name: "Brief.pdf" }).waitFor();
+    },
+  },
+  {
+    name: "images-viewed",
+    query: "preview=images",
+    steps: async (page) => {
+      await page.getByTestId("worked-for").click();
+      await page.getByTestId("tool-group").click();
+      const image = page.getByRole("button", { name: "View controls.png", exact: true });
+      await image.locator("img").waitFor();
+      await image.scrollIntoViewIfNeeded();
+    },
+  },
+  // The lists with nothing in them yet, each with its drawing.
+  { name: "project-memory-empty", query: "preview=project-memory&notes=0", tall: true },
+  { name: "customize-empty", query: "preview=customize&agents=0" },
+  ...SETTINGS_PAGES.map((page) => ({
+    name: `settings-${page}`,
+    query: `preview=settings&page=${page}`,
+    tall: true,
+  })),
+  // A project: its heading's menu, each tab of its page, and Software Factory over the window.
+  {
+    name: "project-heading-menu",
+    query: "preview=factory&closed",
+    steps: (page) => page.getByTestId("project-menu").click(),
+  },
+  { name: "project-chats", query: "preview=project&tab=chats" },
+  { name: "project-variables", query: "preview=project&tab=variables" },
+  {
+    name: "project-variables-unavailable",
+    query: "preview=project&case=unavailable&tab=variables",
+  },
+  { name: "project-factory-section", query: "preview=project&factory" },
+  { name: "factory-empty", query: "preview=factory&case=empty" },
+  { name: "factory-paused", query: "preview=factory&case=paused" },
+  { name: "factory-task", query: "preview=factory&task" },
+  ...["Agents", "Context", "Decisions", "Routines"].map((name) => ({
+    name: `factory-${name.toLowerCase()}`,
+    query: "preview=factory",
+    steps: tab(name),
+  })),
+  { name: "factory-off", query: "preview=factory&off" },
+  { name: "settings-factory", query: "preview=settings&factory&page=factory", tall: true },
+  { name: "composer-variables", query: "preview=composer-variables", steps: composerMenu },
+  { name: "composer-variables-dialog", query: "preview=composer-variables", steps: composerDialog },
+  { name: "composer-variables-key", query: "preview=composer-variables", steps: composerKey },
+  // The account a chat runs on, near its limit and past it.
+  { name: "chat-usage-near", query: "preview=settled&usage=near" },
+  {
+    name: "menu-account-near",
+    query: "preview=settled&usage=near",
+    steps: (page) => page.locator('summary[aria-label^="Account"]').first().click(),
+  },
+  { name: "queue-limited", query: "preview=queue-limited&agents=lineup" },
+  { name: "remote-signed-out", query: `${REMOTE}&account=out`, tall: true },
+  { name: "remote-free", query: `${REMOTE}&account=free`, tall: true },
+  { name: "remote-plus", query: `${REMOTE}&account=plus`, tall: true },
+  { name: "remote-late", query: `${REMOTE}&account=late`, tall: true },
+  { name: "remote-full", query: `${REMOTE}&account=full&plan=full`, tall: true },
+  { name: "remote-over", query: `${REMOTE}&account=free&plan=over`, tall: true },
+  { name: "remote-paywall-later", query: `${REMOTE}&account=free&paywall=later`, tall: true },
+  { name: "remote-billing-off", query: `${REMOTE}&account=free&billing=off`, tall: true },
+  { name: "remote-off", query: "preview=settings&page=remote&account=plus", tall: true },
+  { name: "remote-bots", query: `${REMOTE}&account=plus`, steps: tab("Bots"), tall: true },
+  {
+    name: "remote-bots-none",
+    query: "preview=settings&page=remote&account=plus",
+    steps: tab("Bots"),
+    tall: true,
+  },
+  {
+    name: "remote-automations",
+    query: `${REMOTE}&account=plus`,
+    steps: tab("Automations"),
+    tall: true,
+  },
+  {
+    name: "remote-automations-none",
+    query: "preview=settings&page=remote&account=plus",
+    steps: tab("Automations"),
+    tall: true,
+  },
+  { name: "remote-device-open", query: `${REMOTE}&account=plus`, steps: open("Travel") },
+  {
+    name: "remote-bot-open",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Bots"), open("Grok Bot")),
+  },
+  {
+    name: "remote-automation-open",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Automations"), open("CI failures")),
+  },
+  {
+    name: "remote-link-a-bot",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Bots"), press("Link a bot")),
+  },
+  {
+    name: "remote-link-a-bot-2",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Bots"), press("Link a bot"), inDialog("Next")),
+  },
+  {
+    name: "remote-link-a-bot-3",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Bots"), press("Link a bot"), inDialog("Next"), inDialog("Next")),
+  },
+  {
+    name: "remote-link-a-bot-4",
+    query: `${REMOTE}&account=plus`,
+    steps: then(
+      tab("Bots"),
+      press("Link a bot"),
+      inDialog("Next"),
+      inDialog("Next"),
+      inDialog("Create link"),
+      (page) => page.getByRole("textbox", { name: "Bot address" }).waitFor(),
+    ),
+  },
+  {
+    name: "remote-link-hermes",
+    query: `${REMOTE}&account=plus`,
+    steps: then(
+      tab("Bots"),
+      press("Link a bot"),
+      (page) => page.getByRole("dialog").getByRole("radio", { name: "Hermes" }).check(),
+      inDialog("Next"),
+      inDialog("Next"),
+      inDialog("Create link"),
+      (page) => page.getByRole("textbox", { name: "Command for Hermes" }).waitFor(),
+    ),
+  },
+  {
+    name: "remote-call-back",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Bots"), open("Grok Bot"), (page) =>
+      page.getByTestId("remote-bot-callback").click(),
+    ),
+  },
+  { name: "remote-pair-a-device", query: `${REMOTE}&account=plus`, steps: press("Pair a device") },
+  {
+    name: "remote-paired",
+    query: `${REMOTE}&account=plus`,
+    steps: then(press("Pair a device"), (page) =>
+      page.evaluate(() => window.remoteFixture.pairDevice("Pixel (Chrome)")),
+    ),
+  },
+  {
+    name: "remote-new-automation",
+    query: `${REMOTE}&account=plus`,
+    steps: then(tab("Automations"), press("New automation")),
+  },
+  {
+    name: "remote-ghost-plus",
+    query: `${REMOTE}&account=free`,
+    steps: (page) => page.getByTestId("account-upgrade").click(),
+  },
+  // The chat's other moments: one that opens, one that could not, and how a turn ends.
+  ...[
+    "launch",
+    "answered",
+    "outcomes",
+    "refused",
+    "history",
+    "history-question",
+    "partial-message",
+    "partial-work",
+    "queue-notes",
+  ].map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
+  { name: "chat-unread", query: "preview=settled&unread" },
+  { name: "chat-stopped", query: "preview=settled&stopped" },
+  { name: "chat-sign-in", query: "preview=settled&agent=signin" },
+  { name: "chat-agent-missing", query: "preview=settled&agent=missing&agents=lineup" },
+  { name: "chat-lineup", query: "preview=settled&agents=lineup&roles=1" },
+  { name: "chat-plan-long", query: "preview=plan&longPlan&allows" },
+  { name: "chat-plan-only", query: "preview=plan&edits=none" },
+  { name: "chat-calm", query: "preview=calm" },
+  { name: "chat-film", query: "preview=film" },
+  {
+    name: "chat-typed",
+    query: "preview=settled",
+    steps: async (page) => {
+      await page.getByTestId("composer-input").click();
+      await page.keyboard.type("Make the empty state calmer");
+    },
+  },
+  {
+    name: "chat-working-typed",
+    query: "preview=steering",
+    steps: async (page) => {
+      await page.getByTestId("composer-input").click();
+      await page.keyboard.type("Then run the unit tests");
+    },
+  },
+  {
+    name: "chat-queued",
+    query: "preview=steering",
+    steps: async (page) => {
+      const input = page.getByTestId("composer-input");
+      for (const text of ["Then run the unit tests", "Update the changelog"]) {
+        await input.fill(text);
+        await input.press("Enter");
+      }
+      await page.getByTestId("queued-prompt").nth(1).waitFor();
+      await page.getByTestId("queued-edit").first().click();
+      await page.getByTestId("queued-edit-input").waitFor();
+    },
+  },
+  // What an agent asks for, in each shape its request can have.
+  ...[
+    "script",
+    "terminal",
+    "rule",
+    "rules",
+    "sandbox",
+    "hidden",
+    "cut",
+    "edit",
+    "ends",
+    "line",
+  ].map((ask) => ({ name: `ask-${ask}`, query: `preview=permission&ask=${ask}` })),
+  ...["startup", "turn", "mixed", "permission-first", "group", "form", "own-form", "link"].map(
+    (scenario) => ({
+      name: `questions-${scenario}`,
+      query: `preview=questions&case=${scenario}`,
+      steps: async (page) => {
+        const ask = page.getByRole("button", { name: "Ask question", exact: true });
+        if (await ask.count()) await ask.click();
+      },
+    }),
+  ),
+  // Rows and calls under the pointer: what shows only there.
+  {
+    name: "hover-new-chat",
+    query: "preview=tour",
+    hover: true,
+    steps: (page) => page.getByRole("button", { name: "New chat", exact: true }).first().hover(),
+  },
+  {
+    name: "hover-chat-row",
+    query: "preview=tour",
+    hover: true,
+    steps: (page) => page.locator(".chat-row").nth(1).hover(),
+  },
+  {
+    name: "hover-tool",
+    query: "preview=permission",
+    hover: true,
+    steps: (page) => page.getByTestId("tool-group").first().hover(),
+  },
+  {
+    name: "hover-message",
+    query: "preview=settled",
+    hover: true,
+    steps: (page) => page.locator(".chat-user").first().hover(),
+  },
+  {
+    name: "hover-settings-row",
+    query: "preview=settings&page=agents",
+    hover: true,
+    steps: (page) => page.locator(".agent-row").nth(1).hover(),
+  },
+  // The sidebar: full, scrolled, empty, folded, and while its lists are read.
+  { name: "sidebar-busy", query: "preview=settled&sidebar=busy" },
+  {
+    name: "sidebar-scrolled",
+    query: "preview=tour&sidebar&long",
+    steps: (page) =>
+      page.locator(".chat-project-scroll").evaluate((list) => {
+        list.scrollTop = 120;
+      }),
+  },
+  { name: "sidebar-mac", query: "preview=settled&os=macos" },
+  {
+    name: "sidebar-mac-folded",
+    query: "preview=settled&os=macos",
+    steps: (page) => page.getByRole("button", { name: "Collapse sidebar", exact: true }).click(),
+  },
+  { name: "sidebar-glass", query: "preview=settled&glass=mica" },
+  { name: "opening-waiting", query: "preview=opening&late=600000" },
+  { name: "opening-fault", query: "preview=opening&fail&late=50" },
+  { name: "opening-empty", query: "preview=opening&empty&late=50" },
+  { name: "opening-window", query: "preview=tour&open&late=600000" },
+  { name: "first-run", query: "preview=first-run", steps: onboarding(0) },
+  { name: "first-run-toured", query: "preview=first-run&toured", steps: onboarding(0) },
+  // Tasks beside the chat.
+  {
+    name: "tasks-panel",
+    query: "preview=tasks",
+    steps: async (page) => {
+      await page.getByTestId("task-pill").nth(1).click();
+      await page.getByTestId("task-panel").getByText("Prompt", { exact: true }).click();
+    },
+  },
+  {
+    name: "tasks-menu",
+    query: "preview=tasks-many",
+    steps: async (page) => {
+      await page.getByTestId("task-overflow").click();
+      await page.locator(".chat-task-menu").waitFor();
+    },
+  },
+  // Pages of the window with less, more or something wrong.
+  { name: "dashboard-empty", query: "preview=dashboard&case=empty" },
+  { name: "dashboard-busy", query: "preview=dashboard&case=busy" },
+  { name: "dashboard-live", query: "preview=dashboard&case=live" },
+  { name: "project-bare", query: "preview=project&case=bare&tab=settings" },
+  { name: "project-kept", query: "preview=project&kept" },
+  { name: "factory-none", query: "preview=factory&case=none" },
+  { name: "factory-two", query: "preview=factory&two" },
+  { name: "factory-routes-fail", query: "preview=settings&factory&page=factory&routes=fail" },
+  ...["none", "code", "nocapture", "unavailable"].map((kind) => ({
+    name: `accounts-${kind}`,
+    query: `preview=accounts&accounts=${kind}`,
+  })),
+  ...["exited", "omitted"].map((kind) => ({
+    name: `terminal-chat-${kind}`,
+    query: `preview=terminal-chat&case=${kind}`,
+  })),
+  { name: "terminal-agent", query: "preview=terminal-panel&agent=1" },
+  { name: "terminal-starting", query: "preview=terminal-panel&tabs=1&starting" },
+  ...["denied", "missing", "unsupported"].map((kind) => ({
+    name: `dictation-${kind}`,
+    query: `preview=dictation&case=${kind}`,
+    steps: dictate(),
+  })),
+  {
+    name: "dictation-running",
+    query: "preview=dictation",
+    steps: dictate("Hear words", "Pause", "Hear words"),
+  },
+  {
+    name: "dictation-draft",
+    query: `preview=dictation&draft=${encodeURIComponent("Look at the message box first.")}`,
+    steps: dictate("Hear words"),
+  },
+  // The panes beside a chat, in each state their setup and their running have.
+  ...[
+    "setup",
+    "offer",
+    "downloading",
+    "failed",
+    "slow",
+    "starting",
+    "live",
+    "stopped",
+    "phone",
+    "off",
+    "mac",
+    "mac-missing",
+    "iphone-starting",
+    "iphone",
+  ].map((state) => ({ name: `device-${state}`, query: `preview=device&state=${state}` })),
+  ...[
+    "none",
+    "web",
+    "unity",
+    "unreal",
+    "roblox",
+    "bevy",
+    "unsupported",
+    "looking",
+    "get",
+    "fetching",
+    "unpacking",
+    "fetch-failed",
+    "too-old",
+    "starting",
+    "running",
+    "frozen",
+    "agent",
+    "errors",
+    "ended",
+    "no-tools",
+    "remote",
+    "off",
+  ].map((state) => ({ name: `game-${state}`, query: `preview=game&state=${state}` })),
+  { name: "browser-full", query: "preview=browser&full=1" },
+  {
+    name: "git-changes",
+    query: "preview=git&changes&live",
+  },
+  { name: "git-plain-folder", query: "preview=git&non-git&live" },
+  // Dialogs and what they say at each of their ends.
+  {
+    name: "export-saved",
+    query: "preview=chat-dialogs&dialog=export",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Choose where to save", exact: true }).click();
+      await page.getByRole("button", { name: /^(Done|Try again)$/ }).waitFor();
+    },
+  },
+  {
+    name: "export-failed",
+    query: "preview=chat-dialogs&dialog=export&case=fail",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Choose where to save", exact: true }).click();
+      await page.getByRole("button", { name: /^(Done|Try again)$/ }).waitFor();
+    },
+  },
+  {
+    name: "debug-bundle",
+    query: "preview=chat-dialogs&dialog=debug",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Prepare preview", exact: true }).click();
+      await page.locator(".debug-bundle-text, .chat-export-error").first().waitFor();
+    },
+  },
+  {
+    name: "worktree-menu",
+    query: "preview=new-worktree",
+    steps: async (page) => {
+      await page.getByTestId("new-chat-worktree").locator("summary").click();
+      await page.locator(".new-chat-worktree-panel").waitFor();
+    },
+  },
+  {
+    name: "missing-recreate",
+    query: "preview=missing-worktree",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Recreate folder", exact: true }).click();
+      await page.getByRole("dialog", { name: "Recreate the deleted folder?" }).waitFor();
+    },
+  },
+  ...["-worktrees", "-macos", "&case=fail"].map((kind) => ({
+    name: `delete-data${kind.replace("&case=", "-")}`,
+    query: `preview=delete-data${kind}`,
+  })),
+  ...["per-agent", "conflict", "drift", "large", "review", "recovery"].map((kind) => ({
+    name: `instructions-${kind}`,
+    query: `preview=instructions-${kind}`,
+  })),
+  ...["busy", "unsaved"].map((kind) => ({
+    name: `profiles-${kind}`,
+    query: `preview=profiles&case=${kind}`,
+  })),
+  // An update as it is offered, and what each case comes to once its button is pressed.
+  ...Object.entries({
+    available: null,
+    ready: null,
+    downloading: (panel) => panel.getByRole("progressbar", { name: "Update download" }),
+    newer: (panel) => panel.getByRole("heading", { name: "Ghost 0.1.1573" }),
+    busy: (panel) => panel.getByText("Finishing a commit in “Site”."),
+    kept: (panel) => panel.getByRole("button", { name: "Install and restart" }),
+    unsaved: (panel) => panel.getByRole("button", { name: "Restart Ghost" }),
+    fail: (panel) => panel.getByRole("alert"),
+  }).map(([kind, comes]) => ({
+    name: `update-${kind}`,
+    query: `preview=agent-updates&app-update=${kind === "downloading" ? "available" : kind}`,
+    steps: async (page) => {
+      await page.locator(".app-update > summary").click();
+      if (!comes) return;
+      const panel = page.getByRole("region", { name: "Update Ghost" });
+      await panel.getByRole("button", { name: "Update and restart", exact: true }).click();
+      await comes(panel).waitFor();
+    },
+  })),
+  { name: "agent-updates-legal", query: "preview=agent-updates&legal=new" },
+  // One tool page of Settings with its tool off, a search that finds nothing, and a waiting page.
+  { name: "settings-voice-missing", query: "preview=settings&page=voice&speech=missing" },
+  { name: "settings-voice-larger", query: "preview=settings&page=voice&larger=downloaded" },
+  { name: "settings-browser-off", query: "preview=settings&page=browser&media=off" },
+  { name: "settings-unsigned", query: "preview=settings&page=about&unsigned" },
+  { name: "settings-memory-folder", query: "preview=settings&page=memory&scope=folder" },
+  { name: "settings-waiting", query: "preview=settings&page=agents&late=600000" },
+  { name: "scenes", query: "preview=scenes", tall: true },
+  { name: "agent-windows", query: "preview=agent-windows&agent=claude" },
+  { name: "agent-windows-hermes", query: "preview=agent-windows&agent=hermes" },
+  // Parts with a page of their own.
+  ...["normal", "stale", "missing"].map((kind) => ({
+    name: `agent-installations-${kind}`,
+    page: "/scripts/fixtures/agent-installations.html",
+    query: `case=${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Choose executable" }).click();
+      await page.getByRole("radio").nth(2).waitFor();
+      if (kind !== "stale") return;
+      await page.getByRole("radio").nth(1).check();
+      await page.getByRole("button", { name: "Use this executable" }).click();
+      await page.getByRole("alert").waitFor();
+    },
+  })),
+  { name: "chat-auth", page: "/scripts/fixtures/chat-auth.html", query: "status" },
+  ...["waits", "refused"].map((kind) => ({
+    name: `chat-auth-${kind}`,
+    page: "/scripts/fixtures/chat-auth.html",
+    query: `status&${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      const ends = kind === "waits" ? "passed" : "failed";
+      await page.locator(`dialog[data-outcome="${ends}"]`).waitFor({ timeout: 15_000 });
+    },
+  })),
+  { name: "error-screen", page: "/scripts/fixtures/diagnostics.html", query: "view=error" },
+  { name: "folder-resolution", page: "/scripts/fixtures/folder-resolution.html" },
+  ...["normal", "stale", "refresh"].map((kind) => ({
+    name: `folder-resolution-${kind}`,
+    page: "/scripts/fixtures/folder-resolution.html",
+    query: `case=${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Search for repository" }).click();
+      await page.getByRole("button", { name: "C:\\Code\\project", exact: true }).click();
+      const use = page.getByRole("button", { name: "Use on this device" });
+      await use.waitFor();
+      if (kind === "normal") return;
+      await use.click();
+      await page.getByRole("alert").waitFor();
+    },
+  })),
+  ...["", "normal", "uncertain", "reopen", "refresh"].map((kind) => ({
+    name: `repository-publication${kind && `-${kind}`}`,
+    page: "/scripts/fixtures/repository-publication.html",
+    query: `case=${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Publish to GitHub" }).click();
+      const name = page.getByRole("textbox", { name: "Repository name" });
+      await name.waitFor();
+      if (!kind) return;
+      const again = kind === "reopen";
+      if (!again) await name.fill("project");
+      await page
+        .getByRole("button", { name: `Review ${again ? "saved " : ""}publication`, exact: true })
+        .click();
+      const confirm = page.getByRole("button", {
+        name: again ? "Finish reviewed publication" : "Create private repository",
+      });
+      await confirm.waitFor();
+      if (kind === "normal" || again) return;
+      await confirm.click();
+      await page.getByRole("status").waitFor();
+      if (kind === "refresh") await page.getByRole("alert").waitFor();
+    },
+  })),
+  ...["cancel", "stale", "restore", "empty"].map((kind) => ({
+    name: `workspace-removal-${kind}`,
+    page: "/scripts/fixtures/workspace-removal.html",
+    query: `case=${kind}`,
+    steps: async (page) => {
+      if (kind !== "stale") return;
+      await page.getByRole("button", { name: "Remove project", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+    },
+  })),
+  // Installing an agent: what it will run, the installer at work, and each way it ends.
+  ...["", "running", "ready", "undetected", "failed"].map((kind) => ({
+    name: `setup-actions${kind && `-${kind}`}`,
+    page: "/setup-actions.html",
+    query: ["ready", "undetected", "failed"].includes(kind) ? `ends=${kind}` : "",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Review installation" }).click();
+      const start = page.getByRole("button", { name: "Start installation" });
+      await start.waitFor();
+      if (!kind) return;
+      await start.click();
+      await page
+        .locator(kind === "running" ? ".terminal-sheet .xterm" : ".terminal-sheet[data-outcome]")
+        .waitFor();
+    },
+  })),
+  { name: "sidebar-footer", page: "/scripts/fixtures/sidebar-footer.html", query: "remote=on" },
+];
+
+/** Where a surface stands on a preview server, in Ghost Light or Ghost Dark. */
+export const address = (origin, { page = "/", query }, theme) =>
+  `${origin}${page}?${[query, `theme=${theme}`].filter(Boolean).join("&")}`;
+
+/**
+ * Waits until the app has drawn something, in its root or, a dialog alone, beside it. A page that
+ * does not take the look its address names would be looked at in the wrong one, so that is a fault.
+ */
+export const shown = async (page, theme) => {
+  await page.waitForFunction(() => document.querySelector("#root > *, dialog[open]"));
+  const look = await page.evaluate(() => document.documentElement.dataset.theme);
+  if (look !== theme) throw new Error(`asked for in ${theme}, and stands in ${look ?? "none"}`);
+};
+
+/**
+ * Sheets fade in and controls settle their colours: wait for every finite animation, but never for
+ * long, since a surface that keeps one running is still worth a look.
+ */
+export const settle = async (page) => {
+  await page.evaluate(() => document.fonts.ready);
+  await page
+    .waitForFunction(
+      () =>
+        document
+          .getAnimations()
+          .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
+      null,
+      { timeout: 4000 },
+    )
+    .catch(() => {});
+  await page.waitForTimeout(250);
+};

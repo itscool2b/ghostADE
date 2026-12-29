@@ -45,7 +45,6 @@
   overflow: auto;
   border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-family: inherit;
   font-size: var(--g-text-meta);

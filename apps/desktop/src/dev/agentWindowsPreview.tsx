@@ -21,11 +21,7 @@ import type {
   WorkspaceSnapshot,
 } from "../bindings";
 import { ChatsScreen } from "../components/chat/ChatsScreen";
-import {
-  getAppearancePreference,
-  getTextSizePreference,
-  getThemePreference,
-} from "../lib/appearance";
+import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { AppStore } from "../lib/chat/appStore";
 import {
   attachResult,
@@ -599,7 +595,6 @@ const preferences: SetupSnapshot = {
     step: "project",
     motion: "full",
     appearance: getAppearancePreference(),
-    theme: getThemePreference(),
     text_size: getTextSizePreference(),
     completed: true,
     first_project_id: "cadence",
@@ -650,7 +645,7 @@ function AgentWindow() {
       setup={setup}
       openChatRequest={request}
       onSettings={() => {}}
-      onTheme={() => {}}
+      onAppearance={() => {}}
       onAutomations={() => {}}
       onCustomize={() => {}}
       onDiagnostics={() => {}}

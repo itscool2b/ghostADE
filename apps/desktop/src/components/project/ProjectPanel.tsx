@@ -22,6 +22,7 @@ import type { Transport } from "../../lib/chat/transport";
 import { stateLine } from "../../lib/dashboard";
 import { errorMessage } from "../../lib/errors";
 import { formatCount } from "../../lib/format";
+import { useClock } from "../../lib/hooks";
 import { agentLabel } from "../../lib/lineEdits";
 import { ago } from "../../lib/plugins/format";
 import { projectTone } from "../../lib/projectColors";
@@ -44,7 +45,7 @@ import type { ProjectTab } from "../../lib/projectTabs";
 import type { WorkspaceStore } from "../../lib/workspace";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { ChatDrawing, SearchDrawing } from "../art/Drawings";
-import { useClock } from "../chat/BackgroundTasks";
+import { Kept } from "../Kept";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
 import { panelId, Tabs, tabId } from "../Tabs";
@@ -200,7 +201,7 @@ export function ProjectPanel({
   const chats = projectChats(project.id, organization, listed, overview).filter(
     (entry) => entry.archived || members?.get(entry.chat.id)?.role !== "worker",
   );
-  const now = useClock(true);
+  const now = useClock(true, 30_000);
   const live = chats.filter((entry) => !entry.archived);
   const summary =
     overview === null
@@ -301,7 +302,7 @@ export function ProjectPanel({
         />
       ) : null}
       {/* Kept while other tabs show, so a half-typed variable survives a look at the chats. */}
-      <div hidden={tab !== "Variables"}>
+      <Kept away={tab !== "Variables"}>
         <VariablesTab
           projectId={project.id}
           projectName={project.name}
@@ -309,9 +310,9 @@ export function ProjectPanel({
           onCount={setEnvCount}
           onDirty={onVariablesDirty}
         />
-      </div>
+      </Kept>
       {settingsOpened ? (
-        <div hidden={tab !== "Settings"}>
+        <Kept away={tab !== "Settings"}>
           <ProjectSettingsTab
             project={project}
             store={workspace}
@@ -326,7 +327,7 @@ export function ProjectPanel({
             }
             onDirty={onSettingsDirty}
           />
-        </div>
+        </Kept>
       ) : null}
     </OverlayPanel>
   );

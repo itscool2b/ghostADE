@@ -346,13 +346,10 @@ export function TerminalSheet({
       const resize = term.onResize(({ rows, cols }) => {
         void connection.resize({ rows, cols });
       });
-      const observer = new ResizeObserver(view.fit);
-      observer.observe(element);
-      view.fit();
+      view.follow();
       setReady(true);
       cleanup = () => {
         void connection.close();
-        observer.disconnect();
         textInput.dispose();
         binaryInput.dispose();
         resize.dispose();

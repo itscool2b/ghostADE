@@ -65,7 +65,6 @@ import {
 import { diagnosticText, failureReason } from "../../../desktop/src/lib/chat/stepText";
 import { groupResult, toolPhrase, toolsSummary } from "../../../desktop/src/lib/chat/toolWords";
 import {
-  outcome,
   type PermissionItem,
   type QuestionItem,
   type RenderedItem,
@@ -96,11 +95,10 @@ import { keptLook, LOOK_SCRIPT } from "../remote/lastLook";
 import { takePairingLink } from "../remote/link";
 import { Markdown } from "../remote/markdown";
 import { type Draft, draftFor } from "../remote/messages";
+import { Notice } from "../remote/notice";
 import { ChatPickers } from "../remote/pickers";
 import { Sheet } from "../remote/sheet";
 import { keepsPairings, loadHosts, type SavedHost } from "../remote/storage";
-// The desktop's themes (Ghost's colorways and one per agent): the page wears its computer's.
-import "@ghost/ui/themes.css";
 import "../styles/remote.css";
 
 export const meta = () => [
@@ -117,8 +115,8 @@ function relayOrigin(): string {
   return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 }
 
-/** Before a computer is paired: Ghost's own theme, as light or as dark as the phone is. */
-const DEFAULT_LOOK: Look = { theme: "aura", appearance: "system" };
+/** Until a computer has said how it looks, the page follows the phone, as the rest of the site does. */
+const DEFAULT_LOOK: Look = { appearance: "system" };
 
 /**
  * What the page wears: its computer's look. Until the pairings are read it is the look the page
@@ -137,15 +135,14 @@ function paintBars() {
 }
 
 /**
- * Puts the computer's theme on the page: its palette, its appearance (the system's when it follows
- * the system, followed live), and the browser's own bars in the ground of the screen in front.
+ * Puts the computer's look on the page: light or dark (the phone's own when the computer follows its
+ * system, followed live), and the browser's own bars in the ground of the screen in front.
  */
-function useLook({ theme, appearance }: Look, screen: string) {
+function useLook({ appearance }: Look, screen: string) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const query = window.matchMedia("(prefers-color-scheme: light)");
     const apply = () => {
-      root.dataset.palette = theme;
       root.dataset.theme =
         appearance === "system" ? (query.matches ? "light" : "dark") : appearance;
       paintBars();
@@ -153,13 +150,12 @@ function useLook({ theme, appearance }: Look, screen: string) {
     apply();
     query.addEventListener("change", apply);
     return () => query.removeEventListener("change", apply);
-  }, [theme, appearance]);
+  }, [appearance]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another screen has another ground.
   useLayoutEffect(paintBars, [screen]);
   useEffect(
     () => () => {
-      // Leaving the page gives the site its own appearance back.
-      delete document.documentElement.dataset.palette;
+      // Leaving the page gives the site its own appearance back: the phone's (root.tsx).
       delete document.documentElement.dataset.theme;
     },
     [],
@@ -496,7 +492,7 @@ function Centered({
         <Wordmark size={17} />
       </a>
       <div className="remote-said">
-        <div className="remote-art" data-boil-host="">
+        <div className="remote-art">
           {drawing ?? <Ghost className="remote-art-ghost" look mood="wait" />}
         </div>
         <h1 className="g-statement">{title}</h1>
@@ -723,29 +719,33 @@ function ListScreen({
           />
         )}
         {error ? (
-          <p className="g-notice" data-tone="danger" role="alert">
+          <Notice tone="danger" role="alert">
             {error}
-          </p>
+          </Notice>
         ) : null}
         {state.phase.name === "away" ? (
-          <p className="g-notice" data-tone="warning">
+          <Notice
+            tone="warning"
+            action={
+              <button
+                type="button"
+                className="g-button g-button-ghost g-button-44"
+                onClick={() => client.wake()}
+              >
+                Reconnect
+              </button>
+            }
+          >
             {state.held === "signed_out"
               ? "Ghost on your computer is not signed in to its Ghost account. Sign in there, under Settings, Remote access. This page connects by itself once it is."
               : state.held === "paused"
                 ? "This device is paused: the computer's Ghost account is over its plan's limit. Remove a connection there, under Settings, Remote access, and this page connects by itself."
                 : "Your computer is not answering. Check that Ghost is open, awake and online. This page reconnects automatically."}
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-44"
-              onClick={() => client.wake()}
-            >
-              Reconnect
-            </button>
-          </p>
+          </Notice>
         ) : null}
         {overview && matches.length === 0 ? (
           search ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">No matching chats</strong>
               <button
@@ -757,13 +757,13 @@ function ListScreen({
               </button>
             </div>
           ) : folders.length > 0 ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">No chats yet</strong>
               <p>Start one with New chat.</p>
             </div>
           ) : (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <FolderDrawing />
               <strong className="g-empty-title">No projects yet</strong>
               <p>Add one in Ghost on your computer.</p>
@@ -1414,7 +1414,7 @@ function ChatBody({
             </button>
           ) : null}
           {segments.length === 0 && chat.snapshot.queue.length === 0 && !working ? (
-            <div className="g-empty" data-boil-host="">
+            <div className="g-empty">
               <ChatDrawing />
               <strong className="g-empty-title">Nothing here yet</strong>
               <p>Send a message.</p>
@@ -1441,32 +1441,42 @@ function ChatBody({
           ))}
           {working ? <WorkingLine segment={segments.at(-1)} /> : null}
           {!ready && (
-            <p role="status" className="g-notice" data-tone="warning">
+            <Notice
+              tone="warning"
+              role="status"
+              action={
+                <button
+                  type="button"
+                  className="g-button g-button-ghost g-button-44"
+                  onClick={() => client.wake()}
+                >
+                  Reconnect
+                </button>
+              }
+            >
               Waiting for the computer. Your draft will stay here.
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-44"
-                onClick={() => client.wake()}
-              >
-                Reconnect
-              </button>
-            </p>
+            </Notice>
           )}
           {error && (
-            <p className="g-notice" data-tone="danger" role="alert">
+            <Notice
+              tone="danger"
+              role="alert"
+              action={
+                <button
+                  type="button"
+                  className="g-button g-button-ghost g-button-44"
+                  disabled={!ready}
+                  onClick={() => {
+                    onError("");
+                    void client.follow(chat.id);
+                  }}
+                >
+                  Refresh chat
+                </button>
+              }
+            >
               {error}
-              <button
-                type="button"
-                className="g-button g-button-ghost g-button-44"
-                disabled={!ready}
-                onClick={() => {
-                  onError("");
-                  void client.follow(chat.id);
-                }}
-              >
-                Refresh chat
-              </button>
-            </p>
+            </Notice>
           )}
         </div>
       </div>
@@ -1713,7 +1723,7 @@ const Turn = memo(function Turn(props: TurnProps) {
         }
         case "error":
           rows.push(
-            <div key={item.key} className="remote-failure g-notice" data-tone="danger">
+            <Notice key={item.key} tone="danger" className="remote-failure">
               <strong>{diagnosticText(item.message)}</strong>
               {item.detail && (
                 <details>
@@ -1722,7 +1732,7 @@ const Turn = memo(function Turn(props: TurnProps) {
                 </details>
               )}
               {item.recoverable && <p>Check the last message before trying again.</p>}
-            </div>,
+            </Notice>,
           );
           break;
         case "notice":
@@ -1975,7 +1985,6 @@ function PermissionCard({
         <span>
           {permissionResolutionLabel(resolution, options)} · {words}
         </span>
-        <Shield as={outcome(item)} />
       </>
     );
     return held.length > 0 || partly ? (
@@ -2061,7 +2070,6 @@ function QuestionCard({
           <span>
             {words} · {title}
           </span>
-          <Asked />
         </summary>
         {over === null ? null : (
           <p className="remote-answered-over">
@@ -2577,9 +2585,9 @@ function Composer({
       }}
     >
       {error && (
-        <p className="g-notice" data-tone="danger" role="alert">
+        <Notice tone="danger" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
       <div className="remote-composer-box">
         <PhotoStrip draft={draft} value={value} />
@@ -2733,39 +2741,6 @@ function Plus() {
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/** What became of a request, in the place of a step's chevron: allowed, refused, or closed unanswered. */
-function Shield({ as }: { readonly as: ReturnType<typeof outcome> }) {
-  const mark = { allowed: "M5.9 8l1.5 1.5 2.7-3", refused: "M6.4 6.4l3.2 3.2m0-3.2-3.2 3.2" };
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d={`M8 14.2c3-1 5-2.8 5-6V4.1C11.2 4 9.5 3 8 1.8 6.5 3 4.8 4 3 4.1v4.1c0 3.2 2 5 5 6Z${as === "closed" ? "" : mark[as]}`}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** A question in a bubble, as the desktop marks one that no longer waits. */
-function Asked() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-      <path
-        d="M5.1 12.8a5.9 5.9 0 1 0-2.2-2.2L2 13.7ZM6.3 6.1a1.8 1.8 0 0 1 3.5.5c0 1.2-1.8 1.7-1.8 1.7M8 10.5h.01"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </svg>
   );

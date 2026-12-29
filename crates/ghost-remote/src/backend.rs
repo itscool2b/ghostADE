@@ -325,7 +325,7 @@ pub trait Backend: Send + Sync + 'static {
     /// a bot's token was accepted under. So however a switch of workspace and the service's own
     /// rescoping interleave, what was accepted for one workspace is never served another's chats.
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend>;
-    /// How the desktop looks now, for a page to wear the same theme. It carries no chat or
+    /// How the desktop looks now, for a page to be light or dark with it. It carries no chat or
     /// workspace content, so it is read once per session, before the browser has proved anything.
     fn look(&self) -> Option<Look> {
         None

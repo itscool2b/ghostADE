@@ -1226,6 +1226,64 @@ describe("turns and the transcript", () => {
     expect(html.indexOf("Load earlier")).toBeLessThan(html.indexOf("Earlier part of this turn"));
   });
 
+  it("keeps an empty chat as it is whatever its agent does, until words are on their way", async () => {
+    const draw = async (snapshot: Parameters<typeof stateWith>[1]) =>
+      renderToStaticMarkup(
+        <Transcript
+          state={await stateWith(historyPage("c1", []), snapshot)}
+          live={true}
+          actions={ACTIONS}
+          onLoadEarlier={noop}
+        />,
+      );
+    const queued = (held: boolean) => [
+      { prompt_id: "p1", preview: "First", held, created_at: 1, origin: "person" as const },
+    ];
+    const still = await draw({ session: sessionInfo({ status: "stopped" }) });
+    expect(still).toContain("Nothing here yet. Send a message to start.");
+    for (const status of [
+      "starting",
+      "ready",
+      "cancelling",
+      "stopping",
+      "failed",
+      "auth_required",
+    ] as const)
+      expect(await draw({ session: sessionInfo({ status }) }), status).toBe(still);
+    // A message that waits for the person changes nothing either.
+    expect(await draw({ session: sessionInfo({ status: "stopped" }), queue: queued(true) })).toBe(
+      still,
+    );
+    const waiting = await draw({
+      session: sessionInfo({ status: "starting" }),
+      queue: queued(false),
+    });
+    expect(waiting).not.toContain("Nothing here yet");
+    expect(waiting).toContain("<span>Starting session</span>");
+  });
+
+  it("says nothing at the end of a chat whose agent only starts or stops", async () => {
+    const page = historyPage(
+      "c1",
+      items(
+        numbered([
+          ["t1", ev.turnStarted("t1")],
+          ["t1", ev.message("t1.m1", "Done.")],
+          ["t1", ev.turnEnded("t1")],
+        ]),
+      ),
+    );
+    for (const status of ["starting", "ready", "cancelling", "stopping", "running"] as const) {
+      const state = await stateWith(page, { session: sessionInfo({ status }) });
+      expect(
+        renderToStaticMarkup(
+          <Transcript state={state} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+        ),
+        status,
+      ).not.toContain('class="chat-now"');
+    }
+  });
+
   it("shows an attachment-only sending message without inventing a text preview", async () => {
     const state = await stateWith(historyPage("c1", []), {
       session: sessionInfo({
@@ -1329,8 +1387,8 @@ describe("turns and the transcript", () => {
         (match) => match[1],
       ),
     ).toEqual(["3", "1"]);
-    // A stretch leads with its kinds, as their icons.
-    expect(html).toContain('class="chat-tool-group-kinds"');
+    // A stretch leads with the icon of what it did first.
+    expect(html).toMatch(/data-testid="tool-group"[^>]*><span class="chat-lead"><svg/);
     // A single call reads as its own line, past tense once done; settled stretches stay closed.
     expect(html).toMatch(
       /class="chat-tool-verb">Ran<\/span> <span class="chat-tool-object" data-literal="">pnpm test</,
@@ -1528,8 +1586,8 @@ describe("the banners", () => {
     expect(renderToStaticMarkup(<Banners storage={null} legal={null} />)).toBe("");
   });
 
-  it("show the database repair notice until the shell confirms its dismissal", () => {
-    const message = "Your database was damaged, so Ghost rebuilt it.";
+  it("show the repair notice until the shell confirms its dismissal", () => {
+    const message = "Your saved data was damaged, so Ghost rebuilt it.";
     const shown = renderToStaticMarkup(
       <RecoveryBannerView
         message={message}
@@ -1548,13 +1606,13 @@ describe("the banners", () => {
         message={message}
         state={{
           status: "shown",
-          problem: "Could not dismiss the notice: the database is closed.",
+          problem: "Could not dismiss the notice: Ghost's storage is closed.",
         }}
         onDismiss={noop}
       />,
     );
     expect(failed).toContain('role="alert"');
-    expect(failed).toContain("the database is closed.");
+    expect(failed).toContain("Ghost's storage is closed.".replaceAll("'", "&#x27;"));
     expect(
       renderToStaticMarkup(
         <RecoveryBannerView message={message} state={{ status: "dismissed" }} onDismiss={noop} />,
@@ -1585,14 +1643,14 @@ describe("the banners", () => {
       unsaved_bytes: 9,
     };
     const floating = renderToStaticMarkup(<Banners storage={paused} />);
-    expect(floating).toContain("database is busy");
+    expect(floating).toContain("Another program is using");
     expect(buttons(floating)).toEqual([]);
     expect(renderToStaticMarkup(<Banners storage={null} />)).toBe("");
     const items = noticeItems({
       storage: paused,
       env: { state: { state: "fallback", reason: "no PATH" }, removed: [] },
       onRetryEnv: noop,
-      recoveryNotice: "Ghost repaired its database; the damaged copy is kept.",
+      recoveryNotice: "Ghost repaired your saved data; the damaged copy is kept.",
       onRecoveryDismissed: noop,
       notices: [
         "Ghost stopped 1 agent process left running by an earlier session that ended unexpectedly.",
@@ -1609,7 +1667,7 @@ describe("the banners", () => {
       ],
     ]);
     const panel = renderToStaticMarkup(<ul>{items.map((item) => item.node)}</ul>);
-    expect(panel).toContain("database is busy");
+    expect(panel).toContain("Another program is using");
     expect(panel).toContain("(no PATH)");
     expect(panel).toContain("Ghost stopped 1 agent process");
     expect(buttons(panel).map((b) => b.label)).toEqual(["Retry", "Dismiss", "Dismiss"]);

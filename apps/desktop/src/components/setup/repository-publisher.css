@@ -56,14 +56,14 @@
 
 .repository-publisher ul {
   padding-left: var(--g-space-20);
-  list-style: square;
+  list-style: disc;
 }
 
 .repository-publisher li::marker {
   color: var(--g-fg-3);
 }
 
-.repository-publisher li + li {
+.repository-publisher li:where(:not(:first-child)) {
   margin-top: var(--g-space-4);
 }
 

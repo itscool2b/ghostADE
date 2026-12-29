@@ -85,23 +85,63 @@ const unsubscribed = () => () => {};
 /** The longest wait for a closing animation that never reports its end. */
 const EXIT_TIMEOUT = 1500;
 
+/**
+ * Ends a recording once its place is out of sight, and keeps its words: `away` (another page is
+ * in front, or something stands where the recording was made), a hidden window, or the place gone
+ * altogether. The microphone never stays open unseen, and nothing said is lost.
+ */
+export function useLeaving(controller: DictationController | null, away: boolean): void {
+  useEffect(() => {
+    if (!controller) return;
+    controller.activate();
+    return () => controller.leave();
+  }, [controller]);
+  useEffect(() => {
+    if (away) controller?.leave();
+  }, [controller, away]);
+  useEffect(() => {
+    if (!controller) return;
+    const hide = () => {
+      if (document.hidden) controller.leave();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [controller]);
+}
+
+/**
+ * A recording as a view draws it: its stage and its words (`sameDictationView`). The level, the
+ * waveform and the time arrive 12 times a second and are drawn by their own parts alone, so they
+ * never render the view again.
+ */
+export function useDictationState(controller: DictationController | null): DictationState {
+  const shown = useRef<DictationState>(IDLE);
+  const view = useCallback(() => {
+    const next = controller?.getSnapshot() ?? IDLE;
+    if (!sameDictationView(shown.current, next)) shown.current = next;
+    return shown.current;
+  }, [controller]);
+  return useSyncExternalStore(controller?.subscribe ?? unsubscribed, view, view);
+}
+
 export function useDictation({
   api,
   input,
   text,
   setText,
-  disabled,
+  away,
 }: {
   readonly api: DictationApi | undefined;
   readonly input: RefObject<HTMLTextAreaElement | null>;
   readonly text: string;
   readonly setText: (value: (current: string) => string) => void;
-  readonly disabled: boolean;
+  /** The message box is out of sight (`useLeaving`). */
+  readonly away: boolean;
 }): DictationView | null {
   // The draft and its selection when dictation began: the words go there.
   const anchor = useRef({ text, start: text.length, end: text.length });
-  const latest = useRef({ text, setText, input });
-  latest.current = { text, setText, input };
+  const latest = useRef({ text, setText, input, away });
+  latest.current = { text, setText, input, away };
   const caret = useRef<number | null>(null);
   const serial = useRef(0);
   const [exit, setExit] = useState<Exit | null>(null);
@@ -111,27 +151,19 @@ export function useDictation({
           const { text: original, start, end } = anchor.current;
           const placed = placeDictation(latest.current.text, transcript, original, start, end);
           caret.current = placed.end;
+          // Words that settle out of sight just land: their sweep would play on coming back.
+          const quiet = prefersReducedMotion() || latest.current.away || document.hidden;
           // The words and their sweep arrive in one frame, so the ghost never blinks out.
           flushSync(() => {
             latest.current.setText(
               (current) => placeDictation(current, transcript, original, start, end).text,
             );
-            setExit(
-              prefersReducedMotion() ? null : { kind: "set", serial: ++serial.current, placed },
-            );
+            setExit(quiet ? null : { kind: "set", serial: ++serial.current, placed });
           });
         })
       : null,
   );
-  // The composer renders again only when the message box would change (`sameDictationView`): the
-  // level, the waveform and the time arrive 12 times a second and are drawn by the bar alone.
-  const shown = useRef<DictationState>(IDLE);
-  const view = useCallback(() => {
-    const next = controller?.getSnapshot() ?? IDLE;
-    if (!sameDictationView(shown.current, next)) shown.current = next;
-    return shown.current;
-  }, [controller]);
-  const state = useSyncExternalStore(controller?.subscribe ?? unsubscribed, view, view);
+  const state = useDictationState(controller);
   const busy = dictationBusy(state);
   const open = state.state !== "idle";
   const settled = useCallback(() => setExit(null), []);
@@ -144,23 +176,12 @@ export function useDictation({
     void controller.cancel();
   }, [controller]);
 
+  useLeaving(controller, away);
   useEffect(() => {
     if (!controller) return;
-    controller.activate();
-    return () => {
-      controller.dispose();
-    };
-  }, [controller]);
-  useEffect(() => {
-    if (disabled && controller && dictationBusy(controller.getSnapshot())) cancel();
-  }, [controller, disabled, cancel]);
-  useEffect(() => {
-    if (!controller) return;
-    const hide = () => {
-      if (document.hidden && dictationBusy(controller.getSnapshot())) cancel();
-    };
     const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Out of sight, Escape belongs to what is in front, and the last words go on settling.
+      if (event.key !== "Escape" || latest.current.away) return;
       const current = controller.getSnapshot();
       if (current.state === "idle") return;
       event.preventDefault();
@@ -170,12 +191,8 @@ export function useDictation({
       if (current.state === "failed") controller.dismiss();
       else cancel();
     };
-    document.addEventListener("visibilitychange", hide);
     window.addEventListener("keydown", onEscape, true);
-    return () => {
-      document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("keydown", onEscape, true);
-    };
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, [controller, cancel]);
 
   // The bar closing would leave focus on nothing: the draft takes it back, the caret after the
@@ -442,8 +459,7 @@ export function Wave({
     let ratio = 1;
     let quietInk = "";
     let voicedInk = "";
-    // The last frame drawn at rest: nothing moves until the next report.
-    let settled = false;
+    let frame = 0;
     const colours = () => {
       const style = getComputedStyle(node);
       quietInk = style.color;
@@ -476,10 +492,16 @@ export function Wave({
       samples = recording.wave;
       tick = recording.tick;
       arrived = performance.now();
-      settled = false;
       colours();
       if (meter.current) meter.current.value = Math.round((samples.at(-1)?.level ?? 0) * 100) / 100;
       if (still) draw(1);
+      else if (!frame) frame = requestAnimationFrame(glide);
+    };
+    // One bar's glide to the left; at rest nothing runs until the next report.
+    const glide = (now: number) => {
+      const progress = Math.min(1, Math.max(0, now - arrived) / WAVE_TICK_MS);
+      draw(progress);
+      frame = progress === 1 ? 0 : requestAnimationFrame(glide);
     };
     const resize = () => {
       ratio = window.devicePixelRatio || 1;
@@ -495,16 +517,6 @@ export function Wave({
     const stop = source.subscribe(read);
     read();
     resize();
-    let frame = 0;
-    const loop = (now: number) => {
-      if (!settled) {
-        const progress = Math.min(1, (now - arrived) / WAVE_TICK_MS);
-        draw(progress);
-        settled = progress === 1;
-      }
-      frame = requestAnimationFrame(loop);
-    };
-    if (!still) frame = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
@@ -583,8 +595,8 @@ export function DictationGhost({
       <span className="dictation-words">
         {ghost.words.map((word, index) => (
           <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: a word is its place and its text; it keeps its node while both stay, so only new or changed words fade in.
-            key={`${index}:${word.text}`}
+            // biome-ignore lint/suspicious/noArrayIndexKey: a word is its place. One the engine hears differently changes where it stands; only a new place fades in, never every word after a revised one.
+            key={index}
             className="dictation-word"
             data-kind={word.kind}
             data-final={ghost.mode === "dissolve" && index === 0 ? "" : undefined}

@@ -1,3 +1,4 @@
+use super::closing::{Of, Unfinished, WorkKind};
 use super::*;
 use ghost_protocol::worktree_setup::{
     WorktreeSetup, WorktreeSetupAttempt, WorktreeSetupInput, WorktreeSetupState,
@@ -5,7 +6,12 @@ use ghost_protocol::worktree_setup::{
 
 pub struct WorktreeSetupLaunch {
     pub spec: ghost_process::SpawnSpec,
+    /// Holds the worktree until the command and all it started are gone.
     pub guard: Box<dyn Send + Sync>,
+    /// Ghost waits for the command, and for what became of it to be saved, before it closes. Apart
+    /// from `guard`: when nobody can say whether all of the command ended, the worktree stays held,
+    /// and Ghost still closes.
+    pub work: Arc<Unfinished>,
     pub completion: Option<oneshot::Sender<Result<(), String>>>,
 }
 
@@ -139,6 +145,7 @@ impl SessionManager {
         chat_id: &str,
         token: &str,
     ) -> Result<ghost_protocol::worktree_setup::WorktreeSetupResult, SessionError> {
+        let work = self.begin(WorkKind::Setup, Of::Chat(chat_id.to_owned()))?;
         let service = self.worktrees()?;
         let _organization = self.hold_setup_folders(&service, chat_id, token).await?;
         let current = self
@@ -175,7 +182,7 @@ impl SessionManager {
                 .setup_folders(chat_id, token)
                 .map_err(|error| SessionError::Organization(error.to_string()))?;
             // Copying setup files only adds missing files: a chat there waits, nothing stops.
-            let reservations = self.hold_quiet(folders).await?;
+            let reservations = self.hold_quiet(&work, folders).await?;
             let value = service
                 .setup_apply(chat_id, token)
                 .await
@@ -230,6 +237,7 @@ impl SessionManager {
         chat_id: &str,
         token: &str,
     ) -> Result<WorktreeSetupLaunch, SessionError> {
+        let work = Arc::new(self.begin(WorkKind::Setup, Of::Chat(chat_id.to_owned()))?);
         let service = self.worktrees()?;
         let _organization = self.hold_setup_folders(&service, chat_id, token).await?;
         let attempt = self
@@ -264,11 +272,13 @@ impl SessionManager {
             let (completion, finished) = oneshot::channel::<Result<(), String>>();
             let manager = self.clone();
             let chat_id = chat_id.to_owned();
+            let work = Arc::clone(&work);
             self.deps().rt.spawn(async move {
                 let result = finished.await.unwrap_or_else(|_| Err("Setup could not start or its terminal closed before completion. Retry setup.".into()));
                 let succeeded = result.is_ok();
                 let detail = result.err();
                 let saved = manager.set_setup_attempt(&chat_id,Some(running.generation),if succeeded {WorktreeSetupState::Succeeded}else{WorktreeSetupState::Failed},detail).await;
+                drop(work);
                 if succeeded && matches!(saved,Ok(Some(_))) && manager.existing_actor(&chat_id).is_none() {
                     let _ = manager.start(&chat_id,false).await;
                 }
@@ -282,7 +292,7 @@ impl SessionManager {
             let folders = service
                 .setup_folders(chat_id, token)
                 .map_err(|error| SessionError::Organization(error.to_string()))?;
-            let reservations = self.reserve_setup_folders(folders, chat_id).await?;
+            let reservations = self.reserve_setup_folders(&work, folders, chat_id).await?;
             let mut spec = service
                 .setup_command(chat_id, token)
                 .await
@@ -298,6 +308,7 @@ impl SessionManager {
             Ok((spec, reservations)) => Ok(WorktreeSetupLaunch {
                 spec,
                 guard: Box::new(reservations),
+                work,
                 completion,
             }),
             Err(error) => {

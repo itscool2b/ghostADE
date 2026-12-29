@@ -611,10 +611,14 @@ impl Op {
     }
 }
 
-/// How the desktop looks, so a paired page wears the same theme: the theme's saved name (one of
-/// `ghost_core::onboarding::ThemePreference`'s, such as `claude` or `oh_my_pi`) and the
-/// appearance (`system`, `light` or `dark`). A page checks both against the names it knows and
-/// falls back to its own default for anything else.
+/// The theme every computer names since Ghost 0.31, which is light or dark and has no others. A
+/// page or an app from before it knows sixteen by name, this one as Ghost's own, and drops the whole
+/// look when it is told none.
+pub const THEME: &str = "aura";
+
+/// How the desktop looks, so a paired page wears the same: the appearance (`system`, `light` or
+/// `dark`), beside [`THEME`]. A page checks both against the names it knows and falls back to its
+/// own default for anything else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Look {
     pub theme: String,
@@ -1055,8 +1059,7 @@ pub enum Event<'a> {
         host_name: &'a str,
         paired: bool,
         features: &'a [&'a str],
-        /// The desktop's theme and appearance; absent from older desktops and from a backend that
-        /// does not say.
+        /// How the desktop looks; absent from older desktops and from a backend that does not say.
         #[serde(skip_serializing_if = "Option::is_none")]
         look: Option<&'a Look>,
         /// The website this computer pairs through (`https://onghost.dev`), so the iPhone app
@@ -1480,7 +1483,7 @@ mod tests {
             r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
         );
         let look = Look {
-            theme: "claude".into(),
+            theme: THEME.into(),
             appearance: "system".into(),
         };
         assert_eq!(
@@ -1493,7 +1496,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"claude","appearance":"system"}}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"}}"#
         );
         // The app's names its features, the site and whether notifications go.
         assert_eq!(
@@ -1506,7 +1509,7 @@ mod tests {
                 notifications: Some(true),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"claude","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),

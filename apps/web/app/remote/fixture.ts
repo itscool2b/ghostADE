@@ -1,7 +1,7 @@
 /**
  * A stand-in for a paired computer, so the remote page can be looked at in development without
- * one: `/remote?fixture` on the development server, with `&theme=` (one of the desktop's themes),
- * `&appearance=light|dark`, and `&view=` for a state other than the list: `empty` (no chats yet),
+ * one: `/remote?fixture` on the development server, with `&appearance=light|dark` (the computer's
+ * look; else it follows the phone), and `&view=` for a state other than the list: `empty` (no chats yet),
  * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
  * waits on a permission), `chat-questions` (one that waits on a question; `&ask=plan` and
  * `&ask=confirm` on one of several paragraphs, `&ask=several` on two at once, one of them without
@@ -632,10 +632,10 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     opening: null,
     chat: open,
     features: ["pickers", "attachments", "chat_images_v1", "chat_accounts_v1", "message_ids_v1"],
-    look: {
-      theme: search.get("theme") ?? "aura",
-      appearance: appearance === "light" || appearance === "dark" ? appearance : "system",
-    },
+    look:
+      view === "unpaired"
+        ? null
+        : { appearance: appearance === "light" || appearance === "dark" ? appearance : "system" },
   };
   const refuse = async (): Promise<never> => {
     throw new Error("This is a fixture: no computer is connected.");

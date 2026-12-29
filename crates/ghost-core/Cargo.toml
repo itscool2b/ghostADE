@@ -78,6 +78,8 @@ windows-sys = { version = "0.61.2", features = [
 # compile, lint and run ghost-drivers' replay harness and its tests.
 ghost-drivers = { workspace = true, features = ["testing", "replay"] }
 ghost-process = { workspace = true, features = ["testing"] }
+# SQLite's own count of the work a statement does, so a bound on it holds on every machine.
+rusqlite = { workspace = true, features = ["trace"] }
 tempfile.workspace = true
 # Paused time makes idle eviction, flush timers and stop deadlines deterministic.
 tokio = { workspace = true, features = ["test-util"] }

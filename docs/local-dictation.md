@@ -26,19 +26,31 @@ focus, so Enter finishes; Enter in the message box finishes too, and Esc cancels
 
 While the microphone listens, the words heard so far appear at the cursor as ghost text, lighter
 than the draft. Phrases already settled, and words two passes agreed on, are fg-2; words still
-forming are fg-3 and may change. The theme's mark is the caret, and an empty draft reads
+forming are fg-3 and may change. The caret is the ghost's blue, and an empty draft reads
 "Listening". The message box is read-only meanwhile, and the ghost draws the draft itself with the
 box's own metrics, so dictated words sit exactly where they will land.
 
 - **Finish** closes the microphone. The last phrase settles, the final text goes into the draft at
   the selection captured when dictation began (or at the end, if the draft changed since), and one
-  sweep sets it in ink, its leading edge in the theme's mark. The caret follows the new words.
+  sweep sets it in ink, its leading edge in the ghost's blue. The caret follows the new words.
 - **Cancel** (or Esc) dissolves the words, newest first, and the draft is as it was.
 - **Failures** show inside the bar, with Try again where it can help. If the microphone stops
   mid-recording, the words already heard stay in the draft and the bar says so. Recording with no
   speech says to check the microphone. Typing in the draft closes a failure.
 
-Closing the chat, hiding the window, switching profiles or quitting cancels a recording. Reduced
+Only Cancel and Esc give up what was said. Everything else that ends a recording keeps it: opening
+another chat or Settings, a question or a permission that takes the message box's place, hiding or
+closing the window, switching profiles, an update, quitting. The microphone closes as with Finish,
+and the last words settle into that chat's draft, whether it is still on screen or not; drafts are
+saved only after that (`settleDictation`). A recording that is stopped from outside, or whose last
+pass takes longer than a second and a half while Ghost quits, keeps the words already shown. What
+only holds a message back (the agent starting, a setting being saved) never touches a recording.
+One recording runs at a time: starting one finishes the other, and its words stay where they were
+said. The canvas follows the same rule: closing it while you talk puts the drawing and what you
+said in your message.
+
+Words stand by their place, so one the model hears differently changes where it is and the words
+after it do not fade in again. The waveform rests as soon as the microphone's reports stop. Reduced
 motion (the system's or the app's) keeps every state and drops the movement: no sweep, dissolve,
 word fade, caret pulse, breathing dot or waveform glide.
 

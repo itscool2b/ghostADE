@@ -695,14 +695,7 @@ pub(super) fn bounded_id(id: &str) -> String {
 fn empty_update(tool_call_id: String) -> ToolUpdate {
     ToolUpdate {
         tool_call_id,
-        status: None,
-        title: None,
-        kind: None,
-        locations: None,
-        raw_input: None,
-        tool_name: None,
-        content: None,
-        truncated: None,
+        ..ToolUpdate::default()
     }
 }
 

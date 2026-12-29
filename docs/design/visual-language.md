@@ -4,16 +4,16 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 
 - Who decided what, and when, is one line each in [The owner's rulings](#the-owners-rulings).
 - What was read in other products, and what was taken from each, is in [reference-audit.md](reference-audit.md); what no longer sets anything is in [reference-history.md](reference-history.md).
-- The current review records cover [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
+- The current review records cover [the clean look](checkpoint-2026-12-29-clean.md), [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
 - The checklist for something new is in [developing-in-ghost.md](../developing-in-ghost.md), "Looks".
 
 ## The look in short
 
 1. The brand is one flat, light blue ghost. It is alive, and it is never shaded, recoloured or made 3D.
-2. White is white and dark is near black. Nothing is grey to look soft.
-3. Ink speaks and ink acts: words, and the button that acts, are ink. The ghost's blue marks what is chosen, what is on, what is going on, and Send.
+2. White is white and dark is near black, with plain greys between them. No grey has a tint.
+3. Ink speaks and ink acts: words, the button that acts, and a switch or a tick that is on are ink. What is chosen is a soft grey. The ghost's blue is for the ghost, Send, links, focus, progress and the dot of what needs you.
 4. One typeface, Timeless Sans. Code and machine text are Geist Mono.
-5. Everything is flat. No glow and no halo, ever, and no blur, texture or gradient on a surface: only an edge may fade what scrolls under it, and only the words of work that goes on have a light run over them. The one glass is the dark window's own material, behind the sidebar. Depth is a hairline, a step of tone and, in light, a small shadow under what floats.
+5. Everything is flat. No glow and no halo, ever, and no blur, texture or gradient on a surface: only an edge may fade what scrolls under it, and only the words of work that goes on have a light run over them. The one glass is the dark window's own material, behind the sidebar. Depth is a step of tone or a hairline, never both on one thing, and a small shadow under what floats.
 6. A heading stands alone. Nothing is ever written above it.
 7. What moves changes its place, its size or its opacity, takes the shared times and easings, and stands still where motion is not wanted.
 8. Every surface is made of the shared tokens and the shared parts, and is organised as [the Ghost standard](#the-ghost-standard) says.
@@ -24,6 +24,12 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The look | |
 | --- | --- |
+| 29 December | What is chosen is a soft grey and what is on is ink. The blue stays on the ghost, Send, links, focus, progress and the dot of what needs you. |
+| 29 December | Five corners, two shadows, one hairline. A fill or a hairline, never both. |
+| 29 December | Line drawings draw themselves once and then stand still. |
+| 28 December | Ghost Light and Ghost Dark, and no other theme. White is the default. |
+| 28 December | The whole app is clean and polished, with nothing tacky in it, the sidebar's top left first. |
+| 28 December | Nothing glitches or starts again by itself, and everything is smoother. |
 | 24 December | Nothing is big. Sizes are Aside's and Grok's, and so is the type's weight: "zoom out". |
 | 24 December | Every platform and every size of window is looked at before a thing is called done. |
 | 24 December | The ghost does a magic twirl, and pops in and out. Colours are solid and bold. |
@@ -32,22 +38,22 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 | 23 December | The typeface is the one Aside uses, everywhere. No serif. |
 | 23 December | Everything is smooth, in the app and on the site. |
 | 9 December | Every change people can see is built to the Ghost standard, styling and organisation alike, unasked. |
-| 9 December | Ghost's own theme comes in six colorways. |
 | 8 December | Juice is used only when the owner asks for it. |
 | 25 November | Thin icons, small type, pills, a bare message box. |
 | 17 November | Flat solid layers, one ink at set strengths, no blur. |
 | 10 November | The Grok Bot app's details, all over the desktop: a bubble for what was sent, flat cards, round Send. |
-| 3 November | A theme for every supported agent. |
 | 2 November | No glow and no halo, anywhere, ever. Menus and popovers are solid. |
 | 1 November | No eyebrows: no small label above a heading or a section. |
 
 | The app | |
 | --- | --- |
+| 29 December | Settings shows Light and Dark as two pictures, with a switch to follow the computer. |
+| 29 December | Quit means quit. Commands that agents left running end with Ghost and never hold it open. |
+| 28 December | Ghost always quits, restarts and updates when it is asked to, and says what it waits for. |
 | 23 December | A better tour, with excellent animation. |
 | 23 December | Annotate keeps its own keys: Escape never reaches the agent. |
 | 21 December | Text size is Comfortable by default. |
 | 15 December | A project has one coordinator chat, and its workers live inside it. |
-| 14 December | Gruvbox is worn whole. Appearance shows the themes as pictures of the window. |
 | 11 December | Software Factory is something you give a task to. Variables and secrets are one step from anywhere. A usage limit is passed in one click. |
 | 9 December | Settings, and Remote access above all, are organised like the rest of the product. |
 | 6 December | Customize is one button for each agent. |
@@ -58,7 +64,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 | 25 November | The iPhone app uses Liquid Glass, for its navigation only. |
 | 23 November | One plus holds everything that can go into a message. Reasoning has no row among the calls. A handoff shows exactly what was passed on. Bots wear their real logos. |
 | 22 November | The window opens already complete. A plan is a document, never a tool call. Every feature people can see has its stop in the tour. |
-| 19 November | Which model plans and which builds is chosen for each chat, not in Settings. Experiments are switches on one page. The remote page wears the computer's own theme. |
+| 19 November | Which model plans and which builds is chosen for each chat, not in Settings. Experiments are switches on one page. The remote page wears the computer's own look. |
 | 17 November | Terminals use the person's own shell and font. |
 | 10 November | Settings pages say less, and fold their fine print. |
 | 9 November | The message box has no focus ring. |
@@ -90,13 +96,13 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 ## Ghost
 
-Ghost is the design system and the name of its base theme (saved as `aura`; see [name.md](../name.md)). This section holds for every theme and every surface.
+Ghost is the design system and its two looks, Ghost Light and Ghost Dark (saved as `aura`; see [name.md](../name.md)). This section holds for both looks and every surface.
 
 ### The mark
 
 `packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, a second pair for 24px and under (a little larger and twice as far apart, so they stay two), and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The owner's sheet it was traced from is [brand/logo-sheet.png](brand/logo-sheet.png).
 
-- The ghost is `#8cc3ff` on every ground and in every theme (`--g-ghost`). `tone="ink"` is for the few places the system draws in one colour: the menu bar and high contrast.
+- The ghost is `#8cc3ff` on every ground and in both looks (`--g-ghost`). `tone="ink"` is for the few places the system draws in one colour: the menu bar and high contrast.
 - Its eyes are holes. What is behind the ghost shows through them.
 - It is a little wider than tall (1092 by 1000). `size` is its width.
 - The name is an outline too, never typed: the ghost before the words, 1.93 times as wide as the type is high, or over them at 2.97 times (`stacked`), as the sheet sets them (`LOCKUP`). These two lockups are the only ones. Which file is for what outside the code is in [brand/](brand).
@@ -119,38 +125,38 @@ Ghost is the design system and the name of its base theme (saved as `aura`; see 
 
 ### Drawings
 
-Where a whole page or list is empty, and at the head of Remote access, stands a drawing by hand: the thing the page is about in the boiling line, 132px wide, with the ghost at home in it as its one spot of colour. It is drawn on a field of 160 by 96, and the iPhone's copy is generated from it (`apps/ios/scripts/write-drawings.mts`). The kit is `packages/ui/src/art`; the desktop's drawings are `components/art/Drawings.tsx`, styled by `art.css`.
+Where a whole page or list is empty, and at the head of Remote access, stands a drawing by hand: the thing the page is about in one clean line, 132px wide, with the ghost at home in it as its one spot of colour. It is drawn on a field of 160 by 96, and the iPhone's copy is generated from it (`apps/ios/scripts/write-drawings.mts`). The kit is `packages/ui/src/art`; the desktop's drawings are `components/art/Drawings.tsx`, styled by `art.css`.
 
-Where the ghost looks over something, that thing hides its whole hem: a hem that shows by a hair reads as bitten. A drawing draws itself once as it arrives. Its lines boil only while what it shows is live, or under the hand. The words beside it say what it shows. It never stands in a row, a control or a list that has rows in it.
+Where the ghost looks over something, that thing hides its whole hem: a hem that shows by a hair reads as bitten. A drawing draws itself once, as it first appears, and stands still from then on: it never wobbles, and it does not draw itself again when its page comes back. The words beside it say what it shows. It never stands in a row, a control or a list that has rows in it.
 
 ### Colour
 
-The Ghost theme is white, near black and one blue. Values are in `tokens.css`; this is what they are for.
+Ghost is white, near black, plain greys and one blue. Values are in `tokens.css`; this is what they are for.
 
 | Role | Token | Light | Dark | Where it goes |
 | --- | --- | --- | --- | --- |
-| Window, pane, raised | `--g-window`, `--g-glass-layer`, `--g-glass-pop` | `#ffffff` | `#08090b`, `#0e0f12`, `#181b20` | the ground, the solid panes, and menus, dialogs, toasts and the message box |
-| Words | `--g-fg-1` to `-4` | `#0b0d12` `#434b58` `#5b6472` `#98a2b0` | `#f2f4f8` `#a9b0bb` `#9199a5` `#5f6772` | what is said, what goes with it, what explains it, and what is off (never words to be read) |
-| The button that acts | `--g-primary` with `--g-on-light` | ink | off-white | the one filled button of a view |
-| The mark | `--g-ghost` | `#8cc3ff` | `#8cc3ff` | the ghost, in every theme |
-| On, and Send | `--g-accent` with `--g-on-accent` | `#8cc3ff`, ink on it | the same | Send in every message box, a switch that is on, a ticked box, a chosen radio |
+| Window, pane, raised | `--g-window`, `--g-glass-layer`, `--g-glass-pop` | `#ffffff` | `#090909`, `#101010`, `#1a1a1a` | the ground, the solid panes, and menus, dialogs, toasts and the message box |
+| Words | `--g-fg-1` to `-4` | `#0d0d0d` `#454545` `#666666` `#a3a3a3` | `#f3f3f3` `#b0b0b0` `#969696` `#636363` | what is said, what goes with it, what explains it, and what is off (never words to be read) |
+| What acts, and what is on | `--g-primary` with `--g-on-light` | ink | off-white | the one filled button of a view, a switch that is on, a ticked box, a chosen radio |
+| The mark | `--g-ghost` | `#8cc3ff` | `#8cc3ff` | the ghost |
+| Send | `--g-accent` with `--g-on-accent` | `#8cc3ff`, ink on it | the same | Send in every message box, and nothing else |
 | Thin blue | `--g-accent-line` | `#146ef5` | `#8cc3ff` | a meter, a travelling line, the dot of what is live or needs you, the caret, a thin rule |
-| Chosen | `--g-chosen`, `--g-chosen-rim` | `#d6e8ff`, `#146ef5` | the blue at 13% and 55% | the open chat, the open tab, a chosen segment, option or card |
+| Chosen | `--g-chosen`, `--g-chosen-rim` | black at 6%, ink | white at 9%, off-white | the open chat, the open tab, a chosen segment or option; the rim is the edge of a choice shown as a card or a picture |
 | Blue words | `--g-volt` | `#0f5bd6` | `#8cc3ff` | links, and the words for what needs you |
 | Focus, selected text | `--g-focus`, `--g-selection` | `#146ef5`, `#bfdfff` | `#8cc3ff`, `#203a5a` | the ring, the selection |
 | Good, wrong, look | `--g-green`, `--g-red`, `--g-warning` | `#0f6b3a` `#b3231f` `#8a4a00` | `#5fd598` `#fd7772` `#e7cc76` | the words of a state and of a diff, and nothing else |
 | The same without words | `--g-green-line`, `--g-red-line`, `--g-warning-line` | `#0f9548` `#e0322c` `#c26a00` | the same as the words | a dot, a bar, a tick: the words' deep colours look brown at that size |
 
-- **The blue never goes** on the button that acts, on body text or headings, on a card, a pane or a menu, on an icon at rest, or on any large area of the app. On white, `#8cc3ff` is a fill with ink on it: it measures 1.85:1, so it is never a word, a thin line or the only sign of a state there. `--g-accent-line` and `--g-volt` are for those.
-- **Fills and edges are one tint at set strengths.** Light cuts them from the ghost's blue (`rgb(24 96 190)` at 3.5, 5, 8 and 12%), dark from a cool white (4, 6, 10 and 16%): a card, a control at rest, one under the hand, one pressed. Never a flat grey.
-- **Colour means something.** A state is a flat dot and a word. An agent's colour is on its own mark, small.
-- **Contrast.** The first three texts keep 4.5:1 on every layer of every theme, in both appearances, and the tests hold it. Ink on the ghost's blue is 10.5:1, white on `#146ef5` 4.6:1.
+- **The blue never goes** on the button that acts, on what is chosen or on, on body text or headings, on a card, a pane or a menu, on an icon at rest, or on any large area of the app. On white, `#8cc3ff` is a fill with ink on it: it measures 1.85:1, so it is never a word, a thin line or the only sign of a state there. `--g-accent-line` and `--g-volt` are for those.
+- **Fills and edges are pure black or pure white at set strengths**, so every grey is plain. A card is 2.5% in light and 3% in dark, a control at rest 4.5 and 5.5, one under the hand 7 and 9, one pressed 10 and 14. The hairline is 7 and 7.5, and the stronger one round a field 12 and 13. The style gate and `check-look.mjs` refuse a grey with a tint.
+- **Colour means something.** A state is a flat dot and a word. A chip and a label are grey, and only their word or their dot has the colour. An agent's colour is on its own mark, small.
+- **Contrast.** The first three texts keep 4.5:1 on every layer of both looks, and the tests hold it. Ink on the ghost's blue is 10.5:1, white on `#146ef5` 4.6:1.
 
 ### Light and dark
 
-- **Light is white.** Window, panes and menus are `#ffffff`, and light is opaque in every theme: the window's tint is its own colour, so nothing of the desktop behind it shows and nothing is grainy. Panes are pure white in every theme but Bone and Gruvbox, which are cream because that is what they are. A cool hairline and 8px of space set panes apart. What floats casts one small shadow in a blue black. The scrim behind a dialog is the theme's own paper, so white stays white: never a grey veil.
-- **Dark keeps its glass.** The window's material (Acrylic or Mica on Windows, vibrancy or Liquid Glass on macOS) shows behind the sidebar under a tint of 60%. Panes are solid. Dark draws no shadows: tone and hairlines carry the depth. What is behind a dark page is dark for as long as the page is: the window turns light only once the page covers it, and dark before the page does ([../native-shell.md](../native-shell.md)).
-- System, Light and Dark are a choice of each profile, and System follows the computer as it changes. A new install opens in the Ghost theme and follows the system. The root, the native window, its title bar, menus, portals and terminals change together.
+- **Light is white.** Window, panes and menus are `#ffffff`, and light is opaque: the window's tint is its own colour, so nothing of the desktop behind it shows and nothing is grainy. A plain hairline and 8px of space set panes apart. What floats casts one small shadow. The scrim behind a dialog is black at 18%, never a white veil.
+- **Dark keeps its glass.** The window's material (Acrylic or Mica on Windows, vibrancy or Liquid Glass on macOS) shows behind the sidebar under a tint of 60%. Panes are solid. Tone and hairlines carry the depth, and only what floats casts a shadow. The scrim behind a dialog is black at 60%. What is behind a dark page is dark for as long as the page is: the window turns light only once the page covers it, and dark before the page does ([../native-shell.md](../native-shell.md)).
+- Light or dark is a choice of each profile, and a new one opens in Light. Follow my computer, in Settings > Appearance, turns Ghost with the computer. The root, the native window, its title bar, menus, portals and terminals change together.
 
 ### Type
 
@@ -173,7 +179,8 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 
 ### Shape, space and icons
 
-- **Radii**: 8px tooltips; 10px fields and rows; 14px panes and menus; 16px cards, toasts and the sent message; 20px the message box and dialogs; and a pill for every button, chip, tab, segmented control, switch and picker. Corners inside corners stay concentric.
+- **Corners** are five: 6px for keys and small marks; 10px for fields, rows and tooltips; 14px for cards, menus and panes; 20px for the message box, what was sent, and dialogs; and a pill for every button, chip, tab, segmented control, switch and picker. Only the tile of an agent or a bot is cut at 22% of its size, as app icons are. Corners inside corners stay concentric.
+- **Edges.** A thing has a fill or a hairline, never both, and no frame stands inside a frame. There is one hairline, `--g-glass-rim`, and a field has the stronger one. There are two shadows: `--g-shadow-pop` under what floats, which brings its hairline along, and `--g-shadow-inline` under the message box and a card that waits for you, which is nothing in dark. While something has scrolled under an edge, a hairline shows there (`lib/edges.ts`).
 - **Space** is one scale: 2 4 6 8 12 16 20 24 32 40 48 64 80 96 128 160.
 - **Heights** come from one scale. Whatever stands from 24 to 68px tall is a control (24, 28 or 32), a row (30; 40 with two lines or a control of its own; 44 in a card with a name alone; 60 with a name and its line; 68 led by a tile), a tile (36, or 32), a tab (36), a band (44, or 52 at the window's top), or a sum of one of them and the spacing steps.
 - **Icons** are Lucide's at a stroke of 1.5, 1.75 at 14px and under, by one rule in `graphite.css`. They rest in the third text colour and take ink under the hand. Stop is a filled square, wherever something can be stopped.
@@ -182,28 +189,28 @@ Rank is weight and tone, never a second face: medium (500) for names and titles,
 
 - **Bare first.** A control has no fill at rest, a quiet one under the hand and a deeper one while it is open or pressed. A press gives one pixel.
 - **One filled button to a view**, and it is what Enter does: `.g-button-primary`, a flat ink pill. While it cannot act it keeps its shape and a label that can still be read. Beside it other actions are ghosts; without one, the soft pill or the outline. `.g-button-accent`, in the ghost's blue, is Send and nothing else.
-- **What is chosen** wears `--g-chosen` and ink words in medium. In a segmented control, tabs, a sidebar and the answers to a question the fill slides to the next choice. The tick of a box and the dot of a radio stand up as they are chosen and fold away again. Where a fill would take small text under 4.5:1, the chosen one takes the rim instead.
-- **Menus** are the raised layer at 14px with 30px rows, solid, and grow out of the button that opened them. A row's note stands beside its name in grey. The chosen option wears `--g-chosen` and a tick in the thin blue. A search in a menu is its first line, from edge to edge, never a box inside the box.
-- **Dialogs** are 20px, open on the control they are for (`data-autofocus`: a form's first field) and never on the close button, keep their answers in view while they scroll, and stand over a scrim that covers the window. Escape closes the one in front. One that would lose something typed asks first. What ends or deletes something stands apart at the start of the foot, in red ink, its words on the form's edge (`.g-dialog-end`); the rest of the foot ends at the right with the button that acts.
+- **What is chosen** wears `--g-chosen`, a soft grey, and ink words in medium. A choice among a few is words in a row with the chosen one on a grey pill, and no track behind them. In a segmented control, tabs, a sidebar and the answers to a question the fill slides to the next choice. A choice shown as a card or a picture has one hairline, and the chosen one's is ink. **What is on** is ink: a switch, a ticked box, a chosen radio. The tick of a box and the dot of a radio stand up as they are chosen and fold away again.
+- **Menus** are the raised layer at 14px with 30px rows, solid, and grow out of the button that opened them. A row's note stands beside its name in grey. The chosen option wears `--g-chosen` and a tick in ink. A search in a menu is its first line, from edge to edge, never a box inside the box.
+- **Dialogs** are 20px, open on the control they are for (`data-autofocus`: a form's first field) and never on the close button, show no ring there until a key is pressed when a click opened them or nothing did, keep their answers in view while they scroll, and stand over a scrim that covers the window. Escape closes the one in front. One that would lose something typed asks first. A refusal in one comes into view by itself. A form in one has no frame of its own: the dialog is the sheet. What ends or deletes something stands apart at the start of the foot, in red ink, its words on the form's edge (`.g-dialog-end`); the rest of the foot ends at the right with the button that acts.
 - **A dialog holds its place.** It opens whole, in the middle of the window, and its top stays where it was for as long as it is open: an error, a field or a preview comes under what was there. It goes up only when there is no room left below it. One that changes a lot, in steps or with long results (`.g-dialog-stepped`), opens about an eighth of the window from the top, where each step has its room. Its foot glides to where a step puts it, and its buttons go with it. A page over the window does the same from one tab to the next.
-- **Fields.** The label is quiet and stands 6px over the field; a focused field is one crisp line in the focus colour on its own edge; a field's one action sits beside it.
+- **Fields.** The label is quiet and stands 6px over the field. A field stands on the pane's own ground inside the stronger hairline; a search or an address is a grey pill until something is typed in it. A focused field is one crisp line in the focus colour on its own edge, and a field's one action sits beside it.
 
 ### The message box
 
-The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and the same blue, faint, while there is nothing to send. While a turn runs and nothing is written, Stop stands in its place, in ink. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
+The raised layer at 20px, room for two lines, one calm row of controls under them. Every control is bare and 28px; Send alone is filled, a disc of the ghost's blue with an ink arrow (`.g-button-accent`), and a plain grey one while there is nothing to send. While a turn runs and nothing is written, Stop stands in its place, in ink, and becomes Force stop when stopping takes longer than a second. Focus firms the edge and draws no ring. The same box stands in New chat, in a chat, on the remote page and in the iPhone app.
 
 - **At the left**: a plus that opens everything that can go into a message and turns to a cross while it is open, the access level by name, and the workflow (a bare icon while it runs, "Plan" when it plans).
 - **At the right**: the agent (its mark, its name, and a dot when it cannot answer yet), the account (its initial in a ring of its fullest usage window), the model with its chosen thinking level, the microphone, Send.
 - **Its menus** open over the box and on its edge, so none covers the words being written. The model menu reads search, models, thinking, then the rest; Plan and build, folded, is its last line ([model-roles.md](../model-roles.md)).
 - **What waits beside a message** (background tasks, queued messages) lies on a quieter sheet tucked behind the box's top edge, a step narrower, with 28px rows.
-- **The sent message** is a bubble at 16px: a wash of the theme's blue over the pane, 11% in light and 15% in dark (`--ui-paper`), with ink for its words. Answers have no frame.
+- **The sent message** is a bubble at 20px: one plain step of grey over the pane, 4.5% of the ink in light and 6.5% in dark (`--ui-paper`), with ink for its words. Answers have no frame.
 
 ### The sidebar
 
-256px, or a 56px rail (92 on a Mac, whose window has its own three buttons over the page there: what unfolds the rail is the first thing under them). New chat and Search at the top, New chat in the chosen fill while its page is open; Dashboard, Software Factory while it is on, Automations and Customize under them; then the chats, which scroll alone; the living ghost, the bell and Settings at the foot, one over the other in the rail.
+256px, or a 56px rail (92 on a Mac, whose window has its own three buttons over the page there: what unfolds the rail is the first thing under them). Five rows alike stand at the top: New chat, Dashboard, Software Factory while it is on, Automations and Customize, each an icon and a name, with a count or a dot where one has something to say. A row has a fill only while its page is open, and New chat's keys show at its end under the hand. Search is a quiet icon beside the button that folds the sidebar, and under it in the rail. Then come the chats, which scroll alone; the living ghost, the bell and Settings at the foot, one over the other in the rail.
 
 - Needs you comes first, then the projects, newest first. Renaming a project or working in a chat moves nothing.
-- Rows are 30px. Fine curved lines tie a project to its chats. The open chat wears `--g-chosen` and medium weight, and the fill slides to the next one opened. The agent's mark shows under the hand and to the keyboard, and always in the rail.
+- Rows are 30px. No line ties a project to its chats. The open chat wears `--g-chosen` and medium weight, and the fill slides to the next one opened. The agent's mark shows under the hand and to the keyboard, and always in the rail.
 - A chat ends with its state or its age ("4m", "2h", "3d"), a pin before it.
 - A project's folder folds its chats and its name opens its page. One menu, `RowMenu`, serves the arrow beside the name, a right click and Alt+Down. The plus starts a chat.
 - With no project yet it says so in a line, with New project under it.
@@ -217,9 +224,9 @@ Styling:
 - **Tokens only.** Colour, space, size, radius, type, weight and time come from the tokens. `pnpm lint` refuses the rest (`.github/scripts/check-styles.mjs`).
 - **Shared parts only.** A page is made of the parts under [Shared foundation](#shared-foundation). A part that is missing is added there, once, and never drawn a second time beside the page that needs it.
 - **Every state is drawn**: loading, empty, error, off, busy and done, long text, and the smallest window (960 by 640). A name without a space in it (a project, a branch, an address) goes on below or ends in dots, and moves nothing that stands beside it.
-- **Nothing moves by itself.** A page, a dialog and a surface over the window appear once they are whole. No answer that comes later pushes aside what was already drawn, and what only the network knows stands last. That something is still coming is said only when it takes long enough to wonder about.
-- **Both appearances, three themes**: Ghost, one other colorway and one agent's theme, light and dark.
-- **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, and the line under the head of a page that scrolls by keys. A press of the pointer lights a field and nothing else (`lib/quietFocus.ts`).
+- **Nothing moves by itself.** A page, a dialog and a surface over the window appear once they are whole. No answer that comes later pushes aside what was already drawn, nothing that comes back arrives a second time, and what only the network knows stands last. That something is still coming is said only when it takes long enough to wonder about.
+- **Both looks**: Ghost Light and Ghost Dark.
+- **Keyboard and focus.** Everything is reached in reading order, and focus shows: a ring, a field's own edge, which firms in grey, the line under a search field in a menu, which does the same, and the line under the head of a page that scrolls by keys. A press of the pointer lights a field and nothing else (`lib/quietFocus.ts`).
 - **A still form.** What moves is whole and readable without motion.
 - **Opened and looked at** before it is called done.
 
@@ -248,46 +255,36 @@ Never put a label above a heading or a section: no uppercase or mono micro-label
 | --- | --- |
 | `.g-statement` | a page's title, or the line that opens a screen; never a label |
 | `.g-section`, `-head`, `-title`, `-note` | a heading, its one action at the right, one grey line |
-| `.g-card`, `-row`, `-open`, `-aside`, `-detail`, `-span` | one shape at 16px with hairlines between its rows, white with a hairline round it in light and a breath of ink in dark (`--g-card`, `--g-shadow-card`); a row that opens is one button with a chevron that turns, and shows a short list of facts (`.g-facts`) and its actions by name (`.g-actions`) |
+| `.g-card`, `-row`, `-open`, `-aside`, `-detail`, `-span` | one shape at 14px, a fill with nothing round it (`--g-card`), and hairlines between its rows; a row that opens is one button with a chevron that turns, and shows a short list of facts (`.g-facts`) and its actions by name (`.g-actions`) |
 | `.g-tile-mark` | the 36px tile that leads a row |
 | `.g-state` | a flat dot and a few words: green works, amber waits, red failed, grey is off or not yet |
-| `.g-chip` | a quiet pill of words beside a name |
-| `.g-empty` | a dashed slot where rows will be: a drawing, what the list holds, and the one action that fills it |
-| `.g-notice` | something to know before going on, said once as one tinted block; what failed, what warns and what is done each lead with their one mark, and what to do about it ends the line; no stripe down its side |
+| `.g-chip` | a quiet grey pill of words beside a name; a tone colours its words alone |
+| `.g-empty` | the card its rows will stand on: a drawing, what the list holds, and the one action that fills it |
+| `.g-notice` | something to know before going on, said once on a card like any other; what failed, what warns and what is done each lead with their one coloured mark, and what to do about it ends the line; no stripe down its side |
 | `.g-fold` | fine print under one line until it is wanted |
-| `.g-tabs`, `.g-segmented` | a row of choices, the chosen one a flat pill; tabs have no track and may hold a count |
-| `.g-choice`, `-picture` | a choice among a few, each a card with its name and one line, or its picture |
+| `.g-tabs`, `.g-segmented` | a row of choices in plain words, the chosen one on a flat grey pill, with no track; a tab may hold a count |
+| `.g-choice`, `-picture` | a choice among a few, each its name and one line, or its picture, inside one hairline that is ink round the chosen one; it stands on the page, never on a card |
 | `.g-meter`, `.g-progress` | how much is used or done; a travelling line for a wait of unknown length |
 | `.g-slow` | words that say something is coming: they have their room at once and are drawn after 300ms |
 | `.g-steps`, `.g-numbered` | where a stepped dialog stands; things to do in order |
 | `.g-plate` | something shown to be read or scanned, such as a pairing code |
-| `.g-sheet` | a text being edited: its name and size at the head, what happened and its actions at the foot |
+| `.g-sheet` | a text being edited: its name and size at the head, what happened and its actions at the foot; never inside a dialog |
 | `.g-switch`, `.g-input`, `.g-select`, `.g-menu`, `.g-dialog`, `.g-tooltip`, `.g-keycap`, `.g-copy` | the controls |
 
-The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `Modal` (the frame of a dialog: its title and close button, a body that scrolls, its answers held at the foot), `useWhole` and `Awaited` (a part says that it waits for its first answers, and the page, dialog or surface it is in is drawn once it has them, after 150ms at the latest), `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
+The desktop adds what only it has: in `shell.css` `.ui-error` (a failure, in red, on one line, said once), `.ui-pane` (one frame for the browser, device and game panes: a head, bars that say things, a stage nothing moves, a message until there is something to show), `.ui-rows` (a card of rows inside a dialog) and `.ui-toast`; in React `RowMenu`, `Modal` (the frame of a dialog: its title and close button, a body that scrolls, its answers held at the foot), `useWhole` and `Awaited` (a part says that it waits for its first answers, and the page, dialog or surface it is in is drawn once it has them, after 150ms at the latest), `OverlayPanel` (the frame of the Dashboard, a project's page and Software Factory), `Kept` (holds a part that gives its place to another and comes back without arriving again), `ToolPage`, `ThemeWindow` and `MakeRoom` (stands beside a list whose rows come and go, and lets the others glide).
 
 No surface blurs what is behind it. No box larger than 40% of the window casts a soft shadow, since a window painted by the processor paints it again with every change inside. No filled layer covers the whole window but a dialog's scrim. `check-layout.mjs` holds all three. A box that scrolls or clips keeps room for the shadow of what stands in it (`.ui-toasts`), or the shadow ends at a straight edge and round corners stand on grey ones.
 
-## Themes
+## Ghost Light and Ghost Dark
 
-Sixteen themes in three families, all in the same shapes. `packages/ui/src/graphite/themes.ts` is their one source; `node packages/ui/scripts/write-themes.mts` writes `themes.css` and the native window's `theme_colors.rs` from it, and the tests fail when either drifts or a contrast is missed.
+Two looks, and no other theme (the owner, 28 December 2026: "delete every theme except dark mode and light mode of just ghost"). Both stand in `packages/ui/src/graphite/tokens.css`. `tokens.ts`, the native window's `native_colors.rs` and the iPhone's palettes (`apps/ios/scripts/write-palettes.mts`) take their values from there, and the tests fail when one drifts or a contrast is missed.
 
-| Colorway | Dark: pane on window | Light: pane on window | Its colour (dark, light) |
-| --- | --- | --- | --- |
-| Ghost, the default | `#0e0f12` on `#08090b` | white on white | the ghost's blue |
-| Void | `#080808` on `#000000` | white on white | none: ink |
-| Bone | `#16130f` on `#100e0a` | `#f6f1e6` on `#ece5d6` | ochre (`#d8b46a`, `#7a5a14`) |
-| Obsidian | `#0f1218` on `#0a0c11` | white on `#f7f9fc` | steel (`#8fb4ff`, `#2c5bd0`) |
-| Moss | `#101410` on `#0a0d0a` | white on `#f7f9f4` | sage (`#a6cf8c`, `#3a6b28`) |
-| Orchid | `#141017` on `#0d0a10` | white on `#faf7fc` | lilac (`#c8a8ff`, `#7040c4`) |
-
-- **A colorway** keeps the button that acts in ink and wears its colour small: focus, selected text, the caret, links, what is chosen, the dot that needs you. Only Ghost fills Send and a switch that is on with its blue; every other theme fills them with its own button's colour.
-- **A classic** is an editor's palette worn whole: Gruvbox (`#282828` on `#1d2021`, `#fbf1c7` on `#f2e5bc`; morhetz/gruvbox, MIT). It sets every colour that means something as its source draws it: the terminal's sixteen, states, diffs, each kind of code, the project dots.
-- **An agent's theme** may give the button that acts its agent's colour: Claude Code terracotta, Codex ice blue, Grok Build black, white and paper, Pi amber, Antigravity violet, Cursor periwinkle, OpenCode phosphor green, oh-my-pi magenta, Hermes gold. In light its panes are white and its window the least breath of its hue. A new agent brings its theme in the same change.
-- A theme changes colour only, never type, space, shape or motion, and adds no glow. The ghost is its own blue in all of them.
-- A theme has a dark and a light set, so System, Light and Dark work in each. It is saved in the profile. Ids never change; an unknown one reads as Ghost.
-- A new profile wears Ghost and follows the system. One that still wore the default of December 2026, Gruvbox Dark, moved to Ghost once and stayed dark; a theme somebody chose is never changed for them.
-- A theme is registered everywhere at once: `ThemePreference` in `crates/ghost-core/src/onboarding.rs`, the generated `bindings.ts`, the iPhone's palettes, `check-themes.mjs`.
+- A look changes colour only, never type, space, shape or motion. The ghost is its own blue in both.
+- **White first.** A new profile opens in Ghost Light, on a computer that is dark too, and the window never shows dark on the way there. What a profile has chosen stays.
+- **Whoever wore another theme** has Ghost Light or Ghost Dark, as that theme was light or dark. The name it is saved under is `aura`. Any other name in a settings file reads as `aura` and keeps its light or dark, and a file from before there was that choice goes on following the computer. Never set such a file aside.
+- A desktop goes on sending `theme: "aura"` to phones: the apps and pages from before drop a look without a name.
+- A new agent brings its mark, with its own colour on that mark, and no theme.
+- `check-appearance.mjs` walks how a look is chosen, kept and followed.
 
 ## Desktop composition
 
@@ -301,15 +298,15 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **New chat** is the ghost, one statement in two tones ("New chat" in ink, "in" and the project in grey) and the message box, then one quiet line: the folder, the worktree, the agent that will answer and the others. The ghost flies up from the start screen into its place, and the words arrive one after another. No sentence repeats the placeholder.
 
-**Setup** ([onboarding.md](../onboarding.md)) is four steps on the window's own ground, with no card round them: Welcome, Agents, Project, Extras, in one row at the top with Skip setup at its end. On the first launch the ghost draws itself in the middle of the window and flies into the greeting, "Welcome to Ghost ADE". Light, Dark or System is chosen there from three pictures of the window, and the window turns from the one pressed. From the second step the words stand at the left and one picture at the right, on a quiet ground: the ghost in the middle of a ring, each agent it finds flying in round it to its place, and a line running in as something is joined. The heading and the button that goes on never move. At the end the picture folds into the ghost and the window comes in round it. The ghost flies on with the tour, or home where there is none.
+**Setup** ([onboarding.md](../onboarding.md)) is four steps on the window's own ground, with no card round them: Welcome, Agents, Project, Extras, in one row at the top with Skip setup at its end. On the first launch the ghost draws itself in the middle of the window and flies into the greeting, "Welcome to Ghost ADE". Light or Dark is chosen there from two pictures of the window, Light unless somebody says otherwise, and the window turns from the one pressed. From the second step the words stand at the left and one picture at the right, on a quiet ground: the ghost in the middle of a ring, each agent it finds flying in round it to its place, and a line running in as something is joined. The heading and the button that goes on never move. At the end the picture folds into the ghost and the window comes in round it. The ghost flies on with the tour, or home where there is none.
 
-**The tour** is the ghost showing you round. It flies from the sidebar's foot to one control after another and looks at it, and a light goes ahead of it: a thin mist over the rest of the window, clear over the control and whatever that has opened, and one firm line in the theme's own colour round the control's corners. The ghost and its card keep off the control, the box it is part of and the list it opens. The window stays usable under it. A card beside the ghost holds a small moving scene, a seam that says how far along the tour is, a heading, a sentence or two, and Back and Next. Some steps ask you to do the thing on the real control, see that you did, and tick themselves. It is walked in chapters, each with a ring that closes as it is walked, and one goes on where it was left. It never sends a message or starts an agent. What it opened is put back, what you did yourself stays, and Escape ends it. It is offered by a card inside the sidebar, over the ghost, which never lies on a chat, is folded away with the sidebar, and makes way for what is opened there: the bell's panel, an update, a project's menu. Every feature people can see has a stop in `lib/tour/stops.ts` in the same change; stop ids never change.
+**The tour** is the ghost showing you round. It flies from the sidebar's foot to one control after another and looks at it, and a light goes ahead of it: a thin mist over the rest of the window, clear over the control and whatever that has opened, and one firm line in the ghost's blue round the control's corners. The ghost and its card keep off the control, the box it is part of and the list it opens. The window stays usable under it. A card beside the ghost holds a small scene that plays once and stands at its end, a seam that says how far along the tour is, a heading, a sentence or two, and Back and Next. Some steps ask you to do the thing on the real control, see that you did, and tick themselves. It is walked in chapters, each with a ring that closes as it is walked, and one goes on where it was left. It never sends a message or starts an agent. What it opened is put back, what you did yourself stays, and Escape ends it. It is offered by a card inside the sidebar, over the ghost. The chats end above that card for as long as it stands there, it is folded away with the sidebar, and it makes way for what is opened there: the bell's panel, an update, a project's menu. Every feature people can see has a stop in `lib/tour/stops.ts` in the same change; stop ids never change.
 
-**What's new** is the card the window opens on after an update. The ghost comes up behind it and twirls once. The card has one statement, how many changes there are since which version, then the changelog's own lines, newest first, with Full changelog and the one filled answer, Got it. The update that brings a new look opens on a picture of it, offers it in one click to a profile on another theme, gives the earlier theme back as easily, and offers the new tour. Never during setup, and never dismissed by the click that brought the window forward.
+**What's new** is the card the window opens on after an update. The ghost comes up behind it and twirls once. The card has one statement, how many changes there are since which version, then the changelog's own lines, newest first, with Full changelog and the one filled answer, Got it. The update that brings a new look opens on a picture of it, light and dark in one window on a plain ground. Whoever comes from before the tour they would now get is offered it there. Never during setup, and never dismissed by the click that brought the window forward.
 
 **The command palette** (Ctrl+K, ⌘K) finds chats, projects, files and commands in one dialog. What is typed is its title line, at the title's size; under it are the scopes, then rows of an icon, a name and a grey line, and the fill of the row in turn slides with the arrows. It is drawn once, with the chats and commands it opens with.
 
-**The transcript.** Answers are unframed prose. While a turn runs, one working line ends it: a breathing dot, a verb that changes, the seconds, and under it the newest words of the reasoning. Calls between two pieces of the agent's text are one stretch behind one disclosure, led by the icons of its kinds. A finished turn folds its work under "Worked for 1 min 42 s · 12 steps", and never when it failed or something in it still waits. A card under the answer names the files that changed. A command reads as a prompt line with how it ended under it. A diagram is drawn flat, in the theme's own colours. A failure is said once, in red, without a stripe. A step the person refused says Declined, quietly: it is no failure.
+**The transcript.** Answers are unframed prose. The chat has one edge: everything starts where the message box's words start and ends where they end, and a card, a block of code or a well is exactly as wide as the box. No line runs down its side. A chevron stands right after the words it opens, and shows under the hand, on focus and while they are open. While a turn runs, one working line ends it, whose words change in place: a breathing mark, what is going on, the seconds, and under it the newest words of the reasoning. That mark alone breathes, so that an agent works is said once. A chat with nothing in it yet is one still thing, whatever its agent is doing. Calls between two pieces of the agent's text are one stretch behind one disclosure, led by the icons of its kinds. A finished turn folds its work under "Worked for 1 min 42 s · 12 steps", and never when it failed or something in it still waits. A card under the answer names the files that changed. A command reads as a prompt line with how it ended under it. A diagram is drawn flat, in the look's own colours. A failure is said once, in red, without a stripe. A step the person refused says Declined, quietly: it is no failure.
 
 **What is opened in a chat stays where it was pressed.** It opens under its line, and the list goes along only as far as it takes to show that, never so far that the line stands above a quarter of the pane. Closed, the same view is back, and whoever followed the end follows it again. Latest waits until what opens has come to rest. The person's own words take them to the end, wherever they were reading. Focus stays where it is. The remote page and the iPhone app do the same.
 
@@ -325,33 +322,35 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 **Handoffs** look the same wherever they are read: the folder, what still failed first, then everything else folded to one row each. A sent message shows only the person's own words, and one grey line over it says what went with it.
 
-**Changes** reviews a turn's or the folder's diff in place: three lines round each change, the rest folded in a band, a comment on any line, and revert by file or by change once no agent works there. The chosen file wears the rim. **Find in chat** is a solid bar at the transcript's top right.
+**Changes** reviews a turn's or the folder's diff in place: three lines round each change, the rest folded in a band, a comment on any line, and revert by file or by change once no agent works there. The chosen file wears the grey of what is chosen. **Find in chat** is a solid bar at the transcript's top right.
 
 **A chat's header** says its title, its folder and what it is doing. What it is doing is never cut: a long title gives way to it, and in the narrowest header the agent's mark says it alone. The folder is the one that goes: it is read, or it is gone, never a sliver of a letter. The keyboard still reaches it, and brings it back for as long as it is there. A reason that came with the status may end in dots, and is whole in its tooltip.
 
-**Chat or Terminal.** The switch in a chat's header puts the agent's own interface in place of the transcript, in the person's own shell and font, on the theme's terminal colours and the pane's own ground. Every key a terminal can send is the agent's ([agent-terminal.md](../agent-terminal.md)).
+**Chat or Terminal.** The switch in a chat's header puts the agent's own interface in place of the transcript, in the person's own shell and font, in Ghost's terminal colours on the pane's own ground. Every key a terminal can send is the agent's ([agent-terminal.md](../agent-terminal.md)).
 
 **The browser, the device and the game** stand beside the chat in one frame, `.ui-pane`, and opening one closes the others. What they have to say is a pill bar between the toolbar and the picture, so the picture never moves. Where there is nothing to show yet, the stage holds a heading, a sentence and one button ([mobile.md](../mobile.md), [game.md](../game.md)).
 
 **Annotate** puts a crosshair over the page, outlines what is under it in blue with its name and size, and holds the page still as its picture while a small note is written. It has its own keys: Escape goes back one step, the note and then Annotate, and the agent never hears it. The note has the keyboard from the moment it opens, and the page has it again once the note is gone.
 
-**Canvas** takes the transcript's place over the live message box: a dotted ground, one bar of tools, and Talk, which numbers what is said and marks the same number on what was being drawn. Drawn colours are tokens, so a drawing follows the theme.
+**Canvas** takes the transcript's place over the live message box: a dotted ground, one bar of tools, and Talk, which numbers what is said and marks the same number on what was being drawn. Drawn colours are tokens, so a drawing follows the look.
 
-**Dictation** ([local-dictation.md](../local-dictation.md)) turns the row of controls into the level of the microphone between Cancel and Finish. The words stand in the box where they will land, grey while they may change. Finish sweeps them into ink and Cancel fades them out. **Read aloud** ([read-aloud.md](../read-aloud.md)) is one small button under an answer that becomes Stop; there is no player.
+**Dictation** ([local-dictation.md](../local-dictation.md)) turns the row of controls into the level of the microphone between Cancel and Finish. The words stand in the box where they will land, grey while they may change. Finish sweeps them into ink and Cancel fades them out. Only Cancel and Escape throw a recording away: whatever takes the message box's place, hides the window or closes the app ends it and leaves its words in that chat's draft. **Read aloud** ([read-aloud.md](../read-aloud.md)) is one small button under an answer that becomes Stop; there is no player.
 
 **Images** are thumbnails in the message box and a gallery beside a sent message, and open in one dialog ([desktop-images.md](../desktop-images.md)).
 
 **The Dashboard, a project's page and Software Factory** open over the window in one frame (`OverlayPanel`): a panel up to 1180px wide under a lighter scrim, the chats still in view behind it. It opens downward from its head and closes faster. Escape, the close button and a click beside it close it, and focus goes back.
 
-- The **Dashboard** is three lanes, Needs you, Working and Finished, of flat cards; a whole card opens its chat; a chat that changes lane rises into the new one and never crosses the board. Under it is AI line edits, a year of days in the theme's own mark at five strengths (`--g-heat`).
+- The **Dashboard** is three lanes, Needs you, Working and Finished, of flat cards; a whole card opens its chat; a chat that changes lane rises into the new one and never crosses the board. Under it is AI line edits, a year of days in the ghost's blue at five strengths (`--g-heat`).
 - A **project's page** is its name with its colour as a small spot, then Overview, Chats, Variables and Settings. Variables and secrets ([project-environment.md](../project-environment.md)) are rows of a name in mono and its value or dots, one step from the chat's header, the palette, the plus and the sidebar.
 - **Software Factory** ([software-factory.md](../software-factory.md)) is a box to give it a task, then Board, Agents, Context, Decisions and Routines. Always the full name.
 
 **Notices** wait behind the bell, which wears a count (ink, amber or red by the worst of them) and swings once. Each is a mark, a title, a line, its small actions and an X. Only saving in trouble, and an agent's fresh edit to project memory while Undo matters, float at the pane's top right. An update of an agent stays until its X and is back at the next start.
 
+**Quitting and updating.** Ghost goes at once where nothing is at stake. Where a chat works, a terminal of the person's own is open or something is not saved, it asks one question in plain words: what stops, and what is kept. Where something has to be finished first, a commit or a message on its way to the disk, it names that, goes on by itself the moment it is done, and offers Keep Ghost open and, where it can be, Quit now with what that would cost. It never shows a refusal with nothing but OK ([native-shell.md](../native-shell.md)).
+
 **Settings** is one screen of pages with one anatomy: a statement, one grey line, then sections in the reading column. Its list has five groups split by hairlines, without labels, and scrolls alone in a low window; its search finds any row on any page. A choice shows at once, saves behind it, and goes back with a reason if the save fails. Nothing is disabled while it saves.
 
-- **Appearance** shows System, Light and Dark, and every theme, as small windows painted from the theme's own tokens (`ThemeWindow`). A larger one over the themes tries on the one under the hand.
+- **Appearance** shows Light and Dark as two small windows painted from each look's own tokens (`ThemeWindow`), and under them one switch, Follow my computer. Motion and Text size come after them.
 - **Ghost's own tools** (Browser, Mobile, Game, Terminal) share one template, `ToolPage`: a card with the tool, how it stands and its switch, then what agents get.
 - **Agents** is a list, those installed first, beside the one agent open: how it stands, its account, its one action and its details. In a narrow pane the agent follows the list. **Customize** is one card of the agents on this computer, and opens the agent's own program under its row.
 - **Remote access** ([remote-sessions.md](../remote-sessions.md)) is a drawing of how it stands beside its switch, then Devices, Bots and Automations as tabs with one action, then the account ([accounts.md](../accounts.md)). Linking a bot is four steps, and its address is shown once.
@@ -413,7 +412,7 @@ The product site’s main links stay on the home page. Keep the direct URLs for 
 
 The **admin page** ([admin.md](../admin.md)) is linked from nowhere. Its title, its tabs and Sign out stand in one row, and everything under them is white cards in an even grid on the neutral ground. A chart shows one measure on one scale, with its numbers in a fold under it, and colour says only that something failed or asks for a look.
 
-The **remote page** is not the site: it is the app on a phone, in the computer's own theme and appearance, made of the desktop's shared parts and drawings. A list of chats with Needs you first, a chat with the same bubble, working line, request card and message box, dialogs as sheets from the foot, one filled button to a screen. Unpaired, it is the ghost, a statement and one button. Its first paint is in its computer's look, and the browser's own bars stand on the ground of the screen in front: the window's, and for a chat the pane's. A command in a request is code, as on the desktop.
+The **remote page** is not the site: it is the app on a phone, light or dark as its computer is and as the phone until that has said so, made of the desktop's shared parts and drawings. A list of chats with Needs you first, a chat with the same bubble, working line, request card and message box, dialogs as sheets from the foot, one filled button to a screen. Its words start 20px from the screen's edge and its cards reach 12px past them. A chevron is always there, right after its words, since no hand could bring it up. Unpaired, it is the ghost, a statement and one button. Paired, its first paint is in its computer's look, and the browser's own bars stand on the ground of the screen in front: the window's, and for a chat the pane's. A command in a request is code, as on the desktop.
 
 ### After the references
 
@@ -423,9 +422,9 @@ Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls an
 
 `apps/ios`, native SwiftUI ([ios-app.md](../ios-app.md)). It takes the remote page's surfaces and wears iOS's own chrome round them.
 
-- **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on the theme's solid layers. In light a card is white with an edge, and a list's rows, which have none, are a solid step off the white they stand on. The desktop's rule against translucency does not reach the app's chrome; leave it.
-- **The theme is the computer's**, from palettes generated out of `themes.ts`, never copied by hand. Its appearance is the computer's too, until the phone is given a look of its own in the app's Settings.
-- **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same wash of blue. Status is a dot and the remote page's words, in ink.
+- **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on Ghost's own solid layers. A card is a fill with nothing round it, as on the desktop. The desktop's rule against translucency does not reach the app's chrome; leave it.
+- **The look is the computer's**, light or dark, from palettes generated out of `tokens.css`, never copied by hand. The app is white until a computer has said otherwise. A phone can be given a look of its own in the app's Settings, and keeps it.
+- **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same step of grey. Status is a dot and the remote page's words, in ink.
 - **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The ghost lives at the welcome, the lock, pairing, a computer that is away and the end of Settings. On the widgets it stands in its own blue, asleep while nothing works and nothing asks. The launch screen is Ghost's own window in each appearance.
 - **Large text** follows Dynamic Type to the accessibility sizes. A sheet's words scroll over its buttons rather than being cut.
 - **Motion** is iOS's own springs, a zoom from a row into its chat, numbers that roll, and haptics only where something happened. Reduce Motion stills it, and Reduce Transparency makes the glass solid.
@@ -435,6 +434,7 @@ Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls an
 - **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, which grows as it opens, and a dialog or a page over the window, whose foot glides to where a step or another tab puts it. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the strokes of the website’s routing diagram, and the tour’s uncovering of letters, lines and a panel that unrolls.
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening. A wait is put into words after 300.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
+- **An entrance plays once.** What gives its place to something else and comes back (the chats after Settings, the message box after a question) stands as it was, and a change of status plays nothing again (`components/Kept.tsx`). `check-calm.mjs` walks through all of that and counts every entrance that plays, every element that is replaced and every pixel that moves: none may.
 - **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.
 - **What is chosen slides** to the next choice. **A menu grows** out of its button. **A dialog rises** 16px and does not grow: under a scale WebKit draws its held answers short of its foot. **A button gives** one pixel.
 - **Light and dark turn the window** from the press as a circle (`lib/turn.ts`): light grows out of the hand and dark takes it back. Only a change somebody has just asked for turns.
@@ -447,11 +447,11 @@ Reduced motion, from the system or from Settings > Appearance, removes movement 
 ## Checking a change
 
 1. `pnpm check`, which includes the style gate, then `pnpm build`.
-2. Look at it: `node apps/desktop/scripts/shots.mjs --label <name>` pictures every preview surface into `target/shots/<name>` (`--themes`, `--palette <id>`, `--only`), and `diff-shots.mjs <a> <b>` sets two runs against each other. Take the second run twice to learn what differs between any two.
-3. The checks for what was touched, by name: `pnpm --filter @ghost/desktop checks tour "settings-*" "layout-*"` (`--list` has them all). The layout ones cover both engines, both appearances and both window sizes (`check-layout.mjs --glass worst` for the worst material behind the sidebar); `"site-*"` are the website's, and ask the page for the rulings on its look too (`tests/look.mjs`).
+2. Look at it: `node apps/desktop/scripts/shots.mjs --label <name>` pictures every preview surface into `target/shots/<name>` (`--themes light,dark`, `--size 960x640`, `--only a,b`), and `diff-shots.mjs <a> <b>` sets two runs against each other. Take the second run twice to learn what differs between any two.
+3. The checks for what was touched, by name: `pnpm --filter @ghost/desktop checks tour "settings-*" "layout-*"` (`--list` has them all). The layout ones cover both engines, both appearances and both window sizes (`check-layout.mjs --glass worst` for the worst material behind the sidebar); `look-1` to `look-3` read what is really painted on every surface in both looks, and refuse a tinted grey, a corner off the five, a third shadow, a height off the scale and a frame inside a frame; `"site-*"` are the website's, and ask the page for the rulings on its look too (`tests/look.mjs`).
 4. The website from 320 to 3840 wide, on phones lying down and on low laptop windows too, in Chromium, WebKit and Firefox, without JavaScript and under reduced motion.
 5. Previews take `&glass=acrylic` and `&backdrop=worst` to imitate the window's material. A browser fixture never proves the native window: check materials, menus and title controls on Windows and macOS themselves, and say which of the two a result is.
 
-The style gate fails on a raw colour, a soft shadow that is not a token, a space, radius, size, weight, time or height off the scales, an undefined token, an inline colour, an eyebrow, a focus, an edge, a choice or a mark that Windows' high contrast would not draw and, on the website, any blur at rest. Each exception is listed there with its reason, and one that no longer matches fails too.
+The style gate fails on a raw colour, a grey with a tint, a corner off the five, a soft shadow that is not a token, a space, radius, size, weight, time or height off the scales, an undefined token, an inline colour, an eyebrow, a focus, an edge, a choice or a mark that Windows' high contrast would not draw and, on the website, any blur at rest. Each exception is listed there with its reason, and one that no longer matches fails too.
 
 When the owner changes a decision, change this file in the same pull request: the line in the rulings, and the paragraph it touches. Leave no second direction in a plan or a README.

@@ -11,7 +11,7 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        let style = GhostStyle.of(model.look, systemDark: systemScheme == .dark)
+        let style = GhostStyle.make(dark: model.look.dark ?? (systemScheme == .dark))
         Group {
             if model.computers.isEmpty {
                 WelcomeView()
@@ -21,11 +21,14 @@ struct RootView: View {
         }
         .modifier(LockGate())
         .ghostLook(style)
-        // What acts is ink, as on the desktop. The accent marks what is chosen, on or going on, and
-        // Send; as words it is a link, or what a row of a list does. Each says so for itself.
+        // What acts is ink, as on the desktop, and so is what is chosen or on. The ghost's blue is
+        // Send and what goes on or waits; as words it is a link, or what a row of a list does. Each
+        // says so for itself.
         .tint(style.primary)
-        .preferredColorScheme(model.settings.appearance == nil && model.look.appearance == "system" ? nil : style.scheme)
+        .preferredColorScheme(model.look.dark == nil ? nil : style.scheme)
         .animation(.smooth(duration: 0.35), value: style)
+        // The widgets wear the same look.
+        .onChange(of: model.look) { model.scheduleSnapshot() }
         .fullScreenCover(isPresented: $model.scanning) {
             ScannerView().ghostLook(style)
         }

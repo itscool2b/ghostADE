@@ -6,9 +6,8 @@
  * rest; a copy from before the card shows what this version added; nothing new shows nothing and
  * records this version's changes; a click beside the card leaves it, Got it and Escape close it
  * and record what was seen; the changes scroll from the keyboard; it is still under reduced motion;
- * and it is accessible in both appearances. The update that brought Ghost's look shows it, offers it
- * to a profile on another theme and gives that theme back, says so to a profile it moved, says when
- * a save fails, asks nobody who wears it already, and starts the tour.
+ * and it is accessible in both appearances. The update that brought Ghost's look shows it, and to a
+ * copy from before the tour there is now it offers that tour as well.
  *
  * At every moment of the card coming in, its text is as wide as it stays and a scroll bar is there
  * only if it is there at rest. Chromium hides its bars from a check unless it is told not to.
@@ -114,10 +113,10 @@ async function bar(launcher, engine) {
       { width: 1024, height: 678 },
       { width: 960, height: 640 },
     ])
-      for (const kind of ["one", "update", "moved", "skipped"]) {
+      for (const kind of ["one", "update", "before", "skipped"]) {
         const page = await browser.newPage({ viewport });
         patience(page, 15000);
-        await page.goto(`${origin}/?preview=settled&theme=light&palette=aura&whats-new=${kind}`);
+        await page.goto(`${origin}/?preview=settled&theme=light&whats-new=${kind}`);
         await page.locator(".whats-new-panel").waitFor();
         await settled(page);
         const { rest, steps, rows, rises } = await page.evaluate(comingIn);
@@ -149,8 +148,8 @@ async function reduced(browser, engine) {
   });
   const page = await still.newPage();
   patience(page);
-  await page.goto(`${origin}/?preview=settled&theme=dark&palette=aura&whats-new=look`);
-  const card = page.getByRole("dialog", { name: "What's new in Ghost 0.30.0" });
+  await page.goto(`${origin}/?preview=settled&theme=dark&whats-new=look`);
+  const card = page.getByRole("dialog", { name: "What's new in Ghost 0.31.0" });
   await card.waitFor();
   const moving = await page.evaluate(
     (parts) => parts.map((part) => getComputedStyle(document.querySelector(part)).animationName),
@@ -261,10 +260,8 @@ try {
             ? route.continue()
             : route.abort(),
         );
-        const open = async (kind, theme = "aura", more = "") => {
-          await page.goto(
-            `${origin}/?preview=settled&theme=${scheme}&palette=${theme}&whats-new=${kind}${more}`,
-          );
+        const open = async (kind) => {
+          await page.goto(`${origin}/?preview=settled&theme=${scheme}&whats-new=${kind}`);
           await loaded(page);
         };
         const card = page.getByRole("dialog", { name: "What's new in Ghost 0.17.0" });
@@ -356,96 +353,45 @@ try {
         assert.equal(await card.count(), 0, "nothing new, no card");
         assert.equal(await calls(page), `seen:${known}`);
 
-        // The update that brought Ghost's look, for a profile on another theme: the ghost comes up,
-        // does its magic, and the picture turns with it; the look is one press away and one back.
-        const look = page.getByRole("dialog", { name: "What's new in Ghost 0.30.0" });
-        const offer = page.getByTestId("whats-new-look");
-        const choose = page.getByTestId("whats-new-look-choose");
-        const says = async () => (await offer.locator("p").innerText()).split(/\n+/);
-        const palette = () => page.evaluate(() => document.documentElement.dataset.palette ?? "");
-        const worn = (name) =>
-          page.waitForFunction(
-            (name) => (document.documentElement.dataset.palette ?? "") === name,
-            name,
-          );
-        await open("look", "claude");
+        // The update that brought Ghost's look: the ghost comes up, does its magic, and the picture
+        // turns with it. Whoever knows the tour there is now is not offered it again.
+        const look = page.getByRole("dialog", { name: "What's new in Ghost 0.31.0" });
+        const tour = page.getByTestId("whats-new-tour");
+        await open("look");
+        await look.waitFor();
+        assert.equal((await summary.textContent())?.trim(), "3 changes since 0.30.2");
+        await page.waitForSelector(".new-look-windows[data-turned]");
+        assert.equal(await tour.count(), 0, "nobody who knows the tour is offered it");
+        await settled(page);
+        await axe(page, `${engine} ${scheme}: the look`);
+        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-look.png`) });
+        await page.keyboard.press("Escape");
+        await look.waitFor({ state: "detached" });
+        assert.equal(await calls(page), `seen:${known}`);
+
+        // From before that tour, the card offers it. It starts once the card has gone and what it
+        // showed is recorded.
+        await open("before");
         await look.waitFor();
         assert.equal((await summary.textContent())?.trim(), "3 changes since 0.29.2");
         await page.waitForSelector(".new-look-windows[data-turned]");
-        assert.deepEqual(await says(), [
-          "Ghost has a new look.",
-          "You're on Claude Code. Light or dark stays as it is.",
-        ]);
         await settled(page);
-        await axe(page, `${engine} ${scheme}: the look, offered`);
-        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-look.png`) });
-        await choose.click();
-        await worn("");
-        assert.deepEqual(await says(), [
-          "You're on the new look.",
-          "Every theme is in Settings, under Appearance.",
-        ]);
-        assert.equal(
-          await page.evaluate(() => document.documentElement.dataset.theme),
-          scheme,
-          "light or dark stays",
-        );
-        assert.equal(await choose.textContent(), "Put Claude Code back");
-        await settled(page);
-        await axe(page, `${engine} ${scheme}: the look, worn`);
-        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-look-worn.png`) });
-        // The other way from the keyboard: the button that was pressed still holds focus.
-        await choose.press("Enter");
-        await worn("claude");
-        assert.deepEqual(await says(), [
-          "You're back on Claude Code.",
-          "Every theme is in Settings, under Appearance.",
-        ]);
-        assert.equal(await calls(page), "theme:aura,theme:claude");
-        // Its tour starts once the card has gone and what it showed is recorded.
-        await page.getByTestId("whats-new-tour").click();
+        await axe(page, `${engine} ${scheme}: the look, with its tour`);
+        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-before.png`) });
+        await tour.click();
         await look.waitFor({ state: "detached" });
-        assert.equal(await calls(page), `theme:aura,theme:claude,seen:${known},tour`);
+        assert.equal(await calls(page), `seen:${known},tour`);
 
-        // A profile that had the default before is told that it moved, and may go back.
-        await open("moved");
-        await look.waitFor();
-        assert.deepEqual(await says(), [
-          "Your theme moved to the new look.",
-          "Gruvbox was the default until now.",
-        ]);
-        assert.equal(await choose.textContent(), "Put Gruvbox back");
-        await settled(page);
-        await axe(page, `${engine} ${scheme}: a theme that moved`);
-        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-moved.png`) });
-        await choose.click();
-        await worn("gruvbox");
-        assert.equal(await choose.textContent(), "Use the new look");
-
-        // A save that fails says so, and the look stays what it was.
-        await open("look", "claude", "&save=fails");
-        await look.waitFor();
-        await choose.click();
-        await offer.getByRole("alert").waitFor();
-        assert.deepEqual(await says(), [
-          "Ghost has a new look.",
-          "It could not be saved. Try again, or choose a theme in Settings.",
-        ]);
-        assert.equal(await palette(), "claude");
-        await settled(page);
-        await axe(page, `${engine} ${scheme}: a look that could not be saved`);
-        await page.screenshot({ path: resolve(out, `${engine}-${scheme}-look-failed.png`) });
-
-        // Whoever wears it already is asked nothing.
-        await open("look");
-        await look.waitFor();
-        assert.equal(await offer.count(), 0);
+        // An update that brought no look shows no picture of one.
+        await open("update");
+        await card.waitFor();
+        assert.equal(await page.locator(".new-look").count(), 0, "no picture without a new look");
         await page.keyboard.press("Escape");
-        await look.waitFor({ state: "detached" });
+        await card.waitFor({ state: "detached" });
 
         // A low window keeps the words and lets the picture go.
         await page.setViewportSize({ width: 1200, height: 560 });
-        await open("look", "claude");
+        await open("before");
         await look.waitFor();
         assert.equal(await page.locator(".new-look").isVisible(), false);
         await settled(page);
@@ -462,7 +408,7 @@ try {
       if (parts.includes("still")) await reduced(browser, engine);
       if (parts.includes("app")) await newTour(browser, engine);
       console.log(
-        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the look offered, worn, given back, moved and not saved, its tour in the app itself, a low window, no bar that comes and goes, the keyboard, reduced motion and accessibility in both appearances passed`,
+        `${engine}: the card after an update, skipped versions, a copy from before the card, nothing new, closing and recording, the new look, its tour in the app itself, a low window, no bar that comes and goes, the keyboard, reduced motion and accessibility in both appearances passed`,
       );
     } finally {
       await browser.close();

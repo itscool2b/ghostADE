@@ -25,6 +25,14 @@ fn enable_git(rig: &mut Rig) {
         .worktrees = Some(service);
 }
 
+/// How many terminals are open in the chat's folder.
+fn terminals(rig: &Rig) -> usize {
+    rig.manager
+        .shared()
+        .live
+        .terminals_in(&[live::normalize_path(rig.folder.clone())])
+}
+
 struct Admission(Arc<AtomicBool>);
 impl Drop for Admission {
     fn drop(&mut self) {
@@ -78,8 +86,9 @@ async fn a_project_terminal_opens_in_one_step_and_holds_its_folder_beside_live_a
         same_file::Handle::from_path(&plan.spec.folder).unwrap()
     );
     assert!(rig.manager.shared().live.contains(&chat.id));
-    assert_eq!(rig.manager.project_terminal_count(), 1);
-    assert_eq!(rig.manager.shared().live.owned_work_count(), 0);
+    assert_eq!(terminals(&rig), 1);
+    // Nobody waits for a terminal before Ghost closes: the person is asked.
+    assert_eq!(rig.manager.unfinished().await, []);
     // The review held nothing: another shell opens without one, and no choice takes the first.
     let (second, first) = rig
         .manager
@@ -87,7 +96,7 @@ async fn a_project_terminal_opens_in_one_step_and_holds_its_folder_beside_live_a
         .await
         .unwrap();
     assert_eq!(first.id, shell);
-    assert_eq!(rig.manager.project_terminal_count(), 2);
+    assert_eq!(terminals(&rig), 2);
     drop(second);
     rig.manager.stop(&chat.id).await.unwrap();
     eventually("retired", || !rig.manager.shared().live.contains(&chat.id)).await;
@@ -106,7 +115,7 @@ async fn a_project_terminal_opens_in_one_step_and_holds_its_folder_beside_live_a
         refused.to_string().contains("This folder is being changed"),
         "{refused}"
     );
-    assert_eq!(rig.manager.project_terminal_count(), 0);
+    assert_eq!(terminals(&rig), 0);
     rig.manager.shared().live.release_folder(&key);
     // A folder that is gone is named, not opened.
     let moved = rig.folder.with_extension("moved");
@@ -186,9 +195,9 @@ async fn the_persons_own_shell_comes_first() {
 }
 
 /// The docked panel opens several shells in one chat's folder. Each holds its own folder use, so
-/// the quit question counts every shell and the folder stays protected until the last one ends.
+/// the folder stays protected until the last one ends.
 #[tokio::test]
-async fn several_project_terminals_in_one_folder_each_count_until_they_end() {
+async fn several_project_terminals_in_one_folder_each_hold_it_until_they_end() {
     let (driver, _) = ScriptedDriver::new(vec![
         ready_step("native-panel"),
         Step::Expect(CommandMatch::Shutdown),
@@ -215,24 +224,15 @@ async fn several_project_terminals_in_one_folder_each_count_until_they_end() {
             .unwrap();
         plans.push(plan);
     }
-    assert_eq!(rig.manager.project_terminal_count(), 3);
+    assert_eq!(terminals(&rig), 3);
     let key = live::normalize_path(rig.folder.clone());
     plans.pop();
-    assert_eq!(rig.manager.project_terminal_count(), 2);
-    assert!(
-        !rig.manager
-            .wait_project_terminals(Duration::from_millis(50))
-            .await
-    );
-    plans.clear();
-    assert_eq!(rig.manager.project_terminal_count(), 0);
-    assert!(
-        rig.manager
-            .wait_project_terminals(Duration::from_millis(50))
-            .await
-    );
+    assert_eq!(terminals(&rig), 2);
     rig.manager.stop(&chat.id).await.unwrap();
     eventually("retired", || !rig.manager.shared().live.contains(&chat.id)).await;
+    assert!(!rig.manager.shared().live.reserve_folder(&key));
+    plans.clear();
+    assert_eq!(terminals(&rig), 0);
     assert!(rig.manager.shared().live.reserve_folder(&key));
     rig.manager.shared().live.release_folder(&key);
     let _ = rig.manager.shutdown_all(Duration::from_secs(5)).await;

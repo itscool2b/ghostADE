@@ -10,6 +10,7 @@ import {
   type WorkingContext,
   workingVerb,
 } from "../../lib/chat/working";
+import { useClock, usePageVisible } from "../../lib/hooks";
 import { send } from "../../lib/send";
 
 /** What the tail of a running turn shows in place of its footer. */
@@ -47,7 +48,7 @@ function tokenMs(element: Element, name: string): number {
 
 /**
  * The working line (docs/design/visual-language.md): one quiet line at the tail of a running turn.
- * The mark of the company whose model is working breathes in the gutter (owner, 3 November 2026;
+ * The mark of the company whose model is working breathes at its head (owner, 3 November 2026;
  * never a glow, never dimmed), and a playful verb stands in for the agent's reasoning, swapping every 2.5 to 3.5 seconds with a soft
  * crossfade while a sheen passes over it. The elapsed time follows the verb in metadata type and
  * glides, by transform alone, when a new verb is wider or narrower. Screen readers hear "<agent>
@@ -84,12 +85,12 @@ export function WorkingLine({
   const [word, setWord] = useState(() => ({ tick: 0, verb: workingVerb(number, 0, context) }));
   const [leaving, setLeaving] = useState<{ tick: number; verb: string } | null>(null);
   const [shown, setShown] = useState(visible);
-  const [hidden, setHidden] = useState(false);
+  const seen = usePageVisible();
   const reasoningId = useId();
   const keepStepsOpen = useKeepStepsOpen();
   const [readReasoning, setReadReasoning] = useState<boolean | null>(null);
   const expanded = readReasoning ?? keepStepsOpen;
-  const [now, setNow] = useState(() => Date.now());
+  const now = useClock(shown);
   const latest = useRef({ word, context });
   latest.current = { word, context };
 
@@ -105,14 +106,7 @@ export function WorkingLine({
 
   // The rotation rests while the line is hidden or the window is.
   useEffect(() => {
-    const update = () => setHidden(document.hidden);
-    update();
-    document.addEventListener("visibilitychange", update);
-    return () => document.removeEventListener("visibilitychange", update);
-  }, []);
-
-  useEffect(() => {
-    if (still || !shown || hidden) return;
+    if (still || !shown || !seen) return;
     const timer = setTimeout(
       () => {
         const current = latest.current.word;
@@ -123,18 +117,13 @@ export function WorkingLine({
       rotationDelay(number, word.tick),
     );
     return () => clearTimeout(timer);
-  }, [still, shown, hidden, number, word.tick]);
+  }, [still, shown, seen, number, word.tick]);
 
   useEffect(() => {
     if (leaving === null) return;
     const timer = setTimeout(() => setLeaving(null), LEAVE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // The verbs differ in width; the time after them glides to its new place instead of jumping.
   const words = useRef<HTMLSpanElement>(null);
@@ -169,7 +158,7 @@ export function WorkingLine({
     >
       {/* One text node, so the live region reads as one sentence. */}
       <span className="sr-only" role="status">{`${agentName} is working`}</span>
-      <span className="chat-gutter" aria-hidden="true">
+      <span className="chat-lead" aria-hidden="true">
         <ModelMark model={model} agent={agentId} size={16} className="chat-working-mark" />
       </span>
       <span ref={words} className="chat-working-words" aria-hidden="true">
@@ -242,7 +231,7 @@ export function NowLine({
 }) {
   return (
     <div className="chat-now" data-state={state} role="status">
-      <span className="chat-gutter">
+      <span className="chat-lead">
         <AgentMark
           agent={agentId}
           state={state}

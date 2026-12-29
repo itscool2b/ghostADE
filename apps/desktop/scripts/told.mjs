@@ -1,6 +1,6 @@
 /**
  * What a page tells its window of the look it wears, in the order it says it: `window.told` holds
- * "look_coming dark aura" and "look_settled". A browser has no window that would hear it, so this goes
+ * "look_coming dark" and "look_settled". A browser has no window that would hear it, so this goes
  * into the page before anything else, `page.addInitScript(told)`, and leans on nothing in this file.
  */
 export function told() {

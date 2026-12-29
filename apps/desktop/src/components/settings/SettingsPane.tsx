@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Kept } from "../Kept";
 import { Hold, useHeld } from "../whole";
 import type { Page } from "./settingsIndex";
 
@@ -19,14 +20,14 @@ export function SettingsPane({
   const { waits, hold } = useHeld();
   return (
     <Hold.Provider value={hold}>
-      <div
+      <Kept
         className="settings-page"
         data-settings-page={id}
         data-waits={waits ? "" : undefined}
-        hidden={hidden}
+        away={hidden}
       >
         {children}
-      </div>
+      </Kept>
     </Hold.Provider>
   );
 }

@@ -5,7 +5,16 @@
  *   import "@ghost/ui/graphite.css"; // or graphite-tokens.css for the variables alone
  */
 
-export { createFrameClock, type FrameClock, type FrameHost, frameClock } from "../frameClock";
+export {
+  createFrameClock,
+  createStepClock,
+  type FrameClock,
+  type FrameHost,
+  frameClock,
+  type StepClock,
+  type StepHost,
+  stepClock,
+} from "../frameClock";
 export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
@@ -62,6 +71,7 @@ export {
   type LoaderTone,
   PixelLoader,
   type PixelLoaderProps,
+  StillPicture,
 } from "./PixelLoader";
 export {
   gridPath,
@@ -72,19 +82,7 @@ export {
   type PixelRect,
 } from "./pixels";
 export { StatusDot, type StatusDotProps, type StatusTone } from "./StatusDot";
-export { swatch, themeColors } from "./swatch";
-export {
-  ANSI_NAMES,
-  BASE_THEME_BLURB,
-  BASE_THEME_NAME,
-  THEME_IDS,
-  THEMES,
-  type ThemeDefinition,
-  type ThemeId,
-  type ThemeSeed,
-  themesCss,
-  themeTokens,
-} from "./themes";
+export { swatch } from "./swatch";
 export {
   contrastRatio,
   GRAPHITE_COLORS,

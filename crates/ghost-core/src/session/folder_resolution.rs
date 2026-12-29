@@ -214,34 +214,63 @@ impl SessionManager {
             })?
     }
 
-    async fn apply_location(
+    /// The folder a review is about, as it still is, and its chats.
+    async fn located_chats(
         &self,
-        review: FolderLocationReview,
-    ) -> Result<ProjectFolder, SessionError> {
-        // Locating a folder can move any chat's folder, so it waits for every change in flight.
-        let _organization = self.shared().organization.exclusive().await;
-        let _idle = self.try_quiesce_when_idle().ok_or_else(|| {
-            invalid(
-                "Stop running chats and wait for owned tasks to finish before locating a folder.",
-            )
-        })?;
+        review: &FolderLocationReview,
+    ) -> Result<(ProjectFolder, Vec<String>), SessionError> {
         let organization = self.resolution_organization().await?;
         let folder = folder_from(&organization, &review.folder_id)?;
         if revision(&folder)? != review.revision {
             return Err(invalid("The folder changed. Review its location again."));
         }
-        let chats: Vec<_> = organization
+        let chats: Vec<String> = organization
             .chats
-            .iter()
+            .into_iter()
             .filter(|chat| chat.folder_id.as_deref() == Some(&folder.id))
-            .map(|chat| chat.chat.id.clone())
+            .map(|chat| chat.chat.id)
             .collect();
         if chats.len() > 4096 {
             return Err(invalid(
                 "This folder has too many chats to relocate safely in one operation.",
             ));
         }
+        Ok((folder, chats))
+    }
+
+    async fn apply_location(
+        &self,
+        review: FolderLocationReview,
+    ) -> Result<ProjectFolder, SessionError> {
+        let _work = self.begin(WorkKind::Projects, Of::Nobody)?;
+        let (folder, chats) = self.located_chats(&review).await?;
+        // A folder that keeps its place is refused before anything stops for it.
+        self.deps()
+            .store
+            .folder_resolution(Command::MayLocate {
+                folder_id: folder.id.clone(),
+                path: review.path.clone(),
+                previous: folder.path.clone(),
+            })
+            .await
+            .map_err(|error| storage_error(&error))?;
+        // Where it is already, there is nothing to move and nobody to stop.
+        let stays = folder.path.as_deref()
+            == Some(crate::chatstore::stored_path_text(&review.path).as_str());
+        if !stays {
+            // The agents of this folder's chats stop first, unless they work: each resumes its
+            // session with its next message. Those that work are named before anything stops, and
+            // no other chat has a part in it.
+            let place: Vec<PathBuf> = folder.path.iter().map(PathBuf::from).collect();
+            let holders = self.exclusive_can_go(&place, None, &chats).await?;
+            self.stop_unless_working(super::stopping::StopScope::Chats(holders))
+                .await;
+        }
+        // Locating a folder can move any chat's folder, so it waits for every change in flight.
+        let _organization = self.shared().organization.exclusive().await;
+        let (folder, chats) = self.located_chats(&review).await?;
         let mut reservations = ActorReservations(Vec::new());
+        let mut working = Vec::new();
         for chat in chats {
             let mailbox = self.actor(&chat);
             let id = crate::ids::new_id();
@@ -252,8 +281,22 @@ impl SessionManager {
                     reply,
                 })
                 .map_err(|_| stopped())?;
-            reservations.0.push((chat, mailbox, id));
-            answer.await.map_err(|_| stopped())??;
+            reservations.0.push((chat.clone(), mailbox, id));
+            match answer.await.map_err(|_| stopped())? {
+                Ok(()) => {}
+                // It runs: where nothing moves it may, else it began to since.
+                Err(SessionError::Organization(_)) => {
+                    reservations.0.pop();
+                    if !stays {
+                        working.push(chat);
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if !working.is_empty() {
+            drop(reservations);
+            return Err(self.busy_naming(&[], working).await);
         }
         // Inspect after admission, immediately before the writer's identity compare-and-swap.
         let checked = self.location_review(&folder, &review.path).await?;

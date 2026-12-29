@@ -15,6 +15,7 @@ import {
 } from "../../lib/annotation";
 import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { laidOut } from "../../lib/laidOut";
 import { AnnotationDetails } from "./AnnotationDetails";
 
 /** Where the note sits: below what was picked, or above it when there is no room, inside the page. */
@@ -107,12 +108,15 @@ export function AnnotationComposer({
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;
-    const measure = () =>
+    const measure = () => {
+      // Behind Settings it measures nothing, and would stand elsewhere for a moment as it shows again.
+      if (!laidOut(node)) return;
+      // Read now: what is handed to setSize runs later, when nothing of it may show.
+      const { offsetWidth: width, offsetHeight: height } = node;
       setSize((previous) =>
-        previous.width === node.offsetWidth && previous.height === node.offsetHeight
-          ? previous
-          : { width: node.offsetWidth, height: node.offsetHeight },
+        previous.width === width && previous.height === height ? previous : { width, height },
       );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);

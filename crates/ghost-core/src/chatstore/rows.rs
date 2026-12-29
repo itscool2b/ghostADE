@@ -562,6 +562,7 @@ pub(crate) fn append_events(
             row.created_at,
             device_id,
         ])?;
+        super::upkeep::note_named(conn, chat_id, &row.payload)?;
     }
     Ok(())
 }

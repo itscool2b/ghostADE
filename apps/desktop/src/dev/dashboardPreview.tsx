@@ -174,7 +174,7 @@ function fixture(kind: string | null) {
         summary("chat-claude", "Fix dictation on Windows", CLAUDE, "running", 0),
         summary("chat-codex", "Check the dictation fixture", CODEX, "running", 0),
         summary("chat-pi", "Tidy the changelog check", PI, "ready", 14),
-        summary("chat-themes", "Add a theme for every agent", CODEX, "stopped", 180),
+        summary("chat-themes", "Give every agent its own mark", CODEX, "stopped", 180),
         // In its own worktree, whose folder is an app-owned name: the card names the project.
         summary("chat-worktree", "Rework the sync queue", CODEX, "running", 1, {
           folder: "C:\\Users\\me\\AppData\\Local\\auracode\\worktrees\\3f9a2c1d7e4b",

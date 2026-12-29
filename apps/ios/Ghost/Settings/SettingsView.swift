@@ -1,6 +1,5 @@
 import GhostMarks
 import GhostPush
-import GhostTheme
 import GhostWire
 import SwiftUI
 
@@ -27,10 +26,6 @@ struct SettingsView: View {
                                     ConnectionLine(phase: computer.phase)
                                 }
                                 Spacer()
-                                // The computer's theme, as the app wears it while that computer is in view.
-                                let theme = ThemeID(lenient: computer.look.theme)
-                                ThemeSpot(theme: theme, dark: computer.look.appearance != "light")
-                                    .accessibilityLabel("Theme \(theme.name)")
                             }
                             .swipeActions {
                                 Button("Forget", role: .destructive) { forgetting = computer }
@@ -44,31 +39,16 @@ struct SettingsView: View {
                         }
                     }
                     Section {
-                        NavigationLink {
-                            ThemeList()
-                        } label: {
-                            LabeledContent("Theme") {
-                                HStack(spacing: 8) {
-                                    if let own = settings.themeOverride {
-                                        let theme = ThemeID(lenient: own)
-                                        ThemeSpot(theme: theme, dark: style.dark).accessibilityHidden(true)
-                                        Text(theme.name)
-                                    } else {
-                                        Text("From the computer")
-                                    }
-                                }
-                            }
-                        }
-                        Picker("Appearance", selection: Binding(get: { settings.appearance ?? "" }, set: { settings.appearance = $0.isEmpty ? nil : $0 })) {
+                        Picker("Light or dark", selection: Binding(get: { settings.appearance ?? "" }, set: { settings.appearance = $0.isEmpty ? nil : $0 })) {
                             Text("From the computer").tag("")
                             Text("System").tag("system")
                             Text("Light").tag("light")
                             Text("Dark").tag("dark")
                         }
                     } header: {
-                        Text("Look")
+                        Text("Appearance")
                     } footer: {
-                        Text("Ghost wears the theme of the computer in view, as you set it in Ghost's Settings there.")
+                        Text("From the computer: as Ghost looks on the computer in view.")
                     }
                     NotificationsSection()
                     Section {
@@ -132,72 +112,6 @@ struct SettingsView: View {
                 Text("This iPhone's key is deleted here, and the computer stops accepting it. Pair again from Ghost's Settings to come back.")
             }
         }
-    }
-}
-
-/// A theme as a spot of its colour on its own window, as the app would wear it.
-private struct ThemeSpot: View {
-    @Environment(\.style) private var style
-    let theme: ThemeID
-    let dark: Bool
-
-    var body: some View {
-        let palette = Palettes.palette(theme, dark: dark)
-        Circle()
-            .fill(Color(palette.window))
-            .overlay(Circle().fill(Color(palette.accentLine)).padding(5))
-            .overlay(Circle().strokeBorder(style.rimStrong, lineWidth: 1))
-            .frame(width: 24, height: 24)
-    }
-}
-
-/// Every theme with a spot of its colour: the computer's, Ghost's own looks, then the agents'. The app
-/// wears a choice at once, so this is also where they are compared.
-private struct ThemeList: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.style) private var style
-
-    var body: some View {
-        List {
-            Group {
-                Section {
-                    row(nil)
-                } footer: {
-                    Text("The one you set in Ghost's Settings on the computer in view.")
-                }
-                Section {
-                    ForEach(ThemeID.allCases.filter { $0.agent == nil }, id: \.self) { theme in row(theme) }
-                }
-                Section("Agents") {
-                    ForEach(ThemeID.allCases.filter { $0.agent != nil }, id: \.self) { theme in row(theme) }
-                }
-            }
-            .listRowBackground(style.row)
-            .listRowSeparatorTint(style.line)
-        }
-        .ghostFont(.ui(16))
-        .scrollContentBackground(.hidden)
-        .background(style.pane.ignoresSafeArea())
-        .navigationTitle("Theme")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    /// One theme, or the computer's own for none.
-    private func row(_ theme: ThemeID?) -> some View {
-        let chosen = model.settings.themeOverride.map { ThemeID(lenient: $0) } == theme
-        return Button {
-            model.settings.themeOverride = theme?.rawValue
-        } label: {
-            HStack(spacing: 12) {
-                if let theme { ThemeSpot(theme: theme, dark: style.dark).accessibilityHidden(true) }
-                Text(theme?.name ?? "From the computer").foregroundStyle(style.fg1)
-                Spacer()
-                if chosen {
-                    Image(systemName: "checkmark").foregroundStyle(style.accentLine).accessibilityHidden(true)
-                }
-            }
-        }
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

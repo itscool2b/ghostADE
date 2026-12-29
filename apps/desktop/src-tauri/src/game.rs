@@ -373,13 +373,14 @@ pub fn apply_preferences(app: &AppHandle, general: &ghost_core::onboarding::Gene
     games.set_enabled(general.game);
 }
 
-/// Ghost is quitting: no game outlives the app.
-pub fn shutdown(app: &AppHandle) {
+/// Ghost closes: no game outlives the app.
+pub async fn stop(app: &AppHandle) {
     if let Some(watches) = app.try_state::<Watches>() {
         watches.clear();
     }
-    if let Some(games) = app.try_state::<Games>().map(|state| state.inner().clone()) {
-        tauri::async_runtime::block_on(games.shutdown());
+    let games = app.try_state::<Games>().map(|state| state.inner().clone());
+    if let Some(games) = games {
+        games.shutdown().await;
     }
 }
 

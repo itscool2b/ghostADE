@@ -609,7 +609,116 @@ async function checkAnnotateMode(browser, url) {
   }
 }
 
+/**
+ * The page over the panel is placed by looking, for nothing tells that an element moved or that
+ * something opened in front of it. While nothing happens that must not ask for a frame: looked for in
+ * each one, an open browser had the engine draw sixty a second for a page that stood still. What moves
+ * by itself, with no press before it, is found all the same, and a drag is followed as it goes.
+ */
+async function checkStillPane(browser, url, engine) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  patience(page);
+  try {
+    await page.addInitScript(() => {
+      const ask = window.requestAnimationFrame;
+      window.framesAsked = 0;
+      window.requestAnimationFrame = (go) => {
+        window.framesAsked += 1;
+        return ask.call(window, go);
+      };
+    });
+    await page.goto(`${url}/?preview=browser`);
+    await until(() => frameShown(page), `${engine}: the page shows over the panel`);
+    const asked = async (ms) => {
+      const before = await page.evaluate(() => window.framesAsked);
+      await page.waitForTimeout(ms);
+      return (await page.evaluate(() => window.framesAsked)) - before;
+    };
+    // What the page itself still has to settle asks for some at first.
+    await until(
+      async () => (await asked(1000)) <= 2,
+      `${engine}: an open browser stands still`,
+      15000,
+    );
+    /** Whether the page lies over its place in the panel. */
+    const inPlace = () =>
+      page.evaluate(() => {
+        const last = window.browserFixture.placements.at(-1);
+        const box = document.querySelector("[data-testid=browser-page]").getBoundingClientRect();
+        return (
+          last.visible &&
+          Math.abs(last.rect.x - box.x) < 1 &&
+          Math.abs(last.rect.y - box.y) < 1 &&
+          Math.abs(last.rect.width - box.width) < 1 &&
+          Math.abs(last.rect.height - box.height) < 1
+        );
+      });
+    assert.ok(await inPlace(), `${engine}: the page lies over its place`);
+    // Dragged, the page goes along at every step of the way. First with something else that moves the
+    // panel and does not draw it anew: only the drag itself tells of that one.
+    const grip = { x: 60, y: 60 };
+    await page.evaluate(({ x, y }) => {
+      const panel = document.querySelector("[data-testid=browser-panel]");
+      const handle = document.createElement("div");
+      handle.id = "elsewhere";
+      handle.style.cssText = `position:fixed;left:${x - 20}px;top:${y - 20}px;width:40px;height:40px;z-index:99`;
+      handle.addEventListener("pointerdown", (event) => handle.setPointerCapture(event.pointerId));
+      handle.addEventListener("pointermove", (event) => {
+        if (event.buttons) panel.style.marginTop = `${event.clientY - y}px`;
+      });
+      document.body.append(handle);
+    }, grip);
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    for (const by of [30, 90, 60, 0]) {
+      await page.mouse.move(grip.x, grip.y + by, { steps: 3 });
+      await until(inPlace, `${engine}: the page goes along with a drag elsewhere`, 1000);
+    }
+    await page.mouse.up();
+    await page.evaluate(() => document.getElementById("elsewhere").remove());
+    // Then with its own edge.
+    const divider = await page.getByRole("separator", { name: "Resize the browser" }).boundingBox();
+    const [x, y] = [divider.x + divider.width / 2, divider.y + divider.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const by of [30, 80, 130, 60, -40]) {
+      await page.mouse.move(x - by, y, { steps: 3 });
+      await until(inPlace, `${engine}: the page goes along with a drag`, 1000);
+    }
+    await page.mouse.up();
+    // And by itself, with no press before it.
+    const nudge = (by) =>
+      page.evaluate((px) => {
+        document.querySelector("[data-testid=browser-panel]").style.marginTop = px;
+      }, by);
+    for (const by of ["40px", ""]) {
+      await nudge(by);
+      await until(inPlace, `${engine}: the page goes along when its panel is moved`, 1500);
+    }
+    // Something shows in front of the page by itself, and goes again.
+    await page.evaluate(() => {
+      const box = document.querySelector("[data-testid=browser-page]").getBoundingClientRect();
+      const note = document.createElement("div");
+      note.id = "in-front";
+      note.setAttribute("data-over-browser", "");
+      note.style.cssText = `position:fixed;left:${box.x + 20}px;top:${box.y + 20}px;width:80px;height:40px`;
+      document.body.append(note);
+    });
+    await until(async () => !(await frameShown(page)), `${engine}: the page makes way`, 2000);
+    await page.evaluate(() => document.getElementById("in-front").remove());
+    await until(() => frameShown(page), `${engine}: the page is back`, 2000);
+    await until(
+      async () => (await asked(1000)) <= 2,
+      `${engine}: and it stands still again`,
+      15000,
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 export async function checkBrowser(browser, url, out, engine) {
+  await checkStillPane(browser, url, engine);
   await checkPicker(browser);
   await checkPickerKeys(browser);
   await checkAnnotateMode(browser, url);
@@ -690,6 +799,13 @@ export async function checkBrowser(browser, url, out, engine) {
         1,
         `${label}: the picture stands in`,
       );
+      assert.equal(
+        await page
+          .getByTestId("browser-page")
+          .evaluate((node) => getComputedStyle(node).borderRadius),
+        "0px",
+        `${label}: with the page's own square corners`,
+      );
       await page.keyboard.press("Escape");
       await until(() => frameShown(page), `${label}: the page shows again`);
 
@@ -769,6 +885,72 @@ export async function checkBrowser(browser, url, out, engine) {
       assert.doesNotMatch(await sentMessage.textContent(), /Selector:|<button/);
       assert.equal(await sentMessage.locator(".chat-image-gallery").count(), 0);
       await until(() => frameShown(page), `${label}: the page shows after sending`);
+
+      // Settings stands over the chats, which stay mounted behind it without a box (App.tsx). As
+      // they show again a note by the page's edge is in its place from the first frame: it had
+      // forgotten its own size, and stood beside it.
+      await page.evaluate(() => window.browserFixture.pick(".card:last-child h2"));
+      await note.waitFor();
+      const back = await page.evaluate(async () => {
+        const chats = document.querySelector(".chat-main");
+        const at = () => {
+          const box = document.querySelector("[data-testid=browser-note]").getBoundingClientRect();
+          return [Math.round(box.x), Math.round(box.y)].join();
+        };
+        const frame = () => new Promise(requestAnimationFrame);
+        const [before, seen] = [at(), []];
+        const moment = () => new Promise((done) => setTimeout(done, 100));
+        chats.toggleAttribute("hidden", true);
+        await moment();
+        // The agent looks at the page meanwhile, which draws the pane again.
+        window.browserFixture.agent("Reading the page", false);
+        await moment();
+        window.browserFixture.agent(null, false);
+        await moment();
+        chats.toggleAttribute("hidden", false);
+        // Each frame as it was painted: its place is read once the next one begins.
+        await frame();
+        for (let turn = 0; turn < 5; turn += 1) {
+          await new Promise((done) => setTimeout(done));
+          seen.push(at());
+          await frame();
+        }
+        return { before, seen };
+      });
+      assert.deepEqual(new Set(back.seen), new Set([back.before]), `${label}: the note moves`);
+      await field.press("Escape");
+      await note.waitFor({ state: "detached" });
+
+      // Leaving Annotate takes its picture away 80 ms later. A pick that comes just then, in a busy
+      // moment, keeps its own: it stood over an empty page.
+      const drawn = await page.evaluate(async () => {
+        const tab = document.querySelector("iframe[data-fixture-page]").dataset.fixturePage;
+        const pressed = performance.now();
+        document.querySelector("[data-testid=browser-annotate]").click();
+        await new Promise((done) => setTimeout(done, 40));
+        while (performance.now() < pressed + 140);
+        window.browserFixture.emit({
+          type: "pick",
+          chat_id: "browser-chat",
+          tab_id: tab,
+          pick: {
+            mode: "element",
+            url: "http://localhost:3104/",
+            title: "Pricing",
+            viewport: { width: 700, height: 600, dpr: 1 },
+            elements: [],
+            screenshot:
+              "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+          },
+        });
+        await new Promise((done) => setTimeout(done, 200));
+        return document.querySelectorAll(".browser-picture-frame img").length;
+      });
+      assert.equal(drawn, 1, `${label}: a pick has its picture in a busy moment`);
+      await field.press("Escape");
+      await note.waitFor({ state: "detached" });
+      await annotate.click();
+      await help.waitFor();
 
       // A note belongs to its selection. Existing prose stays separate throughout.
       const composer = page.getByTestId("composer-input");

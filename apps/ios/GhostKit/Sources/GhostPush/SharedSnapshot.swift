@@ -28,21 +28,18 @@ public struct SharedSnapshot: Codable, Sendable, Hashable {
         public var working: Int
         /// Up to three, what needs the person first.
         public var chats: [Chat]
-        /// The computer's theme, for the widgets: `claude`, `codex`, ...
-        public var theme: String?
+        /// Whether it looks dark, or nil where the phone's own system decides.
         public var dark: Bool?
         public var id: String { hostId }
 
         public init(
-            hostId: String, hostName: String, asking: Int, working: Int, chats: [Chat], theme: String? = nil,
-            dark: Bool? = nil
+            hostId: String, hostName: String, asking: Int, working: Int, chats: [Chat], dark: Bool? = nil
         ) {
             self.hostId = hostId
             self.hostName = hostName
             self.asking = asking
             self.working = working
             self.chats = chats
-            self.theme = theme
             self.dark = dark
         }
     }

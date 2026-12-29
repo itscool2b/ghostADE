@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,7 +20,6 @@ import type {
 import {
   type AgentUpdate,
   availableUpdates,
-  chatsWorking,
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
@@ -57,6 +57,7 @@ import type { UpdatesApi } from "../../lib/updates";
 import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
+import { Kept } from "../Kept";
 import { PaneRoom } from "../PaneRoom";
 import { ProjectPanel } from "../project/ProjectPanel";
 import { Tour } from "../tour/Tour";
@@ -84,6 +85,7 @@ import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
 import { useOpenChat } from "./useOpenChat";
+import { readViewAhead } from "./viewAhead";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
@@ -241,7 +243,7 @@ export function ChatsScreen({
   onAutomations,
   onSettings,
   onRemote,
-  onTheme,
+  onAppearance,
   onFactorySettings,
   remote = remoteApi,
   onCustomize,
@@ -275,8 +277,8 @@ export function ChatsScreen({
   readonly onSettings?: () => void;
   /** Opens Settings on Remote access: its light at the sidebar's foot, and the palette. */
   readonly onRemote?: () => void;
-  /** Opens Settings on the themes, from the palette. */
-  readonly onTheme?: () => void;
+  /** Opens Settings on light or dark, from the palette. */
+  readonly onAppearance?: () => void;
   /** Opens Settings > Software Factory, where its rules for each kind of work are. */
   readonly onFactorySettings?: () => void;
   /** What Remote access's light reads: this computer's own state, never the relay. */
@@ -495,12 +497,19 @@ export function ChatsScreen({
       window.clearTimeout(timer);
     };
   }, [active, workspace, app]);
-  const liveById = new Map(snapshot.chats?.map((chat) => [chat.id, chat]));
-  const displayed = organization.data
-    ? organization.data.chats
-        .filter((entry) => entry.archived === archived)
-        .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
-    : snapshot.chats;
+  const liveById = useMemo(
+    () => new Map(snapshot.chats?.map((chat) => [chat.id, chat])),
+    [snapshot.chats],
+  );
+  const displayed = useMemo(
+    () =>
+      organization.data
+        ? organization.data.chats
+            .filter((entry) => entry.archived === archived)
+            .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
+        : snapshot.chats,
+    [organization.data, archived, liveById, snapshot.chats],
+  );
   // Saved chats first, then the live list, so a chat's current title names its agent's edits.
   const knownChats = memoryChats([
     ...(organization.data?.chats.map((entry) => entry.chat) ?? []),
@@ -544,6 +553,19 @@ export function ChatsScreen({
     (entry) => entry.role === "coordinator" && entry.project_id === selectedProject?.id,
   );
   // A new chat in a project: from its sidebar heading and from its page.
+  const team = useMemo(
+    () =>
+      member ? (
+        <CoordinatorTeam
+          api={coordinator}
+          member={member}
+          chats={snapshot.chats ?? []}
+          onOpenChat={openChat}
+          onBoard={() => setFactory({ projectId: member.project_id, task: false })}
+        />
+      ) : null,
+    [coordinator, member, snapshot.chats, openChat],
+  );
   const newChatIn = workspace
     ? (project: ProjectSummary) => {
         const data = organization.data;
@@ -620,6 +642,9 @@ export function ChatsScreen({
     ? organization.data.chats.find((entry) => !entry.archived)?.chat.id
     : snapshot.chats?.[0]?.id;
   const opening = sidebarOpening(snapshot, organization, workspace !== undefined);
+  // Once the lists are there and before any chat is opened (viewAhead.tsx).
+  const reads = !opening && selected === null && coming === null;
+  useEffect(() => (reads ? readViewAhead() : undefined), [reads]);
   const touring = useTour({
     setup,
     profile: info.profile?.id ?? "local",
@@ -742,9 +767,7 @@ export function ChatsScreen({
           onSettings={onSettings}
           ghostAway={touring.out}
           finished={finished}
-          update={
-            updates ? <AppUpdate api={updates} working={chatsWorking(snapshot.chats)} /> : undefined
-          }
+          update={updates ? <AppUpdate api={updates} /> : undefined}
           remote={onRemote ? <RemoteLight api={remote} onOpen={onRemote} /> : undefined}
           notifications={
             <Notifications
@@ -797,9 +820,9 @@ export function ChatsScreen({
         {selected === null && !composing ? <LaunchArt quiet={touring.out} /> : null}
         {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
         {(composing && selected === null) || touring.held ? (
-          <div
+          <Kept
             className="tour-draft"
-            hidden={selected !== null || !composing}
+            away={selected !== null || !composing}
             onClickCapture={touring.used}
           >
             <NewChat
@@ -821,22 +844,12 @@ export function ChatsScreen({
                   await openChat(chat.id, touring.created, MADE_MS);
               }}
             />
-          </div>
+          </Kept>
         ) : null}
         {selected !== null ? (
           <ChatView
             coordinator={member?.role === "coordinator"}
-            team={
-              member ? (
-                <CoordinatorTeam
-                  api={coordinator}
-                  member={member}
-                  chats={snapshot.chats ?? []}
-                  onOpenChat={openChat}
-                  onBoard={() => setFactory({ projectId: member.project_id, task: false })}
-                />
-              ) : null
-            }
+            team={team}
             active={active}
             visited={touring.visiting}
             rehearsesView={touring.rehearsesView}
@@ -896,13 +909,13 @@ export function ChatsScreen({
                   },
                 ]
               : []),
-            ...(onTheme
+            ...(onAppearance
               ? [
                   {
-                    id: "theme",
-                    title: "Change theme",
-                    detail: "Ghost's colorways, Gruvbox and the agents' themes",
-                    run: onTheme,
+                    id: "appearance",
+                    title: "Change the appearance",
+                    detail: "Light, dark, or the same as your computer",
+                    run: onAppearance,
                   },
                 ]
               : []),

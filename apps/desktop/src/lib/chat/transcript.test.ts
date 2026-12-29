@@ -1,13 +1,22 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { GhostEvent, PermissionOption, ResolvedBy, ToolStatus, Value } from "../../bindings";
+import type {
+  GhostEvent,
+  PermissionOption,
+  ResolvedBy,
+  ToolContent,
+  ToolStatus,
+  Value,
+} from "../../bindings";
 import { compactHistory, ev, numbered } from "./testing";
 import {
   applyEntries,
   compactToolUpdates,
+  type Entry,
   type EventEntry,
   emptyTranscript,
   hasProcess,
+  keepLive,
   lastErrorKey,
   outcome,
   reduce,
@@ -327,6 +336,31 @@ describe("the transcript reducer", () => {
       text: "Hmm, then",
       thinking: true,
     });
+  });
+
+  it("gives a call and a thought the object they had while they are shown the same", () => {
+    const render = renderCache();
+    let model = build(
+      numbered([
+        ["t1", ev.turnStarted("t1")],
+        ["t1", ev.toolCall("a")],
+        ["t1", ev.thought("th", "Hmm")],
+        ["t1", ev.toolCall("b")],
+      ]),
+    );
+    const before = render(model, true)[0]?.items ?? [];
+    expect(before.map((item) => item.kind)).toEqual(["tool", "thought", "tool"]);
+    model = reduce(model, 4, null, ev.toolCall("b", { title: "Another" }));
+    const after = render(model, true)[0]?.items ?? [];
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[2]).not.toBe(before[2]);
+    expect(after[2]).toMatchObject({ title: "Another", display: "in_progress" });
+    // The process is gone: what ran has stopped, and nobody thinks.
+    const stopped = render(model, false)[0]?.items ?? [];
+    expect(stopped[0]).toMatchObject({ display: "stopped" });
+    expect(stopped[1]).toMatchObject({ thinking: false });
+    expect(render(model, true)[0]?.items[0]).toEqual(before[0]);
   });
 
   it("is pure: the model it was given stays as it was", () => {
@@ -1284,6 +1318,56 @@ describe("folding a tool's updates", () => {
     expect(applyEntries(emptyTranscript(), folded)).toEqual(
       applyEntries(emptyTranscript(), stream),
     );
+  });
+});
+
+describe("what a running tool says between two saved updates", () => {
+  const content = (text: string): ToolContent[] => [{ type: "text", text, truncated: null }];
+  const partial = (id: string, text: string) =>
+    ev.toolUpdate(id, { content: content(text), partial: true });
+  const live = numbered([
+    [null, ev.turnStarted("t1")],
+    // One that was announced, and one that was not: its first word gives it its place.
+    [null, ev.toolCall("run", { kind: "execute", title: "Run tests" })],
+    [null, partial("run", "1")],
+    [null, partial("early", "a")],
+    [null, ev.message("t1.m1", "Running")],
+    [null, partial("run", "1 2")],
+    [null, partial("early", "a b")],
+    [null, partial("run", "1 2 3")],
+    [null, ev.toolUpdate("run", { content: content("1 2 3") })],
+    [null, partial("run", "1 2 3 4")],
+    [null, partial("run", "1 2 3 4 5")],
+    [null, ev.toolUpdate("run", { status: "completed", content: content("1 2 3 4 5 6") })],
+    [null, ev.toolCall("run", { kind: "execute", title: "Again" })],
+    [null, partial("run", "7")],
+    [null, ev.turnEnded("t1")],
+  ]);
+
+  it("is one entry, and the transcript made of them stays the same", () => {
+    const entries: Entry[] = [];
+    const running = new Map<string, number>();
+    // However many of them a frame brings.
+    for (const frame of [live.slice(0, 3), live.slice(3, 7), live.slice(7, 8), live.slice(8)])
+      keepLive(entries, running, frame);
+    const partials = entries.filter(
+      (entry) => "event" in entry && entry.event.type === "tool_update" && entry.event.partial,
+    );
+    expect(partials).toHaveLength(4);
+    expect(entries).toHaveLength(live.length - 4);
+    expect(applyEntries(emptyTranscript(), entries)).toEqual(applyEntries(emptyTranscript(), live));
+  });
+
+  it("stays one entry however long the tool writes", () => {
+    const entries: Entry[] = [...live.slice(0, 2)];
+    const running = new Map<string, number>();
+    for (let piece = 0; piece < 10_000; piece += 1)
+      keepLive(entries, running, [
+        { seq: 2 + piece, turnId: null, event: partial("run", `line ${piece}`) },
+      ]);
+    expect(entries).toHaveLength(3);
+    const tool = applyEntries(emptyTranscript(), entries).items.get("tool:run");
+    expect(tool).toMatchObject({ content: content("line 9999") });
   });
 });
 

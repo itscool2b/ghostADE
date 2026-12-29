@@ -62,7 +62,7 @@ struct ItemView: View {
     }
 }
 
-/// The person's own words, on the right: ink on a wash of the theme's accent.
+/// The person's own words, on the right: ink on a plain grey.
 struct UserBubble: View {
     @Environment(\.style) private var style
     let text: String
@@ -94,7 +94,7 @@ struct UserBubble: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(style.paper, in: .rect(cornerRadius: 16))
+                    .background(style.paper, in: .rect(cornerRadius: 20))
                     .opacity(pending == nil ? 1 : 0.6)
             } else if photos.isEmpty && !hasPreviews {
                 // Images sent from the computer: the history carries words only.
@@ -103,7 +103,7 @@ struct UserBubble: View {
                     .foregroundStyle(style.onPaper)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(style.paper, in: .rect(cornerRadius: 16))
+                    .background(style.paper, in: .rect(cornerRadius: 20))
             }
             if let pending {
                 Text(pending).ghostFont(.small).foregroundStyle(style.fg3)
@@ -505,8 +505,8 @@ func icon(_ kind: ToolKind?) -> String {
 
 extension ToolItem: @retroactive Identifiable {}
 
-/// An error the agent or Ghost reported: its words in ink on red's own ground, with the detail
-/// behind a tap.
+/// An error the agent or Ghost reported: its words in ink beside a red sign, on a plain card, with the
+/// detail behind a tap.
 struct ErrorCard: View {
     @Environment(\.style) private var style
     let error: ErrorItem
@@ -514,12 +514,7 @@ struct ErrorCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label {
-                Text(error.message).foregroundStyle(style.fg1)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(style.redLine)
-            }
-            .ghostFont(.chat)
+            FailureWords(words: error.message).ghostFont(.chat)
             if let detail = error.detail, !detail.isEmpty {
                 Button {
                     $open.toggle()
@@ -538,7 +533,7 @@ struct ErrorCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .failureCard()
+        .card()
         .unfolds($open)
     }
 }

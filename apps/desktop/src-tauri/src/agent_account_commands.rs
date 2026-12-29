@@ -86,7 +86,7 @@ pub async fn agent_accounts(
 }
 
 /// What each of the agent's accounts last reported about its usage limits.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn agent_usage(
     webview: Webview,

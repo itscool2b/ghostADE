@@ -31,10 +31,15 @@
 
 /*
  * Menus and popovers grow out of the button that opened them: Popover.tsx says where the button's
- * middle is, and a sheet's own origin stands until it has.
+ * middle is, and a sheet's own origin stands until it has. Only an open one: WebKit runs what is
+ * in a closed one as well, so the way in was over before anyone opened it, and on a Mac the menu
+ * was simply there.
  */
 .chat-popover-panel {
   transform-origin: 0 100%;
+}
+
+.chat-popover[open] > .chat-popover-panel {
   animation:
     ui-fade-in var(--g-dur-fast) var(--g-ease) both,
     ui-menu-in var(--g-dur-spring) var(--g-ease-spring) both;
@@ -144,20 +149,14 @@
   background: var(--ui-window-tint);
 }
 
-:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-old(root),
-:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-new(root) {
+:root[data-turn]::view-transition-old(root),
+:root[data-turn]::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
 :root[data-turn="shrink"]::view-transition-old(root) {
   z-index: 1;
-}
-
-:root[data-turn="fade"]::view-transition-old(root),
-:root[data-turn="fade"]::view-transition-new(root) {
-  animation-duration: var(--g-dur-dissolve);
-  animation-timing-function: var(--g-ease);
 }
 
 :root[data-turn] :is(.launch-art-ghost, .new-chat-ghost) {
@@ -181,8 +180,11 @@
 
 /* ---------------------------------------------------------------- banners and notices */
 
-/* A banner or a notice arrives once: a short drift and a fade, never a slide across the pane. */
-:is(.chat-banner, .chat-notice, .conversation-notice) {
+/*
+ * A banner or a notice arrives once: a short drift and a fade, never a slide across the pane. (One in
+ * the chat itself comes with its row.)
+ */
+:is(.chat-banner, .conversation-notice) {
   animation: ui-notice-in var(--g-dur-glide) var(--g-ease-glide) both;
 }
 
@@ -279,7 +281,7 @@
 /* ----------------------------------------------------------------------- send disc */
 
 /* The disc lights when there is something to send, and its arrow springs up into place once. */
-.chat-send:not(:disabled, [data-quiet]) > svg {
+.chat-send.g-button-accent:not(:disabled) > svg {
   animation: ui-send-ready var(--g-dur-spring) var(--g-ease-spring) both;
 }
 
@@ -318,11 +320,11 @@
     transform: none;
   }
 
-  .chat-popover-panel,
+  .chat-popover[open] > .chat-popover-panel,
   .g-dialog[open],
   .g-dialog[open]::backdrop,
-  :is(.chat-banner, .chat-notice, .conversation-notice),
-  .chat-send:not(:disabled, [data-quiet]) > svg,
+  :is(.chat-banner, .conversation-notice),
+  .chat-send.g-button-accent:not(:disabled) > svg,
   .chat-popover[data-closing] > .chat-popover-panel,
   .picker-choices:not([data-layout]) > button > svg {
     animation: none;
@@ -336,7 +338,7 @@
 /* A popover closes at once and a check simply appears. */
 :root:is([data-motion="reduced"], [data-motion="off"])
   :is(
-    .chat-popover-panel,
+    .chat-popover[open] > .chat-popover-panel,
     .chat-popover[data-closing] > .chat-popover-panel,
     .picker-choices:not([data-layout]) > button > svg
   ) {

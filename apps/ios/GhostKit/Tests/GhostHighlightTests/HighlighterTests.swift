@@ -240,7 +240,7 @@ struct CodeColourTests {
         #expect(!emphasis.isStrong)
         #expect(HighlightRun(range: 0..<1, scopes: ["strong", "string"]).isStrong)
 
-        let palette = Palettes.palette(.claude, dark: true)
+        let palette = Palettes.palette(dark: true)
         #expect(HighlightRole.plain.color(in: palette) == palette.codeText)
         #expect(HighlightRole.keyword.color(in: palette) == palette.syntaxKeyword)
         #expect(HighlightRole.string.color(in: palette) == palette.syntaxString)
@@ -255,7 +255,7 @@ struct CodeColourTests {
     @Test("builds an AttributedString over the whole code in the palette's colours")
     func attributed() throws {
         let sample = try #require(try Goldens.load().samples.first { $0.fence == "swift" })
-        let palette = Palettes.palette(.codex, dark: false)
+        let palette = Palettes.palette(dark: false)
         let text = Highlighter.attributedString(sample.code, runs: sample.highlightRuns, palette: palette)
         #expect(String(text.characters) == sample.code)
 
@@ -272,7 +272,7 @@ struct CodeColourTests {
 
     @Test("sets emphasis and strong, and fills gaps with plain code")
     func intents() {
-        let palette = Palettes.palette(.aura, dark: true)
+        let palette = Palettes.palette(dark: true)
         let runs = [
             HighlightRun(range: 1..<3, scopes: ["emphasis"]),
             HighlightRun(range: 3..<5, scopes: ["strong", "string"]),

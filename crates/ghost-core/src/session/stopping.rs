@@ -1,5 +1,6 @@
-//! Stopping several chats at once: the person's "Stop these chats" and "Stop idle agents", and an
-//! update or a profile switch, which stop the work themselves before they close admission.
+//! Stopping several chats at once: the person's "Stop these chats" and "Stop idle agents", and a
+//! profile switch, behind the gate it has closed (`closing.rs`). Quitting and an update stop
+//! everything there is ([`SessionManager::shutdown_all`]).
 //!
 //! Each stop asks the chat's actor, then waits for what really frees room: the agent's slot, given
 //! back only once its processes are gone (one process per native session holds throughout).

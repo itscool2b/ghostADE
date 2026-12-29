@@ -1,6 +1,9 @@
 //! Explicit switches between the profiles of this data folder. Preparation keeps the current
 //! runtime usable on failure; publication closes its subscriptions and swaps the whole runtime
 //! without merging the two profiles' rows.
+//!
+//! A switch closes the same gate as a quit (`quit`), but asks nothing: what is in its way it names,
+//! before anything was stopped, and says what to do about it.
 use crate::{
     boot,
     error::{AppError, AppErrorCode},
@@ -10,13 +13,21 @@ use crate::{
     sync::lock,
 };
 use ghost_core::{
+    journal,
     paths::DataRoot,
     profile::{Profile, ProfileMeta, Profiles},
+    session::{Finishing, SessionManager, Stops},
 };
+use ghost_protocol::session::{PauseReason, StorageState};
 use std::{sync::Arc, time::Duration};
 use tauri::{Emitter, Manager, State};
+use tokio::time::{Instant, timeout_at};
 
 pub const PROFILE_CHANGED: &str = "profile-changed";
+/// What a refused switch asks for once its reason is gone.
+const AGAIN: &str = "switch again";
+/// How long a switch waits for what nothing may cut short, and for the last writes.
+const PATIENCE: Duration = Duration::from_secs(5);
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +42,9 @@ impl Drop for Switching<'_> {
 }
 fn unavailable(message: &str) -> AppError {
     AppError::new(AppErrorCode::StorageUnavailable, message)
+}
+fn closing() -> AppError {
+    AppError::new(AppErrorCode::ShuttingDown, "Ghost is closing.")
 }
 fn root(state: &AppState) -> Result<DataRoot, AppError> {
     state
@@ -82,8 +96,14 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
             .state::<Arc<crate::config_library::LibraryService>>()
             .mutation
             .clone();
+        let began = Instant::now();
         let result =
-            activate_serial(&state, selected, Outside::real, mutation, Some(&serial)).await?;
+            activate_serial(&state, selected, Outside::real, mutation, Some(&serial)).await;
+        journal::entry("profile_switched")
+            .took("ms", began.elapsed())
+            .yes("done", result.is_ok())
+            .write();
+        let result = result?;
         crate::memory_commands::forward_changes(&app);
         crate::coordinator_commands::forward_changes(&app);
         crate::commands::forward_agent_changes(&app);
@@ -141,11 +161,8 @@ async fn activate_serial(
                 .map_err(|_| unavailable("Another profile transition is in progress."))?,
         ),
     };
-    if state.quit.is_quitting() {
-        return Err(AppError::new(
-            AppErrorCode::ShuttingDown,
-            "Ghost is closing.",
-        ));
+    if state.quit.is_leaving() {
+        return Err(closing());
     }
     {
         let mut runtime = lock(&state.runtime);
@@ -170,17 +187,17 @@ async fn activate_serial(
                 unavailable("Wait for current profile commands to finish, then retry switching.")
             })?;
     let _mutation = mutation.lock_owned().await;
-    // An open terminal runs the person's own process (a shell, a terminal chat, a setup command,
-    // a sign-in or an install), which a switch never ends for them: it asks first, before
-    // stopping anything.
-    let _terminals = state.terminals.try_quiesce_when_idle().ok_or_else(|| {
-        unavailable(
-            "Close every open terminal (shells, terminal chats, setup commands and sign-ins) before switching profiles.",
-        )
-    })?;
+    // From here until the switch is over nothing new begins. Refused, everything goes on.
+    let chats = state.chats();
+    let _gate = match &chats {
+        Some(chats) => Some(chats.manager.close_gate().ok_or_else(closing)?),
+        None => None,
+    };
+    let _terminals = state.terminals.hold();
+    nothing_in_the_way(state, chats.as_deref()).await?;
     // Switching closes this profile: its chats' agents stop here, so the switch never asks the
     // person to stop them. Each chat resumes its session when this profile opens again.
-    if let Some(chats) = state.chats() {
+    if let Some(chats) = &chats {
         let report = chats
             .manager
             .stop_all(ghost_core::session::StopScope::All, Duration::from_secs(30))
@@ -197,44 +214,89 @@ async fn activate_serial(
     activate_one(state, selected, outside).await
 }
 
+/// Whether the current profile can be closed. An open terminal runs the person's own process (a
+/// shell, a terminal chat, a sign-in or an install), which a switch never ends for them; and what
+/// is being finished or saved gets a moment. The refusal names what it is. Commands agents left
+/// running are no reason: they end with the profile.
+async fn nothing_in_the_way(state: &AppState, chats: Option<&ChatRuntime>) -> Result<(), AppError> {
+    if state.terminals.open_vendors() > 0 {
+        return Err(unavailable(
+            "A sign-in or installation is open in a terminal. Finish or close it first, then switch again.",
+        ));
+    }
+    let terminals = state.terminals.open_projects();
+    let stops = match chats {
+        Some(chats) => chats.manager.stops(terminals),
+        None => Stops {
+            terminals,
+            ..Stops::default()
+        },
+    };
+    if let Some(open) = stops.terminals_in_the_way(AGAIN) {
+        return Err(unavailable(&open));
+    }
+    let Some(chats) = chats else {
+        return Ok(());
+    };
+    let work = let_finish(&chats.manager, PATIENCE).await;
+    if let Some(unfinished) = Finishing::in_the_way(&work, AGAIN) {
+        return Err(unavailable(&unfinished));
+    }
+    everything_saved(chats).await
+}
+
+/// Waits until nothing is being finished any more, at most `limit`, and returns what still is.
+async fn let_finish(manager: &SessionManager, limit: Duration) -> Vec<Finishing> {
+    let deadline = Instant::now() + limit;
+    let mut changes = manager.unfinished_changes();
+    loop {
+        let work = manager.unfinished().await;
+        if work.is_empty() || timeout_at(deadline, changes.changed()).await.is_err() {
+            return work;
+        }
+    }
+}
+
+/// Confirms that everything the profile wrote is on the disk.
+async fn everything_saved(chats: &ChatRuntime) -> Result<(), AppError> {
+    let saving = |chats: &ChatRuntime| chats.manager.storage_status().state;
+    if saving(chats) == StorageState::Ok && chats.store.flush(PATIENCE).await.is_ok() {
+        return Ok(());
+    }
+    Err(unavailable(&match saving(chats) {
+        StorageState::Ok => {
+            "Your latest messages are not saved yet. Switch again in a moment.".into()
+        }
+        StorageState::Paused {
+            reason: PauseReason::DiskFull,
+            ..
+        } => "The disk is full, so your latest messages are not saved yet. Free some space, then switch again.".into(),
+        StorageState::Paused {
+            reason: PauseReason::Busy,
+            ..
+        } => "Another program is using the file Ghost saves to, so your latest messages are not saved yet. Switch again once it is done.".into(),
+        StorageState::Failed { message } => message,
+    }))
+}
+
 async fn activate_one(
     state: &AppState,
     selected: Profile,
     outside: OutsideFactory,
 ) -> Result<AppInfo, AppError> {
     let from_profile = state
-        .app_info()
-        .profile
+        .profile()
         .map(|profile| profile.id)
         .ok_or_else(|| unavailable("The current profile is unavailable."))?;
     let old = state.chats();
-    let _sessions = match &old {
-        Some(old) => Some(old.manager.try_quiesce_when_idle().ok_or_else(|| {
-            unavailable(
-                "Wait for Git changes and agent updates to finish, then switch profiles again.",
-            )
-        })?),
-        None => None,
-    };
     if let Some(old) = &old {
-        if !matches!(
-            old.manager.storage_status().state,
-            ghost_protocol::session::StorageState::Ok
-        ) {
-            return Err(unavailable(
-                "Resolve the current profile's storage error before switching.",
-            ));
-        }
-        old.store.flush(Duration::from_secs(5)).await.map_err(|_| {
-            unavailable(
-                "The current profile could not confirm its pending writes. Nothing was switched.",
-            )
-        })?;
+        // What the chats wrote as they stopped.
+        everything_saved(old).await?;
     }
     let data_root = root(state)?;
     let profile_id = selected.meta.id.clone();
     let rt = tokio::runtime::Handle::current();
-    let version = state.app_info().app_version;
+    let version = state.app_version();
     let reuse = old.as_ref().map(|old| old.services.clone());
     let (mut prepared, onboarding, next) = tokio::task::spawn_blocking(move || {
         let mut prepared = boot::boot_profile(data_root, selected.clone());
@@ -260,7 +322,7 @@ async fn activate_one(
     let recovered = tokio::time::timeout(Duration::from_secs(5), next.store.recovered()).await;
     if recovered.is_err()
         || next.store.flush(Duration::from_secs(5)).await.is_err()
-        || state.quit.is_quitting()
+        || state.quit.is_leaving()
     {
         discard(&next).await;
         return Err(unavailable(

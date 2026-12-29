@@ -61,13 +61,9 @@ final class AppModel {
         computers.first { $0.hostId == selectedHostId } ?? computers.first
     }
 
-    /// The look the app wears: the person's choice, else the computer in view's.
-    var look: Look {
-        settings.themeOverride.map { Look(theme: $0, appearance: settings.appearance ?? "system") }
-            ?? selected.map { computer in
-                Look(theme: computer.look.theme, appearance: settings.appearance ?? computer.look.appearance)
-            } ?? Look(theme: "aura", appearance: settings.appearance ?? "system")
-    }
+    /// The look the app wears: the person's choice, else the computer in view's, and white until
+    /// there is one.
+    var look: Look { settings.look ?? selected?.look ?? .fallback }
 
     // MARK: Life
 
@@ -95,7 +91,7 @@ final class AppModel {
         do {
             try backend.computers.paired(
                 credential, hostName: mock.hostName, site: "https://onghost.dev",
-                look: Look(theme: "aura", appearance: "system"), features: ["pickers", "inbox", "search"])
+                look: .fallback, features: ["pickers", "inbox", "search"])
         } catch {
             demoLog.error("the demo did not pair: \(String(describing: error), privacy: .public)")
         }
@@ -201,14 +197,12 @@ final class AppModel {
 final class Settings {
     private let defaults = UserDefaults.standard
 
-    /// A theme of the person's own instead of the computer's.
-    var themeOverride: String? {
-        didSet { defaults.set(themeOverride, forKey: "themeOverride") }
-    }
     /// "system", "light" or "dark" instead of the computer's.
     var appearance: String? {
         didSet { defaults.set(appearance, forKey: "appearance") }
     }
+    /// The look of the person's own choosing, if they chose one.
+    var look: Look? { appearance.map(Look.init(appearance:)) }
     /// Ask for Face ID before allowing what an agent asks.
     var faceIdToApprove: Bool {
         didSet { defaults.set(faceIdToApprove, forKey: "faceIdToApprove") }
@@ -219,7 +213,6 @@ final class Settings {
     }
 
     init() {
-        themeOverride = defaults.string(forKey: "themeOverride")
         appearance = defaults.string(forKey: "appearance")
         faceIdToApprove = defaults.bool(forKey: "faceIdToApprove")
         lockWithFaceId = defaults.bool(forKey: "lockWithFaceId")

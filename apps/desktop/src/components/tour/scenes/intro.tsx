@@ -13,6 +13,7 @@ import {
   Lines,
   Menu,
   MenuRow,
+  NavRow,
   ProjectRow,
   press,
   Said,
@@ -48,7 +49,7 @@ const projects: Scene = {
       <In on={since("folder")} from="above">
         <ProjectRow name="storefront" />
       </In>
-      <Chats missing={since("chats") ? 0 : 2}>
+      <Chats>
         <In on={since("chats")} from="above">
           <ChatRow title="Fix the checkout total" time="4m" on={since("open")} hand="chat" />
         </In>
@@ -72,10 +73,9 @@ const newChat: Scene = {
   draw: ({ since }) => (
     <Sheet at={[12, 12, 368, 180]} className="scene-window">
       <span className="scene-window-side">
-        <span className="g-button g-button-28 chat-nav-create" data-hand="new">
-          <SquarePen size={14} />
+        <NavRow icon={SquarePen} hand="new" on={since("page")}>
           New chat
-        </span>
+        </NavRow>
         <Lines widths={[72, 88, 60, 80]} />
       </span>
       <span className="scene-window-pane">

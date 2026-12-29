@@ -306,55 +306,78 @@ extension DynamicTypeSize {
     var isVast: Bool { self >= .accessibility3 }
 }
 
-/// The grounds things stand on in the pane, all of them flat: a colour and a thin edge, no shadow.
-/// The padding is the content's own.
-private struct Ground: ViewModifier {
-    enum Kind { case card, asking, failure }
+/// A card on the pane, as the desktop's: a breath of ink and no line around it. What went wrong stands
+/// on the same one, beside its red sign (`FailureWords`). The padding is the content's own.
+private struct Card: ViewModifier {
     @Environment(\.style) private var style
-    let kind: Kind
     let radius: CGFloat
 
-    private var fill: Color {
-        switch kind {
-        case .card: style.card
-        case .asking: style.raised
-        case .failure: style.redTint
-        }
+    func body(content: Content) -> some View {
+        content.background(style.card, in: .rect(cornerRadius: radius))
     }
+}
 
-    private var edge: Color {
-        switch kind {
-        case .card: style.cardEdge
-        case .asking: style.rimStrong
-        case .failure: style.red.opacity(0.24)
-        }
-    }
+/// What waits for the person, and the message they write: raised off the pane inside a hairline, as the
+/// desktop's message box is. No shadow.
+private struct RaisedCard: ViewModifier {
+    @Environment(\.style) private var style
 
     func body(content: Content) -> some View {
         content
-            .background(fill, in: .rect(cornerRadius: radius))
+            .background(style.raised, in: .rect(cornerRadius: 20))
             .overlay {
-                RoundedRectangle(cornerRadius: radius)
-                    .strokeBorder(edge, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(style.rim, lineWidth: 1)
                     .allowsHitTesting(false)
             }
     }
 }
 
-extension View {
-    /// A card, as the desktop's: faint ink with a rim in dark, white with a line around it in light.
-    func card(radius: CGFloat = 16) -> some View { modifier(Ground(kind: .card, radius: radius)) }
+/// What a person writes in, or opens to choose: the pane's own ground inside the strong rim, which is red
+/// where what it holds cannot go as it is.
+private struct FieldGround: ViewModifier {
+    @Environment(\.style) private var style
+    let wrong: Bool
 
-    /// The card of what waits for the person: raised and solid, with the strongest of the faint edges.
-    func askingCard() -> some View { modifier(Ground(kind: .asking, radius: 16)) }
-
-    /// What went wrong, on a ground of its colour (the desktop's `.g-notice`). The words on it are
-    /// ink.
-    func failureCard() -> some View { modifier(Ground(kind: .failure, radius: 14)) }
+    func body(content: Content) -> some View {
+        content
+            .background(style.pane, in: .rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(wrong ? style.redLine : style.rimStrong, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(.rect)
+    }
 }
 
-/// One of several to choose from, as a row of its own: the chosen one stands on the accent's wash
-/// inside its line.
+extension View {
+    /// Draws a card as `Card` does.
+    func card(radius: CGFloat = 14) -> some View { modifier(Card(radius: radius)) }
+
+    /// Draws what waits for the person as `RaisedCard` does.
+    func raisedCard() -> some View { modifier(RaisedCard()) }
+
+    /// Draws what holds words or a choice of the person's as `FieldGround` does.
+    func fieldGround(wrong: Bool = false) -> some View { modifier(FieldGround(wrong: wrong)) }
+}
+
+/// What went wrong, in ink beside its red sign, which is all the colour there is.
+struct FailureWords: View {
+    @Environment(\.style) private var style
+    let words: String
+
+    var body: some View {
+        Label {
+            Text(words).foregroundStyle(style.fg1)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(style.redLine)
+        }
+    }
+}
+
+/// One of several to choose from, as a row of its own: the chosen one stands on a grey, the others on
+/// what they lie on.
 private struct ChoiceRow: ViewModifier {
     @Environment(\.style) private var style
     let chosen: Bool
@@ -364,14 +387,7 @@ private struct ChoiceRow: ViewModifier {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(chosen ? style.chosen : style.control, in: .rect(cornerRadius: 14))
-            .overlay {
-                if chosen {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(style.chosenRim, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
+            .background(chosen ? style.chosen : .clear, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
     }
 }
@@ -395,7 +411,7 @@ struct AnswerChoice<Words: View>: View {
         Button(action: choose) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: mark)
-                    .foregroundStyle(chosen ? style.accentLine : style.fg3)
+                    .foregroundStyle(chosen ? style.fg1 : style.fg3)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     words.ghostFont(.chat).foregroundStyle(style.fg1)
@@ -414,8 +430,7 @@ struct AnswerChoice<Words: View>: View {
     }
 }
 
-/// What a person writes an answer in, or opens to choose one: a row as high as a choice, with a red line around
-/// it where the answer cannot go as it is.
+/// What a person writes an answer in, or opens to choose one: a field as high as a choice.
 private struct AnswerField: ViewModifier {
     @Environment(\.style) private var style
     /// A line of words. An empty field is less high than one with words in it, and must not grow with the first.
@@ -428,15 +443,7 @@ private struct AnswerField: ViewModifier {
             .frame(maxWidth: .infinity, minHeight: line, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(style.control, in: .rect(cornerRadius: 14))
-            .overlay {
-                if wrong {
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(style.redLine, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .contentShape(.rect)
+            .fieldGround(wrong: wrong)
     }
 }
 
@@ -527,7 +534,7 @@ struct RowLabel: View {
     }
 }
 
-/// The theme's primary action, in glass tinted with the theme's primary colour.
+/// A view's one action, in glass tinted with the ink.
 struct ProminentButton: View {
     @Environment(\.style) private var style
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

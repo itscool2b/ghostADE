@@ -51,7 +51,11 @@ export const fitsItself = (): boolean =>
  * bottom beside the composer then gets its position clamped for the taller view, lands short of
  * the bottom once the box is back, and its follow pulls it down again on the next streamed frame,
  * a flicker on every keystroke. So the box around the field holds its height while it measures.
- * `natural` adds another height the field must fit (dictation's ghost text).
+ *
+ * `natural` is the height of what is drawn over the field while that says more than the field does:
+ * the draft with the words dictated so far. That height alone counts then. It is read once for each
+ * change, nothing is collapsed, and the box only grows: a word heard differently a moment later
+ * does not make it jump back and forth. Where it answers 0 the field is measured as always.
  *
  * Text added to the end can only need more room. When it still fits the box measured for what came
  * before it, or the box is at its tallest already, the height stands and nothing is collapsed: that
@@ -74,7 +78,13 @@ export function fitTextarea(
   asks.set(field, { min, max, natural, width });
   if (!known) watch(field);
   if (width === 0) return;
-  const last = beside > 0 ? undefined : fits.get(field);
+  if (beside > 0) {
+    const height = `${Math.min(max, Math.max(min, beside))}px`;
+    if (field.style.height !== height) field.style.height = height;
+    fits.delete(field);
+    return;
+  }
+  const last = fits.get(field);
   if (
     last &&
     last.width === width &&
@@ -93,9 +103,8 @@ export function fitTextarea(
   // The resolved height follows the box's own box-sizing, so writing it back changes nothing.
   if (box) box.style.height = getComputedStyle(box).height;
   field.style.height = "0px";
-  const height = Math.min(max, Math.max(min, field.scrollHeight, natural()));
+  const height = Math.min(max, Math.max(min, field.scrollHeight));
   field.style.height = `${height}px`;
   if (box) box.style.height = held;
-  if (beside > 0) fits.delete(field);
-  else fits.set(field, { value, hint, width, min, max, height });
+  fits.set(field, { value, hint, width, min, max, height });
 }

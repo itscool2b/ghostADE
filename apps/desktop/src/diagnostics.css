@@ -13,8 +13,7 @@
   margin: var(--g-space-8) var(--g-space-8) var(--g-space-8) 0;
   border-radius: var(--ui-pane-radius);
   background: var(--ui-pane-fill);
-  box-shadow: var(--ui-pane-shadow);
-  outline: var(--ui-pane-outline);
+  outline: var(--ui-pane-edge);
 }
 
 .diagnostics-shell .main-scroll {
@@ -42,9 +41,8 @@
 }
 
 .diagnostics-panel {
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .diagnostics-alert {
@@ -190,6 +188,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-user-select: text;
   user-select: text;
 }
 

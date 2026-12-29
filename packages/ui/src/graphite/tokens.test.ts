@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import timelessCss from "../fonts/timeless-sans/index.css?raw";
 import agentMarkSource from "./AgentMark.tsx?raw";
@@ -5,6 +7,7 @@ import copySource from "./CopyButton.tsx?raw";
 import graphiteCss from "./graphite.css?raw";
 import keycapSource from "./Keycap.tsx?raw";
 import markSource from "./Logo.tsx?raw";
+import { LOGO_COLOR } from "./logoPaths";
 import logoPathsSource from "./logoPaths.ts?raw";
 import loaderSource from "./PixelLoader.tsx?raw";
 import pixelsSource from "./pixels.ts?raw";
@@ -71,6 +74,19 @@ function over(top: string, under: string): string {
     .join("")}`;
 }
 
+/** Ghost Light and Ghost Dark, the two looks there are, as tokens.css writes them. */
+const LOOKS = [
+  { name: "light", palette: GRAPHITE_LIGHT_COLORS, tokens: light },
+  { name: "dark", palette: GRAPHITE_COLORS, tokens: root },
+].map((look) => ({
+  ...look,
+  color: (name: string) => {
+    const value = look.tokens.get(`--g-${name}`);
+    if (value === undefined) throw new Error(`--g-${name} is missing in ${look.name}`);
+    return value;
+  },
+}));
+
 describe("Graphite colour tokens", () => {
   it("declares every colour the TypeScript mirror knows, with the same value", () => {
     for (const [name, hex] of Object.entries(GRAPHITE_COLORS)) {
@@ -113,12 +129,33 @@ describe("Graphite colour tokens", () => {
       for (const fill of ["primary", "primary-hover", "primary-active"] as const) {
         expect(contrastRatio(palette["on-light"], palette[fill]), fill).toBeGreaterThanOrEqual(4.5);
       }
-      for (const status of ["green", "red", "warning"] as const) {
-        expect(
-          contrastRatio(palette[status], palette[`${status}-tint`]),
-          status,
-        ).toBeGreaterThanOrEqual(4.5);
+    }
+    // A label's word stands on the grey of a quiet control, wherever that stands.
+    for (const { name, palette, color } of LOOKS)
+      for (const ground of ["window", "glass-layer", "glass-pop"])
+        for (const word of ["green", "red", "warning", "volt"] as const)
+          expect(
+            contrastRatio(palette[word], over(color("glass-control"), color(ground))),
+            `${name}: ${word} on a label over ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps every grey plain", () => {
+    // What may have a hue: the ghost's blue, what says how something stands, code, a shell's own
+    // colours, a diff, marked words and the squares that tell projects apart.
+    const coloured =
+      /^--g-(ghost|accent(-hover|-active|-line)?|volt|focus|selection|(green|red|warning)(-hover|-line)?|code-(keyword|string|number|type|builtin)|ansi-(bright-)?(red|green|yellow|blue|magenta|cyan)|project-\w+|terminal-(cursor|selection)|diff-(add|del)-(line|word))$/;
+    for (const { name, tokens } of LOOKS) {
+      let greys = 0;
+      for (const [token, value] of tokens) {
+        for (const [colour] of value.matchAll(/#[0-9a-f]{6}\b|rgb\([^)]+\)/gi)) {
+          if (coloured.test(token)) continue;
+          const [r, g, b] = channels(colour);
+          expect([g, b], `${name}: ${token} is ${colour}`).toEqual([r, r]);
+          greys++;
+        }
       }
+      expect(greys, name).toBeGreaterThan(50);
     }
   });
 
@@ -128,7 +165,6 @@ describe("Graphite colour tokens", () => {
     );
     expect(text.length).toBeGreaterThan(20);
     for (const name of text) {
-      if (name.endsWith("-tint")) continue;
       expect(root.get(name), name).toMatch(/^#[0-9a-f]{6}$/);
     }
   });
@@ -188,16 +224,8 @@ describe("Graphite colour tokens", () => {
   it("keeps text readable on Halo glass over the worst plausible window material", () => {
     // A light Acrylic or Mica window is darkest over a black desktop, a dark one lightest over a
     // white desktop. The window tint, a layer and a popover stack on top of that, in that order.
-    const cases = [
-      { name: "light", palette: GRAPHITE_LIGHT_COLORS, tokens: light, material: "#d4d4d4" },
-      { name: "dark", palette: GRAPHITE_COLORS, tokens: root, material: "#3a3a3a" },
-    ] as const;
-    for (const { name, palette, tokens, material } of cases) {
-      const glass = (token: string) => {
-        const value = tokens.get(`--g-${token}`);
-        if (value === undefined) throw new Error(`--g-${token} is missing for ${name}`);
-        return value;
-      };
+    for (const { name, palette, color: glass } of LOOKS) {
+      const material = name === "light" ? "#d4d4d4" : "#3a3a3a";
       const tinted = over(glass("window-tint"), material);
       const layer = over(glass("glass-layer"), tinted);
       const card = over(glass("glass-card"), layer);
@@ -219,6 +247,143 @@ describe("Graphite colour tokens", () => {
           ).toBeGreaterThanOrEqual(4.5);
         }
       }
+    }
+  });
+
+  it("is true white by day and near black by night, with the ghost's own blue in both", () => {
+    for (const { name, palette, color } of LOOKS) {
+      expect(palette.accent, name).toBe(LOGO_COLOR);
+      if (name === "dark") {
+        expect(relativeLuminance(palette.bg)).toBeLessThan(0.01);
+        continue;
+      }
+      for (const ground of ["bg", "window", "glass-layer", "glass-pop"])
+        expect(color(ground), ground).toBe("#ffffff");
+      // Solid: any less, and the system's material with its grain, or the desktop, shows through.
+      expect(color("window-tint")).toBe("#ffffff");
+      // A shell stands on the chat's own ground.
+      expect(color("terminal-bg")).toBe("#ffffff");
+    }
+  });
+
+  it("gives the native window the same ground, and a title that can be read on it", () => {
+    const file = new URL(
+      "../../../../apps/desktop/src-tauri/src/native_colors.rs",
+      import.meta.url,
+    );
+    const rust = readFileSync(fileURLToPath(file), "utf8");
+    for (const { name, palette } of LOOKS) {
+      const look = new RegExp(`const ${name.toUpperCase()}: [^{]+\\{([^}]+)\\}`).exec(rust)?.[1];
+      const native = (field: string) =>
+        `#${(new RegExp(`${field}: \\[([\\d, ]+)\\]`).exec(look ?? "")?.[1] ?? "")
+          .split(",")
+          .map((part) => Number(part).toString(16).padStart(2, "0"))
+          .join("")}`;
+      expect(native("window"), `${name} window`).toBe(palette.window);
+      expect(native("text"), `${name} text`).toBe(palette["fg-2"]);
+      expect(contrastRatio(palette["fg-2"], palette.window), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("cuts every quiet fill and hairline from one ink", () => {
+    for (const { name, color } of LOOKS) {
+      const cut = [
+        "glass-card",
+        "glass-control",
+        "glass-control-hover",
+        "glass-control-active",
+        "chosen",
+        "glass-rim",
+        "glass-rim-strong",
+        "switch-off",
+        // What is raised is white by day.
+        ...(name === "dark" ? ["glass-raised"] : []),
+      ].map((token) => {
+        expect(color(token), `${name}: --g-${token}`).toMatch(/^rgb\(\d+ \d+ \d+ \/ 0?\.\d+\)$/);
+        return color(token).split("/")[0];
+      });
+      expect(new Set(cut).size, name).toBe(1);
+    }
+  });
+
+  it("has one hairline, one card and two shadows, however they are written", () => {
+    for (const { name, tokens, color } of LOOKS) {
+      const pane = color("glass-layer");
+      // Solid, where a line lies over another or code needs a ground of its own.
+      expect(color("line"), `${name}: the hairline on a pane`).toBe(over(color("glass-rim"), pane));
+      expect(color("code-bg"), `${name}: a card on a pane`).toBe(over(color("glass-card"), pane));
+      expect(color("shadow-pop"), `${name}: what floats brings its hairline`).toContain(
+        `0 0 0 1px ${color("glass-rim")}`,
+      );
+      expect(
+        [...tokens.keys()].filter((token) => token.startsWith("--g-shadow-")),
+        name,
+      ).toEqual(["--g-shadow-pop", "--g-shadow-inline"]);
+    }
+  });
+
+  it("has five corners", () => {
+    const corners = [...root].filter(([token]) => token.startsWith("--g-radius-"));
+    expect(corners).toEqual([
+      ["--g-radius-6", "6px"],
+      ["--g-radius-10", "10px"],
+      ["--g-radius-14", "14px"],
+      ["--g-radius-20", "20px"],
+      ["--g-radius-pill", "999px"],
+    ]);
+  });
+
+  it("marks with colours that read wherever they are put", () => {
+    for (const { name, color } of LOOKS) {
+      // What stands on the fill: the send button's arrow.
+      for (const fill of ["accent", "accent-hover", "accent-active"])
+        expect(
+          contrastRatio(color("on-accent"), color(fill)),
+          `${name}: on ${fill}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      for (const surface of ["surface-1", "surface-2"])
+        expect(
+          contrastRatio(color("accent-line"), color(surface)),
+          `${name}: accent-line on ${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+      // Status as a dot or a bar, on the page and in the chosen row of the sidebar.
+      for (const dot of ["accent-line", "green-line", "red-line", "warning-line"])
+        for (const ground of [color("window"), over(color("chosen"), color("window"))])
+          expect(
+            contrastRatio(color(dot), ground),
+            `${name}: ${dot} on ${ground}`,
+          ).toBeGreaterThanOrEqual(3);
+      // The chosen row is read on the pane, in the sidebar and in a menu, and on the solid pane
+      // of a system that shows nothing through.
+      for (const ground of ["glass-layer", "glass-pop", "window", "surface-1"])
+        for (const fg of ["fg-1", "fg-2", "fg-3"])
+          expect(
+            contrastRatio(color(fg), over(color("chosen"), color(ground))),
+            `${name}: ${fg} on the chosen row over ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      // A chosen option (.g-choice) stands on a card of that pane, its line a step up from fg-3.
+      for (const pane of ["glass-layer", "surface-1"])
+        for (const fg of ["fg-1", "fg-2"])
+          expect(
+            contrastRatio(color(fg), over(color("chosen"), over(color("glass-card"), color(pane)))),
+            `${name}: ${fg} on a chosen option in a card over ${pane}`,
+          ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps code and a shell's text readable where they are set", () => {
+    for (const { name, tokens, color } of LOOKS) {
+      // A card, and a word of code or a line under the hand on it.
+      for (const ground of [color("code-bg"), over(color("glass-control"), color("code-bg"))])
+        for (const token of [...tokens.keys()].filter((key) => /^--g-code-(?!bg)/.test(key)))
+          expect(
+            contrastRatio(tokens.get(token) ?? "", ground),
+            `${name}: ${token} on ${ground}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(color("terminal-fg"), color("terminal-bg")),
+        name,
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 

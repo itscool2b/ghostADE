@@ -136,7 +136,7 @@ export function mountOpeningPreview(container: HTMLElement) {
     if (failing)
       throw new CommandError(
         "storage_unavailable",
-        "Ghost's database is not available: The disk is full.",
+        "The disk is full, so Ghost paused saving. Free some space, then try again.",
       );
     return value;
   };

@@ -1,5 +1,5 @@
-import { type RefObject, useEffect, useRef } from "react";
-import { frameClock } from "../frameClock";
+import { createContext, type RefObject, useContext, useEffect, useRef } from "react";
+import { stepClock } from "../frameClock";
 import { usePrefersReducedMotion } from "../motion";
 import { LOADER_STEP_MS, loaderFrame, loaderRects } from "./pixels";
 
@@ -12,8 +12,11 @@ export function loaderCellClass(level: number, tone: LoaderTone = "neutral"): st
   return `g-px g-px-${Math.max(0, Math.min(3, Math.round(level)))}${head}`;
 }
 
+/** True inside a picture that is over: a working mark drawn in it stands, as the rest of it does. */
+export const StillPicture = createContext(false);
+
 /**
- * Steps a loader's cells from the shared frame clock while it is on screen, the page is visible and
+ * Steps a loader's cells from the shared step clock while it is on screen, the page is visible and
  * motion is allowed. Otherwise it owns no frame: it shows step 0, the static pattern. Steps come
  * from absolute time, so every loader at the same tempo lights the same cell at once.
  */
@@ -24,6 +27,7 @@ export function useLoaderSteps(
   tone: LoaderTone,
 ): void {
   const reduced = usePrefersReducedMotion();
+  const still = useContext(StillPicture);
   useEffect(() => {
     const node = svg.current;
     if (!node || !active) return;
@@ -34,20 +38,13 @@ export function useLoaderSteps(
       });
     };
     paint(loaderFrame(0));
-    if (reduced) return;
+    if (reduced || still) return;
     const stepMs = LOADER_STEP_MS[tempo];
     let visible = typeof IntersectionObserver === "undefined";
-    let last = -1;
     let unsubscribe: (() => void) | null = null;
-    const frame = (time: number) => {
-      const step = Math.floor(time / stepMs);
-      if (step === last) return;
-      last = step;
-      paint(loaderFrame(step));
-    };
     const reconcile = () => {
       if (visible && !document.hidden) {
-        unsubscribe ??= frameClock().subscribe(frame);
+        unsubscribe ??= stepClock().subscribe(stepMs, (step) => paint(loaderFrame(step)));
       } else {
         unsubscribe?.();
         unsubscribe = null;
@@ -68,7 +65,7 @@ export function useLoaderSteps(
       observer?.disconnect();
       document.removeEventListener("visibilitychange", reconcile);
     };
-  }, [svg, active, reduced, tempo, tone]);
+  }, [svg, active, reduced, still, tempo, tone]);
 }
 
 export interface PixelLoaderProps {

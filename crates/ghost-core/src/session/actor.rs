@@ -64,7 +64,7 @@ use crate::chatstore::blobs::BLOB_UNSAVED;
 use crate::chatstore::rows::{ReplyHasher, turn_status};
 use crate::chatstore::{
     AgentSessionPatch, AgentSessionRow, ChatLoad, ChatRecord, ChatStore, EventRow, Op, QueuedRow,
-    ReplayCheck, StoreError, TitleSource, TurnEnd, TurnRow, WaitError, await_reply, op_bytes,
+    ReplayCheck, StoreError, TitleSource, TurnEnd, TurnRow, WaitError, op_bytes,
 };
 use crate::ids::new_id;
 use crate::time::now_millis;
@@ -139,6 +139,8 @@ pub(crate) enum ChatMsg {
     ReleaseQuiet {
         id: String,
     },
+    /// Ghost was about to close and stays open (`closing.rs`): what it held back goes on.
+    GateOpened,
     FolderLocated {
         reservation: String,
         record: ChatRecord,
@@ -355,7 +357,7 @@ impl ChatMsg {
             ChatMsg::ReserveRetention { reply, .. }
             | ChatMsg::ReserveWorkspace { reply, .. }
             | ChatMsg::ReserveGit { reply, .. } => drop(reply.send(Err(error))),
-            ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } => {}
+            ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } | ChatMsg::GateOpened => {}
             ChatMsg::HoldQuiet { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::FolderLocated { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Conversation { reply, .. } => drop(reply.send(Err(error))),
@@ -479,6 +481,7 @@ fn clone_error(error: &SessionError) -> SessionError {
             SessionError::StorageUnavailable(message.clone())
         }
         SessionError::ShuttingDown => SessionError::ShuttingDown,
+        SessionError::Closing => SessionError::Closing,
         other => SessionError::Internal(other.to_string()),
     }
 }
@@ -538,6 +541,9 @@ struct LiveDriver {
     /// Work of its own the agent left running in the background (`DriverEvent::BackgroundWork`).
     /// While there is any, the agent is not idle for eviction, whatever it says of itself.
     background: u32,
+    /// How many of them are plain shell commands (a server it started). An agent with nothing left
+    /// but those does not work: they end with Ghost and are no reason to keep it open.
+    background_commands: u32,
     native_scope: NativeSessionScope,
     stop: Stop,
     spawn_id: Option<String>,
@@ -880,6 +886,8 @@ pub(crate) struct ChatActor {
     ordinal: u32,
     outbox: VecDeque<Op>,
     outbox_bytes: usize,
+    /// How far the op at the outbox's head is on its way.
+    head: Head,
     driver: Option<LiveDriver>,
     preparing: Option<Preparing>,
     progress: Option<mpsc::UnboundedReceiver<String>>,
@@ -1037,7 +1045,7 @@ pub(crate) struct ChatActor {
     /// Quiet changes to the chat's folder under way (a commit, a setup copy): new turns and
     /// starts wait for the last one to end.
     quiet_holds: std::collections::HashSet<String>,
-    /// A start asked for while a quiet change held the folder, Start fresh if `true`.
+    /// A start asked for while it was held back ([`Self::held`]), Start fresh if `true`.
     start_after_hold: Option<bool>,
     /// What this chat last reported to the live-agent table, so it reports only changes.
     reported: Option<Reported>,
@@ -1055,6 +1063,8 @@ struct RoomWait {
 enum Reported {
     Idle(Instant),
     Working,
+    Starting,
+    Commands(u32),
     Waiting,
     Terminal,
     Shown(Instant),
@@ -1156,6 +1166,7 @@ impl ChatActor {
             ordinal: next_turn_ordinal.saturating_sub(1),
             outbox: VecDeque::new(),
             outbox_bytes: 0,
+            head: Head::New,
             driver: None,
             preparing: None,
             progress: None,
@@ -1276,7 +1287,18 @@ impl ChatActor {
             let flush_at = self.next_flush;
             let timer_at = self.next_timer();
             let reading = self.reading_events();
-            let head = self.outbox.front().map(op_bytes);
+            if matches!(self.head, Head::New)
+                && let Some(op) = self.outbox.front()
+            {
+                self.head = match self.store.file_ahead(op) {
+                    Some(file) => Head::Writing(file),
+                    None => Head::Ready,
+                };
+            }
+            let head = match self.head {
+                Head::Ready => self.outbox.front().map(op_bytes),
+                Head::New | Head::Writing(_) => None,
+            };
             let make_room = Arc::clone(&self.make_room);
             tokio::select! {
                 biased;
@@ -1301,9 +1323,13 @@ impl ChatActor {
                 Some(done) = self.in_flight.next(), if !self.in_flight.is_empty() => self.on_done(done),
                 () = sleep_until(flush_at), if flush_at.is_some() => self.flush(),
                 () = sleep_until(timer_at), if timer_at.is_some() => self.on_timer(),
+                () = file_written(&mut self.head), if matches!(self.head, Head::Writing(_)) => {
+                    self.head = Head::Ready;
+                }
                 permit = self.store.reserve(head.unwrap_or(1)), if head.is_some() => match permit {
                     Ok(permit) => {
                         if let Some(op) = self.outbox.pop_front() {
+                            self.head = Head::New;
                             self.outbox_bytes = self.outbox_bytes.saturating_sub(op_bytes(&op));
                             permit.send(op);
                         }
@@ -1405,6 +1431,7 @@ impl ChatActor {
             self.stop_deadline.map(|(at, _)| at),
             self.idle_deadline,
             self.idle_wait.map(|wait| wait.deadline),
+            self.normalizer.tools_due(),
         ]
         .into_iter()
         .flatten()
@@ -1421,6 +1448,7 @@ impl ChatActor {
                 | ChatMsg::DropOwner { .. }
                 | ChatMsg::ReleaseGit { .. }
                 | ChatMsg::ReleaseQuiet { .. }
+                | ChatMsg::GateOpened
                 | ChatMsg::Lists { .. }
                 | ChatMsg::FolderContext { .. } => {}
                 // A second quit is answered at once by `refuse`; anything else would queue work
@@ -1535,6 +1563,7 @@ impl ChatActor {
                 }
             }
             ChatMsg::ReleaseQuiet { id } => self.release_quiet(&id),
+            ChatMsg::GateOpened => self.after_hold(),
             ChatMsg::FolderLocated {
                 reservation,
                 record,
@@ -1572,19 +1601,16 @@ impl ChatActor {
                     Some(barrier)
                 };
                 let store = Arc::clone(&self.store);
-                let rt = self.shared.deps.rt.clone();
                 let chat_id = self.chat_id.clone();
                 self.in_flight.push(
                     async move {
                         let result = async {
                             if let Some(barrier) = barrier {
-                                await_reply(&rt, barrier, Duration::from_secs(5))
-                                    .await
-                                    .map_err(|_| {
-                                        SessionError::StorageUnavailable(
-                                            "Checkpoint history is still saving. Try again.".into(),
-                                        )
-                                    })?;
+                                store.answer(barrier).await.map_err(|_| {
+                                    SessionError::StorageUnavailable(
+                                        "Checkpoint history is still saving. Try again.".into(),
+                                    )
+                                })?;
                             }
                             store
                                 .checkpoint_context(&chat_id, turn_id)
@@ -1827,7 +1853,7 @@ impl ChatActor {
         if self.retention_reservation {
             self.shared.forget_subscription(&subscription_id);
             drop(reply.send(Err(SessionError::Organization(
-                "Chat cleanup is in progress. Reopen the chat in a moment.".into(),
+                "This chat is being archived or deleted.".into(),
             ))));
             return;
         }
@@ -1848,6 +1874,8 @@ impl ChatActor {
             drop(reply.send(Err(SessionError::TooManySubscriptions)));
             return;
         }
+        // What running tools said so far is only shown; the page the view gets is made of rows.
+        self.save_tools(true);
         self.flush();
         let next_seq = self.batcher.next_seq();
         let snapshot = Box::new(self.snapshot());
@@ -1871,7 +1899,6 @@ impl ChatActor {
 
     /// Starts a page read behind every write queued so far, or from saved rows while paused.
     fn read_page(&mut self, before_seq: u32, max_bytes: usize, purpose: PageFor) {
-        let limit = self.shared.deps.timings.attach_timeout;
         let read: BoxFuture<'static, Result<HistoryPage, SessionError>> = if self.store.is_paused()
         {
             let unsaved = self.outbox_first_seq(before_seq);
@@ -1897,18 +1924,13 @@ impl ChatActor {
                 max_bytes,
                 reply,
             });
-            let rt = self.shared.deps.rt.clone();
+            let store = Arc::clone(&self.store);
             async move {
-                match await_reply(&rt, answer, limit).await {
-                    Ok(Ok(page)) => Ok(page),
-                    Ok(Err(error)) => Err(storage_error(&error)),
-                    Err(WaitError::TimedOut) => Err(SessionError::StorageUnavailable(
-                        "it did not answer in time".into(),
-                    )),
-                    Err(WaitError::Gone) => Err(SessionError::StorageUnavailable(
-                        StoreError::Closed.to_string(),
-                    )),
-                }
+                store
+                    .answer(answer)
+                    .await
+                    .and_then(|page| page)
+                    .map_err(|error| storage_error(&error))
             }
             .boxed()
         };
@@ -1976,10 +1998,9 @@ impl ChatActor {
         let (saved, barrier) = oneshot::channel();
         self.queue_op(Op::Barrier(saved));
         let store = Arc::clone(&self.store);
-        let rt = self.shared.deps.rt.clone();
         self.in_flight.push(
             async move {
-                let result = match await_reply(&rt, barrier, Duration::from_secs(5)).await {
+                let result = match store.answer(barrier).await {
                     Ok(()) => store
                         .conversation(command)
                         .await
@@ -2042,17 +2063,14 @@ impl ChatActor {
         let (saved, barrier) = oneshot::channel();
         self.queue_op(Op::Barrier(saved));
         let store = Arc::clone(&self.store);
-        let rt = self.shared.deps.rt.clone();
         self.in_flight.push(
             async move {
                 let result = async {
-                    await_reply(&rt, barrier, Duration::from_secs(5))
-                        .await
-                        .map_err(|_| {
-                            SessionError::StorageUnavailable(
-                                "The conversation is still saving. Try again.".into(),
-                            )
-                        })?;
+                    store.answer(barrier).await.map_err(|_| {
+                        SessionError::StorageUnavailable(
+                            "The conversation is still saving. Try again.".into(),
+                        )
+                    })?;
                     let result = store
                         .conversation(crate::chatstore::conversation::ConversationCommand::Apply(
                             apply,
@@ -2245,12 +2263,11 @@ impl ChatActor {
         let (saved, barrier) = oneshot::channel();
         self.queue_op(Op::Barrier(saved));
         let store = Arc::clone(&self.store);
-        let rt = self.shared.deps.rt.clone();
         self.in_flight.push(
             async move {
-                // A timeout before enqueueing the mutation is safe. Once queued, only the actual
-                // transaction result unlocks the actor, so a delayed folder move cannot race start.
-                let result = match await_reply(&rt, barrier, Duration::from_secs(5)).await {
+                // Giving up before the change is in the line is safe. Once it is, only the result
+                // of its transaction unlocks the actor, so a late folder move cannot race a start.
+                let result = match store.answer(barrier).await {
                     Ok(()) => store
                         .organize(command)
                         .await
@@ -2413,9 +2430,9 @@ impl ChatActor {
             self.status,
             SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
         ) {
-            // Behind a quiet change the queue starts the agent once the change ends (release_quiet
-            // advances it), so a message discarded meanwhile starts nothing.
-            if !self.quiet_holds.is_empty() {
+            // Held back, the queue starts the agent once nothing holds it (after_hold advances it),
+            // so a message discarded meanwhile starts nothing.
+            if self.held() {
                 return;
             }
             let _ = self.start(false, false);
@@ -2429,7 +2446,7 @@ impl ChatActor {
             .as_ref()
             .is_some_and(|attempt| attempt.blocks_agent())
             && !self.organizing
-            && self.quiet_holds.is_empty()
+            && !self.held()
             && !self.steering_pending
             && self.control_pending.is_none()
             && self.controls_valid()
@@ -3348,12 +3365,9 @@ impl ChatActor {
             // Retired: its commands channel closes with it, and its exit counts as this stop.
             drop(driver.commands);
         }
-        let now = now_millis();
         if let Some(turn) = self.turn.take() {
             let tag = Some(Arc::clone(&turn.tag));
-            for event in self.normalizer.close_turn(&turn.id, ResolvedBy::Turn, now) {
-                self.push_normalized(event, tag.clone());
-            }
+            self.close_open(&tag, ResolvedBy::Turn);
             self.push_normalized(
                 GhostEvent::TurnEnded {
                     turn_id: turn.id.clone(),
@@ -3395,9 +3409,7 @@ impl ChatActor {
                 );
             }
         }
-        for event in self.normalizer.close_untagged(ResolvedBy::System, now) {
-            self.push_normalized(event, None);
-        }
+        self.close_open(&None, ResolvedBy::System);
         self.release_if_idle();
         self.set_status(SessionStatus::Stopped, None);
         self.refresh_attention();
@@ -3424,7 +3436,7 @@ impl ChatActor {
             self.info_dirty = true;
         }
         // A start waiting for room ends here, whatever the status says (a continuation may have
-        // set it Stopped meanwhile), and so does one held back by a quiet change.
+        // set it Stopped meanwhile), and so does one held back.
         self.end_room_wait();
         self.start_after_hold = None;
         match self.status {
@@ -4049,14 +4061,14 @@ impl ChatActor {
         if self.quitting || self.shared.is_shutting_down() {
             return Err(SessionError::ShuttingDown);
         }
-        if !self.quiet_holds.is_empty()
-            && matches!(
-                self.status,
-                SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
-            )
+        if matches!(
+            self.status,
+            SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
+        ) && self.held()
         {
-            // A commit or a setup copy holds the folder: the start follows once it ends.
-            self.start_after_hold = Some(fresh || self.start_after_hold.unwrap_or(false));
+            // A commit or a setup copy holds the folder, or Ghost is about to close: the start
+            // follows once that ends.
+            self.hold_start(fresh);
             return Ok(());
         }
         match self.status {
@@ -4153,7 +4165,11 @@ impl ChatActor {
         // slot; only when none idles is the start refused, saying what the others are doing.
         match self.shared.live.admit(&self.chat_id, &self.chat.folder) {
             super::live::Admission::Admitted => {}
-            super::live::Admission::Closed => return Err(SessionError::ShuttingDown),
+            // Ghost is about to close since a moment ago.
+            super::live::Admission::Closed => {
+                self.hold_start(fresh);
+                return Ok(());
+            }
             super::live::Admission::Waiting => {
                 self.wait_for_room(fresh);
                 return Ok(());
@@ -4904,12 +4920,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 );
                 self.push_normalized(GhostEvent::MessageCompleted { message_id }, tagged.clone());
             }
-            for event in self
-                .normalizer
-                .close_turn(&turn_id, ResolvedBy::Turn, now_millis())
-            {
-                self.push_normalized(event, tagged.clone());
-            }
+            self.close_open(&tagged, ResolvedBy::Turn);
             self.push_normalized(
                 GhostEvent::TurnEnded {
                     turn_id,
@@ -5304,6 +5315,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             run_idle: None,
             idle_assumed: false,
             background: 0,
+            background_commands: 0,
             native_scope,
             stop: Stop::None,
             spawn_id: None,
@@ -6305,9 +6317,10 @@ The person continues this conversation here, in your terminal. Reply only that y
                     }
                 }
             }
-            DriverEvent::BackgroundWork { open } => {
+            DriverEvent::BackgroundWork { open, commands } => {
                 if let Some(driver) = &mut self.driver {
                     driver.background = open;
+                    driver.background_commands = commands;
                 }
                 // A continue on another account waited for this work to end.
                 if self.account_restart
@@ -6933,10 +6946,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             return;
         };
         let tag = Some(Arc::clone(&turn.tag));
-        let now = now_millis();
-        for event in self.normalizer.close_turn(&turn.id, ResolvedBy::Turn, now) {
-            self.push_normalized(event, tag.clone());
-        }
+        self.close_open(&tag, ResolvedBy::Turn);
         let auth = error
             .as_ref()
             .is_some_and(|error| error.kind == ErrorKind::AuthRequired);
@@ -7122,6 +7132,8 @@ The person continues this conversation here, in your terminal. Reply only that y
     fn on_permission(&mut self, turn: Option<&str>, request: PermissionRequest) {
         let request = self.masked(request);
         let tag = self.open_tag(turn);
+        // It may only name its call, and a phone or a bot reads from the stored one what it is for.
+        self.save_tools(true);
         let (events, blobs) = self.normalizer.apply(
             GhostEvent::PermissionRequested(request),
             tag.as_deref(),
@@ -7152,6 +7164,7 @@ The person continues this conversation here, in your terminal. Reply only that y
 
     fn on_question(&mut self, turn: Option<&str>, request: UiRequest) {
         let tag = self.open_tag(turn);
+        self.save_tools(true);
         self.push(GhostEvent::UiRequest(request), tag.as_deref());
         self.flush();
         self.refresh_attention();
@@ -7370,13 +7383,10 @@ The person continues this conversation here, in your terminal. Reply only that y
         self.coordinator_grant = None;
         self.book.clear(generation);
         self.release_if_idle();
-        let now = now_millis();
         if let Some(turn) = self.turn.take() {
             // The cancel grace ran out before the turn's own end.
             let tag = Some(Arc::clone(&turn.tag));
-            for event in self.normalizer.close_turn(&turn.id, ResolvedBy::Turn, now) {
-                self.push_normalized(event, tag.clone());
-            }
+            self.close_open(&tag, ResolvedBy::Turn);
             self.push_normalized(
                 GhostEvent::TurnEnded {
                     turn_id: turn.id.clone(),
@@ -7398,9 +7408,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 tag,
             );
         }
-        for event in self.normalizer.close_untagged(ResolvedBy::System, now) {
-            self.push_normalized(event, None);
-        }
+        self.close_open(&None, ResolvedBy::System);
         self.refresh_attention();
         self.set_status(
             if auth {
@@ -7450,7 +7458,6 @@ The person continues this conversation here, in your terminal. Reply only that y
         let detail = stderr_tail
             .map(|tail| self.error_text(&tail, true))
             .filter(|tail| !tail.trim().is_empty());
-        let now = now_millis();
         let error = GhostEvent::Error {
             kind: ErrorKind::AgentExited,
             message: message.clone(),
@@ -7459,12 +7466,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         };
         if let Some(turn) = self.turn.take() {
             let tag = Some(Arc::clone(&turn.tag));
-            for event in self
-                .normalizer
-                .close_turn(&turn.id, ResolvedBy::System, now)
-            {
-                self.push_normalized(event, tag.clone());
-            }
+            self.close_open(&tag, ResolvedBy::System);
             self.push(error, tag.as_deref());
             self.push_normalized(
                 GhostEvent::TurnEnded {
@@ -7489,9 +7491,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         } else {
             self.push(error, None);
         }
-        for event in self.normalizer.close_untagged(ResolvedBy::System, now) {
-            self.push_normalized(event, None);
-        }
+        self.close_open(&None, ResolvedBy::System);
         self.hold_queue(HoldCause::Error);
         self.last_error = Some(ErrorInfo {
             kind: ErrorKind::AgentExited,
@@ -7524,12 +7524,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         if let Some(turn) = self.turn.take() {
             // A driver that reports a failed start mid-turn broke its contract; end the turn anyway.
             let tag = Some(Arc::clone(&turn.tag));
-            for event in self
-                .normalizer
-                .close_turn(&turn.id, ResolvedBy::System, now_millis())
-            {
-                self.push_normalized(event, tag.clone());
-            }
+            self.close_open(&tag, ResolvedBy::System);
             self.push_normalized(
                 GhostEvent::TurnEnded {
                     turn_id: turn.id.clone(),
@@ -7633,10 +7628,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             },
             None,
         );
-        let now = now_millis();
-        for event in self.normalizer.close_untagged(ResolvedBy::System, now) {
-            self.push_normalized(event, None);
-        }
+        self.close_open(&None, ResolvedBy::System);
         self.refresh_attention();
         self.set_status(
             if auth {
@@ -7656,6 +7648,7 @@ The person continues this conversation here, in your terminal. Reply only that y
     fn store_closed(&mut self) {
         let dropped = DroppedOps::of(self.outbox.drain(..));
         self.outbox_bytes = 0;
+        self.head = Head::New;
         if !dropped.writes.is_empty() {
             self.shared.lost_writes.fetch_add(
                 u64::try_from(dropped.writes.len()).unwrap_or(u64::MAX),
@@ -7723,6 +7716,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             self.idle_wait = None;
             self.idle_grace_ended(wait.generation);
         }
+        self.save_tools(false);
     }
 
     /// The idle grace ran out: the agent still reports work in progress with no prompt of
@@ -7790,6 +7784,25 @@ The person continues this conversation here, in your terminal. Reply only that y
             .is_some_and(|driver| driver.background > 0)
     }
 
+    /// How many commands the agent left running, when nothing else is left of its work: it is
+    /// ready, waits for nothing and has nothing to send. `None` when it works or has none.
+    fn only_commands(&self) -> Option<u32> {
+        self.driver
+            .as_ref()
+            .filter(|driver| driver.background_commands > 0)
+            .filter(|driver| driver.background_commands >= driver.background)
+            .map(|driver| driver.background_commands)
+            .filter(|_| self.quiet())
+    }
+
+    /// The agent starts because its chat was opened: no message waits for it, no turn goes on.
+    fn only_starts(&self) -> bool {
+        self.status == SessionStatus::Starting
+            && self.turn.is_none()
+            && !self.continuing
+            && !self.queue.first().is_some_and(|row| !row.held)
+    }
+
     /// Idle eviction: idle long enough, by [`Self::idles`]. The live-agent table learns what the
     /// agent does whenever that changes, so a start at the limit can stop the one idle longest.
     /// An agent kept from idling only by its background work stops after the much longer
@@ -7822,13 +7835,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             Reported::Stopping
         } else if self.normalizer.has_open_requests() {
             Reported::Waiting
-        } else if self.status == SessionStatus::Ready
-            && !self.subscribers.is_empty()
-            && !self.works_in_background()
-        {
-            // With work in the background it is not "idle but for a view": stopping it for a
-            // change to the folder would end that work, so it counts as working.
+        } else if self.idles_but_shown() {
             Reported::Shown(self.last_activity)
+        } else if self.only_starts() {
+            Reported::Starting
+        } else if let Some(commands) = self.only_commands() {
+            // Not "idle but for a view": stopping it for a change to the folder would end them.
+            Reported::Commands(commands)
         } else {
             Reported::Working
         };
@@ -7842,6 +7855,8 @@ The person continues this conversation here, in your terminal. Reply only that y
                 notify: Arc::clone(&self.make_room),
             },
             Reported::Working => super::live::Activity::Working,
+            Reported::Starting => super::live::Activity::Starting,
+            Reported::Commands(commands) => super::live::Activity::Commands(commands),
             Reported::Waiting => super::live::Activity::Waiting,
             Reported::Terminal => super::live::Activity::Terminal,
             Reported::Shown(since) => super::live::Activity::Shown { since },
@@ -7890,13 +7905,20 @@ The person continues this conversation here, in your terminal. Reply only that y
         let chat_id = self.chat_id.clone();
         let task = self.shared.deps.rt.spawn(async move {
             let mut released = shared.live.released();
-            tokio::time::timeout(ROOM_WAIT, async {
-                while !shared.live.contains(&chat_id) {
-                    let _ = released.changed().await;
+            loop {
+                let admitted = tokio::time::timeout(ROOM_WAIT, async {
+                    while !shared.live.contains(&chat_id) {
+                        let _ = released.changed().await;
+                    }
+                })
+                .await
+                .is_ok();
+                // Nobody is given room while Ghost is about to close, however long the person
+                // thinks about it: the wait begins again.
+                if admitted || !shared.live.closing_now() {
+                    return admitted;
                 }
-            })
-            .await
-            .is_ok()
+            }
         });
         let abort = task.abort_handle();
         self.in_flight.push(
@@ -8009,6 +8031,28 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         self.info_dirty = true;
         self.schedule_flush();
+        self.after_hold();
+    }
+
+    /// New turns and starts wait: a quiet change is under way in the folder, or Ghost is about to
+    /// close (`closing.rs`). A turn that runs goes on.
+    fn held(&self) -> bool {
+        !self.quiet_holds.is_empty() || self.shared.live.closing_now()
+    }
+
+    /// The start waits until nothing holds it back. It keeps no slot meanwhile: a stopped chat's
+    /// Stop gives none back.
+    fn hold_start(&mut self, fresh: bool) {
+        self.start_after_hold = Some(fresh || self.start_after_hold.unwrap_or(false));
+        self.release_if_idle();
+    }
+
+    /// What was held back goes on once nothing holds it: a start that was asked for, then the
+    /// queue.
+    fn after_hold(&mut self) {
+        if self.held() {
+            return;
+        }
         if let Some(fresh) = self.start_after_hold.take()
             && let Err(error) = self.start(fresh, false)
         {
@@ -8043,6 +8087,33 @@ The person continues this conversation here, in your terminal. Reply only that y
         let tag: TurnTag = turn.map(Arc::from);
         for event in events {
             self.push_normalized(event, tag.clone());
+        }
+    }
+
+    /// Ends what is still open in `tag`'s turn, or outside any turn: what its tools said last is
+    /// saved, its texts are complete, and its cards and questions are resolved `by`.
+    fn close_open(&mut self, tag: &TurnTag, by: ResolvedBy) {
+        let now = now_millis();
+        let (events, blobs) = match tag {
+            Some(turn) => self.normalizer.close_turn(turn, by, now),
+            None => self.normalizer.close_untagged(by, now),
+        };
+        for op in blobs {
+            self.queue_op(op);
+        }
+        for event in events {
+            self.push_normalized(event, tag.clone());
+        }
+    }
+
+    /// Saves what running tools said since it was last saved: what is due, or `all` of it.
+    fn save_tools(&mut self, all: bool) {
+        let (events, blobs) = self.normalizer.save_tools(all);
+        for op in blobs {
+            self.queue_op(op);
+        }
+        for (event, turn) in events {
+            self.push_normalized(event, turn.map(Arc::from));
         }
     }
 
@@ -8457,7 +8528,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 after: self.hold_cause,
             });
         }
-        if self.organizing || !self.quiet_holds.is_empty() {
+        if self.organizing || self.held() {
             return Some(QueueWait::ChatChanging);
         }
         match self.status {
@@ -8544,6 +8615,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 status: self.status,
                 needs_attention: self.needs_attention,
                 title: self.chat.title.clone(),
+                agent_name: self.agent_label(),
                 updated_at: self.chat.updated_at,
                 folder_state: self.folder_state,
             },
@@ -8985,6 +9057,24 @@ async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
+    }
+}
+
+/// The op at the outbox's head, before it stands in the store's line.
+enum Head {
+    /// Nobody has looked at it.
+    New,
+    /// The file it brings is being written ([`ChatStore::file_ahead`]). What this chat queued after
+    /// it waits; no other chat does.
+    Writing(BoxFuture<'static, ()>),
+    /// It may go.
+    Ready,
+}
+
+async fn file_written(head: &mut Head) {
+    match head {
+        Head::Writing(file) => file.await,
+        Head::New | Head::Ready => std::future::pending().await,
     }
 }
 

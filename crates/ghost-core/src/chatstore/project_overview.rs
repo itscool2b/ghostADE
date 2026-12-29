@@ -2,20 +2,17 @@
 //! "if you go into projects, that you can see every chat that you made in that project ... your
 //! most use harnesses. Just basic analytics").
 //!
-//! Read on a read-only connection of its own on a blocking thread, as line edits are counted
-//! ([`super::line_edits::count_pass`]): a project with years of turns is a long read, and the
-//! writer carries every live chat. Counts alone: no prompt, path or value is read. Deleted chats
+//! Read beside the writer ([`super::readers`]), as line edits are counted: a project with years of
+//! turns is a long read, and the writer carries every live chat. Counts alone: no prompt, path or value is read. Deleted chats
 //! are left out; archived ones count, since their work was done.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
-use std::time::Duration;
 
 use ghost_protocol::Millis;
 use ghost_protocol::activity::{
     ActivityBucket, ProjectAgentUse, ProjectChatTurns, ProjectOverview,
 };
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, params};
 
 use super::line_edits::BUCKET_MS;
 
@@ -26,20 +23,6 @@ pub(crate) const ACTIVITY_DAYS: Millis = 30;
 
 /// A chat counts as active this week when it began a turn in the last this many days.
 const ACTIVE_DAYS: Millis = 7;
-
-/// [`read`] on a read-only connection to the profile's database.
-pub(crate) fn read_pass(
-    db: &Path,
-    project_id: &str,
-    now: Millis,
-) -> rusqlite::Result<ProjectOverview> {
-    let conn = Connection::open_with_flags(
-        db,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    conn.busy_timeout(Duration::from_secs(5))?;
-    read(&conn, project_id, now)
-}
 
 /// A count read from SQLite, as the page shows it.
 fn count(value: i64) -> u32 {

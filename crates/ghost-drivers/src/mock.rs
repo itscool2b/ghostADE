@@ -652,13 +652,8 @@ fn completed(tool_call_id: String, content: ToolContent) -> ToolUpdate {
     ToolUpdate {
         tool_call_id,
         status: Some(ToolStatus::Completed),
-        title: None,
-        kind: None,
-        locations: None,
-        raw_input: None,
-        tool_name: None,
         content: Some(vec![content]),
-        truncated: None,
+        ..ToolUpdate::default()
     }
 }
 

@@ -99,7 +99,7 @@ struct Composer: View {
                             .padding(.trailing, empty ? 5 : 0)
                         }
                         if !running || !empty {
-                            // Send is the one button in the theme's accent: the ghost's blue in Ghost.
+                            // Send is the one button in the ghost's blue.
                             Button(action: onSend) {
                                 Image(systemName: "arrow.up")
                                     .font(.body.weight(.bold))
@@ -117,11 +117,9 @@ struct Composer: View {
                         }
                     }
                 }
-                // A bare box: no colour of its own. While something waits on the person it lifts a
-                // little, in ink; the request's dot says what waits.
-                .glassEffect(
-                    waiting ? Glass.regular.tint(style.fg1.opacity(0.08)).interactive() : Glass.regular.interactive(),
-                    in: .rect(cornerRadius: 24))
+                // A bare box: no colour of its own, also while something waits on the person. The
+                // request says that itself, and a greyed box reads as one that is switched off.
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
             }
         }
         .animation(.snappy(duration: 0.25), value: running)

@@ -327,7 +327,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Change the appearance",
-    body: "Choose a Ghost colorway or an agent theme in Settings under Appearance. Follow your system or set Light or Dark.",
+    body: "Choose Light or Dark in Settings under Appearance, or have Ghost follow your computer.",
   },
   {
     id: "chat-cleanup",

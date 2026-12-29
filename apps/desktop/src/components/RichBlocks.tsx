@@ -1,15 +1,8 @@
 import { CopyButton } from "@ghost/ui/graphite";
-import {
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { errorMessage } from "../lib/errors";
 import { highlightCode } from "../lib/highlight";
+import { useResolvedAppearance } from "../lib/hooks";
 import "./rich-blocks.css";
 
 /**
@@ -200,24 +193,10 @@ export function MathView({ tex, display }: { readonly tex: string; readonly disp
   );
 }
 
-/** The document's appearance and theme, so a diagram redraws in the new colours. */
-function subscribeTheme(change: () => void): () => void {
-  const observer = new MutationObserver(change);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme", "data-palette"],
-  });
-  return () => observer.disconnect();
-}
-function themeKey(): string {
-  const root = document.documentElement;
-  return `${root.dataset.theme ?? ""}/${root.dataset.palette ?? ""}`;
-}
-
 /**
- * The theme's colours as Mermaid takes them. It mixes tints of its own from what it is given, and
+ * The look's colours as Mermaid takes them. It mixes tints of its own from what it is given, and
  * reads only plain colours, so each token is laid on the block's ground and read back as one. They
- * are read where the diagram goes, which has the theme's own in high contrast too (shell.css).
+ * are read where the diagram goes, which has the look's own in high contrast too (shell.css).
  */
 function diagramColors(at: Element): (name: string) => string {
   const style = getComputedStyle(at);
@@ -228,7 +207,7 @@ function diagramColors(at: Element): (name: string) => string {
   const pen = canvas.getContext("2d", { willReadFrequently: true });
   return (name) => {
     if (!pen) return token(name);
-    for (const color of [token("--g-surface-1"), token(name)]) {
+    for (const color of [token("--g-code-bg"), token(name)]) {
       pen.fillStyle = color;
       pen.fillRect(0, 0, 1, 1);
     }
@@ -278,7 +257,9 @@ function drawingOf(markup: string): SVGSVGElement {
     box.append(...link.childNodes);
     link.replaceWith(box);
   }
-  const corner = getComputedStyle(document.documentElement).getPropertyValue("--g-radius-8").trim();
+  const corner = getComputedStyle(document.documentElement)
+    .getPropertyValue("--g-radius-10")
+    .trim();
   for (const box of drawing.querySelectorAll(BOXES)) {
     box.setAttribute("rx", corner);
     box.setAttribute("ry", corner);
@@ -304,7 +285,7 @@ function centerStates(drawing: Element): void {
   }
 }
 
-/** A Mermaid diagram in the theme's colours, with its code a click away. */
+/** A Mermaid diagram in the look's colours, drawn again in the other's, with its code a click away. */
 export function MermaidBlock({
   code,
   closed,
@@ -312,27 +293,27 @@ export function MermaidBlock({
   readonly code: string;
   readonly closed: boolean;
 }) {
-  const theme = useSyncExternalStore(subscribeTheme, themeKey, () => "");
+  const look = useResolvedAppearance();
   const [view, setView] = useState<"diagram" | "code">("diagram");
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    void theme;
+    void look;
     if (!closed) return;
     let live = true;
     loadMermaid()
       .then(async (engine) => {
         const color = diagramColors(holder.current ?? document.documentElement);
         const [ground, node, edge] = [
-          color("--g-surface-1"),
-          color("--g-chosen"),
-          color("--g-accent"),
+          color("--g-code-bg"),
+          color("--g-glass-layer"),
+          color("--g-line-strong"),
         ];
         const [ink, quiet, group, line] = [
           color("--g-fg-1"),
           color("--g-fg-3"),
-          color("--g-surface-2"),
+          color("--g-glass-control"),
           color("--g-line"),
         ];
         const sans = getComputedStyle(document.documentElement).getPropertyValue("--g-sans").trim();
@@ -391,7 +372,7 @@ export function MermaidBlock({
     return () => {
       live = false;
     };
-  }, [code, closed, theme]);
+  }, [code, closed, look]);
   useLayoutEffect(() => {
     const target = holder.current;
     if (!target) return;

@@ -304,6 +304,7 @@
   min-height: 0;
   padding: var(--g-space-4) var(--g-space-4) 0;
   overflow: hidden;
+  -webkit-user-select: text;
   user-select: text;
 }
 

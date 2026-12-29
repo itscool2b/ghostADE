@@ -52,12 +52,12 @@ pub async fn clone_check(
     }
     Ok(check)
 }
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn clone_cancel_review(webview: Webview, service: State<'_, Arc<Clones>>, id: String) {
     service.cancel_review(webview.label(), &id);
 }
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn clone_start(
     webview: Webview,
@@ -82,7 +82,7 @@ pub fn clone_start(
         Box::new(admission),
     )?)
 }
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn clone_cancel(webview: Webview, service: State<'_, Arc<Clones>>, id: String) {
     service.cancel(webview.label(), &id);

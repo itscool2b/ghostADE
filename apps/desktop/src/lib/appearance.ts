@@ -1,48 +1,10 @@
-import { THEME_IDS } from "@ghost/ui/graphite";
-import {
-  type AppearancePreference,
-  commands,
-  type TextSizePreference,
-  type ThemePreference,
-} from "../bindings";
+import { type AppearancePreference, commands, type TextSizePreference } from "../bindings";
 import { afterPaint } from "./ready";
 import { turn } from "./turn";
 
 export type ResolvedAppearance = "light" | "dark";
 const PREVIEW_KEY = "auracode.preview.appearance";
-const PALETTE_PREVIEW_KEY = "auracode.preview.palette";
-
-export function isTheme(value: unknown): value is ThemePreference {
-  return typeof value === "string" && (THEME_IDS as readonly string[]).includes(value);
-}
-
-/**
- * The theme a profile has until it chooses one, and what a missing or unknown saved theme reads
- * as: Ghost (owner, 25 November 2026, as Main), which is saved as "aura", its palette's first name.
- * A saved choice is kept.
- */
-export const DEFAULT_THEME: ThemePreference = "aura";
 export const DEFAULT_TEXT_SIZE: TextSizePreference = "comfortable";
-
-let theme: ThemePreference = DEFAULT_THEME;
-const themeListeners = new Set<() => void>();
-
-/** Ghost is the base palette itself and sets no attribute; every other theme names its own. */
-function paintPalette(next: ThemePreference): void {
-  if (typeof document === "undefined") return;
-  if (next === "aura") delete document.documentElement.dataset.palette;
-  else document.documentElement.dataset.palette = next;
-}
-
-/**
- * The desktop theme: a palette layer over the tokens for whichever appearance is resolved
- * (themes.css).
- */
-export function setThemePreference(next: ThemePreference): void {
-  theme = next;
-  paintPalette(next);
-  for (const listener of themeListeners) listener();
-}
 
 /**
  * Comfortable uses the prose size. Compact uses the underlying chat tokens.
@@ -56,22 +18,10 @@ export function setTextSizePreference(next: TextSizePreference): void {
 
 let textSize: TextSizePreference = DEFAULT_TEXT_SIZE;
 
-/** The text size in effect; previews seed their saved preferences with it, as with the theme. */
+/** The text size in effect; previews seed their saved preferences with it, as with the appearance. */
 export function getTextSizePreference(): TextSizePreference {
   initializeAppearance();
   return textSize;
-}
-
-export function getThemePreference(): ThemePreference {
-  initializeAppearance();
-  return theme;
-}
-
-export function subscribeTheme(listener: () => void): () => void {
-  themeListeners.add(listener);
-  return () => {
-    themeListeners.delete(listener);
-  };
 }
 
 export function isAppearance(value: unknown): value is AppearancePreference {
@@ -147,30 +97,21 @@ export function initializeAppearance(): void {
   if (controller || typeof window === "undefined") return;
   const query = new URLSearchParams(window.location.search);
   const preview = import.meta.env.DEV && query.has("preview");
-  let initial: AppearancePreference = "system";
-  if (preview) {
+  // A fixture page of its own (dev/alone.ts) has no `preview` in its address, and takes the look
+  // that is named there as well.
+  const named = import.meta.env.DEV ? query.get("theme") : null;
+  // White until the profile says otherwise, as the window behind the page is (Rust's `appearance`):
+  // a computer that is dark never shows a new profile dark first.
+  let initial: AppearancePreference = "light";
+  if (isAppearance(named)) initial = named;
+  else if (preview) {
     let saved: string | null = null;
     try {
       saved = window.localStorage.getItem(PREVIEW_KEY);
     } catch {
       /* Storage may be disabled. */
     }
-    const override = query.get("theme");
-    initial = isAppearance(override) ? override : isAppearance(saved) ? saved : "system";
-    // `&palette=claude` previews a theme; the choice is kept like the appearance's.
-    let savedPalette: string | null = null;
-    try {
-      savedPalette = window.localStorage.getItem(PALETTE_PREVIEW_KEY);
-    } catch {
-      /* Storage may be disabled. */
-    }
-    const palette = query.get("palette");
-    setThemePreference(
-      isTheme(palette) ? palette : isTheme(savedPalette) ? savedPalette : DEFAULT_THEME,
-    );
-  } else {
-    // The first frame already wears the default theme; the profile's choice follows it.
-    paintPalette(theme);
+    initial = isAppearance(saved) ? saved : "system";
   }
   setTextSizePreference(preview && query.get("textSize") === "compact" ? "compact" : textSize);
   system = window.matchMedia("(prefers-color-scheme: dark)");
@@ -192,7 +133,7 @@ export function initializeAppearance(): void {
     // What System means is known only once the window follows it, which is after the press: the
     // window turns here then. A change nobody has just asked for simply happens (turn.ts).
     (resolved, change) => {
-      const turned = turn({ appearance: resolved, theme }, change);
+      const turned = turn(resolved, change);
       if (resolved === "light") void letWindowFollow(turned);
     },
   );
@@ -201,12 +142,12 @@ export function initializeAppearance(): void {
 /** The appearance in effect now: System resolved against the device. */
 export function getResolvedAppearance(): ResolvedAppearance {
   initializeAppearance();
-  return controller?.resolved() ?? "dark";
+  return controller?.resolved() ?? "light";
 }
 
 export function getAppearancePreference(): AppearancePreference {
   initializeAppearance();
-  return controller?.preference() ?? "system";
+  return controller?.preference() ?? "light";
 }
 
 export function setAppearancePreference(preference: AppearancePreference): void {
@@ -229,32 +170,25 @@ const letWindowFollow = (covers: Promise<void>) =>
 const WINDOW_MS = 150;
 
 /** Tells the window of a look before the page has it, and settles once it has done what it can. */
-const tellWindow = (appearance: AppearancePreference, next: ThemePreference) =>
+const tellWindow = (appearance: AppearancePreference) =>
   Promise.resolve()
-    .then(() => commands.lookComing(appearance, next))
+    .then(() => commands.lookComing(appearance))
     .catch(() => undefined);
 
 /** Has the window go dark, and settles when it has. */
-const windowFirst = (appearance: AppearancePreference, next: ThemePreference) => () =>
-  Promise.race([
-    tellWindow(appearance, next),
-    new Promise((later) => setTimeout(later, WINDOW_MS)),
-  ]);
+const windowFirst = (appearance: AppearancePreference) => () =>
+  Promise.race([tellWindow(appearance), new Promise((later) => setTimeout(later, WINDOW_MS))]);
 
 /**
- * Paints an appearance and a theme together: the window turns to them from the press, and this
- * settles once they cover it (turn.ts).
+ * Paints an appearance: the window turns to it from the press, and this settles once it covers the
+ * window (turn.ts).
  */
-export function setLook(appearance: AppearancePreference, next: ThemePreference): Promise<void> {
+export function setLook(appearance: AppearancePreference): Promise<void> {
   initializeAppearance();
-  const change = () => {
-    setAppearancePreference(appearance);
-    setThemePreference(next);
-  };
-  const look = { appearance: resolve(appearance), theme: next };
-  const turned = turn(look, change, windowFirst(appearance, next));
+  const look = resolve(appearance);
+  const turned = turn(look, () => setAppearancePreference(appearance), windowFirst(appearance));
   // Said as soon as the page covers it: a choice is painted before it is saved.
-  if (look.appearance === "light") void letWindowFollow(turned);
+  if (look === "light") void letWindowFollow(turned);
   return turned;
 }
 
@@ -263,9 +197,9 @@ export function setLook(appearance: AppearancePreference, next: ThemePreference)
  * have gone dark for that one already, and whoever would tell it otherwise has never heard of a
  * choice that was refused or did not get as far as being saved.
  */
-export function returnToLook(appearance: AppearancePreference, next: ThemePreference): void {
-  const told = tellWindow(appearance, next);
-  const turned = setLook(appearance, next);
+export function returnToLook(appearance: AppearancePreference): void {
+  const told = tellWindow(appearance);
+  const turned = setLook(appearance);
   // Only once it waits for the page, or it would wait for nothing.
   if (resolve(appearance) === "light") void letWindowFollow(told.then(() => turned));
 }
@@ -276,27 +210,14 @@ export function returnToLook(appearance: AppearancePreference, next: ThemePrefer
  */
 export function applySetupAppearance(preferences: {
   readonly appearance: AppearancePreference;
-  readonly theme?: ThemePreference;
   readonly text_size?: TextSizePreference;
   readonly revision: number;
 }): Promise<void> {
   if (preferences.revision < appliedRevision) return Promise.resolve();
   appliedRevision = preferences.revision;
-  const turned = setLook(
-    preferences.appearance,
-    isTheme(preferences.theme) ? preferences.theme : DEFAULT_THEME,
-  );
+  const turned = setLook(preferences.appearance);
   setTextSizePreference(preferences.text_size === "compact" ? "compact" : DEFAULT_TEXT_SIZE);
   return turned;
-}
-
-/** Previews keep the chosen theme across reloads, as they keep the appearance. */
-export function rememberPreviewTheme(next: ThemePreference): void {
-  try {
-    window.localStorage.setItem(PALETTE_PREVIEW_KEY, next);
-  } catch {
-    /* Keep the in-memory choice. */
-  }
 }
 
 export function subscribeAppearance(listener: () => void): () => void {

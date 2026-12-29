@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdateStatus } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
-import { UPDATE_LABEL, type UpdatesApi, updateBusy } from "../../lib/updates";
+import {
+  RESTARTS_ONCE,
+  shownPhase,
+  UPDATE_LABEL,
+  type UpdatesApi,
+  updateBusy,
+  useStops,
+} from "../../lib/updates";
+import { Paragraphs } from "../Paragraphs";
 import { useWhole } from "../whole";
 import { Notice } from "./SettingsRow";
 
@@ -16,6 +24,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const { stops, read: readStops } = useStops(api, confirm, confirm);
   const alive = useRef(false);
   const operation = useRef(false);
   const epoch = useRef(0);
@@ -38,7 +47,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
   }, [api]);
 
   useWhole(status !== null || error !== null);
-  const phase = status?.phase;
+  const phase = status ? shownPhase(status) : undefined;
   useEffect(() => {
     if (!busy && (!phase || !updateBusy(phase))) return;
     let canceled = false;
@@ -83,6 +92,17 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
       if (alive.current) setBusy(false);
     }
   };
+  const restart = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.restart();
+    } catch (failure) {
+      if (alive.current) setError(errorMessage(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
   const working = busy || (phase !== undefined && updateBusy(phase));
   const action = "g-button g-button-outline g-button-28";
   return (
@@ -93,9 +113,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
     >
       <div className="g-card-text settings-row-text">
         <div>
-          <strong role="status">
-            {status ? UPDATE_LABEL[status.phase] : "Reading update status…"}
-          </strong>
+          <strong role="status">{phase ? UPDATE_LABEL[phase] : "Reading update status…"}</strong>
           <p>
             {status?.version ? (
               <>
@@ -116,8 +134,17 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           </p>
         </div>
       </div>
-      {status && phase !== "disabled" && phase !== "restart_required" ? (
-        phase === "available" ? (
+      {status && phase !== "disabled" ? (
+        phase === "restart_required" ? (
+          <button
+            type="button"
+            className={action}
+            disabled={working}
+            onClick={() => void restart()}
+          >
+            Restart Ghost
+          </button>
+        ) : phase === "available" ? (
           <button
             type="button"
             className={action}
@@ -126,12 +153,13 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           >
             Download
           </button>
-        ) : phase === "ready" || phase === "waiting_for_idle" ? (
+        ) : phase === "ready" ? (
           <button
             type="button"
             className={action}
             disabled={working || confirm}
-            onClick={() => setConfirm(true)}
+            // The question opens with what the restart ends in it.
+            onClick={() => void readStops().then(() => setConfirm(true))}
           >
             Install update
           </button>
@@ -144,11 +172,13 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           >
             {phase === "downloading"
               ? "Downloading…"
-              : phase === "installing"
-                ? "Installing…"
-                : working
-                  ? "Checking…"
-                  : "Check for updates"}
+              : phase === "waiting_for_idle"
+                ? "Waiting…"
+                : phase === "installing"
+                  ? "Installing…"
+                  : working
+                    ? "Checking…"
+                    : "Check for updates"}
           </button>
         )
       ) : null}
@@ -159,7 +189,9 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
       ) : null}
       {/* A failure comes as the status's message and as the error: it is said once, as the alert. */}
       {status?.message && status.message !== error ? (
-        <p className="settings-note g-card-span">{status.message}</p>
+        <div className="settings-note g-card-span" role="status">
+          <Paragraphs text={status.message} />
+        </div>
       ) : null}
       {phase === "downloading" && status ? (
         <div className="settings-download g-card-span">
@@ -190,11 +222,7 @@ export function UpdatePanel({ api }: { readonly api: UpdatesApi }) {
           <p>
             <strong>Install and restart Ghost?</strong>
           </p>
-          <p>
-            Installing stops every chat's agent and closes terminals, then restarts. Chats pick up
-            where they were, and drafts are saved first. It waits if a Git change is still running,
-            and if a newer version came out since the download, Ghost gets that one first.
-          </p>
+          <Paragraphs text={stops ?? RESTARTS_ONCE} />
           <div className="g-actions">
             <button
               type="button"

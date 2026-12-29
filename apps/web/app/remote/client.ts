@@ -14,7 +14,6 @@
  * - Live events are folded as they arrive, and drawn at most once a frame.
  */
 
-import { THEME_IDS } from "@ghost/ui/graphite";
 import type {
   ChatAttach,
   ChatImageContext,
@@ -31,7 +30,9 @@ import {
   applyEntries,
   compactToolUpdates,
   type Entry,
+  type EventEntry,
   emptyTranscript,
+  keepLive,
   type Transcript,
   withTasks,
 } from "../../../desktop/src/lib/chat/transcript";
@@ -138,7 +139,7 @@ export interface State {
    * older Ghost does not know ends the session.
    */
   readonly features: readonly string[];
-  /** How the computer looks: its theme and appearance, as it said, or as it last said. */
+  /** How the computer looks, light or dark: as it said, or as it last said. */
   readonly look: Look | null;
   /**
    * Why the chat that was open closed by itself, in words for the list: the computer gave its
@@ -185,13 +186,15 @@ const REQUEST_MS = 15_000;
 const ACT_MS = 30_000;
 const SLOW_REQUEST_MS = 45_000;
 
-/** A look as the computer sent it, kept only when its names are known. */
+/**
+ * A look as the computer sent it: light, dark, or as the system is. A theme beside it is one of an
+ * older Ghost's, and is passed over: there are only the two looks since 0.31.
+ */
 export function lookOf(value: unknown): Look | null {
   if (value === null || typeof value !== "object") return null;
-  const { theme, appearance } = value as { theme?: unknown; appearance?: unknown };
-  if (typeof theme !== "string" || !(THEME_IDS as readonly string[]).includes(theme)) return null;
+  const { appearance } = value as { appearance?: unknown };
   if (appearance !== "system" && appearance !== "light" && appearance !== "dark") return null;
-  return { theme, appearance };
+  return { appearance };
 }
 
 /** This browser in a few words, as the computer's Settings will list it. */
@@ -277,6 +280,8 @@ export class RemoteClient {
   #stopped = false;
   /** The open chat's every entry, oldest first: an earlier page rebuilds the transcript. */
   #entries: Entry[] = [];
+  /** Where in `#entries` a tool at work says what it has so far (`keepLive`). */
+  readonly #running = new Map<string, number>();
   #cut: string | null = null;
   #before: number | null = null;
   #expected = 0;
@@ -809,10 +814,7 @@ export class RemoteClient {
     } else {
       // The computer was renamed, or changed its look: the saved record follows.
       const renamed = hostName && credential.host.hostName !== hostName;
-      const restyled =
-        look &&
-        (credential.host.look?.theme !== look.theme ||
-          credential.host.look?.appearance !== look.appearance);
+      const restyled = look && credential.host.look?.appearance !== look.appearance;
       host = {
         ...credential.host,
         ...(renamed ? { hostName } : {}),
@@ -1018,6 +1020,7 @@ export class RemoteClient {
     )
       return;
     this.#entries = compactToolUpdates(entriesOf(attach.history));
+    this.#running.clear();
     this.#cut = attach.history.cut_turn_id;
     this.#before = attach.history.has_more ? attach.history.before_seq : null;
     this.#expected = attach.next_seq;
@@ -1057,6 +1060,7 @@ export class RemoteClient {
     this.#paint = null;
     this.#fresh = null;
     this.#entries = [];
+    this.#running.clear();
     this.#early = [];
   }
 
@@ -1072,7 +1076,7 @@ export class RemoteClient {
       void this.#reopen(chat.id);
       return;
     }
-    const fresh: Entry[] = [];
+    const fresh: EventEntry[] = [];
     let snapshot = this.#fresh?.snapshot ?? chat.snapshot;
     batch.events.forEach((event, index) => {
       const seq = batch.seq_start + index;
@@ -1089,7 +1093,7 @@ export class RemoteClient {
     });
     this.#expected = Math.max(this.#expected, batch.seq_start + batch.events.length);
     if (fresh.length === 0) return;
-    this.#entries.push(...fresh);
+    keepLive(this.#entries, this.#running, fresh);
     // Folded now, drawn on the next frame with whatever else arrived before it.
     if (this.#fresh && this.#fresh.chatId === chat.id) {
       this.#fresh.entries.push(...fresh);
@@ -1140,6 +1144,7 @@ export class RemoteClient {
       const current = this.#state.chat;
       if (navigation !== this.#navigation || !current || current.id !== chat.id) return;
       this.#entries = compactToolUpdates([...entriesOf(page), ...this.#entries]);
+      this.#running.clear();
       this.#cut = page.cut_turn_id;
       this.#before = page.has_more ? page.before_seq : null;
       this.#set({

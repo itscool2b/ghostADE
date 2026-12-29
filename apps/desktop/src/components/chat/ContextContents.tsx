@@ -1,6 +1,6 @@
 import { AgentMark, CopyButton } from "@ghost/ui/graphite";
 import { Check, Circle, FileText, Search } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type {
   AgentEntry,
   FileMention,
@@ -16,10 +16,11 @@ import {
   takesAccounts,
   useAgentAccounts,
 } from "../../lib/agentAccounts";
-import type { ChatState } from "../../lib/chat/chatStore";
+import type { ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { autonomyLabel, costLabel, levelName, tokensLabel } from "../../lib/chat/present";
 import type { ComposerTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
+import { markEdges } from "../../lib/edges";
 import { errorMessage } from "../../lib/errors";
 import { agentVersion, formatDuration } from "../../lib/format";
 import { useLasting } from "../../lib/hooks";
@@ -30,22 +31,26 @@ export type ContextTab = "Changes" | "Files" | "Plan" | "Session";
 
 export function ContextContents({
   tab,
-  state,
+  store,
   api,
   accounts,
   agent,
 }: {
   readonly tab: Exclude<ContextTab, "Changes">;
-  readonly state: ChatState;
+  readonly store: ChatStore;
   readonly api?: ComposerTransport;
   readonly accounts?: AgentAccountsApi;
   readonly agent: AgentEntry | null;
 }) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   if (tab === "Files") return <Files state={state} api={api} />;
   if (tab === "Session") return <Session state={state} agent={agent} accounts={accounts} />;
   const plan = state.transcript.segments.findLast((segment) => segment.plan?.length)?.plan;
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       {plan ? (
         <>
           <p className="context-plan-count">
@@ -68,7 +73,7 @@ export function ContextContents({
           </ol>
         </>
       ) : (
-        <div className="g-empty context-empty" data-boil-host="">
+        <div className="g-empty context-empty">
           <PlanDrawing />
           <strong className="g-empty-title">No plan reported</strong>
           <p>The agent's plan appears here when it shares one.</p>
@@ -185,7 +190,10 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
     </button>
   );
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       <label className="context-file-search">
         <Search size={14} aria-hidden="true" />
         <input
@@ -469,7 +477,10 @@ function Session({
     ],
   ];
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       <dl className="context-properties">
         <div>
           <dt>Agent</dt>

@@ -67,67 +67,12 @@ impl TextSizePreference {
     pub const NAMES: [&'static str; 2] = ["compact", "comfortable"];
 }
 
-/// The desktop's theme: Ghost, the app's own, in one of its colorways (Ghost itself, Void, Bone,
-/// Obsidian, Moss, Orchid; owner, 9 December 2026), a classic editor palette worn whole (Gruvbox;
-/// owner, 14 December 2026), or one per supported agent (owner, 3 November 2026). It belongs to
-/// the profile on this device, like appearance, and works in both appearances. Ghost is the
-/// default (owner, 25 November 2026, when it was called Main; Claude Code's was from 4 November):
-/// a profile that never chose one, or a file from a newer build that names a theme this build
-/// lacks, reads as it ([`fill_defaults`]). Ghost is saved as `aura`, the name this palette had
-/// first, so files written by earlier builds still read. A saved choice is kept, except in the
-/// moves [`meet_look`] makes. The order is the one Settings shows, and
-/// `packages/ui/src/graphite/themes.ts` lists the same names in it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum ThemePreference {
-    #[default]
-    Aura,
-    Void,
-    Bone,
-    Obsidian,
-    Moss,
-    Orchid,
-    Gruvbox,
-    Claude,
-    Codex,
-    Grok,
-    Pi,
-    Antigravity,
-    Cursor,
-    Opencode,
-    OhMyPi,
-    Hermes,
-}
-
-impl ThemePreference {
-    /// Every theme's saved name, as serde writes it.
-    pub const NAMES: [&'static str; 16] = [
-        "aura",
-        "void",
-        "bone",
-        "obsidian",
-        "moss",
-        "orchid",
-        "gruvbox",
-        "claude",
-        "codex",
-        "grok",
-        "pi",
-        "antigravity",
-        "cursor",
-        "opencode",
-        "oh_my_pi",
-        "hermes",
-    ];
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct SetupPreferences {
     pub revision: u32,
     pub step: SetupStep,
     pub motion: MotionPreference,
     pub appearance: AppearancePreference,
-    pub theme: ThemePreference,
     pub text_size: TextSizePreference,
     pub completed: bool,
     pub first_project_id: Option<String>,
@@ -280,9 +225,6 @@ pub enum SetupAction {
     Appearance {
         value: AppearancePreference,
     },
-    Theme {
-        value: ThemePreference,
-    },
     TextSize {
         value: TextSizePreference,
     },
@@ -406,50 +348,15 @@ pub enum SetupAction {
     },
 }
 
-/// The default look's number: 1 is Main (owner, 25 November 2026), 2 the light blue ghost's (owner,
-/// 23 December 2026).
-const LOOK: u32 = 2;
-
+/// Before Ghost 0.31 a file also named one of sixteen themes, and whether an update had moved it
+/// from one to another. Ghost is light or dark now and nothing else, so what such a file says of a
+/// theme is not read, and the next save leaves it out. A build that still has themes reads a file
+/// without one as Ghost's own.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Record {
     version: u32,
     boot_seen: bool,
-    /// Which default look this file has met: 0 before Main, then its number ([`LOOK`]). It is the
-    /// file's own, not a preference, so the interface never sees it. A build from before Main
-    /// ignores it.
-    #[serde(default)]
-    look: u32,
-    /// The theme [`meet_look`] took this file off, until someone chooses a theme: the What's new
-    /// card says so and offers it back.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    moved_from: Option<ThemePreference>,
     preferences: SetupPreferences,
-}
-
-/// Moves a file that still wears an earlier default look onto the present one, once. Every save
-/// writes the default out, so a saved default cannot tell a choice from none: such a profile moves,
-/// and [`Record::moved_from`] remembers what it wore. Any other theme was chosen, and is kept; so
-/// is the earlier one when it is chosen again, saved beside the raised number.
-///
-/// - Until Main the default was Claude Code's theme.
-/// - From 16 December 2026 until the ghost, a new profile began in Gruvbox Dark. It moves to Ghost's
-///   own theme and stays dark.
-fn meet_look(mut record: Record) -> Record {
-    let worn = record.preferences.theme;
-    let default_then = match record.look {
-        0 => worn == ThemePreference::Claude,
-        1 => {
-            worn == ThemePreference::Gruvbox
-                && record.preferences.appearance == AppearancePreference::Dark
-        }
-        _ => false,
-    };
-    if default_then {
-        record.preferences.theme = ThemePreference::default();
-        record.moved_from = Some(worn);
-    }
-    record.look = record.look.max(LOOK);
-    record
 }
 
 impl Default for Record {
@@ -457,14 +364,12 @@ impl Default for Record {
         Self {
             version: VERSION,
             boot_seen: false,
-            look: LOOK,
-            moved_from: None,
             preferences: SetupPreferences {
                 revision: 0,
                 step: SetupStep::Welcome,
                 motion: MotionPreference::Full,
-                appearance: AppearancePreference::System,
-                theme: ThemePreference::default(),
+                // White, whatever the computer wears (owner, 28 December 2026).
+                appearance: AppearancePreference::Light,
                 text_size: TextSizePreference::default(),
                 completed: false,
                 first_project_id: None,
@@ -504,7 +409,6 @@ impl OnboardingStore {
         let path = profile_dir.join("onboarding.json");
         let mut notice = None;
         let record = match read(&path)? {
-            // A new profile opens in Ghost's own theme and follows the system's light or dark.
             None => Record::default(),
             Some(value) => {
                 // Check the version before deserializing fields so future layouts stay intact.
@@ -516,7 +420,7 @@ impl OnboardingStore {
                     return Err(SetupError::NewerVersion);
                 }
                 match serde_json::from_value::<Record>(fill_defaults(value)) {
-                    Ok(record) if record.version == VERSION => meet_look(record),
+                    Ok(record) if record.version == VERSION => record,
                     _ => {
                         let moved = quarantine_file(&path)?;
                         notice = Some(format!(
@@ -562,15 +466,6 @@ impl OnboardingStore {
             .clone()
     }
 
-    /// The theme an update took this profile off because it was the default, until someone
-    /// chooses one.
-    pub fn moved_from(&self) -> Option<ThemePreference> {
-        self.record
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .moved_from
-    }
-
     /// Marks the boot seen only when the interface asks for setup, never in headless runs.
     pub fn snapshot(&self) -> Result<SetupSnapshot, SetupError> {
         let mut record = self
@@ -606,10 +501,6 @@ impl OnboardingStore {
             SetupAction::Visit { step } => next.preferences.step = step,
             SetupAction::Motion { value } => next.preferences.motion = value,
             SetupAction::Appearance { value } => next.preferences.appearance = value,
-            SetupAction::Theme { value } => {
-                next.preferences.theme = value;
-                next.moved_from = None;
-            }
             SetupAction::TextSize { value } => next.preferences.text_size = value,
             SetupAction::Project { project_id } => {
                 if project_id.is_empty()
@@ -805,20 +696,13 @@ impl OnboardingStore {
 /// existed, or from before one was added) with its default, so the file still reads. The types
 /// keep every field required, which keeps the TypeScript bindings exact.
 fn fill_defaults(mut value: serde_json::Value) -> serde_json::Value {
-    // A theme only a newer build knows says nothing this one could offer back.
-    if let Some(moved) = value.get_mut("moved_from")
-        && !moved
-            .as_str()
-            .is_some_and(|name| ThemePreference::NAMES.contains(&name))
-    {
-        *moved = serde_json::Value::Null;
-    }
     let Some(preferences) = value
         .get_mut("preferences")
         .and_then(serde_json::Value::as_object_mut)
     else {
         return value;
     };
+    // Before there was a choice of light or dark, Ghost followed the computer.
     preferences
         .entry("appearance")
         .or_insert_with(|| serde_json::Value::String("system".into()));
@@ -828,15 +712,6 @@ fn fill_defaults(mut value: serde_json::Value) -> serde_json::Value {
         && step.as_str() == Some("account")
     {
         *step = serde_json::Value::String("project".into());
-    }
-    // No theme yet, or one a newer build added: the default, Ghost.
-    let default_theme = || serde_json::to_value(ThemePreference::default()).unwrap_or_default();
-    let theme = preferences.entry("theme").or_insert_with(default_theme);
-    if !theme
-        .as_str()
-        .is_some_and(|name| ThemePreference::NAMES.contains(&name))
-    {
-        *theme = default_theme();
     }
     let default_size = || serde_json::to_value(TextSizePreference::default()).unwrap_or_default();
     let text_size = preferences.entry("text_size").or_insert_with(default_size);
@@ -1325,225 +1200,71 @@ mod tests {
         );
     }
 
+    /// A file written while Ghost had themes opens as it is, in the light or dark it had. What it
+    /// says of a theme goes with the next save, and nothing else does.
     #[test]
-    fn a_profile_from_before_main_moves_to_ghost_once() {
+    fn a_file_that_names_a_theme_opens_in_light_or_dark() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("onboarding.json");
-        // Saved before Main: Claude Code's theme was the default and every save wrote it out.
-        std::fs::write(
-            &path,
-            br#"{"version":1,"boot_seen":true,"preferences":{"revision":2,"step":"project","motion":"full","appearance":"dark","theme":"claude","completed":true,"first_project_id":null}}"#,
-        )
-        .unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert_eq!(
-            store.preferences().theme,
-            ThemePreference::Aura,
-            "moved to Ghost"
-        );
-        assert_eq!(store.moved_from(), Some(ThemePreference::Claude));
-        assert_eq!(
-            store.preferences().appearance,
-            AppearancePreference::Dark,
-            "kept"
-        );
-        // Choosing Claude Code's theme again is a choice, and it stays.
-        store
-            .apply(
-                2,
-                SetupAction::Theme {
-                    value: ThemePreference::Claude,
-                },
-            )
-            .unwrap();
-        assert_eq!(
-            OnboardingStore::open(dir.path())
-                .unwrap()
-                .preferences()
-                .theme,
-            ThemePreference::Claude,
-            "moved once only"
-        );
-        // A theme someone picked before Main is theirs to keep.
-        std::fs::write(
-            &path,
-            br#"{"version":1,"boot_seen":true,"preferences":{"revision":2,"step":"project","motion":"full","appearance":"dark","theme":"hermes","completed":true,"first_project_id":null}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            OnboardingStore::open(dir.path())
-                .unwrap()
-                .preferences()
-                .theme,
-            ThemePreference::Hermes
-        );
-        // A new profile starts on the present look and has nothing to move.
-        assert_eq!(Record::default().look, LOOK);
-        assert_eq!(Record::default().moved_from, None);
-    }
-
-    /// A profile still on the default of 16 to 23 December 2026 moves to Ghost once, stays dark, and
-    /// remembers what it wore until a theme is chosen. Everything else is a choice, and is kept.
-    #[test]
-    fn a_profile_on_gruvbox_dark_moves_to_ghost_once_and_stays_dark() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("onboarding.json");
-        let saved = |look: &str, theme: &str, appearance: &str| {
+        let saved = |look: &str, appearance: &str, theme: &str| {
             format!(
-                r#"{{"version":1,"boot_seen":true,{look}"preferences":{{"revision":4,"step":"project","motion":"full","appearance":"{appearance}","theme":"{theme}","completed":true,"first_project_id":"kept"}}}}"#
+                r#"{{"version":1,"boot_seen":true,{look}"preferences":{{"revision":4,"step":"project","motion":"reduced","appearance":"{appearance}",{theme}"completed":true,"first_project_id":"kept"}}}}"#
             )
         };
-        let one = r#""look":1,"#;
-        std::fs::write(&path, saved(one, "gruvbox", "dark")).unwrap();
-        for launch in ["the first launch", "one more, with nothing saved between"] {
-            let store = OnboardingStore::open(dir.path()).unwrap();
-            let preferences = store.preferences();
-            assert_eq!(preferences.theme, ThemePreference::Aura, "{launch}");
-            assert_eq!(
-                preferences.appearance,
-                AppearancePreference::Dark,
-                "{launch}"
-            );
-            assert_eq!(preferences.revision, 4, "{launch}");
-            assert_eq!(preferences.first_project_id.as_deref(), Some("kept"));
-            assert_eq!(
-                store.moved_from(),
-                Some(ThemePreference::Gruvbox),
-                "{launch}"
-            );
+        let named = [
+            "aura",
+            "void",
+            "bone",
+            "obsidian",
+            "moss",
+            "orchid",
+            "gruvbox",
+            "claude",
+            "codex",
+            "grok",
+            "pi",
+            "antigravity",
+            "cursor",
+            "opencode",
+            "oh_my_pi",
+            "hermes",
+            "future_theme",
+        ]
+        .map(|name| format!(r#""theme":"{name}","#));
+        let odd = ["", r#""theme":7,"#, r#""theme":null,"#, r#""theme":{},"#].map(str::to_owned);
+        for theme in named.into_iter().chain(odd) {
+            for (appearance, expected) in [
+                ("light", AppearancePreference::Light),
+                ("dark", AppearancePreference::Dark),
+                ("system", AppearancePreference::System),
+            ] {
+                for look in ["", r#""look":1,"#, r#""look":2,"moved_from":"gruvbox","#] {
+                    std::fs::write(&path, saved(look, appearance, &theme)).unwrap();
+                    let store = OnboardingStore::open(dir.path()).unwrap();
+                    let file = format!("{look} {appearance} {theme}");
+                    assert!(store.notice.is_none(), "{file}: taken for damage");
+                    let read = store.preferences();
+                    assert_eq!(read.appearance, expected, "{file}");
+                    assert_eq!(read.revision, 4, "{file}");
+                    assert_eq!(read.motion, MotionPreference::Reduced, "{file}");
+                    assert!(read.completed, "{file}");
+                    assert_eq!(read.first_project_id.as_deref(), Some("kept"), "{file}");
+                }
+            }
         }
-        // Any other change saves the move, and what it wore stays known.
         let store = OnboardingStore::open(dir.path()).unwrap();
-        store
-            .apply(
-                4,
-                SetupAction::Appearance {
-                    value: AppearancePreference::Light,
-                },
-            )
-            .unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert_eq!(store.preferences().theme, ThemePreference::Aura);
-        assert_eq!(store.preferences().appearance, AppearancePreference::Light);
-        assert_eq!(store.moved_from(), Some(ThemePreference::Gruvbox));
-        // Taking Gruvbox back, dark as it was, is a choice: it stays, and there is nothing to offer.
-        store
-            .apply(
-                5,
-                SetupAction::Theme {
-                    value: ThemePreference::Gruvbox,
-                },
-            )
-            .unwrap();
-        store
-            .apply(
-                6,
-                SetupAction::Appearance {
-                    value: AppearancePreference::Dark,
-                },
-            )
-            .unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert_eq!(store.preferences().theme, ThemePreference::Gruvbox);
-        assert_eq!(store.preferences().appearance, AppearancePreference::Dark);
-        assert_eq!(store.moved_from(), None);
-        // A new profile was never in Gruvbox light or following the system, and never in Void.
-        for (theme, appearance, expected) in [
-            ("gruvbox", "light", ThemePreference::Gruvbox),
-            ("gruvbox", "system", ThemePreference::Gruvbox),
-            ("void", "dark", ThemePreference::Void),
-            ("aura", "dark", ThemePreference::Aura),
-            ("claude", "dark", ThemePreference::Claude),
-        ] {
-            std::fs::write(&path, saved(one, theme, appearance)).unwrap();
-            let store = OnboardingStore::open(dir.path()).unwrap();
-            assert_eq!(store.preferences().theme, expected, "{theme} {appearance}");
-            assert_eq!(store.moved_from(), None, "{theme} {appearance}");
-        }
-        // What was worn is dropped, not fatal, when only a newer build knows the theme.
-        std::fs::write(
-            &path,
-            saved(r#""look":2,"moved_from":"future_agent","#, "aura", "dark"),
-        )
-        .unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert!(store.snapshot().unwrap().notice.is_none());
-        assert_eq!(store.moved_from(), None);
-        // A look only a newer build has met is kept as it is.
-        std::fs::write(&path, saved(r#""look":9,"#, "gruvbox", "dark")).unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert_eq!(store.preferences().theme, ThemePreference::Gruvbox);
-        store
-            .apply(
-                4,
-                SetupAction::Motion {
-                    value: MotionPreference::Reduced,
-                },
-            )
-            .unwrap();
+        store.apply(4, SetupAction::Finish).unwrap();
         let written: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(written["look"], 9);
-        assert!(written.get("moved_from").is_none(), "nothing to say");
+        assert!(written["preferences"].get("theme").is_none());
+        assert!(written.get("moved_from").is_none());
+        assert_eq!(written["preferences"]["appearance"], "system");
     }
 
     #[test]
-    fn themes_default_to_ghost_keep_a_saved_choice_and_survive_reopening() {
+    fn an_editor_from_a_newer_build_reads_as_none() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("onboarding.json"),
-            br#"{"version":1,"boot_seen":true,"preferences":{"revision":2,"step":"project","motion":"full","appearance":"dark","completed":true,"first_project_id":null}}"#,
-        )
-        .unwrap();
-        let store = OnboardingStore::open(dir.path()).unwrap();
-        assert_eq!(
-            store.preferences().theme,
-            ThemePreference::Aura,
-            "a profile that never chose a theme reads as Ghost"
-        );
-        let next = store
-            .apply(
-                2,
-                SetupAction::Theme {
-                    value: ThemePreference::Codex,
-                },
-            )
-            .unwrap();
-        assert_eq!(next.preferences.theme, ThemePreference::Codex);
-        assert_eq!(
-            next.preferences.appearance,
-            AppearancePreference::Dark,
-            "kept"
-        );
-        assert_eq!(
-            OnboardingStore::open(dir.path())
-                .unwrap()
-                .preferences()
-                .theme,
-            ThemePreference::Codex,
-            "a saved choice is kept"
-        );
-        assert_eq!(Record::default().preferences.theme, ThemePreference::Aura);
-        // Every name round-trips as serde writes it.
-        for name in ThemePreference::NAMES {
-            let value: ThemePreference = serde_json::from_value(serde_json::json!(name)).unwrap();
-            assert_eq!(
-                serde_json::to_value(value).unwrap(),
-                serde_json::json!(name)
-            );
-        }
-        // A theme from a newer build reads as the default instead of failing the whole file.
-        std::fs::write(
-            dir.path().join("onboarding.json"),
-            br#"{"version":1,"boot_seen":true,"preferences":{"revision":5,"step":"project","motion":"full","appearance":"light","theme":"future_agent","completed":true,"first_project_id":null}}"#,
-        )
-        .unwrap();
-        let reopened = OnboardingStore::open(dir.path()).unwrap();
-        let snapshot = reopened.snapshot().unwrap();
-        assert!(snapshot.notice.is_none(), "{:?}", snapshot.notice);
-        assert_eq!(snapshot.preferences.theme, ThemePreference::Aura);
-        assert_eq!(snapshot.preferences.appearance, AppearancePreference::Light);
-        // So does an editor from a newer build; a known one is kept.
+        // A known one is kept.
         for (saved, expected) in [
             (r#""future_editor""#, None),
             (r#""cursor""#, Some(ProjectEditor::Cursor)),
@@ -1594,7 +1315,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(next.preferences.text_size, TextSizePreference::Compact);
-        assert_eq!(next.preferences.theme, ThemePreference::Cursor, "kept");
+        assert_eq!(
+            next.preferences.appearance,
+            AppearancePreference::Dark,
+            "kept"
+        );
         assert_eq!(
             OnboardingStore::open(dir.path())
                 .unwrap()
@@ -1628,16 +1353,13 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_install_opens_in_ghost_and_follows_the_system() {
+    fn a_fresh_install_opens_in_light() {
         let dir = tempfile::tempdir().unwrap();
         let store = OnboardingStore::open(dir.path()).unwrap();
         let first = store.snapshot().unwrap().preferences;
-        assert_eq!(first.theme, ThemePreference::Aura);
-        assert_eq!(first.appearance, AppearancePreference::System);
-        assert_eq!(store.moved_from(), None);
+        assert_eq!(first.appearance, AppearancePreference::Light);
         drop(store);
         let saved = OnboardingStore::open(dir.path()).unwrap().preferences();
-        assert_eq!(saved.theme, first.theme);
         assert_eq!(saved.appearance, first.appearance);
     }
 
@@ -1690,7 +1412,8 @@ mod tests {
                 .unwrap()
                 .preferences()
                 .appearance,
-            AppearancePreference::System
+            AppearancePreference::Light,
+            "another profile keeps its own"
         );
     }
 

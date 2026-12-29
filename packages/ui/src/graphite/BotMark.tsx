@@ -44,7 +44,7 @@ export function BotMark({ bot, size = 36, className, lazy }: BotMarkProps) {
       style={{
         width: `${box}px`,
         height: `${box}px`,
-        borderRadius: `${Math.max(3, Math.round(box * 0.22))}px`,
+        borderRadius: "22%",
       }}
     >
       <img

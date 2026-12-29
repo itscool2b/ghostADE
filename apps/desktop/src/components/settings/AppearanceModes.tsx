@@ -1,28 +1,48 @@
-import type { AppearancePreference, ThemePreference } from "../../bindings";
+import type { AppearancePreference } from "../../bindings";
+import type { ResolvedAppearance } from "../../lib/appearance";
+import { useResolvedAppearance } from "../../lib/hooks";
 import { ThemeWindow } from "./ThemeWindow";
 
-const MODES: readonly { readonly value: AppearancePreference; readonly name: string }[] = [
-  { value: "system", name: "System" },
+/** Ghost's two looks. */
+export const MODES: readonly { readonly value: ResolvedAppearance; readonly name: string }[] = [
   { value: "light", name: "Light" },
   { value: "dark", name: "Dark" },
 ];
 
 /**
- * Light or dark, as three pictures of the window in the chosen theme: System is the light and the
- * dark window cut on the diagonal, Light and Dark are each whole. One radio group: arrow keys move,
- * and a choice applies at once.
+ * The radios that choose light or dark: what one of them is given. While Ghost follows the computer
+ * the look it wears is marked, and a press on that one chooses it for good as well, which a radio
+ * that is on already would not tell of by itself.
+ */
+export function useModes(
+  value: AppearancePreference,
+  onChange: (value: ResolvedAppearance) => void,
+) {
+  const worn = useResolvedAppearance();
+  const shown = value === "system" ? worn : value;
+  return (mode: ResolvedAppearance) => ({
+    type: "radio" as const,
+    value: mode,
+    checked: shown === mode,
+    onChange: () => onChange(mode),
+    onClick: value === "system" && shown === mode ? () => onChange(mode) : undefined,
+  });
+}
+
+/**
+ * Light or dark, as two pictures of the window. One radio group: arrow keys move, and a choice
+ * applies at once.
  */
 export function AppearanceModes({
   value,
-  theme,
   disabled,
   onChange,
 }: {
   readonly value: AppearancePreference;
-  readonly theme: ThemePreference;
   readonly disabled: boolean;
-  readonly onChange: (value: AppearancePreference) => void;
+  readonly onChange: (value: ResolvedAppearance) => void;
 }) {
+  const radio = useModes(value, onChange);
   return (
     <fieldset className="appearance-modes" disabled={disabled} data-testid="settings-appearance">
       <legend className="sr-only">Appearance</legend>
@@ -32,21 +52,8 @@ export function AppearanceModes({
           className="g-choice g-choice-picture appearance-mode"
           data-testid={`appearance-${mode.value}`}
         >
-          <input
-            type="radio"
-            name="settings-appearance"
-            value={mode.value}
-            checked={value === mode.value}
-            onChange={() => onChange(mode.value)}
-          />
-          {mode.value === "system" ? (
-            <span className="g-choice-art appearance-mode-split" aria-hidden="true">
-              <ThemeWindow id={theme} appearance="light" />
-              <ThemeWindow id={theme} appearance="dark" className="appearance-mode-night" />
-            </span>
-          ) : (
-            <ThemeWindow id={theme} appearance={mode.value} className="g-choice-art" />
-          )}
+          <input name="settings-appearance" {...radio(mode.value)} />
+          <ThemeWindow appearance={mode.value} className="g-choice-art" />
           <span className="g-choice-name">{mode.name}</span>
         </label>
       ))}

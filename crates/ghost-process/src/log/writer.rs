@@ -1,19 +1,18 @@
 //! The writer task: one per spawn. It drains the bounded record queue in batches, and each batch is
 //! formatted, redacted, capped and appended on the blocking pool, so the protocol path never waits
-//! for the disk and a paused test clock is held only while a batch is written. The current file
-//! rotates at `LogLimits::max_file_bytes`: `<spawn_id>.jsonl` becomes `.1.jsonl`, `.1` becomes `.2`,
-//! and the oldest beyond `LogLimits::max_files` is replaced.
+//! for the disk and a paused test clock is held only while a batch is written. The file is a
+//! [`RotatingFile`] of `LogLimits::max_file_bytes`, of which `LogLimits::max_files` are kept.
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
 use super::{
-    Body, Direction, LiveLogs, LogLimits, Record, Redactor, SinkShared, head, lock, now_millis,
+    Body, Direction, LiveLogs, LogLimits, Record, Redactor, RotatingFile, SinkShared, head, lock,
+    now_millis,
 };
 
 /// Records taken from the queue at once.
@@ -32,9 +31,7 @@ pub(crate) struct Writer {
     limits: LogLimits,
     redactor: Arc<Redactor>,
     shared: Arc<SinkShared>,
-    file: Option<BufWriter<File>>,
-    /// Bytes in the current file.
-    size: u64,
+    file: RotatingFile,
     failed: bool,
 }
 
@@ -47,23 +44,19 @@ impl Writer {
         shared: Arc<SinkShared>,
     ) -> Writer {
         Writer {
+            file: RotatingFile::new(
+                dir.clone(),
+                spawn_id.clone(),
+                "jsonl",
+                limits.max_file_bytes,
+                limits.max_files,
+            ),
             dir,
             spawn_id,
             limits,
             redactor,
             shared,
-            file: None,
-            size: 0,
             failed: false,
-        }
-    }
-
-    fn path(&self, generation: u32) -> PathBuf {
-        if generation == 0 {
-            self.dir.join(format!("{}.jsonl", self.spawn_id))
-        } else {
-            self.dir
-                .join(format!("{}.{generation}.jsonl", self.spawn_id))
         }
     }
 
@@ -75,78 +68,28 @@ impl Writer {
                 continue;
             }
             let line = self.format(record);
-            if let Err(error) = self.append(&line) {
+            if let Err(error) = self.file.append(&line) {
                 self.fail(&error);
             }
         }
         if !self.failed
-            && let Some(file) = &mut self.file
-            && let Err(error) = file.flush()
+            && let Err(error) = self.file.flush()
         {
             self.fail(&error);
         }
         self.shared.release(released);
     }
 
-    fn append(&mut self, line: &str) -> io::Result<()> {
-        let len = u64::try_from(line.len())
-            .unwrap_or(u64::MAX)
-            .saturating_add(1);
-        if self.file.is_some()
-            && self.size > 0
-            && self.size.saturating_add(len) > self.limits.max_file_bytes
-        {
-            self.rotate()?;
-        }
-        if self.file.is_none() {
-            self.open()?;
-        }
-        if let Some(file) = &mut self.file {
-            file.write_all(line.as_bytes())?;
-            file.write_all(b"\n")?;
-            self.size = self.size.saturating_add(len);
-        }
-        Ok(())
-    }
-
-    fn open(&mut self) -> io::Result<()> {
-        std::fs::create_dir_all(&self.dir)?;
-        let path = self.path(0);
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
-        self.size = file.metadata()?.len();
-        self.file = Some(BufWriter::new(file));
-        Ok(())
-    }
-
-    /// Shifts every kept file one generation up and starts an empty current file.
-    fn rotate(&mut self) -> io::Result<()> {
-        if let Some(mut file) = self.file.take() {
-            file.flush()?;
-        }
-        let oldest = self.limits.max_files.saturating_sub(1);
-        if oldest == 0 {
-            remove_if_present(&self.path(0))?;
-        } else {
-            remove_if_present(&self.path(oldest))?;
-            for generation in (1..oldest).rev() {
-                rename_if_present(&self.path(generation), &self.path(generation + 1))?;
-            }
-            rename_if_present(&self.path(0), &self.path(1))?;
-        }
-        self.size = 0;
-        self.open()
-    }
-
     fn fail(&mut self, error: &io::Error) {
         if !self.failed {
             tracing::warn!(
-                path = %self.path(0).display(),
+                path = %self.file.path(0).display(),
                 %error,
                 "protocol logging for this agent stopped"
             );
         }
         self.failed = true;
-        self.file = None;
+        self.file.close();
         // Over at once, before this batch's bytes are released: producers stop queueing, the
         // log's path is gone, and whoever waits for the queue to empty finds it stopped.
         self.shared.stop();
@@ -263,20 +206,6 @@ fn looks_like_json(text: &str) -> bool {
         text.bytes().find(|byte| !byte.is_ascii_whitespace()),
         Some(b'{' | b'[')
     )
-}
-
-fn remove_if_present(path: &Path) -> io::Result<()> {
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
-fn rename_if_present(from: &Path, to: &Path) -> io::Result<()> {
-    match std::fs::rename(from, to) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 /// The writer task: until every [`ProtocolLog`](super::ProtocolLog) clone is gone, or an I/O error

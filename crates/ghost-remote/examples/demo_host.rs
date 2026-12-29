@@ -497,10 +497,10 @@ impl Backend for Shared {
         self
     }
 
-    // It looks as a new Ghost does: Claude Code's theme, following the system.
+    // It follows its computer, so what is shown beside it wears its own light or dark.
     fn look(&self) -> Option<ghost_remote::Look> {
         Some(ghost_remote::Look {
-            theme: "claude".into(),
+            theme: ghost_remote::THEME.into(),
             appearance: "system".into(),
         })
     }

@@ -1,51 +1,53 @@
-/* Ghost's visual system. These values are the Ghost theme, the default look (owner, 23 December 2026):
- * the light blue of its ghost on true white in light and on a cool near black in dark, with one ink
- * for words and for the button that acts. The --g-* names are historical ("Graphite") and stay as
- * they are.
+/* Ghost's visual system: Ghost Light and Ghost Dark, the two looks there are (owner, 28 December
+ * 2026). True white or near black, plain greys without a tint, one ink for words and for the button
+ * that acts, and the light blue of the ghost only where it means something: the ghost itself, Send,
+ * links, focus, progress and the dot that needs somebody. The --g-* names are historical
+ * ("Graphite") and stay as they are.
  * Solid text, shared semantic states, and explicit or system appearance.
- * tokens.ts mirrors both palettes; tests verify parity and contrast.
+ * tokens.ts mirrors both palettes; tests verify parity and contrast, and that no grey is tinted.
  */
 
 :root {
-  --g-brand-plate: #1f2329;
-  --g-bg: #0e0f12;
-  --g-surface-1: #131519;
-  --g-surface-2: #181b20;
-  --g-surface-3: #1f2329;
-  --g-surface-4: #272c33;
-  --g-line-faint: #191c21;
-  --g-line: #23272e;
-  --g-line-strong: #6c7582;
-  --g-fg-1: #f2f4f8;
-  --g-fg-2: #a9b0bb;
-  --g-fg-3: #9199a5;
-  --g-fg-4: #5f6772;
-  --g-on-light: #0b0d12;
-  --g-primary: #f2f4f8;
-  --g-primary-hover: #dfe3ea;
-  --g-primary-active: #cad0d9;
+  --g-brand-plate: #212121;
+  --g-bg: #101010;
+  --g-surface-1: #141414;
+  --g-surface-2: #1a1a1a;
+  --g-surface-3: #212121;
+  --g-surface-4: #2a2a2a;
+  /* The one hairline as a solid colour, for a line that lies over another: --g-glass-rim on the pane. */
+  --g-line: #222222;
+  --g-line-strong: #747474;
+  --g-fg-1: #f3f3f3;
+  --g-fg-2: #b0b0b0;
+  --g-fg-3: #969696;
+  --g-fg-4: #636363;
+  --g-on-light: #0d0d0d;
+  --g-primary: #f3f3f3;
+  --g-primary-hover: #dfdfdf;
+  --g-primary-active: #cbcbcb;
   /* A primary that cannot act yet: a tenth of its ink, with a label that can still be read. */
-  --g-fill-primary-disabled: rgb(219 233 255 / 0.1);
-  /* The ghost's own blue: the mark, in every theme and both appearances (logoPaths.ts). */
+  --g-fill-primary-disabled: rgb(255 255 255 / 0.09);
+  /* The ghost's own blue: the mark, in light and in dark (logoPaths.ts). */
   --g-ghost: #8cc3ff;
   /*
-   * What the theme marks with. As a fill (the send button, a switch that is on, progress) it takes
-   * --g-on-accent for what stands on it; the row or tab that is chosen is a wash of it; and --g-volt
-   * is the same colour as words and thin lines, deep enough to read. In Ghost all of it is the
-   * ghost's blue; every other theme brings its own (themes.ts). The button that acts stays ink.
+   * The ghost's blue where it means something. As a fill (Send, a badge that counts) it takes
+   * --g-on-accent for what stands on it; --g-accent-line is a dot, a meter or a thin line; --g-volt
+   * is a link's words, deep enough to read. What is chosen or on is grey or ink, never blue
+   * (--g-chosen), and the button that acts is ink.
    */
   --g-accent: #8cc3ff;
   --g-accent-hover: #a3cfff;
   --g-accent-active: #75b4f7;
-  /* Send with nothing to send yet: the mark still, faint. */
-  --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
-  --g-on-accent: #0b0d12;
+  /* Send with nothing to send yet: as grey as a button that cannot act. */
+  --g-fill-accent-disabled: rgb(255 255 255 / 0.09);
+  --g-on-accent: #0d0d0d;
   /* The same colour as a bar, a dot or a thin line, deep enough on the page to be seen (3:1). */
   --g-accent-line: #8cc3ff;
-  --g-chosen: rgb(140 195 255 / 0.13);
-  --g-chosen-rim: rgb(140 195 255 / 0.55);
+  /* What is chosen: a grey of the ink, one step over what is under the pointer; its edge is the ink. */
+  --g-chosen: rgb(255 255 255 / 0.09);
+  --g-chosen-rim: #f3f3f3;
   /* The mist the tour lays over what it is not talking about. The window works through it. */
-  --g-mist: rgb(8 9 11 / 0.6);
+  --g-mist: rgb(9 9 9 / 0.6);
   --g-volt: #8cc3ff;
   --g-green: #5fd598;
   --g-red: #fd7772;
@@ -60,120 +62,101 @@
   --g-warning-line: #e7cc76;
   /*
    * The Dashboard's AI line edits: the busiest days' squares, the quieter ones a share of it. The
-   * calendar is the theme's own colour at five strengths.
+   * calendar is the ghost's blue at five strengths.
    */
   --g-heat: var(--g-accent-line);
-  --g-diff-hunk: #0b0c0f;
+  --g-diff-hunk: #0c0c0c;
   --g-selection: #203a5a;
   --g-focus: #8cc3ff;
-  --g-code-fg: #d0d6e0;
-  --g-code-bright: #f2f4f8;
-  --g-code-dim: #8a93a0;
+  --g-code-fg: #d6d6d6;
+  --g-code-dim: #8f8f8f;
   --g-code-keyword: #8cc3ff;
   --g-code-string: #8fdcb9;
   --g-code-number: #c8aaf2;
-  --g-code-function: #f2f4f8;
+  --g-code-function: #f3f3f3;
   --g-code-type: #8cc3ff;
   --g-code-builtin: #8cc3ff;
-  --g-code-attr: #f2f4f8;
-  --g-ansi-black: #4a515c;
+  --g-code-attr: #f3f3f3;
+  --g-ansi-black: #515151;
   --g-ansi-red: #fd7772;
   --g-ansi-green: #5fd598;
   --g-ansi-yellow: #e7cc76;
   --g-ansi-blue: #80b3fd;
   --g-ansi-magenta: #d2a0f1;
   --g-ansi-cyan: #6ed4d7;
-  --g-ansi-white: #d0d6e0;
-  --g-ansi-bright-black: #8a93a0;
+  --g-ansi-white: #d6d6d6;
+  --g-ansi-bright-black: #8f8f8f;
   --g-ansi-bright-red: #fe9b96;
   --g-ansi-bright-green: #89e5b1;
   --g-ansi-bright-yellow: #f4dd94;
   --g-ansi-bright-blue: #a0c6ff;
   --g-ansi-bright-magenta: #dfb9f8;
   --g-ansi-bright-cyan: #98e4e6;
-  --g-ansi-bright-white: #f2f4f8;
+  --g-ansi-bright-white: #f3f3f3;
   --g-project-slate: #8a98a6;
   --g-project-sand: #a59e92;
   --g-project-sage: #8c9c88;
   --g-project-clay: #a88e80;
-  --g-shade-near: #050607;
-  --g-shade-far: #121418;
-  --g-hover: #1f2329;
-  --g-selected: #272c33;
-  --g-outline: #6c7582;
-  --g-overlay: #181b20;
+  --g-hover: #212121;
+  --g-outline: #747474;
+  --g-overlay: #1a1a1a;
   --g-warning: #e7cc76;
-  --g-warning-tint: #2a271d;
-  --g-green-tint: #17281f;
-  --g-red-tint: #2d1c1e;
-  --g-on-danger: #160b0c;
-  --g-code-bg: #131519;
-  --g-terminal-bg: #0e0f12;
-  --g-terminal-fg: #d0d6e0;
+  --g-on-danger: #0d0d0d;
+  --g-code-bg: #171717;
+  --g-terminal-bg: #101010;
+  --g-terminal-fg: #d6d6d6;
   --g-terminal-cursor: #8cc3ff;
-  --g-terminal-cursor-text: #0e0f12;
+  --g-terminal-cursor-text: #101010;
   --g-terminal-selection: #203a5a;
   --g-color-scheme: dark;
-  --g-volt-tint: rgb(140 195 255 / 0.12);
-  --g-scrim: rgb(3 5 9 / 0.66);
+  --g-scrim: rgb(0 0 0 / 0.6);
   --g-diff-add-line: rgb(95 213 152 / 0.1);
   --g-diff-add-word: rgb(95 213 152 / 0.24);
   --g-diff-del-line: rgb(253 119 114 / 0.1);
   --g-diff-del-word: rgb(253 119 114 / 0.24);
-  --g-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
 
   /*
    * The layers. Solid: the window under the sidebar, the pane, and what is raised (the message
-   * box, menus, dialogs), one step apart in dark. In light they are all true white and a cool
-   * hairline sets them apart (owner, 23 December 2026: "Right now it looks bad: not a true white,
-   * and possibly grainy"). "glass" in these names is historical; nothing is translucent but the
+   * box, menus, dialogs), one step apart in dark. In light they are all true white and a hairline
+   * sets them apart (owner, 23 December 2026: "Right now it looks bad: not a true white, and
+   * possibly grainy"). "glass" in these names is historical; nothing is translucent but the
    * window's tint in dark, over the system's own material. In light the tint is solid, so the
-   * material's grain and the desktop behind it never show. Fills and edges are the ink at set
-   * strengths, a cool one, so no quiet fill turns grey. Text sits on a layer, on the window tint, or
-   * on an opaque surface, never on bare window material.
+   * material's grain and the desktop behind it never show. Fills and edges are pure black or white
+   * at set strengths, so every one of them is a plain grey. Text sits on a layer, on the window
+   * tint, or on an opaque surface, never on bare window material.
    */
-  --g-window: #08090b;
-  --g-window-tint: rgb(8 9 11 / 0.6);
-  --g-glass-layer: #0e0f12;
-  --g-glass-bar: #0e0f12;
-  --g-glass-pop: #181b20;
-  --g-glass-raised: rgb(219 233 255 / 0.1);
-  --g-glass-card: rgb(219 233 255 / 0.04);
+  --g-window: #090909;
+  --g-window-tint: rgb(9 9 9 / 0.6);
+  --g-glass-layer: #101010;
+  --g-glass-bar: #101010;
+  --g-glass-pop: #1a1a1a;
+  --g-glass-raised: rgb(255 255 255 / 0.09);
+  --g-glass-card: rgb(255 255 255 / 0.03);
   /*
-   * A card, what holds a group of rows or one thing on a board: a breath of the ink on a dark pane,
-   * as white as the message box in light, and in both one hairline that draws its shape.
-   * --g-glass-card alone is the wash of a row that is under the hand or open, and the ground that a
-   * board's lane lays under its cards.
+   * A card, what holds a group of rows or one thing on a board: a breath of the ink on the page, and
+   * no outline round it. A fill or a hairline, never both (owner, 29 December 2026).
+   * --g-glass-card is the same breath as the wash of a row that is under the hand or open.
    */
   --g-card: var(--g-glass-card);
-  --g-shadow-card: inset 0 0 0 1px var(--g-glass-rim);
-  --g-glass-control: rgb(219 233 255 / 0.06);
-  --g-glass-control-hover: rgb(219 233 255 / 0.1);
-  --g-glass-control-active: rgb(219 233 255 / 0.16);
+  --g-glass-control: rgb(255 255 255 / 0.055);
+  --g-glass-control-hover: rgb(255 255 255 / 0.09);
+  --g-glass-control-active: rgb(255 255 255 / 0.14);
   /* A switch that is off: its track. In light it is a step deeper than a pressed fill, so an off
      switch reads on a card a breath off the page; on is the ink, so the two never meet. */
-  --g-switch-off: rgb(219 233 255 / 0.16);
-  --g-glass-selected: rgb(219 233 255 / 0.08);
-  --g-glass-rim: rgb(219 233 255 / 0.08);
-  --g-glass-rim-strong: rgb(219 233 255 / 0.14);
-  --g-glass-highlight: rgb(255 255 255 / 0.04);
+  --g-switch-off: rgb(255 255 255 / 0.16);
+  /*
+   * The one hairline: round a pane, between two rows, round what floats. The stronger one is for
+   * what is written in or pressed: a field, a sheet, an outlined button, the message box in focus.
+   */
+  --g-glass-rim: rgb(255 255 255 / 0.075);
+  --g-glass-rim-strong: rgb(255 255 255 / 0.13);
   --g-switch-knob: #ffffff;
-  /* Dark draws no shadows, as the Grok Bot app: edges and tone carry depth. A list entry, so it composes. */
-  --g-shadow-control: 0 0 #0000;
   /*
-   * The pill that acts is one flat sheet of ink, as flat as the ghost is; in light it stands a
-   * hair off the page. A face or a lit edge would be drawn through these two.
+   * The two shadows. --g-shadow-pop is for what floats (a menu, a dialog, a notice that comes) and
+   * brings its hairline along. --g-shadow-inline lifts the message box off its pane: nothing in
+   * dark, where the edge alone does it, but a list entry, so it can follow an edge in one shadow.
    */
-  --g-pill-face: none;
-  --g-shadow-primary: 0 0 #0000;
-  --g-shadow-layer: 0 0 0 1px rgb(255 255 255 / 0.06);
-  /* The layer shadow's hairline alone, for an outline where a shadow is too costly. */
-  --g-ring-layer: rgb(255 255 255 / 0.06);
-  --g-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.07), 0 16px 40px -12px rgb(0 0 0 / 0.55);
-  /*
-   * What lifts an inline surface (the message box) off its pane: nothing in dark, where the edge
-   * alone does it, as in the Grok Bot app; a list entry, so it can follow an edge in one shadow.
-   */
+  --g-shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.075), 0 16px 40px -12px rgb(0 0 0 / 0.55);
   --g-shadow-inline: 0 0 #0000;
 
   /*
@@ -267,19 +250,14 @@
   --g-space-160: 160px;
 
   /*
-   * Radii: pills for every control, then a concentric family for containers. A shape nested in
-   * another takes the outer radius minus the gap between them (18 > 14 > 10 > 6).
+   * Five corners and no more (owner, 29 December 2026): 6 for keys and small marks, 10 for fields,
+   * rows and tooltips, 14 for cards, menus and panes, 20 for the message box, a sent message and
+   * dialogs, and the pill for every control. What is nested in another takes the next smaller one.
    */
-  --g-radius-4: 4px;
   --g-radius-6: 6px;
-  --g-radius-8: 8px;
   --g-radius-10: 10px;
-  --g-radius-12: 12px;
   --g-radius-14: 14px;
-  --g-radius-16: 16px;
-  --g-radius-18: 18px;
   --g-radius-20: 20px;
-  --g-radius-22: 22px;
   --g-radius-pill: 999px;
 
   /*
@@ -387,8 +365,7 @@
   --g-dur-dissolve: 320ms;
   /* Settings' search: how long the found row keeps its tint. */
   --g-dur-found: 1600ms;
-  /* A drawing in the boiling line: how long each take shows, and how long a line takes to draw. */
-  --g-dur-boil: 450ms;
+  /* A drawing by hand: how long a line takes to draw itself, and how much later the next begins. */
   --g-dur-draw: 900ms;
   --g-dur-draw-step: 110ms;
   /* The ghost: one flight between two stops of the tour, its first arrival, the landing of a row or
@@ -406,29 +383,28 @@
 :root[data-theme="light"] {
   --g-bg: #ffffff;
   --g-surface-1: #ffffff;
-  --g-surface-2: #f7fafe;
-  --g-surface-3: #eff5fc;
-  --g-surface-4: #e6eef8;
-  --g-line-faint: #eef3f9;
-  --g-line: #e0e8f1;
-  --g-line-strong: #7f8a99;
-  --g-fg-1: #0b0d12;
-  --g-fg-2: #434b58;
-  --g-fg-3: #5b6472;
-  --g-fg-4: #98a2b0;
+  --g-surface-2: #fafafa;
+  --g-surface-3: #f5f5f5;
+  --g-surface-4: #ededed;
+  --g-line: #ededed;
+  --g-line-strong: #8a8a8a;
+  --g-fg-1: #0d0d0d;
+  --g-fg-2: #454545;
+  --g-fg-3: #666666;
+  --g-fg-4: #a3a3a3;
   --g-on-light: #ffffff;
-  --g-primary: #0b0d12;
-  --g-primary-hover: #262c37;
+  --g-primary: #0d0d0d;
+  --g-primary-hover: #2b2b2b;
   --g-primary-active: #000000;
-  --g-fill-primary-disabled: rgb(18 58 114 / 0.1);
+  --g-fill-primary-disabled: rgb(0 0 0 / 0.07);
   --g-accent: #8cc3ff;
   --g-accent-hover: #7ab8fc;
   --g-accent-active: #68abf5;
-  --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
-  --g-on-accent: #0b0d12;
+  --g-fill-accent-disabled: rgb(0 0 0 / 0.06);
+  --g-on-accent: #0d0d0d;
   --g-accent-line: #146ef5;
-  --g-chosen: #d6e8ff;
-  --g-chosen-rim: #146ef5;
+  --g-chosen: rgb(0 0 0 / 0.06);
+  --g-chosen-rim: #0d0d0d;
   --g-mist: rgb(255 255 255 / 0.47);
   --g-volt: #0f5bd6;
   --g-green: #0f6b3a;
@@ -438,90 +414,72 @@
   --g-red-line: #e0322c;
   --g-warning-line: #c26a00;
   --g-heat: var(--g-accent-line);
-  --g-diff-hunk: #f7fafe;
+  --g-diff-hunk: #fafafa;
   --g-selection: #bfdfff;
   --g-focus: #146ef5;
-  --g-code-fg: #1f2530;
-  --g-code-bright: #0b0d12;
-  --g-code-dim: #5b6472;
+  --g-code-fg: #242424;
+  --g-code-dim: #696969;
   --g-code-keyword: #1a5fb8;
   --g-code-string: #0d6b50;
   --g-code-number: #6f3bab;
-  --g-code-function: #0b0d12;
+  --g-code-function: #0d0d0d;
   --g-code-type: #1a5fb8;
   --g-code-builtin: #1a5fb8;
-  --g-code-attr: #0b0d12;
-  --g-ansi-black: #1d222b;
+  --g-code-attr: #0d0d0d;
+  --g-ansi-black: #222222;
   --g-ansi-red: #b3231f;
   --g-ansi-green: #0f6b3a;
   --g-ansi-yellow: #7a5200;
   --g-ansi-blue: #1a5fb8;
   --g-ansi-magenta: #763ba7;
   --g-ansi-cyan: #00677a;
-  --g-ansi-white: #565f6d;
-  --g-ansi-bright-black: #5b6472;
+  --g-ansi-white: #5e5e5e;
+  --g-ansi-bright-black: #666666;
   --g-ansi-bright-red: #901e1c;
   --g-ansi-bright-green: #0d532a;
   --g-ansi-bright-yellow: #6b4300;
   --g-ansi-bright-blue: #164c96;
   --g-ansi-bright-magenta: #622f8c;
   --g-ansi-bright-cyan: #005461;
-  --g-ansi-bright-white: #0b0d12;
+  --g-ansi-bright-white: #0d0d0d;
   --g-project-slate: #8a98a6;
   --g-project-sand: #a59e92;
   --g-project-sage: #8c9c88;
   --g-project-clay: #a88e80;
-  --g-shade-near: #dfe9f5;
-  --g-shade-far: #eff5fc;
-  --g-hover: #eff5fc;
-  --g-selected: #e6eef8;
-  --g-outline: #7f8a99;
+  --g-hover: #f5f5f5;
+  --g-outline: #8a8a8a;
   --g-overlay: #ffffff;
   --g-warning: #8a4a00;
-  --g-warning-tint: #fdf3e6;
-  --g-green-tint: #e9f6ef;
-  --g-red-tint: #fdeeee;
   --g-on-danger: #ffffff;
-  --g-code-bg: #f7fafe;
+  --g-code-bg: #f9f9f9;
   --g-terminal-bg: #ffffff;
-  --g-terminal-fg: #1f2530;
+  --g-terminal-fg: #242424;
   --g-terminal-cursor: #146ef5;
   --g-terminal-cursor-text: #ffffff;
   --g-terminal-selection: #bfdfff;
   --g-color-scheme: light;
-  --g-volt-tint: rgb(20 110 245 / 0.1);
-  --g-scrim: rgb(255 255 255 / 0.74);
+  --g-scrim: rgb(0 0 0 / 0.18);
   --g-diff-add-line: #e9f6ef;
   --g-diff-add-word: #c5e8d3;
   --g-diff-del-line: #fdeeee;
   --g-diff-del-word: #f9cfcf;
-  --g-shadow: 0 12px 32px rgb(16 42 82 / 0.1);
   --g-window: #ffffff;
   --g-window-tint: #ffffff;
   --g-glass-layer: #ffffff;
   --g-glass-bar: #ffffff;
   --g-glass-pop: #ffffff;
   --g-glass-raised: #ffffff;
-  --g-glass-card: rgb(24 96 190 / 0.035);
-  --g-card: var(--g-glass-pop);
-  --g-shadow-card: inset 0 0 0 1px var(--g-line);
-  --g-glass-control: rgb(24 96 190 / 0.05);
-  --g-glass-control-hover: rgb(24 96 190 / 0.08);
-  --g-glass-control-active: rgb(24 96 190 / 0.12);
-  --g-switch-off: rgb(18 58 114 / 0.2);
-  --g-glass-selected: rgb(24 96 190 / 0.06);
-  --g-glass-rim: rgb(18 58 114 / 0.08);
-  --g-glass-rim-strong: rgb(18 58 114 / 0.14);
-  --g-glass-highlight: rgb(255 255 255 / 0);
-  --g-shadow-control: 0 1px 3px rgb(16 42 82 / 0.14);
-  --g-pill-face: none;
-  --g-shadow-primary: 0 1px 2px rgb(16 42 82 / 0.16);
-  --g-shadow-layer: 0 0 0 1px rgb(16 42 82 / 0.07);
-  --g-ring-layer: rgb(16 42 82 / 0.07);
+  --g-glass-card: rgb(0 0 0 / 0.025);
+  --g-glass-control: rgb(0 0 0 / 0.045);
+  --g-glass-control-hover: rgb(0 0 0 / 0.07);
+  --g-glass-control-active: rgb(0 0 0 / 0.1);
+  --g-switch-off: rgb(0 0 0 / 0.16);
+  --g-glass-rim: rgb(0 0 0 / 0.07);
+  --g-glass-rim-strong: rgb(0 0 0 / 0.12);
   --g-shadow-pop:
-    0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
-    0 4px 8px -4px rgb(16 42 82 / 0.08);
-  --g-shadow-inline: 0 6px 16px -4px rgb(16 42 82 / 0.08), 0 1px 3px rgb(16 42 82 / 0.05);
+    0 0 0 1px rgb(0 0 0 / 0.07), 0 12px 28px -8px rgb(0 0 0 / 0.14),
+    0 3px 8px -4px rgb(0 0 0 / 0.06);
+  --g-shadow-inline: 0 4px 14px -6px rgb(0 0 0 / 0.08);
 }
 
 /* No JavaScript is needed to follow the system appearance. */
@@ -529,29 +487,28 @@
   :root:not([data-theme="dark"]) {
     --g-bg: #ffffff;
     --g-surface-1: #ffffff;
-    --g-surface-2: #f7fafe;
-    --g-surface-3: #eff5fc;
-    --g-surface-4: #e6eef8;
-    --g-line-faint: #eef3f9;
-    --g-line: #e0e8f1;
-    --g-line-strong: #7f8a99;
-    --g-fg-1: #0b0d12;
-    --g-fg-2: #434b58;
-    --g-fg-3: #5b6472;
-    --g-fg-4: #98a2b0;
+    --g-surface-2: #fafafa;
+    --g-surface-3: #f5f5f5;
+    --g-surface-4: #ededed;
+    --g-line: #ededed;
+    --g-line-strong: #8a8a8a;
+    --g-fg-1: #0d0d0d;
+    --g-fg-2: #454545;
+    --g-fg-3: #666666;
+    --g-fg-4: #a3a3a3;
     --g-on-light: #ffffff;
-    --g-primary: #0b0d12;
-    --g-primary-hover: #262c37;
+    --g-primary: #0d0d0d;
+    --g-primary-hover: #2b2b2b;
     --g-primary-active: #000000;
-    --g-fill-primary-disabled: rgb(18 58 114 / 0.1);
+    --g-fill-primary-disabled: rgb(0 0 0 / 0.07);
     --g-accent: #8cc3ff;
     --g-accent-hover: #7ab8fc;
     --g-accent-active: #68abf5;
-    --g-fill-accent-disabled: rgb(140 195 255 / 0.4);
-    --g-on-accent: #0b0d12;
+    --g-fill-accent-disabled: rgb(0 0 0 / 0.06);
+    --g-on-accent: #0d0d0d;
     --g-accent-line: #146ef5;
-    --g-chosen: #d6e8ff;
-    --g-chosen-rim: #146ef5;
+    --g-chosen: rgb(0 0 0 / 0.06);
+    --g-chosen-rim: #0d0d0d;
     --g-mist: rgb(255 255 255 / 0.47);
     --g-volt: #0f5bd6;
     --g-green: #0f6b3a;
@@ -561,90 +518,72 @@
     --g-red-line: #e0322c;
     --g-warning-line: #c26a00;
     --g-heat: var(--g-accent-line);
-    --g-diff-hunk: #f7fafe;
+    --g-diff-hunk: #fafafa;
     --g-selection: #bfdfff;
     --g-focus: #146ef5;
-    --g-code-fg: #1f2530;
-    --g-code-bright: #0b0d12;
-    --g-code-dim: #5b6472;
+    --g-code-fg: #242424;
+    --g-code-dim: #696969;
     --g-code-keyword: #1a5fb8;
     --g-code-string: #0d6b50;
     --g-code-number: #6f3bab;
-    --g-code-function: #0b0d12;
+    --g-code-function: #0d0d0d;
     --g-code-type: #1a5fb8;
     --g-code-builtin: #1a5fb8;
-    --g-code-attr: #0b0d12;
-    --g-ansi-black: #1d222b;
+    --g-code-attr: #0d0d0d;
+    --g-ansi-black: #222222;
     --g-ansi-red: #b3231f;
     --g-ansi-green: #0f6b3a;
     --g-ansi-yellow: #7a5200;
     --g-ansi-blue: #1a5fb8;
     --g-ansi-magenta: #763ba7;
     --g-ansi-cyan: #00677a;
-    --g-ansi-white: #565f6d;
-    --g-ansi-bright-black: #5b6472;
+    --g-ansi-white: #5e5e5e;
+    --g-ansi-bright-black: #666666;
     --g-ansi-bright-red: #901e1c;
     --g-ansi-bright-green: #0d532a;
     --g-ansi-bright-yellow: #6b4300;
     --g-ansi-bright-blue: #164c96;
     --g-ansi-bright-magenta: #622f8c;
     --g-ansi-bright-cyan: #005461;
-    --g-ansi-bright-white: #0b0d12;
+    --g-ansi-bright-white: #0d0d0d;
     --g-project-slate: #8a98a6;
     --g-project-sand: #a59e92;
     --g-project-sage: #8c9c88;
     --g-project-clay: #a88e80;
-    --g-shade-near: #dfe9f5;
-    --g-shade-far: #eff5fc;
-    --g-hover: #eff5fc;
-    --g-selected: #e6eef8;
-    --g-outline: #7f8a99;
+    --g-hover: #f5f5f5;
+    --g-outline: #8a8a8a;
     --g-overlay: #ffffff;
     --g-warning: #8a4a00;
-    --g-warning-tint: #fdf3e6;
-    --g-green-tint: #e9f6ef;
-    --g-red-tint: #fdeeee;
     --g-on-danger: #ffffff;
-    --g-code-bg: #f7fafe;
+    --g-code-bg: #f9f9f9;
     --g-terminal-bg: #ffffff;
-    --g-terminal-fg: #1f2530;
+    --g-terminal-fg: #242424;
     --g-terminal-cursor: #146ef5;
     --g-terminal-cursor-text: #ffffff;
     --g-terminal-selection: #bfdfff;
     --g-color-scheme: light;
-    --g-volt-tint: rgb(20 110 245 / 0.1);
-    --g-scrim: rgb(255 255 255 / 0.74);
+    --g-scrim: rgb(0 0 0 / 0.18);
     --g-diff-add-line: #e9f6ef;
     --g-diff-add-word: #c5e8d3;
     --g-diff-del-line: #fdeeee;
     --g-diff-del-word: #f9cfcf;
-    --g-shadow: 0 12px 32px rgb(16 42 82 / 0.1);
     --g-window: #ffffff;
     --g-window-tint: #ffffff;
     --g-glass-layer: #ffffff;
     --g-glass-bar: #ffffff;
     --g-glass-pop: #ffffff;
     --g-glass-raised: #ffffff;
-    --g-glass-card: rgb(24 96 190 / 0.035);
-    --g-card: var(--g-glass-pop);
-    --g-shadow-card: inset 0 0 0 1px var(--g-line);
-    --g-glass-control: rgb(24 96 190 / 0.05);
-    --g-glass-control-hover: rgb(24 96 190 / 0.08);
-    --g-glass-control-active: rgb(24 96 190 / 0.12);
-    --g-switch-off: rgb(18 58 114 / 0.2);
-    --g-glass-selected: rgb(24 96 190 / 0.06);
-    --g-glass-rim: rgb(18 58 114 / 0.08);
-    --g-glass-rim-strong: rgb(18 58 114 / 0.14);
-    --g-glass-highlight: rgb(255 255 255 / 0);
-    --g-shadow-control: 0 1px 3px rgb(16 42 82 / 0.14);
-    --g-pill-face: none;
-    --g-shadow-primary: 0 1px 2px rgb(16 42 82 / 0.16);
-    --g-shadow-layer: 0 0 0 1px rgb(16 42 82 / 0.07);
-    --g-ring-layer: rgb(16 42 82 / 0.07);
+    --g-glass-card: rgb(0 0 0 / 0.025);
+    --g-glass-control: rgb(0 0 0 / 0.045);
+    --g-glass-control-hover: rgb(0 0 0 / 0.07);
+    --g-glass-control-active: rgb(0 0 0 / 0.1);
+    --g-switch-off: rgb(0 0 0 / 0.16);
+    --g-glass-rim: rgb(0 0 0 / 0.07);
+    --g-glass-rim-strong: rgb(0 0 0 / 0.12);
     --g-shadow-pop:
-      0 0 0 1px rgb(16 42 82 / 0.07), 0 12px 28px -6px rgb(16 42 82 / 0.14),
-      0 4px 8px -4px rgb(16 42 82 / 0.08);
-    --g-shadow-inline: 0 6px 16px -4px rgb(16 42 82 / 0.08), 0 1px 3px rgb(16 42 82 / 0.05);
+      0 0 0 1px rgb(0 0 0 / 0.07), 0 12px 28px -8px rgb(0 0 0 / 0.14),
+      0 3px 8px -4px rgb(0 0 0 / 0.06);
+    --g-shadow-inline: 0 4px 14px -6px rgb(0 0 0 / 0.08);
   }
 }
 
@@ -811,8 +750,8 @@
  * have their own. What the shared parts make of it is at the end of graphite.css.
  */
 @media (forced-colors: active) {
-  /* As heavy as a theme's palette (themes.css, loaded later) and one more, so every theme yields. */
-  :root:is(:root, [data-palette][data-theme][data-os]) {
+  /* Heavier than either look's own block above, so both yield. */
+  :root:is(:root, [data-theme][data-os]) {
     --g-primary: Highlight;
     --g-primary-hover: Highlight;
     --g-primary-active: Highlight;
@@ -824,7 +763,6 @@
     --g-green-line: CanvasText;
     --g-warning-line: CanvasText;
     --g-red-line: CanvasText;
-    --g-line-faint: CanvasText;
     --g-line: CanvasText;
     --g-line-strong: CanvasText;
     --g-glass-rim: CanvasText;

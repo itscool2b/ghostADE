@@ -280,11 +280,8 @@ impl Translator {
                                 status: Some(status),
                                 title: Some(title),
                                 kind: Some(kind),
-                                locations: None,
-                                raw_input: None,
-                                tool_name: None,
                                 content: Some(content),
-                                truncated: None,
+                                ..ToolUpdate::default()
                             }));
                         }
                     }
@@ -305,14 +302,8 @@ impl Translator {
                     if state.tool {
                         events.push(GhostEvent::ToolUpdate(ToolUpdate {
                             tool_call_id: id,
-                            status: None,
-                            title: None,
-                            kind: None,
-                            locations: None,
-                            raw_input: None,
-                            tool_name: None,
                             content: Some(content),
-                            truncated: None,
+                            ..ToolUpdate::default()
                         }));
                     } else {
                         state.tool = true;
@@ -379,12 +370,6 @@ impl Translator {
                         state.output.push_str(&delta[..end]);
                         events.push(GhostEvent::ToolUpdate(ToolUpdate {
                             tool_call_id: id,
-                            status: None,
-                            title: None,
-                            kind: None,
-                            locations: None,
-                            raw_input: None,
-                            tool_name: None,
                             content: Some(vec![ToolContent::Text {
                                 text: state.output.clone(),
                                 truncated: (state.output_bytes > state.output.len()).then_some(
@@ -394,7 +379,7 @@ impl Translator {
                                     },
                                 ),
                             }]),
-                            truncated: None,
+                            ..ToolUpdate::default()
                         }));
                     }
                 }

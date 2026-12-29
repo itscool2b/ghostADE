@@ -1,7 +1,8 @@
 /*
  * Adding a variable or replacing one's value (VariableForm.tsx): a sheet with the name and the
  * value side by side, a line about the name when it needs one, and a foot with the Secret switch
- * and the answers. It opens on a project's Variables tab and in the dialog a chat opens.
+ * and the answers. It opens on a project's Variables tab, and in the dialog a chat opens: a dialog
+ * is a sheet already, so there it has no edge and no margins of its own.
  */
 
 .project-variable-mono {
@@ -13,6 +14,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--g-space-12);
+}
+
+.g-sheet > .project-variable-fields {
   padding: var(--g-space-16) var(--g-space-16) var(--g-space-12);
 }
 
@@ -26,11 +30,16 @@
   min-width: 0;
 }
 
+/* Nearer to the fields it is about than the dialog's form sets its rows. */
 .project-variable-note {
-  margin: 0 var(--g-space-16) var(--g-space-12);
+  margin: calc(var(--g-space-8) * -1) 0 0;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
+}
+
+.g-sheet > .project-variable-note {
+  margin: 0 var(--g-space-16) var(--g-space-12);
 }
 
 .project-variable-foot {

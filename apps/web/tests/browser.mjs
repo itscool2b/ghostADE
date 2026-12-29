@@ -66,7 +66,7 @@ import {
 } from "./stories.mjs";
 
 const LIGHT = "rgb(255, 255, 255)";
-const DARK = "rgb(8, 9, 11)";
+const DARK = "rgb(9, 9, 9)";
 const pageColour = (page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
 /** Each surface follows the device, including the page behind a floating browser bar. */

@@ -33,7 +33,6 @@ import { ChatsScreen } from "../components/chat/ChatsScreen";
 import {
   getAppearancePreference,
   getTextSizePreference,
-  getThemePreference,
   setAppearancePreference,
 } from "../lib/appearance";
 import { BrowserStore } from "../lib/browser";
@@ -283,7 +282,6 @@ const saved = () => ({
     step: "project" as const,
     motion: "full" as const,
     appearance: getAppearancePreference(),
-    theme: getThemePreference(),
     text_size: getTextSizePreference(),
     completed: true,
     first_project_id: "shop",

@@ -110,7 +110,7 @@ export function AgentMark({
   const style: CSSProperties = {
     width: `${box}px`,
     height: `${box}px`,
-    borderRadius: `${Math.max(3, Math.round(box * 0.22))}px`,
+    borderRadius: "22%",
   };
   // The full code at every size: one letter would make Claude Code and Codex both "C".
   const glyph = logo ? "" : agentCode(agent);

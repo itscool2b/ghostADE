@@ -26,18 +26,18 @@ export function SettledRow({
   const { details, summary, reveal } = useReveal(`${kind}:${id}`, "settled");
   const line = (
     <>
-      <span className="chat-gutter">
-        {children ? (
-          <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
-        ) : null}
+      <span className="chat-lead">
+        <Icon className="chat-tool-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
       </span>
-      <Icon className="chat-settled-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
       <span className="chat-settled-words" data-testid={`${kind}-resolution`}>
         {words}
       </span>
       <span className="chat-settled-title" data-testid={`${kind}-title`}>
         {title}
       </span>
+      {children ? (
+        <ChevronRight className="chat-tool-chevron" size={12} aria-hidden="true" />
+      ) : null}
     </>
   );
   if (!children)

@@ -134,11 +134,11 @@ describe("command wrappers through the generated bindings", () => {
     });
     rejectEverything({ code: "reveal_failed", message: "Could not show /data." });
     await expect(revealDataDir()).rejects.toMatchObject({ code: "reveal_failed" });
-    rejectEverything({ code: "acknowledge_failed", message: "The database is closed." });
+    rejectEverything({ code: "acknowledge_failed", message: "Ghost's storage is closed." });
     await expect(acknowledgeRecovery()).rejects.toMatchObject({
       name: "CommandError",
       code: "acknowledge_failed",
-      message: "The database is closed.",
+      message: "Ghost's storage is closed.",
     });
   });
 

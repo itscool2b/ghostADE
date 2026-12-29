@@ -21,21 +21,26 @@ import { findMatches, highlightRanges } from "../../lib/chat/find";
 import { bringIntoSight, foldOver } from "../../lib/chat/findInSight";
 import { findMarks } from "../../lib/chat/findMarks";
 import { useKeepStepsOpen } from "../../lib/chat/stepsPreference";
-import { type RenderedItem, renderCache } from "../../lib/chat/transcript";
-import { changedFiles, workedLabel, workFold } from "../../lib/chat/workFold";
+import { renderCache } from "../../lib/chat/transcript";
 import { workingContext, workingSince } from "../../lib/chat/working";
-import { formatDuration } from "../../lib/format";
-import { useStickToBottom } from "../../lib/hooks";
+import { useSame, useStickToBottom } from "../../lib/hooks";
+import { steady } from "../../lib/steady";
 import type { LogMoves, LogView, StickToBottom } from "../../lib/stick";
 import { ChatDrawing } from "../art/Drawings";
 import { Hold, useHeld } from "../whole";
 import { type DisclosureChoices, DisclosureMemory } from "./DisclosureMemory";
 import { FindBar } from "./FindBar";
-import { ToolGroup } from "./ToolGroup";
-import { type TurnActions, TurnView } from "./TurnView";
+import type { TurnActions } from "./TurnView";
+import {
+  type Glides,
+  isOfTurn,
+  promptHeight,
+  type Toggles,
+  type TurnRows,
+  turnRowsCache,
+} from "./turnRows";
 import { UserMessage } from "./UserMessage";
 import { type TranscriptRow, VirtualRows } from "./VirtualRows";
-import { ChangedFiles, WorkedFor } from "./WorkedFor";
 import { type LiveTail, NowLine } from "./WorkingLine";
 
 /** A disclosure the reader toggled, while its rows glide: until when, and which way. */
@@ -44,76 +49,12 @@ interface Reveal {
   readonly until: number;
 }
 
+/** No disclosure glides. */
+const STILL: Glides = new Map();
+
 /** Each a little longer than its glide (--g-dur-glide 240ms, --g-dur-panel 180ms). */
 const OPEN_MS = 300;
 const CLOSE_MS = 240;
-/**
- * So many rows of a fold or a stretch glide, about a tall window of them. They begin and end with no
- * height, so a thousand would all be in view, and drawn, at once; the rest are there or gone with
- * the press.
- */
-const GLIDING_ROWS = 40;
-
-type RenderedTool = Extract<RenderedItem, { kind: "tool" }>;
-type RenderedThought = Extract<RenderedItem, { kind: "thought" }>;
-/** What a stretch of work holds: the agent's calls and its reasoning between them. */
-type WorkItem = RenderedTool | RenderedThought;
-
-/**
- * Reasoning with no call in it, as its one row: "Thought for" the whole of it, opening to every
- * part in order. A single piece is itself.
- */
-export function mergeThoughts(work: readonly WorkItem[]): RenderedThought | undefined {
-  const thoughts = work.filter((entry): entry is RenderedThought => entry.kind === "thought");
-  const first = thoughts[0];
-  if (first === undefined || thoughts.length === 1) return undefined;
-  const timed = thoughts.flatMap((thought) =>
-    thought.durationMs === null ? [] : [thought.durationMs],
-  );
-  return {
-    ...first,
-    text: thoughts
-      .map((thought) => thought.text.trim())
-      .filter((text, index, all) => text !== "" && text !== all[index - 1])
-      .join("\n\n"),
-    completed: thoughts.every((thought) => thought.completed),
-    durationMs: timed.length > 0 ? timed.reduce((sum, ms) => sum + ms, 0) : null,
-    thinking: thoughts.some((thought) => thought.thinking),
-  };
-}
-
-/** About how tall words are: a line for every so many letters. */
-const wordsHeight = (text: string, letters: number): number =>
-  24 * Math.max(1, Math.ceil(text.length / letters));
-/** A prompt in its bubble, which folds a long one. */
-const promptHeight = (text: string): number => Math.min(292, 32 + wordsHeight(text, 75));
-
-/**
- * What each kind of row usually measures, so the rows below hold still while it is measured, and as
- * many are drawn at once as the view has room for.
- */
-function estimateOf(item: RenderedItem, grouped: boolean): number {
-  switch (item.kind) {
-    case "user":
-      return promptHeight(item.text);
-    case "message":
-      return wordsHeight(item.text, 100);
-    case "tool":
-    case "thought":
-      return grouped ? 24 : 28;
-    case "permission":
-      // An answered one is a line; a plan stays the card it was.
-      return item.resolution === null || item.request.kind === "switch_mode" ? 124 : 28;
-    case "question":
-      return item.resolution === null || item.request.prompt.type === "notify" ? 124 : 28;
-    case "error":
-      return 144;
-    case "notice":
-    case "gap":
-      return 24;
-  }
-}
-
 /**
  * The chat's turns: "Load earlier" at the top while older pages remain, a marker when the oldest
  * loaded turn was cut by a page, then every turn as it renders. Follows the bottom while content
@@ -123,7 +64,7 @@ function estimateOf(item: RenderedItem, grouped: boolean): number {
  * disclosure however many calls it made, then one tail row: the working line while the turn runs,
  * its footer once it ends, in the same place, so ending a turn moves nothing.
  */
-export function Transcript({
+export const Transcript = steady(function Transcript({
   state,
   live,
   actions,
@@ -141,6 +82,7 @@ export function Transcript({
   readonly findRequest?: number;
 }) {
   const [render] = useState(renderCache);
+  const [rowsOf] = useState(turnRowsCache);
   const [disclosures] = useState<DisclosureChoices>(() => new Map());
   const [groups, setGroups] = useState<DisclosureChoices>(() => new Map());
   // Finished turns whose "Worked for" row was opened or closed, by segment; every other one
@@ -148,11 +90,24 @@ export function Transcript({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const keepStepsOpen = useKeepStepsOpen();
   const [reveals, setReveals] = useState<ReadonlyMap<string, Reveal>>(() => new Map());
-  const glide = (key: string, kind: Reveal["kind"]) => {
-    if (prefersReducedMotion()) return;
-    const until = performance.now() + (kind === "open" ? OPEN_MS : CLOSE_MS);
-    setReveals((current) => new Map(current).set(key, { kind, until }));
-  };
+  const toggles = useMemo((): Toggles => {
+    const glide = (key: string, open: boolean) => {
+      if (prefersReducedMotion()) return;
+      const until = performance.now() + (open ? OPEN_MS : CLOSE_MS);
+      const reveal: Reveal = { kind: open ? "open" : "close", until };
+      setReveals((current) => new Map(current).set(key, reveal));
+    };
+    return {
+      fold: (segmentKey, rowKey, open) => {
+        setFolds((current) => new Map(current).set(segmentKey, open));
+        glide(rowKey, open);
+      },
+      group: (rowKey, phase, open) => {
+        setGroups((current) => new Map(current).set(rowKey, { phase, open }));
+        glide(rowKey, open);
+      },
+    };
+  }, []);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const segments = useMemo(() => render(state.transcript, live), [render, state.transcript, live]);
   // Find in chat: the query, the match shown, and a count of requests to bring it into view.
@@ -198,11 +153,6 @@ export function Transcript({
   const chatAgentId = state.chat?.agent_id ?? "generic";
   const chatAgentName = state.session?.agent_name ?? state.chat?.agent_name ?? "Agent";
   const at = typeof performance === "undefined" ? 0 : performance.now();
-  /** Which way a disclosure glides just now. */
-  const gliding = (key: string): Reveal["kind"] | undefined => {
-    const reveal = reveals.get(key);
-    return reveal !== undefined && reveal.until > at ? reveal.kind : undefined;
-  };
   // The turn still running at the end: its tail row shows the working line.
   const tailTurn =
     last !== undefined &&
@@ -213,23 +163,49 @@ export function Transcript({
       : null;
   // A message on its way (its folder checkpoint saving) shows as sent, with "Sending" under it.
   const sending = state.sending;
-  const pendingLabel =
-    sending !== null
-      ? "Sending"
-      : tailTurn !== null
-        ? null
+  /** Words of theirs wait for the agent. Held ones wait for the person. */
+  const wordsWait = state.queue.some((row) => !row.held);
+  // Nothing was sent here yet. Whatever the agent does meanwhile (it starts as soon as a chat is
+  // opened, it stops, it wants a sign-in) the header or a card says, and the page stays as it is.
+  const untouched = segments.length === 0 && sending === null && !wordsWait && status !== "running";
+  const line = useStatusLine(
+    untouched || (tailTurn !== null && sending === null)
+      ? null
+      : sending !== null
+        ? "Sending"
         : activity === "waiting"
           ? "Waiting on you"
-          : status === "starting"
-            ? "Starting session"
-            : status === "cancelling" || status === "stopping"
-              ? "Stopping"
-              : status === "running"
-                ? "Working"
-                : null;
+          : status === "running"
+            ? "Working"
+            : status === "starting" && wordsWait
+              ? "Starting session"
+              : null,
+  );
+  /** A status line stood at the end as the chat was last drawn. */
+  const stood = useRef(false);
+  useLayoutEffect(() => {
+    stood.current = line !== null;
+  }, [line]);
+  const tail = useSame<LiveTail | undefined>(
+    tailTurn === null
+      ? undefined
+      : status !== "running"
+        ? { kind: "stopping" }
+        : activity === "waiting"
+          ? { kind: "waiting" }
+          : {
+              kind: "working",
+              seed: tailTurn.key,
+              // While the agent thinks, the words are thinking words, whatever it ran before.
+              context: thinkingNow(tailTurn) ? null : workingContext(lastToolKind(tailTurn)),
+              visible: !streamingText(tailTurn),
+              reasoning: liveReasoning(tailTurn),
+              since: workingSince(`${state.chatId}:${tailTurn.key}`, Date.now()),
+              model: state.session?.model ?? null,
+            },
+  );
   const rows: TranscriptRow[] = [];
-  let focusedGroupKey: string | null = null;
-  let focusedGroupPhase = "";
+  let focusedGroup: TurnRows["focused"] = null;
   let leading: ReactNode = null;
   if (state.hasMore || first?.partial || state.skipped > 0)
     leading = (
@@ -267,237 +243,36 @@ export function Transcript({
         ) : null}
       </div>
     );
+  const moving = [...reveals].filter(([, reveal]) => reveal.until > at);
   for (const segment of segments) {
     // Each turn keeps the agent that ran it, after the chat switches agents too.
     const turnAgent = segment.turnId === null ? undefined : state.turnAgents.get(segment.turnId);
-    const agentId = turnAgent?.agent_id ?? chatAgentId;
-    const agentName =
-      turnAgent === undefined || turnAgent.agent_id === chatAgentId
-        ? chatAgentName
-        : turnAgent.agent_name;
-    const active = status === "running" && segment === last && segment.end === null;
-    let prompt: TranscriptRow["prompt"];
-    // A finished turn's work folds under one "Worked for" row above its final answer.
-    const fold = workFold(segment);
-    const foldOpen =
-      fold !== null &&
-      ((folds.get(segment.key) ?? keepStepsOpen) ||
-        (current?.folded === true && current.segmentKey === segment.key));
-    const foldKey = JSON.stringify([segment.key, "work"]);
-    const foldMoving = gliding(foldKey);
-    /** Where its rows begin while they glide. */
-    let folded = -1;
-    const addItem = (
-      index: number,
-      item: RenderedItem,
-      inGroup?: { readonly bare: boolean; readonly reveal?: Reveal["kind"] },
-      merged?: RenderedItem,
-    ) =>
-      rows.push({
-        key: JSON.stringify([segment.key, item.key]),
-        estimate: estimateOf(item, inGroup !== undefined),
-        prompt,
-        reveal: inGroup?.reveal,
-        // The person's own message appears at once; the agent's output fades in.
-        arrive: item.kind !== "user",
-        retain:
-          (item.kind === "question" || item.kind === "permission") &&
-          item.resolution === null &&
-          actions.requests.get(item.request.request_id)?.gone !== true &&
-          (item.kind !== "question" || item.request.prompt.type !== "notify"),
-        content: (
-          <TurnView
-            segment={segment}
-            part={index}
-            actions={actions}
-            agentId={agentId}
-            agentName={agentName}
-            active={active}
-            live={live}
-            suppressByline={inGroup !== undefined}
-            bareTool={inGroup?.bare === true}
-            merged={merged}
-          />
-        ),
-      });
-    for (let index = 0; index < segment.items.length; index++) {
-      const item = segment.items[index];
-      if (!item) continue;
-      if (fold !== null && index === fold.from) {
-        rows.push({
-          key: foldKey,
-          estimate: 32,
-          prompt,
-          content: (
-            <WorkedFor
-              label={workedLabel(fold.steps, segment.end?.durationMs ?? null, formatDuration)}
-              open={foldOpen}
-              agentName={agentName}
-              onToggle={() => {
-                setFolds((current) => new Map(current).set(segment.key, !foldOpen));
-                glide(foldKey, foldOpen ? "close" : "open");
-              }}
-            />
-          ),
-        });
-        // Closing, its rows stay a moment to glide their height away.
-        if (!foldOpen && foldMoving !== "close") {
-          index = fold.to - 1;
-          continue;
-        }
-        folded = rows.length;
-      }
-      if (folded >= 0 && index === fold?.to) {
-        const inside = rows.splice(folded);
-        for (const [at, row] of inside.entries())
-          if (at < GLIDING_ROWS) rows.push(foldMoving ? { ...row, reveal: foldMoving } : row);
-          else if (foldOpen) rows.push(row);
-      }
-      if (
-        (item.kind === "permission" || item.kind === "question") &&
-        dockedRequests?.has(item.request.request_id)
-      )
-        continue;
-      if (item.kind === "user")
-        prompt = {
-          key: JSON.stringify([segment.key, item.key]),
-          text: item.text,
-          media: item.steering
-            ? { type: "steering", message_id: item.key.slice("user:".length) }
-            : segment.turnId
-              ? { type: "turn", turn_id: segment.turnId }
-              : undefined,
-        };
-      // Repeated status notices can arrive with every poll. Keep one copy of an identical
-      // consecutive update. Warnings, errors, requests and messages each keep their own row.
-      if (item.kind === "notice" && item.level === "info") {
-        const previous = segment.items[index - 1];
-        if (
-          previous?.kind === "notice" &&
-          previous.level === item.level &&
-          previous.message === item.message
-        )
-          continue;
-      }
-      if (item.kind !== "tool" && item.kind !== "thought") {
-        addItem(index, item);
-        continue;
-      }
-      // A stretch of work: every call and every piece of reasoning until the agent's next text,
-      // card or notice. Reasoning has no row of its own among the calls (owner, 23 November 2026:
-      // the "Thought" rows between them were clutter); an opened stretch lists it in its place.
-      const work: WorkItem[] = [];
-      for (let next = index; next < segment.items.length; next++) {
-        const candidate = segment.items[next];
-        if (candidate?.kind !== "tool" && candidate?.kind !== "thought") break;
-        work.push(candidate);
-      }
-      const tools = work.filter((entry): entry is RenderedTool => entry.kind === "tool");
-      if (tools.length === 0) {
-        // Reasoning alone. While the running turn may still add a call to it, the working line
-        // speaks for it; once anything else follows, or the turn ends, it is one "Thought" row.
-        const trailing = segment === tailTurn && index + work.length >= segment.items.length;
-        if (!trailing) addItem(index, item, undefined, mergeThoughts(work));
-        index += work.length - 1;
-        continue;
-      }
-      // Keyed by its first call or reasoning, so a stretch keeps its row (and its disclosure) as
-      // calls join.
-      const key = JSON.stringify([segment.key, "tool-group", item.key]);
-      const failed = tools.some((tool) => tool.display === "failed");
-      const phase = failed
-        ? "failed"
-        : tools.some((tool) => tool.display === "pending" || tool.display === "in_progress")
-          ? "running"
-          : "settled";
-      const choice = groups.get(key);
-      const ownsFocus = work.some(
-        (entry) => JSON.stringify([segment.key, entry.key]) === focusedKey,
-      );
-      if (ownsFocus) {
-        focusedGroupKey = key;
-        focusedGroupPhase = phase;
-      }
-      // A failing command can return pages of output. Its header shows the reason immediately.
-      // Never move the remaining work off screen as a side effect of a status change.
-      const expanded = ownsFocus || (choice?.open ?? (failed && keepStepsOpen));
-      const moving = gliding(key);
-      rows.push({
-        key,
-        estimate: 28,
-        prompt,
-        content: (
-          <ToolGroup
-            tools={tools}
-            expanded={expanded}
-            agentName={agentName}
-            byline={
-              !segment.partial &&
-              index === segment.items.findIndex((candidate) => candidate.kind !== "user")
-            }
-            onToggle={() => {
-              setGroups((current) => new Map(current).set(key, { phase, open: !expanded }));
-              glide(key, expanded ? "close" : "open");
-            }}
-          />
-        ),
-      });
-      // Closing, the calls stay a moment to glide their height away. Opened, reasoning shows where
-      // it has words to read; the reasoning being thought now is the working line's.
-      if (expanded || moving === "close")
-        work.forEach((entry, offset) => {
-          if (entry.kind === "thought" && (entry.thinking || entry.text.trim() === "")) return;
-          const glides = offset < GLIDING_ROWS;
-          if (!expanded && !glides) return;
-          addItem(index + offset, entry, {
-            bare: entry.kind === "tool" && tools.length === 1,
-            reveal: glides ? moving : undefined,
-          });
-        });
-      index += work.length - 1;
-    }
-    const tail: LiveTail | undefined =
-      segment !== tailTurn
-        ? undefined
-        : status !== "running"
-          ? { kind: "stopping" }
-          : activity === "waiting"
-            ? { kind: "waiting" }
-            : {
-                kind: "working",
-                seed: segment.key,
-                // While the agent thinks, the words are thinking words, whatever it ran before.
-                context: thinkingNow(segment) ? null : workingContext(lastToolKind(segment)),
-                visible: !streamingText(segment),
-                reasoning: liveReasoning(segment),
-                since: workingSince(`${state.chatId}:${segment.key}`, Date.now()),
-                model: state.session?.model ?? null,
-              };
-    // What the turn changed, under its answer, so a folded turn still says what it did.
-    const changed = segment.end !== null ? changedFiles(segment) : [];
-    if (changed.length > 0)
-      rows.push({
-        key: JSON.stringify([segment.key, "changed"]),
-        estimate: 36,
-        prompt,
-        content: <ChangedFiles files={changed} onReview={actions.onOpenChanges} />,
-      });
-    if (segment.end !== null || (segment.plan?.length ?? 0) > 0 || tail !== undefined)
-      rows.push({
-        key: JSON.stringify([segment.key, "footer"]),
-        estimate: 44,
-        prompt,
-        content: (
-          <TurnView
-            segment={segment}
-            part="footer"
-            actions={actions}
-            agentId={agentId}
-            agentName={agentName}
-            tail={tail}
-          />
-        ),
-      });
+    const glides = moving.filter(([key]) => isOfTurn(key, segment));
+    const turn = rowsOf({
+      segment,
+      agentId: turnAgent?.agent_id ?? chatAgentId,
+      agentName:
+        turnAgent === undefined || turnAgent.agent_id === chatAgentId
+          ? chatAgentName
+          : turnAgent.agent_name,
+      active: status === "running" && segment === last && segment.end === null,
+      live,
+      actions,
+      docked: dockedRequests,
+      unfolded:
+        (folds.get(segment.key) ?? keepStepsOpen) ||
+        (current?.folded === true && current.segmentKey === segment.key),
+      keepStepsOpen,
+      groups,
+      glides:
+        glides.length === 0 ? STILL : new Map(glides.map(([key, reveal]) => [key, reveal.kind])),
+      focusedKey: focusedKey !== null && isOfTurn(focusedKey, segment) ? focusedKey : null,
+      tail: segment === tailTurn ? tail : undefined,
+      stood: segment === tailTurn && stood.current,
+      toggles,
+    });
+    if (turn.focused !== null) focusedGroup = turn.focused;
+    for (const row of turn.rows) rows.push(row);
   }
   if (sending !== null)
     rows.push({
@@ -533,31 +308,23 @@ export function Transcript({
         </div>
       ),
     });
-  if (pendingLabel)
+  // One line whose words change, under one key: a line for each word would leave and come again.
+  if (line !== null)
     rows.push({
-      key: `now:${last?.key ?? "new"}:${pendingLabel}`,
+      key: "now",
       estimate: 28,
       content: (
-        <NowRow
-          key={`${last?.key ?? "new"}:${pendingLabel}`}
-          agentId={chatAgentId}
-          agentName={chatAgentName}
-          label={pendingLabel}
-          activity={activity}
-          delay={
-            pendingLabel === "Working" &&
-            (last?.items.some((item) => item.kind !== "user") ?? false)
-          }
-        />
+        <NowLine agentId={chatAgentId} agentName={chatAgentName} label={line} state={activity} />
       ),
     });
-  const empty = segments.length === 0 && state.phase === "live" && pendingLabel === null;
+  // Joined once, it stays through every status and through joining again.
+  const empty = untouched && state.session !== null;
   if (empty)
     rows.push({
       key: "empty",
       estimate: 200,
       content: (
-        <div className="chat-empty" data-boil-host="">
+        <div className="chat-empty">
           <ChatDrawing />
           <p className="chat-centered">Nothing here yet. Send a message to start.</p>
         </div>
@@ -578,8 +345,10 @@ export function Transcript({
     );
     return () => clearTimeout(timer);
   }, [reveals]);
+  const focusedGroupKey = focusedGroup?.key;
+  const focusedGroupPhase = focusedGroup?.phase;
   useLayoutEffect(() => {
-    if (focusedGroupKey === null) return;
+    if (focusedGroupKey === undefined || focusedGroupPhase === undefined) return;
     const key = focusedGroupKey;
     // A new group may form around a focused call. Keep it open when focus moves to its header,
     // so the header does not collapse before the user's subsequent click can toggle it.
@@ -735,28 +504,24 @@ export function Transcript({
       ) : null}
     </div>
   );
-}
+});
 
-/** Gaps shorter than 1.2 seconds remain quiet; a new turn and requests show immediately. */
-function NowRow({
-  agentId,
-  agentName,
-  label,
-  activity,
-  delay,
-}: {
-  readonly agentId: string;
-  readonly agentName: string;
-  readonly label: string;
-  readonly activity: ReturnType<typeof chatActivity>;
-  readonly delay: boolean;
-}) {
-  const [visible, setVisible] = useState(!delay);
+/** A gap between two turns this short stays quiet. */
+const QUIET_GAP_MS = 1200;
+
+/**
+ * What the status line says now, if there is one. "Working" outside a turn is mostly the moment
+ * between two of them, so on its own it comes only after a while; a line that stands there already
+ * changes its words at once.
+ */
+function useStatusLine(label: string | null): string | null {
+  const [stands, setStands] = useState(false);
+  const quiet = label === "Working" && !stands;
+  if (!quiet && stands !== (label !== null)) setStands(label !== null);
   useEffect(() => {
-    if (!delay) return;
-    const timeout = setTimeout(() => setVisible(true), 1200);
-    return () => clearTimeout(timeout);
-  }, [delay]);
-  if (!visible) return null;
-  return <NowLine agentId={agentId} agentName={agentName} label={label} state={activity} />;
+    if (!quiet) return;
+    const timer = setTimeout(() => setStands(true), QUIET_GAP_MS);
+    return () => clearTimeout(timer);
+  }, [quiet]);
+  return quiet ? null : label;
 }

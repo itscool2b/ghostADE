@@ -41,6 +41,7 @@ import type { Transport } from "../../lib/chat/transport";
 import type { CoordinatorApi } from "../../lib/coordinator";
 import type { DataCleanupApi } from "../../lib/dataCleanup";
 import { type DictationApi, dictationApi } from "../../lib/dictation";
+import { markEdges } from "../../lib/edges";
 import type { GameStore } from "../../lib/game";
 import { GLOBAL, type InstructionsApi, instructionsApi } from "../../lib/instructions";
 import { revealDataDir } from "../../lib/ipc";
@@ -537,7 +538,12 @@ export function SettingsScreen({
           />
         </div>
         {query ? (
-          <nav aria-label="Matching settings" className="settings-results" ref={pages}>
+          <nav
+            aria-label="Matching settings"
+            className="settings-results"
+            ref={pages}
+            onScroll={(event) => markEdges(event.currentTarget, null)}
+          >
             {results.filter((entry) => offered(entry.page)).length ? (
               results
                 .filter((entry) => offered(entry.page))
@@ -563,7 +569,12 @@ export function SettingsScreen({
             )}
           </nav>
         ) : (
-          <nav aria-label="Settings sections" data-glide="" ref={pages}>
+          <nav
+            aria-label="Settings sections"
+            data-glide=""
+            ref={pages}
+            onScroll={(event) => markEdges(event.currentTarget, null)}
+          >
             {PAGE_GROUPS.map((group, index) => (
               <Fragment key={group[0]}>
                 {index ? <hr /> : null}

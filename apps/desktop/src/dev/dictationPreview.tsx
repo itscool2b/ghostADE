@@ -2,12 +2,15 @@
  * Scripted UI fixture. Never opens a microphone or invokes Rust: the transport plays a recording
  * from a script, a word at a time, as the native engine reports one. `case` picks a failure
  * (`denied`, `missing`, `unsupported`); `auto=1` plays the whole recording by itself; `draft`
- * starts the message box with text.
+ * starts the message box with text. Its controls also do what goes on around a recording: a status
+ * change that holds sending back, a question in the message box's place, another chat, and an end
+ * from outside, as closing the window makes one.
  */
-import { StrictMode, useState } from "react";
+import { StrictMode, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { DictationEvent, LiveText } from "../bindings";
 import { Composer } from "../components/chat/Composer";
+import { Kept } from "../components/Kept";
 import type { ComposerTransport } from "../lib/composer";
 import type { DictationApi } from "../lib/dictation";
 
@@ -59,14 +62,27 @@ function fixture() {
     speaking = true;
     report();
   };
+  /** The engine hears it differently: a word more near the front, and everything after it shifts. */
+  const revise = () => {
+    words.splice(1, 0, "only");
+    heard += 1;
+    report();
+  };
   const pause = () => {
     settled = heard;
     speaking = false;
     report();
   };
+  const watching = new Set<() => void>();
+  let open = false;
+  const microphone = (value: boolean) => {
+    open = value;
+    for (const tell of watching) tell();
+  };
   const halt = () => {
     window.clearInterval(timer);
     timer = 0;
+    microphone(false);
   };
   const complete = () => {
     halt();
@@ -115,6 +131,7 @@ function fixture() {
         return;
       }
       event({ state: "preparing" });
+      microphone(true);
       report();
       timer = window.setInterval(() => {
         tick += 1;
@@ -156,9 +173,21 @@ function fixture() {
   };
   return {
     composer,
+    watch: (tell: () => void) => {
+      watching.add(tell);
+      return () => {
+        watching.delete(tell);
+      };
+    },
+    open: () => open,
     hear,
+    revise,
     pause,
     complete,
+    end: () => {
+      halt();
+      receive({ state: "cancelled" });
+    },
     drop: () => {
       halt();
       receive({
@@ -173,7 +202,10 @@ function fixture() {
 function Preview() {
   const [sent, setSent] = useState(0);
   const [mounted, setMounted] = useState(true);
+  const [held, setHeld] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [script] = useState(fixture);
+  const microphone = useSyncExternalStore(script.watch, script.open);
   return (
     <main
       className="chat-main"
@@ -184,6 +216,9 @@ function Preview() {
         <button type="button" className="g-button" onClick={() => script.hear()}>
           Hear words
         </button>
+        <button type="button" className="g-button" onClick={script.revise}>
+          Revise words
+        </button>
         <button type="button" className="g-button" onClick={script.pause}>
           Pause
         </button>
@@ -193,12 +228,23 @@ function Preview() {
         <button type="button" className="g-button" onClick={script.drop}>
           Drop microphone
         </button>
+        <button type="button" className="g-button" onClick={script.end}>
+          End from outside
+        </button>
+        <button type="button" className="g-button" onClick={() => setHeld((value) => !value)}>
+          Hold sending
+        </button>
+        <button type="button" className="g-button" onClick={() => setAsked((value) => !value)}>
+          Ask a question
+        </button>
         <button type="button" className="g-button" onClick={() => setMounted((value) => !value)}>
           Switch chat
         </button>
         <output aria-label="Messages sent">{sent}</output>
+        <output aria-label="Microphone">{microphone ? "open" : "closed"}</output>
       </nav>
-      <div className="chat-compose-slot" style={{ marginTop: "auto" }}>
+      {asked ? <p style={{ marginTop: "auto" }}>May I run the tests?</p> : null}
+      <Kept className="chat-compose-slot" away={asked} style={{ marginTop: "auto" }}>
         {mounted ? (
           <Composer
             key="original"
@@ -206,6 +252,8 @@ function Preview() {
             contextApi={script.composer}
             commands={[]}
             status="ready"
+            blocked={held || asked}
+            away={asked}
             error={null}
             onSend={async () => {
               setSent((n) => n + 1);
@@ -217,7 +265,7 @@ function Preview() {
         ) : (
           <p>Another chat</p>
         )}
-      </div>
+      </Kept>
     </main>
   );
 }

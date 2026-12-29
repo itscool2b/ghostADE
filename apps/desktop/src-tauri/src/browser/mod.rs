@@ -36,6 +36,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
 use crate::sync::lock;
+use crate::watchdog::on_window;
 use crate::window::MAIN_WINDOW;
 
 pub use history::HistoryEntry;
@@ -592,9 +593,9 @@ impl Browser {
     pub fn set_passwords(self: &Arc<Self>, enabled: bool) {
         if self.passwords.swap(enabled, Ordering::AcqRel) != enabled {
             let this = Arc::clone(self);
-            let _ = self
-                .app
-                .run_on_main_thread(move || host::apply_passwords(&this, enabled));
+            let _ = on_window(&self.app, "browser_passwords", move || {
+                host::apply_passwords(&this, enabled);
+            });
             self.emit(BrowserEvent::Status {
                 status: self.status(),
             });
@@ -620,7 +621,7 @@ impl Browser {
         // The old profile's pages go before its data does.
         self.save();
         let this = Arc::clone(self);
-        let _ = self.app.run_on_main_thread(move || host::close_all(&this));
+        let _ = on_window(&self.app, "browser_close", move || host::close_all(&this));
         let mut fresh = Inner {
             profile: next.clone(),
             ..Inner::default()
@@ -848,9 +849,7 @@ impl Browser {
         };
         let this = Arc::clone(self);
         let tab = tab_id.to_owned();
-        let _ = self
-            .app
-            .run_on_main_thread(move || host::close(&this, &tab));
+        let _ = on_window(&self.app, "browser_close", move || host::close(&this, &tab));
         self.emit_chat(&chat_id);
         Ok(())
     }
@@ -1027,7 +1026,7 @@ impl Browser {
             return;
         }
         let this = Arc::clone(self);
-        let _ = self.app.run_on_main_thread(move || {
+        let _ = on_window(&self.app, "browser_close", move || {
             for tab in tabs {
                 host::close(&this, &tab);
             }
@@ -1077,8 +1076,10 @@ impl Browser {
         self.emit_chat(&chat_id);
         let tab = tab_id.to_owned();
         let target = url.clone();
-        self.on_main(move |browser| host::load(browser, &tab, &target))
-            .await??;
+        self.on_main("browser_load", move |browser| {
+            host::load(browser, &tab, &target)
+        })
+        .await??;
         Ok(url)
     }
 
@@ -1090,7 +1091,7 @@ impl Browser {
             return Ok(());
         }
         let id = tab_id.to_owned();
-        self.on_main(move |browser| host::go(browser, &id, action))
+        self.on_main("browser_go", move |browser| host::go(browser, &id, action))
             .await?
     }
 
@@ -1114,8 +1115,10 @@ impl Browser {
                 tab.used = clock;
             }
         }
-        self.on_main(move |browser| host::place(browser, tab_id.as_deref(), rect, visible))
-            .await?
+        self.on_main("browser_place", move |browser| {
+            host::place(browser, tab_id.as_deref(), rect, visible)
+        })
+        .await?
     }
 
     /// The page as shown, as a JPEG data URL (`None` where the engine cannot take one).
@@ -1145,8 +1148,10 @@ impl Browser {
             tab.chat_id.clone()
         };
         let id = tab_id.to_owned();
-        self.on_main(move |browser| host::zoom(browser, &id, zoom))
-            .await??;
+        self.on_main("browser_zoom", move |browser| {
+            host::zoom(browser, &id, zoom)
+        })
+        .await??;
         self.emit_chat(&chat_id);
         Ok(zoom)
     }
@@ -1154,21 +1159,23 @@ impl Browser {
     pub async fn devtools(self: &Arc<Self>, tab_id: &str) -> Result<(), BrowserError> {
         self.check()?;
         let id = tab_id.to_owned();
-        self.on_main(move |browser| host::devtools(browser, &id))
-            .await?
+        self.on_main("browser_devtools", move |browser| {
+            host::devtools(browser, &id)
+        })
+        .await?
     }
 
     /// Focuses the page itself (after the address bar lets go).
     pub async fn focus(self: &Arc<Self>, tab_id: &str) -> Result<(), BrowserError> {
         let id = tab_id.to_owned();
-        self.on_main(move |browser| host::focus(browser, &id))
+        self.on_main("browser_focus", move |browser| host::focus(browser, &id))
             .await?
     }
 
     /// Takes the keyboard back from a page that has it, for what Ghost opened in front of it.
     /// Answers whether one had it.
     pub async fn take_keyboard(self: &Arc<Self>) -> Result<bool, BrowserError> {
-        self.on_main(host::take_keyboard).await
+        self.on_main("browser_focus", host::take_keyboard).await
     }
 
     /// Turns Annotate's picker on or off in a tab's page. `accent` and `ink` colour its highlight.
@@ -1273,8 +1280,10 @@ impl Browser {
     ) -> Result<Value, BrowserError> {
         let (sender, receiver) = tokio::sync::oneshot::channel::<String>();
         let id = tab_id.to_owned();
-        self.on_main(move |browser| host::eval(browser, &id, &script, sender))
-            .await??;
+        self.on_main("browser_script", move |browser| {
+            host::eval(browser, &id, &script, sender)
+        })
+        .await??;
         let raw = tokio::time::timeout(timeout, receiver)
             .await
             .map_err(|_| BrowserError::Timeout)?
@@ -1282,18 +1291,19 @@ impl Browser {
         Ok(decode(&raw))
     }
 
-    /// Runs `work` on the main thread, where the pages live, and answers its result.
+    /// Runs `work` on the window's thread, where the pages live, and answers its result. `what` is
+    /// its name in Ghost's log.
     async fn on_main<T: Send + 'static>(
         self: &Arc<Self>,
+        what: &'static str,
         work: impl FnOnce(&Arc<Browser>) -> T + Send + 'static,
     ) -> Result<T, BrowserError> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let this = Arc::clone(self);
-        self.app
-            .run_on_main_thread(move || {
-                let _ = sender.send(work(&this));
-            })
-            .map_err(|error| BrowserError::Unavailable(error.to_string()))?;
+        on_window(&self.app, what, move || {
+            let _ = sender.send(work(&this));
+        })
+        .map_err(|error| BrowserError::Unavailable(error.to_string()))?;
         receiver
             .await
             .map_err(|_| BrowserError::Unavailable("Ghost is closing.".into()))
@@ -1302,7 +1312,7 @@ impl Browser {
     /// Every page goes to sleep (the plugin was turned off, or the profile is closing).
     fn sleep_all(self: &Arc<Self>) {
         let this = Arc::clone(self);
-        let _ = self.app.run_on_main_thread(move || host::close_all(&this));
+        let _ = on_window(&self.app, "browser_close", move || host::close_all(&this));
         let chats: Vec<String> = {
             let mut inner = lock(&self.inner);
             for tab in inner.tabs.values_mut() {
@@ -1341,7 +1351,7 @@ impl Browser {
             lock(&self.inner).history.clear();
         }
         if data.cookies || data.cache || data.passwords {
-            self.on_main(move |browser| host::clear(browser, data))
+            self.on_main("browser_clear", move |browser| host::clear(browser, data))
                 .await??;
         }
         self.save();
@@ -1496,9 +1506,9 @@ impl Browser {
                 let this = Arc::clone(self);
                 let tab = tab_id.to_owned();
                 // The engine says where the page is; the message only says it moved.
-                let _ = self
-                    .app
-                    .run_on_main_thread(move || host::refresh_location(&this, &tab));
+                let _ = on_window(&self.app, "browser_location", move || {
+                    host::refresh_location(&this, &tab);
+                });
             }
             Some("annotate-exit") => {
                 let annotating = lock(&self.inner)
@@ -1751,10 +1761,38 @@ pub fn window_media() -> (bool, Option<String>) {
 
 /// The window was minimized or restored.
 pub fn window_shown(app: &AppHandle, shown: bool) {
-    let _ = app.run_on_main_thread(move || host::window_shown(shown));
+    let _ = on_window(app, "browser_shown", move || host::window_shown(shown));
 }
 
-/// Ghost quits: every page closes and what changed is saved. On the main thread.
+/// How long the pages have to close: they live on the window's thread.
+const PAGES_CLOSE_WITHIN: Duration = Duration::from_secs(3);
+
+/// Ghost closes: every page closes and what changed is saved.
+pub async fn close(app: &AppHandle) {
+    use tauri::Manager;
+    let Some(browser) = app
+        .try_state::<Arc<Browser>>()
+        .map(|browser| Arc::clone(browser.inner()))
+    else {
+        return;
+    };
+    let (closed, wait) = tokio::sync::oneshot::channel();
+    let pages = Arc::clone(&browser);
+    let posted = on_window(app, "browser_close", move || {
+        host::close_all(&pages);
+        let _ = closed.send(());
+    });
+    if posted.is_err()
+        || tokio::time::timeout(PAGES_CLOSE_WITHIN, wait)
+            .await
+            .is_err()
+    {
+        tracing::warn!("the browser's pages did not close in time");
+    }
+    let _ = tauri::async_runtime::spawn_blocking(move || browser.save()).await;
+}
+
+/// The app ends without having closed the browser before. On the main thread.
 pub fn shutdown(app: &AppHandle) {
     use tauri::Manager;
     if let Some(browser) = app.try_state::<Arc<Browser>>() {

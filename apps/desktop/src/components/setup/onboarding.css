@@ -65,9 +65,11 @@
 
 .setup-step {
   display: grid;
+  align-content: start;
   gap: var(--g-space-6);
   width: 76px;
-  padding: var(--g-space-4) 0 var(--g-space-2);
+  height: var(--g-control-lg);
+  padding: var(--g-space-4) 0 0;
   border: 0;
   border-radius: var(--g-radius-6);
   background: none;
@@ -184,7 +186,7 @@
   min-height: 0;
   place-items: center;
   overflow: clip;
-  border-radius: var(--g-radius-18);
+  border-radius: var(--g-radius-14);
   background-color: var(--setup-stage);
   animation: setup-card-in var(--g-dur-land) var(--g-ease-expo) backwards;
 }
@@ -602,7 +604,7 @@
 }
 
 .setup-folder[data-over] {
-  border-color: var(--g-accent-line);
+  border-color: var(--g-chosen-rim);
   background-color: var(--g-chosen);
   color: var(--g-fg-1);
 }

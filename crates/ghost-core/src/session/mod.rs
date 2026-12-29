@@ -21,6 +21,7 @@ mod agent_terminal;
 mod catalogs;
 mod changes;
 mod cloning;
+mod closing;
 mod composer;
 mod config_library;
 mod conversation;
@@ -58,6 +59,7 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
@@ -91,47 +93,21 @@ use tokio::task::JoinHandle;
 
 use crate::chatstore::blobs::{BLOB_UNSAVED, MAX_BLOB_PAGE};
 use crate::chatstore::history::clamp_page_bytes;
-use crate::chatstore::{ChatRecord, ChatStore, NewChat, StoreError, WaitError, await_reply};
+use crate::chatstore::{ChatRecord, ChatStore, LONGEST_WAIT, NewChat, StoreError};
 use crate::time::now_millis;
 use actor::{ChatMsg, storage_error};
 use live::LiveAgents;
 use spawner::ProcessBook;
 
-/// `create_chat` waits at most this long for the store.
-const CREATE_TIMEOUT: Duration = Duration::from_secs(10);
+/// `attach` fails after this long. The store's own waits end before it, so only an actor that hangs
+/// ever meets it: loading the chat and reading its page each wait at most [`LONGEST_WAIT`].
+const ATTACH_LIMIT: Duration = LONGEST_WAIT.saturating_mul(3);
 
 /// `set_option` and `set_autonomy` give up after this (the actor's own 35 s plus margin).
 const OPTION_TIMEOUT: Duration = Duration::from_secs(40);
 
-/// A blob read waits this long for the chat's own `PutBlob` to reach the store.
-const BLOB_WAIT: Duration = Duration::from_secs(5);
-
 /// Permission denied, as `create_chat` reports it.
 const FOLDER_NOT_ALLOWED: &str = "Ghost isn't allowed to open this folder. Allow it in System Settings > Privacy & Security > Files and Folders, then try again.";
-
-/// An update admission barrier. Dropping it before shutdown lets the user continue normally.
-/// It does not close storage, so editor drafts can still be flushed while it is held.
-pub struct IdleSessionGuard<'a> {
-    live: &'a LiveAgents,
-}
-
-impl Drop for IdleSessionGuard<'_> {
-    fn drop(&mut self) {
-        self.live.resume_admission();
-    }
-}
-
-/// Keeps new agent starts, Git mutations and vendor/configuration maintenance out of a quit flow.
-/// Existing owners finish normally. Cancellation reopens admission before permanent shutdown.
-pub struct OwnedWorkDrain<'a> {
-    live: &'a LiveAgents,
-}
-
-impl Drop for OwnedWorkDrain<'_> {
-    fn drop(&mut self) {
-        self.live.end_owned_drain();
-    }
-}
 
 /// Everything the manager runs on. Every constructor that spawns tasks takes `rt`, because Tauri's
 /// `setup` hook and run-event callbacks run outside any Tokio context.
@@ -247,8 +223,6 @@ pub struct SessionTimings {
     pub quit_cancel_grace: Duration,
     /// A Stop not done after this long is forced.
     pub stop_kill_after: Duration,
-    /// `attach` fails after this long.
-    pub attach_timeout: Duration,
     /// An agent that reports work in progress while no prompt of Ghost's is open (its Stop
     /// hooks, background tasks, a lost idle report) counts as idle for the queue after this long.
     /// Its own result-to-idle gap is milliseconds and Stop hooks take seconds, so 15 s never cuts
@@ -267,7 +241,6 @@ impl SessionTimings {
         stop_cancel_grace: Duration::from_secs(3),
         quit_cancel_grace: Duration::from_secs(2),
         stop_kill_after: Duration::from_secs(15),
-        attach_timeout: Duration::from_secs(5),
         idle_grace: Duration::from_secs(15),
     };
 }
@@ -326,6 +299,8 @@ pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
     pub(crate) title: Option<String>,
+    /// Its agent, for a chat with no title yet.
+    pub(crate) agent_name: String,
     pub(crate) updated_at: Millis,
     /// What the last start found.
     pub(crate) folder_state: FolderState,
@@ -751,20 +726,14 @@ impl SessionManager {
             return Err(SessionError::ShuttingDown);
         }
         self.refuse_update_while_working(agent_id).await?;
+        let work = self.begin(WorkKind::AgentUpdate, Of::Named(self.agent_name(agent_id)))?;
         let manager = self.clone();
         let agent_id = agent_id.to_owned();
-        // Closing an IPC caller must not release update admission while its vendor installer runs.
+        // An update goes on when its caller is gone, so its work is the task's.
         self.deps()
             .rt
             .spawn(async move {
-                let _guard = manager
-                    .shared()
-                    .live
-                    .try_maintenance()
-                    .ok_or(SessionError::ShuttingDown)?;
-                if manager.shared().is_shutting_down() {
-                    return Err(SessionError::ShuttingDown);
-                }
+                let _work = work;
                 let checker = manager.clone();
                 let checked = agent_id.clone();
                 manager
@@ -832,16 +801,24 @@ impl SessionManager {
         if working == 0 {
             return Ok(());
         }
-        let name = self
-            .deps()
-            .detector
-            .agent(provider)
-            .map_or_else(|| provider.to_owned(), |spec| spec.name.to_owned());
+        let name = self.agent_name(provider);
         Err(SessionError::AgentUnavailable(if working == 1 {
             format!("{name} has a chat working. Update it once that chat finishes.")
         } else {
             format!("{name} has {working} chats working. Update it once they finish.")
         }))
+    }
+
+    /// An agent as a person knows it, by its id or that of one of its connections.
+    pub(super) fn agent_name(&self, agent_id: &str) -> String {
+        let detector = &self.deps().detector;
+        [
+            agent_id,
+            ghost_agents::installation::provider_namespace(agent_id),
+        ]
+        .into_iter()
+        .find_map(|id| detector.agent(id))
+        .map_or_else(|| agent_id.to_owned(), |spec| spec.name.to_owned())
     }
 
     /// The env agents start with: how it was resolved, and the names the scrub removes.
@@ -1056,16 +1033,12 @@ impl SessionManager {
             device_id: self.deps().device_id.clone(),
             now: now_millis(),
         };
-        let record =
-            match tokio::time::timeout(CREATE_TIMEOUT, self.deps().store.create_chat(new)).await {
-                Ok(Ok(record)) => record,
-                Ok(Err(error)) => return Err(storage_error(&error)),
-                Err(_) => {
-                    return Err(SessionError::StorageUnavailable(
-                        "it did not answer in time".into(),
-                    ));
-                }
-            };
+        let record = self
+            .deps()
+            .store
+            .create_chat(new)
+            .await
+            .map_err(|error| storage_error(&error))?;
         let chat_id = record.id.clone();
         // A full slot or a failed start shows as a card in the new chat.
         let _ = self
@@ -1114,9 +1087,8 @@ impl SessionManager {
             }
             subscriptions.insert(subscription_id.clone(), (chat_id.to_owned(), owner));
         }
-        let limit = self.deps().timings.attach_timeout * 2;
         let attached = tokio::time::timeout(
-            limit,
+            ATTACH_LIMIT,
             self.ask(chat_id, |reply| ChatMsg::Attach {
                 sink: Arc::clone(&sink),
                 subscription_id: subscription_id.clone(),
@@ -1132,9 +1104,7 @@ impl SessionManager {
             }
             Err(_) => {
                 self.detach(&subscription_id);
-                Err(SessionError::StorageUnavailable(
-                    "it did not answer in time".into(),
-                ))
+                Err(storage_error(&StoreError::Busy))
             }
         }
     }
@@ -1507,15 +1477,10 @@ impl SessionManager {
         let mut status = store.status();
         let paused = status.wait_for(|status| matches!(status.state, StorageState::Paused { .. }));
         tokio::select! {
-            saved = await_reply(&self.deps().rt, barrier, BLOB_WAIT) => match saved {
+            saved = store.answer(barrier) => match saved {
                 Ok(()) => Ok(()),
                 Err(_) if store.is_paused() => Err(unsaved()),
-                Err(WaitError::TimedOut) => Err(SessionError::StorageUnavailable(
-                    "it did not answer in time".into(),
-                )),
-                Err(WaitError::Gone) => Err(SessionError::StorageUnavailable(
-                    StoreError::Closed.to_string(),
-                )),
+                Err(error) => Err(storage_error(&error)),
             },
             Ok(_) = paused => Err(unsaved()),
         }
@@ -1709,53 +1674,6 @@ impl SessionManager {
                 .any(|entry| !entry.book.is_empty())
     }
 
-    /// Refuses live/starting/stopping agents and owned folder mutations, then atomically blocks
-    /// their admission. Parked queued prompts remain persisted for the next app launch.
-    pub fn try_quiesce_when_idle(&self) -> Option<IdleSessionGuard<'_>> {
-        if self.shared().is_shutting_down() || !self.shared().live.try_quiesce() {
-            return None;
-        }
-        Some(IdleSessionGuard {
-            live: &self.shared().live,
-        })
-    }
-
-    /// A normal quit must acquire this gate before waiting, then retain it through store closure.
-    pub fn try_drain_owned_work(&self) -> Option<OwnedWorkDrain<'_>> {
-        self.shared()
-            .live
-            .begin_owned_drain()
-            .then(|| OwnedWorkDrain {
-                live: &self.shared().live,
-            })
-    }
-
-    /// Never cancels a Git mutation or vendor updater. The caller keeps the app open on timeout.
-    pub async fn wait_owned_work(&self, deadline: Duration) -> bool {
-        tokio::time::timeout(deadline, async {
-            while self.shared().live.owned_work_count() != 0 {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .is_ok()
-    }
-
-    /// General shells require explicit quit confirmation instead of the protected mutation drain.
-    pub fn project_terminal_count(&self) -> usize {
-        self.shared().live.project_terminal_count()
-    }
-
-    pub async fn wait_project_terminals(&self, deadline: Duration) -> bool {
-        tokio::time::timeout(deadline, async {
-            while self.project_terminal_count() != 0 {
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .is_ok()
-    }
-
     /// Stops every live agent gracefully within `deadline`, then kills what is left. No new starts
     /// after this; every preparation is dropped.
     pub async fn shutdown_all(&self, deadline: Duration) -> ShutdownSummary {
@@ -1912,6 +1830,7 @@ async fn supervise(
                 status: SessionStatus::Stopped,
                 needs_attention: false,
                 title: None,
+                agent_name: String::new(),
                 updated_at: now_millis(),
                 folder_state: FolderState::Ok,
             },
@@ -2065,7 +1984,9 @@ pub enum SessionError {
     TooManyAgents { limit: usize, message: String },
     #[error("Too many views are open for this chat.")]
     TooManySubscriptions,
-    #[error("Ghost's database is not available: {0}")]
+    /// What could not be read or saved, as a whole sentence: the store's own
+    /// ([`StoreError`](crate::chatstore::StoreError)) or that of who refused.
+    #[error("{0}")]
     StorageUnavailable(String),
     /// The chat store's sentence ([`StoreError::BlobMissing`](crate::chatstore::StoreError::BlobMissing)),
     /// passed on as is: the output is no longer kept, or not saved yet while the disk is full.
@@ -2073,6 +1994,11 @@ pub enum SessionError {
     BlobMissing(String),
     #[error("Ghost is shutting down.")]
     ShuttingDown,
+    /// The gate is closed (`closing.rs`), and may open again: the person can keep Ghost open.
+    #[error(
+        "Ghost is about to close, restart or switch profiles, so nothing new begins. Try again once that is over."
+    )]
+    Closing,
     #[error("Something went wrong inside Ghost: {0}")]
     Internal(String),
 }

@@ -3,6 +3,7 @@
 
 mod checkpoints;
 mod cloning;
+mod closing;
 mod controls;
 mod conversation;
 mod coordinator;
@@ -288,6 +289,13 @@ async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+/// Proof that something nothing may cut short is under way, for what holds folders.
+fn work(rig: &Rig) -> Unfinished {
+    rig.manager
+        .begin(WorkKind::Commit, Of::Nobody)
+        .expect("the gate is open")
 }
 
 async fn status(rig: &Rig, chat: &str, wanted: SessionStatus) {
@@ -885,6 +893,24 @@ fn big_output() -> String {
     "x".repeat(100_000)
 }
 
+/// A finished tool call whose output is too large for a frame.
+fn dump() -> GhostEvent {
+    GhostEvent::ToolCall(ghost_protocol::ToolCall {
+        tool_call_id: "big".into(),
+        kind: ghost_protocol::ToolKind::Execute,
+        title: "Dump".into(),
+        status: ghost_protocol::ToolStatus::Completed,
+        locations: Vec::new(),
+        raw_input: None,
+        tool_name: None,
+        content: vec![ghost_protocol::ToolContent::Text {
+            text: big_output(),
+            truncated: None,
+        }],
+        truncated: None,
+    })
+}
+
 /// A turn that emits `deltas` deltas, each in its own flush, then a tool call whose output is
 /// spilled to a blob, then hangs.
 fn spilling_driver(deltas: usize) -> ScriptedDriver {
@@ -899,20 +925,7 @@ fn spilling_driver(deltas: usize) -> ScriptedDriver {
     }
     steps.push(Step::EmitInTurn(DriverEvent::Event {
         turn: None,
-        event: GhostEvent::ToolCall(ghost_protocol::ToolCall {
-            tool_call_id: "big".into(),
-            kind: ghost_protocol::ToolKind::Execute,
-            title: "Dump".into(),
-            status: ghost_protocol::ToolStatus::Completed,
-            locations: Vec::new(),
-            raw_input: None,
-            tool_name: None,
-            content: vec![ghost_protocol::ToolContent::Text {
-                text: big_output(),
-                truncated: None,
-            }],
-            truncated: None,
-        }),
+        event: dump(),
     }));
     steps.push(Step::Hang);
     ScriptedDriver::new(steps).0
@@ -1050,20 +1063,7 @@ async fn a_blob_read_follows_the_chats_own_put_blob() {
     }
     handle.emit(DriverEvent::Event {
         turn: Some(turn_id),
-        event: GhostEvent::ToolCall(ghost_protocol::ToolCall {
-            tool_call_id: "big".into(),
-            kind: ghost_protocol::ToolKind::Execute,
-            title: "Dump".into(),
-            status: ghost_protocol::ToolStatus::Completed,
-            locations: Vec::new(),
-            raw_input: None,
-            tool_name: None,
-            content: vec![ghost_protocol::ToolContent::Text {
-                text: big_output(),
-                truncated: None,
-            }],
-            truncated: None,
-        }),
+        event: dump(),
     });
     let probe = Arc::clone(&sink);
     eventually("a frame names the spilled output", || {
@@ -1085,6 +1085,65 @@ async fn a_blob_read_follows_the_chats_own_put_blob() {
     assert_eq!(page.total, 100_000);
     assert_eq!(
         read_blob(&rig, &chat.id, &sha).await.expect("whole"),
+        big_output()
+    );
+}
+
+/// A large output reaches the disk before its row stands in the store's line: while everything
+/// there waits, the file is written already.
+#[tokio::test]
+async fn an_output_is_on_the_disk_before_its_row_stands_in_line() {
+    let (driver, handle) = ScriptedDriver::new(vec![
+        Step::Spawn(launch()),
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+    ]);
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let chat = rig
+        .manager
+        .create_chat("mock", &rig.folder)
+        .await
+        .expect("create");
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let sink = Arc::new(Sink::default());
+    rig.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    rig.manager
+        .send(&chat.id, "dump it".into())
+        .await
+        .expect("send");
+    let ghost_drivers::driver::LoggedCommand::Prompt { turn_id, .. } =
+        handle.wait_for(CommandMatch::Prompt).await
+    else {
+        panic!("prompt")
+    };
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (entered, waiting) = oneshot::channel();
+    rig.store.with_store(move |_| {
+        let _ = entered.send(());
+        let _ = held.recv_timeout(Duration::from_secs(30));
+    });
+    waiting.await.expect("the writer is busy");
+    handle.emit(DriverEvent::Event {
+        turn: Some(turn_id),
+        event: dump(),
+    });
+    let probe = Arc::clone(&sink);
+    eventually("a frame names the output's file", || {
+        spilled_blob(&probe).is_some()
+    })
+    .await;
+    let sha = spilled_blob(&sink).expect("the output's file");
+    let file = rig.store.attachment_dir().join(&sha);
+    eventually("the file is written though the writer is busy", || {
+        file.is_file()
+    })
+    .await;
+    drop(release);
+    assert_eq!(
+        read_blob(&rig, &chat.id, &sha).await.expect("saved"),
         big_output()
     );
 }

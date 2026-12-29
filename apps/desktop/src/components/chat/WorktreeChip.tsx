@@ -10,7 +10,7 @@ import {
   type WorktreeOptions,
 } from "../../lib/chat/worktreeChoice";
 import { Select } from "../Select";
-import { Popover } from "./Popover";
+import { openPopover, Popover } from "./Popover";
 
 /** The words a chip shows, and its accessible name: the same words, then what it opens. */
 export function chipText(view: WorktreeChoiceView): {
@@ -116,7 +116,7 @@ export function WorktreeChip({
       const details = row.current?.querySelector("details");
       if (!details) return;
       setSide(placement(details));
-      details.open = true;
+      openPopover(details);
     };
     return () => {
       openRef.current = null;
@@ -327,7 +327,8 @@ export function WorktreeChip({
                   {view.error?.field === "branch" ? (
                     error("branch")
                   ) : (
-                    <p className="new-chat-worktree-hint" id={`${id}-branch-hint`}>
+                    // The grey name in the field says it; read out, it takes the words.
+                    <p className="sr-only" id={`${id}-branch-hint`}>
                       {view.options.branch === null
                         ? "Named for you. Type a name to use your own."
                         : "Your name. Clear it for a generated one."}
@@ -347,7 +348,7 @@ export function WorktreeChip({
                         {view.options.bringChanges
                           ? `Off while bringing changes, which start from ${current ?? "the current branch"} as it is.`
                           : latest
-                            ? `Fetches ${remote} first, so the worktree has everything merged there.`
+                            ? `Fetches ${remote} first, so nothing merged is missing.`
                             : `Starts from your local ${start ?? "branch"} as it is.`}
                       </small>
                     </span>

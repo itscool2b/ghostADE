@@ -196,7 +196,10 @@ async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
     let (driver, handle) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),
         step("old"),
-        Step::Emit(DriverEvent::BackgroundWork { open: 1 }),
+        Step::Emit(DriverEvent::BackgroundWork {
+            open: 1,
+            commands: 0,
+        }),
         ready,
     ]);
     let (next, _handle) = ScriptedDriver::new(vec![
@@ -230,7 +233,10 @@ async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
         matches!(&lists.options[0].kind, ConfigKind::Select { current, .. } if current == "old")
     );
     assert!(handle.commands().is_empty());
-    handle.emit(DriverEvent::BackgroundWork { open: 0 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 0,
+        commands: 0,
+    });
     eventually("resumed after the update", || {
         rig.manager.reported_models("mock") == vec![choice("new")]
     })

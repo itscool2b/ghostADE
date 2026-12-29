@@ -20,9 +20,8 @@ mod end_to_end {
     use ghost_core::paths::DataRoot;
     use ghost_core::session::{FrameSink, SessionManager, SinkGone};
     use ghost_desktop::boot::{Booted, boot};
-    use ghost_desktop::sessions::{
-        ChatRuntime, Outside, QUIT_SESSIONS_DEADLINE, QUIT_STORE_DEADLINE, RUN_DIR, start_chats,
-    };
+    use ghost_desktop::quit::{SESSIONS_DEADLINE, STORE_DEADLINE};
+    use ghost_desktop::sessions::{ChatRuntime, Outside, RUN_DIR, start_chats};
     use ghost_process::{
         EnvKey, EnvMap, EnvResolver, EnvSource, ResolvedEnv, find_exe, process_env,
     };
@@ -151,10 +150,10 @@ mod end_to_end {
 
     /// Quits the way the app's quit flow does: sessions, then the store, then the registry file.
     async fn quit(chats: ChatRuntime) {
-        let summary = chats.manager.shutdown_all(QUIT_SESSIONS_DEADLINE).await;
+        let summary = chats.manager.shutdown_all(SESSIONS_DEADLINE).await;
         assert_eq!(summary.forced, 0, "every session stopped on its own");
         assert!(
-            chats.store.shutdown(QUIT_STORE_DEADLINE).await,
+            chats.store.shutdown(STORE_DEADLINE).await,
             "the store saved everything"
         );
         chats.registry.close().expect("the registry file goes");

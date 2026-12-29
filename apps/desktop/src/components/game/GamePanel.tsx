@@ -68,15 +68,19 @@ import {
   type turned,
 } from "../../lib/gameTell";
 import { useModeEscape } from "../../lib/hooks";
+import { laidOut } from "../../lib/laidOut";
+import { lookColor } from "../../lib/lookColor";
 import { ScreenPlayer, type ScreenState, videoPoint } from "../../lib/screen";
+import { steady } from "../../lib/steady";
 import { GameDrawing } from "../art/Drawings";
 import { AnnotationComposer } from "../browser/AnnotationComposer";
 import type { AnnotationTarget } from "../browser/BrowserPanel";
 import { commandKey } from "../chat/Keys";
+import { useComeBack } from "../Kept";
 import { AssetsView } from "./AssetsView";
 import { connected, EngineConnect } from "./EngineConnect";
 import { ExportSheet } from "./ExportSheet";
-import { markedPicture, pngFrom, TuneSheet, themeColor } from "./GameTell";
+import { markedPicture, pngFrom, TuneSheet } from "./GameTell";
 
 /** A box in the stage's own pixels: where a note is put beside. */
 interface Anchor {
@@ -93,6 +97,8 @@ function useSize(element: RefObject<HTMLElement | null>): { width: number; heigh
     const node = element.current;
     if (!node) return;
     const measure = () => {
+      // Behind Settings it measures nothing, and its notes would stand elsewhere as it shows again.
+      if (!laidOut(node)) return;
       const box = node.getBoundingClientRect();
       setSize((now) =>
         now.width === box.width && now.height === box.height
@@ -154,7 +160,7 @@ function useLingering(value: string | null, ms: number): { shown: boolean; last:
  * Getting Godot, turning Game on for a chat, a window of the game's own and Godot's editor are
  * the person's, here and nowhere else.
  */
-export function GamePanel({
+export const GamePanel = steady(function GamePanel({
   chatId,
   store,
   narrow,
@@ -220,6 +226,8 @@ export function GamePanel({
   const shown = useRef<HTMLCanvasElement | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const stageSize = useSize(stage);
+  const onAssets = view === "assets" && Boolean(game?.project);
+  useComeBack(stage, !onAssets);
   const fail = useCallback((error: unknown) => setProblem(errorMessage(error)), []);
   const doing = useLingering(game?.agent ?? null, AGENT_LINGER_MS);
   // Opening the pane looks for Godot again, and at what the chat's folder holds now.
@@ -336,7 +344,7 @@ export function GamePanel({
             shown.current,
             areaOf(picked.node),
             game.width,
-            themeColor("--g-volt", "rgb(59, 130, 246)"),
+            lookColor("volt"),
           );
         message = pointText(
           text,
@@ -348,7 +356,7 @@ export function GamePanel({
         if (pictured) image = await pngFrom(recent.picture);
         message = recentText(text, recent, name, image !== null);
       } else return;
-      const why = await (how === "send" ? annotation.send : annotation.add)(message, image);
+      const why = await (how === "send" ? annotation.onSend : annotation.onAdd)(message, image);
       if (why) {
         setNoteError(why);
         return;
@@ -364,7 +372,7 @@ export function GamePanel({
   };
   const keepTuned = async (tunables: GameTunables, changes: ReturnType<typeof turned>) => {
     if (!annotation) return "This chat cannot take a message now.";
-    const why = await annotation.send(keepText(tunables, changes, name), null);
+    const why = await annotation.onSend(keepText(tunables, changes, name), null);
     if (!why) setNotice(`Sent to ${agentName}.`);
     return why;
   };
@@ -514,14 +522,10 @@ export function GamePanel({
           agentName={agentName}
           wanted={wantedAsset}
           onWantedShown={assetShown}
-          onAdd={annotation ? (text) => annotation.add(text, null) : undefined}
+          onAdd={annotation ? (text) => annotation.onAdd(text, null) : undefined}
         />
       ) : null}
-      <div
-        className="ui-pane-stage game-stage"
-        ref={stage}
-        hidden={view === "assets" && Boolean(game?.project)}
-      >
+      <div className="ui-pane-stage game-stage" ref={stage} hidden={onAssets}>
         {status === null || game === null ? null : (
           <Stage
             chatId={chatId}
@@ -648,7 +652,7 @@ export function GamePanel({
       ) : null}
     </aside>
   );
-}
+});
 
 /** What fills the pane: the game's picture, or the words for where things stand. */
 function Stage({
@@ -716,7 +720,7 @@ function Stage({
     );
   if (project === null)
     return (
-      <div className="ui-pane-message" data-testid="game-none" data-boil-host="">
+      <div className="ui-pane-message" data-testid="game-none">
         <GameDrawing />
         <h2>No game here yet</h2>
         <p>

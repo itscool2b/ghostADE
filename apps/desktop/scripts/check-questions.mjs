@@ -162,11 +162,16 @@ async function requestsWhole(page, url, out, engine, theme) {
   );
   await page.screenshot({ path: resolve(out, `${engine}-${theme}-request.png`) });
 
-  // The command's own backticks stay in it.
+  // The command's own backticks stay in it, and what the title says is not said again under it.
   await open("terminal");
   assert.equal(await title.textContent(), `Run ${command("terminal")}`);
   assert.equal(await title.locator("code").textContent(), command("terminal"));
-  assert.equal((await rows())[0][1], command("terminal"));
+  assert.deepEqual(
+    (await rows()).map(([, text]) => text),
+    Object.entries(REQUESTS.terminal.raw_input)
+      .filter(([name]) => name !== "command")
+      .map(([, text]) => String(text)),
+  );
 
   await open("windows");
   assert.equal(await title.textContent(), "Run this command");
@@ -230,9 +235,10 @@ async function requestsWhole(page, url, out, engine, theme) {
     ["dangerouslyDisableSandbox", "true"],
   ]);
 
+  // A sign nobody can see is written out where the command is said, and that is the title.
   await open("hidden");
   assert.equal(await title.textContent(), "Run cat notes-<U+202E>txt.sh");
-  assert.deepEqual(await rows(), [["command", "cat notes-<U+202E>txt.sh"]]);
+  assert.deepEqual(await rows(), []);
 
   await open("cut");
   await card.getByText("Only the beginning is shown here, of 48,213 bytes in all.").waitFor();
@@ -322,8 +328,7 @@ async function requestsAnswered(page, url, out, engine, theme) {
       const left = (part) => part.getBoundingClientRect().left;
       const row = [...document.querySelectorAll(".chat-tool-group-toggle")].at(-1);
       return [
-        left(node.querySelector(".chat-settled-icon")) -
-          left(row.querySelector(".chat-tool-group-kinds svg")),
+        left(node.querySelector(".chat-tool-icon")) - left(row.querySelector(".chat-tool-icon")),
         left(node.querySelector(".chat-settled-words")) -
           left(row.querySelector(".chat-tool-label")),
       ];
@@ -365,8 +370,8 @@ async function requestsAnswered(page, url, out, engine, theme) {
   await settled(page);
   assert.equal(await room(), 0, "an answer is still cut once it is open");
   assert.equal(
-    await rule.getByTestId("permission-title").evaluate((title) => getComputedStyle(title).opacity),
-    "0",
+    await rule.getByTestId("permission-title").isVisible(),
+    false,
     "what it was for is said twice",
   );
   assert.equal(await rule.locator(".chat-block-title").textContent(), REQUESTS.rule.title);
@@ -598,7 +603,7 @@ async function questionsIn(theme, browser, url, out, engine) {
     const next = question.getByRole("button", { name: "Next", exact: true });
     const back = question.getByRole("button", { name: "Back", exact: true });
     const freeText = question.getByTestId("question-free-text");
-    assert.equal(await question.getByTestId("question-group").count(), 1);
+    await question.getByTestId("question-group").waitFor();
     assert.equal(await next.isDisabled(), true);
     await radio.check();
     await next.focus();

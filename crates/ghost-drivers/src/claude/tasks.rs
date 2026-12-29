@@ -452,7 +452,7 @@ fn task_id(frame: &Value) -> Option<String> {
 }
 
 /// `local_agent` (and Claude's other agent kinds) is a subagent, `local_bash` a command.
-fn kind(frame: &Value) -> TaskKind {
+pub(super) fn kind(frame: &Value) -> TaskKind {
     match string(frame, "task_type").unwrap_or_default() {
         "local_agent" | "remote_agent" | "in_process_teammate" => TaskKind::Agent,
         "local_bash" => TaskKind::Command,

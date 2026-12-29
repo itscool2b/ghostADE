@@ -41,11 +41,11 @@ export function InfoCard({
             <span className="muted">Unavailable</span>
           )}
         </dd>
-        <dt>Database</dt>
+        <dt>Saved data</dt>
         <dd>
           {info.db ? (
             <>
-              Schema v{info.db.schema_version}{" "}
+              Version {info.db.schema_version}{" "}
               <span className="muted">{outcomeLabel(info.db.outcome)}</span>{" "}
               <span className="muted" data-testid="db-timings">
                 {startupTimings(info.db)}

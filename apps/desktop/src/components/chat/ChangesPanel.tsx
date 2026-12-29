@@ -11,7 +11,7 @@ import type {
 } from "../../bindings";
 import type { AgentAccountsApi } from "../../lib/agentAccounts";
 import type { ChangesTransport } from "../../lib/changes";
-import type { ChatState } from "../../lib/chat/chatStore";
+import type { ChatStore } from "../../lib/chat/chatStore";
 import {
   afterHunkRevert,
   type CommentsChange,
@@ -19,11 +19,14 @@ import {
   reviewMessage,
   reviewRequest,
 } from "../../lib/chat/review";
-import { hasProcess, type Transcript } from "../../lib/chat/transcript";
+import { hasProcess } from "../../lib/chat/transcript";
+import { useTurnChoices } from "../../lib/chat/turnChoices";
 import type { ComposerTransport } from "../../lib/composer";
+import { markEdges } from "../../lib/edges";
 import { errorMessage } from "../../lib/errors";
-import { cutAt } from "../../lib/format";
 import { useLasting } from "../../lib/hooks";
+import { keep } from "../../lib/same";
+import { steady } from "../../lib/steady";
 import { ChangesDrawing } from "../art/Drawings";
 import { Select } from "../Select";
 import { ContextContents, type ContextTab } from "./ContextContents";
@@ -50,17 +53,23 @@ export interface RewindRequest {
   readonly nonce: number;
 }
 
-export function ChangesPanel({
+/**
+ * What the agent changed, beside the chat. It stands open while the agent writes, so it takes the
+ * chat's store and not its state: the parts that show the state read it themselves, and a diff of
+ * two thousand lines is not drawn again with every word of an answer.
+ */
+export const ChangesPanel = steady(function ChangesPanel({
   chatId,
   api,
   status,
-  transcript,
   onClose,
   onStop,
-  state,
+  store,
   composer,
   accounts,
   agent,
+  agentName,
+  canRewind,
   rewind = null,
   onEditFrom,
   comments = [],
@@ -71,14 +80,16 @@ export function ChangesPanel({
   readonly chatId: string;
   readonly api: ChangesTransport;
   readonly status: SessionStatus;
-  readonly transcript: Transcript;
   readonly onClose: () => void;
   readonly onStop: () => void;
-  readonly state: ChatState;
+  readonly store: ChatStore;
   readonly composer?: ComposerTransport;
   /** The added accounts, so Session names the account the chat is on. */
   readonly accounts?: AgentAccountsApi;
   readonly agent: AgentEntry | null;
+  readonly agentName: string;
+  /** The agent keeps files as they were by itself, and puts them back (Claude's file rewind). */
+  readonly canRewind: boolean;
   /** Compares with the files before this turn and selects every change, for one Review revert. */
   readonly rewind?: RewindRequest | null;
   /** Continues the conversation from a turn: its Edit, as a rewind's last step. */
@@ -196,6 +207,9 @@ export function ChangesPanel({
   }, [api, chatId, scope, status, revision]);
 
   const checkpoint = snapshot?.checkpoint;
+  // It reads again at every change of the agent's status, mostly at once: the button only rests when
+  // a read takes long.
+  const reading = useLasting(busy);
   // The file that was open stays until the next one is in, unless that takes long.
   const opening = useLasting(path !== null && diff?.path !== path && error === null);
   useEffect(() => {
@@ -207,7 +221,7 @@ export function ChangesPanel({
     void api
       .diff(chatId, checkpoint.id, path)
       .then((value) => {
-        if (!stale) setDiff(value);
+        if (!stale) setDiff((shown) => (shown ? keep(shown, value) : value));
       })
       .catch((error) => {
         if (stale) return;
@@ -290,13 +304,7 @@ export function ChangesPanel({
   };
   // Without Ghost's checkpoint for the turn, an agent that keeps its own restores what its
   // edit tools changed. Its preview changes nothing; the session must be live and idle.
-  const agentName = agent?.name ?? state.chat?.agent_name ?? "The agent";
-  const native =
-    scope !== "" &&
-    snapshot !== null &&
-    !snapshot.checkpoint &&
-    live &&
-    state.lists?.capabilities?.rewind === true;
+  const native = scope !== "" && snapshot !== null && !snapshot.checkpoint && live && canRewind;
   useEffect(() => {
     void revision;
     let stale = false;
@@ -381,21 +389,7 @@ export function ChangesPanel({
     : native
       ? (nativePreview?.files ?? [])
       : [];
-  const turns = transcript.segments
-    .flatMap((segment) => {
-      if (!segment.turnId) return [];
-      const prompt = segment.itemKeys
-        .map((key) => transcript.items.get(key))
-        .find((item) => item?.kind === "user");
-      return [
-        {
-          id: segment.turnId,
-          label: prompt?.kind === "user" ? cutAt(prompt.text, 70) : "Earlier turn",
-          text: prompt?.kind === "user" ? prompt.text : "",
-        },
-      ];
-    })
-    .reverse();
+  const turns = useTurnChoices(store);
 
   return (
     <aside
@@ -484,7 +478,7 @@ export function ChangesPanel({
           className="g-button g-button-ghost g-button-icon g-button-28"
           title="Refresh changes"
           aria-label="Refresh changes"
-          disabled={busy || acting}
+          disabled={reading || acting}
           onClick={() => setRevision((value) => value + 1)}
         >
           <RefreshCw size={16} />
@@ -508,7 +502,7 @@ export function ChangesPanel({
         {tab !== "Changes" ? (
           <ContextContents
             tab={tab}
-            state={state}
+            store={store}
             api={composer}
             accounts={accounts}
             agent={agent}
@@ -539,7 +533,10 @@ export function ChangesPanel({
                 ))}
               </Select>
             </label>
-            <div className="changes-panel-scroll">
+            <div
+              className="changes-panel-scroll"
+              onScroll={(event) => markEdges(event.currentTarget, null)}
+            >
               {busy && !snapshot ? (
                 <p className="changes-empty g-slow" role="status">
                   Reading changes…
@@ -595,8 +592,8 @@ export function ChangesPanel({
                   ) : null}
                 </section>
               ) : null}
-              {!busy && checkpoint && snapshot?.files.length === 0 ? (
-                <div className="changes-empty changes-none" data-boil-host="">
+              {checkpoint && snapshot?.files.length === 0 ? (
+                <div className="changes-empty changes-none">
                   <ChangesDrawing />
                   <p>
                     No file changes since this checkpoint.
@@ -990,4 +987,4 @@ export function ChangesPanel({
       ) : null}
     </aside>
   );
-}
+});

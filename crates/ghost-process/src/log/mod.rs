@@ -36,6 +36,7 @@
 mod bundle;
 mod redact;
 mod retention;
+mod rotating;
 mod writer;
 
 use std::collections::HashSet;
@@ -49,6 +50,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
 pub use redact::Redactor;
+pub use rotating::RotatingFile;
 
 /// Size limits of one spawn's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

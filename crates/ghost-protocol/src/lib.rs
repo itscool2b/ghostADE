@@ -203,14 +203,16 @@ impl GhostEvent {
     /// Whether the event is stored as a history row. `in_turn`: the event is tagged with a turn.
     ///
     /// Live state belongs in snapshots, so `SessionUpdated`, `PromptLifecycle` and `LimitsUpdated`
-    /// are never stored, and `UsageUpdated` only inside a turn. Everything else is, including agent
-    /// output that arrives outside any turn.
+    /// are never stored, and `UsageUpdated` only inside a turn. A tool's partial update is not
+    /// either ([`ToolUpdate::partial`]). Everything else is, including agent output that arrives
+    /// outside any turn.
     pub fn is_stored(&self, in_turn: bool) -> bool {
         match self {
             GhostEvent::SessionUpdated(_)
             | GhostEvent::PromptLifecycle { .. }
             | GhostEvent::LimitsUpdated { .. } => false,
             GhostEvent::UsageUpdated(_) => in_turn,
+            GhostEvent::ToolUpdate(update) => !update.partial,
             GhostEvent::TurnStarted { .. }
             | GhostEvent::TurnEnded { .. }
             | GhostEvent::UserMessageDelta { .. }
@@ -220,7 +222,6 @@ impl GhostEvent {
             | GhostEvent::ThoughtDelta { .. }
             | GhostEvent::ThoughtCompleted { .. }
             | GhostEvent::ToolCall(_)
-            | GhostEvent::ToolUpdate(_)
             | GhostEvent::PermissionRequested(_)
             | GhostEvent::PermissionResolved { .. }
             | GhostEvent::UiRequest(_)
@@ -326,7 +327,7 @@ pub struct ToolCall {
 
 /// Progress or result for a previously announced [`ToolCall`]. Mirrors ACP's update: `None` keeps a
 /// field; `content: Some(v)` replaces the content, and `Some([])` clears it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ToolUpdate {
     pub tool_call_id: String,
     pub status: Option<ToolStatus>,
@@ -339,6 +340,12 @@ pub struct ToolUpdate {
     pub content: Option<Vec<ToolContent>>,
     /// As on [`ToolCall`].
     pub truncated: Option<Truncation>,
+    /// A step on the way: shown as it comes and never stored, since a later update of the tool that
+    /// is stored says all of it again. Written only when true, so every other update reads as it did
+    /// before there was this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub partial: bool,
 }
 
 lenient_enum! {
@@ -1619,11 +1626,8 @@ mod tests {
             GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: "tc".into(),
                 status: Some(ToolStatus::Completed),
-                title: None,
                 kind: Some(ToolKind::SwitchMode),
                 locations: Some(Vec::new()),
-                raw_input: None,
-                tool_name: None,
                 content: Some(vec![
                     ToolContent::Text {
                         text: "ok".into(),
@@ -1641,18 +1645,15 @@ mod tests {
                         truncated: truncation(),
                     },
                 ]),
-                truncated: None,
+                ..ToolUpdate::default()
             }),
             GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: "tc".into(),
-                status: None,
                 title: Some("Read".into()),
-                kind: None,
-                locations: None,
                 raw_input: Some(json!(["argv", 1])),
                 tool_name: Some("Read".into()),
                 content: Some(Vec::new()),
-                truncated: None,
+                ..ToolUpdate::default()
             }),
             GhostEvent::PermissionRequested(PermissionRequest {
                 request_id: "p".into(),
@@ -1869,6 +1870,34 @@ mod tests {
             assert_eq!(event.is_stored(true), in_turn, "{event:?} in a turn");
             assert_eq!(event.is_stored(false), outside, "{event:?} outside a turn");
         }
+        let on_the_way = GhostEvent::ToolUpdate(ToolUpdate {
+            tool_call_id: "t".into(),
+            partial: true,
+            ..ToolUpdate::default()
+        });
+        assert!(!on_the_way.is_stored(true) && !on_the_way.is_stored(false));
+    }
+
+    /// Readers from before there was `partial` meet it only where it says something.
+    #[test]
+    fn an_update_says_that_it_is_partial_only_when_it_is() {
+        let update = |partial| ToolUpdate {
+            tool_call_id: "t".into(),
+            partial,
+            ..ToolUpdate::default()
+        };
+        let whole = serde_json::to_value(update(false)).expect("serialize");
+        assert!(whole.get("partial").is_none(), "{whole}");
+        assert_eq!(
+            serde_json::from_value::<ToolUpdate>(whole).expect("read"),
+            update(false)
+        );
+        let partial = serde_json::to_value(update(true)).expect("serialize");
+        assert_eq!(partial["partial"], true);
+        assert_eq!(
+            serde_json::from_value::<ToolUpdate>(partial).expect("read"),
+            update(true)
+        );
     }
 
     #[test]

@@ -39,7 +39,8 @@
  * And in the app's and the shared primitives' components, on a raw colour in an inline style.
  *
  * In all of them it fails on a pseudo-element inside :is(), :where(), :not() or :has(), which the
- * browser leaves out silently, and on what Windows' high contrast leaves unsaid, which draws neither
+ * browser leaves out silently, on what a container's height takes off the page with display: none,
+ * whose entrances then play again in every layout, and on what Windows' high contrast leaves unsaid, which draws neither
  * our shadows nor our fills: a part that takes its focus ring away and gives it none, an edge that
  * is only a shadow, a choice that is only a fill, a mark filled with an ink, a tone that has no shape
  * and words on a fill that keep no ink of their own.
@@ -79,6 +80,22 @@ import { fileURLToPath } from "node:url";
  */
 export const ALLOWLIST = [
   {
+    file: "chat.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-accent-line)",
+    reason:
+      "Find's own mark: the sheet lies over the found words in a WebKit without highlights, so they have to be read through it.",
+  },
+  {
+    file: "components/browser/browser.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-accent-line)",
+    reason: "What Annotate picked in the page: its pane of light, which the page is seen through.",
+  },
+  {
+    file: "components/game/game.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-volt)",
+    reason: "What a pick would take in the game: a pane of light over it, as in the browser.",
+  },
+  {
     file: "components/chat/canvas.css",
     fragment: "font-size: var(--canvas-editor-size)",
     reason:
@@ -94,6 +111,12 @@ export const ALLOWLIST = [
     file: "components/setup/setup.css",
     fragment: "0.01ms !important",
     reason: "The app's reduced-motion switch ends every animation at once and still fires its end.",
+  },
+  {
+    file: "apps/web/app/styles/features.css",
+    fragment: "font-size: 0",
+    reason:
+      "Words a small picture leaves out: they take no room and keep their box, so their row does not arrive again at every change of height.",
   },
   {
     file: "dev/glass-preview.css",
@@ -218,18 +241,9 @@ export const ALLOWLIST = [
   },
   {
     file: "shell.css",
-    fragment: ".chat-main:has(.changes-panel) .chat-conversation",
-    reason: "The chat beside its changes is one pane in two pieces: .chat-main draws their edge.",
-  },
-  {
-    file: "shell.css",
-    fragment: ".chat-main:has(.ui-pane:not([data-full])) .chat-conversation",
-    reason: "The chat beside a tool's pane is one pane in two pieces: .chat-main draws their edge.",
-  },
-  {
-    file: "shell.css",
-    fragment: ".chat-nav-create",
-    reason: "New chat is a .g-button, whose clear border high contrast draws.",
+    fragment: ".chat-main:is(:has(.changes-panel), :has(.ui-pane:not([data-full])))",
+    reason:
+      "The line is a pane's edge, not a ring: beside another pane it is drawn round the chat alone, by .chat-view::before.",
   },
   {
     file: "styles/chat-images.css",
@@ -240,11 +254,6 @@ export const ALLOWLIST = [
     file: "motion.css",
     fragment: ".ui-pulse::after",
     reason: "Never drawn: the dot stands still, so the ring round it stays clear.",
-  },
-  {
-    file: "packages/ui/src/graphite/graphite.css",
-    fragment: ".g-dialog",
-    reason: "Its ::after lies over everything in it and wears the line.",
   },
   {
     file: "packages/ui/src/graphite/graphite.css",
@@ -274,16 +283,6 @@ export const ALLOWLIST = [
     reason:
       "The light that walks round a loader: what failed has stopped, and has a mark of its own.",
   },
-  {
-    file: "components/settings/settings.css",
-    fragment: ".theme-stage-pane",
-    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
-  },
-  {
-    file: "components/settings/settings.css",
-    fragment: ".theme-stage-box",
-    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
-  },
 ];
 
 const SPACING = /^(?:margin|padding)(?:-[a-z-]+)?$|^(?:row-|column-)?gap$/;
@@ -296,7 +295,6 @@ const WEIGHTS = new Set(["inherit"]);
 /** The files that define the palette and the shadows: raw values belong here and nowhere else. */
 export const TOKEN_FILES = new Set([
   "packages/ui/src/graphite/tokens.css",
-  "packages/ui/src/graphite/themes.css",
   "apps/desktop/src/ui-tokens.css",
 ]);
 
@@ -305,6 +303,16 @@ const COLOUR_PROPERTY =
   /^(?:color|background(?:-color)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?(?:-color)?|outline(?:-color)?|fill|stroke|caret-color|accent-color|text-decoration(?:-color)?|column-rule(?:-color)?|box-shadow|text-shadow)$/;
 const NAMED_COLOUR =
   /(?<![\w-])(?:white|black|red|green|blue|gray|grey|silver|orange|yellow|purple|pink|navy|teal)(?![\w-])/i;
+/**
+ * A mix that holds one of the tokens with a hue: the ghost's blue, or what says how something
+ * stands. As a ground it is the pale tint the app was full of until Ghost had two looks and plain
+ * greys (owner, 28 December 2026).
+ */
+const TINTED =
+  /color-mix\((?:[^()]|\([^()]*\))*var\(--g-(?:ghost|accent|volt|focus|heat|green|red|warning)(?:-[a-z]+)?\)/i;
+const GROUND = /^background(?:-color|-image)?$/;
+/** Corners in per cent: a circle, and an app's own mark, which keeps its shape at any size. */
+const ROUND = new Set([22, 50]);
 const SHADOW_TOKEN = /^var\(--(?:g-shadow[\w-]*|ui-[\w-]*shadow[\w-]*)\)$/;
 const CONTROL_HEIGHT =
   /^(?:var\(--g-(?:control-sm|control|control-lg|row|button-h)\)|auto|none|inherit|0|100%|fit-content)$/;
@@ -407,22 +415,31 @@ function subjectsOf(selector) {
   });
 }
 
-/** A selector's compounds, and what joins them left out: "a > b:is(c d)" is "a" and "b:is(c d)". */
-function compoundsOf(selector) {
-  const compounds = [];
+/** A selector's compounds, each with what joins it to the one before: "a > b:is(c d)" is "a", then "b:is(c d)" by ">". */
+function stepsOf(selector) {
+  const steps = [];
   let depth = 0;
   let current = "";
+  let by = "";
+  const push = () => {
+    if (current) steps.push({ by: by.trim(), compound: current });
+    if (current) by = "";
+    current = "";
+  };
   for (const character of selector) {
     if (character === "(" || character === "[") depth++;
     if (character === ")" || character === "]") depth--;
     if (depth === 0 && /[\s>+~]/.test(character)) {
-      compounds.push(current);
-      current = "";
+      push();
+      by += character;
     } else current += character;
   }
-  compounds.push(current);
-  return compounds.filter(Boolean);
+  push();
+  return steps;
 }
+
+/** The same without what joins them. */
+const compoundsOf = (selector) => stepsOf(selector).map(({ compound }) => compound);
 
 /** Whether what a compound can be is few things: it names a class, an id or an attribute. */
 function named(compound) {
@@ -481,6 +498,28 @@ export function asksPage(selector) {
 }
 
 /**
+ * The selectors in a list for what follows something and names neither: `.rows > * + *`, `li + li`.
+ * Chromium keeps one list of what a part that comes or goes may restyle, for all such rules together,
+ * and it is good for everything beside that part and in it. A tag puts every part of its kind on the
+ * list, a `*` simply everything: each row that came to a long chat or left it had some 1,300 parts
+ * styled anew, 5 ms of work (December 2026). `.rows > :where(:not(:first-child))` means the same and
+ * asks each part only about itself. A class, an attribute or a state on either side is enough.
+ */
+export function restylesAfter(selector) {
+  const told = (compound) =>
+    named(compound) || /(?<!:):[a-z]/.test(turned(compound, () => "").replace(/::[\w-]+/g, ""));
+  const wide = (one) => {
+    const steps = stepsOf(one);
+    return steps.some(
+      ({ by, compound }, at) =>
+        (at > 0 && /[+~]/.test(by) && !told(compound) && !told(steps[at - 1].compound)) ||
+        bracketsOf(compound).some(({ kind, choices }) => kind !== "has" && choices.some(wide)),
+    );
+  };
+  return splitTop(selector).filter(wide);
+}
+
+/**
  * The selectors in a list that give the root a selection or a highlight of its own, as a bare
  * `::selection` does. Chromium then styles the whole page as a view transition begins, and again as
  * it ends: the window stood still for them before it turned to another look (December 2026).
@@ -493,6 +532,30 @@ export function highlightsRoot(selector) {
         one,
       ),
   );
+}
+
+/** Where a rule for every element is right: the engines that hand nothing down, and high contrast. */
+const ASKS_EACH =
+  /^@supports not selector\(::scroll-button\(\*\)\)$|\(forced-colors\s*:\s*active\)/;
+
+/**
+ * The selectors in a list that name what is marked for every element in a part, as
+ * `.chat ::selection` does. Chromium then works out a second style for each of them whenever it styles
+ * them: a chat that opened styled 710 elements instead of 261 (December 2026). It hands a highlight's
+ * colours down by itself, so there the part alone is enough: `.chat::selection`. The other engines
+ * look only at what is marked, so for them the rule for every element stands in
+ * `@supports not selector(::scroll-button(*))`.
+ */
+export function highlightsAll(selector) {
+  return splitTop(selector).filter((one) => {
+    const compounds = compoundsOf(one);
+    return (
+      compounds.length > 1 &&
+      /^\*?::(?:selection|highlight\(|target-text|spelling-error|grammar-error)/.test(
+        compounds.at(-1) ?? "",
+      )
+    );
+  });
 }
 
 /**
@@ -535,6 +598,10 @@ function themeProblems(property, value, selector) {
     NAMED_COLOUR.test(bare)
   )
     problems.push("named colour; use a --g-* colour token");
+  if (GROUND.test(property) && TINTED.test(value))
+    problems.push(
+      "a tinted ground; a fill is a plain grey (var(--g-card), var(--g-glass-control), var(--g-chosen)), and a colour stands by itself: a dot, a word, a line",
+    );
   if (property === "box-shadow") {
     for (const layer of splitTop(value)) {
       if (/^(?:none|inherit|initial|unset)$/.test(layer) || SHADOW_TOKEN.test(layer)) continue;
@@ -744,6 +811,10 @@ function problemsIn(property, value) {
       if (Number(number) === 0) continue;
       problems.push(`${number}${unit} radius; use a --g-radius-* token`);
     }
+    for (const [, number] of bare.matchAll(/(?<![\w-])(\d*\.?\d+)%/g)) {
+      if (Number(number) === 0 || ROUND.has(Number(number))) continue;
+      problems.push(`${number}% radius; use a --g-radius-* token, or 50% for a circle`);
+    }
   }
   if (property === "font-size" && !/^(?:inherit|var\(--g-[\w-]+\))$/.test(value.trim())) {
     problems.push(`font-size ${value.trim()}; use a --g-text-* token`);
@@ -937,13 +1008,21 @@ function stylesheets(dir) {
   return out.sort();
 }
 
-/** Every rule of a stylesheet, judged by its selector: `judge` gives the selectors at fault and why. */
+/**
+ * Every rule of a stylesheet, judged by its selector: `judge` gives the selectors at fault and why. It
+ * is told what the rule stands in, `@media` and the like.
+ */
 function lintSelectors(css, file, judge) {
   const text = stripComments(css);
-  return blocksOf(text)
+  const blocks = blocksOf(text);
+  const around = (at) =>
+    blocks
+      .filter(({ open, close, prelude }) => prelude.startsWith("@") && open < at && at < close)
+      .map(({ prelude }) => prelude.replace(/\s+/g, " "));
+  return blocks
     .filter(({ prelude }) => !prelude.startsWith("@"))
     .flatMap(({ open, prelude }) =>
-      judge(prelude).map(([selector, problem]) => ({
+      judge(prelude, around(open)).map(([selector, problem]) => ({
         file,
         line: text.slice(0, open).split("\n").length,
         declaration: selector.replace(/\s+/g, " "),
@@ -964,7 +1043,7 @@ export function lintAsking(css, file) {
 
 /** The rules of one stylesheet that have Chromium style the whole page for something small. */
 export function lintWide(css, file) {
-  return lintSelectors(css, file, (list) => [
+  return lintSelectors(css, file, (list, around) => [
     ...wideAfterHas(list).map((selector) => [
       selector,
       "a :has() before a last part that names no class",
@@ -972,6 +1051,16 @@ export function lintWide(css, file) {
     ...highlightsRoot(list).map((selector) => [
       selector,
       "a selection or a highlight that is the root's too",
+    ]),
+    ...(around.some((condition) => ASKS_EACH.test(condition)) ? [] : highlightsAll(list)).map(
+      (selector) => [
+        selector,
+        "a selection or a highlight for every element, and not for the part",
+      ],
+    ),
+    ...restylesAfter(list).map((selector) => [
+      selector,
+      "what follows something, and neither is named",
     ]),
   ]);
 }
@@ -984,6 +1073,33 @@ export function lintUnreached(css, file) {
       "a pseudo-element inside :is(), :where(), :not() or :has()",
     ]),
   );
+}
+
+/** An at-rule that asks how high its container is. */
+const BY_HEIGHT =
+  /^@container\b.*(?<![\w-])(?:(?:min-|max-)?(?:height|block-size)|aspect-ratio|orientation)\b/is;
+
+/**
+ * What a container's height takes off the page. Chromium lays a column out twice, first with no height
+ * of its own, so for a moment in every layout each such rule applies: what display: none hides then
+ * loses its box and gets it back, and every entrance in it plays again. The empty chat's drawing
+ * started over with each dictated word that way (owner, 28 December 2026: it "just keeps spamming
+ * itself"), and with it the marks of the chats at work in the folded sidebar. What keeps a box plays on.
+ */
+export function lintReplayed(css, file) {
+  const text = stripComments(css);
+  return blocksOf(text)
+    .filter(({ prelude }) => BY_HEIGHT.test(prelude))
+    .flatMap(({ open, close }) =>
+      [...text.slice(open, close).matchAll(/(?<=[{;]\s*)display\s*:\s*none\b/gi)].map(
+        ({ 0: declaration, index }) => ({
+          file,
+          line: text.slice(0, open + index).split("\n").length,
+          declaration,
+          problem: "a container's height takes this off the page, so its entrances play again",
+        }),
+      ),
+    );
 }
 
 /*
@@ -1141,7 +1257,7 @@ const DRAWN = new Set([
 /** A layer of a shadow that is an edge: a ring, or a line along one side. */
 const EDGE = /^(?:inset )?(?:0 0 0 [\d.]+px|(?:0 -?[\d.]+px|-?[\d.]+px 0)(?: 0){0,2}) (?!-?[\d.])/;
 /** An edge in the colour behind the part only cuts it out, a highlight is none, a pane has its line. */
-const NO_EDGE = /var\(--(?:g-(?:window|bg|glass-highlight)|ui-pane-(?:fill|rim[\w-]*))\)/;
+const NO_EDGE = /var\(--(?:g-(?:window|bg)|ui-pane-(?:fill|rim[\w-]*))\)/;
 /** The inks and the tones, which high contrast takes from an element's fill (tokens.css, its end). */
 const INKED =
   /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-(?:fg-\d|volt|green|warning|red)\)\s*(?:;|$)/;
@@ -1362,6 +1478,10 @@ export const lintWideIn = (root) => [
   ...lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintAsking),
 ];
 
+/** What a container's height takes off the page, in the app, the shared primitives and the website. */
+export const lintReplayedIn = (root) =>
+  lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintReplayed);
+
 /** What reaches nothing, in the app, the shared primitives and the website. */
 export const lintUnreachedIn = (root) =>
   lintRulesIn(root, ["apps/desktop/src", "packages/ui/src", "apps/web/app"], lintUnreached);
@@ -1493,7 +1613,10 @@ export function lintUndefined(css, file, defined) {
  *   grey band on white. It ends in 1% of itself instead. A mask has no colour, so its fades may;
  * - a balanced text with a box among its words, a link or a button, gets a line too many in 18. In
  *   the app any line may have one, so it says `var(--g-balance)`, which knows; the website's pages
- *   are written by hand, and its suite measures them.
+ *   are written by hand, and its suite measures them;
+ * - `user-select` is read and does nothing in any WebKit yet: it goes by `-webkit-user-select`. The
+ *   build writes that name too, but the checks look at pages that are not built. There no word of a
+ *   chat could be selected, and a Mac paints no mark of Find on such words either.
  */
 const MIXED_INK = /color-mix\([^;{}]*\bcurrentcolor\b/i;
 const ROUNDED = /\bround\((?!\s*[\d.]+\s*\*\s*var\(--pt\)\s*,)/i;
@@ -1501,6 +1624,7 @@ const MIX = /color-mix\((?:[^()]|\([^()]*\))*\)/gi;
 const FADED = /^(?!-?[\w-]*mask)[^:]+:.*gradient\((?:.*,)?\s*transparent\s*[,)]/is;
 const SINCE_18_2 = /^@supports[^{]*\(\s*scrollbar-width\s*:\s*thin\s*\)/i;
 const BALANCED = /^text-wrap(?:-style)?\s*:\s*balance\b/i;
+const SELECTS = /^user-select\s*:\s*([a-z]+)/i;
 
 /** The declarations of one stylesheet that an older WebKit cannot take. */
 export function lintOlder(css, file) {
@@ -1514,6 +1638,15 @@ export function lintOlder(css, file) {
       blocks.some(
         ({ open, close, prelude }) => open < index && index < close && SINCE_18_2.test(prelude),
       );
+    /** Whether the rule it stands in says the same under WebKit's own name. */
+    const named = (value) => {
+      const around = blocks.filter(({ open, close }) => open < index && index < close);
+      const rule = around.reduce((inner, block) => (block.open > inner.open ? block : inner));
+      return new RegExp(`-webkit-user-select\\s*:\\s*${value}\\b`, "i").test(
+        text.slice(rule.open, rule.close),
+      );
+    };
+    const [, selects] = SELECTS.exec(declaration) ?? [];
     const problems = [
       ...(MIXED_INK.test(declaration)
         ? ["a mix of currentColor ends the page in WebKit 16.4"]
@@ -1526,6 +1659,9 @@ export function lintOlder(css, file) {
         : []),
       ...(BALANCED.test(declaration) && !file.startsWith("apps/web/")
         ? ["a balanced text with a link in it is a line too high in WebKit 18: var(--g-balance)"]
+        : []),
+      ...(selects && !named(selects)
+        ? [`WebKit goes by its own name: -webkit-user-select: ${selects} stands beside it`]
         : []),
     ];
     for (const problem of problems)
@@ -1618,7 +1754,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight says what it is in (:where(.g-root) ::selection).`,
+        `${wide.length} rule(s) have Chromium style the page again for a part of it. After a :has(), let the component that knows the state write it on the element, name the last part's class, or put the :has() in the last part itself (.row > :where(svg:has(~ .g-button))). A selection or a highlight is given to the part that holds the words (.chat-transcript::highlight(found)), and to every element in it only under @supports not selector(::scroll-button(*)). What stands between a part's children is asked of each child (.rows > :where(:not(:first-child))), not of what comes after it (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }
@@ -1676,7 +1812,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
       }
       console.error(
-        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, and end a fade in 1% of its own colour (docs/developing-in-ghost.md, "Older engines").`,
+        `${older.length} declaration(s) break an older WebKit. Mix the ink's own token instead of currentColor, give round() a plain measure beside it, end a fade in 1% of its own colour, and write -webkit-user-select beside user-select (docs/developing-in-ghost.md, "Older engines").`,
+      );
+      process.exitCode = 1;
+    }
+    const replayed = lintReplayedIn(root);
+    if (replayed.length === 0) {
+      console.log("Nothing a container's height hides plays its entrance again.");
+    } else {
+      for (const { file, line, declaration, problem } of replayed) {
+        console.error(`${file}:${line}: ${problem}\n    ${declaration}`);
+      }
+      console.error(
+        `${replayed.length} part(s) start over whenever anything beside them changes. Leave them a box: position: absolute; height: 0; overflow: hidden; visibility: hidden (docs/developing-in-ghost.md, "Looks").`,
       );
       process.exitCode = 1;
     }

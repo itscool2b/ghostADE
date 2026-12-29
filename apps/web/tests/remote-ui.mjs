@@ -146,10 +146,10 @@ async function close(window) {
   });
 }
 
-async function inspect(browser, name, theme, appearance) {
+async function inspect(browser, name, appearance, still) {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
-    reducedMotion: theme === "obsidian" ? "reduce" : "no-preference",
+    reducedMotion: still ? "reduce" : "no-preference",
     colorScheme: appearance,
   });
   const page = await context.newPage();
@@ -163,15 +163,14 @@ async function inspect(browser, name, theme, appearance) {
     await page.evaluate(() => document.fonts.ready);
     await atRest(page);
     await page.screenshot({
-      path: join(out, `${name}-${theme}-${appearance}-${state}.png`),
+      path: join(out, `${name}-${appearance}${still ? "-still" : ""}-${state}.png`),
       animations: "disabled",
     });
   };
   const open = async (view) => {
-    await page.goto(
-      `${base}remote?fixture&view=chat-${view}&theme=${theme}&appearance=${appearance}`,
-      { timeout: 45_000 },
-    );
+    await page.goto(`${base}remote?fixture&view=chat-${view}&appearance=${appearance}`, {
+      timeout: 45_000,
+    });
     await page.getByRole("textbox", { name: "Message" }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
@@ -189,20 +188,19 @@ async function inspect(browser, name, theme, appearance) {
       { polling: 50 },
     );
   try {
-    // Before anything is paired: Ghost's own theme, as light or as dark as the phone is, whatever
-    // theme a computer would bring.
+    // Before anything is paired the page is as light or as dark as the phone is.
     await page.goto(`${base}remote?fixture&view=unpaired`, { timeout: 45_000 });
     await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
     assert.equal(await page.getByRole("link", { name: "Ghost ADE" }).getAttribute("href"), "/");
     assert.equal(
       await page.locator(".remote").evaluate((node) => getComputedStyle(node).backgroundColor),
-      appearance === "light" ? "rgb(255, 255, 255)" : "rgb(8, 9, 11)",
+      appearance === "light" ? "rgb(255, 255, 255)" : "rgb(9, 9, 9)",
     );
     await shot("unpaired");
     await barsBlend(page, "unpaired");
 
     // The list, a sheet that rises and goes back down, and a chat that comes in and goes back.
-    await page.goto(`${base}remote?fixture&theme=${theme}&appearance=${appearance}`);
+    await page.goto(`${base}remote?fixture&appearance=${appearance}`);
     const start = page.getByRole("button", { name: "New chat" });
     await start.waitFor();
     await shot("list");
@@ -233,7 +231,7 @@ async function inspect(browser, name, theme, appearance) {
         return same;
       }),
       true,
-      "Send wears the theme's mark",
+      "Send wears the ghost's blue",
     );
     await shot("typed");
     await barsBlend(page, "a chat", "--g-glass-layer");
@@ -559,7 +557,7 @@ async function asksWhole(browser, name) {
       where.question,
       "Chromium, WebKit",
     ]);
-    await page.setViewportSize({ width: 320, height: 568 });
+    await page.setViewportSize({ width: 280, height: 653 });
     const small = await question.locator("summary > span").evaluate((line) => ({
       shown: Math.round(line.clientHeight / Number.parseFloat(getComputedStyle(line).lineHeight)),
       cut: line.scrollHeight > line.clientHeight,
@@ -567,7 +565,7 @@ async function asksWhole(browser, name) {
     assert.deepEqual(
       small,
       { shown: 3, cut: true },
-      "an answered question's line on a small phone",
+      "an answered question's line on the narrowest phone",
     );
 
     // A question that waits no longer says the same of itself: not each of them was answered.
@@ -876,9 +874,9 @@ async function keepsItsEnd(browser, name) {
 
 /** By touch on the smallest phone and on one on its side, with a keyboard this high; and by keys. */
 const FORMS = [
-  { width: 320, height: 568, covered: 260, theme: "aura", appearance: "light" },
-  { width: 667, height: 375, covered: 210, theme: "aura", appearance: "dark" },
-  { width: 390, height: 844, covered: 0, theme: "claude", appearance: "dark" },
+  { width: 320, height: 568, covered: 260, appearance: "light" },
+  { width: 667, height: 375, covered: 210, appearance: "dark" },
+  { width: 390, height: 844, covered: 0, appearance: "dark" },
 ];
 
 /**
@@ -887,7 +885,7 @@ const FORMS = [
  * and what is sent is what was filled in. That is not lost when the agent goes on, an answer does
  * not get through, the computer is away or the chat is left for another.
  */
-async function fillsInForm(browser, name, { width, height, covered, theme, appearance }) {
+async function fillsInForm(browser, name, { width, height, covered, appearance }) {
   const hook =
     "Which address should it call once the preview is live and every one of its checks has passed?";
   const words = "The preview is up.\nIt goes away on Friday.\n\nSay so if you need it longer.";
@@ -947,7 +945,7 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
   const button = (label) => page.getByRole("button", { name: label, exact: true });
   const message = page.getByRole("textbox", { name: "Message" });
   const open = async (ask) => {
-    const look = `theme=${theme}&appearance=${appearance}`;
+    const look = `appearance=${appearance}`;
     await page.goto(`${base}remote?fixture&view=chat-questions&ask=${ask}&${look}`, {
       timeout: 45_000,
     });
@@ -1080,8 +1078,12 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
         // A phone zooms into a field whose words are any smaller.
         small: all(".remote-form :is(.g-input, .g-textarea)").filter((one) => size(one) < 16)
           .length,
+        // A choice's row reaches 8px past the words round it, still inside the card.
         wide: all("html, .remote-card, .remote-card :not(input)")
-          .filter((one) => one.scrollWidth > one.clientWidth && one.clientWidth > 0)
+          .filter((one) => {
+            const past = one.querySelector(".remote-choice") && !one.matches("html, .remote-card");
+            return one.scrollWidth > one.clientWidth + (past ? 8 : 0) && one.clientWidth > 0;
+          })
           .map((one) => one.outerHTML),
         unread: long.scrollHeight - long.clientHeight,
         // Boxes and dots stand beside their words, and those one under the other.
@@ -1166,7 +1168,7 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
       assert.equal(past, 0, `${at}: the field before it is in the view`);
       await page.keyboard.press("Shift+Tab");
       await inFocus("Memory in GB (optional)", "what Tab went to");
-      // What has the focus is marked in the theme's own colour, not in the website's.
+      // What has the focus is marked in the app's own colour, not in the website's.
       for (const [one, line] of [
         [field("Copies (optional)"), "1px"],
         [field("Ireland"), "2px"],
@@ -1323,7 +1325,8 @@ async function fillsInForm(browser, name, { width, height, covered, theme, appea
 /**
  * The page opens in its computer's look and stays in it: from before its scripts have come, while
  * the pairings are read, and after. Nothing else is worn in between, as the phone goes light and
- * dark no more than when the computer follows it. Without a computer nothing is kept.
+ * dark no more than when the computer follows it. Without a computer nothing is kept, and the page
+ * follows the phone. What an older Ghost left has a theme in it, which says nothing any more.
  */
 async function opensInLook(browser, name) {
   const context = await browser.newContext({
@@ -1380,13 +1383,16 @@ async function opensInLook(browser, name) {
     await pair({ theme: "void", appearance: "dark" });
     await page.goto(`${base}remote`, { timeout: 45_000 });
     await listed.waitFor();
-    assert.deepEqual(JSON.parse(await kept()), { theme: "void", appearance: "dark" });
+    assert.deepEqual(JSON.parse(await kept()), { appearance: "dark" });
+    await page.evaluate(() =>
+      localStorage.setItem("ghost-remote-look", '{"theme":"void","appearance":"dark"}'),
+    );
     await page.addInitScript(() => {
       window.worn = [];
       const read = () => {
-        const { palette, theme } = document.documentElement?.dataset ?? {};
-        const look = `${palette} ${theme}`;
-        if (palette && window.worn.at(-1) !== look) window.worn.push(look);
+        const look = document.documentElement?.dataset.theme;
+        if (document.querySelector(".remote") && window.worn.at(-1) !== look)
+          window.worn.push(look);
         requestAnimationFrame(read);
       };
       read();
@@ -1394,17 +1400,17 @@ async function opensInLook(browser, name) {
     await page.reload();
     await listed.waitFor();
     await page.waitForTimeout(300);
-    assert.deepEqual(await page.evaluate(() => window.worn), ["void dark"], `${name}: looks worn`);
+    assert.deepEqual(await page.evaluate(() => window.worn), ["dark"], `${name}: looks worn`);
     await barsBlend(page, "a computer's list");
 
     // Before the page's scripts, and in the phone's own light or dark where the computer follows it.
     scripts = false;
     await page.goto(`${base}remote`, { waitUntil: "commit" });
     await page.locator(".remote").waitFor();
-    assert.equal(await ground(), "rgb(0, 0, 0)", `${name}: the first paint is the computer's`);
+    assert.equal(await ground(), "rgb(9, 9, 9)", `${name}: the first paint is the computer's`);
     scripts = true;
     await page.goto(`${base}favicon.svg`);
-    await pair({ theme: "void", appearance: "system" });
+    await pair({ appearance: "system" });
     await page.goto(`${base}remote`);
     await listed.waitFor();
     await barsBlend(page, "a computer that follows the phone, light");
@@ -1412,15 +1418,29 @@ async function opensInLook(browser, name) {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     await barsBlend(page, "a computer that follows the phone, dark");
-    assert.equal(await ground(), "rgb(0, 0, 0)");
+    assert.equal(await ground(), "rgb(9, 9, 9)");
 
-    // The computer is gone: Ghost's own look, and nothing kept of the other.
+    // A light computer's page is light from its first paint, however dark the phone is.
+    await page.goto(`${base}favicon.svg`);
+    await pair({ appearance: "light" });
+    await page.goto(`${base}remote`);
+    await listed.waitFor();
+    scripts = false;
+    await page.goto(`${base}remote`, { waitUntil: "commit" });
+    await page.locator(".remote").waitFor();
+    assert.equal(await ground(), "rgb(255, 255, 255)", `${name}: a light computer, a dark phone`);
+    scripts = true;
+
+    // The computer is gone: the page follows the phone, and nothing is kept of the other.
     await page.goto(`${base}favicon.svg`);
     await pair(null);
     await page.goto(`${base}remote`);
     await page.getByRole("heading", { name: "Reach your computer from here." }).waitFor();
     assert.equal(await kept(), null);
-    assert.equal(await ground(), "rgb(8, 9, 11)");
+    assert.equal(await ground(), "rgb(9, 9, 9)");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
+    assert.equal(await ground(), "rgb(255, 255, 255)");
   } finally {
     await close(context);
   }
@@ -1505,11 +1525,11 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   const checks = (name) => [
-    ...(name === "chromium" ? ["aura", "obsidian", "claude"] : ["aura"]).flatMap((theme) =>
-      ["dark", "light"].map((appearance) => [
-        `${theme} ${appearance}`,
-        (browser) => inspect(browser, name, theme, appearance),
-      ]),
+    ...[["light", false], ["dark", false], ...(name === "chromium" ? [["dark", true]] : [])].map(
+      ([appearance, still]) => [
+        `${appearance}${still ? ", still" : ""}`,
+        (browser) => inspect(browser, name, appearance, still),
+      ],
     ),
     ["small", (browser) => small(browser, name)],
     ["shows a whole request", (browser) => asksWhole(browser, name)],

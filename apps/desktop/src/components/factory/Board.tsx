@@ -150,36 +150,35 @@ export function Board({
                         <button
                           type="button"
                           className="factory-card-open"
+                          aria-label={`${taskName(task)} ${task.title}`}
                           onClick={() => setEditing(task)}
                         >
-                          <span className="factory-number">{taskName(task)}</span>
                           <span className="factory-card-title">{task.title}</span>
                         </button>
-                        {task.worker || task.tags.length > 0 || task.link ? (
-                          <p className="factory-card-meta">
-                            {task.tags.map((tag) => (
-                              <span key={tag} className="g-chip" title={tag}>
-                                <span>{tag}</span>
-                              </span>
-                            ))}
-                            {task.worker ? (
-                              <span className="factory-card-worker">
-                                <Bot size={14} aria-hidden="true" /> {task.worker}
-                              </span>
-                            ) : null}
-                            {task.link ? (
-                              <a
-                                className="factory-card-link"
-                                href={task.link}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                                title={task.link}
-                              >
-                                <LinkIcon size={14} aria-hidden="true" /> {linkHost(task.link)}
-                              </a>
-                            ) : null}
-                          </p>
-                        ) : null}
+                        <p className="factory-card-meta">
+                          <span className="factory-number">{taskName(task)}</span>
+                          {task.tags.map((tag) => (
+                            <span key={tag} className="g-chip" title={tag}>
+                              <span>{tag}</span>
+                            </span>
+                          ))}
+                          {task.worker ? (
+                            <span className="factory-card-worker">
+                              <Bot size={14} aria-hidden="true" /> {task.worker}
+                            </span>
+                          ) : null}
+                          {task.link ? (
+                            <a
+                              className="factory-card-link"
+                              href={task.link}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              title={task.link}
+                            >
+                              <LinkIcon size={14} aria-hidden="true" /> {linkHost(task.link)}
+                            </a>
+                          ) : null}
+                        </p>
                       </div>
                     </motion.li>
                   ))}

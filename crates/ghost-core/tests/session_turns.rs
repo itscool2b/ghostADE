@@ -12,7 +12,7 @@ use ghost_process::testing::FakeCall;
 use ghost_protocol::session::{AuthCommand, AuthPrompt};
 use ghost_protocol::{
     ErrorKind, GhostEvent, NoticeLevel, PermissionDecision, PromptPart, ResolvedBy, SessionStatus,
-    StopReason, ToolCall, ToolKind, ToolStatus, ToolUpdate,
+    StopReason, ToolCall, ToolContent, ToolKind, ToolStatus, ToolUpdate,
 };
 use support::*;
 
@@ -1263,14 +1263,20 @@ async fn background_work_keeps_an_unviewed_agent_alive() {
     let h = Harness::new(vec![driver]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
-    handle.emit(DriverEvent::BackgroundWork { open: 1 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 1,
+        commands: 1,
+    });
     tokio::time::sleep(Duration::from_secs(3 * 60 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),
         Some(SessionStatus::Ready),
         "three hours unviewed with a command in the background"
     );
-    handle.emit(DriverEvent::BackgroundWork { open: 0 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 0,
+        commands: 0,
+    });
     tokio::time::sleep(Duration::from_secs(9 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),
@@ -1288,7 +1294,10 @@ async fn forgotten_background_work_does_not_hold_an_agent_for_good() {
     let h = Harness::new(vec![driver]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
-    handle.emit(DriverEvent::BackgroundWork { open: 2 });
+    handle.emit(DriverEvent::BackgroundWork {
+        open: 2,
+        commands: 1,
+    });
     tokio::time::sleep(Duration::from_secs(23 * 60 * 60)).await;
     assert_eq!(
         h.statuses.last(&chat.id).map(|update| update.status),
@@ -1470,13 +1479,7 @@ async fn late_events_are_untagged() {
             event: GhostEvent::ToolUpdate(ToolUpdate {
                 tool_call_id: "tool-1".into(),
                 status: Some(ToolStatus::Completed),
-                title: None,
-                kind: None,
-                locations: None,
-                raw_input: None,
-                tool_name: None,
-                content: None,
-                truncated: None,
+                ..ToolUpdate::default()
             }),
         }),
         Step::Emit(DriverEvent::Permission {
@@ -1532,8 +1535,262 @@ async fn late_events_are_untagged() {
         .expect("answer");
 }
 
+/// A tool that has just begun, as an agent announces it.
+fn begun(id: &str) -> GhostEvent {
+    GhostEvent::ToolCall(ToolCall {
+        tool_call_id: id.into(),
+        kind: ToolKind::Execute,
+        title: "Build".into(),
+        status: ToolStatus::InProgress,
+        locations: Vec::new(),
+        raw_input: None,
+        tool_name: None,
+        content: Vec::new(),
+        truncated: None,
+    })
+}
+
+/// What the tool has written until its piece `pieces`, all of it again, as agents send it.
+fn wrote(id: &str, pieces: usize) -> GhostEvent {
+    let output = (0..pieces)
+        .map(|piece| format!("line {piece} {}\n", "of output ".repeat(20)))
+        .collect::<String>();
+    GhostEvent::ToolUpdate(ToolUpdate {
+        tool_call_id: id.into(),
+        content: Some(vec![ToolContent::Terminal {
+            output,
+            exit_code: None,
+            truncated: None,
+        }]),
+        ..ToolUpdate::default()
+    })
+}
+
+/// The last piece a tool shows, and whether a file holds what was cut.
+fn last_line(event: &GhostEvent) -> Option<(usize, bool)> {
+    let content = match event {
+        GhostEvent::ToolCall(call) => &call.content,
+        GhostEvent::ToolUpdate(update) => update.content.as_ref()?,
+        _ => return None,
+    };
+    let [
+        ToolContent::Terminal {
+            output, truncated, ..
+        },
+    ] = content.as_slice()
+    else {
+        return None;
+    };
+    let line = output.lines().last()?.strip_prefix("line ")?;
+    let piece = line.split(' ').next()?.parse().ok()?;
+    let file = truncated.as_ref().is_some_and(|cut| cut.blob.is_some());
+    Some((piece, file))
+}
+
+/// Agents repeat all a running tool has written with every piece of it. Whoever watches sees each
+/// one; the disk gets one row now and then and no file, until the tool ends. A view that opens in
+/// the middle sees what the others see.
+#[tokio::test(start_paused = true)]
+async fn a_writing_tool_is_shown_as_it_writes_and_saved_now_and_then() {
+    const PIECES: usize = 200;
+    let mut steps = vec![
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+        in_turn(begun("tool-1")),
+    ];
+    for piece in 1..=PIECES {
+        steps.push(in_turn(wrote("tool-1", piece)));
+        steps.push(Step::Wait(Duration::from_millis(50)));
+    }
+    steps.push(Step::Expect(CommandMatch::Prompt));
+    let (driver, handle) = ScriptedDriver::new(steps);
+    let h = Harness::new(vec![driver]);
+    let chat = h.chat().await;
+    let sink = Sink::new("main");
+    h.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    h.status(&chat.id, SessionStatus::Ready).await;
+    h.manager
+        .send(&chat.id, "build".into())
+        .await
+        .expect("send");
+    let turn = prompt_turn(&handle).await;
+
+    sink.wait_for("half of it", |event| {
+        last_line(event).is_some_and(|(piece, _)| piece + 1 == PIECES / 2)
+    })
+    .await;
+    let late = h
+        .manager
+        .attach(&chat.id, Sink::new("late"))
+        .await
+        .expect("attach");
+    let seen = |events: &[GhostEvent]| events.iter().rev().find_map(last_line);
+    let page: Vec<GhostEvent> = late
+        .history
+        .items
+        .iter()
+        .map(|item| item.event.clone())
+        .collect();
+    let live: Vec<GhostEvent> = sink
+        .events()
+        .into_iter()
+        .filter(|(seq, _)| *seq < late.next_seq)
+        .map(|(_, event)| event)
+        .collect();
+    assert_eq!(seen(&page), seen(&live), "the late view is up to date");
+    h.manager.detach(&late.subscription_id);
+
+    sink.wait_for("all of it", |event| {
+        last_line(event).is_some_and(|(piece, _)| piece + 1 == PIECES)
+    })
+    .await;
+    let updates = |events: &[GhostEvent]| {
+        events
+            .iter()
+            .filter(|event| last_line(event).is_some())
+            .count()
+    };
+    let shown: Vec<GhostEvent> = sink.events().into_iter().map(|(_, event)| event).collect();
+    assert!(
+        updates(&shown) > PIECES / 2,
+        "whoever watches sees it write: {}",
+        updates(&shown)
+    );
+    assert!(shown.iter().filter_map(last_line).all(|(_, file)| !file));
+    // Ten seconds of writing: a row after five and after ten, and one for the view that opened.
+    let stored = h.stored(&chat.id).await;
+    assert!(
+        updates(&stored) <= 3,
+        "{} rows for one running tool",
+        updates(&stored)
+    );
+    let files = || {
+        std::fs::read_dir(h.profile.attachments_dir())
+            .expect("the files")
+            .count()
+    };
+    assert_eq!(
+        files(),
+        0,
+        "nothing is written that the next piece replaces"
+    );
+
+    handle.emit(DriverEvent::Event {
+        turn: Some(turn),
+        event: GhostEvent::ToolUpdate(ToolUpdate {
+            tool_call_id: "tool-1".into(),
+            status: Some(ToolStatus::Completed),
+            ..ToolUpdate::default()
+        }),
+    });
+    sink.wait_for("its end", |event| {
+        matches!(event, GhostEvent::ToolUpdate(update) if update.status == Some(ToolStatus::Completed))
+    })
+    .await;
+    let stored = h.stored(&chat.id).await;
+    assert_eq!(seen(&stored), Some((PIECES - 1, true)), "all of it is kept");
+    assert_eq!(files(), 1);
+}
+
+/// What a tool wrote last is in the chat when its agent dies under it.
+#[tokio::test(start_paused = true)]
+async fn a_dying_agent_loses_nothing_its_tool_wrote() {
+    let (driver, _handle) = ScriptedDriver::new(vec![
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+        in_turn(begun("tool-1")),
+        in_turn(wrote("tool-1", 3)),
+        Step::Wait(Duration::from_millis(100)),
+        in_turn(wrote("tool-1", 4)),
+        Step::Exit(DriverExit::Crashed {
+            exit: None,
+            stderr_tail: String::new(),
+        }),
+    ]);
+    let h = Harness::new(vec![driver]);
+    let chat = h.chat().await;
+    h.status(&chat.id, SessionStatus::Ready).await;
+    h.manager
+        .send(&chat.id, "build".into())
+        .await
+        .expect("send");
+    h.status(&chat.id, SessionStatus::Stopped).await;
+    let stored = h.stored(&chat.id).await;
+    let rows: Vec<_> = stored.iter().filter_map(last_line).collect();
+    assert_eq!(rows, [(3, false)], "the call, with the last piece");
+}
+
+/// An agent may ask by naming the call it announced and nothing more. A phone or a bot reads what
+/// that call would do from the saved chat, so it stands there before the question does.
+#[tokio::test(start_paused = true)]
+async fn what_a_call_would_do_is_saved_before_its_question() {
+    let command = format!("deploy {}", "--to somewhere ".repeat(1_000));
+    let mut request = permission("p1", Some(ToolKind::Execute));
+    request.tool_call_id = Some("tool-1".into());
+    let (driver, _handle) = ScriptedDriver::new(vec![
+        ready_step("n1"),
+        Step::Expect(CommandMatch::Prompt),
+        in_turn(begun("tool-1")),
+        in_turn(GhostEvent::ToolUpdate(ToolUpdate {
+            tool_call_id: "tool-1".into(),
+            raw_input: Some(serde_json::json!({ "command": command })),
+            ..ToolUpdate::default()
+        })),
+        Step::EmitInTurn(DriverEvent::Permission {
+            turn: None,
+            request,
+        }),
+        Step::Hang,
+    ]);
+    let h = Harness::new(vec![driver]);
+    let chat = h.chat().await;
+    let sink = Sink::new("main");
+    h.manager
+        .attach(&chat.id, sink.clone())
+        .await
+        .expect("attach");
+    h.status(&chat.id, SessionStatus::Ready).await;
+    h.manager
+        .send(&chat.id, "deploy".into())
+        .await
+        .expect("send");
+    sink.wait_for("the question", |event| {
+        matches!(event, GhostEvent::PermissionRequested(_))
+    })
+    .await;
+    let stored = h.stored(&chat.id).await;
+    let input = stored
+        .iter()
+        .position(
+            |event| matches!(event, GhostEvent::ToolUpdate(update) if update.raw_input.is_some()),
+        )
+        .expect("what the call would do is saved");
+    let asked = stored
+        .iter()
+        .position(|event| matches!(event, GhostEvent::PermissionRequested(_)))
+        .expect("the question");
+    assert!(input < asked);
+    let GhostEvent::ToolUpdate(update) = &stored[input] else {
+        unreachable!()
+    };
+    let file = update
+        .truncated
+        .as_ref()
+        .and_then(|cut| cut.blob.clone())
+        .expect("a file with all of it");
+    let page = h
+        .manager
+        .blob(&chat.id, &file, 0, 256 * 1024)
+        .await
+        .expect("the file");
+    assert!(page.text.contains(&command));
+}
+
 /// A42: updates to an earlier turn's tool apply live; once their turn ends it is compacted, and
-/// they stay one update there (the fields last set), so the tool reads the same before and after.
+/// they are one update there (the fields last set), so the tool reads the same before and after.
 #[tokio::test(start_paused = true)]
 async fn cross_turn_tool_update_compaction() {
     let call = ToolCall {
@@ -1549,25 +1806,15 @@ async fn cross_turn_tool_update_compaction() {
     };
     let progress = ToolUpdate {
         tool_call_id: "tool-1".into(),
-        status: None,
         title: Some("Long build (90%)".into()),
         kind: Some(ToolKind::Execute),
-        locations: None,
-        raw_input: None,
-        tool_name: None,
-        content: None,
-        truncated: None,
+        ..ToolUpdate::default()
     };
     let done = ToolUpdate {
         tool_call_id: "tool-1".into(),
         status: Some(ToolStatus::Completed),
         title: Some("Long build (done)".into()),
-        kind: None,
-        locations: None,
-        raw_input: None,
-        tool_name: None,
-        content: None,
-        truncated: None,
+        ..ToolUpdate::default()
     };
     let (driver, _) = ScriptedDriver::new(vec![
         ready_step("n1"),
@@ -1576,7 +1823,7 @@ async fn cross_turn_tool_update_compaction() {
         end_turn(StopReason::EndTurn),
         Step::Expect(CommandMatch::Prompt),
         in_turn(GhostEvent::ToolUpdate(progress.clone())),
-        // Past the flush interval, so the two updates are stored as two rows until compaction.
+        // Past the flush interval, so the two updates go out in two frames.
         Step::Wait(Duration::from_millis(200)),
         in_turn(GhostEvent::ToolUpdate(done.clone())),
         end_turn(StopReason::EndTurn),
@@ -1631,6 +1878,14 @@ async fn cross_turn_tool_update_compaction() {
         2,
         "live, both updates arrive"
     );
+    assert_eq!(
+        live_events
+            .iter()
+            .filter(|event| matches!(event, GhostEvent::ToolUpdate(update) if update.partial))
+            .count(),
+        1,
+        "the one that settles nothing is only shown"
+    );
     let live = fold(live_events);
     let history = h.history(&chat.id).await;
     let stored_updates: Vec<_> = history
@@ -1640,7 +1895,7 @@ async fn cross_turn_tool_update_compaction() {
     assert_eq!(
         stored_updates.len(),
         1,
-        "compaction merged the turn's updates"
+        "one row says what both updates did"
     );
     assert!(
         stored_updates[0].turn_id.is_some(),

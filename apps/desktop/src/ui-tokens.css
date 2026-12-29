@@ -8,8 +8,6 @@
  * Depth is tone and one faint edge, never blur.
  */
 @import "@ghost/ui/graphite.css";
-/* Desktop themes, Ghost's colorways and one per agent: palettes over these tokens (themes.ts). */
-@import "@ghost/ui/themes.css";
 
 :root {
   /* The window frame. The sidebar narrows to the rail when collapsed. */
@@ -19,8 +17,13 @@
   --ui-titlebar-height: 52px;
   /* The gap between the window edge and its layers, and between two layers. */
   --ui-pane-inset: var(--g-space-8);
-  /* The transcript's lead column: marks and chevrons centre on x 12, words start at x 24 (6.4). */
-  --ui-gutter: 24px;
+  /*
+   * A chat has one left edge: the words of its message box, every line over it and every card in it
+   * start this far in from the box's own edge, and end as far in from its right one. What leads a
+   * line, an icon or the agent's mark, starts there too, and the line's words come 22px after it.
+   */
+  --ui-gutter: 16px;
+  --ui-lead: 22px;
   /*
    * The room a scroll bar takes from what scrolls: measured before the first paint, 12px on Windows
    * and nothing where the bar lies over the content (lib/scrollBar.ts). A scroller whose bar may
@@ -31,20 +34,22 @@
   /* Over the window's material wherever a screen leaves it showing. */
   --ui-window-tint: var(--g-window-tint);
 
-  /* The floating layers: radius 14, a hairline rim and a lit top edge. */
+  /*
+   * The panes: radius 14 and the one hairline, as an outline. It stands outside the pane, so nothing
+   * in it covers the line, high contrast draws it too, and where the page is painted on the CPU
+   * (Linux without WebKitGTK's GPU renderer) it is not painted again with every change inside the
+   * pane, as a shadow is: the stress view drew 30 to 50 frames a second with it, 10 with the same
+   * line as a shadow (16 November 2026, WebKitGTK 2.50 and 2.54, 4K at 2x).
+   */
   --ui-pane-radius: var(--g-radius-14);
   --ui-pane-fill: var(--g-glass-layer);
-  --ui-pane-rim: var(--g-glass-rim);
-  --ui-pane-rim-top: var(--g-glass-highlight);
-  --ui-pane-shadow: var(--g-shadow-layer), inset 0 1px 0 var(--g-glass-highlight);
-  /* Drawn only where the shadow is not (CPU painting, below). */
-  --ui-pane-outline: none;
+  --ui-pane-edge: 1px solid var(--g-glass-rim);
 
   /*
    * The message box: the raised layer at radius 20 with one faint edge, lifted off the pane by the
    * soft inline shadow in light and by the edge alone in dark. Focus steps the edge up and nothing
    * else: no coloured ring (owner, 9 November 2026), since the caret already says where typing
-   * goes. Every theme takes it from its own layers.
+   * goes.
    */
   --ui-composer-radius: var(--g-radius-20);
   --ui-composer-fill: var(--g-glass-pop);
@@ -52,18 +57,17 @@
   --ui-composer-shadow-focus: inset 0 0 0 1px var(--g-glass-rim-strong), var(--g-shadow-inline);
 
   /*
-   * The tray tucked behind the message box's top edge (background tasks, queued messages): a
-   * sheet one step off the pane and quieter than the box that stands on it.
+   * The tray tucked behind the message box's top edge (background tasks, queued messages): a card's
+   * colour, opaque, for the words of the chat go by behind it.
    */
-  --ui-tray-fill: var(--g-surface-1);
+  --ui-tray-fill: color-mix(in srgb, var(--g-fg-1) 3%, var(--g-glass-layer));
 
   /*
-   * Paper and the ink on it, for the sent message: what you said is yours, so it wears a wash of the
-   * theme's mark over the pane (light blue in Ghost's own, grey in a theme with no colour), with the
-   * ink itself for the words. Set here, on the root, because the block redefines the text tokens for
-   * what sits inside it.
+   * Paper and the ink on it, for the sent message: a plain grey a step off the pane, with the ink
+   * itself for the words. Opaque, because what lies under a sent message may move. Set here, on the
+   * root, because the block redefines the text tokens for what sits inside it.
    */
-  --ui-paper: color-mix(in srgb, var(--g-accent-line) 15%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-fg-1) 6.5%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
 
   /* A quiet disclosure chevron, as a mask so it takes any colour. */
@@ -71,11 +75,6 @@
 
   /* A checkbox's check, as a mask in the colour of words on the primary fill (--g-on-light). */
   --ui-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.75'%3E%3Cpath d='m2 5.25 2 2 4-4.5'/%3E%3C/svg%3E");
-
-  /* Setup's contained work area, and every card: a layer of its own. */
-  --ui-card-radius: var(--g-radius-18);
-  --ui-card-fill: var(--g-glass-layer);
-  --ui-card-shadow: var(--g-shadow-layer), inset 0 1px 0 var(--g-glass-highlight);
 
   /* The card waits for the intro's mark to clear. */
   --ui-card-in-at: 180ms;
@@ -101,7 +100,7 @@
 /*
  * Opening, and opening again (another profile), the page paints no ground of its own until it knows
  * its look (App.tsx): the window's stands there, which the shell has already painted in the
- * profile's theme (window.rs), so neither a black nor a white frame comes first. A dark page would
+ * profile's own look (window.rs), so neither a black nor a white frame comes first. A dark page would
  * have the engine lay its own near black under it instead, so until then it is a light one.
  */
 :root.g-root[data-opening] {
@@ -118,12 +117,11 @@
   background-color: transparent;
 }
 
-/* The sent message in light: the same wash, a little fainter on white. */
+/* The sent message in light: the same grey, a little fainter on white. */
 :root[data-theme="light"] {
-  --ui-paper: color-mix(in srgb, var(--g-accent-line) 11%, var(--g-glass-layer));
+  --ui-paper: color-mix(in srgb, var(--g-fg-1) 4.5%, var(--g-glass-layer));
   --ui-paper-ink: var(--g-fg-1);
-  /* On white panes the first surface is white too; the tray takes the next step. */
-  --ui-tray-fill: var(--g-surface-2);
+  --ui-tray-fill: color-mix(in srgb, var(--g-fg-1) 2.5%, var(--g-glass-layer));
 }
 
 /*
@@ -142,26 +140,5 @@
     --g-glass-layer: var(--g-surface-1);
     --g-glass-bar: var(--g-surface-1);
     --g-glass-pop: var(--g-overlay);
-  }
-}
-
-/*
- * Painted on the CPU (Linux without WebKitGTK's GPU renderer, `paintsOnCpu` in lib/paint.ts): the
- * web process paints a pane's box-shadow again with every repaint inside the pane, and a pane is
- * most of the window. On a 4K screen at 2x (16 November 2026, WebKitGTK 2.50 and 2.54) the stress
- * view drew 6 frames a second with the shadow, 30 to 50 with the hairline as an outline and no
- * shadow; keeping only the hairline and lit edge as a box-shadow still drew 10. So there the panes
- * keep their hairline, as an outline, and lose the soft depth and the lit top edge. With the GPU
- * renderer the shadow costs nothing measurable and every platform draws it.
- */
-:root[data-paint="cpu"] {
-  --ui-pane-shadow: none;
-  --ui-pane-outline: 1px solid var(--g-ring-layer);
-}
-
-/* High contrast draws no shadow at all: there too a pane keeps its edge as an outline. */
-@media (forced-colors: active) {
-  :root {
-    --ui-pane-outline: 1px solid var(--g-line);
   }
 }

@@ -386,6 +386,10 @@ fn score<D: super::live::Decoder>(
 /// Records from the default microphone until the person finishes or cancels, reporting the level
 /// and the live text as it goes, and returns the finished text.
 pub fn run(engine: &Engine, operation: &Operation) -> Result<DictationEvent, Failure> {
+    // Asked to finish before the microphone opened (the app is quitting): there is nothing to hear.
+    if operation.stop.load(Ordering::Acquire) {
+        return Err(Failure::cancelled());
+    }
     let cancel = CancelToken::new();
     let decoder = engine.decoder(&cancel)?;
     let mut vad = engine.vad()?;

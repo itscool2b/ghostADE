@@ -24,6 +24,8 @@
  *   its eyes, which are holes.
  * - `caps`: the keys a card names stand in line with its words, as a Mac has them and as Windows does.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
+ * - `once`: every scene plays once and stands at its end without the hand, however long one looks:
+ *   nothing in it moves any more but the ghost.
  * - `again`: in the app itself, where Diagnostics and setup take the place of the chats and new ones
  *   come back: the tour is asked for and offers itself once, and so is all else that the app asks of
  *   its chats, a notification's chat and setup's demo.
@@ -587,7 +589,7 @@ async function rules(browser, label) {
     const reasons = window.tourFixture.notToured;
     const controls = [
       ...document.querySelectorAll(
-        ".chat-nav-actions > button, .chat-section-label button, .chat-sidebar-toggle, " +
+        ".chat-nav-actions button, .chat-section-label button, .chat-sidebar-toggle, " +
           ".chat-project-heading > button, .chat-see-all, " +
           ".chat-sidebar-footer button, .chat-sidebar-footer summary, " +
           ".chat-header-controls > *",
@@ -1572,6 +1574,7 @@ async function folded(browser, label) {
     ".chat-inbox > summary",
     ".chat-sidebar-settings",
   ].map((part) => page.locator(part));
+  const chats = page.locator(".chat-project-scroll");
   const toggle = async (to) => {
     await page.getByRole("button", { name: `${to} sidebar`, exact: true }).click();
     // The glide begins with the first frame after it.
@@ -1617,8 +1620,23 @@ async function folded(browser, label) {
     );
     await wholeOver(offer, where);
     await atHome(where);
+    // A chat under it could not be reached, and one cut by its edge looked broken.
+    const list = await box(chats);
+    assert.ok(list.bottom <= card.top, what(`${where}: the chats end above the offer`));
   };
   await offered("offered");
+  const last = await chats.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    const rows = [...node.querySelectorAll("button")].filter((row) => row.offsetHeight > 0);
+    const foot = Math.max(...rows.map((row) => row.getBoundingClientRect().bottom));
+    const fade = Number.parseFloat(getComputedStyle(node).paddingBottom);
+    const room = node.getBoundingClientRect().bottom - fade - foot;
+    node.scrollTop = 0;
+    return { rows: rows.length, scrolls: node.scrollHeight - node.clientHeight, fade, room };
+  });
+  assert.ok(last.scrolls > 0 && last.rows > 0, what("the chats are too few to ask"));
+  assert.ok(last.fade >= 16, what("the last row fades out above the offer"));
+  assert.ok(last.room >= -1, what(`the last chat cannot be scrolled clear: ${last.room}px`));
 
   // What is opened in the sidebar is all there to press, and the card is back once it is shut.
   const makesWay = async (card, press, panel, where) => {
@@ -1709,7 +1727,75 @@ async function folded(browser, label) {
   await offered("offered after setup, and again");
   const widest = await page.evaluate(() => window.__widest);
   assert.ok(widest > 0 && widest <= 25, what(`the ghost came in again, ${widest}px wide`));
+
+  // Without the offer the chats have the whole column again.
+  await offer.getByRole("button", { name: "Not now", exact: true }).click();
+  await offer.waitFor({ state: "detached" });
+  const [list, foot] = [await box(chats), await box(page.locator(".chat-sidebar-footer"))];
+  assert.equal(foot.top - list.bottom, 8, what("the chats reach the sidebar's foot again"));
   await t.close();
+}
+
+/**
+ * A scene is over and stays over: it used to begin again every few seconds, beside the words one was
+ * reading and in the corner of the window for as long as the tour's offer stood there.
+ */
+async function once(browser, label) {
+  const what = (text) => `${label}: ${text}`;
+  const context = await browser.newContext({ viewport: LARGE });
+  const page = await context.newPage();
+  patience(page, 15000);
+  const errors = [];
+  uncaught(page, errors);
+  await takeClock(page);
+  await page.goto(`${url}/?preview=scenes`);
+  await page.locator(".scene").first().waitFor();
+  const scenes = page.locator(".scene");
+  const all = await scenes.count();
+  assert.ok(all > 30, what(`only ${all} scenes are shown`));
+  await scenes.evaluateAll((nodes) => {
+    for (const node of nodes) node.querySelector(".scene-stage").mark = "the first one";
+  });
+  const standing = () =>
+    scenes.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const drawn = node.cloneNode(true);
+        for (const ghost of drawn.querySelectorAll(".g-ghost")) ghost.remove();
+        return {
+          scene: node.closest("[data-scene]").dataset.scene,
+          over: node.hasAttribute("data-over"),
+          away: node.querySelector(".scene-hand").hasAttribute("data-away"),
+          same: node.querySelector(".scene-stage").mark === "the first one",
+          runs: node
+            .getAnimations({ subtree: true })
+            .filter(
+              ({ playState, effect }) =>
+                playState === "running" && !effect.target.closest(".g-ghost"),
+            )
+            .map(({ animationName, transitionProperty }) => animationName ?? transitionProperty),
+          drawn: drawn.innerHTML,
+        };
+      }),
+    );
+  // The longest a scene may last (scenes.test.tsx), then a minute more. Each moment sets the next.
+  for (let at = 0; at < 60; at += 1) await page.clock.runFor(200);
+  // The last inks and the hand's going take the page's own time, which nobody steps.
+  let ended = await standing();
+  for (let look = 0; look < 40 && ended.some(({ runs }) => runs.length > 0); look += 1) {
+    await page.waitForTimeout(100);
+    ended = await standing();
+  }
+  for (const { scene, over, away, same, runs } of ended)
+    assert.deepEqual(
+      { over, away, same, runs },
+      { over: true, away: true, same: true, runs: [] },
+      what(`${scene}: it is over, the hand is away, nothing runs and nothing was drawn anew`),
+    );
+  await page.clock.fastForward(60_000);
+  for (let at = 0; at < 5; at += 1) await page.clock.runFor(200);
+  assert.deepEqual(await standing(), ended, what("a minute later every scene stands as it stood"));
+  assert.deepEqual(errors, [], what("no uncaught errors"));
+  await context.close();
 }
 
 /** Less motion: the ghost is simply beside each stop, the card there at once, a scene one picture. */
@@ -1887,6 +1973,7 @@ const PARTS = {
   small,
   folded,
   chapters,
+  once,
   still,
   again,
 };

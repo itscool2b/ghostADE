@@ -25,13 +25,17 @@ import { hasProcess } from "../../lib/chat/transcript";
 import type { ChatInterface } from "../../lib/chatInterface";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { inTauri } from "../../lib/ipc";
+import { steady } from "../../lib/steady";
 import { projectName } from "./ChatList";
 import { FolderContext } from "./FolderContext";
 import { commandKey, Keys } from "./Keys";
 import { closePopover, Popover } from "./Popover";
 
-/** Statuses the header says out loud; Ready and Stopped stay quiet (screen readers still hear them). */
-const QUIET = new Set(["ready", "stopped"]);
+/**
+ * What the header says to screen readers alone. A chat at rest has nothing to say; one at work says so
+ * where it works, with its live line, its request and Stop, and in the sidebar.
+ */
+const QUIET = new Set(["ready", "running", "stopped"]);
 
 /**
  * The chat's header (Grok): the title and project at the left, then the status with its live mark
@@ -41,7 +45,7 @@ const QUIET = new Set(["ready", "stopped"]);
  * (the agent and the version that runs, the context and cost when reported) and every other action;
  * the command palette offers the same actions by name.
  */
-export function Header({
+function ChatHeader({
   state,
   listed = null,
   project = null,
@@ -178,7 +182,7 @@ export function Header({
     : activity === "waiting"
       ? "Waiting on you"
       : statusWord(status);
-  const quiet = activity !== "waiting" && QUIET.has(status) && !session?.detail;
+  const quiet = QUIET.has(status) && !session?.detail;
   const tools = chat && inTauri() ? onTools : undefined;
   const files = chat && inTauri();
   const compact = live ? onCompact : undefined;
@@ -209,7 +213,7 @@ export function Header({
             aria-live="polite"
           >
             {/* The live mark rides with the status it shows, so the title never moves (Grok). */}
-            {activity !== "idle" ? (
+            {activity !== "idle" && !quiet ? (
               <span className="chat-status-mark" aria-hidden="true">
                 <AgentMark
                   agent={chat?.agent_id ?? agent?.id ?? "generic"}
@@ -562,3 +566,14 @@ export function Header({
     </header>
   );
 }
+
+/** Drawn again when what it says of the chat changes, not with every word of an answer. */
+export const Header = steady(ChatHeader, {
+  state: (state) => [
+    state.chat,
+    state.session,
+    state.usage,
+    state.actionError,
+    chatActivity(state),
+  ],
+});

@@ -44,8 +44,8 @@ private struct Bitmap {
 @MainActor
 @Suite("Marks as drawn")
 struct RenderTests {
-    let dark = Palettes.palette(.aura, dark: true)
-    let light = Palettes.palette(.aura, dark: false)
+    let dark = Palettes.palette(dark: true)
+    let light = Palettes.palette(dark: false)
 
     @Test("draws the tile, its ring and the loader's static frame on whole points")
     func loader() throws {

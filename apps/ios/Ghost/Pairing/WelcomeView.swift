@@ -110,7 +110,7 @@ private struct ComingUp: ViewModifier {
 
 /// Pastes a pairing link from the clipboard without the system asking first: the person taps the
 /// system's own paste control. It is quiet, ink on a solid step off the screen, so the one filled
-/// button there stays the only one, and its label reads in every theme.
+/// button there stays the only one, and its label reads in light and in dark.
 struct PasteLinkButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.style) private var style
@@ -120,7 +120,7 @@ struct PasteLinkButton: View {
             model.propose(text, pasted: true)
         }
         // The control takes its colours as it is made, so a new look makes a new one.
-        .id("\(style.theme) \(style.dark)")
+        .id(style.dark)
         .fixedSize()
         .accessibilityHint("Pastes a pairing link you copied from Ghost on your computer")
     }

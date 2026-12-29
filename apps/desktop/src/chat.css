@@ -4,8 +4,10 @@
  * and error cards, and the composer and its pickers. New chat is components/chat/new-chat.css and
  * the frame around it is shell.css.
  *
- * Every agent line starts on a 24px gutter: icons, chevrons and the live mark centre on x 12 and the
- * words start at x 24, so a live line handing over to the next keeps the mark and the words in place.
+ * A chat has one left edge, where the words of its message box start (--ui-gutter). Prose starts on
+ * it, and so does what leads a line, an icon or the agent's mark, with the line's own words after it
+ * (--ui-lead): a live line handing over to the next keeps its mark and its words in place. A card is
+ * as wide as the message box, so its words stand on the same edge.
  * Nothing streamed ever moves: rows only append, a new row fades in and rises 2px once, and text
  * arriving inside a message simply appears. The agent's reasoning is a quiet row of its own, folded
  * once done, and a running turn's tail keeps its place until the footer takes it.
@@ -55,6 +57,7 @@
   /* A chat's words stay where they are as it grows past its pane, over their message box. */
   scrollbar-gutter: stable;
   overflow-anchor: none;
+  -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
@@ -146,7 +149,7 @@
 
 /* A marker of the turn itself, and Load earlier over it, begin where the words do. */
 .chat-segment > .chat-marker {
-  margin-left: var(--ui-gutter);
+  margin-inline: var(--ui-gutter);
 }
 
 .chat-segment > .ui-row {
@@ -191,7 +194,6 @@
   padding: var(--g-space-12) var(--g-space-16);
   border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 /*
@@ -212,11 +214,9 @@
 }
 
 /*
- * The sent message: right-aligned paper with ink on it, one even 16px radius and no ring. Paper is
- * a soft step of the theme's own ink over the pane in dark and the ink itself in light, where the
- * words take the page's colour, so every theme and both appearances work by themselves. What sits
- * inside the block (Show all, a mention, a file's name) reads from the same ink through the tokens
- * redefined here.
+ * The sent message: right-aligned paper with ink on it, round as the message box and without a
+ * ring. Paper is a soft grey step over the pane. What sits inside the block (Show all, a mention, a
+ * file's name) reads from the same ink through the tokens redefined here.
  */
 .chat-user {
   --g-fg-1: var(--ui-paper-ink);
@@ -227,8 +227,8 @@
   --g-glass-control-hover: color-mix(in srgb, var(--ui-paper-ink) 11%, transparent);
   --g-glass-rim: color-mix(in srgb, var(--ui-paper-ink) 14%, transparent);
   --g-glass-rim-strong: color-mix(in srgb, var(--ui-paper-ink) 22%, transparent);
-  padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-16);
+  padding: var(--g-space-8) var(--ui-gutter);
+  border-radius: var(--g-radius-20);
   background-color: var(--ui-paper);
   color: var(--ui-paper-ink);
   font-size: var(--g-text-chat);
@@ -333,10 +333,10 @@
   overflow: auto;
   border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -373,11 +373,7 @@ ul.chat-user-memory-changed {
   overflow-wrap: anywhere;
 }
 
-/* The brief starts on the card's edge, and its own headings stay at the text's size. */
-.chat-app .chat-user-memory-brief > .answer {
-  padding-left: 0;
-}
-
+/* The brief's own headings stay at the text's size. */
 .chat-app .chat-user-memory-brief .answer :is(p, li) {
   font-size: inherit;
   line-height: inherit;
@@ -489,39 +485,33 @@ ul.chat-user-memory-changed {
 
 /* ---------- The agent's lines: byline, now-row, the working line (6.4) ---------- */
 
-/* Every agent line keeps its mark, icon or chevron in the 24px gutter, centred on x 12. */
-.chat-gutter {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
+/* What leads a line: a call's icon, a dot, the agent's mark, on the chat's one edge. */
+.chat-lead {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--ui-gutter);
+  width: calc(var(--ui-lead) - var(--g-space-8));
+  height: var(--g-control);
 }
 
 .chat-now {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--g-space-6);
-  padding-left: var(--ui-gutter);
-}
-
-.chat-now {
+  gap: var(--g-space-8);
   min-height: var(--g-control);
+  padding-left: var(--ui-gutter);
   color: var(--g-fg-2);
 }
 
-/* The mark beside it and the request card already carry volt; the words stay quiet. */
+/* The mark beside it and the request card already carry the blue; the words stay quiet. */
 .chat-now[data-state="waiting"] {
   color: var(--g-fg-2);
 }
 
 /*
  * The working line (owner, 2 November 2026). While a turn runs and no answer streams, its tail
- * holds one quiet line: the model maker's mark breathing in the gutter (never a glow), a playful
+ * holds one quiet line: the model maker's mark breathing at its head (never a glow), a playful
  * verb that crossfades to the next every few seconds with a sheen passing over it, and the elapsed
  * time at the line's end. While the agent thinks, a disclosure opens the newest words under the
  * line (owner, 23 November 2026: reasoning has no rows of its own). It is live agent state,
@@ -535,24 +525,18 @@ ul.chat-user-memory-changed {
   align-items: center;
   gap: 0 var(--g-space-8);
   min-height: var(--g-control);
-  padding: 0 var(--g-space-8) 0 var(--ui-gutter);
+  padding: 0 var(--ui-gutter);
   color: var(--g-fg-2);
   transition:
     opacity var(--g-dur-panel) var(--g-ease),
     transform var(--g-dur-panel) var(--g-ease);
 }
 
-/* The mark stays on the verb's line when the reasoning runs under it. */
-.chat-working > .chat-gutter {
-  bottom: auto;
-  height: var(--g-control);
-}
-
 /* When opened the preview wraps, so even in a narrow pane its last words are visible. */
 .chat-working-reasoning {
   flex: 1 0 100%;
   min-width: 0;
-  padding-block: var(--g-space-4);
+  padding: var(--g-space-4) 0 var(--g-space-4) var(--ui-lead);
   overflow-wrap: anywhere;
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
@@ -564,6 +548,12 @@ ul.chat-user-memory-changed {
   opacity: 0;
   transform: translateY(2px);
   transition-duration: var(--g-dur-exit);
+}
+
+/* Out of sight behind the words it gave way to, nothing in it moves. */
+.chat-working[data-hidden]
+  :is(.chat-working-mark, .chat-working-sheen, .chat-working-sheen > span) {
+  animation-play-state: paused;
 }
 
 /*
@@ -699,14 +689,15 @@ ul.chat-user-memory-changed {
   transition: transform var(--g-dur-glide) var(--g-ease);
 }
 
-:is(.chat-tool-group-toggle, .chat-working-toggle)[aria-expanded="true"] .chat-disclosure {
+.chat-working-toggle[aria-expanded="true"] .chat-disclosure {
   transform: rotate(90deg);
 }
 
 /*
  * A stretch's header and a call's head are one row type: 28px, a 10px radius like menu rows, the
- * verb in fg-2 and its object in fg-1 (mono when it is code), quiet metadata at the end. They
- * light a step under the hand (120ms) and a step more while pressed (80ms).
+ * icon, the verb in fg-2 and its object in fg-1 (mono when it is code), quiet metadata at the end.
+ * They light a step under the hand (120ms) and a step more while pressed (80ms), and only then, or
+ * while open, does the chevron after the words show that they open.
  */
 .chat-tool-head,
 .chat-tool-group-toggle {
@@ -716,7 +707,7 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8);
   width: 100%;
   min-height: var(--g-control);
-  padding: 0 var(--g-space-8) 0 var(--ui-gutter);
+  padding: 0 var(--ui-gutter);
   border-radius: var(--g-radius-10);
   color: var(--g-fg-2);
   text-align: left;
@@ -735,7 +726,7 @@ ul.chat-user-memory-changed {
     background-color: var(--g-glass-control);
   }
 
-  .chat-tool-head:hover .chat-tool-chevron {
+  :is(.chat-tool-head, .chat-tool-group-toggle):hover .chat-tool-chevron {
     opacity: 1;
   }
 
@@ -751,7 +742,7 @@ ul.chat-user-memory-changed {
 
 .chat-tool-label {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: baseline;
   gap: var(--g-space-6);
   min-width: 0;
@@ -800,8 +791,10 @@ ul.chat-user-memory-changed {
   font-weight: var(--g-weight-medium);
 }
 
+/* Right after the words; what a row says at its end stands at its end. */
 .chat-tool-chevron {
   flex: none;
+  margin-right: auto;
   color: var(--g-fg-3);
   opacity: 0;
   transition:
@@ -809,9 +802,23 @@ ul.chat-user-memory-changed {
     transform var(--g-dur-glide) var(--g-ease);
 }
 
-.chat-tool details[open]:not([data-reveal="close"]) > summary .chat-tool-chevron {
+:is(.chat-tool, .chat-thought, .chat-settled)
+  details[open]:not([data-reveal="close"])
+  > summary
+  .chat-tool-chevron,
+.chat-tool-group-toggle[aria-expanded="true"] .chat-tool-chevron {
   opacity: 1;
   transform: rotate(90deg);
+}
+
+:is(.chat-tool-head, .chat-tool-group-toggle):focus-visible .chat-tool-chevron {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .chat-tool-chevron {
+    opacity: 1;
+  }
 }
 
 /* The only call of its stretch: the stretch's header is its head, so only its output shows. */
@@ -823,11 +830,10 @@ ul.chat-user-memory-changed {
   display: flex;
   flex-direction: column;
   gap: var(--g-space-8);
-  margin: var(--g-space-4) 0 var(--g-space-8) var(--ui-gutter);
-  padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  margin: var(--g-space-4) 0 var(--g-space-8);
+  padding: var(--g-space-12) var(--ui-gutter);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
 }
 
 .chat-tool-well > .ui-muted {
@@ -905,6 +911,7 @@ ul.chat-user-memory-changed {
   font-family: var(--g-mono);
   font-size: var(--g-text-code);
   line-height: var(--g-leading-code);
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -989,7 +996,6 @@ ul.chat-user-memory-changed {
 /* Inside a well the output is the well: no second frame around it. */
 .chat-tool-well .ui-pre {
   padding: 0;
-  border: 0;
   border-radius: 0;
   background-color: transparent;
 }
@@ -1153,6 +1159,7 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-4);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1169,6 +1176,7 @@ ul.chat-user-memory-changed {
 .chat-tool-lines-gap td {
   color: var(--g-fg-4);
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1178,7 +1186,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-tool-mark {
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   background-color: var(--g-selection);
   color: var(--g-fg-1);
 }
@@ -1288,34 +1296,15 @@ ul.chat-user-memory-changed {
 
 /*
  * The virtualizer spaces rows 8px apart. A call opened from a stretch pulls up into that gap, so
- * the stretch's calls read as one list on a spine (6.4): rows 4px apart, the line on x 11.
+ * the stretch's calls read as one list (6.4): rows 4px apart, each with its output a step in, under
+ * the stretch's own words. A stretch's only call has no head of its own: its output is a card as any.
  */
 .chat-segment[data-in-group] {
-  position: relative;
   margin-top: calc(var(--g-space-4) - var(--g-space-8));
 }
 
-.chat-segment[data-in-group]::before {
-  content: "";
-  position: absolute;
-  top: -4px;
-  bottom: 0;
-  left: 11px;
-  width: 1px;
-  background-color: var(--g-line);
-}
-
-/* Calls inside a stretch step one gutter in from the spine. */
-.chat-segment[data-in-group] .chat-tool-head {
-  padding-left: calc(var(--ui-gutter) + var(--g-space-16));
-}
-
-.chat-segment[data-in-group] .chat-tool-head > .chat-gutter {
-  left: 16px;
-}
-
-.chat-segment[data-in-group] .chat-tool-well {
-  margin-left: calc(var(--ui-gutter) + var(--g-space-16));
+.chat-segment[data-in-group="step"] {
+  padding-left: var(--ui-lead);
 }
 
 /* The person's message keeps a turn's distance above it and a breath below it. */
@@ -1330,7 +1319,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-tool-group-summary {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1377,21 +1366,8 @@ ul.chat-user-memory-changed {
   white-space: nowrap;
 }
 
-/* A stretch's kinds, as their icons, between its chevron and its words. */
-.chat-tool-group-kinds {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--g-space-4);
-  color: var(--g-fg-3);
-}
-
-.chat-tool-group-kinds:empty {
-  display: none;
-}
-
 @media (hover: hover) {
-  .chat-tool-group-toggle:hover .chat-tool-group-kinds {
+  .chat-tool-group-toggle:hover .chat-tool-icon {
     color: var(--g-fg-2);
   }
 }
@@ -1454,7 +1430,7 @@ ul.chat-user-memory-changed {
 /*
  * The agent's reasoning (owner, 19 November 2026): a row of the tool rows' kind, a step quieter.
  * "Thinking" while it streams, with its newest lines fading in under it; "Thought for 4 s" once
- * done, which opens to the reasoning set as prose in fg-2 on a hairline, a step smaller than the
+ * done, which opens to the reasoning set as prose in fg-2 under those words, a step smaller than the
  * answer. A thought with no words is a line that does not open.
  */
 .chat-thought {
@@ -1484,28 +1460,19 @@ ul.chat-user-memory-changed {
     background-color: transparent;
     color: var(--g-fg-3);
   }
-
-  .chat-thought-head:hover .chat-tool-chevron {
-    opacity: 1;
-  }
 }
 
 .chat-thought-label {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chat-thought details[open]:not([data-reveal="close"]) > summary .chat-tool-chevron {
-  opacity: 1;
-  transform: rotate(90deg);
-}
-
 /*
  * A request once it is answered: a line among the steps, a step quieter than they are. What became
- * of it comes first, then what it was for, which gives way as the line opens to all that was asked.
+ * of it comes first, then what it was for, which gives way to it where the line is short.
  */
 .chat-settled summary::-webkit-details-marker {
   display: none;
@@ -1521,11 +1488,6 @@ ul.chat-user-memory-changed {
   }
 }
 
-.chat-settled-icon {
-  flex: none;
-  color: var(--g-fg-3);
-}
-
 .chat-settled-words {
   min-width: 0;
   overflow: hidden;
@@ -1534,13 +1496,12 @@ ul.chat-user-memory-changed {
 }
 
 .chat-settled-title {
-  flex: 1 1 0;
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   color: var(--g-fg-3);
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: opacity var(--g-dur-fast) var(--g-ease);
 }
 
 .chat-settled-title code {
@@ -1549,18 +1510,15 @@ ul.chat-user-memory-changed {
   font-variant-ligatures: none;
 }
 
-.chat-settled details[open]:not([data-reveal="close"]) > summary .chat-disclosure {
-  transform: rotate(90deg);
-}
-
 /* An answer may name a rule of many words: opened, it is read whole. */
 .chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-words {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+/* Opened, what it was for stands whole under its line, and is not said a second time in it. */
 .chat-settled details[open]:not([data-reveal="close"]) > summary .chat-settled-title {
-  opacity: 0;
+  display: none;
 }
 
 .chat-settled .chat-block-title {
@@ -1642,7 +1600,7 @@ ul.chat-user-memory-changed {
   flex-direction: column;
   justify-content: flex-end;
   max-height: calc(var(--g-leading-meta) * 3);
-  margin: 0 var(--g-space-8) var(--g-space-4) var(--ui-gutter);
+  margin: 0 var(--ui-gutter) var(--g-space-4) calc(var(--ui-gutter) + var(--ui-lead));
   overflow: hidden;
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
@@ -1657,18 +1615,15 @@ ul.chat-user-memory-changed {
   overflow-wrap: anywhere;
 }
 
-/* Opened, the reasoning as prose, a step quieter than the answer and on a hairline. */
+/* Opened, the reasoning as prose, a step quieter than the answer, under the row's own words. */
 .chat-thought-body {
-  margin: var(--g-space-4) var(--g-space-8) var(--g-space-8) calc(var(--ui-gutter) / 2);
-  padding: 0 0 0 calc(var(--ui-gutter) / 2 + var(--g-space-2));
-  box-shadow: inset 1px 0 var(--g-line);
+  margin: var(--g-space-4) var(--ui-gutter) var(--g-space-8) calc(var(--ui-gutter) + var(--ui-lead));
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
 }
 
 .chat-app :is(.chat-thought-body, .chat-tool-prose) > .answer {
-  padding-left: 0;
   color: inherit;
   font-size: inherit;
   line-height: inherit;
@@ -1756,7 +1711,6 @@ ul.chat-user-memory-changed {
   max-height: none;
   padding: 0;
   overflow: visible;
-  border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--g-code-fg);
@@ -1795,9 +1749,8 @@ ul.chat-user-memory-changed {
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
   color: var(--g-code-fg);
 }
 
@@ -1805,11 +1758,10 @@ ul.chat-user-memory-changed {
 .chat-tool-well:has(> .chat-segment > .chat-command > .chat-diff) {
   padding: 0;
   background-color: transparent;
-  box-shadow: none;
 }
 
 .chat-tool-well:has(> .chat-segment > .chat-command > .chat-diff) > .chat-locations {
-  padding: 0 var(--g-space-2);
+  padding: 0 var(--ui-gutter);
 }
 
 .chat-diff-header {
@@ -1818,8 +1770,7 @@ ul.chat-user-memory-changed {
   align-items: center;
   gap: var(--g-space-8);
   min-height: var(--g-control-lg);
-  padding: var(--g-space-2) var(--g-space-6) var(--g-space-2) var(--g-space-12);
-  border-bottom: 1px solid var(--g-line-faint);
+  padding: var(--g-space-2) var(--g-space-8) var(--g-space-2) var(--ui-gutter);
   color: var(--g-fg-3);
   font-family: var(--g-mono);
   font-size: var(--g-text-code);
@@ -1900,7 +1851,7 @@ ul.chat-user-memory-changed {
 
 :is(.chat-diff, .changes-panel) :is(.chat-diff-note, .chat-diff-truncated, .chat-diff-empty) {
   margin: 0;
-  padding: var(--g-space-6) var(--g-space-12);
+  padding: var(--g-space-6) var(--ui-gutter);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -1919,8 +1870,8 @@ ul.chat-user-memory-changed {
 }
 
 .chat-diff > :is(.chat-diff-scroll, .chat-diff-expand):last-child {
-  border-end-start-radius: var(--g-radius-12);
-  border-end-end-radius: var(--g-radius-12);
+  border-end-start-radius: var(--g-radius-14);
+  border-end-end-radius: var(--g-radius-14);
 }
 
 .chat-diff-table {
@@ -1962,6 +1913,7 @@ ul.chat-user-memory-changed {
   color: var(--g-fg-3);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1974,6 +1926,7 @@ ul.chat-user-memory-changed {
   min-width: 16px;
   color: var(--g-fg-3);
   text-align: center;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -1990,9 +1943,8 @@ ul.chat-user-memory-changed {
 .chat-diff-expand {
   display: block;
   width: 100%;
-  height: var(--g-control);
-  padding: 0 var(--g-space-12);
-  border-top: 1px solid var(--g-line-faint);
+  height: var(--g-control-lg);
+  padding: 0 var(--ui-gutter);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -2026,10 +1978,10 @@ ul.chat-user-memory-changed {
   display: flex;
   align-items: center;
   gap: var(--g-space-8);
-  min-height: var(--g-control);
-  padding: var(--g-space-4) var(--g-space-12);
-  border: 1px dashed var(--g-line-strong);
-  border-radius: var(--g-radius-12);
+  min-height: var(--g-control-lg);
+  padding: var(--g-space-4) var(--ui-gutter);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
   text-align: left;
 }
@@ -2039,8 +1991,11 @@ ul.chat-user-memory-changed {
   flex: none;
   width: 6px;
   height: 6px;
-  background-color: var(--g-accent-line);
   border-radius: var(--g-radius-pill);
+}
+
+.chat-notice[data-level="warning"]::before {
+  background-color: var(--g-warning-line);
 }
 
 .chat-notice[data-level="error"]::before {
@@ -2054,21 +2009,18 @@ ul.chat-user-memory-changed {
   flex-direction: column;
   gap: var(--g-space-12);
   padding: var(--g-space-16);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .chat-block :is(.ui-pre, .chat-diff) {
   background-color: var(--g-glass-control);
 }
 
+/* An error is a card like any other: its sign is red, and nothing else about it. */
 .chat-block[data-kind="error"] {
   gap: var(--g-space-8);
   padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-14);
-  background-color: var(--g-red-tint);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
 .chat-block[data-kind="error"] .chat-block-head {
@@ -2078,18 +2030,7 @@ ul.chat-user-memory-changed {
 .chat-block[data-kind="error"] .chat-block-head > svg {
   flex: none;
   margin-top: calc((var(--g-leading-ui) - var(--g-space-16)) / 2);
-  color: var(--g-red);
-}
-
-.chat-block[data-kind="error"] .ui-row .g-button:not(.g-button-primary, .g-button-ghost) {
-  background-color: var(--g-card);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
-}
-
-@media (hover: hover) {
-  .chat-block[data-kind="error"] .ui-row .g-button:not(.g-button-primary, .g-button-ghost):hover {
-    background-color: var(--g-glass-control-hover);
-  }
+  color: var(--g-red-line);
 }
 
 .chat-error-hint {
@@ -2105,7 +2046,6 @@ ul.chat-user-memory-changed {
 
 .chat-block[data-kind="error"] .ui-pre {
   padding: 0;
-  border: 0;
   background-color: transparent;
   color: var(--g-fg-2);
 }
@@ -2144,7 +2084,7 @@ ul.chat-user-memory-changed {
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   list-style: none;
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-6);
   cursor: pointer;
   transition: color var(--g-dur-fast) var(--g-ease);
 }
@@ -2238,15 +2178,14 @@ ul.chat-user-memory-changed {
   display: flex;
   flex-direction: column;
   gap: var(--g-space-12);
-  padding: var(--g-space-20);
-  border-radius: var(--g-radius-16);
+  padding: var(--ui-gutter);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .chat-permission-dock .chat-plan {
   /* Inside the dock's rim: its room, and its height, short of that. */
-  padding: calc(var(--g-space-20) - 1px) calc(var(--g-space-20) - 1px) 0;
+  padding: calc(var(--ui-gutter) - 1px) calc(var(--ui-gutter) - 1px) 0;
   max-height: calc(min(72vh, 760px) - 2px);
   box-sizing: border-box;
   border-radius: 0;
@@ -2365,7 +2304,7 @@ ul.chat-user-memory-changed {
   border-radius: var(--g-radius-pill);
 }
 .chat-plan-section[aria-current]::before {
-  background-color: var(--g-accent-line);
+  background-color: var(--g-fg-1);
 }
 .chat-plan-body {
   min-width: 0;
@@ -2375,15 +2314,15 @@ ul.chat-user-memory-changed {
   padding: var(--g-space-16) var(--g-space-8) var(--g-space-12) 0;
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
+  -webkit-user-select: text;
   user-select: text;
 }
 .chat-plan-body > :first-child {
   margin-top: 0;
 }
 
-/* The plan starts on the title's edge, and its own headings stay a step under the title. */
+/* The plan's own headings stay a step under its title. */
 .chat-app .chat-plan-body > .answer {
-  padding-left: 0;
   line-height: var(--g-leading-prose);
 }
 
@@ -2407,17 +2346,14 @@ ul.chat-user-memory-changed {
   font-variant-numeric: tabular-nums;
 }
 
-.chat-app .chat-plan-body .answer li + li {
+.chat-app .chat-plan-body .answer li:where(:not(:first-child)) {
   margin-top: var(--g-space-8);
 }
 .chat-app .chat-plan-body .answer li {
   padding-left: var(--g-space-4);
 }
-.chat-app .chat-plan-body .answer ul {
-  list-style-type: disc;
-}
 .chat-app .chat-plan-body .answer pre {
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-10);
   max-width: 100%;
   overflow-x: auto;
 }
@@ -2490,7 +2426,7 @@ ul.chat-user-memory-changed {
   .plan-reader .chat-plan-section::before {
     inset: 0;
     height: auto;
-    border-radius: var(--g-radius-8);
+    border-radius: var(--g-radius-10);
   }
   .plan-reader .chat-plan-section[aria-current]::before {
     background-color: var(--g-chosen);
@@ -2508,7 +2444,7 @@ ul.chat-user-memory-changed {
   padding: var(--g-space-12);
   border: 0;
   border-radius: var(--g-radius-10);
-  background-color: var(--g-card);
+  background-color: var(--g-glass-layer);
   box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   color: var(--g-fg-1);
   font-family: var(--g-mono);
@@ -2553,8 +2489,8 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock .chat-plan-beside {
-  margin: 0 calc(1px - var(--g-space-20));
-  padding-inline: calc(var(--g-space-20) - 1px);
+  margin: 0 calc(1px - var(--ui-gutter));
+  padding-inline: calc(var(--ui-gutter) - 1px);
 }
 
 /* The answers. Waiting in the dock they stay in view while the plan scrolls behind them. */
@@ -2570,8 +2506,8 @@ ul.chat-user-memory-changed {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  margin: 0 calc(1px - var(--g-space-20));
-  padding: var(--g-space-12) calc(var(--g-space-20) - 1px) calc(var(--g-space-16) - 1px);
+  margin: 0 calc(1px - var(--ui-gutter));
+  padding: var(--g-space-12) calc(var(--ui-gutter) - 1px) calc(var(--g-space-16) - 1px);
   background-color: var(--g-glass-pop);
 }
 
@@ -2588,8 +2524,8 @@ ul.chat-user-memory-changed {
 
 /*
  * A shortcut spelled in letters (Ctrl) on the filled answer takes the answer's own ink inside a
- * hairline, so it holds the label's contrast in every theme; the shared keycap's darker tile
- * is for glyphs.
+ * hairline, so it holds the label's contrast in both looks; the shared keycap's darker tile is
+ * for glyphs.
  */
 .chat-plan-actions .g-button-primary:where(:not(:disabled)) .g-keycap {
   background-color: transparent;
@@ -2657,8 +2593,8 @@ ul.chat-user-memory-changed {
   width: fit-content;
   max-width: 100%;
   margin: var(--g-space-8) 0 0;
-  padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-16);
+  padding: var(--g-space-8) var(--ui-gutter);
+  border-radius: var(--g-radius-20);
   background-color: var(--ui-paper);
   color: var(--ui-paper-ink);
   font-size: var(--g-text-ui);
@@ -2722,9 +2658,8 @@ ul.chat-user-memory-changed {
 
 /* An agent's note that asks nothing reads as a quiet line on the pane, not as a card. */
 .chat-block[data-notify] {
-  padding: var(--g-space-4) 0 var(--g-space-4) var(--ui-gutter);
+  padding: var(--g-space-4) var(--ui-gutter);
   background-color: transparent;
-  box-shadow: none;
 }
 
 .chat-block[data-notify] .chat-block-title {
@@ -2886,7 +2821,7 @@ ul.chat-user-memory-changed {
   min-height: var(--g-button-h);
   max-width: 100%;
   padding-block: calc((var(--g-button-h) - var(--g-leading-ui)) / 2 - 1px);
-  border-radius: calc(var(--g-button-h) / 2);
+  border-radius: var(--g-radius-14);
   text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2945,6 +2880,7 @@ ul.chat-user-memory-changed {
 /* ---------- The dock: requests in the composer's place (6.6) ---------- */
 
 .chat-dock {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -2994,7 +2930,6 @@ ul.chat-user-memory-changed {
   margin: 0 var(--g-space-12) calc((var(--g-space-8) + var(--ui-composer-radius)) * -1);
   border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
   background-color: var(--ui-tray-fill);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
 /* Whatever follows a sheet is painted over it. */
@@ -3013,6 +2948,45 @@ ul.chat-user-memory-changed {
 
 .chat-dock > .conversation-notice .g-button {
   margin-top: 0;
+}
+
+/*
+ * What an action came to ("Opened App.tsx in Cursor."), for as long as it stays (`--stay`). It floats
+ * over the end of the chat, above the place of "Jump to latest", so its coming and going move
+ * nothing.
+ */
+.chat-dock > .chat-said {
+  position: absolute;
+  inset: auto var(--g-space-16) calc(100% + var(--g-space-48));
+  z-index: 2;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: calc(100% - var(--g-space-32));
+  margin: 0 auto;
+  padding: var(--g-space-4) var(--g-space-12);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-glass-pop);
+  box-shadow: var(--g-shadow-pop);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  overflow-wrap: anywhere;
+  animation:
+    chat-said-in var(--g-dur-glide) var(--g-ease-glide) backwards,
+    chat-said-out var(--g-dur-exit) var(--g-ease) calc(var(--stay) - var(--g-dur-exit)) forwards;
+}
+
+@keyframes chat-said-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--g-space-8));
+  }
+}
+
+@keyframes chat-said-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /*
@@ -3101,7 +3075,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-permission-dock .chat-block :is(.ui-pre, .chat-diff) {
-  background-color: var(--g-surface-1);
+  background-color: var(--g-card);
 }
 
 .chat-compose-slot[hidden] {
@@ -3109,9 +3083,8 @@ ul.chat-user-memory-changed {
 }
 
 .chat-handoff {
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-line);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
 }
 
@@ -3258,9 +3231,8 @@ ul.chat-user-memory-changed {
   flex-direction: column;
   gap: var(--g-space-8);
   padding: var(--g-space-12);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .handoff-failure-head {
@@ -3296,15 +3268,15 @@ ul.chat-user-memory-changed {
   margin: 0;
   padding: var(--g-space-8) var(--g-space-12);
   overflow: auto;
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-line);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
   color: var(--g-code-fg);
   font-family: var(--g-mono);
   font-size: var(--g-text-term);
   line-height: var(--g-leading-term);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -3326,7 +3298,7 @@ ul.chat-user-memory-changed {
   align-items: center;
   gap: var(--g-space-8);
   min-height: var(--g-control-lg);
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   list-style: none;
   cursor: pointer;
   color: var(--g-fg-2);
@@ -3655,9 +3627,7 @@ ul.chat-user-memory-changed {
   height: 20px;
   padding: 0 var(--g-space-6);
   border-radius: var(--g-radius-pill);
-  /* The quietest fill and a rim: a heavier one takes the grey label under 4.5:1 on the queue. */
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-ui);
@@ -3672,18 +3642,7 @@ ul.chat-user-memory-changed {
  * Its chevron turns down while the work is open.
  */
 .chat-worked {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--g-space-8);
   padding-left: var(--ui-gutter);
-}
-
-/* The work above, the answer below: a hairline from the row to the column's edge. */
-.chat-worked-rule {
-  flex: 1;
-  height: 1px;
-  background-color: var(--g-line);
 }
 
 .chat-worked-toggle {
@@ -3724,8 +3683,8 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * What a finished turn changed, under its answer, so a folded turn still says what it did: a
- * hairline card with the count, each file's name (its path in the tooltip) and Review.
+ * What a finished turn changed, under its answer, so a folded turn still says what it did: a card
+ * with the count, each file's name (its path in the tooltip) and Review.
  */
 /*
  * One row whatever the count: the count, the names (shrinking to an ellipsis and clipped at the
@@ -3737,16 +3696,13 @@ ul.chat-user-memory-changed {
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: center;
-  gap: var(--g-space-6);
+  gap: var(--g-space-8);
   box-sizing: border-box;
-  /* It sizes to its names, but never past the column: past it, the names fold into "N more". */
-  max-width: calc(100% - var(--ui-gutter));
   min-width: 0;
-  margin-left: var(--ui-gutter);
-  padding: var(--g-space-4) var(--g-space-4) var(--g-space-4) var(--g-space-12);
-  border-radius: var(--g-radius-16);
+  /* Review's own padding is the rest of the way to the words' right edge. */
+  padding: var(--g-space-4) var(--g-space-6) var(--g-space-4) var(--ui-gutter);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -3767,11 +3723,11 @@ ul.chat-user-memory-changed {
   display: flex;
   flex: 1 1 auto;
   flex-wrap: nowrap;
-  gap: var(--g-space-4);
+  gap: var(--g-space-12);
   min-width: 0;
   overflow: hidden;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 var(--g-space-4);
   list-style: none;
 }
 
@@ -3780,10 +3736,9 @@ ul.chat-user-memory-changed {
   min-width: var(--g-space-48);
   max-width: 220px;
   overflow: hidden;
-  padding: var(--g-space-2) var(--g-space-8);
-  border-radius: var(--g-radius-pill);
-  background-color: var(--g-glass-control-active);
-  color: var(--g-fg-1);
+  padding-block: var(--g-space-2);
+  border-radius: var(--g-radius-6);
+  color: var(--g-fg-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -3791,7 +3746,7 @@ ul.chat-user-memory-changed {
   white-space: nowrap;
 }
 
-/* The pill cuts what reaches over its edge, so it wears the ring of the name it holds. */
+/* The name's place cuts what reaches over its edge, so it wears the ring of the name it holds. */
 .chat-changed-list > li:has(> .file-link:focus-visible) {
   outline: 2px solid var(--g-focus);
   outline-offset: -2px;
@@ -3809,7 +3764,6 @@ ul.chat-user-memory-changed {
 .chat-changed-list > li.chat-changed-more {
   flex: none;
   min-width: 0;
-  background-color: transparent;
   color: var(--g-fg-3);
   font-family: var(--g-sans);
 }
@@ -3825,7 +3779,7 @@ ul.chat-user-memory-changed {
 
 /*
  * Grok's action row under an answer: copy, retry, fork and the receipt as quiet 28px icons, then
- * the time in mono. The first icon's glyph lines up with the prose (x 22); there is no tear line.
+ * the time. The first icon's glyph lines up with the prose.
  */
 .chat-footer {
   position: relative;
@@ -3922,12 +3876,12 @@ ul.chat-user-memory-changed {
 }
 
 .chat-plan-progress.g-card {
-  margin: var(--g-space-8) 0 var(--g-space-8) var(--ui-gutter);
-  padding: var(--g-space-12) var(--g-space-16);
+  margin: var(--g-space-8) 0;
+  padding: var(--g-space-12) var(--ui-gutter);
 }
 
 /* This card keeps its own padding, so its line runs the whole width of what is in it. */
-.chat-plan-progress.g-card > * + *::before {
+.chat-plan-progress.g-card > :where(:not(:first-child))::before {
   right: 0;
   left: 0;
 }
@@ -4014,19 +3968,18 @@ ul.chat-user-memory-changed {
   width: min(var(--g-app-column), calc(100% - 32px));
   height: var(--g-control);
   margin: 0 auto var(--g-space-4);
-  padding: 0 var(--g-space-12);
+  padding: 0 var(--ui-gutter);
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-glass-pop);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
-  color: var(--g-fg-1);
+  background-color: var(--g-glass-control);
+  color: var(--g-fg-2);
   text-align: left;
   animation: chat-prompt-peek var(--g-dur-panel) var(--g-ease-out);
 }
 
 @media (hover: hover) {
   .chat-sticky-prompt:hover {
-    background-color: var(--g-overlay);
-    box-shadow: inset 0 0 0 1px var(--g-line-strong);
+    background-color: var(--g-glass-control-hover);
+    color: var(--g-fg-1);
   }
 
   .chat-sticky-prompt:hover > span:first-child {
@@ -4035,7 +3988,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-sticky-prompt > span:first-child {
-  color: var(--g-accent-line);
+  color: var(--g-fg-3);
   transition: transform var(--g-dur-base) var(--g-ease-spring);
 }
 
@@ -4069,9 +4022,7 @@ ul.chat-user-memory-changed {
   padding: 0 var(--g-space-12);
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-pop);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim-strong),
-    var(--g-shadow-pop);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -4090,14 +4041,18 @@ ul.chat-user-memory-changed {
 
 /*
  * The answer runs the whole column, as Codex's does, at the chat's own size (owner, 4 November
- * 2026: fit more text in). Before, each paragraph stopped at 600px at the prose size.
+ * 2026: fit more text in). It starts and ends where the words of the message box do.
  */
+.chat-message > .answer {
+  padding-inline: var(--ui-gutter);
+}
+
 .chat-app .answer {
-  padding-left: var(--ui-gutter);
   color: var(--g-fg-1);
   font-size: var(--g-text-chat);
   line-height: var(--g-leading-chat);
   letter-spacing: var(--g-tracking-chat);
+  -webkit-user-select: text;
   user-select: text;
   overflow-wrap: anywhere;
 }
@@ -4107,7 +4062,7 @@ ul.chat-user-memory-changed {
 }
 
 .chat-app .md-block + .md-block,
-.chat-app .answer .md-block > * + * {
+.chat-app .answer .md-block > :where(:not(:first-child)) {
   margin-top: var(--g-space-12);
 }
 
@@ -4131,11 +4086,7 @@ ul.chat-user-memory-changed {
   padding-left: var(--g-space-20);
 }
 
-.chat-app .answer ul {
-  list-style-type: square;
-}
-
-.chat-app .answer li + li {
+.chat-app .answer li:where(:not(:first-child)) {
   margin-top: var(--g-space-2);
 }
 
@@ -4201,7 +4152,7 @@ ul.chat-user-memory-changed {
   vertical-align: -2px;
 }
 
-/* In a changed file's pill the name keeps its ellipsis and is underlined only under the pointer. */
+/* A changed file's name keeps its ellipsis and is underlined only under the pointer. */
 .chat-changed-list .file-link {
   display: block;
   max-width: 100%;
@@ -4224,11 +4175,10 @@ ul.chat-user-memory-changed {
 }
 
 .chat-app .answer hr {
-  height: 1px;
+  height: 0;
   margin: var(--g-space-20) 0;
   border: 0;
-  background-image: linear-gradient(90deg, var(--g-line-strong) 50%, transparent 0);
-  background-size: 16px 1px;
+  border-top: 1px solid var(--g-line);
 }
 
 .chat-app .answer table {
@@ -4253,14 +4203,17 @@ ul.chat-user-memory-changed {
 }
 
 /*
- * A code block is a well: a 32px header with the language and Copy, then the code (4.8). Flat, with
- * one faint edge, as the diff beside it.
+ * A code block is a card: a 32px head with the language and Copy, then the code (4.8), as the diff
+ * is. In the conversation it is as wide as the message box, and the code stands on the chat's edge.
  */
 .chat-app .code-block {
   overflow: hidden;
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
+}
+
+.chat-message > .answer > .md-block > .code-block {
+  margin-inline: calc(var(--ui-gutter) * -1);
 }
 
 .chat-app .code-header {
@@ -4268,8 +4221,7 @@ ul.chat-user-memory-changed {
   align-items: center;
   justify-content: space-between;
   height: var(--g-control-lg);
-  padding: 0 var(--g-space-4) 0 var(--g-space-16);
-  border-bottom: 1px solid var(--g-line-faint);
+  padding: 0 var(--g-space-8) 0 var(--g-space-16);
 }
 
 .chat-app .code-lang {
@@ -4285,11 +4237,10 @@ ul.chat-user-memory-changed {
   max-width: none;
   max-height: 420px;
   margin: 0;
-  /* The well's ring is the block's inset hairline; a border would put the code off the grid. */
   border: 0;
   border-radius: 0;
   background: transparent;
-  padding: var(--g-space-12) var(--g-space-16);
+  padding: var(--g-space-4) var(--g-space-16) var(--g-space-12);
   overflow: auto;
   color: var(--g-code-fg);
   font-family: var(--g-mono);
@@ -4488,7 +4439,7 @@ ul.chat-user-memory-changed {
 }
 
 /* Each row: its glyph, then what it adds over how else it can arrive. */
-.chat-add-popover .picker-choices > button {
+.chat-add-popover .picker-choices:not([data-layout]) > button {
   align-items: flex-start;
   gap: var(--g-space-12);
 }
@@ -4514,7 +4465,7 @@ ul.chat-user-memory-changed {
 
 /*
  * Send and Stop: 28px discs, the row's own height. The solid disc is always what Enter or Esc does
- * next: Send in the theme's mark (.g-button-accent), Stop in ink. With nothing to send it stays a
+ * next: Send in the ghost's blue (.g-button-accent), Stop in ink. With nothing to send it stays a
  * faint disc (the primary's disabled step).
  */
 .chat-send {
@@ -4533,10 +4484,6 @@ ul.chat-user-memory-changed {
   }
 }
 
-.chat-force-stop {
-  --g-button-h: var(--g-control);
-}
-
 /*
  * While a turn runs, Steer and Queue are one 28px pill: Steer in words, Queue as the disc,
  * both 24px and 2px in.
@@ -4551,7 +4498,6 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-2);
   padding: var(--g-space-2);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
 }
 
 .chat-send-group[data-split] > .chat-send {
@@ -4611,7 +4557,7 @@ ul.chat-user-memory-changed {
   gap: var(--g-space-8) var(--g-space-12);
   margin: var(--g-space-12) var(--g-space-12) 0;
   padding: var(--g-space-8) var(--g-space-8) var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-glass-control);
 }
 
@@ -4684,8 +4630,10 @@ ul.chat-user-memory-changed {
   }
 }
 
+/* It starts where the message's words do. */
 .composer-context-pending {
   align-self: center;
+  padding-left: var(--g-space-4);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -4707,9 +4655,7 @@ ul.chat-user-memory-changed {
   border: 0;
   border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    inset 0 0 0 1px var(--g-glass-rim),
-    var(--g-shadow-pop);
+  box-shadow: var(--g-shadow-pop);
   scrollbar-width: thin;
   scrollbar-color: var(--g-line-strong) transparent;
 }
@@ -4995,7 +4941,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   position: absolute;
   inset: 0;
   fill: none;
-  stroke-width: 2;
+  stroke-width: 1.5;
 }
 .chat-account-initial {
   display: inline-grid;
@@ -5009,10 +4955,10 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   content: attr(data-initial);
 }
 .chat-account-ring-track {
-  stroke: var(--g-line);
+  stroke: var(--g-glass-control-active);
 }
 .chat-account-ring {
-  stroke: var(--g-accent-line);
+  stroke: var(--g-fg-3);
   stroke-linecap: round;
 }
 /* The window that limits this chat is nearly or wholly used up: the warning colour, as on its
@@ -5183,24 +5129,21 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   padding: 0 var(--g-space-12);
   box-shadow: inset 0 -1px var(--g-line);
   color: var(--g-fg-3);
+  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+}
+/* The words go there: its line firms, as the message box's edge does. */
+:is(.chat-picker-search, .new-chat-agent-search):has(> input:focus-visible) {
+  box-shadow: inset 0 -1px var(--g-glass-rim-strong);
 }
 :is(.chat-picker-search, .new-chat-agent-search) > svg {
   flex: none;
-  transition: color var(--g-dur-fast) var(--g-ease);
 }
-:is(.chat-picker-search, .new-chat-agent-search):focus-within {
-  box-shadow: inset 0 -1px var(--g-focus);
-}
-
 /* High contrast draws no shadow: there a line runs round it, inside the menu's round corners. */
 @media (forced-colors: active) {
   :is(.chat-picker-search, .new-chat-agent-search):has(> input:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -8px;
   }
-}
-:is(.chat-picker-search, .new-chat-agent-search):focus-within > svg {
-  color: var(--g-accent-line);
 }
 :is(.chat-picker-search, .new-chat-agent-search) > input {
   width: 100%;
@@ -5430,7 +5373,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 
 /*
  * The chosen row wears the wash of what is chosen, a box of its own under its words that slides to
- * the next one chosen (glide.ts), and a check in the theme's mark.
+ * the next one chosen (glide.ts), and a check.
  */
 .picker-choices:not([data-layout]) > button::before {
   content: "";
@@ -5486,27 +5429,23 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 
 .picker-choices > button > svg {
   flex: none;
-  color: var(--g-accent-line);
+  color: var(--g-fg-1);
 }
 
 /*
- * Thinking: Graphite's quiet segmented control. Each level is as wide as its name, and the row's
- * spare width spreads between them, so six levels ("Extra high" among them) fit one row.
+ * Thinking: Graphite's segmented control. Each level is as wide as its name, and the row's spare
+ * width spreads between them, so six levels ("Extra high" among them) fit one row.
  */
 .picker-choices[data-layout="segments"] {
   flex-direction: row;
   max-height: none;
   overflow: visible;
-  /* A 32px track with 24px levels 4px in, so every level sits on the grid. */
-  height: var(--g-control-lg);
-  padding: var(--g-space-4);
   gap: var(--g-space-2);
 }
 
 .picker-choices[data-layout="segments"] > .g-segment {
   flex: 1 1 auto;
   min-width: 0;
-  height: var(--g-control-sm);
   padding: 0 var(--g-space-8);
 }
 
@@ -5554,11 +5493,6 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
   font-weight: var(--g-weight-regular);
-}
-
-.chat-picker-field .g-select {
-  height: var(--g-control-lg);
-  background-color: var(--g-surface-2);
 }
 
 /* Models: one 30px line each, the name and then its description beside it, a tone quieter. */
@@ -5732,8 +5666,6 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
 .chat-picker-role-controls .g-select {
   flex: 1 1 140px;
   width: auto;
-  height: var(--g-control-lg);
-  background-color: var(--g-surface-2);
 }
 
 /* Build with's agent: its mark sits inside the field, at the left of the name. */
@@ -5908,7 +5840,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   background: none;
   color: var(--g-fg-3);
   opacity: 0;
@@ -5949,9 +5881,8 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   display: flex;
   gap: var(--g-space-8);
   padding: var(--g-space-8);
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   font-family: var(--g-sans);
   white-space: normal;
 }
@@ -5999,7 +5930,7 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   margin: 0;
   padding: var(--g-space-8);
   list-style: none;
-  border-top: 1px solid var(--g-line-faint);
+  border-top: 1px solid var(--g-line);
 }
 
 /* Changes shows each change with three lines around it. An unchanged stretch between folds into a
@@ -6059,18 +5990,10 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   box-sizing: border-box;
   width: min(360px, calc(100% - var(--g-space-32)));
   padding: var(--g-space-4) var(--g-space-4) var(--g-space-4) var(--g-space-12);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   font-family: var(--g-sans);
-}
-
-.chat-find:focus-within {
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-focus);
 }
 
 /* High contrast draws no shadow: there the field wears a line of its own. */
@@ -6123,15 +6046,31 @@ details.chat-workflow-plan:not([open]) > summary:not(:hover) {
   line-height: var(--g-leading-meta);
 }
 
-/* Every match in the rendered text, and the one shown in the theme's own action colour. */
-:where(.chat-transcript) ::highlight(chat-find) {
+/*
+ * Every match in the rendered text, and the one shown in the ghost's own blue. Chromium hands
+ * them down from the transcript, the other engines need them on every element (graphite.css, "What is
+ * marked").
+ */
+:where(.chat-transcript)::highlight(chat-find) {
   background-color: var(--g-selection);
   color: var(--g-fg-1);
 }
 
-:where(.chat-transcript) ::highlight(chat-find-current) {
+:where(.chat-transcript)::highlight(chat-find-current) {
   background-color: var(--g-accent-line);
   color: var(--g-bg);
+}
+
+@supports not selector(::scroll-button(*)) {
+  :where(.chat-transcript) ::highlight(chat-find) {
+    background-color: var(--g-selection);
+    color: var(--g-fg-1);
+  }
+
+  :where(.chat-transcript) ::highlight(chat-find-current) {
+    background-color: var(--g-accent-line);
+    color: var(--g-bg);
+  }
 }
 
 /* WebKit before 17.2 draws no highlights: a sheet over the words is cut to them (findMarks.ts). */

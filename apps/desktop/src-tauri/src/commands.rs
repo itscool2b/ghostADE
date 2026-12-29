@@ -33,7 +33,7 @@ use crate::window;
 
 /// Everything about this launch: versions, OS, device, profile, database, window glass, launch
 /// mode, notices, and the fatal startup error if there was one. Never fails.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta::specta]
 pub fn app_info(state: State<'_, AppState>) -> AppInfo {
     state.app_info()

@@ -7,12 +7,15 @@
 //! 1  turn ranges below the cursor, newest first (64 at most); a range is [a turn's first_event_seq, the
 //!    next newer turn's first_event_seq or the cursor); events outside turns belong to the range they
 //!    fall in, and events before the chat's first turn to that turn's range
-//! 2  whole ranges are added while the total stays within max_bytes
-//! 3  when not even the newest range fits, the page is its newest part: its rows newest first while
-//!    the total stays within max_bytes, at least one row; cut_turn_id = that turn
-//! 4  lo = the oldest added range's start, or the oldest added row's seq
-//! 5  the page: every event from lo up to the cursor; has_more = an event below lo exists
+//! 2  the rows' sizes are walked newest first while the total stays within max_bytes, at least one
+//!    row; lo = the start of the oldest range that fitted whole
+//! 3  when not even the newest range did, the page is its newest part: lo = the oldest row that
+//!    fitted; cut_turn_id = that turn
+//! 4  the page: every event from lo up to the cursor; has_more = an event below lo exists
 //! ```
+//!
+//! The walk stops where the page has no more room, so a page costs what it holds, however many rows
+//! its turn has.
 //!
 //! A page holds at most `max_bytes` plus one row, and a row is at most 1 MiB (a compacted text
 //! piece), so a 50 MB turn arrives in pages and the next page continues inside a cut turn the same
@@ -37,11 +40,10 @@ pub(crate) fn clamp_page_bytes(max_bytes: Option<usize>) -> usize {
         .clamp(MIN_PAGE_BYTES, MAX_PAGE_BYTES)
 }
 
-/// One turn's part of the history below the cursor.
+/// One turn's part of the history below the cursor: from `start` up to the next newer one.
 struct Range {
     turn_id: Option<String>,
     start: u32,
-    end: u32,
 }
 
 /// The page of `chat_id`'s history that ends just below `cursor`. `unsaved_from` is left `None`:
@@ -53,40 +55,7 @@ pub(crate) fn page(
     max_bytes: usize,
 ) -> rusqlite::Result<HistoryPage> {
     let max_bytes = clamp_page_bytes(Some(max_bytes)) as u64;
-    let ranges = ranges(conn, chat_id, cursor)?;
-
-    let mut total = 0u64;
-    let mut lo = None;
-    let mut cut_turn_id = None;
-    for range in &ranges {
-        let size = range_bytes(conn, chat_id, range.start, range.end)?;
-        if total.saturating_add(size) > max_bytes {
-            break;
-        }
-        total = total.saturating_add(size);
-        lo = Some(range.start);
-    }
-    if lo.is_none()
-        && let Some(newest) = ranges.first()
-    {
-        // Not even the newest range fits: its newest rows, at least one.
-        let mut stmt = conn.prepare_cached(
-            "SELECT seq, octet_length(payload) FROM events WHERE chat_id = ?1 AND seq >= ?2 AND seq < ?3 \
-             ORDER BY seq DESC",
-        )?;
-        let mut rows = stmt.query(params![chat_id, newest.start, newest.end])?;
-        while let Some(row) = rows.next()? {
-            let seq: u32 = row.get(0)?;
-            let size = row.get::<_, Option<i64>>(1)?.unwrap_or(0).max(0) as u64;
-            if lo.is_some() && total.saturating_add(size) > max_bytes {
-                break;
-            }
-            total = total.saturating_add(size);
-            lo = Some(seq);
-        }
-        cut_turn_id = newest.turn_id.clone();
-    }
-    let lo = lo.unwrap_or(0);
+    let (lo, cut_turn_id) = start(conn, chat_id, cursor, max_bytes)?;
 
     let mut items = Vec::new();
     let mut skipped = 0u32;
@@ -130,6 +99,50 @@ pub(crate) fn page(
     })
 }
 
+/// Steps 2 and 3: where the page starts, and the turn it cuts.
+fn start(
+    conn: &Connection,
+    chat_id: &str,
+    cursor: u32,
+    max_bytes: u64,
+) -> rusqlite::Result<(u32, Option<String>)> {
+    let ranges = ranges(conn, chat_id, cursor)?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT seq, octet_length(payload) FROM events WHERE chat_id = ?1 AND seq < ?2 \
+         ORDER BY seq DESC",
+    )?;
+    let mut rows = stmt.query(params![chat_id, cursor])?;
+    let mut next = || -> rusqlite::Result<Option<(u32, u64)>> {
+        rows.next()?
+            .map(|row| {
+                let bytes = row.get::<_, Option<i64>>(1)?.unwrap_or(0);
+                Ok((row.get(0)?, u64::try_from(bytes).unwrap_or(0)))
+            })
+            .transpose()
+    };
+    let mut total = 0u64;
+    let mut whole = None;
+    let mut oldest = None;
+    let mut row = next()?;
+    for range in ranges {
+        while let Some((seq, bytes)) = row.filter(|(seq, _)| *seq >= range.start) {
+            if let Some(oldest) = oldest
+                && total.saturating_add(bytes) > max_bytes
+            {
+                return Ok(match whole {
+                    Some(start) => (start, None),
+                    None => (oldest, range.turn_id),
+                });
+            }
+            total = total.saturating_add(bytes);
+            oldest = Some(seq);
+            row = next()?;
+        }
+        whole = Some(range.start);
+    }
+    Ok((whole.unwrap_or(0), None))
+}
+
 /// The agent of every turn with rows in `lo..cursor`, by the rule conversation uses: the agent
 /// the turn itself names (one an earlier version brought from another device), else its agent
 /// session's, else the chat's. A turn that resolves to no agent is left out (the interface then
@@ -140,10 +153,11 @@ fn turn_agents(
     lo: u32,
     cursor: u32,
 ) -> rusqlite::Result<Vec<TurnAgent>> {
+    // Looked up by the page's own turns, not by all of the chat's.
     let mut stmt = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.source_agent, s.agent_id, c.active_agent, '') FROM turns t \
          JOIN chats c ON c.id = t.chat_id LEFT JOIN agent_sessions s ON s.id = t.agent_session_id \
-         WHERE t.chat_id = ?1 AND t.id IN (SELECT DISTINCT turn_id FROM events WHERE chat_id = ?1 \
+         WHERE +t.chat_id = ?1 AND t.id IN (SELECT DISTINCT turn_id FROM events WHERE chat_id = ?1 \
          AND seq >= ?2 AND seq < ?3 AND turn_id IS NOT NULL) ORDER BY t.seq",
     )?;
     let rows = stmt.query_map(params![chat_id, lo, cursor], |row| {
@@ -184,39 +198,23 @@ fn ranges(conn: &Connection, chat_id: &str, cursor: u32) -> rusqlite::Result<Vec
         return Ok(vec![Range {
             turn_id: None,
             start: 0,
-            end: cursor,
         }]);
     }
     let oldest_start: Option<u32> = conn
         .prepare_cached("SELECT MIN(first_event_seq) FROM turns WHERE chat_id = ?1")?
         .query_row(params![chat_id], |row| row.get(0))?;
-    let mut ranges = Vec::with_capacity(turns.len());
-    let mut end = cursor;
-    for (turn_id, start) in turns {
-        // Events before the chat's first turn come along with it.
-        let start = if Some(start) == oldest_start {
-            0
-        } else {
-            start
-        };
-        ranges.push(Range {
+    Ok(turns
+        .into_iter()
+        .map(|(turn_id, start)| Range {
             turn_id: Some(turn_id),
-            start,
-            end,
-        });
-        end = start;
-    }
-    Ok(ranges)
-}
-
-fn range_bytes(conn: &Connection, chat_id: &str, start: u32, end: u32) -> rusqlite::Result<u64> {
-    let total: i64 = conn
-        .prepare_cached(
-            "SELECT COALESCE(SUM(octet_length(payload)), 0) FROM events WHERE chat_id = ?1 AND seq >= ?2 \
-             AND seq < ?3",
-        )?
-        .query_row(params![chat_id, start, end], |row| row.get(0))?;
-    Ok(total.max(0) as u64)
+            // Events before the chat's first turn come along with it.
+            start: if Some(start) == oldest_start {
+                0
+            } else {
+                start
+            },
+        })
+        .collect())
 }
 
 /// A stored row as an event. Unknown enum names read leniently; a row that still does not parse is
@@ -255,6 +253,7 @@ mod tests {
     use rusqlite::params;
 
     use super::*;
+    use crate::chatstore::test_support::queries::watched;
     use crate::chatstore::test_support::{TestDb, event_row, payload};
 
     /// Stores a turn: TurnStarted at `start`, `deltas` message deltas of `delta_len` bytes, TurnEnded.
@@ -536,6 +535,25 @@ mod tests {
         seen.reverse();
         assert_eq!(seen, (0..end).collect::<Vec<_>>(), "no gap, no duplicate");
         assert!(pages > 90, "{pages}");
+    }
+
+    /// A page costs what it holds, not what its turn holds.
+    #[test]
+    fn a_page_reads_no_further_than_it_has_room() {
+        let db = TestDb::new();
+        let chat = db.chat("/work");
+        let small = turn(&db, &chat, 1, 0, 3, 100);
+        let end = turn(&db, &chat, 2, small, 30_000, 10);
+        let (page, ran) = watched(db.conn(), || page(db.conn(), &chat, end, 1).expect("page"));
+        assert_eq!(page.cut_turn_id.as_deref(), Some("turn-00002"));
+        assert!(page.items.len() < 1_500, "{}", page.items.len());
+        for (sql, did) in ran {
+            assert!(
+                did.steps < page.items.len() * 40 && did.scanned == 0,
+                "{sql}: {did:?} for {} rows",
+                page.items.len()
+            );
+        }
     }
 
     /// S12: the same 50 MB turn compacted into 1 MiB pieces pages one or two rows at a time.

@@ -540,6 +540,8 @@ test("tour pictures load lazily with descriptions on both pages", async () => {
   assert.equal(marks.length, 5, "the four of them, and the one that is talked to");
   for (const mark of marks) assert.match(mark, / alt="" width="\d+" height="\d+"/, source(mark));
 });
+const channels = (hex) =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(" ");
 test("the app drawn on the page wears the desktop's own colors", async () => {
   const read = async (file) =>
     (await readFile(new URL(file, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
@@ -560,7 +562,6 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     "--s-chosen": "chosen",
     "--s-focus": "focus",
     "--s-green": "green",
-    "--s-red": "red",
   }))
     assert.equal(ours(name), light[token], `${name} is the desktop's --g-${token}`);
   assert.equal(ours("--s-bg"), "#ffffff");
@@ -568,6 +569,21 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     const value = ours(`--s-${name}`);
     assert.match(value, /^#([a-f0-9]{2})\1\1$/i, name);
   }
+  // On the dark page all of them are Ghost Dark's own tokens, and a token that was renamed is
+  // missed here and not on the page. What is no colour of the light page has no dark one.
+  const dark = /\n@media \(prefers-color-scheme: dark\) \{\n([\s\S]*?)\n\}\n/.exec(base)?.[1] ?? "";
+  const named = [...dark.matchAll(/^\s*(--[sm]-[\w-]+):\s*([^;]+);/gm)];
+  assert.ok(named.length > 40, `${named.length} colours of the dark page`);
+  for (const [, name, value] of named) {
+    assert.ok(ours(name), `${name} stands on the light page too`);
+    for (const [, token] of value.matchAll(/var\(--g-([\w-]+)\)/g))
+      assert.ok(baseTokens(tokens).dark[token], `${name}: there is no --g-${token}`);
+  }
+  const ink = baseTokens(tokens).dark["fg-1"];
+  assert.ok(
+    named.some(([, name, value]) => name === "--s-k" && value === channels(ink)),
+    `--s-k is the ink of the dark page, ${channels(ink)}`,
+  );
 });
 test("every ghost in the HTML is the logo, whole, on every page", async () => {
   const box = `viewBox="0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}"`;
@@ -587,7 +603,7 @@ test("every ghost in the HTML is the logo, whole, on every page", async () => {
       );
     }
     // What the ghost replaced (owner, 23 December 2026) is nowhere beside it.
-    assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="boil/, `/${path}`);
+    assert.doesNotMatch(html, /class="[^"]*\bwing\b|class="line-art/, `/${path}`);
   }
 });
 

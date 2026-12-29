@@ -229,6 +229,13 @@ export const commands = {
 	 */
 	appUpdateDownload: () => typedError<UpdateStatus, UpdateError>(__TAURI_INVOKE("app_update_download")),
 	appUpdateInstall: () => typedError<UpdateStatus, UpdateError>(__TAURI_INVOKE("app_update_install")),
+	/**
+	 *  What restarting for the update ends, for the words beside the button, or nothing. Whoever then
+	 *  presses the button is not asked about it a second time.
+	 */
+	appUpdateStops: () => typedError<string | null, UpdateError>(__TAURI_INVOKE("app_update_stops")),
+	/**  Restarts Ghost where an update ended with everything stopped and nothing installed. */
+	appUpdateRestart: () => typedError<null, UpdateError>(__TAURI_INVOKE("app_update_restart")),
 	/**  The version running now and what the window recorded last. */
 	whatsNewStatus: () => typedError<WhatsNewStatus, AppError>(__TAURI_INVOKE("whats_new_status")),
 	/**
@@ -243,7 +250,7 @@ export const commands = {
 	 *  over the window then, which has gone dark behind it. Or a choice could not be saved, and this is the
 	 *  look that is (`appearance::coming`).
 	 */
-	lookComing: (appearance: AppearancePreference, theme: ThemePreference) => __TAURI_INVOKE<void>("look_coming", { appearance, theme }),
+	lookComing: (appearance: AppearancePreference) => __TAURI_INVOKE<void>("look_coming", { appearance }),
 	/**
 	 *  The page covers the window with the light look it was given. The window waits for this before it
 	 *  turns light behind the page and round it (`appearance::choose`).
@@ -4877,7 +4884,7 @@ export type Setup = {
 	ios: IosSetup,
 };
 
-export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "theme"; value: ThemePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
+export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion"; value: MotionPreference } | { type: "appearance"; value: AppearancePreference } | { type: "text_size"; value: TextSizePreference } | { type: "project"; project_id: string } | { type: "finish" } | { type: "restart" } | 
 /**  Records tour stops as seen. Names already listed are kept once; the list only grows. */
 { type: "tour_seen"; stops: string[] } | 
 /**
@@ -4937,7 +4944,6 @@ export type SetupPreferences = {
 	step: SetupStep,
 	motion: MotionPreference,
 	appearance: AppearancePreference,
-	theme: ThemePreference,
 	text_size: TextSizePreference,
 	completed: boolean,
 	first_project_id: string | null,
@@ -5200,20 +5206,6 @@ export type TerminalChunk = {
 /**  Chat text size. New profiles and missing or unknown sizes use Comfortable. */
 export type TextSizePreference = "compact" | "comfortable";
 
-/**
- *  The desktop's theme: Ghost, the app's own, in one of its colorways (Ghost itself, Void, Bone,
- *  Obsidian, Moss, Orchid; owner, 9 December 2026), a classic editor palette worn whole (Gruvbox;
- *  owner, 14 December 2026), or one per supported agent (owner, 3 November 2026). It belongs to
- *  the profile on this device, like appearance, and works in both appearances. Ghost is the
- *  default (owner, 25 November 2026, when it was called Main; Claude Code's was from 4 November):
- *  a profile that never chose one, or a file from a newer build that names a theme this build
- *  lacks, reads as it ([`fill_defaults`]). Ghost is saved as `aura`, the name this palette had
- *  first, so files written by earlier builds still read. A saved choice is kept, except in the
- *  moves [`meet_look`] makes. The order is the one Settings shows, and
- *  `packages/ui/src/graphite/themes.ts` lists the same names in it.
- */
-export type ThemePreference = "aura" | "void" | "bone" | "obsidian" | "moss" | "orchid" | "gruvbox" | "claude" | "codex" | "grok" | "pi" | "antigravity" | "cursor" | "opencode" | "oh_my_pi" | "hermes";
-
 /**  Token accounting for a turn, when the agent reports it. */
 export type TokenUsage = {
 	input_tokens: number,
@@ -5280,6 +5272,12 @@ export type ToolUpdate = {
 	content: ToolContent[] | null,
 	/**  As on [`ToolCall`]. */
 	truncated: Truncation | null,
+	/**
+	 *  A step on the way: shown as it comes and never stored, since a later update of the tool that
+	 *  is stored says all of it again. Written only when true, so every other update reads as it did
+	 *  before there was this.
+	 */
+	partial?: boolean,
 };
 
 /**  A finger's phase, from the pane's pointer events. */
@@ -5391,7 +5389,16 @@ export type UpdateError = {
 	message: string,
 };
 
-export type UpdatePhase = "disabled" | "idle" | "checking" | "available" | "downloading" | "ready" | "waiting_for_idle" | "installing" | "restart_required" | "failed";
+export type UpdatePhase = "disabled" | "idle" | "checking" | "available" | "downloading" | "ready" | 
+/**
+ *  Ghost is about to restart, and first waits: for the person's answer, or for work to end.
+ *  The message says which.
+ */
+"waiting_for_idle" | 
+/**  Everything has stopped, or stops now. */
+"installing" | 
+/**  Everything has stopped, but the update was not installed. */
+"restart_required" | "failed";
 
 export type UpdateStatus = {
 	channel: string,
@@ -5470,11 +5477,6 @@ export type WhatsNewStatus = {
 	 *  this card existed.
 	 */
 	seen: WhatsNewSeen | null,
-	/**
-	 *  The theme an update took this profile off because it was the default and the default
-	 *  changed; the card says so and offers it back. None once a theme has been chosen.
-	 */
-	moved_from: ThemePreference | null,
 };
 
 export type WorkspaceChat = {

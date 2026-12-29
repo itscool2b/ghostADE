@@ -257,7 +257,7 @@ extension AppModel {
             return SharedSnapshot.Computer(
                 hostId: computer.hostId, hostName: computer.hostName, asking: computer.needsYou.count,
                 working: computer.working.count, chats: Array((waiting + working).prefix(3)),
-                theme: computer.look.theme, dark: computer.look.appearance != "light")
+                dark: (settings.look ?? computer.look).dark)
         })
         // The Live Activity follows every time: leaving the app is when one starts.
         activities.follow(self)

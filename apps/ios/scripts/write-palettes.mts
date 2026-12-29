@@ -1,16 +1,13 @@
 /**
- * Writes the iPhone app's palettes, apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift, and
- * its launch screen's colour from the desktop's themes, never by hand:
- *   - Ghost (the case `aura`, its saved name) is the base palette itself: GRAPHITE_COLORS and
- *     GRAPHITE_LIGHT_COLORS (tokens.ts), plus the
- *     values only tokens.css declares (the ink ladder, tints, the brand plate). Light cascades over
- *     dark, as the stylesheet does.
- *   - Every other theme (Ghost's other colorways, the classics, then the agents') lays themeTokens()
- *     (themes.ts) over Ghost for each appearance, as themes.css does on the desktop.
+ * Writes the iPhone app's two palettes, apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift,
+ * and its launch screen's colour from the desktop's own, never by hand:
+ *   - Ghost Dark and Ghost Light are GRAPHITE_COLORS and GRAPHITE_LIGHT_COLORS (tokens.ts), plus the
+ *     values only tokens.css declares (the ink ladder, the card, the brand plate). Light cascades
+ *     over dark, as the stylesheet does.
  *   - The launch screen's colour (LaunchBackground in the asset catalog, which Info.plist names) is
  *     Ghost's own window in each appearance, so the app opens on the colour it stands on.
- *   - The sent message's paper comes from apps/desktop/src/ui-tokens.css: the accent's line mixed
- *     into the pane, 15% in dark and 11% in light, with fg-1 for the words in both. The two shares
+ *   - The sent message's paper comes from apps/desktop/src/ui-tokens.css: the ink mixed into the
+ *     pane, a little more of it in dark, with the ink itself for the words in both. The two shares
  *     are read from there.
  *
  *   node apps/ios/scripts/write-palettes.mts          write the files
@@ -18,16 +15,10 @@
  */
 import { readFileSync } from "node:fs";
 import {
-  BASE_THEME_NAME,
-  THEME_IDS,
-  THEMES,
-  themeTokens,
-} from "../../../packages/ui/src/graphite/themes.ts";
-import {
   GRAPHITE_COLORS,
   GRAPHITE_LIGHT_COLORS,
 } from "../../../packages/ui/src/graphite/tokens.ts";
-import { emit, finish, repo, swiftHeader, swiftString, xcodeJson } from "./lib.mjs";
+import { emit, finish, repo, swiftHeader, xcodeJson } from "./lib.mjs";
 
 const SCRIPT = "node apps/ios/scripts/write-palettes.mts";
 const OUTPUT = repo("apps/ios/GhostKit/Sources/GhostTheme/Palettes.generated.swift");
@@ -48,9 +39,8 @@ function declarations(css: string): Tokens {
 }
 
 /**
- * How much of the accent the sent message's paper takes in each appearance, and that it is still the
- * accent's line in the pane with fg-1 on it: ui-tokens.css has it once for dark (:root) and once for
- * light.
+ * How much ink the sent message's paper takes in each appearance, and that it is still fg-1 mixed into
+ * the pane with fg-1 on it: ui-tokens.css has it once for dark (:root) and once for light.
  */
 function paperShares(): Record<Appearance, number> {
   const css = readFileSync(repo("apps/desktop/src/ui-tokens.css"), "utf8");
@@ -58,14 +48,14 @@ function paperShares(): Record<Appearance, number> {
   const inks = [...css.matchAll(/--ui-paper-ink:\s*([^;]+);/g)].map((match) => match[1] ?? "");
   const shares = papers.map((value) =>
     Number(
-      /^color-mix\(in srgb, var\(--g-accent-line\) ([\d.]+)%, var\(--g-glass-layer\)\)$/.exec(
+      /^color-mix\(in srgb, var\(--g-fg-1\) ([\d.]+)%, var\(--g-glass-layer\)\)$/.exec(
         value.replace(/\s+/g, " ").trim(),
       )?.[1],
     ),
   );
   const [dark, light] = shares;
   if (shares.length !== 2 || !(dark && dark < 100) || !(light && light < 100))
-    throw new Error("ui-tokens.css: --ui-paper is no longer the accent's line in the pane, twice");
+    throw new Error("ui-tokens.css: --ui-paper is no longer the ink in the pane, twice");
   if (inks.length !== 2 || inks.some((ink) => ink.trim() !== "var(--g-fg-1)"))
     throw new Error("ui-tokens.css: --ui-paper-ink is no longer fg-1, twice");
   return { dark: dark / 100, light: light / 100 };
@@ -141,7 +131,7 @@ interface Field {
 
 const field = (name: string, token: string, doc: string): Field => ({ name, token, doc });
 
-const percent = (share: number) => `${Math.round(share * 100)}%`;
+const percent = (share: number) => `${Number((share * 100).toFixed(1))}%`;
 
 /** Every colour a palette holds, in declaration order, with the token it comes from. */
 const FIELDS: readonly Field[] = [
@@ -151,7 +141,12 @@ const FIELDS: readonly Field[] = [
   field(
     "raised",
     "glass-pop",
-    "A raised layer on the pane: the composer, cards (`--g-glass-pop`).",
+    "A raised layer on the pane: the message box, what waits for the person (`--g-glass-pop`).",
+  ),
+  field(
+    "card",
+    "card",
+    "A card on the pane: a breath of ink, with no line around it (`--g-card`).",
   ),
   field("surface1", "surface-1", "Surface 1 (`--g-surface-1`); in dark each surface is lighter."),
   field("surface2", "surface-2", "Surface 2 (`--g-surface-2`)."),
@@ -163,7 +158,6 @@ const FIELDS: readonly Field[] = [
     "brand-plate",
     "The plate under the agents' white marks, dark in both appearances (`--g-brand-plate`).",
   ),
-  field("lineFaint", "line-faint", "The faintest divider (`--g-line-faint`)."),
   field("line", "line", "An ordinary divider (`--g-line`)."),
   field(
     "lineStrong",
@@ -194,49 +188,41 @@ const FIELDS: readonly Field[] = [
   field(
     "ghost",
     "ghost",
-    "The ghost's own light blue, the same in every theme and appearance (`--g-ghost`).",
+    "The ghost's own light blue, the same in dark and in light (`--g-ghost`).",
   ),
   field(
     "accent",
     "volt",
-    "The theme's accent as words, deep enough on every layer to read (`--g-volt`).",
+    "The ghost's blue as words, a link's, deep enough on every layer to read (`--g-volt`).",
   ),
-  field("accentTint", "volt-tint", "A faint wash of the accent (`--g-volt-tint`)."),
-  field("accentFill", "accent", "The accent as a fill: Send, progress (`--g-accent`)."),
+  field("accentFill", "accent", "The ghost's blue as a fill: Send (`--g-accent`)."),
   field("onAccent", "on-accent", "What stands on the accent's fill (`--g-on-accent`)."),
   field(
     "accentLine",
     "accent-line",
-    "The accent as a dot, a bar or a thin line, deep enough to be seen (`--g-accent-line`).",
+    "The ghost's blue as a dot, a bar or a thin line, deep enough to be seen (`--g-accent-line`).",
   ),
-  field("chosen", "chosen", "The wash of what is chosen (`--g-chosen`)."),
-  field("chosenRim", "chosen-rim", "The edge of what is chosen (`--g-chosen-rim`)."),
+  field("chosen", "chosen", "The grey of what is chosen (`--g-chosen`)."),
   field("focus", "focus", "Focus rings (`--g-focus`)."),
   field("selection", "selection", "Selected text and rows (`--g-selection`)."),
   field("hover", "hover", "A solid row under the pointer (`--g-hover`)."),
-  field("selected", "selected", "A solid selected row (`--g-selected`)."),
-  field("green", "green", "Success. The same in every theme (`--g-green`)."),
+  field("green", "green", "Success (`--g-green`)."),
   field(
     "greenLine",
     "green-line",
     "Success as a dot, a bar or a thin line, deep enough to be seen (`--g-green-line`).",
   ),
-  field("greenTint", "green-tint", "A success card's fill (`--g-green-tint`)."),
   field("red", "red", "Failure and destructive actions (`--g-red`)."),
   field("redLine", "red-line", "Failure as a dot, a bar or a thin line (`--g-red-line`)."),
   field("redHover", "red-hover", "A destructive control under the pointer (`--g-red-hover`)."),
-  field("redTint", "red-tint", "An error card's fill (`--g-red-tint`)."),
   field("amber", "warning", "Caution: away, waiting (`--g-warning`)."),
   field(
     "amberLine",
     "warning-line",
     "Caution as a dot, a bar or a thin line (`--g-warning-line`).",
   ),
-  field("amberTint", "warning-tint", "A caution card's fill (`--g-warning-tint`)."),
   field("onDanger", "on-danger", "The label on a red fill (`--g-on-danger`)."),
-  field("inkCard", "glass-card", "Ink ladder: a card's faint fill (`--g-glass-card`)."),
   field("inkControl", "glass-control", "Ink ladder: a quiet control (`--g-glass-control`)."),
-  field("inkSelected", "glass-selected", "Ink ladder: a selected item (`--g-glass-selected`)."),
   field(
     "inkHover",
     "glass-control-hover",
@@ -255,9 +241,8 @@ const FIELDS: readonly Field[] = [
   ),
   {
     name: "paper",
-    doc: `The sent message's bubble: the accent's line mixed into the pane, ${percent(PAPER.dark)} in dark and ${percent(PAPER.light)} in light.`,
-    derive: (color, appearance) =>
-      mix(color("accent-line"), PAPER[appearance], color("glass-layer")),
+    doc: `The sent message's bubble: the ink mixed into the pane, ${percent(PAPER.dark)} in dark and ${percent(PAPER.light)} in light.`,
+    derive: (color, appearance) => mix(color("fg-1"), PAPER[appearance], color("glass-layer")),
   },
   {
     name: "onPaper",
@@ -288,8 +273,8 @@ const FIELDS: readonly Field[] = [
   ),
   field(
     "syntaxAttr",
-    "code-bright",
-    "highlight.js attr, attribute, property, params and variable (`--g-code-bright`).",
+    "code-attr",
+    "highlight.js attr, attribute, property, params and variable (`--g-code-attr`).",
   ),
   field("syntaxComment", "code-dim", "highlight.js comment, quote and meta (`--g-code-dim`)."),
   field("syntaxAddition", "green", "highlight.js addition (`--g-green`)."),
@@ -343,61 +328,40 @@ const ANSI = [
   "bright-white",
 ].map((name) => `ansi-${name}`);
 
-/** A theme id as a Swift case name: `oh_my_pi` is `ohMyPi`. */
-function caseName(id: string): string {
-  return id.replace(/[_-]([a-z])/g, (_, letter: string) => letter.toUpperCase());
-}
-
 function swiftColor({ hex, alpha }: Rgba): string {
   const digits = `0x${hex.toString(16).padStart(6, "0")}`;
   return alpha === 1 ? `RGBA(hex: ${digits})` : `RGBA(hex: ${digits}, alpha: ${alpha})`;
 }
 
-const palettes: string[] = [];
-const cases: string[] = [];
-for (const id of THEME_IDS) {
-  const theme = THEMES.find((candidate) => candidate.id === id);
-  if (id !== "aura" && !theme) throw new Error(`THEMES has no ${id}`);
-  for (const appearance of ["dark", "light"] as const) {
-    const tokens = new Map(GRAPHITE[appearance]);
-    if (theme) {
-      for (const [name, value] of Object.entries(themeTokens(theme[appearance], appearance))) {
-        if (!tokens.has(name)) throw new Error(`${id} ${appearance} sets unknown --g-${name}`);
-        tokens.set(name, value);
-      }
-    }
-    const label = `${id} ${appearance}`;
-    const color = (token: string): Rgba => {
-      const value = tokens.get(token);
-      if (value === undefined) throw new Error(`${label}: --g-${token} is missing`);
-      return parse(value, `${label} --g-${token}`);
-    };
-    // The palette leaves out --g-outline, which is the strong line in every theme.
-    if (tokens.get("outline") !== tokens.get("line-strong")) {
-      throw new Error(`${label}: --g-outline is no longer --g-line-strong`);
-    }
-    const name = `${caseName(id)}${appearance === "dark" ? "Dark" : "Light"}`;
-    const args = [
-      `theme: .${caseName(id)}`,
-      `isDark: ${appearance === "dark"}`,
-      ...FIELDS.map((f) => {
-        const value = f.derive ? f.derive(color, appearance) : color(f.token ?? "");
-        return `${f.name}: ${swiftColor(value)}`;
-      }),
-      `ansi: [\n${ANSI.map((token) => `            ${swiftColor(color(token))},`).join("\n")}\n        ]`,
-    ];
-    palettes.push(
-      `    /// ${theme?.name ?? BASE_THEME_NAME}, ${appearance}.\n` +
-        `    static let ${name} = Palette(\n${args.map((arg) => `        ${arg}`).join(",\n")}\n    )`,
-    );
+const palettes = (["dark", "light"] as const).map((appearance) => {
+  const tokens = GRAPHITE[appearance];
+  const color = (token: string): Rgba => {
+    const value = tokens.get(token);
+    if (value === undefined) throw new Error(`${appearance}: --g-${token} is missing`);
+    // A token may be another one by a second name: --g-card is --g-glass-card.
+    const other = /^var\(--g-([\w-]+)\)$/.exec(value)?.[1];
+    return other ? color(other) : parse(value, `${appearance} --g-${token}`);
+  };
+  // The palette leaves out --g-outline, which is the strong line.
+  if (tokens.get("outline") !== tokens.get("line-strong")) {
+    throw new Error(`${appearance}: --g-outline is no longer --g-line-strong`);
   }
-  cases.push(`        case .${caseName(id)}: dark ? ${caseName(id)}Dark : ${caseName(id)}Light`);
-}
+  const args = [
+    `isDark: ${appearance === "dark"}`,
+    ...FIELDS.map((f) => {
+      const value = f.derive ? f.derive(color, appearance) : color(f.token ?? "");
+      return `${f.name}: ${swiftColor(value)}`;
+    }),
+    `ansi: [\n${ANSI.map((token) => `            ${swiftColor(color(token))},`).join("\n")}\n        ]`,
+  ];
+  return (
+    `    /// Ghost ${appearance === "dark" ? "Dark" : "Light"}.\n` +
+    `    static let ghost${appearance === "dark" ? "Dark" : "Light"} = Palette(\n${args.map((arg) => `        ${arg}`).join(",\n")}\n    )`
+  );
+});
 
 const properties = [
-  "    /// The theme this palette belongs to.",
-  "    public let theme: ThemeID",
-  "    /// Whether this is the dark appearance.",
+  "    /// Whether this is Ghost Dark.",
   "    public let isDark: Bool",
   ...FIELDS.flatMap((f) => [`    /// ${f.doc}`, `    public let ${f.name}: RGBA`]),
   "    /// The terminal's sixteen ANSI colours, in SGR order: black, red, green, yellow, blue,",
@@ -405,57 +369,18 @@ const properties = [
   "    public let ansi: [RGBA]",
 ];
 
-const themeCases = THEME_IDS.map((id) =>
-  caseName(id) === id ? `    case ${id}` : `    case ${caseName(id)} = ${swiftString(id)}`,
-);
-const names = THEME_IDS.map((id) => {
-  const theme = THEMES.find((candidate) => candidate.id === id);
-  return `        case .${caseName(id)}: ${swiftString(theme?.name ?? BASE_THEME_NAME)}`;
-});
-const agents = THEME_IDS.map((id) => {
-  const theme = THEMES.find((candidate) => candidate.id === id);
-  return `        case .${caseName(id)}: ${theme?.agent ? swiftString(theme.agent) : "nil"}`;
-});
-
 const swift = `${swiftHeader(
   SCRIPT,
-  "packages/ui/src/graphite/themes.ts, tokens.ts and tokens.css, and apps/desktop/src/ui-tokens.css",
+  "packages/ui/src/graphite/tokens.ts and tokens.css, and apps/desktop/src/ui-tokens.css",
   `${SCRIPT} --check`,
 )}
-/// The desktop's themes: Ghost first (its case is aura, the saved name) and its colorways, the
-/// classics (Gruvbox), then one per supported agent.
-public enum ThemeID: String, CaseIterable, Sendable {
-${themeCases.join("\n")}
-
-    /// The name Settings shows.
-    public var name: String {
-        switch self {
-${names.join("\n")}
-        }
-    }
-
-    /// The agent whose mark stands for the theme. Ghost, its colorways and the classics have none:
-    /// the ghost stands for them.
-    public var agent: String? {
-        switch self {
-${agents.join("\n")}
-        }
-    }
-}
-
-/// Every colour the app takes from a theme in one appearance, as the desktop's \`--g-*\` tokens
+/// Every colour the app draws with in one of Ghost's two looks, as the desktop's \`--g-*\` tokens
 /// resolve there.
 public struct Palette: Sendable, Hashable {
 ${properties.join("\n")}
 }
 
 extension Palettes {
-    static func generated(_ id: ThemeID, dark: Bool) -> Palette {
-        switch id {
-${cases.join("\n")}
-        }
-    }
-
 ${palettes.join("\n\n")}
 }
 `;

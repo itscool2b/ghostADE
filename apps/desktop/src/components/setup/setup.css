@@ -111,12 +111,10 @@
   transition-duration: 0ms;
 }
 
-/* The chosen folder settles into a card with a hairline rim, as a settings group does. */
+/* The chosen folder settles into a card, as a settings group does. */
 .setup-folder[data-chosen] {
-  border-style: solid;
-  border-color: var(--g-glass-rim-strong);
+  border-color: transparent;
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-control);
   color: var(--g-fg-1);
 }
 
@@ -358,7 +356,7 @@
   min-width: 0;
 }
 
-/* The parent folder reads as a field: an input's height, ring and fill, and its name. */
+/* The parent folder reads as a field: an input's height, hairline and ground, and its name. */
 .clone-parent {
   display: inline-flex;
   flex: 0 1 auto;
@@ -370,25 +368,22 @@
   padding: 0 var(--g-space-12) 0 var(--g-space-8);
   border: 1px solid var(--g-glass-rim-strong);
   border-radius: var(--g-radius-10);
-  background-color: var(--g-glass-card);
+  background-color: var(--g-glass-layer);
   color: var(--g-fg-1);
   font: inherit;
   font-weight: var(--g-weight-regular);
   cursor: pointer;
-  transition:
-    border-color var(--g-dur-fast) var(--g-ease),
-    background-color var(--g-dur-fast) var(--g-ease);
+  transition: border-color var(--g-dur-fast) var(--g-ease);
 }
 
 @media (hover: hover) {
   .clone-parent:hover:not(:disabled) {
     border-color: color-mix(in srgb, var(--g-fg-1) 22%, transparent);
-    background-color: var(--g-glass-control);
   }
 }
 
 .clone-parent:active:not(:disabled) {
-  background-color: var(--g-glass-control-hover);
+  border-color: color-mix(in srgb, var(--g-fg-1) 32%, transparent);
   transition-duration: 0ms;
 }
 
@@ -431,13 +426,11 @@
   gap: var(--g-space-8);
 }
 
-/* The exact command in a glass well (4.8), as Settings keeps machine data: one step below the
-   column or the dialog. */
+/* The exact command, in a well as Settings keeps machine data. */
 .clone-command {
   padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-12);
-  background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
 }
 
 .clone-command-text {
@@ -580,14 +573,15 @@
 .setup-install-review > ul li::before {
   content: "";
   position: absolute;
-  top: 7px;
-  left: 0;
-  width: 6px;
-  height: 6px;
-  background-color: var(--g-fg-4);
+  top: 8px;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-fg-3);
 }
 
-.setup-install-review li + li {
+.setup-install-review li:where(:not(:first-child)) {
   margin-top: var(--g-space-4);
 }
 
@@ -706,9 +700,18 @@ html[data-motion="off"] * {
   }
 }
 
-/* The phone page: the Device pane's own rows and offer, inside the step's column. */
-.setup-phone {
-  margin-top: var(--g-space-4);
+/*
+ * The phones, in the row that opened: they are rows of its card, so nothing is drawn round them, and
+ * they start where the tool's own words do, past its tile.
+ */
+.setup-phone.ui-rows {
+  padding-left: calc(var(--g-tile) + var(--g-space-12));
+  border-radius: 0;
+  background-color: transparent;
+}
+
+.setup-phone.ui-rows > * {
+  padding-inline: 0;
 }
 
 .setup-phone .ui-rows-detail {

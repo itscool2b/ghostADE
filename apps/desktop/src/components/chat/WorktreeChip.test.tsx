@@ -38,7 +38,7 @@ const PLAN: WorktreeChatPlan = {
     branch: "ghost/7f3a9c2e",
     label: "Worktree from origin/main on ghost/7f3a9c2e",
   },
-  warnings: ["Uncommitted changes stay in the source folder."],
+  warnings: ["Uncommitted changes stay in the project folder."],
   expires_at: 1,
 };
 
@@ -89,7 +89,7 @@ describe("the worktree chip", () => {
     expect(html).toContain('data-test-start="origin/main"');
     // Latest from origin, on by default: the start is fetched first.
     expect(html).toContain("Latest from origin");
-    expect(html).toContain("Fetches origin first, so the worktree has everything merged there.");
+    expect(html).toContain("Fetches origin first, so nothing merged is missing.");
     expect(html).toMatch(
       /<input type="checkbox" role="switch" aria-checked="true" class="g-switch" data-testid="new-chat-worktree-latest" checked=""\/>/,
     );
@@ -106,7 +106,7 @@ describe("the worktree chip", () => {
     expect(html).toContain("Run saved setup");
     expect(html).toContain("Copies 2 files, then runs pnpm install.");
     expect(html).toContain("/worktrees/app-7f3a");
-    expect(html).toContain("Uncommitted changes stay in the source folder.");
+    expect(html).toContain("Uncommitted changes stay in the project folder.");
   });
 
   it("keeps Local to one switch and says the folder is shared", () => {

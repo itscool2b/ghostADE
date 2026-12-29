@@ -197,7 +197,7 @@ struct StateBanner: View {
             .accessibilityElement(children: .combine)
         case .ended(let reason, let refused):
             VStack(alignment: .leading, spacing: 12) {
-                Text(reason).ghostFont(.meta).foregroundStyle(style.fg1)
+                FailureWords(words: reason).ghostFont(.meta)
                 if refused {
                     HStack {
                         Button("Try again") { computer.wake() }.buttonStyle(.glass)
@@ -208,7 +208,7 @@ struct StateBanner: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .failureCard()
+            .card()
         default:
             if let problem = computer.problem {
                 Text(problem).ghostFont(.meta).foregroundStyle(style.red)
@@ -272,7 +272,7 @@ struct RequestCard: View {
             }
         }
         .padding(14)
-        .askingCard()
+        .raisedCard()
         .sensoryFeedback(.impact(weight: .medium), trigger: answering)
     }
 
@@ -330,8 +330,8 @@ struct SkeletonRow: View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 7).fill(style.control).frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 6) {
-                RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 190, height: 12)
-                RoundedRectangle(cornerRadius: 4).fill(style.control).frame(width: 120, height: 10)
+                Capsule().fill(style.control).frame(width: 190, height: 12)
+                Capsule().fill(style.control).frame(width: 120, height: 10)
             }
         }
         .padding(.vertical, 12)

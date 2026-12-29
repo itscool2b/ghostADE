@@ -176,13 +176,22 @@ async function everyPageInReach(page, url) {
       [0, 0, 52],
       `the window itself scrolls ${when}`,
     );
+  /** Whether the line shows that rows go under. */
+  const line = () =>
+    list.evaluate((node) => getComputedStyle(node).borderTopColor !== "rgba(0, 0, 0, 0)");
   await page.goto(`${url}/?preview=settings`);
   await about.waitFor();
   assert.ok((await room(about)) < 0, "the window is too high to ask");
+  assert.equal(await line(), false, "a line over a list that has not moved");
   await still("at rest");
   await list.hover();
   await page.mouse.wheel(0, 600);
   await page.waitForFunction(() => document.querySelector(".settings-sidebar nav").scrollTop > 0);
+  // Without it the rows ended in the air under the search.
+  await page.waitForFunction(
+    () => document.querySelector(".settings-sidebar nav").dataset.above === "",
+  );
+  assert.equal(await line(), true, "no line where the rows go under");
   await about.click();
   await page.getByRole("heading", { name: "About Ghost ADE", exact: true }).waitFor();
   await still("with its last page open");
@@ -191,13 +200,13 @@ async function everyPageInReach(page, url) {
   await about.waitFor();
   assert.ok((await room(about)) >= 0, "the open page's row is out of view");
   await still("as it opens at its last page");
-  // The rows go under the search field itself: one was cut in half in the air below it.
+  // They go under that line close below the search field: one was cut in half in the air there.
   assert.equal(
     await list.evaluate((node) => {
       const field = document.querySelector(".settings-search-input").getBoundingClientRect();
       return Math.round(node.getBoundingClientRect().top - field.bottom);
     }),
-    0,
+    4,
     "the list ends short of the search field",
   );
   // What the search finds starts at the first match, which Enter opens, wherever the last list was.
@@ -222,7 +231,7 @@ async function foundRowStays(page, url) {
   for (const [id, title] of [
     ["voice", "Voice"],
     ["chats", "Auto-delete"],
-    ["appearance", "Theme"],
+    ["appearance", "Follow my computer"],
     ["instructions", "Copy into new worktree chats"],
     ["remote", "Automations"],
     ["remote", "New automation"],

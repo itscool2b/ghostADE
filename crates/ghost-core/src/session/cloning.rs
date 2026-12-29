@@ -1,3 +1,4 @@
+use super::closing::{Of, WorkKind, of_folder};
 use super::*;
 use crate::cloning::{CloneError, Clones};
 use ghost_process::{LeftoverRegistry, Spawner};
@@ -26,10 +27,10 @@ impl SessionManager {
         registry: Arc<LeftoverRegistry>,
         admission: Box<dyn Send + Sync>,
     ) -> Result<CloneRecord, SessionError> {
-        if self.shared().is_shutting_down() {
-            return Err(SessionError::ShuttingDown);
-        }
+        // Before the review is used up: refused, it stays usable.
+        let work = self.begin(WorkKind::Clone, Of::Nobody)?;
         let (prepared, job) = service.take(owner, id).map_err(clone_error)?;
+        work.concerns(of_folder(Path::new(&prepared.view.destination)));
         let view = job.snapshot();
         let manager = self.clone();
         self.deps().rt.spawn(async move {
@@ -40,7 +41,7 @@ impl SessionManager {
                 prepared.parent.clone(),
                 PathBuf::from(&prepared.view.destination),
             ];
-            match manager.reserve_git_folders(folders).await {
+            match manager.reserve_git_folders(&work, folders).await {
                 Ok(_reservation) => {
                     let spawner = Spawner::new(registry, manager.deps().rt.clone());
                     crate::cloning::execute(prepared, job, spawner).await;

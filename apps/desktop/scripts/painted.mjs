@@ -4,8 +4,9 @@
  *
  * A reader called by `requestAnimationFrame` alone sees what nobody does: the page's own
  * ResizeObservers answer after it, and what they put right (a transcript's rows, a dialog's height)
- * is right by the time the frame is painted. They answer in the first round of a frame, and a part
- * laid out deeper than theirs is asked about in the second, so the reader hangs on such a part.
+ * is right by the time the frame is painted. They answer in the first round of a frame, and what
+ * they gave a new size (a terminal's canvas) in the second. A part laid out deeper than those is
+ * asked about in the third, so the reader hangs on such a part.
  * Usage: page.addInitScript({ content: painted(make) })
  */
 export const painted = (make) => `(${hang})(${make})`;
@@ -26,17 +27,23 @@ function hang(make) {
   const read = make();
   const shallow = document.createElement("div");
   shallow.style.cssText = "position: fixed; width: 1px; height: 0; visibility: hidden";
-  let deep = shallow;
-  for (let level = 0; level < 24; level += 1) {
-    deep.append(document.createElement("div"));
-    deep = deep.firstChild;
-  }
+  const below = (part, levels) => {
+    let deep = part;
+    for (let level = 0; level < levels; level += 1) {
+      deep.append(document.createElement("div"));
+      deep = deep.firstChild;
+    }
+    return deep;
+  };
+  const deep = below(shallow, 24);
+  const deepest = below(deep, 24);
   const change = (part) => {
     part.style.width = part.style.width === "1px" ? "2px" : "1px";
   };
   let now = 0;
   new ResizeObserver(() => change(deep)).observe(shallow);
-  new ResizeObserver(() => read(now)).observe(deep);
+  new ResizeObserver(() => change(deepest)).observe(deep);
+  new ResizeObserver(() => read(now)).observe(deepest);
   const look = (time) => {
     now = time;
     if (!shallow.isConnected) document.documentElement.append(shallow);

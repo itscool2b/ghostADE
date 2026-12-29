@@ -436,17 +436,46 @@ async fn background_tasks_are_reported_apart_from_idle() {
     h.send(tasks(one.clone())).await;
     assert_eq!(
         report(&mut h).await,
-        DriverEvent::BackgroundWork { open: 1 }
+        DriverEvent::BackgroundWork {
+            open: 1,
+            commands: 1
+        }
     );
     h.send(json!({"type":"system","subtype":"session_state_changed","state":"idle"}))
         .await;
     assert_eq!(report(&mut h).await, DriverEvent::RunState { idle: true });
-    // The same list again is no news; the task ending is.
+    // The same list again is no news; an agent it started beside the command is, one in the
+    // command's place is too, and so is the last one ending.
     h.send(tasks(one)).await;
+    let agent =
+        json!({"task_id":"a1","run_id":"r2","task_type":"local_agent","description":"a review"});
+    h.send(tasks(json!([
+        {"task_id":"b1","run_id":"r1","task_type":"local_bash","description":"a build"},
+        agent.clone()
+    ])))
+    .await;
+    assert_eq!(
+        report(&mut h).await,
+        DriverEvent::BackgroundWork {
+            open: 2,
+            commands: 1
+        }
+    );
+    h.send(tasks(json!([agent]))).await;
+    assert_eq!(
+        report(&mut h).await,
+        DriverEvent::BackgroundWork {
+            open: 1,
+            commands: 0
+        }
+    );
     h.send(tasks(json!([]))).await;
     assert_eq!(
         report(&mut h).await,
-        DriverEvent::BackgroundWork { open: 0 }
+        DriverEvent::BackgroundWork {
+            open: 0,
+            commands: 0
+        }
     );
     h.stop().await;
 }

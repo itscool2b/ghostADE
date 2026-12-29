@@ -3,15 +3,10 @@ import { terminalFonts } from "../lib/terminalFont";
 import { createXterm, loadXterm } from "./xterm";
 
 const appearance = vi.hoisted(() => ({ change: () => {}, unsubscribe: vi.fn() }));
-const theme = vi.hoisted(() => ({ change: () => {}, unsubscribe: vi.fn() }));
 vi.mock("../lib/appearance", () => ({
   subscribeAppearance: (listener: () => void) => {
     appearance.change = listener;
     return appearance.unsubscribe;
-  },
-  subscribeTheme: (listener: () => void) => {
-    theme.change = listener;
-    return theme.unsubscribe;
   },
 }));
 
@@ -27,14 +22,47 @@ afterEach(() => {
 });
 
 /** The box a terminal is opened in, and the element that box is put into. */
-const box = { className: "", remove: vi.fn() };
+const box = {
+  className: "",
+  remove: vi.fn(),
+  getClientRects: vi.fn(() => [{}]),
+  // No canvas: xterm keeps its own renderer where there is no WebGL.
+  querySelector: () => null,
+};
 const well = { append: vi.fn() };
 const createElement = () => box;
+
+/** A terminal opened with what there is, ninety columns wide whatever it measures. */
+const terminal = () => {
+  const modules = {
+    Terminal: class {
+      constructor(readonly options: Record<string, unknown>) {}
+      parser = { registerOscHandler: () => ({ dispose: vi.fn() }) };
+      attachCustomKeyEventHandler = vi.fn();
+      onKey = () => ({ dispose: vi.fn() });
+      loadAddon = vi.fn();
+      open = vi.fn();
+      resize = vi.fn();
+      clearTextureAtlas = vi.fn();
+      dispose = vi.fn();
+    },
+    FitAddon: class {
+      proposeDimensions = () => ({ cols: 90, rows: 9 });
+    },
+    WebglAddon: class {
+      onContextLoss() {}
+    },
+  } as unknown as Parameters<typeof createXterm>[0];
+  return createXterm(modules, well as unknown as HTMLElement, { inputLabel: "Terminal" });
+};
 
 describe("terminal appearance", () => {
   it("updates existing and detached terminal views without replacing their buffers or sessions", () => {
     const root = {};
-    let colors: Record<string, string> = { "--g-terminal-bg": "#141516", "--g-code-fg": "#d4d4d4" };
+    let colors: Record<string, string> = {
+      "--g-terminal-bg": "#141516",
+      "--g-terminal-fg": "#d4d4d4",
+    };
     vi.stubGlobal("document", { documentElement: root, createElement });
     vi.stubGlobal("getComputedStyle", (element: unknown) => {
       expect(element).toBe(root);
@@ -71,7 +99,11 @@ describe("terminal appearance", () => {
     expect(well.append).toHaveBeenCalledExactlyOnceWith(box);
     expect(view.term.open).toHaveBeenCalledExactlyOnceWith(box);
     expect(box.className).toBe("xterm-host");
-    colors = { "--g-terminal-bg": "#f4f4f5", "--g-code-fg": "#24292f", "--g-ansi-red": "#b42318" };
+    colors = {
+      "--g-terminal-bg": "#f4f4f5",
+      "--g-terminal-fg": "#24292f",
+      "--g-ansi-red": "#b42318",
+    };
     appearance.change();
     expect(Terminal).toHaveBeenCalledTimes(1);
     expect(view.term.buffer).toBe(buffer);
@@ -80,14 +112,6 @@ describe("terminal appearance", () => {
       foreground: "#24292f",
       red: "#b42318",
     });
-    // A new theme repaints it too, in the same appearance.
-    colors = { "--g-terminal-bg": "#ede9e0", "--g-code-fg": "#1f1d1a", "--g-ansi-red": "#a33a1e" };
-    theme.change();
-    expect(view.term.options.theme).toMatchObject({
-      background: "#ede9e0",
-      foreground: "#1f1d1a",
-      red: "#a33a1e",
-    });
     expect(Terminal).toHaveBeenCalledTimes(1);
     expect(view.term.buffer).toBe(buffer);
     expect(dispose).not.toHaveBeenCalled();
@@ -95,8 +119,22 @@ describe("terminal appearance", () => {
     view.dispose();
     expect(box.remove).toHaveBeenCalledOnce();
     expect(appearance.unsubscribe).toHaveBeenCalledOnce();
-    expect(theme.unsubscribe).toHaveBeenCalledOnce();
     expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the size of a terminal", () => {
+  it("stays what it was while the terminal has no box, and is taken again as it shows", () => {
+    vi.stubGlobal("document", { documentElement: {}, createElement });
+    vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "" }));
+    const view = terminal();
+    // Behind Settings the width of its box reads "100%", and xterm's fit makes 12 columns of that.
+    box.getClientRects.mockReturnValueOnce([]);
+    view.fit();
+    expect(view.term.resize).not.toHaveBeenCalled();
+    view.fit();
+    expect(view.term.resize).toHaveBeenCalledExactlyOnceWith(90, 9);
+    view.dispose();
   });
 });
 
@@ -175,30 +213,6 @@ describe("the font a terminal draws with", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(opened).toHaveBeenCalledOnce();
   });
-
-  /** A terminal opened with what there is, ninety columns wide whatever it measures. */
-  const terminal = () => {
-    const modules = {
-      Terminal: class {
-        constructor(readonly options: Record<string, unknown>) {}
-        parser = { registerOscHandler: () => ({ dispose: vi.fn() }) };
-        attachCustomKeyEventHandler = vi.fn();
-        onKey = () => ({ dispose: vi.fn() });
-        loadAddon = vi.fn();
-        open = vi.fn();
-        resize = vi.fn();
-        clearTextureAtlas = vi.fn();
-        dispose = vi.fn();
-      },
-      FitAddon: class {
-        proposeDimensions = () => ({ cols: 90, rows: 9 });
-      },
-      WebglAddon: class {
-        onContextLoss() {}
-      },
-    } as unknown as Parameters<typeof createXterm>[0];
-    return createXterm(modules, well as unknown as HTMLElement, { inputLabel: "Terminal" });
-  };
 
   it("is measured again when its face outlasted the wait, and not after the terminal closed", async () => {
     const { face } = page(() => false);

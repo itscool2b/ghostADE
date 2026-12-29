@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { commands, type UpdateStatus } from "../bindings";
 import { errorMessage } from "./errors";
 
-type Reply = { status: "ok"; data: UpdateStatus } | { status: "error"; error: { message: string } };
-async function value(call: Promise<Reply>): Promise<UpdateStatus> {
+type Reply<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
+async function value<T>(call: Promise<Reply<T>>): Promise<T> {
   const result = await call;
   if (result.status === "error") throw new Error(result.error.message);
   return result.data;
@@ -15,17 +15,39 @@ async function value(call: Promise<Reply>): Promise<UpdateStatus> {
  * Settings turns that off; downloading and installing happen only when a button asks. Download
  * reads the release feed again before it fetches anything, and Install once more before anything
  * stops, so a press always gets the newest release there is, however many came out since a check.
+ *
+ * Install closes Ghost the way quitting does (src-tauri/src/quit): it waits for what must not be
+ * cut short, and the status says for what. It answers only where Ghost stays: kept open, or with
+ * everything stopped and nothing installed, which `restart` is for.
  */
 export const updatesApi = {
   status: () => commands.appUpdateStatus(),
   check: () => value(commands.appUpdateCheck()),
   download: () => value(commands.appUpdateDownload()),
   install: () => value(commands.appUpdateInstall()),
+  /** What the restart ends, for the words beside the button, or `null`. Pressing it agrees to that. */
+  stops: () => value(commands.appUpdateStops()),
+  restart: async () => {
+    await value(commands.appUpdateRestart());
+  },
 };
 export type UpdatesApi = typeof updatesApi;
 
+/** The words beside the button where the restart ends nothing. */
+export const RESTARTS_ONCE = "Ghost restarts once. Drafts are saved first.";
+
 export function updateBusy(phase: UpdateStatus["phase"]): boolean {
-  return phase === "checking" || phase === "downloading" || phase === "installing";
+  return (
+    phase === "checking" ||
+    phase === "downloading" ||
+    phase === "waiting_for_idle" ||
+    phase === "installing"
+  );
+}
+
+/** The phase as the window shows it: a wait that has nothing to say yet is a part of installing. */
+export function shownPhase(status: UpdateStatus): UpdateStatus["phase"] {
+  return status.phase === "waiting_for_idle" && !status.message ? "installing" : status.phase;
 }
 
 export const UPDATE_LABEL: Record<UpdateStatus["phase"], string> = {
@@ -35,9 +57,9 @@ export const UPDATE_LABEL: Record<UpdateStatus["phase"], string> = {
   available: "An update is available",
   downloading: "Downloading verified update…",
   ready: "Ready to install",
-  waiting_for_idle: "Waiting for your work to finish",
+  waiting_for_idle: "Waiting to restart",
   installing: "Installing update…",
-  restart_required: "Restart to finish updating",
+  restart_required: "Ghost needs a restart",
   failed: "Update could not finish",
 };
 
@@ -69,6 +91,44 @@ export function updateOffered(status: UpdateStatus | null): boolean {
 /** How often the window rereads the status: seldom at rest, briskly while something runs. */
 const REST_MS = 60_000;
 const BUSY_MS = 500;
+/** How often the words beside the button are read again while they can be seen. */
+const STOPS_MS = 2_000;
+
+/**
+ * What the restart ends, in Rust's words, or `null`. Read once while an update is `offered`, so the
+ * words are there when somebody first looks, and again and again while they are `seen`: Rust
+ * remembers the last it said, and does not ask about that a second time.
+ */
+export function useStops(
+  api: UpdatesApi,
+  offered: boolean,
+  seen: boolean,
+): { readonly stops: string | null; readonly read: () => Promise<void> } {
+  const [stops, setStops] = useState<string | null>(null);
+  const alive = useRef(false);
+  const read = useCallback(async () => {
+    try {
+      const next = await api.stops();
+      if (alive.current) setStops(next);
+    } catch {
+      /* The words stay: a question says what is missing in them. */
+    }
+  }, [api]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!offered) return;
+    void read();
+    if (!seen) return;
+    const timer = setInterval(() => void read(), STOPS_MS);
+    return () => clearInterval(timer);
+  }, [offered, seen, read]);
+  return { stops, read };
+}
 
 export interface AppUpdate {
   readonly status: UpdateStatus | null;
@@ -79,10 +139,11 @@ export interface AppUpdate {
   /**
    * Downloads the newest release and, once it is verified, installs it and restarts: the whole of
    * "Update and restart" in one go, straight to the newest version however many came out since
-   * the window last checked. It stops where Rust says to wait (a Git change still running, a draft
-   * that could not be saved), and pressing again carries on from there.
+   * the window last checked. Kept open instead, pressing again carries on from there.
    */
   readonly update: () => Promise<void>;
+  /** Restarts Ghost where the update stopped everything and was not installed. */
+  readonly restart: () => Promise<void>;
 }
 
 /**
@@ -135,7 +196,7 @@ export function useAppUpdate(api: UpdatesApi): AppUpdate {
       // once more and fetches a release that came out since, before it stops anything.
       if (next.phase === "failed" || next.phase === "idle" || next.phase === "available")
         next = await api.download();
-      if (next.phase === "ready" || next.phase === "waiting_for_idle") next = await api.install();
+      if (next.phase === "ready") next = await api.install();
       if (alive.current) setStatus(next);
     } catch (failure) {
       if (alive.current) setError(errorMessage(failure));
@@ -146,5 +207,17 @@ export function useAppUpdate(api: UpdatesApi): AppUpdate {
     }
   }, [api, read]);
 
-  return { status, error, busy, update };
+  const restart = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.restart();
+    } catch (failure) {
+      if (alive.current) setError(errorMessage(failure));
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }, [api]);
+
+  return { status, error, busy, update, restart };
 }

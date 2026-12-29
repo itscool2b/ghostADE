@@ -28,7 +28,7 @@ const info: AppInfo = {
   launch: { type: "normal" },
   notices: ["GHOST_STRESS was ignored: orbs must be between 1 and 24."],
   recovery_notice:
-    "Your database was damaged, so Ghost rebuilt it. Nothing was lost; the damaged copy was kept at C:/fixture/backups/aura.db.corrupt-1.",
+    "Your saved data was damaged, so Ghost rebuilt it. Nothing was lost; the damaged copy was kept at C:/fixture/backups/aura.db.corrupt-1.",
   fatal: null,
   media: true,
   media_notice: null,
@@ -46,7 +46,7 @@ function Preview() {
     return (
       <ErrorScreen
         title="Ghost couldn't open your data"
-        message="The database at C:/Users/fixture/AppData/Roaming/si.auracode.desktop/profiles/local/aura.db is locked by another process (os error 33)."
+        message="Could not access C:/Users/fixture/AppData/Roaming/si.auracode.desktop/profiles/local/aura.db: The file is locked by another process. (os error 33)"
         dataDir={info.data_dir}
         os={info.os}
         notices={info.notices}

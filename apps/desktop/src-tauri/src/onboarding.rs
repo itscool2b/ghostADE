@@ -5,12 +5,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use ghost_core::onboarding::{
-    AppearancePreference, OnboardingStore, SetupAction, SetupError, SetupPreferences,
-    SetupSnapshot, ThemePreference,
+    AppearancePreference, OnboardingStore, SetupAction, SetupError, SetupPreferences, SetupSnapshot,
 };
 use tauri::{AppHandle, State};
 
-use crate::appearance::Look;
 use crate::error::{AppError, AppErrorCode};
 use crate::state::{AppState, ProfileLease};
 
@@ -33,7 +31,7 @@ impl SetupService {
     fn run(
         &self,
         change: Option<(u32, SetupAction)>,
-        wear: impl Fn(Look),
+        wear: impl Fn(AppearancePreference),
     ) -> Result<SetupSnapshot, AppError> {
         self.with_store(|store| {
             let Some((revision, action)) = change else {
@@ -46,7 +44,7 @@ impl SetupService {
             }
             let result = store.apply(revision, action);
             if chosen.is_some() && result.is_err() {
-                wear(Look::from(&saved));
+                wear(saved.appearance);
             }
             result.map_err(map_error)
         })
@@ -55,11 +53,6 @@ impl SetupService {
     /// The saved preferences, without marking the boot seen (that is the interface's to do).
     pub fn preferences(&self) -> Result<SetupPreferences, AppError> {
         self.with_store(|store| Ok(store.preferences()))
-    }
-
-    /// The theme an update took this profile off ([`OnboardingStore::moved_from`]).
-    pub fn moved_from(&self) -> Result<Option<ThemePreference>, AppError> {
-        self.with_store(|store| Ok(store.moved_from()))
     }
 
     /// Serialize applying runtime settings with writes, and always use the latest saved values.
@@ -92,16 +85,17 @@ impl SetupService {
     }
 }
 
-/// The look `action` asks for: the saved one with a single change. None when it is about something
-/// else, or comes from a page that is behind and will be refused.
-fn look_asked(saved: &SetupPreferences, revision: u32, action: &SetupAction) -> Option<Look> {
-    let mut look = Look::from(saved);
+/// The look `action` asks for. None when it is about something else, or comes from a page that is
+/// behind and will be refused.
+fn look_asked(
+    saved: &SetupPreferences,
+    revision: u32,
+    action: &SetupAction,
+) -> Option<AppearancePreference> {
     match action {
-        SetupAction::Appearance { value } => look.appearance = *value,
-        SetupAction::Theme { value } => look.theme = *value,
-        _ => return None,
+        SetupAction::Appearance { value } if saved.revision == revision => Some(*value),
+        _ => None,
     }
-    (saved.revision == revision).then_some(look)
 }
 
 fn map_error(error: SetupError) -> AppError {
@@ -115,7 +109,7 @@ fn map_error(error: SetupError) -> AppError {
 async fn run(
     state: &AppState,
     change: Option<(u32, SetupAction)>,
-    wear: impl Fn(Look) + Send + 'static,
+    wear: impl Fn(AppearancePreference) + Send + 'static,
 ) -> Result<(SetupSnapshot, ProfileLease<Arc<SetupService>>), AppError> {
     let service = state.onboarding()?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -149,8 +143,7 @@ pub async fn setup_apply(
     revision: u32,
     action: SetupAction,
 ) -> Result<SetupSnapshot, AppError> {
-    // The native window follows a look: its material and menus the appearance, its ground and title
-    // bar the theme.
+    // The native window follows the look: its material, its menus, its ground and its title bar.
     let window = app.clone();
     let wear = move |look| crate::appearance::choose(&window, look);
     let (snapshot, lease) = run(&state, Some((revision, action)), wear).await?;
@@ -166,8 +159,8 @@ pub async fn setup_apply(
 /// look that is (`appearance::coming`).
 #[tauri::command]
 #[specta::specta]
-pub async fn look_coming(app: AppHandle, appearance: AppearancePreference, theme: ThemePreference) {
-    crate::appearance::coming(&app, Look { appearance, theme }).await;
+pub async fn look_coming(app: AppHandle, appearance: AppearancePreference) {
+    crate::appearance::coming(&app, appearance).await;
 }
 
 /// The page covers the window with the light look it was given. The window waits for this before it
@@ -244,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_look_is_worn_before_it_is_saved_and_the_saved_one_again_when_it_cannot_be() {
-        use ghost_core::onboarding::AppearancePreference::{self, Dark, Light};
+        use ghost_core::onboarding::AppearancePreference::{self, Dark, System};
         let dir = tempfile::tempdir().unwrap();
         let service = SetupService::new(dir.path().to_path_buf());
         let worn = std::cell::RefCell::new(Vec::new());
@@ -253,16 +246,9 @@ mod tests {
                 worn.borrow_mut().push(look)
             })
         };
-        let look = |appearance, theme| Look { appearance, theme };
-        let (ghost, bone) = (ThemePreference::Aura, ThemePreference::Bone);
         let appearance = |value: AppearancePreference| SetupAction::Appearance { value };
-        let saved = choose(0, appearance(Light)).unwrap().preferences.revision;
-        assert_eq!(worn.take(), [look(Light, ghost)]);
-        let saved = choose(saved, SetupAction::Theme { value: bone })
-            .unwrap()
-            .preferences
-            .revision;
-        assert_eq!(worn.take(), [look(Light, bone)]);
+        let saved = choose(0, appearance(System)).unwrap().preferences.revision;
+        assert_eq!(worn.take(), [System]);
         // Something else says nothing of the look, and a page that is behind is refused.
         let saved = choose(saved, SetupAction::Finish)
             .unwrap()
@@ -275,6 +261,6 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(choose(saved, appearance(Dark)).is_err());
-        assert_eq!(worn.take(), [look(Dark, bone), look(Light, bone)]);
+        assert_eq!(worn.take(), [Dark, System]);
     }
 }

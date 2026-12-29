@@ -538,7 +538,7 @@ export const GROUPS: Group[] = [
         "background",
         "Background work",
         "play",
-        "Keep Ghost running after you close its window. Keep the computer awake for agents and overnight tasks.",
+        "Keep Ghost running after you close its window, and the computer awake for overnight tasks. When you quit, Ghost names the chats that stop.",
       ),
       feature(
         "profiles",
@@ -549,7 +549,7 @@ export const GROUPS: Group[] = [
       linked(
         "dictation",
         "compose",
-        "Dictate an editable draft on your computer. English is built in, with a larger model available for 24 more languages.",
+        "Dictate an editable draft on your computer, and keep the words when you switch chats. English is built in, with a larger model for 24 more languages.",
       ),
       linked(
         "aloud",
@@ -564,7 +564,7 @@ export const GROUPS: Group[] = [
       linked(
         "colorways",
         "sliders",
-        "Adjust text size and motion. Follow your system’s light or dark appearance, or set one for each profile.",
+        "Choose light or dark, or let Ghost follow your computer. Adjust the text size and motion for each profile.",
       ),
       feature(
         "shortcuts",
@@ -588,7 +588,7 @@ export const GROUPS: Group[] = [
         "app-updates",
         "App updates",
         "up",
-        "Check for signed updates yourself or let Ghost check automatically.",
+        "Let Ghost check for signed updates. Before it restarts, it names the work that stops and lets a commit finish.",
       ),
       feature(
         "diagnostics",

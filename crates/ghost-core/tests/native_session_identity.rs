@@ -257,13 +257,13 @@ async fn rejected_identity_update_never_releases_the_queued_prompt() {
     )));
 }
 
+/// A save that takes long is waited for: it may still be written, so nothing gives it up, and
+/// nothing overtakes it either.
 #[tokio::test]
-async fn stalled_identity_save_outlives_attach_deadline_across_restart() {
+async fn stalled_identity_save_is_waited_for_across_restart() {
     let (driver, handle) = ScriptedDriver::new(vec![ready_step(SOURCE)]);
     let (next, next_handle) = ScriptedDriver::new(vec![ready_step(NATIVE)]);
-    let mut options = Options::default();
-    options.timings.attach_timeout = Duration::from_millis(100);
-    let h = Harness::with(vec![driver, next], options);
+    let h = Harness::new(vec![driver, next]);
     let chat = h.chat().await;
     h.status(&chat.id, SessionStatus::Ready).await;
     h.stored(&chat.id).await;
@@ -276,7 +276,7 @@ async fn stalled_identity_save_outlives_attach_deadline_across_restart() {
             .commands()
             .iter()
             .any(|command| matches!(command, LoggedCommand::Shutdown)),
-        "an attach deadline cannot cancel a write that may still commit"
+        "nothing gives up a write that may still commit"
     );
     h.manager.stop(&chat.id).await.unwrap();
     h.status(&chat.id, SessionStatus::Stopped).await;

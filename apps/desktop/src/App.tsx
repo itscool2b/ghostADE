@@ -6,6 +6,7 @@ import { ChatsScreen } from "./components/chat/ChatsScreen";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { ErrorScreen } from "./components/ErrorScreen";
 import { Home } from "./components/Home";
+import { Kept } from "./components/Kept";
 import { Sidebar } from "./components/Sidebar";
 import { StressView } from "./components/StressView";
 import { type Page as SettingsPage, SettingsScreen } from "./components/settings/SettingsScreen";
@@ -384,7 +385,7 @@ export function App({
   if (view === "chats" || view === "settings") {
     return (
       <>
-        <div hidden={view !== "chats"} className="app-view">
+        <Kept away={view !== "chats"} className="app-view">
           <ChatsScreen
             active={view === "chats"}
             updates={updatesApi}
@@ -402,7 +403,7 @@ export function App({
             onAgents={() => openSettings("agents")}
             onAutomations={() => openSettings("remote", { setting: "New automation" })}
             onRemote={() => openSettings("remote")}
-            onTheme={() => openSettings("appearance", { setting: "Theme" })}
+            onAppearance={() => openSettings("appearance", { setting: "Light or dark" })}
             onFactorySettings={() => openSettings("factory")}
             dashboardOpen={dashboardOpen}
             onDashboard={() => setDashboardOpen((open) => !open)}
@@ -427,7 +428,7 @@ export function App({
               });
             }}
           />
-        </div>
+        </Kept>
         {view === "settings" ? (
           <SettingsScreen
             navigationId={settingsEntry.id}

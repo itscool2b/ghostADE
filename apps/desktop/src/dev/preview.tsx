@@ -1782,7 +1782,7 @@ function Preview() {
           return before;
         },
         attach: async (chatId, onFrame) => {
-          if (mode === "refused") throw new Error("Ghost's database is not available.");
+          if (mode === "refused") throw new Error("Ghost's storage is closed.");
           publishPreview.current = publish;
           receive = onFrame;
           attached.current = true;

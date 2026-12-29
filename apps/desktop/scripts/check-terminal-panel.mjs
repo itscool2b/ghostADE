@@ -7,12 +7,15 @@
  * and Ctrl+` from inside the shell hides the panel without stopping it and returns focus to the
  * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, that
  * it is measured again where the face comes later still, and that the line saying it starts takes
- * no height from it; that the header menu and the command palette offer the same toggle; that New terminal
- * and the shell menu add numbered tabs, arrows move between tabs, F2 renames, Delete and the close
+ * no height from it; that it keeps its size while Settings stands over the chat; that the header
+ * menu and the command palette offer the same toggle; that New terminal and the shell menu add
+ * numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
- * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
- * never showed holds no shell and does not count); that a refused start shows Rust's words and
- * Try again; and that every state has no axe violations.
+ * pointer, and that the terminal never stands empty while it does, and takes its size in Ghost's
+ * window on Linux once the edge stands still; that it is written in the page where a WebGL cannot
+ * draw; that an exited shell says so; that the eighth started shell is the last (a tab that never
+ * showed holds no shell and does not count); that a refused start shows Rust's words and Try again;
+ * and that every state has no axe violations.
  *
  * Usage: node scripts/check-terminal-panel.mjs [--server URL] [--engines chromium,webkit]
  */
@@ -24,6 +27,7 @@ import { parseArgs } from "node:util";
 import AxeBuilder, { settled } from "./audit.mjs";
 import { insideWell } from "./edges.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
+import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
@@ -53,8 +57,69 @@ const shows = (page, text) =>
         ?.textContent?.includes(wanted),
     text,
   );
+/**
+ * Says of every painted frame whether a terminal stood empty in it. xterm draws on a canvas, and a
+ * canvas that is given a size is empty until something is drawn on it. `window.terminals()` gives
+ * the sizes and the empty frames since it was asked last.
+ */
+const empties = painted(() => {
+  const empty = new Map();
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+    const context = getContext.call(this, kind, ...options);
+    if (kind === "webgl2" && context) empty.set(this, true);
+    return context;
+  };
+  for (const side of ["width", "height"]) {
+    const own = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, side);
+    Object.defineProperty(HTMLCanvasElement.prototype, side, {
+      ...own,
+      set(value) {
+        own.set.call(this, value);
+        if (empty.has(this)) empty.set(this, true);
+      },
+    });
+  }
+  const { prototype } = window.WebGL2RenderingContext ?? { prototype: {} };
+  const { drawElementsInstanced } = prototype;
+  prototype.drawElementsInstanced = function (...drawing) {
+    empty.set(this.canvas, false);
+    return drawElementsInstanced.apply(this, drawing);
+  };
+  let seen = { sizes: new Set(), blank: 0 };
+  window.terminals = () => {
+    const { sizes, blank } = seen;
+    seen = { sizes: new Set(), blank: 0 };
+    return { sizes: [...sizes], blank };
+  };
+  return () => {
+    for (const [canvas, nothing] of empty) {
+      if (!canvas.isConnected) continue;
+      seen.sizes.add(`${canvas.width}x${canvas.height}`);
+      if (nothing) seen.blank += 1;
+    }
+  };
+});
 const focusInShell = (page) =>
   page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+
+/** What Ghost's window on Linux calls itself (WebKitGTK). */
+const LINUX_WINDOW =
+  "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15";
+
+/** Moves the panel's edge up by `way`, in `steps` long enough for a frame at each height. */
+async function dragUp(page, way, steps, before = () => {}) {
+  const box = await page.getByRole("separator", { name: "Resize terminal panel" }).boundingBox();
+  await page.mouse.move(box.x + 200, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => window.terminals());
+  for (let step = 1; step <= steps; step++) {
+    await page.mouse.move(box.x + 200, box.y - (way * step) / steps);
+    await page.waitForTimeout(50);
+  }
+  await before();
+  await page.mouse.up();
+}
 
 async function audit(page, name, engine, scans) {
   await settled(page);
@@ -87,6 +152,7 @@ async function inspect(engine, launcher) {
     patience(page, 12000);
     const errors = [];
     uncaught(page, errors);
+    await page.addInitScript({ content: empties });
 
     // Nothing is reviewed or reserved until the person asks for a terminal.
     await page.goto(`${url}/?preview=settled`);
@@ -120,6 +186,21 @@ async function inspect(engine, launcher) {
     await page.keyboard.press("Enter");
     await shows(page, "Nothing ran: pnpm test");
     await audit(page, "open", engine, scans);
+
+    // Settings stands over the chats, which stay mounted behind it without a box (App.tsx). A shell
+    // was told of 12 columns then, and wrote its prompt again in them.
+    const chats = page.locator(".chat-main");
+    await chats.evaluate((main) => main.toggleAttribute("hidden", true));
+    await panel(page).waitFor({ state: "hidden" });
+    await sizes(page);
+    await chats.evaluate((main) => main.toggleAttribute("hidden", false));
+    await panel(page).waitFor();
+    assert.deepEqual(
+      await sizes(page),
+      [first],
+      `${engine}: a shell was told of another size while nothing of it showed`,
+    );
+    await page.locator(".terminal-panel-viewport .xterm-helper-textarea").focus();
 
     // Ctrl+` from inside the shell hides the panel, keeps the shell and returns to the composer.
     await page.keyboard.press("Control+Backquote");
@@ -179,11 +260,16 @@ async function inspect(engine, launcher) {
     for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowUp");
     assert.equal(await resizer.getAttribute("aria-valuenow"), "360");
     assert.equal(Math.round((await panel(page).boundingBox()).height), 360);
-    const box = await resizer.boundingBox();
-    await page.mouse.move(box.x + 200, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + 200, box.y - 61, { steps: 4 });
-    await page.mouse.up();
+    await dragUp(page, 61, 4);
+    // Its canvas was cleared with every new size, and drawn on again a frame later.
+    const { sizes: heights, blank } = await page.evaluate(() => window.terminals());
+    if (heights.length === 0) console.log(`${engine}: no WebGL here, so no canvas to be empty`);
+    else assert.ok(heights.length > 2, `${engine}: the terminal had one size, ${heights}`);
+    assert.equal(
+      blank,
+      0,
+      `${engine}: ${blank} frames of an empty terminal as its edge was dragged`,
+    );
     const dragged = Number(await resizer.getAttribute("aria-valuenow"));
     assert.equal(dragged % 4, 0, "dragged height on the grid");
     assert.ok(dragged > 400 && dragged <= 424, `dragged height ${dragged}`);
@@ -195,6 +281,61 @@ async function inspect(engine, launcher) {
     assert.equal(await resizer.getAttribute("aria-valuenow"), "120");
     for (let step = 0; step < 10; step++) await page.keyboard.press("ArrowUp");
     await audit(page, "resized", engine, scans);
+
+    // The window on Linux shows nothing of a canvas that is given a size until the page's next
+    // frame, so there it has its new size once the edge stands still, and the shell is told once.
+    const linux = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+      colorScheme: "dark",
+      userAgent: LINUX_WINDOW,
+    });
+    const there = await linux.newPage();
+    patience(there, 12000);
+    uncaught(there, errors);
+    await there.addInitScript({ content: empties });
+    await there.goto(`${url}/?preview=settled`);
+    await there.locator('[data-test-phase="live"]').waitFor();
+    await there.getByTestId("composer-input").click();
+    await there.keyboard.press("Control+Backquote");
+    await shows(there, "sidebar-scan>");
+    assert.equal((await sizes(there)).length, 1);
+    await dragUp(there, 120, 12, async () => {
+      const seen = await there.evaluate(() => window.terminals());
+      assert.ok(seen.sizes.length <= 1, `${engine}: on Linux its size went along, ${seen.sizes}`);
+      const told = await there.evaluate(() => window.terminalPanelFixture.sizes());
+      assert.equal(told.length, 1, `${engine}: on Linux the shell was told on the way, ${told}`);
+    });
+    await there.waitForFunction(() => window.terminalPanelFixture.sizes().length === 2);
+    assert.equal((await sizes(there)).length, 2);
+    await linux.close();
+
+    // A WebGL that is there and cannot draw, as in a virtual Mac: the terminal is written in the page
+    // then, and nothing of a canvas is left over its words.
+    const without = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    patience(without, 12000);
+    uncaught(without, errors);
+    await without.addInitScript(() => {
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+        const drawing = getContext.call(this, kind, ...options);
+        if (kind === "webgl2") drawing?.getExtension("WEBGL_lose_context")?.loseContext();
+        return drawing;
+      };
+    });
+    await without.goto(`${url}/?preview=settled`);
+    await without.locator('[data-test-phase="live"]').waitFor();
+    await without.getByTestId("composer-input").click();
+    await without.keyboard.press("Control+Backquote");
+    await shows(without, "sidebar-scan>");
+    const written = without.locator(".terminal-panel-viewport .xterm-rows");
+    await written.filter({ hasText: "sidebar-scan>" }).waitFor();
+    assert.equal(
+      await without.locator(".terminal-panel-viewport canvas").count(),
+      0,
+      `${engine}: a canvas nobody draws on is left over the terminal's words`,
+    );
+    await without.close();
 
     // Delete on a tab and the close button stop their shells; exit ends a shell visibly.
     await tabs(page).nth(2).focus();

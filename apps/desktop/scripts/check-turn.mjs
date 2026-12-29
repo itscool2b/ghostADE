@@ -2,9 +2,8 @@
  * Browser fixture evidence that no press is lost while the window turns to another look, or while the
  * ghost flies from the start screen into New chat (lib/turn.ts). The webview shows pictures of the page
  * then, and a press meets the root instead of the control under it. It ends the pictures and does what
- * it was meant to: a second look or theme chosen in a hurry is chosen, with the keyboard where any
- * press leaves it, and a press during the flight opens what it was made on. Nothing of the first turn
- * is left.
+ * it was meant to: a second look chosen in a hurry is chosen, with the keyboard where any press leaves
+ * it, and a press during the flight opens what it was made on. Nothing of the first turn is left.
  *
  * A look nobody has just asked for, the system's own, is there at once: no word and no row of the page
  * eases to it a beat after the rest.
@@ -91,7 +90,6 @@ async function inspect(engine, launcher) {
   try {
     const page = await open("preview=settings&page=appearance");
     const mode = (name) => page.getByTestId(`appearance-${name}`);
-    const theme = (id) => page.getByTestId(`theme-${id}`);
     await mode("dark").waitFor();
     // Before Safari 18 the window has no pictures to turn: every look is simply there.
     const turns = await page.evaluate(() => typeof document.startViewTransition === "function");
@@ -123,15 +121,15 @@ async function inspect(engine, launcher) {
       const chosen = document.querySelector('[data-testid="appearance-light"] input').checked;
       return root.dataset.theme === "light" && chosen;
     });
-    await hurry(mode("dark"), theme("moss"), () => {
-      const root = document.documentElement;
-      const chosen = document.querySelector('[data-testid="theme-moss"] input').checked;
-      return root.dataset.theme === "dark" && root.dataset.palette === "moss" && chosen;
+    await press(page, mode("dark"));
+    await page.waitForFunction(() => {
+      const { theme, turn, turning } = document.documentElement.dataset;
+      return theme === "dark" && turn === undefined && turning === undefined;
     });
-    await hurry(theme("claude"), theme("bone"), () => {
+    await hurry(mode("light"), mode("dark"), () => {
       const root = document.documentElement;
-      const chosen = document.querySelector('[data-testid="theme-bone"] input').checked;
-      return root.dataset.palette === "bone" && chosen;
+      const chosen = document.querySelector('[data-testid="appearance-dark"] input').checked;
+      return root.dataset.theme === "dark" && chosen;
     });
     await page.close();
 
@@ -161,11 +159,7 @@ async function inspect(engine, launcher) {
           return change();
         });
     });
-    for (const [choice, marked] of [
-      ["appearance-light", ["appearance-light", "theme-aura"]],
-      ["theme-moss", ["appearance-light", "theme-moss"]],
-      ["appearance-dark", ["appearance-dark", "theme-moss"]],
-    ]) {
+    for (const choice of ["appearance-light", "appearance-dark"]) {
       await chosen.evaluate(() => {
         window.pictures.length = 0;
       });
@@ -180,7 +174,7 @@ async function inspect(engine, launcher) {
       const pictures = await chosen.evaluate(() => window.pictures);
       assert.deepEqual(
         pictures,
-        turns ? [{ marked, easing: [] }] : [],
+        turns ? [{ marked: [choice], easing: [] }] : [],
         `${engine}: ${choice} in the picture of the look before it`,
       );
     }
@@ -241,7 +235,7 @@ async function inspect(engine, launcher) {
     await kept.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     assert.deepEqual(
       await coming(kept),
-      ["look_coming dark aura"],
+      ["look_coming dark"],
       `${engine}: the window goes dark before the page`,
     );
     await disk({ "settings-slow-save": "" });
@@ -254,7 +248,7 @@ async function inspect(engine, launcher) {
     );
     assert.deepEqual(
       await coming(kept),
-      ["look_coming dark aura", "look_coming light aura"],
+      ["look_coming dark", "look_coming light"],
       `${engine}: the window goes back to the look that is saved`,
     );
     await kept.close();
@@ -288,7 +282,7 @@ async function inspect(engine, launcher) {
         await behind.getByRole("alert").count(),
         await coming(behind),
       ],
-      ["dark", 0, ["look_coming dark aura"]],
+      ["dark", 0, ["look_coming dark"]],
       `${engine}: two pages of Settings save after one another`,
     );
     await behind.close();

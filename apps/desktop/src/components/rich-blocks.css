@@ -1,7 +1,7 @@
 /*
  * Code colours, math and diagrams in answers (RichBlocks.tsx; owner's plan, 4 November 2026,
- * missing features A). Colours are the theme's code tokens, so every theme and appearance carries
- * its own; nothing glows.
+ * missing features A). Colours are the code tokens, so light and dark have their own; nothing
+ * glows.
  */
 
 .hljs .hljs-keyword,
@@ -11,7 +11,6 @@
   color: var(--g-code-keyword);
 }
 
-/* Types and built-ins share the keyword's colour unless a theme gives them their own (Gruvbox's yellow and orange). */
 .hljs .hljs-type {
   color: var(--g-code-type);
 }

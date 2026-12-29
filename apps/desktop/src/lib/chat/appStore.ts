@@ -9,6 +9,7 @@ import type {
 } from "../../bindings";
 import { authSignedIn } from "../agentAuth";
 import { errorMessage } from "../errors";
+import { keep, keepEach } from "../same";
 import type { NewChatContext } from "./newChatContext";
 import type { Transport } from "./transport";
 
@@ -201,7 +202,7 @@ export class AppStore {
         this.#agentsAgain = false;
         try {
           const agents = await this.#transport.agentsList();
-          this.#set({ ...this.#state, agents });
+          this.#set({ ...this.#state, agents: keep(this.#state.agents, agents) });
         } catch {
           // Agents stay as they were; the next change, poll or Refresh tries again.
         }
@@ -257,7 +258,12 @@ export class AppStore {
       // The list may have been read before an update that arrived meanwhile.
       const next = this.#missed.reduce(withUpdate, byActivity(chats));
       this.#chatFailures = 0;
-      this.#set({ ...this.#state, chats: next, chatsCached: false, chatsError: null });
+      this.#set({
+        ...this.#state,
+        chats: keepEach(this.#state.chats, next, (chat) => chat.id),
+        chatsCached: false,
+        chatsError: null,
+      });
     } catch (error) {
       if (reload !== this.#reloads) return;
       this.#set({ ...this.#state, chatsError: errorMessage(error) });
@@ -326,8 +332,9 @@ export class AppStore {
 
   async #pollAgents(run: number): Promise<void> {
     try {
-      const agents = await this.#transport.agentsList();
-      this.#set({ ...this.#state, agents });
+      const agents = keep(this.#state.agents, await this.#transport.agentsList());
+      // Every minute, and mostly with nothing new: then nobody has to look.
+      if (agents !== this.#state.agents) this.#set({ ...this.#state, agents });
     } catch {
       // Agents stay as they were; the next poll or Refresh tries again.
     }
@@ -357,7 +364,11 @@ export class AppStore {
       this.#set({ ...this.#state, agentsRefreshing: true });
       try {
         const agents = await this.#transport.agentsRefresh();
-        this.#set({ ...this.#state, agents, agentsRefreshing: false });
+        this.#set({
+          ...this.#state,
+          agents: keep(this.#state.agents, agents),
+          agentsRefreshing: false,
+        });
         return true;
       } catch {
         this.#set({ ...this.#state, agentsRefreshing: false });

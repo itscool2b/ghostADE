@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { markEdges } from "../../lib/edges";
+import { bringIntoView } from "../../lib/hooks";
 import { Hold, useHeld } from "../whole";
 import { DialogPlace } from "./dialogPlace";
 
@@ -23,14 +24,31 @@ export function dialogClassName(size: ModalSize, className = ""): string {
     .join(" ");
 }
 
+/** The person's last press was a key: what opens on it shows where the focus went. */
+let byKey = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", () => (byKey = true), true);
+  window.addEventListener("pointerdown", () => (byKey = false), true);
+}
+
 /**
  * Shows a modal dialog with focus on the control it opens for, marked `data-autofocus` (a form's
  * first field), and not on the close button, where the platform puts it as the first control in
  * the document. React's own `autoFocus` runs before the dialog is shown, so it cannot do this.
+ *
+ * A ring says where a key would press, so one shows only to somebody who uses keys: what a click
+ * opened, or what came by itself (`byItself`), stands without one until a key is pressed.
  */
-export function showDialog(node: HTMLDialogElement): void {
+export function showDialog(node: HTMLDialogElement, byItself = false): void {
+  const quiet = byItself || !byKey;
+  node.toggleAttribute("data-quiet", quiet);
   node.showModal();
   node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)")?.focus();
+  if (quiet)
+    window.addEventListener("keydown", () => node.removeAttribute("data-quiet"), {
+      capture: true,
+      once: true,
+    });
 }
 
 /**
@@ -68,6 +86,7 @@ export function Modal({
   closeDisabled = false,
   scroll = "body",
   waits = false,
+  byItself = false,
 }: {
   readonly title: string;
   readonly onClose: () => void;
@@ -85,6 +104,8 @@ export function Modal({
   readonly scroll?: "body" | "own";
   /** What it opens with is still being read: it is not drawn yet, for a moment at most. */
   readonly waits?: boolean;
+  /** Nobody asked for it: it came by itself (`showDialog`). */
+  readonly byItself?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const label = useId();
@@ -100,7 +121,7 @@ export function Modal({
     const active = document.activeElement;
     const opener = active instanceof HTMLElement && active !== document.body ? active : null;
     if (node) {
-      showDialog(node);
+      showDialog(node, byItself);
       if (placed) place.settle();
     }
     return () => {
@@ -109,7 +130,7 @@ export function Modal({
       const lost = now === null || now === document.body || (node?.contains(now) ?? false);
       if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [place, placed]);
+  }, [place, placed, byItself]);
   return createPortal(
     <dialog
       ref={dialog}
@@ -145,7 +166,9 @@ const FOOT =
 /**
  * Everything in a dialog under its title (Graphite's `.g-dialog-body`): what scrolls when the
  * dialog is taller than the window, with its action row (its last row, or its form's) held at the
- * foot. It marks which of its edges has more of it behind, for the hairline there.
+ * foot. It marks which of its edges has more of it behind, for the hairline there, and brings what
+ * went wrong into view: in a small window it comes under the last row, out of sight of the press it
+ * answers.
  */
 export function DialogBody({
   children,
@@ -180,15 +203,22 @@ export function DialogBody({
       update();
     });
     const arrived = new MutationObserver(update);
+    const failed = new MutationObserver((changes) => {
+      for (const { addedNodes } of changes)
+        for (const added of addedNodes)
+          if (added instanceof HTMLElement && added.matches('[role="alert"]')) bringIntoView(added);
+    });
     watch();
     update();
     rows.observe(node, { childList: true });
     arrived.observe(dialog, { attributeFilter: ["data-gliding"] });
+    failed.observe(node, { childList: true, subtree: true });
     window.addEventListener("resize", update);
     node.addEventListener("scroll", update, { passive: true });
     return () => {
       node.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
+      failed.disconnect();
       arrived.disconnect();
       rows.disconnect();
       sizes.disconnect();

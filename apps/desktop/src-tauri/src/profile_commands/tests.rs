@@ -1,6 +1,10 @@
 use super::*;
 use crate::{glass::GlassEffect, launch::LaunchOptions, os::OsInfo};
-use ghost_core::{chatstore::NewChat, owner::ProfileOwner};
+use ghost_core::{
+    chatstore::NewChat,
+    owner::ProfileOwner,
+    session::{Of, WorkKind},
+};
 
 fn state(root: &DataRoot) -> AppState {
     let mut booted = boot::boot(Ok(root.clone()));
@@ -222,6 +226,92 @@ async fn reserved_terminal_and_target_owner_failure_preserve_current_profile() {
     add_chat(&state, temp.path()).await;
     close(&state).await;
     drop(owner);
+}
+
+/// A switch refuses before it stopped anything, says what is in its way in words the person can
+/// act on, and lets everything go on. What is being finished gets a moment, and then the switch
+/// goes on by itself.
+#[tokio::test]
+async fn a_switch_names_what_is_in_its_way_and_waits_for_what_is_being_finished() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = DataRoot::at(temp.path().join("data"));
+    let state = state(&root);
+    let next = Profiles::new(root).create("Next").unwrap();
+    let refused = |result: Result<AppInfo, AppError>| result.unwrap_err().message;
+
+    let ticket = state.terminals.reserve("main").unwrap();
+    assert_eq!(
+        refused(activate(&state, next.clone(), sessions::testing::outside).await),
+        "A sign-in or installation is open in a terminal. Finish or close it first, then switch again."
+    );
+    drop(ticket);
+    let ticket = state.terminals.reserve_project("main").unwrap();
+    assert_eq!(
+        refused(activate(&state, next.clone(), sessions::testing::outside).await),
+        "A terminal of yours is open. Close it first, then switch again."
+    );
+    drop(ticket);
+
+    let manager = state.chats().unwrap().manager.clone();
+    let commit = || {
+        manager
+            .begin(WorkKind::Commit, Of::Named("\u{201c}Site\u{201d}".into()))
+            .unwrap()
+    };
+    let work = commit();
+    let left = let_finish(&manager, Duration::from_millis(20)).await;
+    assert_eq!(
+        Finishing::in_the_way(&left, AGAIN).unwrap(),
+        "Ghost is still finishing a commit in \u{201c}Site\u{201d}. Once it is done, switch again."
+    );
+    drop(work);
+
+    assert!(!next.db_path().exists(), "nothing was prepared either");
+    assert!(
+        state.terminals.reserve("main").is_ok(),
+        "a refusal lets terminals open again"
+    );
+    let work = commit();
+    {
+        let mut switching = Box::pin(activate(&state, next, sessions::testing::outside));
+        tokio::select! {
+            result = &mut switching => panic!("must wait for the commit: {result:?}"),
+            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+        }
+        assert!(
+            manager.begin(WorkKind::Push, Of::Nobody).is_err(),
+            "nothing new begins while it waits"
+        );
+        drop(work);
+        switching.await.unwrap();
+    }
+    assert!(state.terminals.reserve("main").is_ok());
+    close(&state).await;
+}
+
+/// Ghost closes: a switch that comes too late changes nothing.
+#[tokio::test]
+async fn a_switch_gives_way_to_a_quit() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = DataRoot::at(temp.path().join("data"));
+    let state = state(&root);
+    let next = Profiles::new(root).create("Next").unwrap();
+    state.quit.on_exit_requested();
+    let refused = activate(&state, next.clone(), sessions::testing::outside)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, AppErrorCode::ShuttingDown);
+    state.quit.keep_running();
+    let gate = state.chats().unwrap().manager.close_gate().unwrap();
+    let refused = activate(&state, next.clone(), sessions::testing::outside)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, AppErrorCode::ShuttingDown);
+    drop(gate);
+    activate(&state, next, sessions::testing::outside)
+        .await
+        .unwrap();
+    close(&state).await;
 }
 
 /// What a Ghost account left in the data folder: a profile folder whose `profile.json` says

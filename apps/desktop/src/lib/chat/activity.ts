@@ -3,8 +3,16 @@ import type { ToolKind } from "../../bindings";
 import type { ChatState } from "./chatStore";
 import { hasProcess, type RenderedSegment, toolDisplayStatus } from "./transcript";
 
+const known = new WeakMap<ChatState, OrbState>();
+
 /** Visible protocol activity, with requests taking precedence over a concurrent tool or stream. */
 export function chatActivity(state: ChatState): OrbState {
+  const activity = known.get(state) ?? activityOf(state);
+  known.set(state, activity);
+  return activity;
+}
+
+function activityOf(state: ChatState): OrbState {
   const status = state.session?.status ?? state.chat?.status ?? "stopped";
   if (status === "failed") return "error";
   if (status === "auth_required") return "waiting";

@@ -71,20 +71,7 @@ export interface TurnActions extends BlobProps {
   readonly onRewind?: (turnId: string) => void;
 }
 
-/** One turn (or the events between turns): its items in order, its plan, and its footer. */
-export const TurnView = memo(function TurnView({
-  segment,
-  actions,
-  agentId = "generic",
-  agentName = "Agent",
-  active = false,
-  live = true,
-  part,
-  suppressByline = false,
-  bareTool = false,
-  tail,
-  merged,
-}: {
+interface TurnProps {
   readonly segment: RenderedSegment;
   readonly actions: TurnActions;
   readonly agentId?: string;
@@ -101,11 +88,59 @@ export const TurnView = memo(function TurnView({
   readonly tail?: LiveTail;
   /** Shown at `part` instead of the segment's own item: reasoning in a row merged into one. */
   readonly merged?: RenderedItem;
-}) {
+}
+
+/** Where the agent's own part of a turn begins. */
+const firstOfAgent = (segment: RenderedSegment): number =>
+  segment.items.findIndex((item) => item.kind !== "user");
+
+const promptOf = (segment: RenderedSegment): string =>
+  segment.items.find((item) => item.kind === "user")?.text ?? "";
+
+/**
+ * Whether a row says the same. A turn that is written on is another turn with every piece of it,
+ * and every row is handed the whole: without this all that show would be drawn again for the one
+ * that grew. What a row takes from its turn stands here, and nowhere else.
+ */
+export function sameTurnRow(before: TurnProps, after: TurnProps): boolean {
+  for (const name of new Set([...Object.keys(before), ...Object.keys(after)]))
+    if (name !== "segment" && before[name as keyof TurnProps] !== after[name as keyof TurnProps])
+      return false;
+  const { segment: a } = before;
+  const { segment: b, part, tail } = after;
+  if (a === b) return true;
+  if (
+    part === undefined ||
+    a.key !== b.key ||
+    a.turnId !== b.turnId ||
+    a.partial !== b.partial ||
+    a.end !== b.end ||
+    promptOf(a) !== promptOf(b)
+  )
+    return false;
+  // While the turn runs its last row is the working line, under the plan.
+  if (part === "footer") return tail !== undefined && a.plan === b.plan;
+  return a.items[part] === b.items[part] && firstOfAgent(a) === firstOfAgent(b);
+}
+
+/** One turn (or the events between turns): its items in order, its plan, and its footer. */
+export const TurnView = memo(function TurnView({
+  segment,
+  actions,
+  agentId = "generic",
+  agentName = "Agent",
+  active = false,
+  live = true,
+  part,
+  suppressByline = false,
+  bareTool = false,
+  tail,
+  merged,
+}: TurnProps) {
   // The footer fades in where the working line was, never when its row merely scrolls back in.
   const wasLive = useRef(false);
   if (tail) wasLive.current = true;
-  const firstAgentItem = segment.items.findIndex((item) => item.kind !== "user");
+  const firstAgentItem = firstOfAgent(segment);
   const selected = typeof part === "number" ? (merged ?? segment.items[part]) : undefined;
   const entries =
     part === undefined
@@ -124,11 +159,11 @@ export const TurnView = memo(function TurnView({
       data-testid={part === undefined || part === 0 ? "segment" : "segment-part"}
       data-part={part ?? "whole"}
       data-item={selected?.kind}
-      data-in-group={suppressByline ? "" : undefined}
+      data-in-group={suppressByline ? (bareTool ? "only" : "step") : undefined}
       data-test-kind={segment.turnId === null ? "outside" : "turn"}
       data-test-turn-id={segment.turnId ?? ""}
       data-test-segment-key={segment.key}
-      data-test-prompt={segment.items.find((item) => item.kind === "user")?.text ?? ""}
+      data-test-prompt={promptOf(segment)}
       data-test-stop-reason={segment.end?.stopReason ?? ""}
       data-test-recovered={String(segment.end?.recovered ?? false)}
     >
@@ -284,7 +319,7 @@ export const TurnView = memo(function TurnView({
       ) : null}
     </section>
   );
-});
+}, sameTurnRow);
 
 function Plan({ entries }: { readonly entries: readonly PlanEntry[] }) {
   const completed = entries.filter((entry) => entry.status === "completed").length;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::chatstore::{rows, test_support::TestDb};
+use crate::chatstore::{files::Attachments, rows, test_support::TestDb, upkeep::tests::tidy};
 
 const POLICY: Policy = Policy {
     archive: 10,
@@ -197,11 +197,11 @@ fn retention_releases_only_unshared_content_after_commit_and_scrubs_search() {
     let tx = conn.unchecked_transaction().unwrap();
     assert!(manual(&db, &chat, 1));
     tx.rollback().unwrap();
-    collect(conn, &files).unwrap();
+    tidy(conn, &files);
     assert!(files.read_all(&unique, 10).is_some());
     assert!(manual(&db, &chat, 1));
     assert!(files.read_all(&unique, 10).is_some());
-    collect(conn, &files).unwrap();
+    tidy(conn, &files);
     assert!(files.read_all(&unique, 10).is_none());
     assert!(files.read_all(&shared, 10).is_some());
     assert!(files.read_all(&spill, 10).is_some());

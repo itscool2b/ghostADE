@@ -28,7 +28,6 @@ describe("native smoke appearance restoration", () => {
       preferences: {
         revision,
         appearance,
-        theme: "aura",
         text_size: "compact",
         motion: "full",
         step: "motion",
@@ -147,12 +146,12 @@ describe("Checks", () => {
 describe("runChatSmoke", () => {
   it("fails every check of the scenario, touching nothing, when startup failed", async () => {
     const showChats = vi.fn(() => Promise.resolve());
-    const report = await runChatSmoke(info("Could not open the database."), PLAN, { showChats });
+    const report = await runChatSmoke(info("Could not open your saved data."), PLAN, { showChats });
     expect(showChats).not.toHaveBeenCalled();
     expect(report.ok).toBe(false);
     expect(report.scenario).toBe("chat");
     expect(report.stream).toBeNull();
-    expect(report.errors).toEqual(["startup failed: Could not open the database."]);
+    expect(report.errors).toEqual(["startup failed: Could not open your saved data."]);
     expect(report.checks.map((check) => check.name)).toEqual([...SMOKE_CHAT_CHECKS]);
     expect(report.checks.every((check) => check.detail === "not run: startup failed")).toBe(true);
   });

@@ -20,7 +20,7 @@ export type Tool =
   | "text"
   | "eraser";
 
-/** Colours are the theme's tokens, so a drawing repaints with the theme and appearance. */
+/** Colours are tokens, so a drawing repaints with light and dark. */
 export type Ink = "ink" | "red" | "yellow" | "green" | "blue" | "magenta" | "cyan";
 export const INKS: readonly Ink[] = ["ink", "red", "yellow", "green", "blue", "magenta", "cyan"];
 export const INK_TOKENS: Readonly<Record<Ink, string>> = {

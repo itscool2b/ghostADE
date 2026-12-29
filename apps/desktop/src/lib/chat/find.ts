@@ -43,10 +43,15 @@ function occurrences(text: string, needle: string): number {
   return count;
 }
 
+const NOTHING: readonly FindMatch[] = [];
+
 /** Every occurrence of `query` in the chat's messages and answers, in reading order. */
-export function findMatches(segments: readonly RenderedSegment[], query: string): FindMatch[] {
+export function findMatches(
+  segments: readonly RenderedSegment[],
+  query: string,
+): readonly FindMatch[] {
   const needle = normalize(query.trim());
-  if (!needle) return [];
+  if (!needle) return NOTHING;
   const matches: FindMatch[] = [];
   for (const segment of segments) {
     const fold = workFold(segment);

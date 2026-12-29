@@ -9,7 +9,7 @@ public import GhostWire
 public actor MockComputer {
     public nonisolated let hostId: String
     public nonisolated let hostName: String
-    public var look = Look(theme: "aura", appearance: "system")
+    public var look = Look.fallback
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
         "activity", "chat_accounts_v1",
@@ -160,7 +160,8 @@ public actor MockComputer {
             "ev": .string("ready"), "host_name": .string(hostName),
             "paired": .bool(hello.kind == "device"),
             "features": .array(features.map(JSONValue.string)),
-            "look": .object(["theme": .string(look.theme), "appearance": .string(look.appearance)]),
+            // A computer still names the one theme there is: an older phone takes no look without it.
+            "look": .object(["theme": .string("aura"), "appearance": .string(look.appearance)]),
         ])
         if let sealed = try? channel.seal(Self.json(ready)) { session.link.deliver("mE" + sealed) }
         session.channel = channel

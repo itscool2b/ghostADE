@@ -310,6 +310,71 @@ export async function checkProjectMemory(browser, url, out, engine) {
     await context.close();
   }
 }
+
+/**
+ * Two notices stand as one card with the other's edge under it. Pointed at, the second comes down
+ * from behind the first, as often as one likes, and neither arrives from the window's edge again.
+ */
+async function checkStack(browser, url, engine) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "no-preference",
+  });
+  try {
+    const page = await context.newPage();
+    patience(page, 12000);
+    const errors = [];
+    uncaught(page, errors);
+    await page.goto(`${url}/?preview=project-memory&saving=paused`);
+    await page.getByRole("textbox", { name: "Markdown", exact: true }).waitFor();
+    const toasts = page.locator(".ui-toasts > li");
+    await page.mouse.move(400, 700);
+    await page.evaluate(() => window.projectMemoryFixture.agentNote("windows-build", "One.\n"));
+    await toasts.nth(1).waitFor({ state: "attached" });
+    const settled = () =>
+      page.waitForFunction(() =>
+        [...document.querySelectorAll(".ui-toasts > li")].every(
+          (toast) => toast.getAnimations().length === 0,
+        ),
+      );
+    await settled();
+    assert.equal(await toasts.nth(1).isVisible(), false, "the second waits behind the first");
+    await page.evaluate(() => {
+      window.arrivals = [];
+      const known = new Set(document.getAnimations());
+      const look = () => {
+        for (const animation of document.getAnimations())
+          if (!known.has(animation) && animation.animationName?.startsWith("ui-"))
+            window.arrivals.push(animation.animationName);
+        for (const animation of document.getAnimations()) known.add(animation);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    for (let time = 0; time < 2; time += 1) {
+      await toasts.first().hover();
+      await toasts.nth(1).waitFor();
+      await settled();
+      const [first, second] = [
+        await toasts.first().boundingBox(),
+        await toasts.nth(1).boundingBox(),
+      ];
+      assert.ok(second.y >= first.y + first.height, "the second stands under the first");
+      await page.mouse.move(400, 700);
+      await toasts.nth(1).waitFor({ state: "hidden" });
+      await settled();
+    }
+    assert.deepEqual(
+      await page.evaluate(() => window.arrivals),
+      [],
+      `${engine}: none arrives again`,
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const { checkEngines } = await import("./engines.mjs");
   const out = fileURLToPath(new URL("../../../target/project-memory-browser", import.meta.url));
@@ -317,7 +382,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   for (const [engine, launcher] of checkEngines()) {
     const browser = await launcher.launch({ headless: true });
     try {
-      await checkProjectMemory(browser, process.argv[2] ?? (await previewUrl()), out, engine);
+      const url = process.argv[2] ?? (await previewUrl());
+      await Promise.all([
+        checkProjectMemory(browser, url, out, engine),
+        checkStack(browser, url, engine),
+      ]);
       console.log(`${engine}: project memory browser fixtures passed`);
     } finally {
       await browser.close();

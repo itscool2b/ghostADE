@@ -1,15 +1,15 @@
-import { Boil, boxPath, ringPath } from "@ghost/ui/art";
+import { boxPath, LineArt, ringPath } from "@ghost/ui/art";
 import { Ghost, type GhostMood, LOGO_VIEWBOX } from "@ghost/ui/graphite";
-import { type CSSProperties, type ReactNode, useId } from "react";
-// The drawings carry their own rules, so a page that draws one without the app's entry still boils.
+import type { CSSProperties, ReactNode } from "react";
+// The drawings carry their own rules, for a page that draws one without the app's entry.
 import "../../art.css";
 
 /*
- * The desktop's drawings, in the art kit's boiling line (owner, 9 December 2026: the app takes the
- * website's art style): the thing a page is about, drawn by hand, and the ghost at home in it. The
- * ghost is the one spot of colour. Each is decorative: the words beside it say what it shows. A
- * drawing never moves for its own sake (art.css): its lines boil only when what it shows is live, or
- * under the hand, and the ghost only looks about and blinks.
+ * The desktop's drawings, in the art kit's line (owner, 9 December 2026: the app takes the website's
+ * art style): the thing a page is about, drawn by hand, and the ghost at home in it. The ghost is
+ * the one spot of colour. Each is decorative: the words beside it say what it shows. Its lines draw
+ * themselves once as it arrives and then stand still (owner, 28 December 2026); only the ghost looks
+ * about and blinks.
  */
 
 const turn = (i: number) => ({ "--i": i }) as CSSProperties;
@@ -47,32 +47,19 @@ const PAGE = [160, 96] as const;
  */
 function Drawing({
   size = PAGE,
-  boil = "hover",
   className,
   ghost,
   behind,
   children,
 }: {
   size?: readonly [number, number];
-  boil?: "always" | "hover";
   className?: string;
   ghost: Haunt;
   behind?: ReactNode;
   children?: ReactNode;
 }) {
-  const id = `art-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [width, height] = size;
-  const layer = (name: string, lines: ReactNode) => (
-    <Boil
-      id={`${id}-${name}`}
-      viewBox={`0 0 ${width} ${height}`}
-      wobble={2.2}
-      grain={0.035}
-      boil={boil}
-    >
-      {lines}
-    </Boil>
-  );
+  const viewBox = `0 0 ${width} ${height}`;
   const share = (value: number, of: number) => `${((value / of) * 100).toFixed(2)}%`;
   return (
     <span
@@ -80,7 +67,7 @@ function Drawing({
       style={{ aspectRatio: `${width} / ${height}` }}
       aria-hidden="true"
     >
-      {behind ? layer("behind", behind) : null}
+      {behind ? <LineArt viewBox={viewBox}>{behind}</LineArt> : null}
       <span
         className="drawing-ghost"
         style={{
@@ -92,7 +79,7 @@ function Drawing({
       >
         <Ghost look calm mood={ghost.mood} />
       </span>
-      {children ? layer("before", children) : null}
+      {children ? <LineArt viewBox={viewBox}>{children}</LineArt> : null}
     </span>
   );
 }
@@ -101,14 +88,13 @@ function Drawing({
  * Remote access, as it stands: this computer, the relay (the ghost) and what reaches it. Off, the
  * two links are not made and the ghost sleeps. While a phone asks to be paired they are still not
  * made, and the ghost is up and waiting for the answer. On, they are drawn. With someone connected a
- * spot lights on the phone and the drawing boils.
+ * spot lights on the phone.
  */
 export function RemoteDrawing({ state }: { state: "off" | "asking" | "on" | "live" }) {
   const link = state === "off" || state === "asking" ? "dash faded" : undefined;
   return (
     <Drawing
       size={[280, 92]}
-      boil={state === "live" ? "always" : "hover"}
       className="remote-drawing"
       ghost={{
         x: 114,

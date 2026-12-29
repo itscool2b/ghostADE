@@ -41,9 +41,9 @@ const APP = ["chromium", "webkit"];
 const SITE = ["chromium", "webkit", "firefox"];
 
 /** A check of the app: `scripts/check-<name>.mjs`, which reads its engine from CHECK_ENGINES. */
-const check = (name, { id = name, args = [], mac = false } = {}) => ({
+const check = (name, { id = name, args = [], mac = false, engines = APP } = {}) => ({
   id,
-  engines: APP,
+  engines,
   mac,
   cwd: app,
   command: () => [`scripts/check-${name}.mjs`, ...args],
@@ -71,8 +71,8 @@ const site = (id, script, { half = [], ...rest } = {}) => ({
  */
 export const CHECKS = [
   ...parts("chat", 3, { mac: true }),
-  // 1 the pages, 2 and 4 every theme in light and in dark, 3 Remote access and Software Factory.
-  ...parts("settings", 4),
+  // 1 the pages, 2 Appearance and both looks, 3 Remote access and Software Factory.
+  ...parts("settings", 3),
   ...["light", "dark"].flatMap((theme) =>
     ["1440x900", "960x640"].map((size) =>
       check("layout", {
@@ -81,11 +81,15 @@ export const CHECKS = [
       }),
     ),
   ),
+  // What every surface paints: the engines go by the same sheet, so one of them reads it.
+  ...parts("look", 3, { engines: ["chromium"] }),
   check("accounts"),
   check("agent-installations"),
   check("agent-updates"),
   check("app-update"),
+  check("quit"),
   check("browser"),
+  check("calm"),
   check("canvas"),
   check("chat-auth"),
   check("composer-follow"),

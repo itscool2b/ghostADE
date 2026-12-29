@@ -11,6 +11,7 @@ import { queuedWords } from "../../lib/chat/projectEvent";
 import type { QueueWaitView } from "../../lib/chat/queueWait";
 import { composing } from "../../lib/composing";
 import { fitTextarea } from "../../lib/fitTextarea";
+import { steady } from "../../lib/steady";
 import { MakeRoom } from "../MakeRoom";
 import { ChatImageTile, useMessageMedia } from "./ChatImages";
 import { fileIcon } from "./FileLink";
@@ -80,7 +81,7 @@ type RowAction = "edit" | "up" | "down";
  * reorder it from the keyboard as well as the pointer: the controls show under the hand and
  * whenever focus is in the row.
  */
-export function QueueList({
+export const QueueList = steady(function QueueList({
   queue,
   held,
   wait = null,
@@ -380,7 +381,7 @@ export function QueueList({
       ) : null}
     </section>
   );
-}
+});
 
 /** A queued message's words in a field: Enter saves, Shift+Enter adds a line, Esc cancels. */
 export function QueueEditor({
