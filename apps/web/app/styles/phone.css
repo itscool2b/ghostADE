@@ -1,22 +1,14 @@
 /* The phone enters as a large cropped display, settles, then outlasts the two text columns. */
 .away {
-  --wide: clamp(240px, min(30.2vw, (100svh - var(--s-nav-h) - var(--sp-14)) * 390 / 844), 440px);
+  --room: clamp(var(--sp-14), 10svh, var(--sp-36));
+  --wide: clamp(240px, min(28vw, (100svh - var(--s-nav-h) - var(--room)) * 390 / 844), 380px);
   --pt: calc(var(--wide) / 390);
-  --chapter-ink: var(--s-on-primary);
-  --chapter-soft: var(--s-on-primary);
-  --chapter-line: color-mix(in srgb, var(--s-on-primary) 48%, transparent);
-  --s-focus: var(--s-on-primary);
   --screen-height: max(
-    calc(var(--wide) * 844 / 390 + var(--sp-14)),
-    min(100svh - var(--s-nav-h), 1080px)
+    calc(var(--wide) * 844 / 390 + var(--room)),
+    min(100svh - var(--s-nav-h), 980px)
   );
   margin-top: var(--s-section);
-  color: var(--s-on-primary);
   overflow: clip;
-}
-.away ::selection {
-  background: var(--s-bg);
-  color: var(--s-ink);
 }
 .away-stage {
   position: relative;
@@ -28,7 +20,8 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--s-blue);
+  background: var(--s-stage);
+  border-block: 1px solid var(--s-line);
 }
 .away-in {
   display: grid;
@@ -37,10 +30,9 @@
   gap: clamp(var(--sp-6), 5vw, var(--sp-20));
   min-height: var(--screen-height);
 }
-.away .title {
-  max-width: 13ch;
-  color: inherit;
-  text-wrap: balance;
+.away-intro .lead {
+  max-width: 36ch;
+  margin-top: var(--sp-4);
 }
 .away-phone {
   width: var(--wide);
@@ -50,21 +42,17 @@
 }
 .away-controls {
   grid-column: 3;
-  width: min(100%, 340px);
+  width: min(100%, 356px);
   justify-self: end;
-}
-.away-lead {
-  font-size: var(--t-5);
-  letter-spacing: var(--s-tracking-6);
-  line-height: var(--l-5);
-  text-wrap: pretty;
 }
 .away-line {
   margin-top: var(--sp-5);
-  max-width: 48ch;
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  text-wrap: pretty;
+  border-top: 1px solid var(--s-line);
+  padding-top: var(--sp-5);
+  color: var(--s-faint);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  text-wrap: balance;
 }
 
 /* The native radios and their descriptions stay together in the markup. Lay out one
@@ -72,16 +60,28 @@
 .away .chapter-list {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) var(--sp-7);
-  gap: var(--sp-4) var(--sp-2);
+  grid-template-columns: repeat(3, minmax(0, 1fr)) var(--sp-8);
+  row-gap: var(--sp-5);
   align-items: center;
-  margin-top: var(--sp-6);
 }
 .away .chapter {
   display: contents;
 }
-.away .chapter-bar {
-  display: none;
+.away .chapter .chapter-bar {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  grid-row: 1;
+  align-self: end;
+}
+.away .chapter:nth-child(1) :is(h3, .chapter-bar) {
+  grid-column: 1;
+}
+.away .chapter:nth-child(2) :is(h3, .chapter-bar) {
+  grid-column: 2;
+}
+.away .chapter:nth-child(3) :is(h3, .chapter-bar) {
+  grid-column: 3;
 }
 .away .chapter h3 {
   grid-row: 1;
@@ -93,11 +93,9 @@
 .away .chapter label {
   position: relative;
   display: grid;
-  place-items: center;
+  align-items: center;
   min-height: var(--s-target);
-  border: 1px solid var(--chapter-line);
-  border-radius: var(--r-pill);
-  color: var(--s-on-primary);
+  border-radius: var(--r-xs);
   cursor: pointer;
   box-sizing: border-box;
 }
@@ -105,24 +103,21 @@
   inset: 0;
 }
 .away .chapter label:hover {
-  border-color: currentColor;
-}
-.away .chapter:has(:checked) label {
-  background: var(--s-on-primary);
   color: var(--s-ink);
-  border-color: transparent;
 }
 .away .chapter > :focus-visible + h3 label,
 .away [data-keys] .chapter > :focus + h3 label {
   outline: 2px solid var(--s-focus);
-  outline-offset: var(--sp-1);
+  outline-offset: -2px;
 }
 .away .chapter p {
   grid-row: 2;
   grid-column: 1 / -1;
   align-self: start;
   margin: 0;
-  line-height: var(--l-3);
+  color: var(--s-ink);
+  font-size: var(--t-4);
+  line-height: var(--l-4);
   visibility: hidden;
 }
 .away .chapter:where(:has(:checked)) p {
@@ -134,16 +129,11 @@
   position: relative;
   inset: auto;
   translate: none;
-  background: transparent;
-}
-.away .chapter-again:hover {
-  background: var(--s-on-primary);
-  color: var(--s-blue);
 }
 @media (prefers-reduced-motion: no-preference) {
   .away .chapter label {
     transition:
-      border-color var(--d-fast) var(--s-out),
+      color var(--d-fast) var(--s-out),
       scale var(--d-press) var(--s-press);
   }
   .away .chapter label:active {
@@ -152,11 +142,11 @@
 }
 @media (prefers-reduced-motion: no-preference) and (min-width: 960px) and (min-height: 640px) {
   html.js .away {
-    min-height: calc(var(--screen-height) + min(62svh, 680px));
+    min-height: calc(var(--screen-height) + min(52svh, 540px));
   }
   html.js .away-stage {
     position: sticky;
-    top: var(--s-nav-h);
+    top: max(var(--s-nav-h), (100svh - var(--screen-height) + var(--s-nav-h)) / 2);
     --depart: var(--exit, 0);
     --approach: var(--rise, 0);
     --edge: calc(var(--depart) * 3vw + var(--withdraw, 0) * (47vw - var(--wide) * 0.4));
@@ -164,7 +154,7 @@
   .away-stage::before {
     clip-path: inset(0 var(--edge, 0px) round calc(var(--depart, 0) * var(--r-stage)));
   }
-  .away .title {
+  .away-intro {
     translate: calc(var(--depart, 0) * 3vw)
       calc(var(--approach, 0) * 12svh - var(--depart, 0) * 16svh);
   }
@@ -173,8 +163,8 @@
       calc(var(--approach, 0) * 12svh - var(--depart, 0) * 16svh);
   }
   .away-phone {
-    translate: 0 calc(var(--approach, 0) * var(--approach, 0) * 62% + var(--depart, 0) * 20%);
-    scale: calc(1 + min(0.25, var(--approach, 0) * 0.43) - var(--depart, 0) * 0.13);
+    translate: 0 calc(var(--approach, 0) * var(--approach, 0) * 52% + var(--depart, 0) * 18%);
+    scale: calc(1 + min(0.16, var(--approach, 0) * 0.3) - var(--depart, 0) * 0.09);
   }
   /* A keyboard arriving early should not have to wait for its control to enter. */
   .away-stage:has(:focus-visible) .away-phone {
@@ -191,7 +181,7 @@
     padding-block: var(--sp-10);
     row-gap: var(--sp-5);
   }
-  .away .title {
+  .away-intro {
     align-self: end;
   }
   .away-controls {
@@ -203,7 +193,12 @@
     grid-area: 1 / 2 / 3 / 3;
   }
 }
-@media (max-width: 679px) {
+@media (max-width: 679px) and (orientation: landscape) {
+  .away {
+    --wide: clamp(240px, 42vw, 270px);
+  }
+}
+@media (max-width: 567px), (max-width: 679px) and (orientation: portrait) {
   .away {
     --wide: clamp(244px, 77vw, 326px);
   }
@@ -213,8 +208,22 @@
     padding-block: var(--sp-14);
     gap: var(--sp-5);
   }
+  .away .title-line {
+    display: inline;
+  }
   .away .title {
-    max-width: 15ch;
+    text-wrap: pretty;
+  }
+  .away-intro .lead {
+    margin-top: var(--sp-3);
+    max-width: none;
+  }
+  .away .chapter-list {
+    row-gap: var(--sp-3);
+  }
+  .away-line {
+    margin-top: var(--sp-4);
+    padding-top: var(--sp-4);
   }
   .away-controls {
     width: 100%;
@@ -228,7 +237,6 @@
   .away .chapter:has(:checked) label {
     background: Highlight;
     color: HighlightText;
-    border-color: Highlight;
     forced-color-adjust: none;
   }
 }
@@ -239,6 +247,26 @@
   width: var(--wide);
   height: calc(844 * var(--pt));
 }
+/* Side keys share the display's point scale, including as it moves. */
+.handset::before,
+.handset::after {
+  content: "";
+  position: absolute;
+  width: calc(3 * var(--pt));
+  background: var(--s-pale);
+  border-radius: var(--r-pill);
+}
+.handset::before {
+  top: calc(186 * var(--pt));
+  right: calc(100% + 7 * var(--pt));
+  height: calc(61 * var(--pt));
+  box-shadow: 0 calc(76 * var(--pt)) var(--s-pale);
+}
+.handset::after {
+  top: calc(243 * var(--pt));
+  left: calc(100% + 7 * var(--pt));
+  height: calc(92 * var(--pt));
+}
 .handset-glass {
   --s-focus: var(--s-mark);
   position: absolute;
@@ -247,6 +275,25 @@
   isolation: isolate;
   border-radius: calc(52 * var(--pt));
   background: var(--m-surface);
+  box-shadow:
+    0 0 0 1px var(--s-rim),
+    0 0 0 calc(6 * var(--pt)) var(--s-raised),
+    0 0 0 calc(6 * var(--pt) + 1px) var(--s-rim),
+    var(--s-paper);
+}
+/* Leave space for the camera between the time and the status icons. */
+.handset-glass::after {
+  content: "";
+  position: absolute;
+  z-index: 9;
+  top: calc(12 * var(--pt));
+  left: 50%;
+  translate: -50% 0;
+  width: calc(112 * var(--pt));
+  height: calc(30 * var(--pt));
+  border-radius: var(--r-pill);
+  background: var(--m-ink);
+  pointer-events: none;
 }
 @supports (corner-shape: squircle) {
   .handset-glass {
@@ -1363,7 +1410,7 @@ button.r-pill:disabled {
   }
 }
 
-/* High contrast has no field of blue, so its words are not white either. The phone is a picture. */
+/* Keep the example in its own appearance in high contrast. */
 @media (forced-colors: active) {
   .away {
     color: CanvasText;

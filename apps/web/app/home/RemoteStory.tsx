@@ -51,7 +51,7 @@ function usePhoneScroll() {
       // First the cropped screen rises, then it holds at its native size for the controls.
       const rise = smooth((distance + 0.28) / 0.68);
       const exit = smooth(released / 0.86);
-      // Pull the colour behind the glass only after both columns have passed the header.
+      // Narrow the stage only after both columns have passed the header.
       const withdraw = smooth((released - 0.66) / 0.34);
       frame.style.setProperty("--rise", rise.toFixed(4));
       frame.style.setProperty("--exit", exit.toFixed(4));
@@ -79,14 +79,16 @@ export function RemoteStory() {
     <Chapters id="remote" chapters={CHAPTERS} className="away">
       <div className="away-stage" ref={stage}>
         <div className="away-in wrap">
-          <h2 className="title" id="remote-title">
-            Take your agents with you.
-          </h2>
-          <div className="away-controls">
-            <p className="away-lead">
+          <div className="away-intro">
+            <h2 className="title" id="remote-title">
+              Take your agents <span className="title-line">with you.</span>
+            </h2>
+            <p className="lead">
               Your agents keep working on your computer. Follow along on your iPhone or in a
               browser.
             </p>
+          </div>
+          <div className="away-controls">
             <ChapterList />
             <p className="away-line">
               Remote access requires a free Ghost account in the app. Your computer connects out to
