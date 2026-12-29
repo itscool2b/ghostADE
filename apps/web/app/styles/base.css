@@ -303,20 +303,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/*
- * What lies past the end of a page is the ground behind it: Safari shows it under its floating bar
- * on an iPhone, tints that bar with it wherever the reader is, and a page that bounces shows it
- * anywhere. As the foot comes in (enhance.tsx) the ground takes its colour, hidden by the page itself,
- * so the last window is one piece to the edge of the screen. What stands over the foot therefore has a
- * white of its own. A scroll bar that takes room shows the ground in its track (Safari, on a Mac that
- * always shows its bars): there it stays white.
- */
 .site > main {
   background-color: var(--s-bg);
-}
-html[data-at-foot],
-html[data-at-foot] > .site {
-  background-color: var(--s-foot);
 }
 
 :where(h1, h2, h3, p, ul, ol, figure, dl, dd, blockquote) {
@@ -818,10 +806,7 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
 /* -------------------------------------------------------------------------------- arrivals */
 
 /*
- * What comes into view arrives once (enhance.tsx marks it): a block rises a little into place, and
- * a statement comes word by word, out of focus and then sharp. Nothing waits unseen without
- * scripts, before they have come, or under reduced motion, and what is on screen by then does not
- * wait either.
+ * Blocks enter once on scroll. Before hydration and under reduced motion they stay visible.
  */
 @media (prefers-reduced-motion: no-preference) {
   html[data-ready] [data-reveal="rise"] {
@@ -836,35 +821,6 @@ details[open] > .disclosure .disclosure-icon > span:last-child {
       opacity var(--d-slow) var(--s-swift) calc(var(--i, 0) * 2 * var(--s-stagger)),
       translate var(--d-arrive) var(--s-expo) calc(var(--i, 0) * 2 * var(--s-stagger));
   }
-
-  html[data-ready] [data-reveal="words"] .word-in {
-    opacity: 0;
-  }
-
-  html[data-ready] [data-reveal="words"][data-revealed] .word-in {
-    opacity: 1;
-    animation: word-in var(--d-word) var(--s-out) calc(var(--w, 0) * 1.4 * var(--s-stagger))
-      backwards;
-  }
-}
-
-@keyframes word-in {
-  from {
-    opacity: 0;
-    filter: blur(10px);
-    transform: translateY(0.16em);
-  }
-}
-
-/* Each word arrives on its own (Words.tsx). At large text sizes a single word can exceed
-   the column, so let the letters wrap inside its box too. */
-.word-in {
-  display: inline-block;
-  max-width: 100%;
-  hyphens: auto;
-  /* The face's own: for the typographic one Firefox would fetch Geist. */
-  hyphenate-character: "-";
-  overflow-wrap: anywhere;
 }
 
 /*

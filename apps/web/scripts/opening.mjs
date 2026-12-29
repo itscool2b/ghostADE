@@ -101,7 +101,7 @@ export async function socialCard(browser, size) {
     <main class="hero-center">
       <h1 class="hero-title">Agentic<br>development</h1>
       ${ghost}
-      <p class="hero-lines"><span>Run nine coding agents</span><span>Switch agents mid-chat</span><span>Review changes together</span></p>
+      <p class="hero-lines"><span>Run nine coding agents</span><span>Switch agents mid-chat</span><span>Review every change</span></p>
     </main>
     <footer class="hero-brands">${marks.join("")}</footer>
   </body></html>`;

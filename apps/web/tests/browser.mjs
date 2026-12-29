@@ -27,17 +27,7 @@ import {
   filmStands,
 } from "./film.mjs";
 import { besideCamera, misfits, POINTED, TOUCHED } from "./fits.mjs";
-import {
-  closeLives,
-  ghostComes,
-  ghostFollows,
-  ghostsRest,
-  HERO,
-  headingClear,
-  heroVisits,
-  questionsRead,
-  twirlsUnderWords,
-} from "./ghost.mjs";
+import { ghostComes, ghostsRest, HERO, headingClear, heroVisits, questionsRead } from "./ghost.mjs";
 import {
   cardsLevel,
   closeWhole,
@@ -70,7 +60,6 @@ import {
   chaptersTold,
   scenesAsPrinted,
   scenesRest,
-  trustPlays,
 } from "./stories.mjs";
 
 /** The site is white under both system appearances. Only the phone's page turns dark with a system. */
@@ -182,119 +171,48 @@ const glideTo = (page, selector) =>
 
 /* ------------------------------------------------------------------------------ the opening */
 
-/** The title aligns with the window, on two lines at every size. */
+/** The opening keeps its type, mark and actions in their own columns or rows. */
 async function checkOpening(page) {
-  const seen = await page.evaluate(() => {
-    const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const page = document.documentElement.clientWidth;
-    const lines = [...document.querySelectorAll(".hero-line")].map((line) => {
-      const words = [...line.children].map((word) => word.getBoundingClientRect());
-      return {
-        left: Math.min(...words.map((word) => word.left)),
-        right: Math.max(...words.map((word) => word.right)),
-        top: words[0].top,
-        // On one line, whatever the width: every word of it starts at the same height.
-        whole: words.every((word) => Math.abs(word.top - words[0].top) < 1),
-      };
-    });
-    const [first, second] = lines;
-    const beside = Math.abs(first.top - second.top) < 1;
-    const app = bounds(".hero-window .app");
-    const column = bounds(".hero-copy");
-    const off = ({ left, right }) => (left + right - page) / 2;
+  await opened(page);
+  const result = await page.evaluate(() => {
+    const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const title = rect(".hero-title");
+    const actions = rect(".hero-actions");
+    const mark = rect(".hero-ghost");
+    const lines = rect(matchMedia("(min-width:860px)").matches ? ".hero-lines" : ".hero-mobile");
+    const brands = rect(".hero-brands");
+    const heading = document.querySelector(".hero-title");
+    const wide = matchMedia("(min-width:860px)").matches;
+    const landscape = matchMedia("(max-height:510px) and (min-width:600px)").matches;
     return {
-      lines: lines.length,
-      whole: lines.every((line) => line.whole),
-      beside,
-      middle: [...lines.map(({ left }) => left - column.left), off(app)],
-      inside: Math.min(...lines.flatMap((line) => [line.left, page - line.right])),
-      margin: app.left,
-      below: window.innerHeight - bounds(".hero-actions .btn-primary").bottom,
-      column: [app.left - column.left, column.right - app.right].map(Math.round),
+      lines: Math.round(title.height / parseFloat(getComputedStyle(heading).lineHeight)),
+      clear: wide
+        ? title.right <= mark.left && actions.right <= mark.left && mark.right <= lines.left
+        : landscape
+          ? title.right <= mark.left
+          : mark.bottom <= title.top && title.bottom <= lines.top && lines.bottom <= actions.top,
+      centered:
+        (!wide && landscape) ||
+        Math.abs(mark.left + mark.width / 2 - document.documentElement.clientWidth / 2) < 2,
+      row: brands.top > actions.bottom && brands.top > mark.bottom,
+      links: document.querySelectorAll(".hero-agent").length,
     };
   });
-  const label = JSON.stringify(seen);
-  assert.ok(seen.lines === 2 && seen.whole && !seen.beside, `the title has two lines ${label}`);
-  // Allow fractional offsets from the first letter and the simulated desktop zoom.
-  assert.ok(
-    seen.middle.every((off) => Math.abs(off) < 6),
-    `the title shares the left edge of the centered window ${label}`,
-  );
-  assert.ok(seen.inside >= 0, `the statement is on the page ${label}`);
-  assert.ok(seen.margin >= 19, `the app keeps to the page's margin ${label}`);
-  assert.ok(seen.below > 0, `the button is on the first screen ${label}`);
   assert.deepEqual(
-    seen.column.map(Math.abs),
-    [0, 0],
-    `the window is as wide as the page's column ${label}`,
+    result,
+    { lines: 2, clear: true, centered: true, row: true, links: 6 },
+    JSON.stringify(page.viewportSize()),
   );
 }
 
-/** Selection, keyboard and reverse scrolling must all show the same work in the same order. */
-async function walkthrough(page, scroll = false) {
-  const picks = page.locator('input[name="walk"]');
-  assert.equal(await picks.count(), 4);
-  const steps = page.locator(".walk-step");
-  const narrow = page.viewportSize().width < 740;
-  const phases = [".app-annotation", ".app-takeover", ".app-tests", ".app-changes"];
-  const active = async (index) => {
-    await page
-      .locator(`input[name="walk"]:checked[value="${index}"]`)
-      .waitFor({ state: "attached", timeout: 4000 });
-    await page.locator(phases[index]).waitFor({ timeout: 4000 });
-    assert.ok(await picks.nth(index).isChecked());
-    assert.equal(
-      await page.locator(".app-page").isVisible(),
-      !narrow || index === 0 || index === 3,
-    );
-    assert.equal(
-      await page.locator(".app-pane").isVisible(),
-      !narrow || index === 1 || index === 2,
-    );
-    const clipped = await page
-      .locator(".app-pane:visible, .app-side:visible")
-      .evaluateAll((els) =>
-        els
-          .filter(
-            (el) => el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2,
-          )
-          .map((el) => el.className),
-      );
-    assert.deepEqual(clipped, [], "The window keeps its composer and all its text");
-  };
-  if (scroll) {
-    await opened(page);
-    const { start, distance } = await page.evaluate(() => {
-      const frame = document.querySelector(".hero-stage");
-      const track = frame.parentElement;
-      return {
-        start:
-          track.getBoundingClientRect().top + scrollY - parseFloat(getComputedStyle(frame).top),
-        distance: track.clientHeight - frame.clientHeight,
-      };
-    });
-    assert.ok(distance > 0 && distance < 2 * page.viewportSize().height);
-    for (const index of [0, 1, 2, 3, 2, 1, 0]) {
-      await page.evaluate(
-        (top) => window.scrollTo({ top, behavior: "instant" }),
-        start + (index * distance) / 3,
-      );
-      await active(index);
-      const frame = await page.locator(".hero-stage").boundingBox();
-      assert.ok(frame.y >= 55 && frame.y + frame.height <= page.viewportSize().height + 1);
-    }
+async function agentLinks(page) {
+  for (const link of await page.locator(".hero-agent").all()) {
+    await toTop(page);
+    const id = await link.getAttribute("data-brand");
+    await link.click();
+    await page.waitForURL(/#agents$/);
+    await roster(page, id);
   }
-  for (const index of [1, 2, 3, 0]) {
-    if (index === 1 && !narrow) await page.locator(".plan-accept").click();
-    else await steps.nth(index).click();
-    await active(index);
-  }
-  await picks.nth(0).focus();
-  await page.keyboard.press("ArrowRight");
-  await active(1);
-  await page.keyboard.press("ArrowLeft");
-  await active(0);
-  await page.evaluate(() => document.activeElement.blur());
 }
 
 async function checkButtonMotion(page, reduced) {
@@ -332,7 +250,7 @@ async function checkButtonMotion(page, reduced) {
   }
 }
 
-/** The opening has played: its words, its button and its window have come up. */
+/** The opening has played: its words, its button and its mark have come up. */
 const opened = (page) =>
   until(
     page,
@@ -342,7 +260,7 @@ const opened = (page) =>
         .getAnimations({ subtree: true })
         .every(
           ({ animationName, playState }) =>
-            !/^(?:hero|word)-/.test(animationName ?? "") || playState === "finished",
+            !/^(?:hero|ghost)-in$/.test(animationName ?? "") || playState === "finished",
         ),
     null,
     "the opening has played",
@@ -402,7 +320,7 @@ async function oneFilled(page, where, least = 1) {
       [...document.querySelectorAll(".btn-primary")]
         .filter((button) => {
           const { top, bottom } = button.getBoundingClientRect();
-          const under = button.closest(".site-nav") ? 0 : 56;
+          const under = button.closest(".site-nav") ? 0 : 64;
           return (
             button.checkVisibility({ visibilityProperty: true }) &&
             bottom > under &&
@@ -453,9 +371,9 @@ const groundIs = (page, colour, opacity, where) =>
 async function checkBar(page) {
   const main = page.getByRole("navigation", { name: "Main" });
   assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
-  const product = main.locator("summary");
+  const product = main.locator("summary").first();
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 6);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
   assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
@@ -468,7 +386,7 @@ async function checkBar(page) {
     const { top, height } = nav.getBoundingClientRect();
     return { top, height, position: getComputedStyle(nav).position };
   });
-  assert.deepEqual(bar, { top: 0, height: 56, position: "sticky" });
+  assert.deepEqual(bar, { top: 0, height: 64, position: "sticky" });
   await groundIs(page, PAGE, 0, "is clear at the page's top");
   await page.evaluate(() => window.scrollTo({ top: 2400, behavior: "instant" }));
   await groundIs(page, PAGE, 1, "is white over the page");
@@ -553,7 +471,7 @@ const tooSmall = (page) =>
  * What would still wait for a script or a scroll to be seen. Only the question on the phone's sheet
  * has gone for good by the end of its scene.
  */
-const waiting = (page, kinds = "[data-reveal], .word-in, .ink, [data-part]") =>
+const waiting = (page, kinds = "[data-reveal], .ink, [data-part]") =>
   page.evaluate(
     (kinds) =>
       [...document.querySelectorAll(kinds)]
@@ -666,9 +584,7 @@ async function still({ open, base, name }) {
   await page.reload();
   await ready(page);
   // The two-line opening names the platform download and links to the full tour.
-  await page
-    .getByRole("heading", { level: 1, name: "Your coding agents, in one window." })
-    .waitFor();
+  await page.getByRole("heading", { level: 1, name: "Agentic development" }).waitFor();
   await toTop(page);
   assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
   assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/download");
@@ -685,7 +601,7 @@ async function still({ open, base, name }) {
   assert.equal(await page.locator("#faq .text-link").getAttribute("href"), "/privacy");
   assert.equal(await page.locator(".close .btn-primary").count(), 1);
   await featureIndex(page);
-  assert.equal(await page.locator(".night-card").count(), 3);
+  assert.equal((await page.locator("#trust .faq-item").count()) > 0, true);
   await travel(page);
   await toTop(page);
   await settled(page);
@@ -713,6 +629,9 @@ async function still({ open, base, name }) {
   await closeWhole(page);
   await resize(page, 1440, 1000);
   await toTop(page);
+  // Start at a fresh document. The Tool index summary kept focus after its interaction check.
+  await page.goto(base);
+  await ready(page);
   // This Windows WebKit harness does not expose OS full-keyboard-access settings.
   // Chromium verifies Tab order; WebKit verifies the same link's explicit focus and activation.
   if (name === "webkit") await page.getByRole("link", { name: "Skip to content" }).focus();
@@ -732,7 +651,7 @@ async function still({ open, base, name }) {
     "nothing offers to play or to pause",
   );
 
-  // Nothing waits unseen, and nothing moves: every part has its ghost, and every scene its end.
+  // Nothing waits unseen, and nothing moves: every scene shows its end.
   assert.deepEqual(await waiting(page), [], "nothing waits unseen");
   assert.deepEqual(
     await page.evaluate(() =>
@@ -746,7 +665,7 @@ async function still({ open, base, name }) {
   );
   await ghostsRest(page, await (await page.request.get(base)).text());
   await oneFilled(page, "on the home page");
-  await walkthrough(page);
+  await checkOpening(page);
   await scenesRest(page);
   await chaptersStand(page);
   await answerWaits(page);
@@ -828,8 +747,8 @@ async function phone({ open, base, name }) {
   // Before any picture of the whole page: Playwright's takes the finger away from a phone.
   assert.deepEqual(await tooSmall(page), [], "small for a finger");
   // A measure in ch used to change by a line when the page's face arrived on a slow phone.
-  const moved = await page.locator(".hero-intro p").evaluate((lead) => {
-    const app = document.querySelector(".hero-window");
+  const moved = await page.locator(".hero-mobile").evaluate((lead) => {
+    const app = document.querySelector(".hero-actions");
     const top = () => app.getBoundingClientRect().top + window.scrollY;
     const loaded = top();
     lead.style.fontFamily = "system-ui";
@@ -837,9 +756,9 @@ async function phone({ open, base, name }) {
     lead.style.removeProperty("font-family");
     return Math.abs(loaded - fallback);
   });
-  assert.ok(moved < 1, "the app stays in place when the line over it changes font");
+  assert.ok(moved < 1, "the actions stay in place when the line over it changes font");
   await agentsTapped(page);
-  await walkthrough(page);
+  await checkOpening(page);
   await chaptersStand(page);
 
   await ghostsRest(page, await (await page.request.get(base)).text());
@@ -868,18 +787,14 @@ async function phone({ open, base, name }) {
   const menu = page.getByRole("navigation", { name: "Menu" });
   await button.click();
   await menu.waitFor();
-  assert.deepEqual(await menu.locator(":scope > a").allTextContents(), [
-    "Features",
-    "Changelog",
-    "GitHub",
-  ]);
+  assert.deepEqual(await menu.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   assert.equal(
     await menu.getByRole("link", { name: "Features" }).getAttribute("href"),
     "/features",
   );
-  const product = menu.locator("summary");
+  const product = menu.locator("summary").first();
   await product.click();
-  assert.equal(await menu.locator(".nav-products a").count(), 6);
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
   await product.click();
   await page.waitForFunction(() =>
     document
@@ -903,7 +818,7 @@ async function phone({ open, base, name }) {
   assert.equal(await page.locator(".nav-menu-button:focus").count(), 1);
   // Focus beyond the sheet must reveal the page underneath. WebKit here skips links on Tab.
   await button.click();
-  await page.locator(".nav-sheet > .btn").focus();
+  await page.locator(".nav-sheet > .btn").last().focus();
   if (name === "webkit") await page.locator(".hero-actions .btn-primary").focus();
   else await page.keyboard.press("Tab");
   assert.equal(await page.locator(".nav-menu[open]").count(), 0);
@@ -919,16 +834,7 @@ async function phone({ open, base, name }) {
   // The narrowest phones still in use: nothing may scroll sideways at 320px either.
   await resize(page, 320, 640);
   assert.ok(await sideways(page), "the home page scrolls sideways at 320px");
-  assert.ok(
-    await page
-      .locator(".hero-line")
-      .evaluateAll((lines) =>
-        lines.every(
-          (line) => line.offsetHeight <= Number.parseFloat(getComputedStyle(line).lineHeight) + 2,
-        ),
-      ),
-    "each line of the statement keeps to itself",
-  );
+  await checkOpening(page);
   await roster(page);
   await linesHold(page);
   await travel(page);
@@ -1004,7 +910,7 @@ async function pages({ open, base, name }) {
       page,
       () => {
         const top = document.getElementById(location.hash.slice(1))?.getBoundingClientRect().top;
-        return top >= 56 && top < 260;
+        return top >= 64 && top < 260;
       },
       null,
       "the destination comes in under the bar",
@@ -1023,7 +929,7 @@ async function pages({ open, base, name }) {
   // The compact footer exposes every column with the keyboard, including the complete guide.
   const footer = page.getByRole("navigation", { name: "Footer" });
   const folds = footer.locator(".footer-fold");
-  assert.equal(await folds.count(), 4);
+  assert.equal(await folds.count(), 6);
   for (const fold of await folds.all()) {
     const summary = fold.locator("summary");
     await summary.press("Enter");
@@ -1165,12 +1071,10 @@ async function comeAlive(page, base) {
     kept = await page.evaluate(() => document.documentElement.classList.contains("js"));
   }
   assert.ok(kept, "the page's scripts come alive in time for it to keep its motion");
-  if (new URL(base).pathname === "/") await page.locator("main[data-thread]").waitFor();
 }
 
 /**
- * The home page in motion, under a system that asks for dark: it is white all the same, one ghost
- * goes along with the reader, and the opening, the agents and the close live. Two readers at once,
+ * The home page in motion, under a system that asks for dark: it is white all the same, and the opening, the agents and the close live. Two readers at once,
  * as each has to wait for what goes on by itself.
  */
 async function moving({ open, base, name }) {
@@ -1185,13 +1089,11 @@ async function moving({ open, base, name }) {
     (async () => {
       await comeAlive(other.page, base);
       await agentsTurn(other.page);
-      await ghostFollows(other.page);
     })(),
     (async () => {
       await comeAlive(page, base);
       await openingLives(page, name);
       await heroVisits(page);
-      await closeLives(page);
       await everythingArrives(page);
     })(),
   ]);
@@ -1241,11 +1143,7 @@ async function everythingArrives(page) {
   await arrived(page);
   await settled(page);
   // A scene that was left while it played waits for the reader to come back.
-  assert.deepEqual(
-    await waiting(page, "[data-reveal], .word-in, .ink"),
-    [],
-    "nothing is left unseen",
-  );
+  assert.deepEqual(await waiting(page, "[data-reveal], .ink"), [], "nothing is left unseen");
 }
 
 /** The home page in motion: everything on it that tells itself, and what a reader can do to it. */
@@ -1265,21 +1163,20 @@ async function stories({ open, base }) {
     })(),
     (async () => {
       await comeAlive(other.page, base);
-      await trustPlays(other.page);
       await questionsRead(other.page);
       await featureIndex(other.page);
       await answerGiven(other.page);
     })(),
     (async () => {
       await comeAlive(small.page, base);
-      await twirlsUnderWords(small.page);
+      await heroVisits(small.page);
     })(),
   ]);
   assert.deepEqual([...one.failures, ...other.failures, ...small.failures], []);
 }
 
 /**
- * The film, while two other readers wait for theirs: one watches the opening's window, and one has a
+ * The film, while two other readers wait for theirs: one tries the opening's links, and one has a
  * screen of twice the dots, on which every picture of the app is sharp all the same.
  */
 async function film({ open, base }) {
@@ -1295,7 +1192,7 @@ async function film({ open, base }) {
     })(),
     (async () => {
       await comeAlive(other.page, base);
-      await walkthrough(other.page, true);
+      await agentLinks(other.page);
     })(),
     (async () => {
       await fine.page.goto(base);
@@ -1327,7 +1224,7 @@ async function sizes({ open, base, name }) {
     await bring(page, "#agents .agents-grid");
     await roster(page);
     assert.ok(await sideways(page), `the moving home page scrolls sideways at ${width}px`);
-    for (const part of ["agents", "factory", "remote", "features", "trust", "faq", "close"])
+    for (const part of ["agents", "factory", "remote", "features", "faq", "close"])
       await headingClear(page, `#${part}-title`);
     await toTop(page);
     await checkOpening(page);
@@ -1345,7 +1242,7 @@ async function sizes({ open, base, name }) {
   await page.mouse.move(0, 0);
   // What is out of sight rests, and so does the whole page in a hidden tab.
   await restsUnseen(page, "what goes on over the page's foot");
-  for (const part of ["#top .hero-stage"]) {
+  for (const part of [HERO]) {
     await bring(page, part);
     await hide(page, true);
     await restsUnseen(page, `what goes on in a hidden tab at ${part}`);
@@ -1482,12 +1379,10 @@ async function opensMidway({ page }, base, part) {
           const { top, bottom } = block.getBoundingClientRect();
           return bottom > 80 && top < window.innerHeight - 10;
         });
-        const waits = here
-          .flatMap((block) => [block, ...block.querySelectorAll(".word-in")])
-          .filter((one) => {
-            const { opacity, translate } = getComputedStyle(one);
-            return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
-          });
+        const waits = here.filter((one) => {
+          const { opacity, translate } = getComputedStyle(one);
+          return Number(opacity) < 0.99 || !/^(?:none|0px)$/.test(translate);
+        });
         window.shown.push([Math.round(window.scrollY), waits.map((one) => one.className)]);
       }
       if (now - began < 5000) requestAnimationFrame(look);
@@ -1511,7 +1406,7 @@ async function opensMidway({ page }, base, part) {
           below: left.some((block) => block.getBoundingClientRect().top > window.innerHeight),
         };
       }),
-      { above: 0, below: true },
+      { above: 0, below: part !== "trust" },
       `${what}: only what lies below still arrives`,
     );
   };
@@ -1544,7 +1439,7 @@ async function glide({ open, base }) {
   await bring(page, ".feature-index");
   const listAt = await page.evaluate(() => Math.round(window.scrollY));
   assert.ok(Math.abs(listAt - rested) <= 2, `the glide lands on the list: ${rested}, ${listAt}`);
-  const parts = ["agents", "factory", "trust"];
+  const parts = ["agents", "factory", "features", "trust"];
   const others = await Promise.all(parts.map(() => open(wide)));
   await Promise.all(others.map((other, at) => opensMidway(other, base, parts[at])));
   assert.deepEqual([...failures, ...others.flatMap((other) => other.failures)], []);
@@ -1620,9 +1515,8 @@ async function waking({ open, base }) {
       assert.equal(await page.locator("html[data-ready]").count(), 0, "it has no scripts yet");
       const words = release && system !== "none" ? `Download for ${system}` : unnamed;
       const said = drawn.filter((one) => one.startsWith(`${words} `)).length;
-      // In a wide window the bar names the system too. It never says more than Download without one.
-      const most = width > 1023 && words.startsWith("Download for") ? 2 : 1;
-      assert.equal(said, most, `${where} says "${words}": ${drawn.join(" | ")}`);
+      // Only the body action names the visitor’s platform.
+      assert.equal(said, 1, `${where} says "${words}": ${drawn.join(" | ")}`);
       come();
       await ready(page);
       await settled(page);
@@ -1751,13 +1645,13 @@ async function scriptless({ open, base }) {
   await roster(page, "grok");
   await chaptersStand(page);
 
-  await walkthrough(page);
+  await checkOpening(page);
   await featureIndex(page);
   await page.locator(".close summary").click();
   await page.locator(".systems").waitFor();
   await installersLinked(page);
   await resize(page, 390, 844);
-  await walkthrough(page);
+  await checkOpening(page);
   await toTop(page);
   await page.locator(".nav-menu-button").click();
   assert.equal(

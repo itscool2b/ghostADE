@@ -34,7 +34,7 @@ beside the routing diagram. Titan contributes a short interval between related s
 
 - At 1440 by 900 in Chromium, the opening title aligned with the 24px gutter. The ghost was
   centered at x720, the right column began near x1060 and the six agent links centered at y838.
-  At 390 by 844 the ghost moved above the heading and the agent links formed two columns.
+  At 390 by 844 the ghost moved above the heading and the agent links fit a single swipeable row.
 - Visual checks included the three routing diagrams, the centered phone, the agent chooser,
   the feature illustrations, the grouped questions and the download section. At 960 by 640
   the phone fit below the navigation. A scroll check in Chromium confirmed the handset’s

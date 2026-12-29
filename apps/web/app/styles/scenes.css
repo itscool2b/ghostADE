@@ -71,6 +71,20 @@
 .routing-hub .g-ghost {
   width: 62%;
 }
+.routing-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8.5cqw;
+  left: 57%;
+  translate: 0 -50%;
+}
+.routing-targets li {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+}
 [data-scene="routes"] .routing-targets {
   grid-template-columns: repeat(3, 1fr);
   left: 8%;
@@ -106,20 +120,6 @@
 }
 [data-scene="report"] .routing-targets li {
   flex-direction: row-reverse;
-}
-.routing-targets {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8.5cqw;
-  left: 57%;
-  translate: 0 -50%;
-}
-.routing-targets li {
-  display: flex;
-  align-items: center;
-  gap: 2cqw;
 }
 [data-scene="routes"] .routing-output {
   font-family: var(--g-mono);

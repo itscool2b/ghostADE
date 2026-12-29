@@ -1,7 +1,7 @@
 import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
+import { useScrollEntrance } from "../motion";
 import { keys } from "./Chapters";
-
 import { AgentTile } from "./Sprite";
 import { PLANS } from "./Subscriptions";
 
@@ -89,6 +89,8 @@ function entry(agent: AgentBrandId) {
 
 /** The checked radio reveals its next sibling. No timer can take a selection away. */
 export function Agents() {
+  const previews = useRef<HTMLDivElement>(null);
+  useScrollEntrance(previews);
   return (
     <section className="agents wrap" id="agents" aria-labelledby="agents-title">
       <span className="chapter-anchor" id="all-agents" />
@@ -98,7 +100,13 @@ export function Agents() {
         Pick up where another
         <br /> agent left off
       </h2>
-      <div className="agents-grid" role="radiogroup" aria-label="Agents Ghost runs" {...keys}>
+      <div
+        ref={previews}
+        className="agents-grid"
+        role="radiogroup"
+        aria-label="Agents Ghost runs"
+        {...keys}
+      >
         <p className="agents-intro heading">
           Plan with Codex, switch to Claude Code and keep the whole conversation in Ghost.
         </p>

@@ -6,6 +6,7 @@
 /* Three independent columns keep the mark on the axis of the viewport. */
 .hero {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   align-items: center;
   box-sizing: border-box;
@@ -70,6 +71,9 @@
 }
 html.js .hero-ghost:enabled {
   cursor: pointer;
+}
+.hero-mobile {
+  display: none;
 }
 .hero-lines {
   justify-self: end;
@@ -178,6 +182,14 @@ html.js .hero-ghost:enabled {
     padding-inline: var(--sp-4);
   }
 }
+@media (min-width: 860px) and (max-width: 959px) {
+  .hero-actions {
+    gap: var(--sp-2);
+  }
+  .hero-actions .btn {
+    padding-inline: var(--sp-3);
+  }
+}
 @media (max-width: 859px) {
   .hero-center {
     display: flex;
@@ -205,55 +217,68 @@ html.js .hero-ghost:enabled {
     width: min(100%, 380px);
   }
   .hero-lines {
+    display: none;
+  }
+  .hero-mobile {
     display: block;
-    line-height: var(--l-3);
-    width: 100%;
     font-size: var(--t-3);
+    line-height: var(--l-3);
     color: var(--s-soft);
-  }
-  .hero-lines span {
-    display: inline;
-  }
-  .hero-lines span::after {
-    content: ".";
+    letter-spacing: var(--s-tracking-6);
   }
   .hero-brands {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    padding-block: var(--sp-5);
-    gap: 0;
+    margin-inline: calc(-1 * var(--s-gutter));
+    padding: var(--sp-7) var(--s-gutter);
+    gap: var(--sp-10);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: var(--s-gutter);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .hero-brands::-webkit-scrollbar {
+    display: none;
+  }
+  .hero-agent {
+    scroll-snap-align: start;
+    flex-shrink: 0;
   }
 }
 @media (max-width: 599px) {
   .hero-news {
     gap: var(--sp-2);
-    flex-wrap: wrap;
-    font-size: var(--t-1);
+    flex-direction: column;
+    font-size: var(--t-2);
   }
   .hero-news .btn {
     font-size: inherit;
     min-height: var(--sp-8);
     padding-inline: var(--sp-2);
   }
-  .hero-lines {
-    max-width: 265px;
-  }
   .hero-actions {
     display: grid;
     grid-template-columns: 1fr;
   }
-  .hero-agent,
   .hero-agent[data-brand="opencode"] {
-    font-size: var(--t-2);
+    font-size: var(--t-4);
   }
   .hero-agent svg {
     width: 1.18em;
     height: 1.18em;
   }
 }
-@media (max-width: 399px) {
-  .hero-brands {
-    grid-template-columns: repeat(2, 1fr);
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .hero-ghost .g-ghost {
+      animation: ghost-leave linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+@keyframes ghost-leave {
+  to {
+    transform: translate(8%, -22%) rotate(12deg) scale(0.8);
   }
 }
 @media (max-height: 715px) {
@@ -274,6 +299,18 @@ html.js .hero-ghost:enabled {
   .hero-ghost {
     grid-area: 1 / 2 / 4;
     width: 75%;
+  }
+  .hero-brands {
+    margin-inline: 0;
+    padding-inline: 0;
+    gap: var(--sp-1);
+  }
+  .hero-agent,
+  .hero-agent[data-brand="opencode"] {
+    flex-direction: column;
+    letter-spacing: var(--s-tracking-6);
+    font-size: var(--t-1);
+    min-width: var(--s-target);
   }
   .hero-title {
     font-size: var(--t-7);

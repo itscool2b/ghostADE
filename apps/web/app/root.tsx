@@ -19,7 +19,7 @@ import { SiteHeader } from "./header";
 import { PREVIEW_IMAGE, SITE_NAME } from "./meta";
 
 const PREVIEW_ALT =
-  "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review changes together.";
+  "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review every change.";
 
 export function Layout({ children }: { children: ReactNode }) {
   const path = useLocation().pathname;
@@ -35,7 +35,6 @@ export function Layout({ children }: { children: ReactNode }) {
       className="g-root"
       data-theme={tool ? undefined : "light"}
       // The foot goes on from the close under the home page and is neutral under any other (footer.css).
-      data-foot={tool ? undefined : path === "/" ? "close" : "page"}
       // The hashed boot script marks the root as scripted before React arrives.
       suppressHydrationWarning
     >

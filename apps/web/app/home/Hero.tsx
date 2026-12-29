@@ -1,5 +1,6 @@
 import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
 import { ForSystem, type Platform } from "../platform";
+import { SectionLink } from "../ui";
 import { Glyph } from "./Glyph";
 import { HeroGhost } from "./HeroGhost";
 
@@ -59,22 +60,17 @@ const LOGOS = ["claude-code", "codex", "cursor", "grok", "opencode", "antigravit
 
 function AgentLink({ id }: { id: AgentBrandId }) {
   return (
-    // biome-ignore lint/a11y/useValidAnchor: The link navigates to the agent picker even before hydration.
-    <a
+    <SectionLink
       href="#agents"
       className="hero-agent"
       data-brand={id}
-      onClick={(event) => {
-        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-          document.getElementById(`pick-${id}`)?.click();
-        }
-      }}
+      onClick={() => document.getElementById(`pick-${id}`)?.click()}
     >
       <svg aria-hidden="true" width="30" height="30">
         <use href={`#agent-logo-${id}`} />
       </svg>
       {AGENT_BRANDS[id].name}
-    </a>
+    </SectionLink>
   );
 }
 
@@ -103,8 +99,9 @@ export function Hero() {
         <HeroGhost />
         <p className="hero-lines">
           <span>Run nine coding agents</span> <span>Switch agents mid-chat</span>{" "}
-          <span>Review changes together</span>
+          <span>Review every change</span>
         </p>
+        <p className="hero-mobile">Nine coding agents. One workspace.</p>
       </div>
       <div className="hero-brands">
         {LOGOS.map((id) => (

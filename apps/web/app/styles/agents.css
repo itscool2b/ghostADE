@@ -132,10 +132,15 @@
   color: var(--s-ink);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .agent-choice:has(:checked) + .agent-preview figcaption {
+    translate: 0 calc(var(--arrival, 0) * var(--sp-40));
+  }
   .agent-choice:has(:checked) + .agent-preview picture {
+    translate: 0 calc(var(--arrival, 0) * var(--sp-40));
     animation: agent-show var(--d-rail) var(--s-expo);
   }
   .agent-choice:has(:checked) + .agent-preview .agent-brief {
+    translate: calc(var(--arrival, 0) * var(--sp-36)) calc(var(--arrival, 0) * -1 * var(--sp-16));
     animation: brief-show var(--d-slow) var(--s-expo);
   }
 }
@@ -216,6 +221,22 @@
 @media (max-width: 599px) {
   .agent-preview {
     --screen: min(100%, 408px);
+  }
+}
+/* The tall image has 1224 physical pixels, the landscape one 1800. */
+@media (min-resolution: 3.01dppx) {
+  .agent-preview {
+    --screen: min(100%, 450px);
+  }
+}
+@media (max-width: 599px) and (min-resolution: 3.01dppx) {
+  .agent-preview {
+    --screen: min(100%, 349px);
+  }
+}
+@media (max-width: 599px) and (min-resolution: 3.51dppx) {
+  .agent-preview {
+    --screen: min(100%, 306px);
   }
 }
 @media (max-width: 359px) {

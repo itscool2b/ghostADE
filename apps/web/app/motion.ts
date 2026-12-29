@@ -62,6 +62,51 @@ export function useInView(
   return inView;
 }
 
+/**
+ * Track a section as it enters from below. Measure the stationary section, never the
+ * moving artwork. One frame per scroll tick, with no listeners off screen.
+ * CSS scales the distance left to travel for each layer, easing to zero at the top.
+ */
+export function useScrollEntrance(ref: RefObject<HTMLElement | null>) {
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    const target = ref.current;
+    const field = target?.closest("section");
+    if (reduced || !target || !field || !("IntersectionObserver" in window)) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const distance = Math.max(
+        0,
+        Math.min(1, field.getBoundingClientRect().top / window.innerHeight),
+      );
+      target.style.setProperty("--arrival", (distance * distance).toFixed(4));
+    };
+    const move = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    const pause = () => {
+      window.removeEventListener("scroll", move);
+      window.removeEventListener("resize", move);
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        move();
+        window.addEventListener("scroll", move, { passive: true });
+        window.addEventListener("resize", move);
+      } else pause();
+    });
+    observer.observe(field);
+    return () => {
+      pause();
+      observer.disconnect();
+      target.style.removeProperty("--arrival");
+    };
+  }, [reduced, ref]);
+}
+
 const TWENTIETHS = Array.from({ length: 21 }, (_, step) => step / 20);
 
 /**

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { useReducedMotion } from "../motion";
+import { useRef } from "react";
+import { useScrollEntrance } from "../motion";
 import { type Chapter, ChapterList, ChapterScenes, Chapters } from "./Chapters";
 import { Phone } from "./Phone";
 import { AnswerScreen, AssistantScreen, PairScreen } from "./PhoneScreens";
@@ -26,47 +26,10 @@ const CHAPTERS: readonly Chapter[] = [
   },
 ];
 
-/** The handset travels a little faster than the page on arrival, then holds still for input.
- * Measure the stationary field so the handset never feeds its own movement back into the scroll. */
+/** The handset rises into place, then holds still for input. */
 function Handset() {
   const phone = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  useEffect(() => {
-    const target = phone.current;
-    const field = target?.closest("section");
-    if (reduced || !target || !field || !("IntersectionObserver" in window)) return;
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      const distance = Math.max(
-        0,
-        Math.min(1, field.getBoundingClientRect().top / window.innerHeight),
-      );
-      target.style.setProperty("--lift", `${(distance * distance * 56).toFixed(2)}%`);
-    };
-    const move = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    const pause = () => {
-      window.removeEventListener("scroll", move);
-      window.removeEventListener("resize", move);
-      cancelAnimationFrame(frame);
-      frame = 0;
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) {
-        move();
-        window.addEventListener("scroll", move, { passive: true });
-        window.addEventListener("resize", move);
-      } else pause();
-    });
-    observer.observe(field);
-    return () => {
-      pause();
-      observer.disconnect();
-      target.style.removeProperty("--lift");
-    };
-  }, [reduced]);
+  useScrollEntrance(phone);
   return (
     <div ref={phone} className="away-phone">
       <Phone>

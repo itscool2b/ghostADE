@@ -18,9 +18,6 @@ export const BOOT_SCRIPT = `(function(){var d=document.documentElement,l=locatio
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
-/** As much of a page as Safari's floating bar can lie over on an iPhone, below the window's own height. */
-const UNDER_BAR = 120;
-
 /**
  * What every page does once its scripts have come:
  * - a link to a part that is folded opens it;
@@ -29,42 +26,24 @@ const UNDER_BAR = 120;
  *   arrives then too, wherever it is. Until the scripts come the page stands as it is printed,
  *   and what the reader has on screen by then, or above it, goes on standing: a reload in the
  *   middle of a page, a link to a part and a slow connection show nothing that has yet to arrive.
- *   What the reader has gone past has arrived as well, and stands there on the way back up;
- * - as a page's foot comes in, the ground behind the page takes the foot's colour (base.css), unless
- *   the window's scroll bar takes room of its own: its track shows that ground.
+ *   What the reader has gone past has arrived as well, and stands there on the way back up.
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
   const { hash } = useLocation();
   useEffect(() => {
-    const target = document.getElementById(hash.slice(1));
+    const target = document.getElementById((hash || window.location.hash).slice(1));
     if (!target) return;
     const panel = target.closest<HTMLDetailsElement>("details.expand");
-    if (panel && !panel.open) {
+    if (!panel) return;
+    // A browser can expand the target itself while loading, before the router restores
+    // the scroll position. Land on the row after both have finished.
+    const arriving = !document.documentElement.hasAttribute("data-ready");
+    if (arriving || !panel.open) {
       openDestination(panel);
-      target.scrollIntoView();
+      target.scrollIntoView({ behavior: arriving ? "instant" : "auto" });
     }
   }, [hash]);
-  useEffect(() => {
-    const root = document.documentElement;
-    // A scroll-driven animation would do it too, but in Chromium the page's words then lose the
-    // screen's subpixels.
-    const place = () =>
-      root.toggleAttribute(
-        "data-at-foot",
-        window.innerWidth <= root.clientWidth &&
-          // A page hardly higher than its window shows its foot from the start: at its top the ground is
-          // the page's own all the same.
-          window.scrollY * 2 > root.scrollHeight - window.innerHeight &&
-          // The first of the two: under the home page the foot begins with the close.
-          (document.querySelector(".close-field, .site-footer")?.getBoundingClientRect().top ??
-            Number.POSITIVE_INFINITY) <
-            window.innerHeight + UNDER_BAR,
-      );
-    place();
-    window.addEventListener("scroll", place, { passive: true });
-    return () => window.removeEventListener("scroll", place);
-  }, []);
   useEffect(() => {
     const root = document.documentElement;
     if (!root.hasAttribute("data-ready")) {

@@ -240,7 +240,9 @@ test("the home page opens with one statement, and each part with its heading", a
     ["/download", "/features#tour"],
   );
   assert.match(home, /class="hero-news" href="\/changelog"/);
-  const brands = [...home.matchAll(/href="#agents" class="hero-agent" data-brand="([^"]+)"/g)];
+  const brands = [
+    ...home.matchAll(/<a (?=[^>]*href="\/#agents")[^>]*class="hero-agent" data-brand="([^"]+)"/g),
+  ];
   assert.deepEqual(
     brands.map(([, id]) => id),
     AGENTS.slice(0, 6),
@@ -971,7 +973,7 @@ test("link previews describe the opening and each page gives its own title, line
     assert.equal(meta("twitter:image:alt"), meta("og:image:alt"));
     assert.equal(
       meta("og:image:alt"),
-      "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review changes together.",
+      "Ghost ADE. Agentic development. Run nine coding agents, switch agents mid-chat and review every change.",
     );
     for (const prefix of ["og", "twitter"]) {
       assert.equal(meta(`${prefix}:title`), title);

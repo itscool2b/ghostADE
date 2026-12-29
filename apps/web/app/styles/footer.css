@@ -1,7 +1,4 @@
 /* Keep the same six columns of links below the close and on inner pages. */
-html[data-foot] {
-  --s-foot: var(--s-bg);
-}
 .site-footer {
   margin-top: var(--s-section);
   padding-block: var(--sp-10);
@@ -27,7 +24,7 @@ html[data-foot] {
   letter-spacing: var(--s-tracking-8);
 }
 .footer-call .btn {
-  min-height: var(--sp-10);
+  min-height: var(--s-target);
 }
 main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   display: none;
