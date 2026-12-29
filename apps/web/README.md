@@ -1,13 +1,13 @@
 # onghost.dev
 
-React Router 7 interface, always white, prerendered to static HTML. The Rust Worker in
-`apps/web-worker` serves `build/client`. `entry.server.tsx` is build-time React rendering only;
-the server output is removed by `ssr:false`. The app is local-only and needs no account, so the
-site has no sign-in, account or sync pages: a Ghost account, which only remote access needs, is
-made in the app, and its API is the Worker's ([accounts.md](../../docs/accounts.md)). Where
-accounts are on, the Worker also serves the Ghost Plus pages (`/plus`, `/plus/done`). The one
-page that talks to a service is `/remote`, which pairs a browser with a computer through the relay
-in `apps/relay` ([remote-sessions.md](../../docs/remote-sessions.md)).
+React Router 7 prerenders the public site to static HTML. The Rust Worker in `apps/web-worker`
+serves `build/client`. React uses `entry.server.tsx` during the build and `ssr:false` removes the
+server output. The public pages stay white in both system appearances.
+
+Local projects need no Ghost account. To use remote access, create an account in the app.
+The Worker hosts the [accounts API](../../docs/accounts.md) and serves the Ghost Plus pages
+(`/plus`, `/plus/done`) where accounts are enabled. The [remote client](../../docs/remote-sessions.md)
+at `/remote` pairs a browser with a computer through the relay in `apps/relay`.
 
 ## Local checks
 
@@ -20,28 +20,27 @@ corepack pnpm --filter @ghost/web dev
 node apps/web/tests/remote-ui.mjs chromium webkit firefox
 ```
 
-`test` builds the site and reads what was built (`tests/static.test.mjs`): the words, links and
-pictures in the HTML, the colors of the app drawn on the page against the desktop's own, the
-headers, and the size of it all against what the Worker may hold (16 MiB, 1,024 files).
+`test` builds the site and runs the static, remote and admin tests. `tests/static.test.mjs` checks
+the prerendered text, links, pictures and headers. It also compares the illustrated app’s colors
+with the desktop tokens and enforces the Worker limits of 16 MiB and 1,024 files.
 
 `test:browser` opens the built site in owned headless Chromium, WebKit and Firefox and blocks
-external requests. Its server answers as the Worker does, the styled page with status 404 for a
-missing page. `tests/browser.mjs` runs twelve passes one after another, about five minutes in each
-engine, as most of it is waiting for scenes to play. `pnpm --filter @ghost/web test:browser webkit
-film` runs one engine, and one pass of it, by themselves; `webkit looks` and `webkit moves` run the
-page as it stands and the page as it moves, the two steps CI gives each engine on a Mac. A new pass
-goes into one of the two (`HALVES`). Install the engines once with `corepack pnpm --filter
+external requests. Like the Worker, its local server returns the styled 404 for a missing page.
+`tests/browser.mjs` runs twelve passes in sequence. Use `corepack pnpm --filter @ghost/web
+test:browser webkit film` for one pass in one engine. The arguments `webkit looks` and `webkit moves`
+select the two groups CI runs on macOS. Add any new pass to one of those groups (`HALVES`).
+Install the engines once with `corepack pnpm --filter
 @ghost/web exec playwright install chromium webkit firefox`. (Playwright's WebKit does not start on
 Arch Linux, which lacks the Ubuntu libraries it is built against.)
 
 | Pass | What it asks |
 | --- | --- |
-| `still` | the home page under reduced motion: whole, at rest, every choice working, and the look the owner has ruled on |
+| `still` | the four walkthrough steps, home page controls, feature groups and tour under reduced motion |
 | `phone` | the same at 390 and 320px wide, at three dots to a pixel, by touch, with the menu's sheet |
-| `pages` | every other page at 320px, with its forms, links and contents |
-| `moving` | the opening, the agents' turn, the ghost that goes along and the crowd at the end |
+| `pages` | other pages at 320px, including the feature groups, navigation, forms and links |
+| `moving` | choosing an agent and following the ghost from the opening to the download section |
 | `stories` | every chapter and scene played to its end, chosen, and played again |
-| `film` | the film's chapters, what holds it and what goes on, and every picture sharp at two dots to a pixel |
+| `film` | scrolling through the opening in both directions, then playback, controls and image resolution at `/features#tour` |
 | `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
 | `windows` | every page in every window, from 320 to 3840px wide, phones lying down and low laptops too, with a finger and with a mouse: nothing wider than the window, cut, over something else, covered or too small to touch |
 | `glide` | a glide to a part, and a page that opens in its middle |
@@ -75,27 +74,33 @@ scripts Timeless Sans does not have, and its mono sets the code in the drawn app
 
 ## Design and pictures
 
-See [Website composition](../../docs/design/visual-language.md#website-composition). The site takes
-its color, type, layout and corner scales from `app/styles/base.css`.
+See [Website composition](../../docs/design/visual-language.md#website-composition) and the
+[reference audit](../../docs/design/reference-audit.md#the-website-28-december-2026). The site
+takes its color, type, layout and corner scales from `app/styles/base.css`.
 `.github/scripts/check-styles.mjs` holds the site's sheets to those scales and fails on blur, soft
 shadows, eyebrows and raw colors outside `base.css`.
 
-- **The ghost** is the one from `@ghost/ui`. On the home page `app/home/Thread.tsx` takes it from
-  part to part, to the place each part keeps for it (`data-perch`). A few have a place of their
-  own (`Sitter.tsx`), and the opening (`HeroGhost.tsx`) and the close (`Crowd.tsx`) a life of their
-  own. `Roost.tsx` has it on the other pages. A living ghost is redrawn at every frame, so it
-  stands in a plain box: as a child of a flex or a grid box it would lay out the page each time.
-- **The scenes** are the app drawn in HTML and CSS, told as moments (`scene.tsx`) by the clock in
-  `app/motion.ts`, which rests while nobody can see them. `Chapters.tsx` makes a part told in
-  chapters out of them. The HTML holds each one at its end, which is also what stands under
-  reduced motion and without scripts.
-- **The film** (`Film.tsx`, `film-story.ts`) plays one working day in the app from the app's own
-  pixels.
+- **The opening** follows a change in Cadence through annotation, handoff, tests and review.
+  `app/home/Hero.tsx` selects the step in `AppWindow.tsx` with native radios. On larger screens
+  the window holds its position as scrolling changes the selection. Readers can also choose a
+  step directly, including on small screens, with reduced motion and without JavaScript.
+- **The agent list** in `Agents.tsx` pairs each radio with a picture of that agent in Ghost.
+  Selection stays with the reader. Wide and portrait captures keep the chat legible.
+- **Software Factory and remote access** use `Chapters.tsx` and `scene.tsx`. Their clock in
+  `app/motion.ts` pauses offscreen. Without scripts or with reduced motion, each chapter shows
+  its result. The phone demo also uses native disclosures for both outcomes without scripts.
+- **The feature guide** shares labels and anchor IDs in `app/feature-names.ts`. The illustrated
+  shortcuts in `app/home/Features.tsx` link straight to rows in `app/pages/features.tsx`.
+  The guide and changelog share the section navigation in `app/pages/rail.tsx`.
+- **The longer tour** at `/features#tour` uses `ProductTour.tsx`, `Film.tsx` and `film-story.ts`
+  to show a working day in eight chapters captured from Ghost.
+- **The ghost** comes from `@ghost/ui`. `HeroGhost.tsx` handles the opening and `Thread.tsx`
+  moves the ghost between `data-perch` positions. `Sitter.tsx` keeps a single ghost beside the
+  final download action. Other pages use `Roost.tsx`. Wrap the animated ghost in a plain box to
+  keep each redraw from triggering layout in a flex or grid container.
 
-Keep text, controls and pictures of the app in the document.
-
-Every picture of the app is the app as it renders, from public fixtures, in light, without loss and
-never enlarged. From the repository root:
+Use public fixtures to capture the app in light mode. Keep the images lossless and never enlarge
+them. Run the following commands from the repository root.
 
 ```powershell
 node apps/web/scripts/product-images.mjs
@@ -116,17 +121,14 @@ draws them, as it draws the app's.
 
 Run `pnpm --filter @ghost/web dev` on port 1429 for the remote page's fixture (`/remote?fixture`).
 
-Without JavaScript the page is whole: every picture and every part's words are in the markup, and
-the agents, the chapters, the handoff's choice of agent, the film's chapters, the questions and the
-installers work natively, as radios and folds. The notices page is the site's own too, in its frame
-like Privacy and Terms, the verified text prerendered from `virtual:third-party-notices`. The
-changelog page is built from the repository's `CHANGELOG.md` by `scripts/changelog.ts`, by month,
-each change linked to its pull request. Reduced motion holds everything in place. The Worker serves
-the styled `/404` with status 404 for a missing page.
+Keep public text and pictures in the HTML. Radios and disclosures keep the walkthrough, agents,
+chapters, questions and installers usable without JavaScript. The notices page prerenders verified
+text from `virtual:third-party-notices`. The changelog uses `scripts/changelog.ts` to group the
+repository’s `CHANGELOG.md` by month and link each change to its pull request.
 
 A link to a part the home page no longer has goes where that part went (`app/enhance.tsx`).
 
-`public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, download, changelog,
+`public/robots.txt` points to `public/sitemap.xml`. The sitemap lists the home, features, download, changelog,
 privacy, terms and third-party notices pages. These pages and the public Ghost Plus plan page
 (`/plus`) use `pageMeta` for their canonical URLs and link previews. `/plus` is indexable but stays
 out of the sitemap because the Worker serves it only where accounts are on and no page served
@@ -147,8 +149,7 @@ for all prerendered inline script blocks, including the home page's JSON-LD. Reb
 whenever HTML changes. No third-party script or frame origin is permitted; the only other origin
 the pages may connect to is the relay's WebSocket on the site's own hosts.
 
-The installers stay unsigned at the owner's request ([docs/releases.md](../../docs/releases.md));
-the download page lists each with its SHA-256 checksum and release notes. Unsigned package compilation and native installation
-checks remain separate acceptance gates, including the supported ARM64 builds. Final operator identity, legal
-contacts and legal review are required before a public release.
-The pre-release legal pages explicitly state their draft status.
+The download page lists the release notes and each installer’s SHA-256 checksum. Its installation
+instructions follow the release catalog’s `windows_signed`, `macos_notarized` and `publisher_signed`
+flags. The separate `signed` flag describes updates. Native installation checks remain a separate
+release gate, including the supported ARM64 builds.
