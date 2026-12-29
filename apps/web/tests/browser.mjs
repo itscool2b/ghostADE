@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
+import { directoryId, GROUPS, relatedFeature } from "../app/feature-catalog.ts";
 import {
   AGENTS,
   agentsChosen,
@@ -560,65 +561,113 @@ async function singlePage(page) {
   await page.locator(".archive-month summary").first().click();
   assert.ok((await page.locator(".archive-month[open] .change").count()) > 0);
   await all.click();
-  const fan = page.locator(".pass-fan");
-  await fan.getByRole("button", { name: "Show Codex" }).click();
-  assert.equal(await fan.getAttribute("data-brand"), "codex");
-  const next = page.getByRole("button", { name: "Next agent" });
-  await next.press("ArrowLeft");
-  assert.equal(await fan.getAttribute("data-brand"), "claude-code");
-  for (const id of [
-    "codex",
-    "cursor",
-    "grok",
-    "antigravity",
-    "opencode",
-    "pi",
-    "oh-my-pi",
-    "hermes",
-    "claude-code",
-  ]) {
-    await next.click();
-    assert.equal(await page.locator(".pass-fan").getAttribute("data-brand"), id);
-  }
-  await page.getByRole("button", { name: "Previous agent" }).press("Enter");
-  await page.locator(".pass-controls a").click();
-  await roster(page, "hermes");
+  await ecosystem(page);
+  assert.ok(await main.evaluate((node) => node === document.querySelector("main")));
   await page.locator(".hero-agent").first().click();
   await roster(page, "claude-code");
 }
 
-/** Send real touch events so the browser handles pointer capture and vertical pan arbitration. */
-async function swipePlans(page) {
-  const card = page.locator(".pass-fan");
-  await bring(page, ".pass-fan");
-  const { x, y, width, height } = await card.boundingBox();
-  const session = await page.context().newCDPSession(page);
-  const touch = (type, position) =>
-    session.send("Input.dispatchTouchEvent", {
-      type,
-      touchPoints: position === undefined ? [] : [{ x: x + width * position, y: y + height / 2 }],
-    });
-  try {
-    for (const [from, to, agent] of [
-      [0.75, 0.25, "codex"],
-      [0.25, 0.75, "claude-code"],
-    ]) {
-      await touch("touchStart", from);
-      await touch("touchMove", (from + to) / 2);
-      await touch("touchMove", to);
-      // Lift at rest. A fling consumes the next tap to stop the inertial scroll in Chromium.
-      await page.waitForTimeout(150);
-      await touch("touchEnd");
-      await eventually(
-        page,
-        async () => (await card.getAttribute("data-brand")) === agent,
-        `swipe to ${agent}`,
-      );
-    }
-  } finally {
-    await session.detach();
-    await toTop(page);
+const ecosystemEntries = GROUPS.flatMap(({ entries }) => entries);
+const ecosystemIds = ecosystemEntries.map(({ id }) => id);
+const ecosystemKey = (page, id) => page.locator(`.eco-key[data-feature="${id}"]`);
+
+async function featureSelected(page, id) {
+  const feature = ecosystemEntries.find((entry) => entry.id === id);
+  assert.ok(feature, `the catalog includes ${id}`);
+  for (const state of ['[aria-pressed="true"]', '[tabindex="0"]']) {
+    const selected = page.locator(`.eco-board .eco-key${state}`);
+    assert.equal(await selected.getAttribute("data-feature"), id, state);
   }
+  const detail = page.locator(".eco-detail");
+  assert.ok(await detail.isVisible());
+  assert.equal((await detail.locator("a").textContent()).trim(), feature.title);
+  assert.equal(await detail.locator("p").textContent(), feature.copy);
+  assert.equal(await detail.locator("a").getAttribute("href"), `/#${directoryId(id)}`);
+}
+
+/** Traverse the actual Next control. Every step should match its row in the directory. */
+async function followEcosystem(page) {
+  const visited = await page.locator("#subscriptions").evaluate(async (section, count) => {
+    const steps = [];
+    for (let i = 0; i < count; i++) {
+      const selected = section.querySelectorAll('.eco-key[aria-pressed="true"]');
+      if (selected.length !== 1) throw new Error(`Step ${i} has ${selected.length} keys selected`);
+      steps.push([selected[0].dataset.feature, section.querySelector(".eco-detail a").hash]);
+      section.querySelector(".eco-next").click();
+      await new Promise(requestAnimationFrame);
+    }
+    return steps;
+  }, ecosystemIds.length);
+  assert.deepEqual(visited.map(([id]) => id).sort(), [...ecosystemIds].sort());
+  for (const [i, [id, hash]] of visited.entries()) {
+    assert.equal(hash, `#${directoryId(id)}`, `directory link for ${id}`);
+    assert.equal(visited[(i + 1) % visited.length][0], relatedFeature(id).id, `after ${id}`);
+  }
+  await featureSelected(page, visited[0][0]);
+}
+
+/** The keyboard works without motion. Select a group, inspect a key and follow its link in place. */
+async function ecosystem(page) {
+  await bring(page, ".eco-board");
+  const keys = page.locator(".eco-board button.eco-key");
+  assert.deepEqual(
+    await keys.evaluateAll((keys) => keys.map((key) => key.dataset.feature).sort()),
+    [...ecosystemIds].sort(),
+  );
+  assert.equal(await page.locator(".eco-board[data-busy]").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Replay the ecosystem animation" }).count(),
+    0,
+  );
+  assert.equal(
+    await page
+      .locator(".eco-tile")
+      .evaluateAll((tiles) => tiles.flatMap((tile) => tile.getAnimations()).length),
+    0,
+    "the keys stay still under reduced motion",
+  );
+  const groups = page.locator(".eco-group");
+  assert.equal(await groups.count(), GROUPS.length);
+  for (const [i, group] of GROUPS.entries()) {
+    await groups.nth(i).click();
+    assert.equal(await page.locator('.eco-group[aria-pressed="true"]').count(), 1);
+    assert.equal(await groups.nth(i).getAttribute("aria-pressed"), "true", group.label);
+    await featureSelected(page, group.entries[0].id);
+  }
+  const memory = ecosystemKey(page, "memory");
+  await memory.click();
+  await featureSelected(page, "memory");
+  const from = await memory.boundingBox();
+  const left = from.x > page.viewportSize().width / 2;
+  await memory.press(left ? "ArrowLeft" : "ArrowRight");
+  const neighbor = page.locator(".eco-key:focus");
+  const to = await neighbor.boundingBox();
+  assert.ok(left ? to.x < from.x : to.x > from.x, "focus follows the arrow across the board");
+  await featureSelected(page, await neighbor.getAttribute("data-feature"));
+  await memory.press("Space");
+  await page.locator(".eco-next").press("Enter");
+  await featureSelected(page, "handoffs");
+  await page.locator(".eco-prev").click();
+  await featureSelected(page, "memory");
+  await followEcosystem(page);
+  await ecosystemKey(page, "pairing").press("Space");
+  await featureSelected(page, "pairing");
+  await page.locator(".eco-detail a").press("Enter");
+  await page.waitForURL("**/#feature-pairing");
+  const opened = page.locator("#sections details[open]");
+  await opened.locator("#feature-pairing").waitFor({ state: "visible" });
+  await settled(page);
+  await opened.locator("summary").press("Enter");
+  await opened.waitFor({ state: "hidden" });
+}
+
+async function tapEcosystem(page) {
+  await bring(page, ".eco-board");
+  await ecosystemKey(page, "browser").tap();
+  await featureSelected(page, "browser");
+  await page.locator(".eco-next").tap();
+  await featureSelected(page, "annotate");
+  await toTop(page);
 }
 
 /** Every installer has its link, by its name and to its own counted address. */
@@ -834,7 +883,7 @@ async function phone({ open, base, name }) {
     return Math.abs(loaded - fallback);
   });
   assert.ok(moved < 1, "the actions stay in place when the line over it changes font");
-  if (name === "chromium") await swipePlans(page);
+  await tapEcosystem(page);
   await agentsTapped(page);
   await checkOpening(page);
   await chaptersStand(page);
@@ -1176,50 +1225,38 @@ async function moving({ open, base, name }) {
       await openingLives(page, name);
       await heroVisits(page);
       await everythingArrives(page);
-      await replayFan(page);
+      await replayEcosystem(page);
     })(),
   ]);
   assert.deepEqual([...failures, ...other.failures], []);
 }
 
-/** Replay gathers the prints into a stack and deals the same nine cards. */
-async function replayFan(page) {
-  await bring(page, ".pass-fan");
-  await page
-    .getByRole("button", { name: "Replay the agent animation" })
-    .click({ timeout: PATIENT });
+/** Replay assembles the keys again, then leaves the board ready for input. */
+async function replayEcosystem(page) {
+  await bring(page, ".eco-board");
+  const board = page.locator(".eco-board");
+  const replay = page.getByRole("button", { name: "Replay the ecosystem animation" });
+  await replay.waitFor({ state: "visible" });
+  await page.locator(".eco-board[data-busy]").waitFor({ state: "detached", timeout: PATIENT });
+  await replay.click({ timeout: PATIENT });
   await until(
     page,
-    () => {
-      const marks = document.querySelectorAll(".pass-fan[data-dealing] .pass-slot");
-      return marks.length === 9 && [...marks].every((mark) => mark.getAnimations().length > 0);
+    (count) => {
+      const tiles = document.querySelectorAll(".eco-board[data-busy] .eco-key .eco-tile");
+      return tiles.length === count && [...tiles].some((tile) => tile.getAnimations().length > 0);
     },
-    null,
-    "all nine cards animate on replay",
+    ecosystemIds.length,
+    "the ecosystem keys animate on replay",
   );
   await until(
     page,
-    () => !document.querySelector(".pass-fan[data-dealing]"),
+    () => !document.querySelector(".eco-board[data-busy]"),
     null,
     "the entrance finishes",
   );
-  const centers = await page.locator(".pass-slot").evaluateAll((cards) =>
-    cards
-      .sort((a, b) => Number(a.dataset.slot) - Number(b.dataset.slot))
-      .map((card) => {
-        const box = card.getBoundingClientRect();
-        return box.left + box.width / 2;
-      }),
-  );
-  assert.equal(centers.length, 9);
-  assert.ok(
-    centers.every((x, i) => i === 0 || x > centers[i - 1]),
-    "nine distinct positions in the spread",
-  );
-  assert.ok(
-    Math.abs(centers[4] - page.viewportSize().width / 2) < 1,
-    "the active agent stays centered",
-  );
+  assert.equal(await board.locator("button.eco-key:visible").count(), ecosystemIds.length);
+  await ecosystemKey(page, "memory").click();
+  await featureSelected(page, "memory");
 }
 
 /** The opening as it comes and stands, at every width of a desktop, and the first things to press. */
