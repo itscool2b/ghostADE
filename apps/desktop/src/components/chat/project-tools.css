@@ -28,9 +28,8 @@
 /* A card of rows, as Settings lists things: the name at left, its one action at right. */
 .project-tools-card {
   overflow: hidden;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .project-tools-row {

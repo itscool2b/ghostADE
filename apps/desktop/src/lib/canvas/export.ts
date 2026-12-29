@@ -12,7 +12,7 @@ import {
   union,
 } from "./model";
 
-/** The colours a drawing renders with: the theme's in effect, resolved from its tokens. */
+/** The colours a drawing renders with: those of the look in effect, resolved from its tokens. */
 export interface Palette {
   readonly ink: Readonly<Record<Ink, string>>;
   readonly background: string;

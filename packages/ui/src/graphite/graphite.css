@@ -156,8 +156,6 @@
 
 .g-button-primary {
   background-color: var(--g-primary);
-  background-image: var(--g-pill-face);
-  box-shadow: var(--g-shadow-primary);
   color: var(--g-on-light);
 }
 
@@ -166,13 +164,11 @@
 }
 
 /*
- * What a message box does on Enter: Send. It is the theme's mark as a fill, the ghost's own blue in
- * Ghost and the theme's button in every other, so the one thing that hands work to an agent never
- * reads as a plain answer. Everything else that acts is the ink pill above.
+ * What a message box does on Enter: Send. It wears the ghost's own blue, so the one thing that hands
+ * work to an agent never reads as a plain answer. Everything else that acts is the ink pill above.
  */
 .g-button-accent {
   background-color: var(--g-accent);
-  background-image: none;
   color: var(--g-on-accent);
 }
 
@@ -195,7 +191,6 @@
 
 .g-button-danger {
   background-color: var(--g-red);
-  box-shadow: var(--g-shadow-control);
   color: var(--g-on-danger);
 }
 
@@ -275,11 +270,10 @@
 /* A primary that cannot act yet keeps its shape, and its label can still be read. */
 .g-button-primary:where(:disabled, [aria-disabled="true"]) {
   background-color: var(--g-fill-primary-disabled);
-  background-image: none;
   color: var(--g-fg-3);
 }
 
-/* Send keeps its colour while there is nothing to send: the mark, faint, and lit by the first word. */
+/* Send is as grey as any button that cannot act while there is nothing to send. */
 .g-button-accent:where(:disabled, [aria-disabled="true"]) {
   background-color: var(--g-fill-accent-disabled);
   color: color-mix(in srgb, var(--g-fg-1) 62%, transparent);
@@ -292,7 +286,10 @@
 
 /* ------------------------------------------------------------------ inputs (4.2) */
 
-/* One field style for <input class="g-input">, <select class="g-select"> and <textarea class="g-textarea">. */
+/*
+ * One field style for <input class="g-input">, <select class="g-select"> and <textarea class="g-textarea">:
+ * the pane's own ground with a hairline that is a step stronger, so it stands out on a card too.
+ */
 .g-input,
 .g-select,
 .g-textarea {
@@ -304,7 +301,7 @@
   padding: 0 10px;
   border: 1px solid var(--g-glass-rim-strong);
   border-radius: var(--g-radius-10);
-  background-color: var(--g-card);
+  background-color: var(--g-glass-layer);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   font-size: var(--g-text-ui);
@@ -364,8 +361,8 @@
 }
 
 /*
- * The chevron is two 1.5px strokes of fg-3, drawn as gradients so it takes every theme's grey in
- * both appearances (an SVG data URL cannot read a custom property, and a native select has no
+ * The chevron is two 1.5px strokes of fg-3, drawn as gradients so it takes the grey of either look
+ * (an SVG data URL cannot read a custom property, and a native select has no
  * pseudo-element to mask). It spans x 3 to 9 of the 12px box 10px from the field's right edge, as
  * the drawn one did.
  */
@@ -430,30 +427,17 @@
 }
 
 /*
- * Segmented control (4.3): a pill outlined by one hairline, with the chosen segment a flat wash of
- * the theme's mark inside it, which slides to the next one chosen (glide.ts). No filled track and no
- * raised thumb, so a row of them reads as words, not as a slab. 32px outside, 28px segments 2px in.
+ * Segmented control (4.3): words in a row, the chosen one in a grey pill that slides to the next one
+ * chosen (glide.ts). No outline, no track and no raised thumb: the pill alone says which it is.
  */
 .g-segmented {
   --g-segment-on-bg: var(--g-chosen);
   --g-segment-on-fg: var(--g-fg-1);
-  --g-segment-on-ring: transparent;
   display: inline-flex;
   align-items: center;
   gap: var(--g-space-2);
   box-sizing: border-box;
-  height: var(--g-control-lg);
-  padding: var(--g-space-2);
-  border-radius: var(--g-radius-pill);
-  background-color: transparent;
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
-}
-
-/* Kept for its callers: the quiet form is now the only one. */
-.g-segmented-quiet {
-  --g-segment-on-bg: var(--g-chosen);
-  --g-segment-on-fg: var(--g-fg-1);
-  --g-segment-on-ring: transparent;
+  height: var(--g-control);
 }
 
 .g-segment {
@@ -514,7 +498,6 @@
   :has(> input:checked)
 )::before {
   background-color: var(--g-segment-on-bg);
-  box-shadow: inset 0 0 0 1px var(--g-segment-on-ring);
 }
 
 /*
@@ -565,14 +548,11 @@
   margin: 0;
   border-radius: var(--g-radius-pill);
   background-color: var(--g-switch-off);
-  box-shadow: none;
   cursor: pointer;
-  transition:
-    background-color var(--g-dur-fast) var(--g-ease),
-    box-shadow var(--g-dur-fast) var(--g-ease);
+  transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
-/* The knob is a lit bead that glides; off it is white on the recessed track, on it inverts. */
+/* Off, a white knob on a grey track; on, the track is ink and the knob the page's own colour. */
 .g-switch::before {
   content: "";
   position: absolute;
@@ -582,20 +562,18 @@
   height: 14px;
   border-radius: 50%;
   background-color: var(--g-switch-knob);
-  box-shadow: var(--g-shadow-control);
   transition:
     transform var(--g-dur-spring) var(--g-ease-spring),
     background-color var(--g-dur-fast) var(--g-ease);
 }
 
 .g-switch:where(:checked) {
-  background-color: var(--g-accent);
-  box-shadow: none;
+  background-color: var(--g-primary);
 }
 
 .g-switch:where(:checked)::before {
   transform: translateX(12px);
-  background-color: var(--g-on-accent);
+  background-color: var(--g-on-light);
 }
 
 .g-switch:where(:focus-visible) {
@@ -619,7 +597,6 @@
   padding: 0 9px;
   border-radius: var(--g-radius-pill);
   background-color: var(--g-glass-control);
-  box-shadow: none;
   color: var(--g-fg-2);
   font-family: var(--g-sans);
   font-size: var(--g-text-meta);
@@ -640,7 +617,6 @@
   padding: 0 5px;
   border-radius: var(--g-radius-6);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-key);
@@ -685,7 +661,6 @@
 
 .g-button-primary:where(:not(:disabled)) .g-keycap {
   background-color: var(--g-primary-active);
-  box-shadow: none;
   color: var(--g-surface-4);
 }
 
@@ -738,7 +713,7 @@
   fill: var(--g-fg-3);
 }
 
-/* The light that walks round is the theme's mark: something is alive here. */
+/* The light that walks round is the ghost's blue: something is alive here. */
 .g-px-3,
 .g-px-volt {
   fill: var(--g-accent-line);
@@ -786,7 +761,6 @@
   overflow: hidden;
   vertical-align: middle;
   background-color: var(--g-surface-3);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
   font-family: var(--g-sans);
   font-weight: var(--g-weight-medium);
@@ -797,7 +771,6 @@
 
 .g-agent-mark:where([data-ghost]) {
   background-color: transparent;
-  box-shadow: none;
   outline: 1px dashed var(--g-line-strong);
   outline-offset: -1px;
   /* The code is still text, so it takes fg-3 (AA on every surface); the dashed tile says absent. */
@@ -812,7 +785,7 @@
   }
 }
 
-/* Vendor-supplied white marks keep their original artwork on a contrasting plate in both themes. */
+/* Vendor-supplied white marks keep their original artwork on a contrasting plate in both looks. */
 .g-agent-mark:where(
   [data-logo][data-agent="codex"],
   [data-logo][data-agent="pi"],
@@ -825,7 +798,7 @@
   background-color: var(--g-brand-plate);
 }
 
-/* The model mark never transitions: a theme change repaints it at once, and nothing eases. */
+/* The model mark never transitions: a change of look repaints it at once, and nothing eases. */
 .g-model-mark,
 .g-model-mark * {
   transition: none;
@@ -843,8 +816,7 @@
  */
 .g-agent-mark:where([data-app-icon]) {
   background-color: transparent;
-  box-shadow: none;
-  outline: 1px solid var(--g-line);
+  outline: 1px solid var(--g-glass-rim);
 }
 
 .g-agent-mark-glyph {
@@ -905,7 +877,7 @@
 
 /* ---------------------------------------------------------- Logo, Ghost, Wordmark (4.14) */
 
-/* The ghost is its own light blue in every theme and both appearances, and never recoloured. */
+/* The ghost is its own light blue in light and in dark, and never recoloured. */
 .g-logo,
 .g-ghost {
   color: var(--g-ghost);
@@ -1047,8 +1019,8 @@
 /* ----------------------------------------------------- menus, tooltips, dialogs (4.6) */
 
 /*
- * Menus, tooltips and dialogs are solid and raised: the raised layer with one faint edge and, in
- * light, a soft two-step shadow. A menu is radius 14 with rows of 30 at radius 10, 4px in, so the
+ * Menus, tooltips and dialogs are solid and float: the raised layer with one shadow, whose first
+ * part is the hairline round it. A menu is radius 14 with rows of 30 at radius 10, 4px in, so the
  * corners stay concentric.
  */
 .g-menu {
@@ -1058,9 +1030,7 @@
   border: 0;
   border-radius: var(--g-radius-14);
   background-color: var(--g-glass-pop);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   font-size: var(--g-text-ui);
@@ -1115,11 +1085,9 @@
   max-width: 280px;
   padding: var(--g-space-4) var(--g-space-8);
   border: 0;
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-10);
   background-color: var(--g-glass-pop);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
   font-family: var(--g-sans);
   font-size: var(--g-text-meta);
@@ -1136,18 +1104,6 @@
   background-color: var(--g-glass-pop);
   box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
-}
-
-/* The rim, an inset hairline drawn over everything in the dialog, so a foot that holds its place
-   over the scrolling body never covers it. */
-.g-dialog::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
-  pointer-events: none;
 }
 
 /* Three widths: sm is the base 440, md 560, lg 760. The viewport margin is always 16px a side. */
@@ -1221,7 +1177,7 @@
 }
 
 .g-dialog:has(> .g-dialog-body[data-above]) > .g-dialog-header::after {
-  background-color: var(--g-line);
+  background-color: var(--g-glass-rim);
 }
 
 .g-dialog-body {
@@ -1252,11 +1208,20 @@
 
 .g-dialog-body[data-below] > :is(.g-dialog-actions, footer):last-child,
 .g-dialog-body[data-below] > :last-child > :is(.g-dialog-actions, footer):last-child {
-  box-shadow: inset 0 1px 0 var(--g-line);
+  box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
 .g-dialog::backdrop {
   background-color: var(--g-scrim);
+}
+
+/*
+ * What a click opened, or what came by itself, shows no ring until a key is pressed: nobody moved
+ * the focus to where it stands (the app's showDialog). A field keeps its own, for typing goes there.
+ */
+.g-root[data-quiet]
+  :focus-visible:not(input:not([type="radio"], [type="checkbox"]), textarea, select) {
+  outline-color: transparent;
 }
 
 /* Reduce transparency: overlays take the solid overlay surface. */
@@ -1419,8 +1384,9 @@
 }
 
 /*
- * A card of rows: one clear shape at 16px, its edge one hairline, hairlines between its rows. As
- * white as the page in light, a breath of the ink in dark (--g-card, --g-shadow-card).
+ * A card of rows: one soft shape at 14px, a breath of the ink on the page, with hairlines between its
+ * rows. The fill alone draws it: an outline round it would be a second frame, and a card inside a
+ * card is one frame too many.
  */
 .g-card {
   position: relative;
@@ -1429,9 +1395,8 @@
   overflow: hidden;
   list-style: none;
   border: 0;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .g-card:where(:empty) {
@@ -1577,7 +1542,7 @@
 .g-card-open:where(:focus-visible) {
   outline: 2px solid var(--g-focus);
   outline-offset: -2px;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
 }
 
 .g-card-open:where([aria-expanded="true"]) {
@@ -1659,7 +1624,6 @@
   height: var(--g-tile);
   border-radius: var(--g-radius-10);
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-1);
 }
 
@@ -1677,34 +1641,31 @@
   transform: translateY(-1px);
 }
 
-/* A chip that says how something stands, in the colour of what it means. */
+/* A chip that says how something stands: as grey as any other, its word in the colour it means. */
 .g-chip:where([data-tone="green"]) {
-  background-color: var(--g-green-tint);
   color: var(--g-green);
 }
 
 .g-chip:where([data-tone="amber"]) {
-  background-color: var(--g-warning-tint);
   color: var(--g-warning);
 }
 
 .g-chip:where([data-tone="red"]) {
-  background-color: var(--g-red-tint);
   color: var(--g-red);
 }
 
 /*
- * A list with nothing in it yet: a dashed slot where its rows will be, with a drawing, what the
- * list holds in one line, and the one action that fills it.
+ * A list with nothing in it yet: the card its rows will stand on, with a drawing, what the list
+ * holds in one line, and the one action that fills it.
  */
 .g-empty {
   display: grid;
   justify-items: center;
   gap: var(--g-space-4);
   box-sizing: border-box;
-  padding: var(--g-space-24) var(--g-space-24);
-  border: 1px dashed var(--g-glass-rim-strong);
-  border-radius: var(--g-radius-16);
+  padding: var(--g-space-24);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
   color: var(--g-fg-3);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -1734,8 +1695,8 @@
 }
 
 /*
- * A notice: something to know before going on. Quiet by default; a tone says what kind, in its fill,
- * its edge and its mark alike.
+ * A notice: something to know before going on. A card like any other; a tone says what kind in its
+ * sign alone, so a warning is seen and nothing shouts.
  */
 .g-notice {
   display: flex;
@@ -1744,9 +1705,8 @@
   box-sizing: border-box;
   margin: 0;
   padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -1791,37 +1751,20 @@
   font-weight: var(--g-weight-medium);
 }
 
-.g-notice:where([data-tone="warning"]) {
-  --g-notice-edge: color-mix(in srgb, var(--g-warning) 24%, transparent);
-  background-color: var(--g-warning-tint);
-  box-shadow: inset 0 0 0 1px var(--g-notice-edge);
+.g-notice:where([data-tone]) {
   color: var(--g-fg-1);
 }
 
 .g-notice:where([data-tone="warning"]) > :where(svg) {
-  color: var(--g-warning);
-}
-
-.g-notice:where([data-tone="danger"]) {
-  --g-notice-edge: color-mix(in srgb, var(--g-red) 24%, transparent);
-  background-color: var(--g-red-tint);
-  box-shadow: inset 0 0 0 1px var(--g-notice-edge);
-  color: var(--g-fg-1);
+  color: var(--g-warning-line);
 }
 
 .g-notice:where([data-tone="danger"]) > :where(svg) {
-  color: var(--g-red);
-}
-
-.g-notice:where([data-tone="done"]) {
-  --g-notice-edge: color-mix(in srgb, var(--g-green) 24%, transparent);
-  background-color: var(--g-green-tint);
-  box-shadow: inset 0 0 0 1px var(--g-notice-edge);
-  color: var(--g-fg-1);
+  color: var(--g-red-line);
 }
 
 .g-notice:where([data-tone="done"]) > :where(svg) {
-  color: var(--g-green);
+  color: var(--g-green-line);
 }
 
 /* A second paragraph keeps a small step; what to do keeps a larger one under what it is about. */
@@ -1852,7 +1795,7 @@
   display: none;
 }
 
-/* The chevron is a mask (--g-chevron), so it takes the summary's own ink in every theme. */
+/* The chevron is a mask (--g-chevron), so it takes the summary's own ink. */
 .g-fold > summary::before {
   content: "";
   flex: none;
@@ -1897,13 +1840,11 @@
 }
 
 /*
- * Tabs: the segmented control without its track (4.3), each tab a pill with the count of what it
- * holds. role="tablist" on the row, role="tab" and aria-selected on each .g-segment.
+ * Tabs: the segmented control (4.3) a size larger, each tab a pill with the count of what it holds. role="tablist" on the row, role="tab" and aria-selected on each .g-segment.
  */
 .g-tabs {
   --g-segment-on-bg: var(--g-chosen);
   --g-segment-on-fg: var(--g-fg-1);
-  --g-segment-on-ring: transparent;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1929,8 +1870,9 @@
   text-align: center;
 }
 
+/* In the chosen tab's pill the count is a number and no second pill. */
 .g-segment:where([aria-selected="true"]) > .g-tab-count {
-  background-color: var(--g-volt-tint);
+  background-color: transparent;
   color: var(--g-fg-1);
 }
 
@@ -2079,9 +2021,9 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 }
 
 /*
- * A sheet: a text written on a card. Its head names it and says how full it is, the text runs the
- * card's width with no field of its own, and its foot says what happened and holds what to do. Focus
- * in the text lights the card's rim. Instructions, Project memory and a project's files edit on it.
+ * A sheet: a text one writes, as one large field. Its head names it and says how full it is, the text
+ * runs the sheet's width with no field of its own, and its foot says what happened and holds what to
+ * do. Focus in the text lights the sheet's edge. Instructions, Project memory and a project's files edit on it.
  * <div class="g-sheet"><div class="g-sheet-head"><strong>Name</strong>
  *   <span class="g-sheet-size">120 of 4,096 bytes <Meter /></span></div>
  *   <textarea class="g-textarea g-sheet-text"></textarea><div class="g-sheet-foot">…</div></div>
@@ -2091,9 +2033,9 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-16);
-  background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-glass-layer);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   transition: box-shadow var(--g-dur-fast) var(--g-ease);
 }
 
@@ -2101,7 +2043,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   box-shadow: inset 0 0 0 1px var(--g-focus);
 }
 
-/* High contrast draws no shadow: there the card wears a line of its own. */
+/* High contrast draws no shadow: there the sheet wears a line of its own. */
 @media (forced-colors: active) {
   .g-sheet:where(:has(.g-sheet-text:focus-visible)) {
     outline: 2px solid Highlight;
@@ -2126,7 +2068,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 
 .g-sheet-head {
   justify-content: space-between;
-  box-shadow: inset 0 -1px 0 var(--g-line);
+  box-shadow: inset 0 -1px 0 var(--g-glass-rim);
 }
 
 .g-sheet-head > :where(strong) {
@@ -2140,7 +2082,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 
 .g-sheet-foot {
   min-height: var(--g-band-window);
-  box-shadow: inset 0 1px 0 var(--g-line);
+  box-shadow: inset 0 1px 0 var(--g-glass-rim);
 }
 
 .g-sheet-text,
@@ -2184,7 +2126,10 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   gap: var(--g-space-8);
 }
 
-/* A choice among a few, each a card: the name, one line, and what picking it means. */
+/*
+ * A choice among a few: the name, one line, and what picking it means, inside one hairline. The
+ * chosen one's hairline is ink, and nothing else about it changes.
+ */
 .g-choice {
   position: relative;
   display: grid;
@@ -2193,8 +2138,8 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   column-gap: var(--g-space-12);
   box-sizing: border-box;
   padding: var(--g-space-12) var(--g-space-16);
-  border-radius: var(--g-radius-12);
-  box-shadow: var(--g-shadow-card);
+  border-radius: var(--g-radius-14);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   cursor: pointer;
   transition:
     background-color var(--g-dur-fast) var(--g-ease),
@@ -2208,7 +2153,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 }
 
 .g-choice:where(:has(> input:checked)) {
-  background-color: var(--g-chosen);
   box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
 }
 
@@ -2243,11 +2187,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   text-wrap: var(--g-balance);
 }
 
-/* On the wash of what is chosen the small words step up one ink, or they fall under 4.5:1. */
-.g-choice:where(:has(> input:checked)) .g-choice-line {
-  color: var(--g-fg-2);
-}
-
 /*
  * A choice that cannot be picked keeps its words readable, since its line is often the reason: the
  * name steps down to the line's ink, and the card stops answering the hand. Nothing fades.
@@ -2261,10 +2200,10 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 }
 
 /*
- * A choice shown as a picture of what picking it looks like (Settings > Appearance: light or dark,
- * and the themes). The picture stands over the name, the radio is the card itself (its input is
- * visually hidden), so the card shows focus with the focus colour's outline, as a segment does, and the chosen one takes
- * the pressed fill and the strong rim as any choice does.
+ * A choice shown as a picture of what picking it looks like (Settings > Appearance: Light and Dark).
+ * The picture stands over the name, the radio is the card itself (its input is visually hidden), so
+ * the card shows focus with the focus colour's outline, as a segment does, and the chosen one takes
+ * the ink's hairline as any choice does.
  */
 .g-choice-picture {
   grid-template-columns: minmax(0, 1fr);
@@ -2295,7 +2234,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   padding-inline: var(--g-space-4);
 }
 
-/* A choice's picture: the drawing keeps its own rim, so it reads on the card in every theme. */
+/* A choice's picture: the drawing keeps its own rim, so a white one reads on a white page. */
 .g-choice-art {
   position: relative;
   display: block;
@@ -2367,7 +2306,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   height: 20px;
   border-radius: 50%;
   background-color: var(--g-glass-control);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
   color: var(--g-fg-2);
   font-size: var(--g-text-key);
   line-height: var(--g-leading-ui);
@@ -2376,13 +2314,12 @@ progress.g-meter:indeterminate::-moz-progress-bar {
   text-align: center;
 }
 
-/* A plate: something shown to be read or scanned, framed on the raised layer. */
+/* A plate: something shown to be read or scanned, on a card of its own. */
 .g-plate {
   box-sizing: border-box;
   padding: var(--g-space-16);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2501,7 +2438,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     --g-green-line: HighlightText;
     --g-warning-line: HighlightText;
     --g-red-line: HighlightText;
-    --g-line-faint: HighlightText;
     --g-line: HighlightText;
     --g-line-strong: HighlightText;
     --g-glass-rim: HighlightText;
@@ -2520,12 +2456,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     --g-glass-control: Highlight;
     --g-glass-control-hover: Highlight;
     --g-glass-control-active: Highlight;
-    --g-glass-selected: Highlight;
     --g-segment-on-bg: Highlight;
-    --g-volt-tint: Highlight;
-    --g-green-tint: Highlight;
-    --g-warning-tint: Highlight;
-    --g-red-tint: Highlight;
     outline-color: HighlightText;
     outline-offset: -4px;
     background-color: Highlight;
@@ -2541,7 +2472,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     --g-on-mark: Highlight;
     --g-focus: CanvasText;
     background-color: Highlight;
-    box-shadow: none;
     color: HighlightText;
     forced-color-adjust: none;
   }
@@ -2556,7 +2486,6 @@ progress.g-meter:indeterminate::-moz-progress-bar {
 
   .g-switch::before {
     background-color: CanvasText;
-    box-shadow: none;
   }
 
   .g-switch:where(:checked) {
@@ -2584,6 +2513,7 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     .g-tooltip,
     .g-card,
     .g-notice,
+    .g-empty,
     .g-sheet,
     .g-plate,
     .g-segmented,
@@ -2598,9 +2528,9 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     outline-offset: -1px;
   }
 
-  /* A dialog wears its line over everything in it, where its rim is. */
-  .g-dialog::after {
-    border: 1px solid var(--g-line);
+  /* A dialog wears its line outside itself, where nothing it holds can cover it. */
+  :where(.g-dialog) {
+    outline: 1px solid var(--g-line);
   }
 
   /* The answers a dialog holds at its foot have a line while there is more behind them. */

@@ -19,17 +19,14 @@ interface GroupProps {
 /** The list is gathered anew with every piece of its turn; the calls in it stay the same. */
 const CALLS: Reads<GroupProps> = { tools: (tools) => tools };
 
-/** The kinds a stretch's header shows as icons, at most. */
-const KINDS_SHOWN = 2;
-
 /**
  * The header of a stretch of work: every call the agent made between two pieces of its text or
- * reasoning, one or many, behind one disclosure. Its kinds lead it as their icons, a few at most,
- * in the order they first ran. One call reads as its own line ("Searched for useState"); more read
- * as one sentence of counts ("Read 3 files and searched for 2 patterns"), in the progressive with
- * a sheen passing over it while any still runs (owner, 19 November 2026). Opened, the calls
- * follow as separate virtual rows on a spine, even for a thousand-call run; a single call shows
- * its output directly. What failed, was declined or stopped shows at the end; otherwise the end
+ * reasoning, one or many, behind one disclosure. The icon of what it did first leads it, as the
+ * words begin with that. One call reads as its own line ("Searched for useState"); more read as one
+ * sentence of counts ("Read 3 files and searched for 2 patterns"), in the progressive with a sheen
+ * passing over it while any still runs (owner, 19 November 2026). Opened, the calls follow as
+ * separate virtual rows a step in, even for a thousand-call run; a single call shows its output
+ * directly. What failed, was declined or stopped shows at the end; otherwise the end
  * speaks only to screen readers.
  */
 export const ToolGroup = steady(function ToolGroup({
@@ -46,7 +43,7 @@ export const ToolGroup = steady(function ToolGroup({
   const running = tools.some(
     (tool) => tool.display === "pending" || tool.display === "in_progress",
   );
-  const kinds = [...new Set(tools.map((tool) => tool.toolKind))].slice(0, KINDS_SHOWN);
+  const Icon = single && isImageTool(single) ? Image : TOOL_ICON[tools[0]?.toolKind ?? "other"];
   return (
     <div className="chat-tool-group" data-single={single ? "" : undefined}>
       {byline ? <span className="sr-only">{agentName}</span> : null}
@@ -60,14 +57,8 @@ export const ToolGroup = steady(function ToolGroup({
         data-testid="tool-group"
         data-test-count={tools.length}
       >
-        <span className="chat-gutter">
-          <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
-        </span>
-        <span className="chat-tool-group-kinds" aria-hidden="true">
-          {kinds.map((kind) => {
-            const Icon = single && isImageTool(single) ? Image : TOOL_ICON[kind];
-            return <Icon key={kind} size={14} strokeWidth={1.5} />;
-          })}
+        <span className="chat-lead">
+          <Icon className="chat-tool-icon" size={14} strokeWidth={1.5} aria-hidden="true" />
         </span>
         {single ? (
           <ToolPhraseText
@@ -81,6 +72,7 @@ export const ToolGroup = steady(function ToolGroup({
             {toolsSummary(tools)}
           </span>
         )}
+        <ChevronRight className="chat-tool-chevron" size={12} aria-hidden="true" />
         <span className="chat-tool-group-result" data-tone={result.tone}>
           {reason ? <span className="chat-tool-reason">{reason}</span> : null}
           {result.tone === "failed" ? (

@@ -564,9 +564,9 @@ class Setup {
   /* ---------------------------------------------------------------------- the look, page by page */
 
   /**
-   * Light, dark or like this computer, on the first page: a choice turns the window at once and is
-   * saved behind it, however fast the next one comes; one that cannot be saved is taken back. The
-   * steps after it are audited in light here; the walk above is in dark.
+   * Light or dark, on the first page: a choice turns the window at once and is saved behind it,
+   * however fast the next one comes; one that cannot be saved is taken back. The steps after it are
+   * audited in light here; the walk above is in dark.
    */
   async look() {
     const { engine } = this;
@@ -590,8 +590,8 @@ class Setup {
         },
         [value, before + saves],
       );
-    assert.equal(await group.getByRole("radio").count(), 3);
-    assert.equal(await mode("System").isChecked(), true, `${engine}: like this computer at first`);
+    assert.equal(await group.getByRole("radio").count(), 2);
+    assert.equal(await mode("Light").isChecked(), true, `${engine}: the look it wears is marked`);
     await shown("light");
     await page.getByTestId("appearance-dark").click();
     await shown("dark");
@@ -614,20 +614,18 @@ class Setup {
     await page.getByTestId("appearance-dark").click();
     await page.getByRole("alert").waitFor();
     await shown("light");
-    await page.waitForFunction(() => window.told.includes("look_coming light aura"));
+    await page.waitForFunction(() => window.told.includes("look_coming light"));
     assert.equal(await mode("Light").isChecked(), true, `${engine}: a look not saved goes back`);
     // One that fails while the next is chosen already takes nothing back: the next one stands.
     await page.evaluate(() => {
       sessionStorage.setItem("fail-setup", "once");
-      for (const look of ["system", "dark"])
+      for (const look of ["dark", "light"])
         document.querySelector(`[data-testid="appearance-${look}"]`).click();
     });
-    await kept("dark", 5);
-    await shown("dark");
-    assert.equal(await mode("Dark").isChecked(), true, `${engine}: the look chosen last stands`);
+    await kept("light", 5);
+    await shown("light");
+    assert.equal(await mode("Light").isChecked(), true, `${engine}: the look chosen last stands`);
     assert.equal(await page.getByRole("alert").count(), 0);
-    await page.getByTestId("appearance-light").click();
-    await kept("light", 6);
     // A chosen look has nothing of its own for Enter to do, so there it goes on.
     await mode("Light").focus();
     await page.keyboard.press("Enter");

@@ -1387,8 +1387,8 @@ describe("turns and the transcript", () => {
         (match) => match[1],
       ),
     ).toEqual(["3", "1"]);
-    // A stretch leads with its kinds, as their icons.
-    expect(html).toContain('class="chat-tool-group-kinds"');
+    // A stretch leads with the icon of what it did first.
+    expect(html).toMatch(/data-testid="tool-group"[^>]*><span class="chat-lead"><svg/);
     // A single call reads as its own line, past tense once done; settled stretches stay closed.
     expect(html).toMatch(
       /class="chat-tool-verb">Ran<\/span> <span class="chat-tool-object" data-literal="">pnpm test</,

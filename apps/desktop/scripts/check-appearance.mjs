@@ -1,13 +1,12 @@
 /**
- * Scripted theme checks (`?preview=settings`, `?preview=plan`, `?preview=permission`,
- * `?preview=new`, `?preview=settings&page=agents`). The gallery lists Ghost and its colorways, the
- * classics (Gruvbox), then one theme per agent, each named by its theme alone; a click or an arrow key applies a theme at
- * once, a reload keeps it, and Ghost sets no palette. The drawn window follows the theme the
- * pointer is on. Every theme then passes axe, contrast included, over the chat's busiest surfaces,
- * New chat's stage and Settings > Agents, in light and in dark: `checkThemes` takes the one to look
- * at. In Chromium the painted dots of a page of Settings, a chat, a menu, a dialog, a request and a
- * meter are read in Windows' high contrast, with the dark ones.
- * Usage: node scripts/check-themes.mjs (CHECK_URL names a server to use).
+ * Scripted checks of Ghost's two looks (`?preview=settings&page=appearance`, and in each look
+ * `?preview=plan`, `?preview=permission`, `?preview=new` and `?preview=settings&page=agents`).
+ * Settings > Appearance shows Light and Dark as two pictures and a switch that follows the computer:
+ * a click or an arrow key applies a look at once, a reload keeps it, and a save that fails gives the
+ * saved one back. The chat's busiest surfaces, New chat's stage and Settings > Agents pass axe in both,
+ * contrast included. In Chromium the painted dots of a page of Settings, a chat, a menu, a dialog, a
+ * request and a meter are read in Windows' high contrast.
+ * Usage: node scripts/check-appearance.mjs (CHECK_URL names a server to use).
  */
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -18,25 +17,7 @@ import { patience } from "./patience.mjs";
 import { previewUrl } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
-/** What Settings lists, in order: the saved name, then the name a person reads. */
-const THEMES = [
-  ["aura", "Ghost"],
-  ["void", "Void"],
-  ["bone", "Bone"],
-  ["obsidian", "Obsidian"],
-  ["moss", "Moss"],
-  ["orchid", "Orchid"],
-  ["gruvbox", "Gruvbox"],
-  ["claude", "Claude Code"],
-  ["codex", "Codex"],
-  ["grok", "Grok Build"],
-  ["pi", "Pi"],
-  ["antigravity", "Antigravity"],
-  ["cursor", "Cursor"],
-  ["opencode", "OpenCode"],
-  ["oh_my_pi", "oh-my-pi"],
-  ["hermes", "Hermes"],
-];
+const LOOKS = ["light", "dark"];
 
 /** Where each chat preview has drawn its busiest surface. */
 const VIEWS = {
@@ -48,185 +29,171 @@ const VIEWS = {
   "settings&page=agents": (page) => page.getByTestId("agent-connect").first().waitFor(),
 };
 
-export async function checkThemes(browser, url, out, engine, appearance) {
+export async function checkAppearance(browser, url, out, engine) {
+  const errors = [];
+  for (const computer of LOOKS) await checkChoice(browser, url, out, engine, computer, errors);
+  for (const look of LOOKS) await checkSurfaces(browser, url, out, engine, look, errors);
+  assert.deepEqual(errors, []);
+  if (engine === "chromium") await checkContrast(browser, url, out);
+}
+
+/** A tab on a computer that is light or dark. */
+async function openTab(browser, computer, errors) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
-    colorScheme: appearance,
+    colorScheme: computer,
     reducedMotion: "reduce",
   });
-  try {
-    const page = await context.newPage();
-    patience(page);
-    const errors = [];
-    uncaught(page, errors);
-    const palette = async (on = page) =>
-      (await on.locator("html").getAttribute("data-palette")) ?? "aura";
-    // Settings is a whole page; a chat preview is one pane, audited as check-chat does.
-    const audit = async (label, tags, on = page) => {
-      await settled(on);
-      const builder = new AxeBuilder({ page: on });
-      const { violations } = await (tags ? builder.withTags(tags) : builder).analyze();
-      assert.deepEqual(
-        violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
-        ),
-        [],
-        `${engine} ${appearance} ${label}`,
-      );
-    };
+  const page = await context.newPage();
+  patience(page);
+  uncaught(page, errors);
+  return { context, page };
+}
 
-    await page.goto(`${url}/?preview=settings&theme=system&page=appearance`);
-    const gallery = page.getByTestId("settings-themes");
-    // Loaded: the gallery is disabled until the saved preferences arrive.
+async function audit(page, label, tags) {
+  await settled(page);
+  const builder = new AxeBuilder({ page });
+  const { violations } = await (tags ? builder.withTags(tags) : builder).analyze();
+  assert.deepEqual(
+    violations.map(
+      (violation) =>
+        `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+    ),
+    [],
+    label,
+  );
+}
+
+/** Settings > Appearance, on a computer that is light or dark. */
+async function checkChoice(browser, url, out, engine, computer, errors) {
+  const other = computer === "light" ? "dark" : "light";
+  const { context, page } = await openTab(browser, computer, errors);
+  const what = (said) => `${engine}, a ${computer} computer: ${said}`;
+  try {
+    const pictures = page.getByTestId("settings-appearance");
+    const follow = page.getByTestId("settings-appearance-follow");
+    const radio = (look) => page.getByTestId(`appearance-${look}`).getByRole("radio");
+    // The pictures are disabled until the saved preferences arrive.
     const loaded = () =>
       page.waitForFunction(
-        () => document.querySelector('[data-testid="settings-themes"]')?.disabled === false,
+        () => document.querySelector('[data-testid="settings-appearance"]')?.disabled === false,
       );
-    await loaded();
-    assert.equal(await page.locator("html").getAttribute("data-theme"), appearance);
-    const radio = (name) => gallery.getByRole("radio", { name, exact: true });
-    // The gallery shows a choice once React has rendered it, which can be a frame later.
-    const chosen = (id) =>
-      page.waitForFunction(
-        (want) =>
-          document.querySelector(`[data-testid="settings-themes"] input[value="${want}"]`)
-            ?.checked === true,
-        id,
-      );
-    assert.deepEqual(
-      await gallery.getByRole("radio").evaluateAll((items) => items.map((item) => item.value)),
-      THEMES.map(([id]) => id),
-    );
-    // Each choice is named by its theme alone, never by its mark's "Claude Code, Idle".
-    for (const [id, name] of THEMES) assert.equal(await radio(name).getAttribute("value"), id);
-    // A fresh profile starts on the default, Ghost (owner, 25 November 2026, as Main): the base
-    // palette, saved as "aura", which names no palette of its own.
-    await chosen("aura");
-    assert.equal(await page.locator("html").getAttribute("data-palette"), null);
-    await gallery.scrollIntoViewIfNeeded();
-    await settled(page);
-    await gallery.screenshot({ path: resolve(out, `${engine}-${appearance}-gallery.png`) });
-
-    // The drawn window shows the chosen theme, and the one the pointer rests on while it does.
-    const stage = gallery.locator(".theme-stage");
-    // The stage is drawn a render after the pointer moves, so each name (in the caption under
-    // it) is waited for.
-    const drawn = (name) =>
-      gallery
-        .locator(".theme-preview-caption .theme-stage-name", { hasText: new RegExp(`^${name}$`) })
-        .waitFor();
-    assert.equal(await stage.getAttribute("aria-hidden"), "true");
-    await drawn("Ghost");
-    await gallery.getByTestId("theme-obsidian").hover();
-    await drawn("Obsidian");
-    assert.equal(await palette(), "aura", "looking at a theme does not choose it");
-    await page.mouse.move(0, 0);
-    await drawn("Ghost");
-
-    // A click applies the theme at once, and the page stays accessible in every one.
-    for (const [id] of THEMES) {
-      await gallery.getByTestId(`theme-${id}`).click();
-      await page.waitForFunction(
-        (want) => (document.documentElement.dataset.palette ?? "aura") === want,
-        id,
-      );
-      await chosen(id);
-      await audit(`settings ${id}`);
-      // A classic is worn whole: Gruvbox repaints the terminal, status and every kind of code.
-      if (id === "gruvbox") {
-        const token = (name) =>
-          page.evaluate(
-            (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(),
-            name,
-          );
-        assert.equal(
-          await token("--g-ansi-red"),
-          "#cc241d",
-          `${engine} ${appearance} gruvbox ansi`,
+    /** What the window wears, what is marked and what is saved, once all three say so. */
+    const is = async (look, saved, said) => {
+      try {
+        await page.waitForFunction(
+          ([look, saved]) =>
+            document.documentElement.dataset.theme === look &&
+            document.querySelector(`[data-testid="appearance-${look}"] input`).checked &&
+            document.querySelector('[data-testid="settings-appearance-follow"]').checked ===
+              (saved === "system") &&
+            window.settingsFixture.appearance() === saved,
+          [look, saved],
+          { timeout: 5_000 },
         );
-        assert.equal(await token("--g-code-type"), appearance === "dark" ? "#fabd2f" : "#946010");
-        assert.equal(await token("--g-green"), appearance === "dark" ? "#b8bb26" : "#67630c");
+      } catch {
+        const got = await page.evaluate(() => ({
+          worn: document.documentElement.dataset.theme,
+          marked: document.querySelector('[data-testid="settings-appearance"] input:checked')
+            ?.value,
+          follows: document.querySelector('[data-testid="settings-appearance-follow"]').checked,
+          saved: window.settingsFixture.appearance(),
+        }));
+        assert.fail(`${what(said)}: not ${look} and ${saved} but ${JSON.stringify(got)}`);
       }
-    }
-    await settled(page);
-    await gallery.screenshot({
-      path: resolve(out, `${engine}-${appearance}-gallery-hermes.png`),
-    });
+    };
 
-    // Arrow keys run through the themes, each painting at once with focus kept on it, even
-    // while a slow save is in flight; the last one chosen is the one saved.
-    const saved = () => page.evaluate(() => window.settingsFixture.theme());
-    const focused = (name) => radio(name).evaluate((item) => item === document.activeElement);
-    await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "yes"));
-    await radio("Hermes").focus();
-    for (const [id, name] of [
-      ["oh_my_pi", "oh-my-pi"],
-      ["opencode", "OpenCode"],
-      ["cursor", "Cursor"],
-    ]) {
-      await page.keyboard.press("ArrowLeft");
-      assert.equal(await palette(), id);
-      await chosen(id);
-      assert.equal(await focused(name), true, `focus stays on ${name}`);
-    }
-    await page.waitForFunction(() => window.settingsFixture.theme() === "cursor");
+    // Without a look in its address the preview keeps what is chosen, and starts with the computer's.
+    await page.goto(`${url}/?preview=settings&page=appearance`);
+    await loaded();
+    assert.deepEqual(
+      await pictures.getByRole("radio").evaluateAll((items) => items.map((item) => item.value)),
+      LOOKS,
+      what("two looks, light first"),
+    );
+    for (const [look, name] of [
+      ["light", "Light"],
+      ["dark", "Dark"],
+    ])
+      assert.equal(
+        await pictures.getByRole("radio", { name, exact: true }).getAttribute("value"),
+        look,
+      );
+    await is(computer, "system", "it follows the computer");
+    await audit(page, what("Appearance"));
+
+    // The computer turns, and Ghost with it; then it is told to stay.
+    await page.emulateMedia({ colorScheme: other });
+    await is(other, "system", "the computer turned");
+    await audit(page, what("Appearance after the computer turned"));
+    await page.emulateMedia({ colorScheme: computer });
+    await is(computer, "system", "the computer turned back");
+    await page.getByTestId(`appearance-${computer}`).click();
+    await is(computer, computer, "a press on the look it wears keeps it for good");
+    await page.emulateMedia({ colorScheme: other });
+    await is(computer, computer, "a look that was chosen stays");
+    await page.emulateMedia({ colorScheme: computer });
+
+    // A click applies the look at once, and so does an arrow key, with focus kept on it, even while
+    // a slow save is in flight; the last one chosen is the one saved.
+    await page.getByTestId(`appearance-${other}`).click();
+    await is(other, other, "a click");
     await settled(page);
-    assert.equal(await palette(), "cursor");
-    assert.equal(await focused("Cursor"), true);
+    await page.screenshot({ path: resolve(out, `${engine}-appearance-${other}.png`) });
+    await page.evaluate(() => sessionStorage.setItem("settings-slow-save", "yes"));
+    await radio(other).focus();
+    for (const look of [computer, other, computer]) {
+      // Not round the end: WebKit stops there.
+      await page.keyboard.press(look === "light" ? "ArrowLeft" : "ArrowRight");
+      await page.locator(`html[data-theme="${look}"]`).waitFor({ timeout: 1_000 });
+      assert.equal(
+        await radio(look).evaluate((item) => item === document.activeElement),
+        true,
+        what(`focus stays on ${look}`),
+      );
+    }
+    await is(computer, computer, "the last arrow is what is saved");
     await page.evaluate(() => sessionStorage.removeItem("settings-slow-save"));
 
-    // The choice survives a reload, as the appearance does.
+    // The choice survives a reload.
+    await page.getByTestId(`appearance-${other}`).click();
+    await is(other, other, "a click before a reload");
     await page.reload();
     await loaded();
-    assert.equal(await palette(), "cursor");
-    await chosen("cursor");
+    await is(other, other, "after a reload");
 
-    // A save that fails returns to the saved theme, beside the error.
+    // A save that fails returns to the saved look, beside the error; the next one clears it.
     await page.evaluate(() => sessionStorage.setItem("settings-fail-save", "yes"));
-    await gallery.getByTestId("theme-grok").click();
+    await page.getByTestId(`appearance-${computer}`).click();
     await page.getByRole("alert").filter({ hasText: "Preferences could not be saved" }).waitFor();
-    assert.equal(await palette(), "cursor");
-    await chosen("cursor");
-    assert.equal(await saved(), "cursor");
+    await is(other, other, "a save that failed");
     await page.evaluate(() => sessionStorage.removeItem("settings-fail-save"));
-
-    // Back to Ghost clears the palette and the error.
-    await gallery.getByTestId("theme-aura").click();
-    await page.waitForFunction(() => document.documentElement.dataset.palette === undefined);
-    await chosen("aura");
+    await follow.click();
+    await is(computer, "system", "it follows again");
     await page.getByRole("alert").waitFor({ state: "hidden" });
-    assert.equal(await saved(), "aura");
-
-    // Every theme over the chat's busiest surfaces (a plan to review and an approval), New chat's
-    // stage and Settings > Agents. Each theme gets a fresh page: one page loading every view's
-    // modules from the dev server 80 times ran Chromium out of resources
-    // (net::ERR_INSUFFICIENT_RESOURCES) and drew nothing.
-    await page.close();
-    for (const [id] of THEMES) {
-      const themed = await context.newPage();
-      patience(themed);
-      uncaught(themed, errors);
-      try {
-        for (const [view, ready] of Object.entries(VIEWS)) {
-          await themed.goto(`${url}/?preview=${view}&theme=${appearance}&palette=${id}`);
-          await ready(themed);
-          assert.equal(await palette(themed), id, `${view} paints ${id}`);
-          await audit(`${view} ${id}`, ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"], themed);
-          if (view === "plan" && (id === "claude" || id === "grok"))
-            await themed.screenshot({
-              path: resolve(out, `${engine}-${appearance}-plan-${id}.png`),
-            });
-        }
-      } finally {
-        await themed.close();
-      }
-    }
-    assert.deepEqual(errors, []);
+    await follow.click();
+    await is(computer, computer, "it stops following and keeps what it wears");
   } finally {
     await context.close();
   }
-  if (engine === "chromium" && appearance === "dark") await checkContrast(browser, url, out);
+}
+
+/** The chat's busiest surfaces (a plan and an approval), New chat's stage and Settings > Agents. */
+async function checkSurfaces(browser, url, out, engine, look, errors) {
+  const { context, page } = await openTab(browser, look, errors);
+  try {
+    for (const [view, ready] of Object.entries(VIEWS)) {
+      await page.goto(`${url}/?preview=${view}&theme=${look}`);
+      await ready(page);
+      assert.equal(await page.locator("html").getAttribute("data-theme"), look);
+      // A chat preview is one pane, audited as check-chat does.
+      await audit(page, `${engine} ${look} ${view}`, ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
+      if (view === "plan")
+        await page.screenshot({ path: resolve(out, `${engine}-${look}-plan.png`) });
+    }
+  } finally {
+    await context.close();
+  }
 }
 
 /**
@@ -414,15 +381,14 @@ async function checkContrast(browser, url, out) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const { checkEngines } = await import("./engines.mjs");
-  const out = fileURLToPath(new URL("../../../target/themes-browser/", import.meta.url));
+  const out = fileURLToPath(new URL("../../../target/appearance-browser/", import.meta.url));
   await mkdir(out, { recursive: true });
   for (const [engine, browserType] of checkEngines()) {
     const browser = await browserType.launch();
     try {
-      for (const appearance of ["light", "dark"])
-        await checkThemes(browser, await previewUrl(), out, engine, appearance);
+      await checkAppearance(browser, await previewUrl(), out, engine);
       console.log(
-        `${engine}: the theme gallery, keyboard, persistence and every theme's accessibility passed in both appearances`,
+        `${engine}: the two looks, their choice by hand and by key, and their accessibility passed`,
       );
     } finally {
       await browser.close();

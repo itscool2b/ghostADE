@@ -27,11 +27,7 @@ import { ChatsScreen } from "../components/chat/ChatsScreen";
 import { Dashboard } from "../components/dashboard/Dashboard";
 import { Kept } from "../components/Kept";
 import { SettingsScreen } from "../components/settings/SettingsScreen";
-import {
-  getAppearancePreference,
-  getTextSizePreference,
-  getThemePreference,
-} from "../lib/appearance";
+import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { BrowserStore, browserPanels } from "../lib/browser";
 import { AppStore } from "../lib/chat/appStore";
 import {
@@ -541,7 +537,6 @@ const preferences: SetupSnapshot = {
     step: "project",
     motion: "full",
     appearance: getAppearancePreference(),
-    theme: getThemePreference(),
     text_size: getTextSizePreference(),
     completed: true,
     first_project_id: "cadence",
@@ -554,7 +549,6 @@ const setup: SetupApi = {
   apply: async (revision, action) => {
     if (revision !== preferences.preferences.revision) throw new Error("Setup changed.");
     if (action.type === "appearance") preferences.preferences.appearance = action.value;
-    if (action.type === "theme") preferences.preferences.theme = action.value;
     preferences.preferences.revision += 1;
     return structuredClone(preferences);
   },
@@ -765,7 +759,7 @@ function Film() {
           dashboardOpen={dashboard}
           onDashboard={() => setDashboard((is) => !is)}
           onSettings={() => setSettings({})}
-          onTheme={() => setSettings({ setting: "Theme" })}
+          onAppearance={() => setSettings({ setting: "Light or dark" })}
           onAutomations={() => {}}
           onCustomize={() => {}}
           onDiagnostics={() => {}}

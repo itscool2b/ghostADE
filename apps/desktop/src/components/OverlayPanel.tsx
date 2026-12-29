@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { markEdges } from "../lib/edges";
 import { DialogClose, showDialog, usePlace } from "./chat/Modal";
 import { Notice } from "./settings/SettingsRow";
 import { Hold, useHeld } from "./whole";
@@ -103,7 +104,8 @@ export function OverlayPanel({
   useLayoutEffect(() => {
     const node = dialog.current;
     if (!node) return;
-    if (!node.open) showDialog(node);
+    // The page takes the focus so the arrow keys scroll it: nothing a ring has to say.
+    if (!node.open) showDialog(node, true);
     return () => node.close();
   }, []);
   // The page's own size follows from its parts and from the panel's, and is not watched: the panel
@@ -237,6 +239,9 @@ export function OverlayPanel({
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must take focus.
           tabIndex={0}
           data-autofocus=""
+          onScroll={(event) => {
+            if (event.target === event.currentTarget) markEdges(event.currentTarget, null);
+          }}
           {...page}
           className={page?.className ? `overlay-page ${page.className}` : "overlay-page"}
         >

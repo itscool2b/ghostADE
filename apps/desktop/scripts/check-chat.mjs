@@ -3184,7 +3184,7 @@ async function richAnswer(page, theme) {
     await diagram
       .locator(".node rect")
       .evaluateAll((all) => [...new Set(all.map((box) => box.getAttribute("rx")))]),
-    ["8px"],
+    ["10px"],
   );
   await diagram.getByRole("button", { name: "Code", exact: true }).click();
   assert.match(await diagram.locator("pre code").textContent(), /flowchart LR/);

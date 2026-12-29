@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import AxeBuilder, { settled } from "./audit.mjs";
+import { checkAppearance } from "./check-appearance.mjs";
 import { checkAutomaticCheckpoints } from "./check-automatic-checkpoints.mjs";
 import { checkFactorySettings } from "./check-factory-settings.mjs";
 import { checkGitReview } from "./check-git-review.mjs";
@@ -18,7 +19,6 @@ import { checkSettingsNavigation } from "./check-settings-navigation.mjs";
 import { checkSetupRecovery } from "./check-setup-recovery.mjs";
 import { checkSteering } from "./check-steering.mjs";
 import { checkTerminalSettings } from "./check-terminal-settings.mjs";
-import { checkThemes } from "./check-themes.mjs";
 import { checkWorktreeSetup } from "./check-worktree-setup.mjs";
 import { choose, chosen, labels } from "./choose.mjs";
 import { checkEngines, engineList } from "./engines.mjs";
@@ -27,16 +27,16 @@ import { previewServer } from "./preview-server.mjs";
 import { uncaught } from "./uncaught.mjs";
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// `[server URL] [--engines chromium,webkit] [--part 1|2|3|4]`: each engine and each part is a check of
-// its own in browser-checks.mjs, so that several machines can share them. Parts 2 and 4 are the themes
-// in light and in dark, longer with every theme added; part 3 is Remote access and Software Factory;
-// part 1 is everything else. Without `--part`, all four run.
+// `[server URL] [--engines chromium,webkit] [--part 1|2|3]`: each engine and each part is a check of
+// its own in browser-checks.mjs, so that several machines can share them. Part 2 is Appearance and the
+// two looks; part 3 is Remote access and Software Factory; part 1 is everything else. Without
+// `--part`, all three run.
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { engines: { type: "string", default: engineList() }, part: { type: "string" } },
 });
-if (values.part !== undefined && !["1", "2", "3", "4"].includes(values.part))
-  throw new Error(`--part is 1, 2, 3 or 4, not ${values.part}`);
+if (values.part !== undefined && !["1", "2", "3"].includes(values.part))
+  throw new Error(`--part is 1, 2 or 3, not ${values.part}`);
 const runs = (part) => values.part === undefined || values.part === part;
 const launchers = checkEngines().filter(([engine]) => values.engines.split(",").includes(engine));
 assert.ok(launchers.length > 0, `No supported engine in --engines ${values.engines}`);
@@ -437,20 +437,14 @@ try {
           `${engine}: settings persistence failures, focus, accessibility and explicit updater actions passed`,
         );
       }
+      if (runs("2")) {
+        await timed("Appearance", () => checkAppearance(browser, url, out, engine));
+        console.log(`${engine}: Appearance and both looks passed`);
+      }
       if (runs("3")) {
         await timed("Remote access", () => checkRemote(browser, url, out, engine));
         await timed("Software Factory", () => checkFactorySettings(browser, url, out, engine));
         console.log(`${engine}: Remote access and Software Factory passed`);
-      }
-      for (const [part, appearance] of [
-        ["2", "light"],
-        ["4", "dark"],
-      ]) {
-        if (!runs(part)) continue;
-        await timed(`themes in ${appearance}`, () =>
-          checkThemes(browser, url, out, engine, appearance),
-        );
-        console.log(`${engine}: every theme in ${appearance} passed`);
       }
       console.log(`${engine}: seconds: ${seconds.join(", ")}`);
     } finally {

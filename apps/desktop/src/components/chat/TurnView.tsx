@@ -159,7 +159,7 @@ export const TurnView = memo(function TurnView({
       data-testid={part === undefined || part === 0 ? "segment" : "segment-part"}
       data-part={part ?? "whole"}
       data-item={selected?.kind}
-      data-in-group={suppressByline ? "" : undefined}
+      data-in-group={suppressByline ? (bareTool ? "only" : "step") : undefined}
       data-test-kind={segment.turnId === null ? "outside" : "turn"}
       data-test-turn-id={segment.turnId ?? ""}
       data-test-segment-key={segment.key}

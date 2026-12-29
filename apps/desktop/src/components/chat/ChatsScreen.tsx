@@ -242,7 +242,7 @@ export function ChatsScreen({
   onAutomations,
   onSettings,
   onRemote,
-  onTheme,
+  onAppearance,
   onFactorySettings,
   remote = remoteApi,
   onCustomize,
@@ -276,8 +276,8 @@ export function ChatsScreen({
   readonly onSettings?: () => void;
   /** Opens Settings on Remote access: its light at the sidebar's foot, and the palette. */
   readonly onRemote?: () => void;
-  /** Opens Settings on the themes, from the palette. */
-  readonly onTheme?: () => void;
+  /** Opens Settings on light or dark, from the palette. */
+  readonly onAppearance?: () => void;
   /** Opens Settings > Software Factory, where its rules for each kind of work are. */
   readonly onFactorySettings?: () => void;
   /** What Remote access's light reads: this computer's own state, never the relay. */
@@ -905,13 +905,13 @@ export function ChatsScreen({
                   },
                 ]
               : []),
-            ...(onTheme
+            ...(onAppearance
               ? [
                   {
-                    id: "theme",
-                    title: "Change theme",
-                    detail: "Ghost's colorways, Gruvbox and the agents' themes",
-                    run: onTheme,
+                    id: "appearance",
+                    title: "Change the appearance",
+                    detail: "Light, dark, or the same as your computer",
+                    run: onAppearance,
                   },
                 ]
               : []),

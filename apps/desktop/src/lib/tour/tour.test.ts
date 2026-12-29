@@ -157,7 +157,6 @@ describe("saving what the tour showed", () => {
       step: "project",
       motion: "full",
       appearance: "system",
-      theme: "claude",
       text_size: "compact",
       completed: true,
       first_project_id: null,

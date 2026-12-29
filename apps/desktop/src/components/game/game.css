@@ -57,7 +57,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-surface-1);
   box-shadow: 0 0 0 1px var(--g-glass-rim);
   cursor: default;
@@ -89,9 +89,7 @@
   padding: var(--g-space-4) var(--g-space-12);
   border-radius: var(--g-radius-pill);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-ui);
@@ -168,9 +166,8 @@
 /* What to type or press, set apart and easy to select. */
 .game-code {
   padding: 1px var(--g-space-4);
-  border-radius: var(--g-radius-4);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-6);
+  background-color: var(--g-glass-control);
   color: var(--g-fg-1);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
@@ -200,11 +197,9 @@
   display: flex;
   flex-direction: column;
   max-height: min(70%, 420px);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -295,7 +290,7 @@ button.game-log-where:hover {
 }
 
 button.game-log-where:focus-visible {
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
 }
@@ -303,9 +298,8 @@ button.game-log-where:focus-visible {
 .game-log-lines {
   margin: 0;
   padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
   color: var(--g-fg-2);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
@@ -341,7 +335,7 @@ button.game-log-where:focus-visible {
   box-sizing: border-box;
   min-width: 6px;
   min-height: 6px;
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   box-shadow:
     0 0 0 1.5px var(--g-volt),
     0 0 0 3px var(--g-scrim);
@@ -361,9 +355,7 @@ button.game-log-where:focus-visible {
   overflow: hidden;
   border-radius: var(--g-radius-pill);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-1);
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);
@@ -490,7 +482,7 @@ button.game-log-where:focus-visible {
 }
 
 .game-tune-slider:focus-visible {
-  border-radius: var(--g-radius-4);
+  border-radius: var(--g-radius-6);
   outline: 2px solid var(--g-focus);
   outline-offset: 2px;
 }
@@ -591,8 +583,7 @@ button.game-log-where:focus-visible {
   padding: 0 var(--g-space-12);
   border: 0;
   border-radius: var(--g-radius-pill);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-glass-control);
   color: var(--g-fg-1);
   font: inherit;
   font-size: var(--g-text-ui);
@@ -603,8 +594,9 @@ button.game-log-where:focus-visible {
 }
 
 .game-assets-find:focus-visible {
-  outline: 2px solid var(--g-focus);
-  outline-offset: 1px;
+  outline: 1px solid var(--g-focus);
+  outline-offset: -1px;
+  background-color: var(--g-glass-layer);
 }
 
 .game-assets-scroll {
@@ -634,7 +626,7 @@ button.game-log-where:focus-visible {
   width: 100%;
   padding: var(--g-space-6);
   border: 0;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background: none;
   color: var(--g-fg-2);
   font: inherit;
@@ -658,9 +650,8 @@ button.game-log-where:focus-visible {
   justify-content: center;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
   color: var(--g-fg-3);
 }
 
@@ -712,11 +703,9 @@ button.game-log-where:focus-visible {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--ui-menu-fill);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
@@ -738,9 +727,8 @@ button.game-log-where:focus-visible {
   min-height: 0;
   margin: var(--g-space-4) var(--g-space-12) 0;
   overflow: hidden;
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
 }
 
 .game-asset-picture {
@@ -797,8 +785,8 @@ button.game-log-where:focus-visible {
   padding: 0 var(--g-space-6);
   border: 0;
   border-radius: var(--g-radius-6);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  background-color: var(--g-glass-layer);
+  box-shadow: inset 0 0 0 1px var(--g-glass-rim-strong);
   color: var(--g-fg-1);
   font: inherit;
   font-variant-numeric: tabular-nums;
@@ -818,9 +806,8 @@ button.game-log-where:focus-visible {
   min-height: 0;
   margin: var(--g-space-4) var(--g-space-12) 0;
   overflow: hidden;
-  border-radius: var(--g-radius-8);
-  background-color: var(--g-surface-1);
-  box-shadow: inset 0 0 0 1px var(--g-glass-rim);
+  border-radius: var(--g-radius-10);
+  background-color: var(--g-card);
 }
 
 .game-asset-model > canvas {

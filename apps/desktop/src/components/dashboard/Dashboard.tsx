@@ -275,6 +275,7 @@ export function Dashboard({
                       key={chat.id}
                       className="dashboard-card"
                       data-lane={lane}
+                      data-wrong={lane === "attention" && !chat.needs_attention ? "" : undefined}
                       data-testid="dashboard-card"
                       data-test-chat-id={chat.id}
                       {...cardMotion(reduced)}
@@ -320,11 +321,8 @@ export function Dashboard({
   );
 }
 
-function markState(chat: ChatSummary, lane: Lane) {
-  if (lane === "attention") return chat.needs_attention ? "waiting" : "error";
-  if (lane === "working") return "tool";
-  return chat.status === "ready" ? "done" : "idle";
-}
+/** Lanes whose title says it: a card in one repeats nothing (a screen reader still hears it). */
+const SAID: Partial<Record<Lane, string>> = { working: "Working", finished: "Finished its turn" };
 
 function DashboardCard({
   chat,
@@ -361,13 +359,14 @@ function DashboardCard({
   readonly onClear: () => void;
 }) {
   const title = chat.title ?? "New chat";
+  const said = line === SAID[lane] && !stoppingAgent;
   const tasks = orderedTasks(processes?.tasks ?? []).filter((task) => task.status === "running");
   const rows = (processes?.agents ?? []).flatMap((agent) => listTree(agent.processes));
   const memory = rows.reduce((sum, { row }) => sum + (row.memory_bytes ?? 0), 0);
   return (
     <>
       <div className="dashboard-card-head">
-        <AgentMark agent={chat.agent_id} size={28} state={markState(chat, lane)} label={line} />
+        <AgentMark agent={chat.agent_id} size={28} label={chat.agent_name} />
         <div className="dashboard-card-text">
           <h4 className="dashboard-card-title">
             <button
@@ -382,44 +381,43 @@ function DashboardCard({
           <p className="dashboard-card-meta">
             {chat.agent_name} · {place}
           </p>
-        </div>
-      </div>
-      <div className="dashboard-card-foot">
-        <p className="dashboard-card-state" data-testid="dashboard-card-state">
-          <span className="dashboard-card-line">{line}</span>
-          {lane === "working" ? null : (
-            <span className="dashboard-card-time">
-              <span className="dashboard-card-dot">
-                {" "}
-                <span className="sr-only">·</span>{" "}
-              </span>
-              <span>{ago(chat.updated_at, now)}</span>
+          <p className="dashboard-card-state" data-testid="dashboard-card-state">
+            <span className={said ? "sr-only" : "dashboard-card-line"}>
+              {stoppingAgent ? "Stopping" : line}
             </span>
-          )}
-        </p>
+            {lane === "working" ? null : (
+              <span className="dashboard-card-time">
+                <span className={said ? "sr-only" : "dashboard-card-dot"}>
+                  {" "}
+                  <span className="sr-only">·</span>{" "}
+                </span>
+                <span>{ago(chat.updated_at, now)}</span>
+              </span>
+            )}
+          </p>
+        </div>
         {holdsAgent ? (
           <button
             type="button"
-            className="g-button g-button-ghost g-button-24 dashboard-card-action"
+            className="g-button g-button-ghost g-button-icon g-button-24 dashboard-card-action"
             data-testid="dashboard-card-stop"
             aria-label={`Stop the agent in ${title}`}
             title="Stop this chat's agent"
             disabled={stoppingAgent}
             onClick={onStopAgent}
           >
-            <Square size={9} fill="currentColor" strokeWidth={0} aria-hidden="true" />{" "}
-            {stoppingAgent ? "Stopping…" : "Stop"}
+            <Square size={10} fill="currentColor" strokeWidth={0} aria-hidden="true" />
           </button>
         ) : (
           <button
             type="button"
-            className="g-button g-button-ghost g-button-24 dashboard-card-action"
+            className="g-button g-button-ghost g-button-icon g-button-24 dashboard-card-action"
             data-testid="dashboard-card-clear"
             aria-label={`Clear ${title} from the Dashboard`}
             title="Take this card off the Dashboard until the chat is used again"
             onClick={onClear}
           >
-            <X size={12} aria-hidden="true" /> Clear
+            <X size={14} aria-hidden="true" />
           </button>
         )}
       </div>

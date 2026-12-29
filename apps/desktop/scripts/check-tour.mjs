@@ -587,7 +587,7 @@ async function rules(browser, label) {
     const reasons = window.tourFixture.notToured;
     const controls = [
       ...document.querySelectorAll(
-        ".chat-nav-actions > button, .chat-section-label button, .chat-sidebar-toggle, " +
+        ".chat-nav-actions button, .chat-section-label button, .chat-sidebar-toggle, " +
           ".chat-project-heading > button, .chat-see-all, " +
           ".chat-sidebar-footer button, .chat-sidebar-footer summary, " +
           ".chat-header-controls > *",

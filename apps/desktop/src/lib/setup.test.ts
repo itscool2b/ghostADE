@@ -17,12 +17,18 @@ vi.mock("./turn", () => ({
 }));
 // Two frames, or the timer that stands in for them, in one tick.
 vi.mock("./ready", () => ({ afterPaint: () => Promise.resolve() }));
+// A page that can wear a look: without one there is none to ask for.
+vi.stubGlobal("document", { documentElement: { dataset: {}, style: {} } });
+vi.stubGlobal("window", {
+  location: { search: "" },
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+});
 
-import { getThemePreference, returnToLook, setLook } from "./appearance";
+import { getAppearancePreference, returnToLook, setLook } from "./appearance";
 import { newest, type SetupApi, saveChange, setupApi } from "./setup";
 
 const saved = (appearance: string) => ({
-  preferences: { revision: 1, appearance, theme: "aura", general: {} },
+  preferences: { revision: 1, appearance, general: {} },
 });
 const told = () => invoke.mock.calls.filter(([command]) => command === "look_settled").length;
 const due = () => new Promise((later) => setTimeout(later, 0));
@@ -38,7 +44,7 @@ afterEach(() => {
 });
 
 describe("saving one change", () => {
-  const action: SetupAction = { type: "theme", value: "aura" };
+  const action: SetupAction = { type: "motion", value: "full" };
   /** A profile somebody else changes `races` times between the reading and the saving. */
   const profile = (races: number) => {
     let revision = 7;
@@ -149,7 +155,7 @@ describe("the window following its page", () => {
       return saved("light");
     });
     // Settings and setup paint a choice, then save it.
-    void setLook("light", "aura");
+    void setLook("light");
     const save = setupApi.apply(1, light);
     await due();
     expect(told()).toBe(0);
@@ -166,7 +172,7 @@ describe("the window following its page", () => {
 
   it("is not told of a dark look, where it goes first", async () => {
     invoke.mockImplementation(async () => saved("dark"));
-    void setLook("dark", "aura");
+    void setLook("dark");
     await setupApi.apply(1, { type: "appearance", value: "dark" });
     for (const covers of turns) covers();
     await due();
@@ -185,12 +191,12 @@ describe("the window following its page", () => {
         });
       return null;
     });
-    void setLook("dark", "void");
-    returnToLook("light", "aura");
+    void setLook("dark");
+    returnToLook("light");
     for (const covers of turns) covers();
     await due();
-    expect(getThemePreference()).toBe("aura");
-    expect(order[0]).toBe("look_coming light aura");
+    expect(getAppearancePreference()).toBe("light");
+    expect(order[0]).toBe("look_coming light");
     // The page covers the window already, and the window waits for it only from now on.
     const before = told();
     answer();
@@ -199,11 +205,11 @@ describe("the window following its page", () => {
     expect(order.at(-1)).toBe("look_settled");
     // A dark one is worn at once.
     order.length = 0;
-    returnToLook("dark", "aura");
+    returnToLook("dark");
     for (const covers of turns) covers();
     answer();
     await due();
-    expect(order).toEqual(["look_coming dark aura"]);
+    expect(order).toEqual(["look_coming dark"]);
   });
 
   it("costs the choice nothing when it cannot be told", async () => {
@@ -223,14 +229,14 @@ describe("a choice on its way to the disk", () => {
   it("is left alone by an answer that brings nothing new", async () => {
     invoke.mockImplementation(async () => saved("light"));
     await setupApi.apply(1, { type: "appearance", value: "light" });
-    void setLook("dark", "void");
+    void setLook("dark");
     await setupApi.snapshot();
-    expect(getThemePreference()).toBe("void");
+    expect(getAppearancePreference()).toBe("dark");
     // Something has been saved since: that is what counts.
     const later = saved("light");
     later.preferences.revision = 2;
     invoke.mockImplementation(async () => later);
     await setupApi.snapshot();
-    expect(getThemePreference()).toBe("aura");
+    expect(getAppearancePreference()).toBe("light");
   });
 });

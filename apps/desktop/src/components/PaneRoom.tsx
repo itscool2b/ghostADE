@@ -27,15 +27,11 @@ const MOVES = {
     ".new-chat",
     ".launch-art-ghost",
     ".chat-sidebar-toggle",
-    ".chat-sidebar-footer-logo",
-    ":is(.chat-nav-create, .chat-nav-action) > svg",
-  ],
-  follows: [
-    ".chat-header-controls",
-    ".chat-find",
     ".chat-nav-search",
-    ".chat-sidebar-footer-actions",
+    ".chat-sidebar-footer-logo",
+    ".chat-nav-action > svg",
   ],
+  follows: [".chat-header-controls", ".chat-find", ".chat-sidebar-footer-actions"],
   right: [".changes-panel", ".ui-pane:not(.browser-panel)"],
   below: [".terminal-panel"],
   fades: [
@@ -43,8 +39,7 @@ const MOVES = {
     ".chat-rail",
     ".chat-project-scroll",
     ".chat-sidebar-search",
-    ".chat-nav-actions > .chat-keys",
-    ":is(.chat-nav-create, .chat-nav-action) > span",
+    ".chat-nav-action > span",
   ],
 } as const;
 

@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { getResolvedAppearance, type ResolvedAppearance, subscribeAppearance } from "./appearance";
 import { askAgain, letBe } from "./askAgain";
 import { turnEscape } from "./chat/turnEscape";
 import { keep } from "./same";
@@ -32,6 +33,11 @@ const followVisibility = (changed: () => void): (() => void) => {
 };
 const pageShown = (): boolean =>
   typeof document === "undefined" || document.visibilityState !== "hidden";
+
+/** The look the page wears: the one that was chosen, or the computer's while Ghost follows it. */
+export function useResolvedAppearance(): ResolvedAppearance {
+  return useSyncExternalStore(subscribeAppearance, getResolvedAppearance, getResolvedAppearance);
+}
 
 /** Whether the window is on screen. A start at sign-in keeps it hidden until it is opened. */
 export function usePageVisible(): boolean {

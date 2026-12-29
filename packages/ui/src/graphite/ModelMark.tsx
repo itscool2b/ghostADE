@@ -14,7 +14,7 @@ export interface ModelMarkProps {
 
 /**
  * The mark of the company whose model is working (modelMakers.ts), on the same tile as the agent
- * marks, so a vendor mark keeps its clear space and its own colours in both themes. Decorative:
+ * marks, so a vendor mark keeps its clear space and its own colours in light and in dark. Decorative:
  * the agent's name or the model's sits beside it. Without a known maker it is the agent's mark.
  */
 export function ModelMark({ model, agent, size = 16, className }: ModelMarkProps) {
@@ -31,7 +31,7 @@ export function ModelMark({ model, agent, size = 16, className }: ModelMarkProps
       style={{
         width: `${box}px`,
         height: `${box}px`,
-        borderRadius: `${Math.max(3, Math.round(box * 0.22))}px`,
+        borderRadius: "22%",
       }}
     >
       <LogoDrawing logo={maker.logo} size={logoSide(box)} className="g-agent-mark-logo" />

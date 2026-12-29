@@ -11,7 +11,6 @@ const base: SetupPreferences = {
   step: "project",
   motion: "full",
   appearance: "system",
-  theme: "claude",
   text_size: "compact",
   completed: true,
   first_project_id: null,
@@ -24,9 +23,9 @@ const base: SetupPreferences = {
   },
 };
 
-/** The theme a page of Settings would draw. */
+/** The text size a page of Settings would draw. */
 function Shown({ api }: { readonly api: SetupApi }) {
-  return usePreferences(api).shown?.theme ?? "nothing yet";
+  return usePreferences(api).shown?.text_size ?? "nothing yet";
 }
 
 describe("Settings starts from what the window has already read", () => {
@@ -37,7 +36,7 @@ describe("Settings starts from what the window has already read", () => {
   const snapshot: SetupSnapshot = { cold_start: false, notice: null, preferences: base };
 
   it("shows its switches as they are saved from the first frame", () => {
-    expect(first({ last: () => snapshot })).toBe("claude");
+    expect(first({ last: () => snapshot })).toBe("compact");
   });
   it("waits for the first answer where there is none to start from", () => {
     expect(first({ last: () => null })).toBe("nothing yet");
@@ -65,7 +64,6 @@ describe("a waiting preference shows as the backend will save it", () => {
   it("applies every Settings change and leaves the saved object untouched", () => {
     const changed = [
       { type: "appearance", value: "dark" },
-      { type: "theme", value: "codex" },
       { type: "motion", value: "reduced" },
       { type: "text_size", value: "comfortable" },
       { type: "default_autonomy", value: "ask" },
@@ -86,7 +84,6 @@ describe("a waiting preference shows as the backend will save it", () => {
     const shown = changed.reduce(withAction, base);
     expect(shown).toMatchObject({
       appearance: "dark",
-      theme: "codex",
       motion: "reduced",
       text_size: "comfortable",
     });
@@ -107,7 +104,7 @@ describe("a waiting preference shows as the backend will save it", () => {
       terminal_opens: false,
     });
     expect(base.general.browser_passwords).toBe(true);
-    expect(base.theme).toBe("claude");
+    expect(base.appearance).toBe("system");
   });
 });
 
@@ -119,8 +116,13 @@ describe("Settings' search", () => {
     for (const entry of SETTINGS_INDEX) expect(pages).toContain(entry.page);
   });
   it("finds a setting by its name, other words for it, or its page", () => {
-    expect(searchSettings("theme")[0]).toMatchObject({ page: "appearance", title: "Theme" });
-    expect(searchSettings("dark")[0]).toMatchObject({ page: "appearance", title: "Mode" });
+    // Whoever looks for a theme or a color finds light and dark.
+    for (const word of ["theme", "dark", "white", "color"])
+      expect(searchSettings(word)[0]).toMatchObject({
+        page: "appearance",
+        title: "Light or dark",
+      });
+    expect(searchSettings("system")[0]).toMatchObject({ title: "Follow my computer" });
     expect(searchSettings("mcp")[0]).toMatchObject({ page: "plugins" });
     expect(searchSettings("worked for")[0]).toMatchObject({ title: "Keep steps open" });
     // A title that names it comes first; where new chats open is found by its other words too.

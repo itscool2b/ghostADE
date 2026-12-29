@@ -403,7 +403,7 @@ export function App({
             onAgents={() => openSettings("agents")}
             onAutomations={() => openSettings("remote", { setting: "New automation" })}
             onRemote={() => openSettings("remote")}
-            onTheme={() => openSettings("appearance", { setting: "Theme" })}
+            onAppearance={() => openSettings("appearance", { setting: "Light or dark" })}
             onFactorySettings={() => openSettings("factory")}
             dashboardOpen={dashboardOpen}
             onDashboard={() => setDashboardOpen((open) => !open)}

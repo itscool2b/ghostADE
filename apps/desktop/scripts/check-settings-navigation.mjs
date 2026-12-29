@@ -222,7 +222,7 @@ async function foundRowStays(page, url) {
   for (const [id, title] of [
     ["voice", "Voice"],
     ["chats", "Auto-delete"],
-    ["appearance", "Theme"],
+    ["appearance", "Follow my computer"],
     ["instructions", "Copy into new worktree chats"],
     ["remote", "Automations"],
     ["remote", "New automation"],

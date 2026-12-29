@@ -333,11 +333,12 @@ export function Lines({ widths, at }: { readonly widths: readonly number[]; read
 export function NavRow({
   icon: Icon,
   hand,
+  on = false,
   end,
   children,
-}: Part & { readonly icon: LucideIcon; readonly end?: ReactNode }) {
+}: Part & { readonly icon: LucideIcon; readonly on?: boolean; readonly end?: ReactNode }) {
   return (
-    <span className="chat-nav-action" data-hand={hand}>
+    <span className="chat-nav-action" aria-current={on ? "page" : undefined} data-hand={hand}>
       <Icon size={16} />
       <span>{children}</span>
       {end}
@@ -368,27 +369,9 @@ export function ProjectRow({
   );
 }
 
-/**
- * A project's chats, on the stem under its folder. `missing` of them are not there (yet, or any
- * more), and the stem ends that much higher.
- */
-export function Chats({
-  missing = 0,
-  late = 0,
-  children,
-}: {
-  readonly missing?: number;
-  readonly late?: number;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div
-      className="chat-chats scene-chats"
-      style={{ "--missing": missing, "--late": late } as CSSProperties}
-    >
-      {children}
-    </div>
-  );
+/** A project's chats, under its folder's name. */
+export function Chats({ children }: { readonly children: ReactNode }) {
+  return <div className="chat-chats">{children}</div>;
 }
 
 /** A chat in the sidebar: the app's own row. */

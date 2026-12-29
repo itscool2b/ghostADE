@@ -84,7 +84,6 @@
   gap: 0;
   border-radius: var(--g-radius-10);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .folder-resolver-roots > li {
@@ -151,7 +150,7 @@
 .folder-resolver > section > ul {
   display: block;
   padding-left: var(--g-space-20);
-  list-style: square;
+  list-style: disc;
 }
 
 .folder-resolver > section > ul > li {

@@ -48,7 +48,7 @@ function tokenMs(element: Element, name: string): number {
 
 /**
  * The working line (docs/design/visual-language.md): one quiet line at the tail of a running turn.
- * The mark of the company whose model is working breathes in the gutter (owner, 3 November 2026;
+ * The mark of the company whose model is working breathes at its head (owner, 3 November 2026;
  * never a glow, never dimmed), and a playful verb stands in for the agent's reasoning, swapping every 2.5 to 3.5 seconds with a soft
  * crossfade while a sheen passes over it. The elapsed time follows the verb in metadata type and
  * glides, by transform alone, when a new verb is wider or narrower. Screen readers hear "<agent>
@@ -158,7 +158,7 @@ export function WorkingLine({
     >
       {/* One text node, so the live region reads as one sentence. */}
       <span className="sr-only" role="status">{`${agentName} is working`}</span>
-      <span className="chat-gutter" aria-hidden="true">
+      <span className="chat-lead" aria-hidden="true">
         <ModelMark model={model} agent={agentId} size={16} className="chat-working-mark" />
       </span>
       <span ref={words} className="chat-working-words" aria-hidden="true">
@@ -231,7 +231,7 @@ export function NowLine({
 }) {
   return (
     <div className="chat-now" data-state={state} role="status">
-      <span className="chat-gutter">
+      <span className="chat-lead">
         <AgentMark
           agent={agentId}
           state={state}

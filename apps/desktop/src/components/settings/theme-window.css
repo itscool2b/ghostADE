@@ -1,6 +1,6 @@
 /*
- * A small drawing of the window in a theme (ThemeWindow.tsx): Settings' pictures, setup's and the
- * tour's. Painted from that theme's own tokens (--swatch-*) and sized as a share of itself.
+ * A small drawing of the window in light or in dark (ThemeWindow.tsx): Settings' pictures, setup's
+ * and the tour's. Painted from that look's own tokens (--swatch-*) and sized as a share of itself.
  */
 .theme-window {
   position: relative;
@@ -18,16 +18,6 @@
   flex-direction: column;
   gap: 3.4cqw;
   width: 20%;
-}
-
-/* An agent's mark at the sidebar's head, and its rows a step lower to make room. */
-.theme-window-mark {
-  display: flex;
-  margin-bottom: 1cqw;
-}
-
-.theme-window:has(.theme-window-mark) .theme-window-side {
-  top: 7%;
 }
 
 .theme-window-row {
@@ -137,7 +127,7 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--swatch-fg) 12%, transparent);
 }
 
-/* A theme's colour where the app has it: the caret, the send button, the sent message. */
+/* The ghost's blue where the app has it: the caret and the send button. */
 .theme-window-caret {
   width: 0.9cqw;
   height: 46%;

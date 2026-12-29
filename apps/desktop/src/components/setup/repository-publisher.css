@@ -56,7 +56,7 @@
 
 .repository-publisher ul {
   padding-left: var(--g-space-20);
-  list-style: square;
+  list-style: disc;
 }
 
 .repository-publisher li::marker {

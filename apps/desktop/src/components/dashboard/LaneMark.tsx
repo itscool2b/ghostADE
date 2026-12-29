@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 
 /**
  * Beside a lane's title, what the lane is about (the Dashboard's board and Software Factory's): the
- * working loader while agents work there, a dot in the theme's mark while something wants the
+ * working loader while agents work there, a blue dot while something wants the
  * person, a quiet dot for what waits, or a check for what is done.
  */
 export function LaneMark({

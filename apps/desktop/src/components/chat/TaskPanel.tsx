@@ -15,6 +15,7 @@ import {
   toolUsesLabel,
 } from "../../lib/chat/tasks";
 import type { ToolDisplayStatus } from "../../lib/chat/transcript";
+import { markEdges } from "../../lib/edges";
 import { useClock } from "../../lib/hooks";
 import { steady } from "../../lib/steady";
 import { Answer } from "../Markdown";
@@ -218,6 +219,7 @@ export const TaskPanel = steady(function TaskPanel({
         className="changes-panel-scroll task-panel-scroll"
         onScroll={(event) => {
           const node = event.currentTarget;
+          markEdges(node, null);
           following.current =
             node.scrollHeight - node.scrollTop - node.clientHeight <= FOLLOW_SLACK;
         }}
@@ -330,7 +332,7 @@ function StepRow({
       data-test-status={display}
       title={step.title}
     >
-      <span className="chat-gutter">
+      <span className="chat-lead">
         {display === "failed" ? (
           <StatusDot tone="red" />
         ) : display === "stopped" ? (

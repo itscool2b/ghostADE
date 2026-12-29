@@ -142,6 +142,36 @@ describe("the permission card", () => {
     );
   });
 
+  it("says a command once: in the title that has all of it, or in a row of its own", () => {
+    const rows = (html: string) => html.match(/<dt>command<\/dt>/g)?.length ?? 0;
+    const alone = permission({
+      title: "Run `npm test`",
+      raw_input: { command: "npm test" },
+      locations: [],
+    });
+    const open = permissionCard(alone);
+    expect(open).toContain("Run <code>npm test</code>");
+    expect(open).not.toContain('data-testid="permission-input"');
+    // What else it holds still stands under it.
+    const more = permissionCard(
+      permission({ title: "Run `npm test`", raw_input: { command: "npm test", timeout: 60 } }),
+    );
+    expect(more).toContain('<dt>timeout</dt><dd class="ui-mono">60</dd>');
+    expect(rows(more)).toBe(0);
+    // A title that says less than the command, or something else of it, leaves the row.
+    for (const title of ["Run `npm test` twice", "Run the tests", "npm test --all"])
+      expect(rows(permissionCard(permission({ title, raw_input: { command: "npm test" } })))).toBe(
+        1,
+      );
+    // Answered, its line opens to the whole title, however little room the line has.
+    const answered = permissionCard({
+      ...alone,
+      resolution: { decision: { type: "selected", option_id: "allow" }, by: "user" },
+    });
+    expect(answered).toContain('data-testid="permission-toggle"');
+    expect(answered).toContain('<p class="chat-block-title">Run <code>npm test</code></p>');
+  });
+
   it("shows all of a long input: folded, with a button that says how much there is", () => {
     const command = Array.from({ length: 40 }, (_, at) => `echo ${at}`).join("\n");
     const html = permissionCard(

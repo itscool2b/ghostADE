@@ -80,6 +80,22 @@ import { fileURLToPath } from "node:url";
  */
 export const ALLOWLIST = [
   {
+    file: "chat.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-accent-line)",
+    reason:
+      "Find's own mark: the sheet lies over the found words in a WebKit without highlights, so they have to be read through it.",
+  },
+  {
+    file: "components/browser/browser.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-accent-line)",
+    reason: "What Annotate picked in the page: its pane of light, which the page is seen through.",
+  },
+  {
+    file: "components/game/game.css",
+    fragment: "background-color: color-mix(in srgb, var(--g-volt)",
+    reason: "What a pick would take in the game: a pane of light over it, as in the browser.",
+  },
+  {
     file: "components/chat/canvas.css",
     fragment: "font-size: var(--canvas-editor-size)",
     reason:
@@ -219,18 +235,9 @@ export const ALLOWLIST = [
   },
   {
     file: "shell.css",
-    fragment: ".chat-main:has(.changes-panel) .chat-conversation",
-    reason: "The chat beside its changes is one pane in two pieces: .chat-main draws their edge.",
-  },
-  {
-    file: "shell.css",
-    fragment: ".chat-main:has(.ui-pane:not([data-full])) .chat-conversation",
-    reason: "The chat beside a tool's pane is one pane in two pieces: .chat-main draws their edge.",
-  },
-  {
-    file: "shell.css",
-    fragment: ".chat-nav-create",
-    reason: "New chat is a .g-button, whose clear border high contrast draws.",
+    fragment: ".chat-main:is(:has(.changes-panel), :has(.ui-pane:not([data-full])))",
+    reason:
+      "The line is a pane's edge, not a ring: beside another pane it is drawn round the chat alone, by .chat-view::before.",
   },
   {
     file: "styles/chat-images.css",
@@ -241,11 +248,6 @@ export const ALLOWLIST = [
     file: "motion.css",
     fragment: ".ui-pulse::after",
     reason: "Never drawn: the dot stands still, so the ring round it stays clear.",
-  },
-  {
-    file: "packages/ui/src/graphite/graphite.css",
-    fragment: ".g-dialog",
-    reason: "Its ::after lies over everything in it and wears the line.",
   },
   {
     file: "packages/ui/src/graphite/graphite.css",
@@ -282,16 +284,6 @@ export const ALLOWLIST = [
     reason:
       "The light that walks round a loader: what failed has stopped, and has a mark of its own.",
   },
-  {
-    file: "components/settings/settings.css",
-    fragment: ".theme-stage-pane",
-    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
-  },
-  {
-    file: "components/settings/settings.css",
-    fragment: ".theme-stage-box",
-    reason: "A part of the drawn window, which keeps its own colours in high contrast.",
-  },
 ];
 
 const SPACING = /^(?:margin|padding)(?:-[a-z-]+)?$|^(?:row-|column-)?gap$/;
@@ -304,7 +296,6 @@ const WEIGHTS = new Set(["inherit"]);
 /** The files that define the palette and the shadows: raw values belong here and nowhere else. */
 export const TOKEN_FILES = new Set([
   "packages/ui/src/graphite/tokens.css",
-  "packages/ui/src/graphite/themes.css",
   "apps/desktop/src/ui-tokens.css",
 ]);
 
@@ -313,6 +304,16 @@ const COLOUR_PROPERTY =
   /^(?:color|background(?:-color)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?(?:-color)?|outline(?:-color)?|fill|stroke|caret-color|accent-color|text-decoration(?:-color)?|column-rule(?:-color)?|box-shadow|text-shadow)$/;
 const NAMED_COLOUR =
   /(?<![\w-])(?:white|black|red|green|blue|gray|grey|silver|orange|yellow|purple|pink|navy|teal)(?![\w-])/i;
+/**
+ * A mix that holds one of the tokens with a hue: the ghost's blue, or what says how something
+ * stands. As a ground it is the pale tint the app was full of until Ghost had two looks and plain
+ * greys (owner, 28 December 2026).
+ */
+const TINTED =
+  /color-mix\((?:[^()]|\([^()]*\))*var\(--g-(?:ghost|accent|volt|focus|heat|green|red|warning)(?:-[a-z]+)?\)/i;
+const GROUND = /^background(?:-color|-image)?$/;
+/** Corners in per cent: a circle, and an app's own mark, which keeps its shape at any size. */
+const ROUND = new Set([22, 50]);
 const SHADOW_TOKEN = /^var\(--(?:g-shadow[\w-]*|ui-[\w-]*shadow[\w-]*)\)$/;
 const CONTROL_HEIGHT =
   /^(?:var\(--g-(?:control-sm|control|control-lg|row|button-h)\)|auto|none|inherit|0|100%|fit-content)$/;
@@ -598,6 +599,10 @@ function themeProblems(property, value, selector) {
     NAMED_COLOUR.test(bare)
   )
     problems.push("named colour; use a --g-* colour token");
+  if (GROUND.test(property) && TINTED.test(value))
+    problems.push(
+      "a tinted ground; a fill is a plain grey (var(--g-card), var(--g-glass-control), var(--g-chosen)), and a colour stands by itself: a dot, a word, a line",
+    );
   if (property === "box-shadow") {
     for (const layer of splitTop(value)) {
       if (/^(?:none|inherit|initial|unset)$/.test(layer) || SHADOW_TOKEN.test(layer)) continue;
@@ -806,6 +811,10 @@ function problemsIn(property, value) {
     for (const [, number, unit] of bare.matchAll(LENGTH)) {
       if (Number(number) === 0) continue;
       problems.push(`${number}${unit} radius; use a --g-radius-* token`);
+    }
+    for (const [, number] of bare.matchAll(/(?<![\w-])(\d*\.?\d+)%/g)) {
+      if (Number(number) === 0 || ROUND.has(Number(number))) continue;
+      problems.push(`${number}% radius; use a --g-radius-* token, or 50% for a circle`);
     }
   }
   if (property === "font-size" && !/^(?:inherit|var\(--g-[\w-]+\))$/.test(value.trim())) {
@@ -1249,7 +1258,7 @@ const DRAWN = new Set([
 /** A layer of a shadow that is an edge: a ring, or a line along one side. */
 const EDGE = /^(?:inset )?(?:0 0 0 [\d.]+px|(?:0 -?[\d.]+px|-?[\d.]+px 0)(?: 0){0,2}) (?!-?[\d.])/;
 /** An edge in the colour behind the part only cuts it out, a highlight is none, a pane has its line. */
-const NO_EDGE = /var\(--(?:g-(?:window|bg|glass-highlight)|ui-pane-(?:fill|rim[\w-]*))\)/;
+const NO_EDGE = /var\(--(?:g-(?:window|bg)|ui-pane-(?:fill|rim[\w-]*))\)/;
 /** The inks and the tones, which high contrast takes from an element's fill (tokens.css, its end). */
 const INKED =
   /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--g-(?:fg-\d|volt|green|warning|red)\)\s*(?:;|$)/;

@@ -14,7 +14,7 @@ let drawn = false;
  * Ctrl+N open the composer as before, and the ghost flies up into New chat's own (flyGhost in
  * ChatsScreen.tsx). Straight after setup it waits until setup's own ghost has gone home.
  *
- * Its eyes are cut through to the pane, so it is right in every theme and both appearances.
+ * Its eyes are cut through to the pane, so it is right in light and in dark.
  */
 export function LaunchArt({
   quiet = false,

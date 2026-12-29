@@ -41,7 +41,6 @@
   flex-direction: column;
   border-radius: var(--g-radius-10);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .workspace-removal-list > li {

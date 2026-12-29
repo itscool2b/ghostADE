@@ -57,6 +57,7 @@ import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
 import { keepLooking, type Looking } from "../../lib/keepLooking";
+import { lookColor } from "../../lib/lookColor";
 import { steady } from "../../lib/steady";
 import { BrowserDrawing } from "../art/Drawings";
 import { closePopover, Popover } from "../chat/Popover";
@@ -106,18 +107,6 @@ function rememberMediaNotice(notice: string): void {
   } catch {
     // A blocked storage says it again next time.
   }
-}
-
-/** A colour from the theme as `rgb()`, for the page's highlight and the annotation's outline. */
-function themeColor(token: string, fallback: string): string {
-  if (typeof document === "undefined") return fallback;
-  const probe = document.createElement("span");
-  probe.style.color = `var(${token})`;
-  probe.style.display = "none";
-  document.body.append(probe);
-  const value = getComputedStyle(probe).color;
-  probe.remove();
-  return /^rgba?\(/.test(value) ? value : fallback;
 }
 
 interface Notice {
@@ -434,14 +423,7 @@ export const BrowserPanel = steady(function BrowserPanel({
       setNoteError(null);
       setFrozen(false);
       releasePicture();
-      store.api
-        .annotate(
-          tab.id,
-          !annotating,
-          themeColor("--g-volt", "rgb(59, 130, 246)"),
-          themeColor("--g-bg", "rgb(255, 255, 255)"),
-        )
-        .catch(fail);
+      store.api.annotate(tab.id, !annotating, lookColor("volt"), lookColor("bg")).catch(fail);
     },
     [tab, live, annotating, store, fail, releasePicture],
   );
@@ -617,12 +599,7 @@ export const BrowserPanel = steady(function BrowserPanel({
       const image =
         target.images === false
           ? null
-          : await annotationImage(
-              current,
-              themeColor("--g-volt", "rgb(59, 130, 246)"),
-              2048,
-              themeColor("--g-bg", "rgb(255, 255, 255)"),
-            );
+          : await annotationImage(current, lookColor("volt"), 2048, lookColor("bg"));
       const selection = {
         label: selectionLabel(current),
         details: annotationText("", current, image !== null),

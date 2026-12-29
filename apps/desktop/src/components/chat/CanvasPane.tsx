@@ -176,7 +176,7 @@ function storage(): Storage | null {
   }
 }
 
-/** One drawing element in the theme's colours. */
+/** One drawing element in the look's colours. */
 function Shape({ element, selected }: { readonly element: Element; readonly selected: boolean }) {
   const colour = `var(${INK_TOKENS[element.ink]})`;
   const common = { "data-id": element.id, "data-selected": selected ? "" : undefined };
@@ -995,7 +995,7 @@ export function CanvasPane({
         data-panning={space || gesture?.kind === "pan" ? "" : undefined}
       >
         <div className="canvas-toolbar" role="toolbar" aria-label="Canvas tools">
-          <fieldset className="g-segmented g-segmented-quiet canvas-group" aria-label="Tool">
+          <fieldset className="g-segmented canvas-group" aria-label="Tool">
             {TOOLS.map((item) => (
               <button
                 key={item.id}
@@ -1025,7 +1025,7 @@ export function CanvasPane({
               />
             ))}
           </fieldset>
-          <fieldset className="g-segmented g-segmented-quiet canvas-group" aria-label="Line width">
+          <fieldset className="g-segmented canvas-group" aria-label="Line width">
             {WIDTHS.map((value) => (
               <button
                 key={value}

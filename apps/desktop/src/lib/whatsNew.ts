@@ -1,4 +1,4 @@
-import { commands, type ThemePreference, type WhatsNewStatus } from "../bindings";
+import { commands, type WhatsNewStatus } from "../bindings";
 import { BEFORE_WHATS_NEW } from "./whatsNewBefore";
 import built from "./whatsNewData";
 
@@ -36,11 +36,14 @@ export interface WhatsNewData {
 export const SHOWN = 12;
 
 /**
- * The version that gave Ghost the look it has (owner, 23 December 2026). The card that brings a
- * copy to it, from whatever version before, shows that look and offers it to people on another
- * theme, and offers the new tour (components/whatsNew/NewLook.tsx).
+ * The version that gave Ghost the look it has: white or near black and plain greys, and no other
+ * theme (owner, 29 December 2026). The card that brings a copy to it, from whatever version before,
+ * shows that look (components/whatsNew/NewLook.tsx).
  */
-export const NEW_LOOK = "0.30.0";
+export const NEW_LOOK = "0.31.0";
+
+/** The version that gave Ghost the tour it has: the card offers it to a copy from before that. */
+export const NEW_TOUR = "0.30.0";
 
 /** What the card shows. */
 export interface WhatsNew {
@@ -52,11 +55,10 @@ export interface WhatsNew {
   readonly changes: readonly WhatsNewChange[];
   /** How many more new changes there are than it lists. */
   readonly more: number;
-  /**
-   * There when this update brought Ghost's look (`NEW_LOOK`): the theme it took the profile off,
-   * for the few that had the default before it.
-   */
-  readonly look: { readonly movedFrom: ThemePreference | null } | null;
+  /** This update brought Ghost's look (`NEW_LOOK`). */
+  readonly look: boolean;
+  /** This update brought the tour (`NEW_TOUR`). */
+  readonly tour: boolean;
 }
 
 type Reply<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
@@ -102,16 +104,15 @@ export function whatsNewFor(
   const fresh = new Set(data.known.filter((pull) => !seen.has(pull)));
   const changes = data.changes.filter((change) => fresh.has(change.pull)).slice(0, SHOWN);
   if (changes.length === 0) return null;
+  const brings = (version: string) =>
+    !olderThan(status.current, version) && (record === null || olderThan(record.version, version));
   return {
     version: status.current,
     from: record !== null && record.version !== status.current ? record.version : null,
     changes,
     more: fresh.size - changes.length,
-    look:
-      !olderThan(status.current, NEW_LOOK) &&
-      (record === null || olderThan(record.version, NEW_LOOK))
-        ? { movedFrom: status.moved_from }
-        : null,
+    look: brings(NEW_LOOK),
+    tour: brings(NEW_TOUR),
   };
 }
 

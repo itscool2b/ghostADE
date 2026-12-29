@@ -862,13 +862,13 @@ impl AppBackend {
     }
 }
 
-/// The open profile's theme and appearance, by their saved names, for a paired page to wear.
+/// Light, dark or the computer's own, as the open profile has it, for a paired page to wear.
 fn look(state: &AppState) -> Option<ghost_remote::Look> {
     let preferences = state.setup_service()?.preferences().ok()?;
-    let name = |value: serde_json::Value| value.as_str().map(str::to_owned);
+    let appearance = serde_json::to_value(preferences.appearance).ok()?;
     Some(ghost_remote::Look {
-        theme: name(serde_json::to_value(preferences.theme).ok()?)?,
-        appearance: name(serde_json::to_value(preferences.appearance).ok()?)?,
+        theme: ghost_remote::THEME.to_owned(),
+        appearance: appearance.as_str()?.to_owned(),
     })
 }
 

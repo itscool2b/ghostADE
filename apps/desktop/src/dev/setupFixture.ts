@@ -4,11 +4,7 @@
  */
 import type { GeneralPreferences, SetupSnapshot } from "../bindings";
 import { withAction } from "../components/settings/preferences";
-import {
-  getAppearancePreference,
-  getTextSizePreference,
-  getThemePreference,
-} from "../lib/appearance";
+import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { DEFAULT_GENERAL, type SetupApi } from "../lib/setup";
 
 export function createSetupFixture(): SetupApi & { readonly general: () => GeneralPreferences } {
@@ -20,7 +16,6 @@ export function createSetupFixture(): SetupApi & { readonly general: () => Gener
       step: "motion",
       motion: "full",
       appearance: getAppearancePreference(),
-      theme: getThemePreference(),
       text_size: getTextSizePreference(),
       completed: true,
       first_project_id: null,

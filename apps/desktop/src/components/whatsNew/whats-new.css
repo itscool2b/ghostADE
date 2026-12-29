@@ -60,11 +60,9 @@
   box-sizing: border-box;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-18);
+  border-radius: var(--g-radius-20);
   background-color: var(--g-glass-pop);
-  box-shadow:
-    var(--g-shadow-pop),
-    inset 0 0 0 1px var(--g-glass-rim);
+  box-shadow: var(--g-shadow-pop);
   animation: whats-new-in var(--g-dur-land) var(--g-ease-expo) both;
 }
 
@@ -158,40 +156,6 @@
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---------------------------------------------------------------------------- the look */
-
-/* What the look changed for this profile, in two lines, and the one press that settles it. */
-.whats-new-look {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--g-space-16);
-  margin: 0 var(--g-space-12) var(--g-space-16);
-  padding: var(--g-space-8) var(--g-space-12);
-  border-radius: var(--g-radius-14);
-  background-color: var(--g-chosen);
-}
-
-.whats-new-look > p {
-  display: grid;
-  margin: 0;
-  color: var(--g-fg-2);
-  font-size: var(--g-text-ui);
-  line-height: var(--g-leading-ui);
-  text-wrap: pretty;
-}
-
-/* On the wash its button is a sheet of the card. */
-.whats-new-look > .g-button:not(:hover, :active) {
-  background-color: var(--g-glass-pop);
-}
-
-.whats-new-look-name {
-  color: var(--g-fg-1);
-  font-weight: var(--g-weight-medium);
 }
 
 /* ---------------------------------------------------------------------------- changes */

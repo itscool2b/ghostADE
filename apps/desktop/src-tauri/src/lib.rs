@@ -56,6 +56,7 @@ pub mod legal_check;
 pub mod login_start;
 pub mod memory_commands;
 pub mod mobile;
+pub mod native_colors;
 pub mod native_shell;
 #[cfg(any(windows, test))]
 mod old_installers;
@@ -81,7 +82,6 @@ pub mod state;
 mod sync;
 pub mod terminal;
 pub mod terminal_font;
-pub mod theme_colors;
 pub mod uninstall;
 pub mod updater;
 pub mod usage_count;

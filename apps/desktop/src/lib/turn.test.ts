@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ResolvedAppearance } from "./appearance";
 import { turnKind, turnReach } from "./turn";
-
-const look = (appearance: string, theme = "aura") => ({ appearance, theme });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -10,19 +9,13 @@ afterEach(() => {
 
 describe("how one look gives way to the next", () => {
   it("keeps the opaque look on top, so nothing shows through a dark window on glass", () => {
-    expect(turnKind(look("dark"), look("light"), true)).toBe("grow");
-    expect(turnKind(look("light"), look("dark"), true)).toBe("shrink");
-    expect(turnKind(look("light"), look("dark"), false)).toBe("shrink");
-  });
-
-  it("lets a theme grow over another where it covers it, and fades it over glass", () => {
-    expect(turnKind(look("light"), look("light", "claude"), true)).toBe("grow");
-    expect(turnKind(look("dark"), look("dark", "claude"), false)).toBe("grow");
-    expect(turnKind(look("dark"), look("dark", "claude"), true)).toBe("fade");
+    expect(turnKind("dark", "light")).toBe("grow");
+    expect(turnKind("light", "dark")).toBe("shrink");
   });
 
   it("does nothing when the look stays", () => {
-    expect(turnKind(look("dark"), look("dark"), false)).toBeNull();
+    expect(turnKind("dark", "dark")).toBeNull();
+    expect(turnKind("light", "light")).toBeNull();
   });
 
   it("reaches the furthest corner from wherever the hand is", () => {
@@ -121,7 +114,7 @@ describe("the window turning", () => {
   it("changes at once when nobody has just pressed anything", async () => {
     const { turn, root } = await page();
     const change = vi.fn();
-    turn(look("light"), change);
+    turn("light", change);
     expect(change).toHaveBeenCalledTimes(1);
     expect(root.dataset.turn).toBeUndefined();
   });
@@ -133,7 +126,7 @@ describe("the window turning", () => {
       else Object.assign(document, { visibilityState: where });
       press();
       const change = vi.fn();
-      void turn(look("light"), change);
+      void turn("light", change);
       expect(change).toHaveBeenCalledTimes(1);
       expect(root.dataset.turn).toBeUndefined();
     }
@@ -144,24 +137,24 @@ describe("the window turning", () => {
     const change = () => {
       root.dataset.theme = "light";
     };
-    const shown = turn(look("light"), change);
+    const shown = turn("light", change);
     // The page has taken the look while everything stood still.
     expect(drawn).toEqual([{ theme: "light", glass: "none", turning: "" }]);
     expect(await settled(shown)).toBe(true);
     expect(root.dataset).toEqual({ theme: "light", glass: "none" });
     // The same look once more, as a save's answer brings it, is no change.
-    void turn(look("light"), change);
+    void turn("light", change);
     expect(root.dataset).toEqual({ theme: "light", glass: "none" });
     expect(drawn).toHaveLength(1);
   });
 
   it("leaves the stillness to a turn that begins right after such a change", async () => {
     const { turn, press, shoot, finish, root } = await page();
-    void turn(look("light"), () => {
+    void turn("light", () => {
       root.dataset.theme = "light";
     });
     press();
-    const turned = turn(look("dark"), () => {
+    const turned = turn("dark", () => {
       root.dataset.theme = "dark";
     });
     shoot();
@@ -176,7 +169,7 @@ describe("the window turning", () => {
     const { turn, press } = await page({ ink: "0ms" });
     press();
     const change = vi.fn();
-    turn(look("light"), change);
+    turn("light", change);
     expect(change).toHaveBeenCalledTimes(1);
   });
 
@@ -184,7 +177,7 @@ describe("the window turning", () => {
     const { turn, press, shoot, finish, root } = await page();
     press();
     const change = vi.fn();
-    turn(look("light"), change);
+    turn("light", change);
     // The webview takes its picture of the old look first.
     expect(change).not.toHaveBeenCalled();
     expect(root.dataset.turn).toBe("grow");
@@ -204,7 +197,7 @@ describe("the window turning", () => {
   it("takes its circle along, which would cut a picture out of the next turn", async () => {
     const { turn, press, shoot, finish, root, cancel } = await page();
     press();
-    const turned = turn(look("light"), () => {});
+    const turned = turn("light", () => {});
     shoot();
     await vi.waitFor(() => expect(root.animate).toHaveBeenCalledTimes(1));
     expect(cancel).not.toHaveBeenCalled();
@@ -237,7 +230,7 @@ describe("the window turning", () => {
       const { first, ready } = windowBehind();
       press();
       const change = vi.fn();
-      const turned = turn(look("dark"), change, first);
+      const turned = turn("dark", change, first);
       // The window hears of it at once, not after the picture of the old look.
       expect(first).toHaveBeenCalledTimes(1);
       shoot();
@@ -245,7 +238,7 @@ describe("the window turning", () => {
       expect(change).not.toHaveBeenCalled();
       // Whoever chooses again meanwhile gets that.
       const again = vi.fn();
-      void turn(look("dark", "claude"), again, first);
+      void turn("dark", again, first);
       expect(first).toHaveBeenCalledTimes(1);
       ready();
       await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(1));
@@ -257,7 +250,7 @@ describe("the window turning", () => {
   });
 
   it("asks nothing of the window where a dark page has nothing of it to show, or it is dark", async () => {
-    const asked = async (glass: string, from: string, to: ReturnType<typeof look>, by = true) => {
+    const asked = async (glass: string, from: string, to: ResolvedAppearance, by = true) => {
       const { turn, press, shoot, root } = await page({ glass });
       root.dataset.theme = from;
       const { first } = windowBehind();
@@ -268,11 +261,11 @@ describe("the window turning", () => {
       expect(change).toHaveBeenCalledTimes(1);
       return first.mock.calls.length;
     };
-    expect(await asked("none", "light", look("dark"))).toBe(0);
-    expect(await asked("mica", "dark", look("dark", "claude"))).toBe(0);
-    expect(await asked("mica", "dark", look("light"))).toBe(0);
+    expect(await asked("none", "light", "dark")).toBe(0);
+    expect(await asked("mica", "dark", "dark")).toBe(0);
+    expect(await asked("mica", "dark", "light")).toBe(0);
     // Nobody has just pressed anything: the window has gone before, as a profile opens.
-    expect(await asked("mica", "light", look("dark"), false)).toBe(0);
+    expect(await asked("mica", "light", "dark", false)).toBe(0);
   });
 
   it("keeps the glass behind a dark page until the light covers it, then lets the window follow", async () => {
@@ -281,7 +274,7 @@ describe("the window turning", () => {
     try {
       press();
       let mayFollow = false;
-      void turn(look("light"), () => {}).then(() => {
+      void turn("light", () => {}).then(() => {
         mayFollow = true;
       });
       // The old picture is still to be taken, with the page's own ground in it.
@@ -315,40 +308,17 @@ describe("the window turning", () => {
     }
   });
 
-  it("lets the window follow one light theme to another as it comes to the window's edge", async () => {
-    const { turn, press, shoot, root } = await page({ glass: "mica" });
-    root.dataset.theme = "light";
-    vi.useFakeTimers();
-    try {
-      press();
-      let mayFollow = false;
-      void turn(look("light", "claude"), () => {}).then(() => {
-        mayFollow = true;
-      });
-      shoot();
-      await vi.advanceTimersByTimeAsync(300);
-      expect(mayFollow).toBe(false);
-      await vi.advanceTimersByTimeAsync(60);
-      expect(mayFollow).toBe(true);
-      // Both lie on a ground of their own.
-      expect(root.dataset.turnGlass).toBeUndefined();
-      expect(root.style.setProperty).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("leaves nothing of a turn that a second choice cuts short", async () => {
     const { turn, press, shoot, root } = await page({ glass: "mica" });
     vi.useFakeTimers();
     try {
       press();
-      void turn(look("light"), () => {
+      void turn("light", () => {
         root.dataset.theme = "light";
       });
       shoot();
       await vi.advanceTimersByTimeAsync(100);
-      void turn(look("dark"), () => {
+      void turn("dark", () => {
         root.dataset.theme = "dark";
       });
       await vi.advanceTimersByTimeAsync(1000);
@@ -383,7 +353,7 @@ describe("the window turning", () => {
     vi.stubGlobal("MouseEvent", Click);
     const turning = await page();
     turning.press();
-    void turning.turn(look("light"), () => {});
+    void turning.turn("light", () => {});
     turning.shoot();
     const at = vi.mocked(document.elementFromPoint);
     at.mockReturnValue(under as unknown as Element);
@@ -452,7 +422,7 @@ describe("the window turning", () => {
   it("leaves a press alone that met the page itself, or that no turn was in the way of", async () => {
     const { turn, press, shoot, click, root, skipTransition } = await page();
     press();
-    void turn(look("light"), () => {});
+    void turn("light", () => {});
     shoot();
     const button = control();
     vi.mocked(document.elementFromPoint).mockReturnValue(button as unknown as Element);
@@ -472,8 +442,8 @@ describe("the window turning", () => {
     const { turn, press, shoot } = await page();
     press();
     const [first, last] = [vi.fn(), vi.fn()];
-    turn(look("light"), first);
-    turn(look("light", "claude"), last);
+    turn("light", first);
+    turn("light", last);
     shoot();
     expect(first).not.toHaveBeenCalled();
     expect(last).toHaveBeenCalledTimes(1);
@@ -482,29 +452,29 @@ describe("the window turning", () => {
   it("shows a second choice at once while the window still turns to the first", async () => {
     const { turn, press, shoot, root, skipTransition } = await page();
     press();
-    turn(look("light"), () => {
+    turn("light", () => {
       root.dataset.theme = "light";
     });
     shoot();
     const change = vi.fn();
-    turn(look("dark"), change);
+    turn("dark", change);
     expect(skipTransition).toHaveBeenCalledTimes(1);
     expect(change).toHaveBeenCalledTimes(1);
   });
 
   it("says when the look covers the window: at once, or as the turn to it ends", async () => {
     const { turn, press, shoot, finish, root } = await page();
-    expect(await settled(turn(look("light"), () => {}))).toBe(true);
+    expect(await settled(turn("light", () => {}))).toBe(true);
     press();
-    const turned = turn(look("light"), () => {
+    const turned = turn("light", () => {
       root.dataset.theme = "light";
     });
     // The save's answer paints the look again while the window still turns to it.
-    const waiting = turn(look("light"), () => {
+    const waiting = turn("light", () => {
       root.dataset.theme = "light";
     });
     shoot();
-    const again = turn(look("light"), () => {});
+    const again = turn("light", () => {});
     expect(await settled(turned)).toBe(false);
     expect(await settled(waiting)).toBe(false);
     expect(await settled(again)).toBe(false);
@@ -515,17 +485,17 @@ describe("the window turning", () => {
     // The next turn is its own.
     expect(root.dataset.turn).toBeUndefined();
     press();
-    expect(await settled(turn(look("dark"), () => {}))).toBe(false);
+    expect(await settled(turn("dark", () => {}))).toBe(false);
   });
 
   it("has nobody wait for a turn that a second choice cut short", async () => {
     const { turn, press, shoot, root } = await page();
     press();
-    const first = turn(look("light"), () => {
+    const first = turn("light", () => {
       root.dataset.theme = "light";
     });
     shoot();
-    const second = turn(look("dark"), () => {
+    const second = turn("dark", () => {
       root.dataset.theme = "dark";
     });
     expect(await settled(first)).toBe(true);

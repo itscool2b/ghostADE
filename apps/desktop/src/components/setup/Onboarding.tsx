@@ -41,7 +41,7 @@ import type {
   SetupSnapshot,
   SetupStep,
 } from "../../bindings";
-import { getThemePreference, returnToLook, setLook } from "../../lib/appearance";
+import { type ResolvedAppearance, returnToLook, setLook } from "../../lib/appearance";
 import { realAgents } from "../../lib/chat/agentLineup";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
@@ -434,19 +434,19 @@ export function Onboarding({
       const value = await api.apply(latest.current.preferences.revision, action);
       keep(value);
       // The answer paints what was saved; a look chosen since then stays.
-      if (wanted.current) setLook(wanted.current.look, value.preferences.theme);
+      if (wanted.current) setLook(wanted.current.look);
     });
     queue.current = next.catch(() => {});
     return next;
   };
   /** The look shows at once, the window turning to it from the hand, and is saved behind it. */
-  const choose = (value: AppearancePreference) => {
+  const choose = (value: ResolvedAppearance) => {
     if (!latest.current) return;
     const choice = { look: value };
     wanted.current = choice;
     setChosenLook(value);
     setError(null);
-    setLook(value, latest.current.preferences.theme);
+    setLook(value);
     ghost.current?.cheer();
     // One chosen since then stays, and says for itself how its own save went.
     const answered = () => {
@@ -459,7 +459,7 @@ export function Onboarding({
       if (!answered()) return;
       setError(errorMessage(reason));
       const before = latest.current?.preferences;
-      if (before) returnToLook(before.appearance, before.theme);
+      if (before) returnToLook(before.appearance);
     });
   };
   /** Change pages only after the profile has acknowledged the new step. */
@@ -688,7 +688,6 @@ export function Onboarding({
             <div className="setup-looks">
               <AppearanceModes
                 value={look ?? saved?.preferences.appearance ?? "system"}
-                theme={saved?.preferences.theme ?? getThemePreference()}
                 disabled={!saved}
                 onChange={choose}
               />

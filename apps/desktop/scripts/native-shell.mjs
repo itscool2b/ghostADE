@@ -33,7 +33,6 @@ export function shell({
       step: completed ? "project" : "welcome",
       motion: "full",
       appearance: "light",
-      theme: "aura",
       text_size: "default",
       completed,
       first_project_id: null,
@@ -112,7 +111,7 @@ export function shell({
       saved = { ...saved, ...change(action), revision: saved.revision + 1 };
       return setup();
     },
-    whats_new_status: () => ({ current: "0.30.0", seen: record, moved_from: null }),
+    whats_new_status: () => ({ current: "0.30.0", seen: record }),
     whats_new_seen: () => null,
     launch_cache: () => ({ chats: null, workspace: null }),
     agents_list: () => [demo],

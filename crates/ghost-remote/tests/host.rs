@@ -595,7 +595,7 @@ impl Backend for App {
 
     fn look(&self) -> Option<Look> {
         Some(Look {
-            theme: "claude".into(),
+            theme: ghost_remote::THEME.into(),
             appearance: "dark".into(),
         })
     }
@@ -1701,7 +1701,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
         ready,
         json!({
             "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],
-            "look": { "theme": "claude", "appearance": "dark" },
+            "look": { "theme": "aura", "appearance": "dark" },
         })
     );
     // A pairing link opens nothing but pairing.
@@ -4372,7 +4372,7 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
         json!({
             "ev": "ready", "host_name": "Studio", "paired": false,
             "features": APP_FEATURES,
-            "look": { "theme": "claude", "appearance": "dark" },
+            "look": { "theme": "aura", "appearance": "dark" },
             "site": "https://auracode.test",
             // This relay never said it sends notifications.
             "notifications": false,

@@ -28,7 +28,7 @@
   transform-origin: center;
 }
 
-/* Joined: one solid line in the theme's own colour. */
+/* Joined: one solid blue line. */
 .setup-map-line {
   stroke: var(--g-accent-line);
   stroke-dasharray: 1;
@@ -72,17 +72,16 @@
   transform: translate(-50%, -50%);
 }
 
-/* A tile is a mark as its maker shows it, standing a little off the stage. */
+/* A tile is a mark as its maker shows it, on the stage itself. */
 .setup-map-mark {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
   border-radius: 22%;
-  box-shadow: var(--g-shadow-inline);
   color: var(--g-fg-1);
-  /* A mark without a plate of its own stands on the card's ground, not on the stage's. */
-  --g-surface-3: var(--g-card);
+  /* A mark without a plate of its own stands on what is raised, not on the stage's ground. */
+  --g-surface-3: var(--g-glass-pop);
   transition:
     transform var(--g-dur-spring) var(--g-ease-bounce),
     opacity var(--g-dur-fast) var(--g-ease);
@@ -90,8 +89,7 @@
 }
 
 .setup-map-tile:is([data-group="phone"], [data-group="project"]) > .setup-map-mark {
-  background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card), var(--g-shadow-inline);
+  background-color: var(--g-glass-pop);
 }
 
 .setup-map-tile[data-hinted] > .setup-map-mark {

@@ -20,6 +20,7 @@ import type { ChatState, ChatStore } from "../../lib/chat/chatStore";
 import { autonomyLabel, costLabel, levelName, tokensLabel } from "../../lib/chat/present";
 import type { ComposerTransport } from "../../lib/composer";
 import { composerDraft } from "../../lib/composerDraft";
+import { markEdges } from "../../lib/edges";
 import { errorMessage } from "../../lib/errors";
 import { agentVersion, formatDuration } from "../../lib/format";
 import { useLasting } from "../../lib/hooks";
@@ -46,7 +47,10 @@ export function ContextContents({
   if (tab === "Session") return <Session state={state} agent={agent} accounts={accounts} />;
   const plan = state.transcript.segments.findLast((segment) => segment.plan?.length)?.plan;
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       {plan ? (
         <>
           <p className="context-plan-count">
@@ -186,7 +190,10 @@ function Files({ state, api }: { readonly state: ChatState; readonly api?: Compo
     </button>
   );
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       <label className="context-file-search">
         <Search size={14} aria-hidden="true" />
         <input
@@ -470,7 +477,10 @@ function Session({
     ],
   ];
   return (
-    <div className="context-panel-content">
+    <div
+      className="context-panel-content"
+      onScroll={(event) => markEdges(event.currentTarget, null)}
+    >
       <dl className="context-properties">
         <div>
           <dt>Agent</dt>

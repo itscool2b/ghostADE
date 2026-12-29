@@ -147,14 +147,15 @@ describe("Settings' General defaults", () => {
       expect(general).toContain(`aria-label="${name}"`);
     expect(appearance).toContain('name="settings-appearance"');
     // Light or dark are pictures named under them; motion and text size stay segments.
-    for (const value of ["System", "Light", "Dark"])
+    for (const value of ["Light", "Dark"])
       expect(appearance).toContain(`<span class="g-choice-name">${value}</span>`);
+    expect(appearance).toContain('aria-label="Follow my computer"');
     for (const value of ["Compact", "Comfortable"])
       expect(appearance).toContain(`/>${value}</label>`);
-    // Three sections, in order: a heading each.
+    // Two sections, in order: a heading each.
     expect(
       [...appearance.matchAll(/class="g-section-title"[^>]*>([^<]+)</g)].map((m) => m[1]),
-    ).toEqual(["Mode", "Theme", "Motion and text"]);
+    ).toEqual(["Light or dark", "Motion and text"]);
     for (const name of ["Keep steps open", "Automatic checkpoints", "Auto-archive", "Auto-delete"])
       expect(chats).toContain(`aria-label="${name}"`);
     expect(chats).toContain("folds its work under Worked for");
@@ -171,7 +172,6 @@ describe("Settings' General defaults", () => {
         step: "project",
         motion: "full",
         appearance: "system",
-        theme: "claude",
         text_size: "compact",
         completed: true,
         first_project_id: null,
@@ -204,7 +204,6 @@ describe("Settings' General defaults", () => {
         step: "project",
         motion: "full",
         appearance: "system",
-        theme: "claude",
         text_size: "compact",
         completed: true,
         first_project_id: null,

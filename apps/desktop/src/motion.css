@@ -144,20 +144,14 @@
   background: var(--ui-window-tint);
 }
 
-:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-old(root),
-:root:is([data-turn="grow"], [data-turn="shrink"])::view-transition-new(root) {
+:root[data-turn]::view-transition-old(root),
+:root[data-turn]::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
 :root[data-turn="shrink"]::view-transition-old(root) {
   z-index: 1;
-}
-
-:root[data-turn="fade"]::view-transition-old(root),
-:root[data-turn="fade"]::view-transition-new(root) {
-  animation-duration: var(--g-dur-dissolve);
-  animation-timing-function: var(--g-ease);
 }
 
 :root[data-turn] :is(.launch-art-ghost, .new-chat-ghost) {

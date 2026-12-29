@@ -22,6 +22,7 @@ import {
 import { hasProcess } from "../../lib/chat/transcript";
 import { useTurnChoices } from "../../lib/chat/turnChoices";
 import type { ComposerTransport } from "../../lib/composer";
+import { markEdges } from "../../lib/edges";
 import { errorMessage } from "../../lib/errors";
 import { useLasting } from "../../lib/hooks";
 import { keep } from "../../lib/same";
@@ -532,7 +533,10 @@ export const ChangesPanel = steady(function ChangesPanel({
                 ))}
               </Select>
             </label>
-            <div className="changes-panel-scroll">
+            <div
+              className="changes-panel-scroll"
+              onScroll={(event) => markEdges(event.currentTarget, null)}
+            >
               {busy && !snapshot ? (
                 <p className="changes-empty g-slow" role="status">
                   Reading changes…

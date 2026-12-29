@@ -26,6 +26,7 @@ import type {
 } from "../../bindings";
 import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
+import { markEdges } from "../../lib/edges";
 import { memberWords } from "../../lib/factory";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
 import { steady } from "../../lib/steady";
@@ -194,7 +195,7 @@ function Reveal({
     const [view, target] = [list.current, part.current];
     if (!thing || !view || !target) return;
     const place = target.offsetTop - (target.offsetParent === view ? 0 : view.offsetTop);
-    view.scrollTop = place - Number.parseFloat(getComputedStyle(view).paddingTop);
+    view.scrollTop = place - Number.parseFloat(getComputedStyle(view).scrollPaddingTop);
   }, [list, part, thing]);
   return null;
 }
@@ -468,25 +469,10 @@ export const ChatList = steady(function ChatList({
   return (
     <nav aria-label="Chats" className="chat-navigation" data-testid="chat-list">
       <div className="chat-nav-actions">
+        {/* In the window's band, beside the fold button; folded, the first of the rail's column. */}
         <button
           type="button"
-          className="g-button chat-nav-shortcut chat-nav-create"
-          data-testid="new-chat-button"
-          data-tour="new-chat"
-          aria-label="New chat"
-          aria-current={composing ? "page" : undefined}
-          aria-keyshortcuts="Control+N Meta+N"
-          data-tip={`New chat (${commandKey()} N)`}
-          onClick={onNewChat}
-        >
-          <SquarePen size={16} />
-          <span>New chat</span>
-        </button>
-        {/* This hint is separate from the button's spoken and voice-control name. */}
-        <Keys keys={[commandKey(), "N"]} />
-        <button
-          type="button"
-          className="g-button g-button-outline g-button-icon chat-nav-shortcut chat-nav-search"
+          className="g-button g-button-ghost g-button-icon g-button-28 chat-nav-search"
           data-tour="search"
           aria-label="Search"
           aria-keyshortcuts="Control+K Meta+K"
@@ -496,6 +482,24 @@ export const ChatList = steady(function ChatList({
         >
           <Search size={16} />
         </button>
+        <div className="chat-nav-new">
+          <button
+            type="button"
+            className="chat-nav-action chat-nav-create"
+            data-testid="new-chat-button"
+            data-tour="new-chat"
+            aria-label="New chat"
+            aria-current={composing ? "page" : undefined}
+            aria-keyshortcuts="Control+N Meta+N"
+            data-tip={`New chat (${commandKey()} N)`}
+            onClick={onNewChat}
+          >
+            <SquarePen size={16} />
+            <span>New chat</span>
+          </button>
+          {/* Shown under the pointer, and apart from the button's spoken and voice-control name. */}
+          <Keys keys={[commandKey(), "N"]} />
+        </div>
         {onDashboard ? (
           <button
             ref={dashboardButton}
@@ -611,7 +615,12 @@ export const ChatList = steady(function ChatList({
       ) : null}
       <Reveal list={scroll} part={sectionRef} for={sectionFolded || query ? null : reveal} />
       <MakeRoom list={scroll} order={held} still={chats === null || query !== "" || rail} />
-      <div ref={scroll} className="chat-project-scroll" data-glide="">
+      <div
+        ref={scroll}
+        className="chat-project-scroll"
+        data-glide=""
+        onScroll={(event) => markEdges(event.currentTarget, null)}
+      >
         {waiting.length > 0 ? (
           <section className="chat-attention" aria-label="Needs you" data-room="">
             <h2 className="chat-section-label">

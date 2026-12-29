@@ -27,4 +27,4 @@ pub use backend::{
 pub use callback::{Callback, CallbackEvent, CallbackKind, Delivery};
 pub use host::{Config, Service};
 pub use registry::RegistryError;
-pub use wire::{Look, Overview, RemoteAgent};
+pub use wire::{Look, Overview, RemoteAgent, THEME};

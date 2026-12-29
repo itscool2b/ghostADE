@@ -3,7 +3,7 @@
  * controls give way to the bar: Cancel, the live waveform, the time and Finish where Send was. The
  * message box shows the ghost: the draft as it is, with the words heard so far at the cursor,
  * lighter while they can still change. Finish sets them in ink with one sweep; Cancel dissolves
- * them. Neutral ink and the theme's mark, never a glow (owner, 4 November 2026).
+ * them. Neutral ink and the ghost's blue, never a glow (owner, 4 November 2026).
  */
 
 .chat-composer-field {
@@ -58,7 +58,7 @@
 }
 
 /*
- * Where the next word goes: the theme's mark, breathing while the microphone listens. It takes no
+ * Where the next word goes: a blue caret, breathing while the microphone listens. It takes no
  * width, so the draft after it sits where it will once the words land.
  */
 .dictation-caret {

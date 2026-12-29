@@ -1,9 +1,9 @@
 /*
  * Dashboard (docs/design/visual-language.md, Desktop composition): a board of three lanes, Needs
- * you, Working and Finished. A lane is a quiet ground with its title on it; each chat is a card
- * standing on it, white in light with one hairline, which opens its chat. A card that needs you
- * wears the theme's mark as its edge, one that failed a red one; nothing glows. Below a 760px board
- * the lanes stack. Software Factory's board is made of the same lanes and cards (../factory).
+ * you, Working and Finished. A lane is a title over its cards, with nothing drawn round them; each
+ * chat is a plain grey card that opens it. What needs you says so in blue, what failed in red, and
+ * the card itself stays as it is. Below a 760px board the lanes stack. Software Factory's board is
+ * made of the same lanes and cards (../factory).
  *
  * It opens over the window and goes again, in the frame every such surface shares
  * (../overlay-panel.css): the board scrolls inside the panel under a head that stays.
@@ -14,10 +14,9 @@
 .dashboard-board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--g-space-12);
+  gap: var(--g-space-24) var(--g-space-20);
 }
 
-/* Side by side the lanes are as tall as the longest, so the board is one block. */
 @container (min-width: 760px) {
   .dashboard-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -27,23 +26,19 @@
 .dashboard-lane {
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
   min-width: 0;
-  padding: var(--g-space-8);
-  border-radius: var(--g-radius-22);
-  background-color: var(--g-glass-control);
 }
 
-/* The lane's title, with what acts on the whole lane at its right. */
+/* The lane's title over its cards' own words, with what acts on the whole lane at its right. */
 .dashboard-lane-head {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--g-space-8);
-  min-height: var(--g-control-lg);
-  margin: 0 0 var(--g-space-6);
-  padding: 0 var(--g-space-4) 0 var(--g-space-8);
+  min-height: var(--g-control);
+  margin: 0 0 var(--g-space-8);
+  padding: 0 var(--g-space-4) 0 var(--g-space-12);
 }
 
 .dashboard-lane-title {
@@ -81,7 +76,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* An empty lane: the shared slot where its cards will be (graphite.css, .g-empty), as tight as a lane. */
+/* An empty lane: the shared slot where its cards will be (graphite.css, .g-empty), as tight as a card. */
 .g-empty.dashboard-lane-empty {
   margin: 0;
   padding: var(--g-space-16);
@@ -113,9 +108,10 @@
 /* ------------------------------------------------------------------------------- cards */
 
 /*
- * A card reads down one line of words: its agent's mark at the left, then the title, the agent and
- * its project, and a foot that says how it stands with Stop or Clear at its end. What it runs
- * follows as rows of the card, each led by its glyph under the mark.
+ * A card reads down one line of words: its agent's logo at the left, then the title, the agent and
+ * its project, and how it stands where its lane does not say it already. Stop or Clear is in its
+ * corner, under the hand. What it runs follows as rows of the card, each led by its glyph under the
+ * logo.
  */
 .dashboard-card {
   --dashboard-card-lead: 28px;
@@ -123,37 +119,12 @@
   padding: var(--g-space-12);
   border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
-  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+  transition: background-color var(--g-dur-fast) var(--g-ease);
 }
 
-/* A card that needs you wears the theme's mark as its edge, red when it failed. */
-.dashboard-card[data-lane="attention"] {
-  box-shadow: inset 0 0 0 1px var(--g-chosen-rim);
-}
-
-.dashboard-card[data-lane="attention"]:has([data-state="error"]) {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-red) 60%, transparent);
-}
-
-/* Under the hand it stands off its lane, in light by a shadow, in dark by its edge alone. */
 @media (hover: hover) {
   .dashboard-card:hover {
-    box-shadow:
-      inset 0 0 0 1px var(--g-glass-rim-strong),
-      var(--g-shadow-inline);
-  }
-
-  .dashboard-card[data-lane="attention"]:hover {
-    box-shadow:
-      inset 0 0 0 1px var(--g-chosen-rim),
-      var(--g-shadow-inline);
-  }
-
-  .dashboard-card[data-lane="attention"]:hover:has([data-state="error"]) {
-    box-shadow:
-      inset 0 0 0 1px var(--g-red),
-      var(--g-shadow-inline);
+    background-color: var(--g-glass-control);
   }
 }
 
@@ -164,9 +135,9 @@
 
 .dashboard-card-head {
   display: grid;
-  grid-template-columns: var(--dashboard-card-lead) minmax(0, 1fr);
+  grid-template-columns: var(--dashboard-card-lead) minmax(0, 1fr) var(--g-control-sm);
   align-items: start;
-  gap: var(--g-space-12);
+  gap: 0 var(--g-space-12);
 }
 
 .dashboard-card-text {
@@ -223,19 +194,8 @@
   white-space: nowrap;
 }
 
-/* How it stands, under the title's words, with Stop or Clear at the end of the line. */
-.dashboard-card-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-8);
-  min-height: var(--g-control-sm);
-  margin-top: var(--g-space-6);
-  padding-left: calc(var(--dashboard-card-lead) + var(--g-space-12));
-}
-
+/* How it stands, under the title's words: nothing where its lane has said it. */
 .dashboard-card-state {
-  flex: 1;
-  min-width: 0;
   margin: 0;
   color: var(--g-fg-2);
   font-size: var(--g-text-meta);
@@ -244,13 +204,13 @@
   text-wrap: pretty;
 }
 
-/* What it wants is said in the colour of the card's edge. */
+/* What it wants is said in blue, and in red where something went wrong. */
 .dashboard-card[data-lane="attention"] .dashboard-card-line {
   color: var(--g-volt);
   font-weight: var(--g-weight-medium);
 }
 
-.dashboard-card[data-lane="attention"]:has([data-state="error"]) .dashboard-card-line {
+.dashboard-card[data-lane="attention"][data-wrong] .dashboard-card-line {
   color: var(--g-red);
 }
 
@@ -272,13 +232,22 @@
   white-space: nowrap;
 }
 
-/* Above the title's cover, which makes the rest of the card open the chat. Its word ends in line
-   with the card's own edge. */
+/*
+ * Stop or Clear, above the title's cover, which makes the rest of the card open the chat. It has its
+ * place in the corner always and shows under the hand or the keyboard, and by itself where neither
+ * is (a touch screen).
+ */
 .dashboard-card-action {
   position: relative;
   z-index: 1;
-  margin-right: calc(var(--g-space-8) * -1);
+  margin: calc(var(--g-space-4) * -1) calc(var(--g-space-4) * -1) 0 0;
   color: var(--g-fg-2);
+}
+
+@media (hover: hover) {
+  .dashboard-card:not(:hover, :focus-within) .dashboard-card-action:not(:disabled) {
+    opacity: 0;
+  }
 }
 
 /* What a working agent's tasks do now: rows of the card, their glyphs under its mark. */
@@ -358,7 +327,7 @@
   align-items: center;
   column-gap: var(--g-space-12);
   min-height: var(--g-control-sm);
-  border-radius: var(--g-radius-8);
+  border-radius: var(--g-radius-6);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
@@ -488,9 +457,8 @@
   --dashboard-heat-4: var(--g-heat);
   margin-top: var(--g-space-24);
   padding: var(--g-space-20) var(--g-space-24);
-  border-radius: var(--g-radius-22);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .dashboard-activity-head {
@@ -564,8 +532,8 @@
 .dashboard-activity-day {
   display: block;
   aspect-ratio: 1;
-  /* Squares at any size: the corner shrinks with a narrow window's small squares. */
-  border-radius: min(var(--g-radius-4), 22%);
+  /* Squares at any size: the corner goes with the square. */
+  border-radius: 22%;
   background-color: var(--dashboard-heat-0);
   transition: background-color var(--g-dur-fast) var(--g-ease);
 }

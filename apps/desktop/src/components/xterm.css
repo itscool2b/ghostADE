@@ -1,6 +1,6 @@
 /*
  * What every terminal shares (xterm.ts): the docked panel's, a terminal chat's, the one in a sheet
- * and an agent's own in Customize. The rest of a terminal is xterm's own sheet and its theme.
+ * and an agent's own in Customize. The rest of a terminal is xterm's own sheet and the colours it is given.
  */
 
 /* All the room its well has inside its padding: the box xterm fits its rows and columns to. */

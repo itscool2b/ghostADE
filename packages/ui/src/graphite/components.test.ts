@@ -33,7 +33,7 @@ describe("server rendering", () => {
     expect(named).toContain('role="img"');
     expect(named).toContain('aria-label="Ghost"');
     expect(named).toContain(LOGO_PATH);
-    // The colour is the class's, one token for every theme; ink is asked for by name.
+    // The colour is the class's, one token for light and dark; ink is asked for by name.
     expect(graphiteCss).toMatch(/\.g-logo,\s*\.g-ghost \{\s*color: var\(--g-ghost\);/);
     expect(html).not.toContain("data-tone");
     expect(renderToString(createElement(Logo, { tone: "ink" }))).toContain('data-tone="ink"');

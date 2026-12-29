@@ -28,7 +28,7 @@ test("a stylesheet on Graphite's tokens passes", () => {
       margin: 0 calc(var(--g-space-8) * -1);
       padding: var(--g-space-12) var(--g-space-16);
       gap: 1px;
-      border-radius: var(--g-radius-8);
+      border-radius: var(--g-radius-10);
       color: var(--g-fg-1);
       font-size: var(--g-text-ui);
       line-height: var(--g-leading-ui);
@@ -458,6 +458,25 @@ test("raw colour functions and named colours fail outside the token files", () =
   assert.deepEqual(problems(".a { --g-fg-1: #ededed; }", "ui-tokens.css"), []);
 });
 
+test("a ground is a plain grey: a colour mixed into one fails", () => {
+  const tinted = (css) => problems(css).filter((problem) => problem.startsWith("a tinted ground"));
+  assert.equal(
+    tinted(`
+    .row { background-color: color-mix(in srgb, var(--g-accent) 8%, var(--g-bg)); }
+    .notice { background: color-mix(in srgb, transparent, var(--g-red-line) 10%); }
+    .card { background-image: linear-gradient(color-mix(in oklab, var(--g-volt) 4%, transparent), transparent); }`)
+      .length,
+    3,
+  );
+  assert.deepEqual(
+    tinted(`
+    .row { background-color: color-mix(in srgb, var(--g-fg-1) 4%, var(--g-bg)); }
+    .dot { background-color: var(--g-accent-line); }
+    .link { text-decoration-color: color-mix(in srgb, var(--g-volt) 36%, transparent); }`),
+    [],
+  );
+});
+
 test("a soft shadow must be a shadow token; hairline rings pass", () => {
   assert.match(problems(".a { box-shadow: 0 4px 12px var(--g-glass-rim); }")[0], /soft shadow/);
   assert.equal(problems(".a { box-shadow: var(--ui-thing); }").length, 1);
@@ -595,7 +614,13 @@ test("spacing must use --g-space-* tokens", () => {
 test("radii must use --g-radius-* tokens", () => {
   assert.equal(problems(".a { border-radius: 10px; }").length, 1);
   assert.equal(problems(".a { border-top-left-radius: 2px; }").length, 1);
-  assert.deepEqual(problems(".a { border-radius: 0 var(--g-radius-8) var(--g-radius-8) 0; }"), []);
+  assert.match(problems(".a { border-radius: 30%; }")[0], /^30% radius/);
+  assert.deepEqual(
+    problems(".a { border-radius: 0 var(--g-radius-10) var(--g-radius-10) 0; }"),
+    [],
+  );
+  // A circle, and an app's own mark, which keeps its shape at any size.
+  assert.deepEqual(problems(".a { border-radius: 50%; } .b { border-radius: 22%; }"), []);
 });
 
 test("type sizes and line heights must use tokens", () => {

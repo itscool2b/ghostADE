@@ -68,6 +68,7 @@ import {
   type turned,
 } from "../../lib/gameTell";
 import { useModeEscape } from "../../lib/hooks";
+import { lookColor } from "../../lib/lookColor";
 import { ScreenPlayer, type ScreenState, videoPoint } from "../../lib/screen";
 import { steady } from "../../lib/steady";
 import { GameDrawing } from "../art/Drawings";
@@ -78,7 +79,7 @@ import { useComeBack } from "../Kept";
 import { AssetsView } from "./AssetsView";
 import { connected, EngineConnect } from "./EngineConnect";
 import { ExportSheet } from "./ExportSheet";
-import { markedPicture, pngFrom, TuneSheet, themeColor } from "./GameTell";
+import { markedPicture, pngFrom, TuneSheet } from "./GameTell";
 
 /** A box in the stage's own pixels: where a note is put beside. */
 interface Anchor {
@@ -340,7 +341,7 @@ export const GamePanel = steady(function GamePanel({
             shown.current,
             areaOf(picked.node),
             game.width,
-            themeColor("--g-volt", "rgb(59, 130, 246)"),
+            lookColor("volt"),
           );
         message = pointText(
           text,

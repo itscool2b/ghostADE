@@ -13,12 +13,7 @@ import type {
 } from "../bindings";
 import { withAction } from "../components/settings/preferences";
 import { type Page, SettingsScreen } from "../components/settings/SettingsScreen";
-import {
-  getAppearancePreference,
-  getTextSizePreference,
-  getThemePreference,
-  rememberPreviewTheme,
-} from "../lib/appearance";
+import { getAppearancePreference, getTextSizePreference } from "../lib/appearance";
 import { AppStore } from "../lib/chat/appStore";
 import { FakeTransport } from "../lib/chat/testing";
 import type { CoordinatorApi } from "../lib/coordinator";
@@ -73,7 +68,6 @@ const preferences: SetupSnapshot = {
     step: "motion",
     motion: "full",
     appearance: getAppearancePreference(),
-    theme: getThemePreference(),
     text_size: getTextSizePreference(),
     completed: true,
     first_project_id: null,
@@ -104,10 +98,6 @@ const setup: SetupApi = {
     const general = preferences.preferences.general;
     if (action.type === "motion") preferences.preferences.motion = action.value;
     if (action.type === "appearance") preferences.preferences.appearance = action.value;
-    if (action.type === "theme") {
-      preferences.preferences.theme = action.value;
-      rememberPreviewTheme(action.value);
-    }
     if (action.type === "text_size") preferences.preferences.text_size = action.value;
     if (action.type === "default_agent") {
       if (general.default_agent !== action.agent_id) {
@@ -316,7 +306,6 @@ Object.assign(window, {
     finishCommit: () => finishCommit(),
     appearance: () => preferences.preferences.appearance,
     motion: () => preferences.preferences.motion,
-    theme: () => preferences.preferences.theme,
     textSize: () => preferences.preferences.text_size,
     general: () => structuredClone(preferences.preferences.general),
   },

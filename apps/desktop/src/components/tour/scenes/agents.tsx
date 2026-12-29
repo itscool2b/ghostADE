@@ -329,6 +329,7 @@ const softwareFactory: Scene = {
   still: "second",
   draw: ({ since }) => (
     <>
+      <Sheet at={[8, 8, 344, 190]} />
       {LANES.map((lane, i) => (
         <span key={lane} className="scene-lane" style={{ left: 16 + i * 112 }}>
           {lane}
@@ -361,7 +362,7 @@ const softwareFactory: Scene = {
 
 function Task({ title, agent, at }: { title: string; agent: string; at: "tool" | "done" | null }) {
   return (
-    <span className="scene-sheet scene-task">
+    <span className="scene-task">
       {title}
       <span data-on={at ? "" : undefined}>
         <AgentMark agent={agent} size={16} state={at ?? "idle"} />

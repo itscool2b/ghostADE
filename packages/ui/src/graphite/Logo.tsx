@@ -11,7 +11,7 @@ import {
 export interface LogoProps {
   /** Width of the logo in px; its height follows from the logo's shape. Default 20. */
   readonly size?: number;
-  /** `ghost` is its own light blue, in every theme. `ink` takes the colour of the text around it. */
+  /** `ghost` is its own light blue, in light and in dark. `ink` takes the colour of the text around it. */
   readonly tone?: "ghost" | "ink";
   readonly className?: string;
   /** Accessible name; without one the logo is decorative. */

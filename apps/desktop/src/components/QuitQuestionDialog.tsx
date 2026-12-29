@@ -39,6 +39,7 @@ export function QuitQuestionDialog({
       onClose={() => onAnswer(false)}
       closeLabel={question.keep}
       className="quit-question"
+      byItself
     >
       <QuitQuestionContents question={question} onAnswer={onAnswer} keepRef={keep} />
     </Modal>

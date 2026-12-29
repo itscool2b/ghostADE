@@ -1,15 +1,8 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
-import { AgentMark, BASE_THEME_NAME, swatch, THEMES } from "@ghost/ui/graphite";
-import { ArrowUp, FilePen, FolderOpen, Search, SquarePen } from "lucide-react";
-import {
-  type PointerEvent as ReactPointerEvent,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import type { ThemePreference } from "../../bindings";
-import { DEFAULT_THEME, getThemePreference, subscribeTheme } from "../../lib/appearance";
-import { type SetupApi, saveChange, setupApi } from "../../lib/setup";
+import { AgentMark, swatch } from "@ghost/ui/graphite";
+import { ArrowUp, FilePen, FolderOpen, LayoutDashboard, SquarePen } from "lucide-react";
+import { type PointerEvent as ReactPointerEvent, useRef } from "react";
+import type { ResolvedAppearance } from "../../lib/appearance";
 import "./new-look.css";
 
 /** Where the night comes from, in the drawn window's px: under the ghost that brings it. */
@@ -48,22 +41,18 @@ export function NewLookPicture({ turned }: { readonly turned: boolean }) {
   );
 }
 
-/** A chat of the app, a step under its own sizes, in Ghost's own colours whatever the page wears. */
-function DrawnWindow({ appearance }: { readonly appearance: "light" | "dark" }) {
+/** A chat of the app, a step under its own sizes, in light or in dark whichever the page wears. */
+function DrawnWindow({ appearance }: { readonly appearance: ResolvedAppearance }) {
   return (
-    <span
-      className="new-look-window"
-      data-appearance={appearance}
-      style={swatch(DEFAULT_THEME, appearance)}
-    >
+    <span className="new-look-window" data-appearance={appearance} style={swatch(appearance)}>
       <span className="new-look-side">
-        <span className="new-look-create">
+        <span className="new-look-row">
           <SquarePen size={12} />
           New chat
         </span>
         <span className="new-look-row">
-          <Search size={12} />
-          Search
+          <LayoutDashboard size={12} />
+          Dashboard
         </span>
         <span className="new-look-row">
           <FolderOpen size={12} />
@@ -94,78 +83,5 @@ function DrawnWindow({ appearance }: { readonly appearance: "light" | "dark" }) 
         </span>
       </span>
     </span>
-  );
-}
-
-const nameOf = (theme: ThemePreference): string =>
-  THEMES.find(({ id }) => id === theme)?.name ?? BASE_THEME_NAME;
-
-/**
- * Ghost's look, one press away for someone on another theme, and one press back. A profile that an
- * update moved to it, off the theme that was the default before, is told so and may go back. Light
- * or dark stays as it is, and whoever wears Ghost already is asked nothing.
- */
-export function LookOffer({
-  movedFrom,
-  api = setupApi,
-  onWorn,
-}: {
-  readonly movedFrom: ThemePreference | null;
-  readonly api?: Pick<SetupApi, "snapshot" | "apply">;
-  /** Ghost's look was chosen here, and the window wears it. */
-  readonly onWorn?: () => void;
-}) {
-  const theme = useSyncExternalStore(subscribeTheme, getThemePreference, () => DEFAULT_THEME);
-  // The other theme of the two is the one that was on before Ghost's look, however often it is asked.
-  const [other] = useState(() => movedFrom ?? (theme === DEFAULT_THEME ? null : theme));
-  const [saved, setSaved] = useState<"no" | "saving" | "yes" | "failed">("no");
-  if (other === null) return null;
-  const worn = theme === DEFAULT_THEME;
-  const choose = async () => {
-    if (saved === "saving") return;
-    setSaved("saving");
-    try {
-      await saveChange(api, { type: "theme", value: worn ? other : DEFAULT_THEME });
-      setSaved("yes");
-      if (!worn) onWorn?.();
-    } catch (error) {
-      console.error("Ghost: could not save the theme", error);
-      setSaved("failed");
-    }
-  };
-  const chosen = saved === "yes" || saved === "saving";
-  const name = worn
-    ? chosen
-      ? "You're on the new look."
-      : "Your theme moved to the new look."
-    : chosen
-      ? `You're back on ${nameOf(other)}.`
-      : "Ghost has a new look.";
-  const line = chosen
-    ? "Every theme is in Settings, under Appearance."
-    : worn
-      ? `${nameOf(other)} was the default until now.`
-      : `You're on ${nameOf(other)}. Light or dark stays as it is.`;
-  return (
-    <div className="whats-new-look" data-testid="whats-new-look">
-      <p aria-live="polite">
-        <span className="whats-new-look-name">{name}</span>
-        {saved === "failed" ? (
-          <span className="ui-error" role="alert">
-            It could not be saved. Try again, or choose a theme in Settings.
-          </span>
-        ) : (
-          <span>{line}</span>
-        )}
-      </p>
-      <button
-        type="button"
-        className="g-button"
-        data-testid="whats-new-look-choose"
-        onClick={() => void choose()}
-      >
-        {worn ? `Put ${nameOf(other)} back` : "Use the new look"}
-      </button>
-    </div>
   );
 }

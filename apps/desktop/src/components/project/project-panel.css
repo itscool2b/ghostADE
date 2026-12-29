@@ -3,7 +3,7 @@
  * shared surface over the window (OverlayPanel, overlay-panel.css) with the project's name, its
  * colour as a small spot, New chat and four tabs under a head that stays. Overview is one card of
  * five figures over two more, its agents with share bars and its last 30 days as bars; Chats is a
- * searchable card of rows; Variables and Settings are sections of rows. The theme's own ink only:
+ * searchable card of rows; Variables and Settings are sections of rows. Ink and greys only:
  * nothing glows, and the project's colour stays in its spot.
  */
 
@@ -53,9 +53,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0;
   overflow: hidden;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 /* A figure under its name. Each draws the hairline over and before it, and the card cuts off the
@@ -126,9 +125,8 @@
   flex-direction: column;
   min-width: 0;
   padding: var(--g-space-16) var(--g-space-16) var(--g-space-20);
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 /* A card's name, and at its end what the whole of it comes to. */
@@ -269,7 +267,7 @@
   display: block;
   width: 100%;
   min-height: 2px;
-  border-radius: var(--g-radius-4) var(--g-radius-4) 0 0;
+  border-radius: var(--g-radius-6) var(--g-radius-6) 0 0;
   background-color: var(--g-heat);
   transform-origin: bottom;
   animation: project-bar-up var(--g-dur-spring) var(--g-ease-expo)
@@ -370,7 +368,7 @@
 .project-panel-chat:focus-visible {
   outline: 2px solid var(--g-focus);
   outline-offset: -2px;
-  border-radius: var(--g-radius-16);
+  border-radius: var(--g-radius-10);
 }
 
 .project-panel-chat-mark {

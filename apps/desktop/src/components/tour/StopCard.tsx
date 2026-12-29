@@ -1,11 +1,11 @@
 import { Keycap, Meter } from "@ghost/ui/graphite";
 import { X } from "lucide-react";
 import { type Ref, useId } from "react";
-import type { AppearancePreference } from "../../bindings";
 import { OVER_BROWSER } from "../../lib/browserOcclusion";
 import type { SetupApi } from "../../lib/setup";
 import type { TourStop, TourTry } from "../../lib/tour/stops";
 import { commandKey } from "../chat/Keys";
+import { MODES, useModes } from "../settings/AppearanceModes";
 import { usePreferences } from "../settings/preferences";
 import { SCENES, ScenePlayer } from "./scenes";
 import type { Far } from "./tries";
@@ -174,30 +174,21 @@ function Keyed({ words }: { readonly words: string }) {
   });
 }
 
-const APPEARANCES: readonly (readonly [AppearancePreference, string])[] = [
-  ["system", "System"],
-  ["light", "Light"],
-  ["dark", "Dark"],
-];
-
-/** Settings' own choice of appearance, on the card that is about it: it applies at once. */
+/** Settings' own choice of light or dark, on the card that is about it: it applies at once. */
 function Appearance({ setup }: { readonly setup: SetupApi }) {
   const name = useId();
   const { shown, error, change } = usePreferences(setup);
+  const radio = useModes(shown?.appearance ?? "system", (value) =>
+    change({ type: "appearance", value }),
+  );
   return (
     <>
       <fieldset className="g-segmented tour-appearance" disabled={!shown}>
         <legend className="sr-only">Appearance</legend>
-        {APPEARANCES.map(([value, words]) => (
-          <label key={value} className="g-segment">
-            <input
-              type="radio"
-              name={name}
-              value={value}
-              checked={shown?.appearance === value}
-              onChange={() => change({ type: "appearance", value })}
-            />
-            {words}
+        {MODES.map((mode) => (
+          <label key={mode.value} className="g-segment">
+            <input name={name} {...radio(mode.value)} />
+            {mode.name}
           </label>
         ))}
       </fieldset>

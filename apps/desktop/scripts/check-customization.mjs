@@ -132,9 +132,7 @@ for (const [engine, launcher] of checkEngines()) {
       const memory = page.getByRole("textbox", { name: "Markdown", exact: true });
       await memory.fill("# Unsaved project note\n\nKeep this draft when changing Settings pages.");
       await tabs.getByRole("button", { name: "Instructions", exact: true }).click();
-      await page
-        .getByRole("heading", { name: "How instructions are shared", exact: true })
-        .waitFor();
+      await page.getByRole("group", { name: "How instructions are shared", exact: true }).waitFor();
       const scope = page.getByLabel("Applies to", { exact: true });
       await choose(scope, "global");
       await page.evaluate(() => window.customizeFixture.refresh());

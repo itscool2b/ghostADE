@@ -30,8 +30,8 @@ import yaml from "highlight.js/lib/languages/yaml";
 
 /**
  * Syntax colours for code in answers (owner's plan, 4 November 2026, missing features A): the
- * languages agents write most, by the names fences use for them. The colours are the theme's code
- * tokens (chat.css, `.hljs-*`), so every theme and appearance has its own.
+ * languages agents write most, by the names fences use for them. The colours are the code tokens
+ * (rich-blocks.css, `.hljs-*`), so light and dark have their own.
  */
 const LANGUAGES = {
   bash,

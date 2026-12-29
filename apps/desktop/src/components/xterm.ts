@@ -1,5 +1,5 @@
 import type { Terminal } from "@xterm/xterm";
-import { subscribeAppearance, subscribeTheme } from "../lib/appearance";
+import { subscribeAppearance } from "../lib/appearance";
 import { type TerminalFontOptions, type TerminalVariant, terminalFonts } from "../lib/terminalFont";
 import {
   cancelsDefault,
@@ -185,13 +185,11 @@ export function createXterm(
   }
   // Output cannot set the OS clipboard. Copying is always the user's own action.
   const clipboard = term.parser.registerOscHandler(52, () => true);
-  // A new appearance or theme repaints every terminal, detached and inactive tabs too. Their
-  // buffers, selection and running PTY survive.
-  const repaint = () => {
+  // A new appearance repaints every terminal, detached and inactive tabs too. Their buffers,
+  // selection and running PTY survive.
+  const unsubscribeAppearance = subscribeAppearance(() => {
     term.options.theme = terminalTheme();
-  };
-  const unsubscribeAppearance = subscribeAppearance(repaint);
-  const unsubscribeTheme = subscribeTheme(repaint);
+  });
   // A new font choice, or the system's font arriving after the first paint, reflows every
   // terminal in place: its buffer and running process stay. xterm measures as the font is set, so
   // a face that is not here yet comes first.
@@ -242,7 +240,6 @@ export function createXterm(
     dispose: () => {
       disposed = true;
       unsubscribeAppearance();
-      unsubscribeTheme();
       unsubscribeFont();
       clipboard.dispose();
       held.dispose();

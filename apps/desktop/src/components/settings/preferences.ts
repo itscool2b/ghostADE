@@ -8,9 +8,8 @@ import { newest, type SetupApi, saveChange } from "../../lib/setup";
 
 /**
  * The profile's preferences for the Settings pages, saved one change at a time. A change shows at
- * once, and the appearance, theme, motion and text size apply at once too; no control is disabled
- * while a save runs, so keyboard focus never drops from a radio, a switch or the theme gallery
- * (owner's plan, 4 November 2026). The latest choice for a setting replaces one still waiting. A
+ * once, and the appearance, motion and text size apply at once too; no control is disabled while a
+ * save runs, so keyboard focus never drops from a radio or a switch (owner's plan, 4 November 2026). The latest choice for a setting replaces one still waiting. A
  * failed save returns every waiting choice to what is saved, beside the error, and the window with
  * them. Other pages save their own settings, so a change goes over the newest that is saved.
  */
@@ -40,8 +39,6 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
   switch (action.type) {
     case "appearance":
       return { ...preferences, appearance: action.value };
-    case "theme":
-      return { ...preferences, theme: action.value };
     case "motion":
       return { ...preferences, motion: action.value };
     case "text_size":
@@ -166,7 +163,7 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
 
 /** Paints what the pages show, so a choice applies before its save returns. */
 function paint(preferences: SetupPreferences): void {
-  setLook(preferences.appearance, preferences.theme);
+  setLook(preferences.appearance);
   setTextSizePreference(preferences.text_size);
   setMotionPreference(preferences.motion);
   setKeepStepsOpen(preferences.general.keep_steps_open);
@@ -237,8 +234,7 @@ export function usePreferences(api: SetupApi): Preferences {
           inFlight.current = null;
           waiting.current.clear();
           setError(errorMessage(failure));
-          const { appearance, theme } = savedRef.current.preferences;
-          returnToLook(appearance, theme);
+          returnToLook(savedRef.current.preferences.appearance);
         }
         refresh();
       }

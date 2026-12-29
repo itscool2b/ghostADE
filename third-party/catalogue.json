@@ -25,7 +25,7 @@
     "crates/ghost-protocol/Cargo.toml": "9cf1c79a4528ea1cafc73ae3c6f8ab7c738304df0d72bfd2cbec1a843dc2c857",
     "crates/ghost-release/Cargo.toml": "69b34e328e5928bc8da2457025b05c846bba4fd70019f8b55fce5ef891251769",
     "crates/ghost-remote/Cargo.toml": "a585579fc41901f7a8dfda8d2f7108099133cf314f25dc1ea17f9b73897427e3",
-    "packages/ui/package.json": "259b0a3596a998dcaf220c51d027e72ac66acddbd512838fb841110b5e41e792",
+    "packages/ui/package.json": "f77949dd322dd9e113e157f3bda11aa541d1c7e4e94177cce0e52c1da3b89e71",
     "pnpm-lock.yaml": "e92a79186ef8f7dc5aa2d2f89e76d71987eb8c0a107646f93cdd093ebed12363",
     "third-party/fonts.json": "8ea700009ae7317732286b9f45765fd74ad75d29caee70fcb06dca038eb064df",
     "third-party/models.json": "86823e00ae9b863c74eee067e833792869e50d0359709ee381bd24d0a8108eda",

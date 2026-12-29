@@ -80,7 +80,7 @@
    * stays a 1px border rather than an inset ring, so the terminal's rows and columns do not change.
    */
   border: 1px solid var(--g-glass-rim-strong);
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   overflow: hidden;
   background-color: var(--g-terminal-bg);
   user-select: text;

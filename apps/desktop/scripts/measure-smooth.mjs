@@ -103,7 +103,7 @@ const SCENES = [
     },
   },
   {
-    name: "theme",
+    name: "look",
     query: "preview=settings&page=appearance",
     act: async (page) => {
       for (const name of [/^Light/, /^Dark/, /^Light/]) {

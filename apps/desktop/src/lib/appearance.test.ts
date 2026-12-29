@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAppearanceController, isAppearance, isTheme } from "./appearance";
+import { createAppearanceController, isAppearance } from "./appearance";
 
 // A page that draws at once: what holds it still for a change of look (turn.ts) reads and waits on it.
 beforeEach(() => {
@@ -59,59 +59,47 @@ describe("appearance preferences", () => {
     expect(localStorage.setItem).toHaveBeenCalledWith("auracode.preview.appearance", "light");
   });
 
-  it("never restores or persists another profile's appearance through browser storage", async () => {
+  it("opens white on a dark computer, and never takes a look from browser storage", async () => {
     vi.resetModules();
-    const os = system(false);
+    const os = system(true);
     const localStorage = { getItem: vi.fn(() => "dark"), setItem: vi.fn() };
     const root = { dataset: {}, style: {} };
     vi.stubGlobal("window", { location: { search: "" }, localStorage, matchMedia: () => os.media });
     vi.stubGlobal("document", { documentElement: root });
     const appearance = await import("./appearance");
     appearance.initializeAppearance();
-    expect(appearance.getAppearancePreference()).toBe("system");
-    // The first frame wears the default theme, Ghost, before the profile answers: Ghost is the
-    // base palette, so it names none.
+    // The first frame, before the profile answers: what a new profile stays in.
+    expect(appearance.getAppearancePreference()).toBe("light");
     expect(worn(root)).toEqual({ theme: "light", textSize: "comfortable" });
     appearance.applySetupAppearance({ revision: 0, appearance: "dark" });
     expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
     expect(localStorage.getItem).not.toHaveBeenCalled();
     expect(localStorage.setItem).not.toHaveBeenCalled();
   });
-  it("applies the saved theme as a palette beside the appearance, Ghost as none, and ignores stale snapshots", async () => {
+
+  it("wears what the profile says, follows the computer where it says so, and ignores stale snapshots", async () => {
     vi.resetModules();
     const os = system(true);
-    const localStorage = { getItem: vi.fn(() => "claude"), setItem: vi.fn() };
     const root: { dataset: Record<string, string>; style: object } = { dataset: {}, style: {} };
-    vi.stubGlobal("window", { location: { search: "" }, localStorage, matchMedia: () => os.media });
+    vi.stubGlobal("window", { location: { search: "" }, matchMedia: () => os.media });
     vi.stubGlobal("document", { documentElement: root });
     const appearance = await import("./appearance");
     const seen: string[] = [];
-    appearance.subscribeTheme(() => seen.push(appearance.getThemePreference()));
-    // Production starts on the default, Ghost, and never reads a theme from storage.
-    expect(appearance.getThemePreference()).toBe("aura");
-    expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
-    appearance.applySetupAppearance({ revision: 2, appearance: "light", theme: "grok" });
-    expect(worn(root)).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
-    appearance.applySetupAppearance({ revision: 1, appearance: "dark", theme: "codex" });
-    expect(worn(root)).toEqual({ theme: "light", palette: "grok", textSize: "comfortable" });
-    // A theme this build lacks, or none at all, reads as the default.
-    appearance.applySetupAppearance({
-      revision: 3,
-      appearance: "light",
-      theme: "future_agent" as never,
-    });
-    expect(worn(root)).toEqual({ theme: "light", textSize: "comfortable" });
-    appearance.setThemePreference("oh_my_pi");
-    expect(root.dataset.palette).toBe("oh_my_pi");
-    appearance.applySetupAppearance({ revision: 4, appearance: "system" });
-    expect(worn(root)).toEqual({ theme: "dark", textSize: "comfortable" });
-    // A saved agent theme is kept, and names its palette.
-    appearance.applySetupAppearance({ revision: 5, appearance: "system", theme: "claude" });
-    expect(worn(root)).toEqual({ theme: "dark", palette: "claude", textSize: "comfortable" });
-    expect(seen).toEqual(["grok", "aura", "oh_my_pi", "aura", "claude"]);
-    expect(appearance.getResolvedAppearance()).toBe("dark");
-    expect(localStorage.getItem).not.toHaveBeenCalled();
-    expect(localStorage.setItem).not.toHaveBeenCalled();
+    appearance.subscribeAppearance(() => seen.push(appearance.getResolvedAppearance()));
+    // A computer that changes says nothing to somebody who has chosen.
+    os.change(false);
+    os.change(true);
+    expect(appearance.getResolvedAppearance()).toBe("light");
+    appearance.applySetupAppearance({ revision: 2, appearance: "system" });
+    expect(root.dataset.theme).toBe("dark");
+    appearance.applySetupAppearance({ revision: 1, appearance: "light" });
+    expect(appearance.getAppearancePreference()).toBe("system");
+    expect(root.dataset.theme).toBe("dark");
+    os.change(false);
+    expect(root.dataset.theme).toBe("light");
+    appearance.applySetupAppearance({ revision: 3, appearance: "dark" });
+    expect(root.dataset.theme).toBe("dark");
+    expect(seen).toEqual(["dark", "light", "dark"]);
   });
 
   it("tells the window of a look that is light, System's too, and never of a dark one", async () => {
@@ -132,8 +120,8 @@ describe("appearance preferences", () => {
       await rest();
       return invoke.mock.calls.map(([command]) => command);
     };
-    expect(await told("light", "aura")).toEqual(["look_settled"]);
-    expect(await told("system", "bone")).toEqual(["look_settled"]);
+    expect(await told("light")).toEqual(["look_settled"]);
+    expect(await told("system")).toEqual(["look_settled"]);
     // The system itself turns the page, and light is said of that too.
     const turned = async (dark: boolean) => {
       invoke.mockClear();
@@ -144,12 +132,12 @@ describe("appearance preferences", () => {
     expect(await turned(true)).toEqual([]);
     expect(await turned(false)).toEqual(["look_settled"]);
     await turned(true);
-    expect(await told("system", "moss")).toEqual([]);
-    expect(await told("dark", "moss")).toEqual([]);
+    expect(await told("system")).toEqual([]);
+    expect(await told("dark")).toEqual([]);
     // One that is dark again before it was painted light says nothing.
     invoke.mockClear();
-    void setLook("light", "moss");
-    void setLook("dark", "moss");
+    void setLook("light");
+    void setLook("dark");
     await rest();
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -182,54 +170,45 @@ describe("appearance preferences", () => {
     const { watchPresses } = await import("./turn");
     watchPresses(window);
     const press = () => heard.get("pointerdown")?.({ clientX: 1, clientY: 1, target: {} });
-    await setLook("light", "aura");
+    await setLook("light");
     invoke.mockClear();
     press();
-    const turned = setLook("dark", "void");
+    const turned = setLook("dark");
     expect(root.dataset.theme).toBe("light");
     await turned;
-    expect(invoke.mock.calls).toEqual([
-      ["look_coming", { appearance: "dark", theme: "void" }, undefined],
-    ]);
-    expect(root.dataset).toMatchObject({ theme: "dark", palette: "void" });
+    expect(invoke.mock.calls).toEqual([["look_coming", { appearance: "dark" }, undefined]]);
+    expect(root.dataset.theme).toBe("dark");
     // A window that never answers.
-    await setLook("light", "aura");
+    await setLook("light");
     invoke.mockImplementation(() => new Promise(() => {}));
     press();
     const began = performance.now();
-    await setLook("dark", "aura");
+    await setLook("dark");
     expect(root.dataset.theme).toBe("dark");
     expect(performance.now() - began).toBeLessThan(1000);
     await rest();
   });
 
-  it("previews a theme from the query or the last one chosen, and keeps a new choice", async () => {
-    vi.resetModules();
+  it("previews the look the query names, then the last one chosen, and else the computer's", async () => {
     vi.stubEnv("DEV", true);
-    const os = system(false);
-    const stored = new Map([["auracode.preview.palette", "hermes"]]);
+    const stored = new Map<string, string>();
     const localStorage = {
-      getItem: vi.fn((key: string) => stored.get(key) ?? null),
-      setItem: vi.fn((key: string, value: string) => void stored.set(key, value)),
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
     };
-    const root: { dataset: Record<string, string>; style: object } = { dataset: {}, style: {} };
     const start = async (search: string) => {
       vi.resetModules();
-      root.dataset = {};
+      const os = system(true);
       vi.stubGlobal("window", { location: { search }, localStorage, matchMedia: () => os.media });
-      vi.stubGlobal("document", { documentElement: root });
-      const appearance = await import("./appearance");
-      appearance.initializeAppearance();
-      return appearance;
+      vi.stubGlobal("document", { documentElement: { dataset: {}, style: {} } });
+      return import("./appearance");
     };
-    expect((await start("?preview=settings")).getThemePreference()).toBe("hermes");
-    expect(worn(root)).toEqual({ theme: "light", palette: "hermes", textSize: "comfortable" });
-    const queried = await start("?preview=plan&palette=pi");
-    expect(queried.getThemePreference()).toBe("pi");
-    expect(root.dataset.palette).toBe("pi");
-    queried.rememberPreviewTheme("cursor");
-    expect(stored.get("auracode.preview.palette")).toBe("cursor");
-    expect((await start("?preview=settings&palette=nope")).getThemePreference()).toBe("cursor");
+    expect((await start("?preview=settings")).getAppearancePreference()).toBe("system");
+    const queried = await start("?preview=settings&theme=light");
+    expect(queried.getResolvedAppearance()).toBe("light");
+    queried.setAppearancePreference("dark");
+    expect((await start("?preview=settings")).getAppearancePreference()).toBe("dark");
+    expect((await start("?preview=settings&theme=moss")).getAppearancePreference()).toBe("dark");
   });
 
   it("defaults to Comfortable, respects saved Compact and previews either size", async () => {
@@ -262,14 +241,6 @@ describe("appearance preferences", () => {
     preview.initializeAppearance();
     expect(root.dataset.textSize).toBeUndefined();
     expect(preview.getTextSizePreference()).toBe("compact");
-  });
-
-  it("names every theme it knows and nothing else", () => {
-    for (const valid of ["aura", "claude", "codex", "grok", "pi", "antigravity", "cursor"])
-      expect(isTheme(valid)).toBe(true);
-    for (const valid of ["opencode", "oh_my_pi", "hermes"]) expect(isTheme(valid)).toBe(true);
-    for (const invalid of [null, "", "oh-my-pi", "Claude", "system", {}, 1])
-      expect(isTheme(invalid)).toBe(false);
   });
 
   it("follows OS changes only while System is selected, including returning to System", () => {

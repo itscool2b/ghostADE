@@ -30,7 +30,7 @@ export function ThoughtRow({
       : "Thought";
   const head = (
     <>
-      <span className="chat-gutter">
+      <span className="chat-lead">
         <ThoughtMark thinking={thinking} />
       </span>
       <span className="chat-thought-label" data-sheen={thinking ? "" : undefined}>
@@ -86,7 +86,7 @@ export function thoughtTime(ms: number): string {
 }
 
 /**
- * The reasoning's mark in the gutter: three dots in a row, the middle one raised, that ripple in
+ * The reasoning's mark at the row's head: three dots in a row, the middle one raised, that ripple in
  * turn while the agent thinks and hold still once it is done. Drawn in the row's own colour.
  */
 function ThoughtMark({ thinking }: { readonly thinking: boolean }) {

@@ -1,6 +1,6 @@
 /**
- * A change of look turns the window from where the hand is. A light look grows out of the press as a
- * circle, a dark one takes the light back into the press, and one theme grows over another.
+ * A change of look turns the window from where the hand is. The light one grows out of the press as
+ * a circle, the dark one takes the light back into the press.
  *
  * The page changes once, whole, and only pictures of it move: the look that hides what is under it
  * lies on top, so a dark window on glass never shows the light one through itself. Only a change
@@ -12,22 +12,16 @@
  * only once the page covers it, and dark before the page does (Rust's `appearance`).
  */
 
+import type { ResolvedAppearance } from "./appearance";
 import { afterPaint } from "./ready";
 
-export interface Look {
-  readonly appearance: string;
-  readonly theme: string;
-}
-
 /** How one look gives way to the next. */
-export type TurnKind = "grow" | "shrink" | "fade";
+export type TurnKind = "grow" | "shrink";
 
-/** Null when nothing changes. Light is opaque in every theme; dark is clear where the window is glass. */
-export function turnKind(from: Look, to: Look, glass: boolean): TurnKind | null {
-  if (from.appearance === to.appearance && from.theme === to.theme) return null;
-  if (to.appearance === "light") return "grow";
-  if (from.appearance === "light") return "shrink";
-  return glass ? "fade" : "grow";
+/** Null when nothing changes. Light is opaque and lies on top; dark is clear where the window is glass. */
+export function turnKind(from: string, to: ResolvedAppearance): TurnKind | null {
+  if (from === to) return null;
+  return to === "light" ? "grow" : "shrink";
 }
 
 export interface Point {
@@ -169,7 +163,7 @@ function changeNow(): void {
  * about to be clear over it, and waited for.
  */
 export function turn(
-  to: Look,
+  to: ResolvedAppearance,
   change: () => void,
   windowFirst?: () => Promise<unknown>,
 ): Promise<void> {
@@ -183,8 +177,8 @@ export function turn(
     return shown;
   }
   const root = document.documentElement;
-  const { theme: appearance = "", palette: theme = "aura", glass = "none", paint } = root.dataset;
-  const kind = turnKind({ appearance, theme }, to, glass !== "none");
+  const { theme: worn = "", glass = "none", paint } = root.dataset;
+  const kind = turnKind(worn, to);
   if (!kind) {
     change();
     return shown;
@@ -212,7 +206,7 @@ export function turn(
   root.dataset.turn = kind;
   // The picture of a dark page is clear where the glass was. The glass stays behind it for as long as
   // the window does; once light is there instead, the picture gets a ground about as dark (motion.css).
-  const leaves = kind === "grow" && appearance === "dark" && glass !== "none";
+  const leaves = kind === "grow" && glass !== "none";
   const night = style.getPropertyValue("--g-window").trim();
   const ground = () => root.style.setProperty("--turn-ground", `rgb(from ${night} r g b / 85%)`);
   const update = () => {
@@ -233,7 +227,6 @@ export function turn(
   // Cut short before its pictures were taken, a turn has nothing to move.
   const cut = () => {};
   const covered = transition.ready.then(async () => {
-    if (kind === "fade") return;
     const at = `at ${from.x}px ${from.y}px`;
     const circles = [
       `circle(0px ${at})`,

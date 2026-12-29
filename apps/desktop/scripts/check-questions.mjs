@@ -322,8 +322,7 @@ async function requestsAnswered(page, url, out, engine, theme) {
       const left = (part) => part.getBoundingClientRect().left;
       const row = [...document.querySelectorAll(".chat-tool-group-toggle")].at(-1);
       return [
-        left(node.querySelector(".chat-settled-icon")) -
-          left(row.querySelector(".chat-tool-group-kinds svg")),
+        left(node.querySelector(".chat-tool-icon")) - left(row.querySelector(".chat-tool-icon")),
         left(node.querySelector(".chat-settled-words")) -
           left(row.querySelector(".chat-tool-label")),
       ];

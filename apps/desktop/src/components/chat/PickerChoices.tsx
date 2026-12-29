@@ -74,7 +74,7 @@ export function PickerChoices({
     // digits choosing by position.
     return (
       <fieldset
-        className="picker-choices g-segmented g-segmented-quiet"
+        className="picker-choices g-segmented"
         data-layout="segments"
         aria-label={label}
         onKeyDown={movePickerFocus}

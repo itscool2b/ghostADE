@@ -28,7 +28,6 @@ describe("native smoke appearance restoration", () => {
       preferences: {
         revision,
         appearance,
-        theme: "aura",
         text_size: "compact",
         motion: "full",
         step: "motion",

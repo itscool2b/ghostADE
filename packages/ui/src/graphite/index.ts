@@ -81,19 +81,7 @@ export {
   type PixelRect,
 } from "./pixels";
 export { StatusDot, type StatusDotProps, type StatusTone } from "./StatusDot";
-export { swatch, themeColors } from "./swatch";
-export {
-  ANSI_NAMES,
-  BASE_THEME_BLURB,
-  BASE_THEME_NAME,
-  THEME_IDS,
-  THEMES,
-  type ThemeDefinition,
-  type ThemeId,
-  type ThemeSeed,
-  themesCss,
-  themeTokens,
-} from "./themes";
+export { swatch } from "./swatch";
 export {
   contrastRatio,
   GRAPHITE_COLORS,

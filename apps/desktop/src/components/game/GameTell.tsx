@@ -10,18 +10,6 @@ import { errorMessage } from "../../lib/errors";
 import type { GameApi } from "../../lib/game";
 import { num, shownValue, tunableRange, turned } from "../../lib/gameTell";
 
-/** A colour from the theme as `rgb()`, for a mark drawn into a picture. */
-export function themeColor(token: string, fallback: string): string {
-  if (typeof document === "undefined") return fallback;
-  const probe = document.createElement("span");
-  probe.style.color = `var(${token})`;
-  probe.style.display = "none";
-  document.body.append(probe);
-  const value = getComputedStyle(probe).color;
-  probe.remove();
-  return /^rgba?\(/.test(value) ? value : fallback;
-}
-
 async function pngOf(canvas: HTMLCanvasElement): Promise<Uint8Array | null> {
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   return blob ? new Uint8Array(await blob.arrayBuffer()) : null;

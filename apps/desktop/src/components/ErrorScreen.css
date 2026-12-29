@@ -70,9 +70,8 @@
 
 .error-well {
   overflow: hidden;
-  border-radius: var(--g-radius-12);
+  border-radius: var(--g-radius-14);
   background-color: var(--g-card);
-  box-shadow: var(--g-shadow-card);
 }
 
 .error-well-head {
