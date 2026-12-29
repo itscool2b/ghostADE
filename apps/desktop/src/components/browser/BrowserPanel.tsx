@@ -57,6 +57,7 @@ import { covered, focusFloats } from "../../lib/browserOcclusion";
 import { errorMessage } from "../../lib/errors";
 import { useModeEscape } from "../../lib/hooks";
 import { keepLooking, type Looking } from "../../lib/keepLooking";
+import { laidOut } from "../../lib/laidOut";
 import { lookColor } from "../../lib/lookColor";
 import { steady } from "../../lib/steady";
 import { BrowserDrawing } from "../art/Drawings";
@@ -156,6 +157,8 @@ export const BrowserPanel = steady(function BrowserPanel({
   const status = store.status();
   const agent = store.agent(chatId);
   const page = useRef<HTMLDivElement>(null);
+  /** How large the page was when it last had a box: behind Settings it has none. */
+  const pageWas = useRef({ width: 800, height: 600 });
   const address = useRef<AddressBarHandle>(null);
   const panel = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -455,6 +458,9 @@ export const BrowserPanel = steady(function BrowserPanel({
               return;
             }
             setNoteError(null);
+            // Held from now, not from the next drawing: the picture of what was open before may be
+            // about to go, and took this one with it.
+            holdRef.current = true;
             setPicture(event.pick.screenshot ?? null);
             setFrozen(true);
             setNote({ pick: event.pick, elements: event.pick.elements ?? [] });
@@ -645,9 +651,9 @@ export const BrowserPanel = steady(function BrowserPanel({
   const setZoom = (next: number) => {
     if (tab) store.api.zoom(tab.id, next).catch(fail);
   };
-  const pageSize = page.current
-    ? { width: page.current.clientWidth, height: page.current.clientHeight }
-    : { width: 800, height: 600 };
+  if (page.current && laidOut(page.current))
+    pageWas.current = { width: page.current.clientWidth, height: page.current.clientHeight };
+  const pageSize = pageWas.current;
   // The note's picture is the page's view in the page's own pixels; it and its marks scale
   // together to the panel's width (the page may be zoomed, or the panel resized since).
   const pickView = note?.pick.viewport;

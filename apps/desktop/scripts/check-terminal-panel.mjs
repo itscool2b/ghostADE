@@ -7,8 +7,9 @@
  * and Ctrl+` from inside the shell hides the panel without stopping it and returns focus to the
  * composer; that a shell starts at the size it keeps, also where Ghost's code face comes late, that
  * it is measured again where the face comes later still, and that the line saying it starts takes
- * no height from it; that the header menu and the command palette offer the same toggle; that New terminal
- * and the shell menu add numbered tabs, arrows move between tabs, F2 renames, Delete and the close
+ * no height from it; that it keeps its size while Settings stands over the chat; that the header
+ * menu and the command palette offer the same toggle; that New terminal and the shell menu add
+ * numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
  * pointer; that an exited shell says so; that the eighth started shell is the last (a tab that
  * never showed holds no shell and does not count); that a refused start shows Rust's words and
@@ -120,6 +121,21 @@ async function inspect(engine, launcher) {
     await page.keyboard.press("Enter");
     await shows(page, "Nothing ran: pnpm test");
     await audit(page, "open", engine, scans);
+
+    // Settings stands over the chats, which stay mounted behind it without a box (App.tsx). A shell
+    // was told of 12 columns then, and wrote its prompt again in them.
+    const chats = page.locator(".chat-main");
+    await chats.evaluate((main) => main.toggleAttribute("hidden", true));
+    await panel(page).waitFor({ state: "hidden" });
+    await sizes(page);
+    await chats.evaluate((main) => main.toggleAttribute("hidden", false));
+    await panel(page).waitFor();
+    assert.deepEqual(
+      await sizes(page),
+      [first],
+      `${engine}: a shell was told of another size while nothing of it showed`,
+    );
+    await page.locator(".terminal-panel-viewport .xterm-helper-textarea").focus();
 
     // Ctrl+` from inside the shell hides the panel, keeps the shell and returns to the composer.
     await page.keyboard.press("Control+Backquote");

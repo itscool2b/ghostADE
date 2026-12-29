@@ -68,6 +68,7 @@ import {
   type turned,
 } from "../../lib/gameTell";
 import { useModeEscape } from "../../lib/hooks";
+import { laidOut } from "../../lib/laidOut";
 import { lookColor } from "../../lib/lookColor";
 import { ScreenPlayer, type ScreenState, videoPoint } from "../../lib/screen";
 import { steady } from "../../lib/steady";
@@ -96,6 +97,8 @@ function useSize(element: RefObject<HTMLElement | null>): { width: number; heigh
     const node = element.current;
     if (!node) return;
     const measure = () => {
+      // Behind Settings it measures nothing, and its notes would stand elsewhere as it shows again.
+      if (!laidOut(node)) return;
       const box = node.getBoundingClientRect();
       setSize((now) =>
         now.width === box.width && now.height === box.height

@@ -1,5 +1,6 @@
 import type { Terminal } from "@xterm/xterm";
 import { subscribeAppearance } from "../lib/appearance";
+import { laidOut } from "../lib/laidOut";
 import { type TerminalFontOptions, type TerminalVariant, terminalFonts } from "../lib/terminalFont";
 import {
   cancelsDefault,
@@ -230,6 +231,10 @@ export function createXterm(
     fitView();
   });
   const fitView = () => {
+    // Behind Settings it has no box, and its width reads as the "100%" of its sheet, which xterm's
+    // fit takes for 100 pixels: the shell, or the agent in it, was told of 12 columns and drew itself
+    // again in them. It is measured as it shows again.
+    if (!laidOut(host)) return;
     const dimensions = fitAddon.proposeDimensions();
     if (!dimensions || dimensions.cols < 2 || dimensions.rows < 1) return;
     term.resize(Math.min(1000, dimensions.cols), Math.min(1000, dimensions.rows));

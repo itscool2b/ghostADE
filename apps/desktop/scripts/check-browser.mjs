@@ -886,6 +886,72 @@ export async function checkBrowser(browser, url, out, engine) {
       assert.equal(await sentMessage.locator(".chat-image-gallery").count(), 0);
       await until(() => frameShown(page), `${label}: the page shows after sending`);
 
+      // Settings stands over the chats, which stay mounted behind it without a box (App.tsx). As
+      // they show again a note by the page's edge is in its place from the first frame: it had
+      // forgotten its own size, and stood beside it.
+      await page.evaluate(() => window.browserFixture.pick(".card:last-child h2"));
+      await note.waitFor();
+      const back = await page.evaluate(async () => {
+        const chats = document.querySelector(".chat-main");
+        const at = () => {
+          const box = document.querySelector("[data-testid=browser-note]").getBoundingClientRect();
+          return [Math.round(box.x), Math.round(box.y)].join();
+        };
+        const frame = () => new Promise(requestAnimationFrame);
+        const [before, seen] = [at(), []];
+        const moment = () => new Promise((done) => setTimeout(done, 100));
+        chats.toggleAttribute("hidden", true);
+        await moment();
+        // The agent looks at the page meanwhile, which draws the pane again.
+        window.browserFixture.agent("Reading the page", false);
+        await moment();
+        window.browserFixture.agent(null, false);
+        await moment();
+        chats.toggleAttribute("hidden", false);
+        // Each frame as it was painted: its place is read once the next one begins.
+        await frame();
+        for (let turn = 0; turn < 5; turn += 1) {
+          await new Promise((done) => setTimeout(done));
+          seen.push(at());
+          await frame();
+        }
+        return { before, seen };
+      });
+      assert.deepEqual(new Set(back.seen), new Set([back.before]), `${label}: the note moves`);
+      await field.press("Escape");
+      await note.waitFor({ state: "detached" });
+
+      // Leaving Annotate takes its picture away 80 ms later. A pick that comes just then, in a busy
+      // moment, keeps its own: it stood over an empty page.
+      const drawn = await page.evaluate(async () => {
+        const tab = document.querySelector("iframe[data-fixture-page]").dataset.fixturePage;
+        const pressed = performance.now();
+        document.querySelector("[data-testid=browser-annotate]").click();
+        await new Promise((done) => setTimeout(done, 40));
+        while (performance.now() < pressed + 140);
+        window.browserFixture.emit({
+          type: "pick",
+          chat_id: "browser-chat",
+          tab_id: tab,
+          pick: {
+            mode: "element",
+            url: "http://localhost:3104/",
+            title: "Pricing",
+            viewport: { width: 700, height: 600, dpr: 1 },
+            elements: [],
+            screenshot:
+              "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
+          },
+        });
+        await new Promise((done) => setTimeout(done, 200));
+        return document.querySelectorAll(".browser-picture-frame img").length;
+      });
+      assert.equal(drawn, 1, `${label}: a pick has its picture in a busy moment`);
+      await field.press("Escape");
+      await note.waitFor({ state: "detached" });
+      await annotate.click();
+      await help.waitFor();
+
       // A note belongs to its selection. Existing prose stays separate throughout.
       const composer = page.getByTestId("composer-input");
       const ownText = "Keep the current spacing.";
