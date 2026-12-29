@@ -1,4 +1,6 @@
-import { FeatureRows, GROUPS } from "../feature-groups";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { directoryId, FeatureRows, GROUPS } from "../feature-groups";
 import { FEATURE_NAMES } from "../feature-names";
 import { Arrow, Disclosure, SectionLink } from "../ui";
 import { keepSummary } from "./disclosures";
@@ -162,30 +164,92 @@ function keepGroup(summary: HTMLElement) {
 function Directory() {
   return (
     <div className="feature-directory" id="sections">
-      {GROUPS.map((group) => (
-        <Disclosure
-          key={group.id}
-          className="expand feature-group"
-          name="feature-group"
-          onActivate={keepGroup}
-          summary={
-            <>
-              <span className="heading">{group.label}</span>
-              <span className="feature-purpose">{group.title}</span>
-              <FeatureDiagram name={group.id} />
-            </>
-          }
-        >
-          <FeatureRows group={group} home />
-        </Disclosure>
-      ))}
+      {GROUPS.map((group, index) => {
+        const next = GROUPS[index + 1];
+        return (
+          <Disclosure
+            key={group.id}
+            className="expand feature-group"
+            name="feature-group"
+            onActivate={keepGroup}
+            summary={
+              <>
+                <span className="heading">{group.label}</span>
+                <span className="feature-purpose">{group.title}</span>
+                <FeatureDiagram name={group.id} />
+              </>
+            }
+          >
+            <FeatureRows group={group} home />
+            <SectionLink
+              className="feature-next text-link"
+              href={next ? `#${directoryId(next.id)}` : "#subscriptions"}
+            >
+              {next ? `Next · ${next.label}` : "Back to the ecosystem"}
+              <Arrow direction={next ? "right" : "up-right"} />
+            </SectionLink>
+          </Disclosure>
+        );
+      })}
     </div>
   );
 }
 
+const normalize = (value: string) => value.trim().toLowerCase().replace(/[-_]+/g, " ");
+const total = GROUPS.reduce((sum, group) => sum + group.entries.length, 0);
+
+function matches(query: string) {
+  const terms = normalize(query).split(/\s+/);
+  return GROUPS.map((group) => ({
+    ...group,
+    entries: group.entries.filter(({ title, copy }) => {
+      const text = normalize(`${group.label} ${group.title} ${title} ${copy}`);
+      return terms.every((term) => text.includes(term));
+    }),
+  }));
+}
+
+/** A SectionLink opens and focuses its destination during the click, before the route changes.
+ * Restore every row first, including for links in the navigation and for browser Back. */
+function useFeatureSearch() {
+  const [query, setQuery] = useState("");
+  const active = Boolean(query);
+  useEffect(() => {
+    if (!active) return;
+    const restore = () => flushSync(() => setQuery(""));
+    const follow = (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (link?.hash && link.origin === location.origin && link.pathname === location.pathname)
+        restore();
+    };
+    document.addEventListener("click", follow, true);
+    window.addEventListener("popstate", restore);
+    return () => {
+      document.removeEventListener("click", follow, true);
+      window.removeEventListener("popstate", restore);
+    };
+  }, [active]);
+  return [query, setQuery] as const;
+}
+
 export function Features() {
+  const [query, setQuery] = useFeatureSearch();
+  const input = useRef<HTMLInputElement>(null);
+  const results = query.trim() ? matches(query) : null;
+  const count = results?.reduce((sum, group) => sum + group.entries.length, 0);
+  function clear() {
+    setQuery("");
+    input.current?.focus({ preventScroll: true });
+  }
+
   return (
-    <section className="wrap feature-index" id="features" aria-labelledby="features-title">
+    <section
+      className="wrap feature-index"
+      id="features"
+      aria-labelledby="features-title"
+      data-searching={results ? "" : undefined}
+    >
       <div className="feature-head">
         <h2 className="title" id="features-title">
           Explore Ghost
@@ -193,7 +257,46 @@ export function Features() {
         <SectionLink href="#sections" className="text-link">
           All features <Arrow direction="down" />
         </SectionLink>
+        <search className="feature-search" aria-label="Feature directory">
+          <Glyph name="search" />
+          <input
+            ref={input}
+            type="search"
+            autoComplete="off"
+            aria-label="Search features"
+            aria-controls="sections"
+            placeholder={`Search ${total} features`}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !query || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              clear();
+            }}
+          />
+          {query && (
+            <button type="button" onClick={clear} aria-label="Clear search">
+              <Glyph name="close" />
+            </button>
+          )}
+        </search>
       </div>
+      <p className="feature-status" role="status">
+        {results &&
+          (count
+            ? `${count} ${count === 1 ? "feature" : "features"} found`
+            : "No features found. Try another search.")}
+      </p>
+      {results && (
+        <div className="feature-directory feature-results" id="sections">
+          {results.map((group) => (
+            <div className="feature-group" key={group.id} hidden={!group.entries.length}>
+              <h3 className="heading">{group.label}</h3>
+              <FeatureRows group={group} home />
+            </div>
+          ))}
+        </div>
+      )}
       <div className="feature-panels">
         {PANELS.map(({ id, image, copy }) => (
           <SectionLink className="feature-panel" href={`#${id}`} key={id} data-reveal="panel">
@@ -207,7 +310,7 @@ export function Features() {
           </SectionLink>
         ))}
       </div>
-      <Directory />
+      {!results && <Directory />}
     </section>
   );
 }

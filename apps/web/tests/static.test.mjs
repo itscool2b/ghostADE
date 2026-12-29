@@ -13,6 +13,7 @@ import {
   LOGO_VIEWBOX,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { counted } from "../app/counted.ts";
+import { directoryId, GROUPS } from "../app/feature-catalog.ts";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
 import { FREE_FOR_NOW } from "../app/remote-access.ts";
@@ -418,7 +419,22 @@ test("every shortcut in the home page index leads to a complete feature descript
     assert.equal(count(home, `class="${art}"`), 1, art);
   assert.equal(count(home, 'class="feature-diagram"'), 7);
   const rows = [...features.matchAll(/<li class="page-row" id="([^"]+)">([\s\S]*?)<\/li>/g)];
-  assert.ok(rows.length >= 36);
+  const entries = GROUPS.flatMap(({ entries }) => entries);
+  assert.deepEqual(
+    rows.map(([, id]) => id),
+    entries.map(({ id }) => id),
+  );
+  assert.ok(
+    GROUPS.every(({ entries }) => entries.length > 0),
+    "every group has features",
+  );
+  assert.ok(home.includes(`placeholder="Search ${entries.length} features"`));
+  assert.deepEqual(
+    [...home.matchAll(/class="feature-next text-link" [^>]*href="\/#([^"]+)"/g)].map(
+      ([, id]) => id,
+    ),
+    [...GROUPS.slice(1).map(({ id }) => directoryId(id)), "subscriptions"],
+  );
   assert.equal(count(features, 'class="feature-diagram"'), 7);
   const named = new Map();
   for (const [, id, row] of rows) {
@@ -428,7 +444,7 @@ test("every shortcut in the home page index leads to a complete feature descript
     assert.match(row, /<svg[^>]* aria-hidden="true"/, id);
     assert.ok(!named.has(id), id);
     named.set(id, title);
-    const target = id === "pairing" ? "feature-pairing" : id;
+    const target = directoryId(id);
     assert.ok(home.includes(`<li class="page-row" id="${target}">${row}</li>`), target);
   }
   for (const [id, title] of Object.entries(FEATURE_NAMES)) {
@@ -478,7 +494,7 @@ test("the home page answers ten questions and offers every installer", async () 
   assert.ok(home.includes(FREE_FOR_NOW));
   const privacy = home.split('<div class="faq-group" id="trust">')[1]?.split("</section>")[0] ?? "";
   assert.equal(count(privacy, 'class="faq-item"'), 3);
-  assert.match(privacy, /Ghost never reads, stores or proxies agent credentials/);
+  assert.match(privacy, /Ghost stores its token in your operating system’s secure storage/);
   assert.match(privacy, /Full access skips approval/);
   assert.match(privacy, /Remote sessions use end-to-end encryption/);
   assert.match(privacy, /Agents still send requests to their own services/);

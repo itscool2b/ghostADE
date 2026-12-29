@@ -7,11 +7,111 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--sp-2);
+  gap: var(--sp-3) var(--sp-6);
   margin-bottom: clamp(var(--sp-8), 8.9vh, var(--sp-20));
+}
+.feature-head .title {
+  margin-right: auto;
 }
 .feature-head .text-link {
   min-height: var(--s-target);
+}
+/* The static directory needs no input. Only offer search once it can respond. */
+.feature-search {
+  display: none;
+  position: relative;
+  color: var(--s-faint);
+  width: clamp(228px, 18vw, 280px);
+}
+html[data-ready] .feature-search {
+  display: flex;
+  align-items: center;
+}
+.feature-search .glyph {
+  width: var(--sp-4);
+  height: var(--sp-4);
+}
+.feature-search > .glyph {
+  position: absolute;
+  left: var(--sp-4);
+  pointer-events: none;
+}
+.feature-search input {
+  box-sizing: border-box;
+  appearance: none;
+  width: 100%;
+  height: var(--s-target);
+  padding: 0 var(--s-target);
+  font: inherit;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  background: var(--s-bg);
+  color: var(--s-ink);
+  border: 1px solid var(--s-rim);
+  border-radius: var(--r-pill);
+  transition: border-color var(--d-fast) var(--s-swift);
+}
+.feature-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.feature-search input::placeholder {
+  color: var(--s-faint);
+  opacity: 1;
+}
+.feature-search input:hover {
+  border-color: var(--s-line-strong);
+}
+.feature-search input:focus {
+  border-color: var(--s-focus);
+  outline-offset: 1px;
+}
+.feature-search button {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--s-target);
+  height: var(--s-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.feature-search button:is(:hover, :focus-visible) {
+  color: var(--s-ink);
+}
+.feature-index[data-searching] .feature-head {
+  margin-bottom: var(--sp-6);
+}
+.feature-status {
+  color: var(--s-soft);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.feature-directory.feature-results {
+  margin-block: var(--sp-4) var(--sp-12);
+}
+.feature-results .heading {
+  padding-block: var(--sp-5);
+}
+.feature-group .feature-next {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 var(--sp-3) auto;
+  min-height: var(--s-target);
+}
+@media (max-width: 680px) {
+  .feature-head {
+    column-gap: var(--sp-2);
+  }
+  .feature-search {
+    width: 100%;
+  }
+  .feature-search input {
+    font-size: var(--t-4);
+  }
 }
 .feature-panels {
   display: grid;
