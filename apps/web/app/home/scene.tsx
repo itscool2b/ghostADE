@@ -35,30 +35,23 @@ export const press = (hand: string, reach = 760): readonly Moment[] => [
   { name: `press-${hand}`, ms: 190, press: true },
 ];
 
-const sum = (times: readonly number[]) => times.reduce((all, ms) => all + ms, 0);
-
-export function usePlay(box: RefObject<Element | null>, moments: readonly Moment[]): Play {
+export function usePlay(
+  box: RefObject<Element | null>,
+  moments: readonly Moment[],
+  held = false,
+): Play {
   const chapter = useChapter();
   const times = useMemo(() => moments.map(({ ms }) => ms), [moments]);
   const beats = useBeats(box, times, {
-    ready: chapter?.on ?? true,
+    ready: (chapter?.on ?? true) && !chapter?.paused && !held,
+    progress: chapter?.on ? chapter.fill : undefined,
     turn: chapter?.turn,
     waits: chapter !== null,
   });
-  const { beat, started, runs } = beats;
-  const over = started && beat >= times.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Each beat tells the bar once.
+  const { beat, started, done } = beats;
   useEffect(() => {
-    if (!chapter?.on) return;
-    if (runs)
-      chapter.fill(
-        sum(times.slice(0, beat + 1)) / sum(times),
-        times[beat] ?? 0,
-        beat ? undefined : 0,
-      );
-    else if (over) chapter.over();
-  }, [chapter?.on, runs, over, beat, times]);
-  const done = beat >= moments.length;
+    if (chapter?.on && started && done) chapter.over();
+  }, [chapter, started, done]);
   const place = (name: string) => moments.findIndex((moment) => moment.name === name);
   let on: string | null = null;
   for (let at = Math.min(beat, moments.length - 1); at >= 0; at -= 1) {

@@ -119,7 +119,8 @@ function useAssembly() {
       fresh = false;
     };
     launch.current = play;
-    const threshold = 0.32;
+    // The keys spread from the centre. Wait for that key to enter the window.
+    const threshold = 0.55;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (!entry) return;

@@ -17,8 +17,8 @@ import { Glyph } from "./Glyph";
 
 /**
  * Native radios choose the visible scene, including before hydration and without scripts.
- * A scene plays once on entry. A direct selection takes priority over scroll progress.
- * Chapters with motion offer a replay once the scene has settled.
+ * A direct selection takes priority over scroll progress. Continuous stories advance
+ * when each scene finishes. Single scenes offer replay instead.
  */
 export interface Chapter {
   /** What it is called in the part: the value of its radio. */
@@ -34,6 +34,7 @@ export interface Chapter {
 export interface ChapterState {
   /** Whether it is the one on the stage. */
   readonly on: boolean;
+  readonly paused: boolean;
   /** How many times it has been chosen since the page was printed: each is a new beginning. */
   readonly turn: number;
   /**
@@ -74,6 +75,7 @@ const Part = createContext<{
   readonly states: readonly ChapterState[];
   /** The one somebody chose and saw to its end. */
   readonly again: number | null;
+  readonly loop: boolean;
   readonly pick: (at: number) => void;
   readonly bars: { readonly current: (HTMLElement | null)[] };
 } | null>(null);
@@ -88,12 +90,16 @@ export function Chapters({
   id,
   chapters,
   followScroll = false,
+  loop = false,
+  paused = false,
   className = "",
   children,
 }: {
   id: string;
   chapters: readonly Chapter[];
   followScroll?: boolean;
+  loop?: boolean;
+  paused?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -186,6 +192,7 @@ export function Chapters({
     () =>
       chapters.map((_, index) => ({
         on: index === at,
+        paused,
         turn: turns[index] ?? 0,
         fill: (to: number, ms: number, from?: number) => {
           move({ ended: false });
@@ -199,14 +206,14 @@ export function Chapters({
           bar.style.setProperty("--for", `${ms}ms`);
           bar.style.setProperty("--to", String(to));
         },
-        over: () => move({ ended: true }),
+        over: () => move(loop ? { to: (index + 1) % chapters.length } : { ended: true }),
       })),
-    [chapters, at, turns],
+    [chapters, at, turns, loop, paused],
   );
   const again = ended ? at : null;
   const part = useMemo(
-    () => ({ id, chapters, states, again, pick, bars }),
-    [id, chapters, states, again, pick],
+    () => ({ id, chapters, states, again, loop, pick, bars }),
+    [id, chapters, states, again, loop, pick],
   );
   return (
     <section
@@ -237,9 +244,9 @@ export const keys = {
   },
 };
 
-/** Each chapter offers a replay when it finishes. */
+/** Selecting a title always starts its scene again. */
 export function ChapterList({ className = "" }: { className?: string }) {
-  const { id, chapters, again: ended, pick, bars } = usePart();
+  const { id, chapters, again: ended, loop, pick, bars } = usePart();
   return (
     <div
       className={`chapter-list ${className}`.trim()}
@@ -270,15 +277,17 @@ export function ChapterList({ className = "" }: { className?: string }) {
             <label htmlFor={`${id}-${name}`}>{title}</label>
           </h3>
           <p id={`${id}-${name}-text`}>{text}</p>
-          <button
-            type="button"
-            className="chapter-again"
-            data-on={index === ended ? "" : undefined}
-            aria-label={`Play it again: ${title}`}
-            onClick={() => pick(index)}
-          >
-            <Glyph name="replay" />
-          </button>
+          {!loop && (
+            <button
+              type="button"
+              className="chapter-again"
+              data-on={index === ended ? "" : undefined}
+              aria-label={`Play it again: ${title}`}
+              onClick={() => pick(index)}
+            >
+              <Glyph name="replay" />
+            </button>
+          )}
         </div>
       ))}
     </div>

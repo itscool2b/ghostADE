@@ -1,19 +1,20 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
 import { keepSummary } from "./home/disclosures";
+import { Glyph, type GlyphName } from "./home/Glyph";
 import { ForSystem } from "./platform";
 import { REPOSITORY } from "./repo";
 import { Arrow, Disclosure, SectionLink } from "./ui";
 
-type Directory = { heading: string; links: [label: string, href: string][] };
+type Directory = { heading: string; links: [label: string, href: string, icon?: GlyphName][] };
 
 const product: Directory = {
   heading: "Product",
   links: [
     ["Features", "/#features"],
-    ["Ecosystem", "/#subscriptions"],
-    ["Switch agents", "/#agents"],
-    ["Software Factory", "/#factory"],
-    ["Remote access", "/#remote"],
+    ["Ecosystem", "/#subscriptions", "command"],
+    ["Switch agents", "/#agents", "flow"],
+    ["Software Factory", "/#factory", "fork"],
+    ["Remote access", "/#remote", "phone"],
   ],
 };
 const workspace: Directory = {
@@ -74,7 +75,11 @@ export const menus: { name: string; groups: Directory[] }[] = [
     groups: [
       {
         heading: "Overview",
-        links: [...product.links.slice(1), ["Security", "/#trust"], ["FAQ", "/#faq"]],
+        links: [
+          ...product.links.slice(1),
+          ["Security", "/#trust", "shield"],
+          ["FAQ", "/#faq", "search"],
+        ],
       },
       workspace,
       development,
@@ -86,11 +91,11 @@ export const menus: { name: string; groups: Directory[] }[] = [
       {
         heading: "Getting started",
         links: [
-          ["Feature overview", "/#features"],
-          ["Agents and subscriptions", "/#sign-ins"],
-          ["Get Ghost", "/#download"],
-          ["Installation", "/#before-you-install"],
-          ["All installers", "/#installers"],
+          ["Feature overview", "/#features", "board"],
+          ["Agents and subscriptions", "/#sign-ins", "key"],
+          ["Get Ghost", "/#download", "screen"],
+          ["Installation", "/#before-you-install", "file"],
+          ["All installers", "/#installers", "folder"],
         ],
       },
       { ...resources, links: resources.links.filter(([, url]) => url !== "/#faq") },
@@ -99,12 +104,17 @@ export const menus: { name: string; groups: Directory[] }[] = [
   },
 ];
 
-export function DirectoryLinks({ links }: Pick<Directory, "links">) {
+export function DirectoryLinks({
+  links,
+  illustrated = false,
+  current,
+}: Pick<Directory, "links"> & { illustrated?: boolean; current?: string }) {
   return (
     <ul>
-      {links.map(([text, href]) => (
+      {links.map(([text, href, icon]) => (
         <li key={text}>
-          <SectionLink href={href}>
+          <SectionLink href={href} aria-current={current === href ? "location" : undefined}>
+            {illustrated && icon && <Glyph name={icon} />}
             {text}
             {(href === REPOSITORY || href.startsWith("mailto:")) && <Arrow direction="up-right" />}
           </SectionLink>

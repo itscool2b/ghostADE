@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type { Group } from "../feature-catalog";
 import { directoryId, FeatureRows, GROUPS } from "../feature-groups";
 import { FEATURE_NAMES } from "../feature-names";
 import { Arrow, Disclosure, SectionLink } from "../ui";
@@ -40,7 +41,7 @@ function Worktrees() {
           stroke="none"
         />
       </g>
-      {["main", "tests", "download"].map((branch, i) => (
+      {["main", "tests", "menu"].map((branch, i) => (
         <g key={branch} className="tree-layer">
           <g transform={`matrix(.9 -.45 .9 .45 72 ${324 - i * 66})`}>
             <use href="#tree-editor" />
@@ -78,13 +79,15 @@ function Worktrees() {
 function Memory() {
   return (
     <div className="memory-art" aria-hidden="true">
-      <span>Use pnpm in this project.</span>
       <span>
-        <Glyph name="check" /> Saved to project memory
+        Use pnpm<span> in this project</span>.
       </span>
-      <span>How do I start the dev server?</span>
       <span>
-        Run <code className="mono">pnpm dev</code> in the project folder.
+        <Glyph name="check" /> Saved<span> to project memory</span>
+      </span>
+      <span>How do I start the app?</span>
+      <span>
+        Run <code className="mono">pnpm dev</code>
       </span>
     </div>
   );
@@ -122,8 +125,12 @@ function Tasks() {
         ))}
       </svg>
       <span className="task-result">
-        <Glyph name="terminal" />
-        <Glyph name="check" />
+        <span>
+          <Glyph name="terminal" /> <code className="mono">pnpm test</code>
+        </span>
+        <span>
+          <Glyph name="check" /> <span>12 tests passed</span>
+        </span>
       </span>
     </div>
   );
@@ -133,15 +140,36 @@ const PANELS = [
   {
     id: "worktrees",
     image: <Worktrees />,
-    copy: "Give each agent a separate branch to work on in the same project.",
+    copy: "Give each chat its own branch and folder.",
   },
   {
     id: "memory",
     image: <Memory />,
-    copy: "Keep decisions across chats, even when you switch agents.",
+    copy: "Share project decisions across chats.",
   },
   { id: "tasks", image: <Tasks />, copy: "Keep working while your tests run." },
 ] as const;
+
+/** Keep these examples in sync with the names people can search for. */
+const EXAMPLES: Record<Group["id"], string[]> = {
+  agents: ["models", "handoffs", "queue"],
+  projects: ["worktrees", "memory", "secrets"],
+  automation: ["coordination", "routines", "webhooks"],
+  tools: ["terminal", "tasks", "browser"],
+  review: ["annotate", "phone", "diffs"],
+  remote: ["pairing", "requests", "assistants"],
+  preferences: ["profiles", "dictation", "colorways"],
+};
+
+function FeatureCount({ group }: { group: Group }) {
+  const count = group.entries.length;
+  return (
+    <span className="feature-count">
+      {count}
+      <span> {count === 1 ? "feature" : "features"}</span>
+    </span>
+  );
+}
 
 /** Closing a tall group above a selection can move the new heading behind the sticky bar.
  * Finish just that fold before the new one opens and keep the heading under the pointer. */
@@ -174,9 +202,16 @@ function Directory() {
             onActivate={keepGroup}
             summary={
               <>
-                <span className="heading">{group.label}</span>
-                <span className="feature-purpose">{group.title}</span>
                 <FeatureDiagram name={group.id} />
+                <span className="heading">{group.label}</span>
+                <span className="feature-purpose">
+                  {group.entries
+                    .filter(({ id }) => EXAMPLES[group.id].includes(id))
+                    .map(({ title }) => (
+                      <span key={title}>{title}</span>
+                    ))}
+                </span>
+                <FeatureCount group={group} />
               </>
             }
           >
@@ -283,17 +318,19 @@ export function Features() {
           )}
         </search>
       </div>
-      <p className="feature-status" role="status">
+      <p className="feature-status" role="status" data-empty={count === 0 || undefined}>
         {results &&
           (count
             ? `${count} ${count === 1 ? "feature" : "features"} found`
-            : "No features found. Try another search.")}
+            : "No features found. Try a tool or category name.")}
       </p>
       {results && (
         <div className="feature-directory feature-results" id="sections">
           {results.map((group) => (
             <div className="feature-group" key={group.id} hidden={!group.entries.length}>
-              <h3 className="heading">{group.label}</h3>
+              <h3 className="heading">
+                {group.label} <FeatureCount group={group} />
+              </h3>
               <FeatureRows group={group} home onFollow={restore} />
             </div>
           ))}
@@ -302,7 +339,7 @@ export function Features() {
       <div className="feature-panels">
         {PANELS.map(({ id, image, copy }) => (
           <SectionLink className="feature-panel" href={`#${id}`} key={id} data-reveal="panel">
-            {image}
+            <div className="feature-art">{image}</div>
             <div className="feature-caption">
               <h3 className="heading">
                 {FEATURE_NAMES[id]} <Arrow direction="down" />

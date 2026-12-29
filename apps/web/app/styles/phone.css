@@ -41,6 +41,7 @@
   justify-self: center;
 }
 .away-controls {
+  position: relative;
   grid-column: 3;
   width: min(100%, 356px);
   justify-self: end;
@@ -60,7 +61,7 @@
 .away .chapter-list {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) var(--sp-8);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   row-gap: var(--sp-5);
   align-items: center;
 }
@@ -123,14 +124,22 @@
 .away .chapter:where(:has(:checked)) p {
   visibility: visible;
 }
-.away .chapter-again {
-  grid-row: 1;
-  grid-column: 4;
-  position: relative;
-  inset: auto;
-  translate: none;
+.away .playback {
+  display: none;
 }
 @media (prefers-reduced-motion: no-preference) {
+  html[data-ready] .away .chapter-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) var(--s-target);
+  }
+  html[data-ready] .away .playback {
+    position: absolute;
+    inset: 0 0 auto auto;
+    display: grid;
+    background-color: var(--s-bg);
+  }
+  html[data-ready] .away .playback:hover {
+    background-color: var(--s-chosen);
+  }
   .away .chapter label {
     transition:
       color var(--d-fast) var(--s-out),
@@ -295,7 +304,7 @@
   width: calc(112 * var(--pt));
   height: calc(30 * var(--pt));
   border-radius: var(--r-pill);
-  background: var(--m-ink);
+  background: var(--m-on-accent);
   pointer-events: none;
 }
 @supports (corner-shape: squircle) {

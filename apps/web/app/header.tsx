@@ -6,7 +6,12 @@ import { Glyph } from "./home/Glyph";
 import { GitHubMark, REPOSITORY } from "./repo";
 import { Arrow, SectionLink } from "./ui";
 
-function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boolean }) {
+function Menu({
+  name,
+  groups,
+  mobile,
+  current,
+}: (typeof menus)[number] & { mobile: boolean; current: string }) {
   const hovering = useRef(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -25,9 +30,8 @@ function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boole
           hovering.current = true;
           menu.open = true;
         };
-        // A diagonal path to the far column crosses the neighboring trigger.
-        if (switching) timer.current = window.setTimeout(show, 120);
-        else show();
+        // Allow a pass across the bar, or a diagonal path to the far column of an open menu.
+        timer.current = window.setTimeout(show, switching ? 160 : 100);
       }}
       onPointerLeave={(e) => {
         if (mobile || e.pointerType !== "mouse") return;
@@ -40,8 +44,19 @@ function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boole
         }, 180);
       }}
     >
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: Keep a pointer-open menu visible through the first click. Keyboard activation stays native. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: The native summary keeps Enter and Space. Arrows enter the list from either end. */}
       <summary
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const menu = event.currentTarget.closest("details");
+          if (!menu) return;
+          event.preventDefault();
+          window.clearTimeout(timer.current);
+          hovering.current = false;
+          menu.open = true;
+          const links = menu.querySelectorAll("a");
+          links[event.key === "ArrowUp" ? links.length - 1 : 0]?.focus();
+        }}
         onClick={(e) => {
           window.clearTimeout(timer.current);
           if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
@@ -53,11 +68,11 @@ function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boole
         <Glyph name="chevron" />
       </summary>
       <div className="nav-panel">
-        <div className="wrap nav-products">
+        <div className="nav-products">
           {groups.map(({ heading, links }) => (
             <div key={heading}>
               <p>{heading}</p>
-              <DirectoryLinks links={links} />
+              <DirectoryLinks links={links} illustrated current={current} />
             </div>
           ))}
         </div>
@@ -70,17 +85,19 @@ function Navigation({ mobile = false, current }: { mobile?: boolean; current: st
   return (
     <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
       {menus.map((menu) => (
-        <Menu key={menu.name} {...menu} mobile={mobile} />
+        <Menu key={menu.name} {...menu} mobile={mobile} current={current} />
       ))}
       <SectionLink
         href="/#features"
-        aria-current={current === "#features" ? "location" : undefined}
+        aria-current={current === "/#features" || current === "/features" ? "location" : undefined}
       >
         Features
       </SectionLink>
       <SectionLink
         href="/#changelog"
-        aria-current={current === "#changelog" ? "location" : undefined}
+        aria-current={
+          current === "/#changelog" || current === "/changelog" ? "location" : undefined
+        }
       >
         Changelog
       </SectionLink>
@@ -93,9 +110,22 @@ export function SiteHeader() {
   const bar = useRef<HTMLElement>(null);
   const { pathname, hash } = useLocation();
   const path = pathname.replace(/\/+$/, "") || "/";
-  // The fragment is not sent to the server. Apply it after hydration.
-  const [current, setCurrent] = useState("");
-  useEffect(() => setCurrent(path === "/" ? hash : ""), [path, hash]);
+  // The fragment stays in the address after scrolling away from a link's destination.
+  // Only mark the link while the destination is visible below the sticky header.
+  const [current, setCurrent] = useState(path);
+  useEffect(() => {
+    const target = path === "/" && hash && document.getElementById(hash.slice(1));
+    if (!target || !bar.current || typeof IntersectionObserver === "undefined") {
+      setCurrent(path);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setCurrent(entry?.isIntersecting ? path + hash : path),
+      { rootMargin: `-${bar.current.offsetHeight}px 0px -1px` },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [path, hash]);
 
   // Default to quiet in the printed page. Once the page runs, the bar can take over when
   // neither the opening nor the close (or the way home on an error page) is in view.
@@ -179,7 +209,7 @@ export function SiteHeader() {
           <SectionLink
             className={`btn ${quiet ? "btn-quiet" : "btn-primary"} nav-cta`}
             href="/#download"
-            aria-current={current === "#download" ? "location" : undefined}
+            aria-current={here || current === "/#download" ? "location" : undefined}
           >
             Download <Arrow direction="down" />
           </SectionLink>
@@ -200,7 +230,7 @@ export function SiteHeader() {
               <SectionLink
                 className={`btn ${here || inBody === null ? "btn-quiet" : "btn-primary"} btn-lg`}
                 href="/#download"
-                aria-current={current === "#download" ? "location" : undefined}
+                aria-current={here || current === "/#download" ? "location" : undefined}
               >
                 Download Ghost <Arrow direction="down" />
               </SectionLink>

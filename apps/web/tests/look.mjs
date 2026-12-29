@@ -50,7 +50,11 @@ export async function fieldsBlue(page) {
   const surface = await page
     .locator("#subscriptions")
     .evaluate((section) => getComputedStyle(section).backgroundColor);
-  assert.equal(surface, "rgb(255, 255, 255)", "the feature keyboard stays on white");
+  assert.equal(
+    surface,
+    await page.locator("body").evaluate((body) => getComputedStyle(body).backgroundColor),
+    "the keyboard matches the page",
+  );
 }
 
 /**
@@ -148,11 +152,11 @@ export async function facesFetched(page, where) {
   );
 }
 
-/** The left panel spans both rows. Its edges align with the two panels beside it. */
+/** The three examples form one row with the same frame, spacing and caption baseline. */
 export async function cardsLevel(page) {
   const panels = await page.locator(".feature-panel").evaluateAll((items) =>
     items.map((panel) => {
-      const { top, bottom, left, right, width, height } = panel.getBoundingClientRect();
+      const { top, bottom, left, right, width } = panel.getBoundingClientRect();
       const caption = panel.querySelector(".feature-caption").getBoundingClientRect();
       const { borderColor, borderRadius, backgroundColor } = getComputedStyle(panel);
       return {
@@ -161,24 +165,21 @@ export async function cardsLevel(page) {
         left,
         right,
         width,
-        height,
         frame: [borderColor, borderRadius, backgroundColor],
-        inset: [caption.left - left, bottom - caption.bottom].map(Math.round),
+        inset: [caption.left - left, caption.top - top].map(Math.round),
       };
     }),
   );
   assert.equal(panels.length, 3);
-  const [large, upper, lower] = panels;
+  const [first, middle, last] = panels;
   const aligned = (a, b, where) => assert.ok(Math.abs(a - b) < 1, `${where}: ${a} and ${b}`);
-  aligned(large.top, upper.top, "top edge");
-  aligned(large.bottom, lower.bottom, "bottom edge");
-  aligned(upper.left, lower.left, "second column");
-  aligned(upper.height, lower.height, "row heights");
-  aligned(upper.left - large.right, lower.top - upper.bottom, "panel gaps");
-  for (const panel of [upper, lower]) {
-    aligned(panel.width, large.width, "column widths");
-    assert.deepEqual(panel.frame, large.frame, "matching frames");
-    assert.deepEqual(panel.inset, large.inset, "matching caption margins");
+  aligned(middle.left - first.right, last.left - middle.right, "panel gaps");
+  for (const panel of [middle, last]) {
+    aligned(panel.top, first.top, "top edge");
+    aligned(panel.bottom, first.bottom, "bottom edge");
+    aligned(panel.width, first.width, "column widths");
+    assert.deepEqual(panel.frame, first.frame, "matching frames");
+    assert.deepEqual(panel.inset, first.inset, "matching caption margins");
   }
   const columns = await page
     .locator(".feature-directory .feature-group summary")
@@ -226,7 +227,7 @@ export async function linesHold(page) {
   assert.deepEqual(labels, Array(6).fill(true), "the six agent names fit");
 }
 
-/** The download fits below the bar and the foot goes all the way to the page's end on white. */
+/** The download fits below the bar and the foot stays on the page ground to the end. */
 export async function closeWhole(page) {
   const { width, height } = page.viewportSize();
   const where = `the end of the page in a window of ${width} by ${height}`;
@@ -264,7 +265,13 @@ export async function closeWhole(page) {
       (s) => getComputedStyle(document.querySelector(s)).backgroundColor,
     ),
   );
-  assert.deepEqual(colours, Array(3).fill("rgb(255, 255, 255)"), where);
+  assert.deepEqual(
+    colours,
+    Array(3).fill(
+      await page.locator("body").evaluate((body) => getComputedStyle(body).backgroundColor),
+    ),
+    where,
+  );
 }
 
 /**
