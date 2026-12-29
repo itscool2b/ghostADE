@@ -10,7 +10,7 @@ const product: Directory = {
   heading: "Product",
   links: [
     ["Features", "/#features"],
-    ["Subscriptions", "/#subscriptions"],
+    ["Ecosystem", "/#subscriptions"],
     ["Switch agents", "/#agents"],
     ["Software Factory", "/#factory"],
     ["Remote access", "/#remote"],
@@ -87,7 +87,7 @@ export const menus: { name: string; groups: Directory[] }[] = [
         heading: "Getting started",
         links: [
           ["Feature overview", "/#features"],
-          ["Supported agents", "/#sign-ins"],
+          ["Agents and subscriptions", "/#sign-ins"],
           ["Get Ghost", "/#download"],
           ["Installation", "/#before-you-install"],
           ["All installers", "/#installers"],

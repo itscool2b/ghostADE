@@ -8,24 +8,42 @@ import { Arrow, SectionLink } from "./ui";
 
 function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boolean }) {
   const hovering = useRef(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <details
       className="nav-group"
       name={mobile ? "mobile-navigation" : "desktop-navigation"}
       onPointerEnter={(e) => {
-        if (mobile || e.pointerType !== "mouse" || e.currentTarget.open) return;
-        hovering.current = true;
-        e.currentTarget.open = true;
+        if (mobile || e.pointerType !== "mouse") return;
+        window.clearTimeout(timer.current);
+        const menu = e.currentTarget;
+        if (menu.open) return;
+        const switching = menu.parentElement?.querySelector("details[open]");
+        const show = () => {
+          if (menu.open) return;
+          hovering.current = true;
+          menu.open = true;
+        };
+        // A diagonal path to the far column crosses the neighboring trigger.
+        if (switching) timer.current = window.setTimeout(show, 120);
+        else show();
       }}
       onPointerLeave={(e) => {
+        if (mobile || e.pointerType !== "mouse") return;
+        window.clearTimeout(timer.current);
         hovering.current = false;
-        if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
-          e.currentTarget.open = false;
+        const menu = e.currentTarget;
+        if (!menu.open) return;
+        timer.current = window.setTimeout(() => {
+          if (!menu.matches(":focus-within")) menu.open = false;
+        }, 180);
       }}
     >
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Keep a pointer-open menu visible through the first click. Keyboard activation stays native. */}
       <summary
         onClick={(e) => {
+          window.clearTimeout(timer.current);
           if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
             e.preventDefault();
           hovering.current = false;

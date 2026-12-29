@@ -1,8 +1,8 @@
 import { useEffect } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigationType } from "react-router";
 
 import { useReducedMotion } from "./motion";
-import { openDestination } from "./ui";
+import { openDestination, restoreSectionFocus } from "./ui";
 
 /** Links to parts the home page no longer has, as they stand in old posts, and where they go now. */
 const MOVED = { "#shipped": "/changelog", "#themes": "/#colorways", "#rooftop": "/#games" };
@@ -30,7 +30,11 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
  */
 export function Enhancements() {
   const reduced = useReducedMotion();
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
+  const navigation = useNavigationType();
+  useEffect(() => {
+    if (navigation === "POP") restoreSectionFocus(key);
+  }, [key, navigation]);
   useEffect(() => {
     const target = document.getElementById((hash || window.location.hash).slice(1));
     if (!target) return;

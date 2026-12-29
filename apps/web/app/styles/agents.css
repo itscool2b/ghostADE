@@ -42,7 +42,7 @@
   width: 100%;
   height: 100%;
 }
-.agent-choice svg,
+.agent-choice:where(:not(:has(:checked), :hover)) svg,
 .agent-preview svg:not(.glyph) {
   filter: grayscale(1) brightness(0.2);
 }
@@ -227,6 +227,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .name-mark {
     transition: translate var(--d-press) var(--s-expo);
+  }
+  .name-mark svg {
+    transition: filter var(--d-press) var(--s-out);
   }
   .agent-choice:hover .name-mark {
     translate: 0 -2px;

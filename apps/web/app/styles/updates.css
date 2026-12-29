@@ -1,7 +1,7 @@
 .updates {
   display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: var(--sp-6);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--sp-5);
   margin-top: var(--s-section);
 }
 .updates-body {
@@ -31,8 +31,9 @@ html.js .archive-fallback {
 .updates .release-entry {
   padding-block: var(--sp-6);
 }
-@media (max-width: 859px) {
+@media (max-width: 1023px) {
   .updates {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-10);
   }
 }

@@ -235,6 +235,13 @@ html.js .hero-ghost:enabled {
     scroll-padding-inline: var(--s-gutter);
     scroll-snap-type: x proximity;
     scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--s-ink) var(--s-gutter),
+      var(--s-ink) calc(100% - var(--s-gutter)),
+      transparent
+    );
   }
   .hero-brands::-webkit-scrollbar {
     display: none;
@@ -246,8 +253,7 @@ html.js .hero-ghost:enabled {
 }
 @media (max-width: 599px) {
   .hero-news {
-    gap: var(--sp-2);
-    flex-direction: column;
+    gap: var(--sp-3);
     font-size: var(--t-2);
   }
   .hero-news .btn {
@@ -303,6 +309,7 @@ html.js .hero-ghost:enabled {
   .hero-brands {
     margin-inline: 0;
     padding-inline: 0;
+    mask-image: none;
     gap: var(--sp-1);
   }
   .hero-agent,

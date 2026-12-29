@@ -1,4 +1,5 @@
 import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import catalog from "#release-catalog";
 import { ForSystem, type Platform } from "../platform";
 import { SectionLink } from "../ui";
 import { Glyph } from "./Glyph";
@@ -78,9 +79,9 @@ export function Hero() {
   return (
     <section className="hero wrap" id="top" aria-labelledby="hero-title">
       <SectionLink className="hero-news" href="#changelog">
-        <span>What’s new in Ghost ADE</span>
+        <span>{catalog.release ? `Ghost ${catalog.release.version}` : "Ghost ADE"}</span>
         <span className="btn btn-quiet btn-sm">
-          Read the changelog <Glyph name="right" />
+          What’s new <Glyph name="right" />
         </span>
       </SectionLink>
       <div className="hero-center">

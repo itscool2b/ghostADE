@@ -1,6 +1,6 @@
 .close {
   margin-top: var(--s-section);
-  padding-block: var(--s-section);
+  padding-block: min(var(--s-section), var(--sp-32));
   border-top: 1px solid var(--s-line);
   text-align: center;
 }

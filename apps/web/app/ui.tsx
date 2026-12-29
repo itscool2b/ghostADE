@@ -38,6 +38,18 @@ export function openDestination(panel: HTMLDetailsElement) {
 const byKeyboard = ({ detail, nativeEvent }: MouseEvent) =>
   detail === 0 || (nativeEvent as PointerEvent).pointerType === "";
 
+// ScrollRestoration returns to the same place. Return keyboard focus to the
+// link there as well, without keeping a removed menu or search result alive.
+const openers = new Map<string, WeakRef<HTMLAnchorElement>>();
+export function restoreSectionFocus(key: string) {
+  const link = openers.get(key)?.deref();
+  openers.delete(key);
+  if (!link?.isConnected) return;
+  const folded = link.closest("details:not([open])");
+  const target = folded ? folded.querySelector("summary") : link;
+  target?.focus({ preventScroll: true });
+}
+
 /**
  * Same-document jumps get their own router history entries. Otherwise every native fragment
  * shares the "default" scroll position, even with a fragment visited on a different page.
@@ -60,7 +72,7 @@ export function SectionLink({
 > & {
   href: string;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   if (!href.startsWith("#") && !(pathname === "/" && href.startsWith("/#"))) {
     return <a href={href} onClick={onClick} {...props} />;
   }
@@ -77,7 +89,9 @@ export function SectionLink({
         // A second visit to the same hash must reopen a previously collapsed section too.
         const panel = target.closest<HTMLDetailsElement>("details.expand");
         if (panel) openDestination(panel);
+        openers.delete(key);
         if (!byKeyboard(event)) return;
+        openers.set(key, new WeakRef(event.currentTarget));
         target.tabIndex = -1;
         target.focus({ preventScroll: true });
       }}

@@ -183,9 +183,11 @@ export function FeatureBoard({ selected, choose }: Props) {
             setHover(null);
             const target = neighbor(feature, event.key);
             choose(target);
-            board.current
-              ?.querySelector<HTMLButtonElement>(`[data-feature="${target.id}"]`)
-              ?.focus({ preventScroll: true });
+            const button = board.current?.querySelector<HTMLButtonElement>(
+              `[data-feature="${target.id}"]`,
+            );
+            button?.focus({ preventScroll: true });
+            button?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
           }}
         >
           <Tool feature={feature} />

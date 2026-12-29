@@ -381,6 +381,10 @@ async function checkBar(page) {
   await product.evaluate((el) => el.blur());
   await product.hover();
   await main.locator(".nav-panel:visible").waitFor();
+  const browserLink = main.getByRole("link", { name: "Browser", exact: true });
+  const destination = await browserLink.boundingBox();
+  await page.mouse.move(destination.x + 8, destination.y + 8, { steps: 10 });
+  assert.ok(await browserLink.evaluate((link) => link.matches(":hover")), "diagonal menu path");
   await page.mouse.move(0, 0);
   await main.locator(".nav-panel:visible").waitFor({ state: "hidden" });
   const bar = await page.locator(".site-nav").evaluate((nav) => {
@@ -581,6 +585,11 @@ async function featureSelected(page, id) {
   const detail = page.locator(".eco-detail");
   assert.ok(await detail.isVisible());
   assert.equal((await detail.locator("a").textContent()).trim(), feature.title);
+  assert.equal(
+    await detail.locator("svg:first-child path").getAttribute("d"),
+    await ecosystemKey(page, id).locator(".eco-glyph path").getAttribute("d"),
+    "the current key and its description share a drawing",
+  );
   assert.equal(await detail.locator("p").textContent(), feature.copy);
   assert.equal(await detail.locator("a").getAttribute("href"), `/#${directoryId(id)}`);
 }
@@ -666,6 +675,20 @@ async function ecosystem(page) {
   await settled(page);
   await opened.locator("summary").press("Enter");
   await opened.waitFor({ state: "hidden" });
+  await page.goBack();
+  await page.locator(".eco-detail a:focus").waitFor();
+  const { width, height } = page.viewportSize();
+  await resize(page, 844, 390);
+  await bring(page, ".eco-board");
+  await memory.focus();
+  for (const key of ["ArrowDown", "ArrowUp"]) {
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press(key);
+      const box = await neighbor.boundingBox();
+      assert.ok(box.y >= 64 && box.y + box.height <= 391, `${key} stays below the header`);
+    }
+  }
+  await resize(page, width, height);
 }
 
 async function tapEcosystem(page) {

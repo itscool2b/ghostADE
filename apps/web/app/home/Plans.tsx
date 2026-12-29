@@ -3,6 +3,7 @@ import { directoryId, GROUPS } from "../feature-catalog";
 import { Arrow, SectionLink } from "../ui";
 import { after, before, KEYS, keyFor } from "./ecosystem";
 import { FeatureBoard } from "./FeatureBoard";
+import { FeatureMark } from "./FeatureMark";
 import { Glyph } from "./Glyph";
 
 export function Plans() {
@@ -19,7 +20,7 @@ export function Plans() {
             One ecosystem.
           </h2>
           <p>
-            Bring your own subscriptions. Pick a key to see how your agents work together on one
+            Bring your own subscriptions. Pick a key to see how the tools work together in one
             project.
           </p>
         </div>
@@ -28,6 +29,7 @@ export function Plans() {
           <div className="eco-detail" aria-live="polite" aria-atomic="true">
             <h3>
               <SectionLink href={`#${directoryId(selected.id)}`}>
+                <FeatureMark key={selected.id} id={selected.id} />
                 {selected.title} <Arrow direction="up-right" />
               </SectionLink>
             </h3>
