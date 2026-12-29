@@ -36,19 +36,14 @@ html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[o
 }
 .nav-bar {
   height: 100%;
-  gap: var(--sp-8);
+  gap: var(--sp-6);
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+  letter-spacing: -0.015em;
 }
 .nav-home {
   min-height: var(--s-target);
   text-decoration: none;
-}
-.nav-home .g-wordmark {
-  color: inherit;
-}
-.nav-links {
-  gap: var(--sp-1);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
 }
 .site-nav summary {
   cursor: pointer;
@@ -60,103 +55,115 @@ html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[o
 .nav-links a {
   text-decoration: none;
 }
-.nav-group {
-  position: relative;
-}
 .nav-group summary,
 .nav-links > a {
   position: relative;
-  height: 34px;
+  height: var(--sp-8);
   padding-inline: var(--sp-3);
   gap: var(--sp-1);
-  border-radius: var(--r-pill);
   color: var(--s-soft);
+  border-radius: var(--r-xs);
 }
-/* Extend each 34px control's hit area to the touch target without adding height to the bar. */
+.nav-group summary .glyph {
+  width: var(--sp-3);
+  height: var(--sp-3);
+}
 .nav-bar > .nav-links :is(summary, a:not(.nav-products a))::after,
 .nav-end > .btn::after {
   content: "";
   position: absolute;
   inset: calc((100% - var(--s-target)) / 2) 0;
 }
-:where(.nav-bar > .nav-links) .nav-group summary:is(:hover, :focus-visible),
-:where(.nav-bar > .nav-links) .nav-group[open] summary,
-:where(.nav-bar) > .nav-links > a:is(:hover, :focus-visible) {
+.nav-group[open] summary,
+.nav-group summary:is(:hover, :focus-visible),
+.nav-links > a:is([aria-current], :hover, :focus-visible) {
   color: var(--s-ink);
-  background-color: var(--s-stage);
-}
-.nav-links > a[aria-current] {
-  color: var(--s-ink);
-  font-weight: 500;
-  background-color: var(--s-chosen);
 }
 .nav-group[open] summary .glyph {
   rotate: 180deg;
 }
 
-/* Leave the path from the summary into the panel sensitive to the pointer. */
+/* Keep a continuous pointer path from each trigger to the full-width menu. */
 .nav-bar > .nav-links .nav-panel {
   position: absolute;
-  top: 100%;
-  left: 0;
-  width: 460px;
-  padding-top: var(--sp-2);
-}
-.nav-products {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-1);
-  padding: var(--sp-2);
-  border-radius: var(--r-card);
-  background: var(--s-bg);
-  box-shadow: var(--m-pop);
+  inset: calc(100% - var(--sp-3)) 0 auto;
+  z-index: 1;
+  padding-block: var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--s-line);
+  background-color: var(--s-bg);
   max-height: calc(100dvh - var(--s-nav-h) - var(--sp-8));
   overflow: auto;
   overscroll-behavior: contain;
 }
-.nav-products a {
+.nav-products {
   display: grid;
-  grid-template-columns: var(--sp-4) minmax(0, 1fr);
-  column-gap: var(--sp-3);
-  align-items: center;
-  padding: var(--sp-3);
-  border-radius: var(--r);
-  color: var(--s-ink);
-  font-weight: 500;
+  grid-template-columns: repeat(3, minmax(0, 242px));
+  gap: var(--sp-6);
 }
-.nav-products span {
-  grid-column: 2;
-  margin-top: calc(var(--sp-1) / 2);
+.nav-products p {
+  margin-bottom: var(--sp-1);
   color: var(--s-soft);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-  font-weight: 400;
+  font-size: var(--t-2);
+  line-height: var(--l-2);
+}
+.nav-products ul {
+  padding: 0;
+  list-style: none;
+}
+.nav-products a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--sp-8);
+  font-size: var(--t-5);
+  line-height: var(--l-4);
+  letter-spacing: var(--s-tracking-6);
 }
 .nav-products a:is(:hover, :focus-visible) {
-  background-color: var(--s-stage);
+  color: var(--s-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.nav-products a:is(:hover, :focus-visible) .glyph {
-  color: var(--s-blue);
+@media (min-width: 881px) {
+  .site-nav::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: 100% 0 auto;
+    height: 100lvh;
+    background-color: var(--s-bg);
+    opacity: 0;
+  }
+  .site-nav:has(.nav-bar > .nav-links details[open])::after {
+    opacity: 0.5;
+  }
 }
 
 .nav-end {
   margin-left: auto;
-  gap: var(--sp-2);
+  gap: var(--sp-3);
+}
+.nav-end > .btn {
+  height: var(--sp-8);
+  min-height: var(--sp-8);
+  padding-inline: var(--sp-3);
+  border-radius: var(--r-xs);
+  letter-spacing: -0.015em;
 }
 .site-nav .btn-quiet {
-  background-color: var(--s-stage);
-  box-shadow: none;
-}
-.site-nav .nav-github {
-  padding-inline: var(--sp-3);
   background-color: var(--s-bg);
-  font-weight: 400;
+  box-shadow: var(--s-hairline);
 }
-.site-nav .btn-quiet:hover {
+.site-nav .btn-quiet:hover:not(:disabled, [aria-disabled="true"]) {
   background-color: var(--s-step);
+}
+.site-nav .btn:hover:not(:disabled, [aria-disabled="true"]) {
+  translate: none;
 }
 .site-nav .btn svg {
   flex: none;
+  width: var(--sp-4);
+  height: var(--sp-4);
 }
 .nav-menu {
   display: none;
@@ -165,12 +172,15 @@ html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[o
   justify-content: center;
   width: var(--s-target);
   height: var(--s-target);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-xs);
+}
+.site-nav .nav-menu-button svg {
+  width: var(--sp-6);
+  height: var(--sp-6);
 }
 .nav-menu-bar {
   stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
+  stroke-width: 1;
   transform-origin: center;
 }
 .nav-menu[open] .nav-menu-bar:first-child {
@@ -180,14 +190,6 @@ html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[o
   transform: rotate(-45deg) translateY(-2.5px);
 }
 
-@media (max-width: 1023px) {
-  .nav-bar {
-    gap: var(--sp-5);
-  }
-  .nav-cta-for {
-    display: none;
-  }
-}
 @media (max-width: 880px) {
   .nav-bar > .nav-links,
   .nav-end > .btn {
@@ -204,63 +206,52 @@ html:is(.js, [data-ready]) .site-nav[data-bare]:not([data-moved], :has(details[o
     box-sizing: border-box;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: var(--sp-4) var(--s-gutter) max(var(--sp-8), env(safe-area-inset-bottom));
+    padding: var(--sp-6) var(--s-gutter) max(var(--sp-8), env(safe-area-inset-bottom));
     background: var(--s-bg);
   }
   .nav-sheet .nav-links {
     display: grid;
-    gap: 0;
-    font-size: var(--t-4);
-    line-height: var(--l-4);
-    font-weight: 500;
-  }
-  .nav-sheet .nav-links > * {
-    border-bottom: 1px solid var(--s-line);
+    margin-bottom: var(--sp-8);
+    font-size: var(--t-6);
+    line-height: var(--l-6);
   }
   .nav-sheet summary,
   .nav-sheet .nav-links > a {
-    min-height: var(--sp-14);
+    min-height: var(--s-target);
     padding: 0;
-    border-radius: 0;
-    background: var(--s-bg);
-    color: var(--s-ink);
-  }
-  .nav-sheet .nav-links > a[aria-current] {
-    color: var(--s-blue);
   }
   .nav-sheet summary {
     justify-content: space-between;
+  }
+  .nav-sheet summary .glyph {
+    width: var(--sp-5);
+    height: var(--sp-5);
   }
   .nav-panel {
     min-height: 0;
   }
   .nav-products {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: 0 0 var(--sp-3);
-    border-radius: 0;
-    box-shadow: none;
-    overflow: visible;
-    max-height: none;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+    width: 100%;
+    gap: var(--sp-4);
+    padding: var(--sp-3) 0 var(--sp-4);
   }
   .nav-sheet .nav-products a {
     min-height: var(--s-target);
-    padding: 0;
-    color: var(--s-soft);
-    font-size: var(--t-2);
-    line-height: var(--l-2);
-    font-weight: 400;
-  }
-  .nav-products span {
-    display: none;
-  }
-  .nav-sheet .github-mark {
-    margin-right: var(--sp-1);
+    font-size: var(--t-4);
   }
   .nav-sheet > .btn {
     width: 100%;
     min-height: var(--s-target);
-    margin-top: var(--sp-6);
+    border-radius: var(--r);
+  }
+  .nav-sheet > .btn + .btn {
+    margin-top: var(--sp-4);
+  }
+}
+@media (pointer: coarse) {
+  .nav-products a {
+    min-height: var(--s-target);
   }
 }
 /* With no script to close the sheet, following a link scrolls it off the page. */
@@ -268,11 +259,14 @@ html:not(.js, [data-ready]) .site-nav:has(details[open]) {
   position: relative;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .site-nav::before {
+  .site-nav .btn:hover:not(:disabled, [aria-disabled="true"]) .arrow {
+    transform: translateY(1px);
+  }
+  .site-nav::before,
+  .site-nav::after {
     transition: opacity var(--d-press) var(--s-swift);
   }
-  .nav-links :is(summary, a),
-  .nav-products .glyph {
+  .nav-links :is(summary, a) {
     transition:
       color var(--d-fast) var(--s-swift),
       background-color var(--d-fast) var(--s-swift);
@@ -314,11 +308,12 @@ html:not(.js, [data-ready]) .site-nav:has(details[open]) {
   .site-nav::before {
     border-bottom: 1px solid CanvasText;
   }
-  .nav-products {
+  .site-nav .btn-quiet,
+  .nav-panel {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
   }
   .site-nav a[aria-current] {
-    --s-chosen: Highlight;
+    text-decoration: underline;
   }
 }

@@ -272,21 +272,6 @@ export default function Download() {
                   {os.name}
                 </h2>
                 <p className="installer-sub">{os.architectures}</p>
-                {files.length ? (
-                  <Disclosure className="installer-more" summary="Requirements and SHA-256">
-                    <p>{files[0]?.requirements}.</p>
-                    <dl>
-                      {files.map(({ kind, file, sha256 }) => (
-                        <div key={kind}>
-                          <dt className="mono">{file}</dt>
-                          <dd>
-                            <code className="mono">{sha256}</code>
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </Disclosure>
-                ) : null}
               </div>
               {files.length ? (
                 <ul className="installer-files">
@@ -322,6 +307,21 @@ export default function Download() {
                   <p>Not published. SHA-256 available with release.</p>
                 </div>
               )}
+              {files.length ? (
+                <Disclosure className="installer-more" summary="Requirements and SHA-256">
+                  <p>{files[0]?.requirements}.</p>
+                  <dl>
+                    {files.map(({ kind, file, sha256 }) => (
+                      <div key={kind}>
+                        <dt className="mono">{file}</dt>
+                        <dd>
+                          <code className="mono">{sha256}</code>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Disclosure>
+              ) : null}
             </section>
           );
         })}

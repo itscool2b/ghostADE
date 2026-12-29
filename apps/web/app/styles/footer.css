@@ -1,102 +1,44 @@
-/*
- * The page's foot (footer.tsx): one panel to the end of the page, with the lockup, its links and who
- * makes it. Neutral under a page; under the home page the close's own field goes on in it. Its colour
- * stands on the root, which goes on in it past the end of the page (base.css); the air over the foot
- * has a white of its own. (Not a shadow: Chromium then draws the foot's words without the screen's
- * subpixels.)
- */
+/* Keep the same six columns of links below the close and on inner pages. */
 html[data-foot] {
-  --s-foot: var(--s-stage);
-}
-html[data-foot="close"] {
-  --s-foot: var(--s-block);
+  --s-foot: var(--s-bg);
 }
 .site-footer {
-  --rule: rgb(var(--s-k) / 0.12);
-  position: relative;
   margin-top: var(--s-section);
-  padding-block: var(--sp-10) var(--sp-5);
-  background-color: var(--s-foot);
+  padding-block: var(--sp-10);
+  color: var(--s-ink);
+  background: var(--s-bg);
   font-size: var(--t-2);
   line-height: var(--l-2);
+  letter-spacing: -0.015em;
 }
-.site-footer::before {
-  content: "";
-  position: absolute;
-  inset: calc(-1 * var(--s-section)) 0 100%;
-  background-color: var(--s-bg);
-  pointer-events: none;
-}
-/* The close has said it all, and its field has no seam. */
 .home + .site-footer {
-  --rule: rgb(var(--s-k) / 0.18);
-  --s-focus: var(--s-ink);
-  margin-top: -1px;
-  padding-top: var(--sp-8);
-}
-.home + .site-footer::before {
-  content: none;
+  margin-top: 0;
 }
 .footer-call {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  margin-bottom: var(--sp-10);
-  padding-bottom: var(--sp-8);
-  border-bottom: 1px solid var(--rule);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: var(--sp-8);
+  padding-block: var(--sp-12) var(--sp-32);
 }
-/*
- * One filled button in a view: a page that has its own needs none here, and a tool wants none. The
- * page says so itself. Asked with :has(), every small change in it restyled the page whole.
- */
+.footer-call .heading {
+  font-size: var(--t-8);
+  line-height: var(--l-8);
+  letter-spacing: var(--s-tracking-8);
+}
+.footer-call .btn {
+  min-height: var(--sp-10);
+}
 main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   display: none;
 }
-.footer-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  align-items: start;
-  gap: var(--sp-6);
-}
-.home + .site-footer .footer-main {
-  padding-top: var(--sp-8);
-  border-top: 1px solid var(--rule);
-}
-/* The lockup, with the ghost in the white tile it has on a phone, so it is its own blue on any ground. */
-.footer-home {
-  justify-self: start;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  border-radius: var(--r-md);
-  color: var(--s-ink);
-  text-decoration: none;
-}
-.footer-home .g-wordmark {
-  font-size: var(--t-4);
-}
-.footer-tile {
-  position: relative;
-  flex: none;
-  width: var(--s-target);
-  height: var(--s-target);
-  border-radius: var(--r-md);
-  background: var(--s-raised);
-}
-/* Not a grid's child: as one, every frame of it would lay out the whole page. */
-.footer-tile > .g-ghost {
-  position: absolute;
-  inset: 0;
-  width: 68%;
-  margin: auto;
-}
 .footer-links {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-6) var(--sp-4);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-10) var(--sp-6);
 }
 .footer-heading {
+  margin-bottom: var(--sp-3);
   font-weight: var(--s-heavy);
 }
 .footer-fold {
@@ -104,7 +46,6 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
 }
 .footer-links ul {
   list-style: none;
-  margin-top: var(--sp-2);
   padding: 0;
 }
 .footer-links a {
@@ -116,12 +57,48 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   text-decoration: none;
   color: var(--s-soft);
 }
-.home + .site-footer .footer-links a {
-  color: var(--s-ink);
-}
 .footer-links a:is(:hover, :focus-visible) {
   color: var(--s-ink);
   text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.footer-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: var(--sp-8);
+}
+.footer-home {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--s-target);
+  font-size: var(--t-2);
+  text-decoration: none;
+}
+.footer-tile {
+  width: var(--sp-7);
+}
+.footer-base .footer-top {
+  width: var(--sp-8);
+  height: var(--sp-8);
+  padding: 0;
+  border-radius: var(--r-xs);
+  box-shadow: var(--s-hairline);
+}
+.footer-top .arrow {
+  rotate: -90deg;
+}
+.footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-6);
+  color: var(--s-soft);
+  font-size: var(--t-1);
+  line-height: var(--l-1);
+}
+.footer-legal a {
   text-underline-offset: 3px;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -132,64 +109,23 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
     transform: translate(2px, -2px);
   }
 }
-.footer-base {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-6);
-  margin-top: var(--sp-8);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--rule);
-}
-.footer-legal {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--sp-2) var(--sp-6);
-  font-size: var(--t-1);
-  line-height: var(--l-1);
-}
-/* No word of it alone on a line. */
-.footer-legal > span {
-  text-wrap: balance;
-}
-.footer-base .footer-top {
-  flex: none;
-  width: 34px;
-  padding: 0;
-  rotate: -90deg;
-  background-color: var(--s-raised);
-  box-shadow: none;
-}
-
-@media (max-width: 899px) {
-  .footer-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 639px) {
-  .footer-call {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-5);
+@media (max-width: 1023px) {
+  .footer-links {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 743px) {
   .site-footer {
-    padding-block: var(--sp-6) var(--sp-4);
+    padding-block: var(--sp-6);
   }
-  .home + .site-footer {
-    padding-top: 0;
-  }
-  .footer-main {
-    gap: var(--sp-3);
-  }
-  .home + .site-footer .footer-main {
-    padding-top: var(--sp-5);
+  .footer-call {
+    padding-block: var(--sp-4) var(--sp-20);
+    gap: var(--sp-6);
   }
   .footer-links {
-    display: block;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--sp-4);
+    align-items: start;
   }
   .footer-heading,
   .footer-col > ul {
@@ -197,45 +133,21 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   }
   .footer-fold {
     display: block;
-  }
-  .footer-col + .footer-col {
-    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--s-line);
   }
   .footer-fold summary {
     min-height: var(--s-target);
     font-weight: var(--s-heavy);
-  }
-  .home + .site-footer .disclosure-icon {
-    color: var(--s-ink);
+    gap: var(--sp-1);
   }
   .footer-fold ul {
-    margin-top: 0;
     padding-bottom: var(--sp-2);
   }
   .footer-fold a {
     min-height: var(--s-target);
   }
   .footer-base {
-    margin-top: 0;
-  }
-}
-/* A small window can fit the download and all four controls in its last screen. */
-@media (max-width: 743px) and (max-height: 759px) {
-  .footer-links {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 var(--sp-4);
-  }
-  .footer-col:first-child {
-    border-top: 1px solid var(--rule);
-  }
-  .home + .site-footer .footer-main {
-    border-top: none;
-    padding-top: 0;
-  }
-  .footer-base {
-    padding-top: var(--sp-3);
-    gap: var(--sp-2);
+    margin-block: var(--sp-5);
   }
 }
 @media (pointer: coarse) {
@@ -244,5 +156,10 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   }
   .footer-base .footer-top {
     width: var(--s-target);
+  }
+}
+@media (forced-colors: active) {
+  .footer-base .footer-top {
+    outline: 1px solid CanvasText;
   }
 }

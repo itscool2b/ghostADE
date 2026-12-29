@@ -11,17 +11,26 @@ const visit = async (page, address) => {
 /** Each route points at the same tour. Escape returns a keyboard user to the opener. */
 async function productNavigation(page) {
   const bar = page.getByRole("navigation", { name: "Main" });
-  const product = bar.locator("summary");
-  await product.press("Enter");
-  const topics = bar.locator(".nav-products a");
-  assert.deepEqual(
-    await topics.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+  const menus = bar.locator(".nav-group");
+  assert.deepEqual(await menus.locator("summary").allTextContents(), ["Product", "Resources"]);
+  for (const [i, routes] of [
     ["/#agents", "/#handoff", "/#factory", "/#remote", "/#trust", "/#faq"],
-  );
-  await topics.last().focus();
-  await page.keyboard.press("Escape");
-  assert.equal(await bar.locator("details[open]").count(), 0);
-  assert.ok(await product.evaluate((node) => document.activeElement === node));
+    ["/#features", "/features#sign-ins", "/#download", "/download#before-you-install", "/download"],
+  ].entries()) {
+    const menu = menus.nth(i);
+    const summary = menu.locator("summary");
+    await summary.press("Enter");
+    assert.equal(await bar.locator("details[open]").count(), 1);
+    const topics = menu.locator(".nav-products > div:first-child a");
+    assert.deepEqual(
+      await topics.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+      routes,
+    );
+    await topics.last().focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await bar.locator("details[open]").count(), 0);
+    assert.ok(await summary.evaluate((node) => document.activeElement === node));
+  }
   for (const path of ["/features", "/changelog"]) {
     assert.equal(await bar.locator(`:scope > a[href="${path}"]`).count(), 1);
     assert.equal(await page.locator(`.footer-links a[href="${path}"]:visible`).count(), 1);

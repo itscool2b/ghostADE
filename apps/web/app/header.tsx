@@ -1,71 +1,65 @@
 import { Wordmark } from "@ghost/ui/graphite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import { DirectoryLinks, menus } from "./footer";
 import { Glyph } from "./home/Glyph";
-import { ForSystem, usePlatform } from "./platform";
 import { GitHubMark, REPOSITORY } from "./repo";
-import { SectionLink } from "./ui";
+import { Arrow, SectionLink } from "./ui";
 
-const PRODUCT = [
-  ["Agents", "/#agents", "panel", "Run agents side by side"],
-  ["Handoff", "/#handoff", "flow", "Switch agents in a chat"],
-  ["Software Factory", "/#factory", "branch", "Delegate tasks and reviews"],
-  ["Remote access", "/#remote", "phone", "Continue from your phone"],
-  ["Security", "/#trust", "shield", "Control what agents can do"],
-  ["FAQ", "/#faq", "file", "Plans, setup and privacy"],
-] as const;
-
-function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }) {
+function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boolean }) {
   const hovering = useRef(false);
   return (
-    <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
-      <details
-        className="nav-group"
-        onPointerEnter={(e) => {
-          if (mobile || e.pointerType !== "mouse" || e.currentTarget.open) return;
-          hovering.current = true;
-          e.currentTarget.open = true;
-        }}
-        onPointerLeave={(e) => {
-          if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
-            e.currentTarget.open = false;
+    <details
+      className="nav-group"
+      name={mobile ? "mobile-navigation" : "desktop-navigation"}
+      onPointerEnter={(e) => {
+        if (mobile || e.pointerType !== "mouse" || e.currentTarget.open) return;
+        hovering.current = true;
+        e.currentTarget.open = true;
+      }}
+      onPointerLeave={(e) => {
+        hovering.current = false;
+        if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
+          e.currentTarget.open = false;
+      }}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Keep a pointer-open menu visible through the first click. Keyboard activation stays native. */}
+      <summary
+        onClick={(e) => {
+          if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
+            e.preventDefault();
+          hovering.current = false;
         }}
       >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: The native summary handles keyboard activation. A click keeps a hover-open menu visible. */}
-        <summary
-          onClick={(e) => {
-            if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
-              e.preventDefault();
-            hovering.current = false;
-          }}
-        >
-          Product
-          <Glyph name="chevron" />
-        </summary>
-        <div className="nav-panel">
-          <div className="nav-products">
-            {PRODUCT.map(([label, url, icon, about]) => (
-              <SectionLink key={url} href={url}>
-                <Glyph name={icon} />
-                {label}
-                <span aria-hidden="true">{about}</span>
-              </SectionLink>
-            ))}
-          </div>
+        {name}
+        <Glyph name="chevron" />
+      </summary>
+      <div className="nav-panel">
+        <div className="wrap nav-products">
+          {groups.map(({ heading, links }) => (
+            <div key={heading}>
+              <p>{heading}</p>
+              <DirectoryLinks links={links} />
+            </div>
+          ))}
         </div>
-      </details>
+      </div>
+    </details>
+  );
+}
+
+function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }) {
+  return (
+    <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
+      {menus.map((menu) => (
+        <Menu key={menu.name} {...menu} mobile={mobile} />
+      ))}
       <SectionLink href="/features" aria-current={path === "/features" ? "page" : undefined}>
         Features
       </SectionLink>
       <SectionLink href="/changelog" aria-current={path === "/changelog" ? "page" : undefined}>
         Changelog
       </SectionLink>
-      {mobile && (
-        <a href={REPOSITORY}>
-          <GitHubMark />
-          GitHub
-        </a>
-      )}
     </nav>
   );
 }
@@ -74,7 +68,6 @@ export function SiteHeader() {
   const menu = useRef<HTMLDetailsElement>(null);
   const bar = useRef<HTMLElement>(null);
   const path = useLocation().pathname.replace(/\/+$/, "") || "/";
-  const platform = usePlatform();
 
   // Default to quiet in the printed page. Once the page runs, the bar can take over when
   // neither the opening nor the close (or the way home on an error page) is in view.
@@ -83,9 +76,7 @@ export function SiteHeader() {
   const quiet = inBody !== false || here || path === "/admin";
   useEffect(() => {
     const header = menu.current?.closest("header");
-    if (!header || typeof IntersectionObserver === "undefined") return;
-    // The installer list only marks a primary file after it knows the visitor's platform.
-    if (path === "/download" && !platform) return;
+    if (!header || path === "/admin" || typeof IntersectionObserver === "undefined") return;
     const actions = document.querySelectorAll("main .btn-primary, .footer-call .btn");
     if (!actions.length) {
       setInBody(false);
@@ -104,7 +95,7 @@ export function SiteHeader() {
     );
     for (const action of actions) observer.observe(action);
     return () => observer.disconnect();
-  }, [path, platform]);
+  }, [path]);
 
   useEffect(() => {
     const header = bar.current;
@@ -149,7 +140,7 @@ export function SiteHeader() {
     >
       <div className="wrap nav-bar">
         <a className="nav-home" href="/" aria-label="Ghost home">
-          <Wordmark size={17} />
+          <Wordmark size={15} />
         </a>
         <Navigation path={path} />
         <div className="nav-end">
@@ -163,15 +154,7 @@ export function SiteHeader() {
             draggable={false}
             aria-current={here ? "page" : undefined}
           >
-            {/* One flex item, so the button's gap does not open beside the word space. */}
-            <span>
-              Download
-              <ForSystem>
-                {(platform) =>
-                  platform && <span className="nav-cta-for">{` for ${platform}`}</span>
-                }
-              </ForSystem>
-            </span>
+            Download <Arrow direction="down" />
           </a>
           <details className="nav-menu" ref={menu}>
             <summary className="nav-menu-button">
@@ -183,12 +166,16 @@ export function SiteHeader() {
             </summary>
             <div className="nav-sheet">
               <Navigation mobile path={path} />
+              <a href={REPOSITORY} className="btn btn-quiet btn-lg">
+                <GitHubMark />
+                GitHub
+              </a>
               <a
                 className={`btn ${here || inBody === null ? "btn-quiet" : "btn-primary"} btn-lg`}
                 href="/download"
                 aria-current={here ? "page" : undefined}
               >
-                Download Ghost
+                Download Ghost <Arrow direction="down" />
               </a>
             </div>
           </details>
