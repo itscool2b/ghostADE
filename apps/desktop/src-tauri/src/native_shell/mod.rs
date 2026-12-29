@@ -692,7 +692,7 @@ mod switch_tests {
     /// A dot in the corner, parted from the ghost by a ring all the way round, with soft edges.
     #[test]
     fn the_tray_badge_stands_apart_from_the_ghost() {
-        let ghost = [140, 195, 255, 255];
+        let ghost = [144, 213, 253, 255];
         let base = tauri::image::Image::new_owned(ghost.repeat(32 * 32), 32, 32);
         let pixel = |image: &tauri::image::Image<'_>, x: usize, y: usize| -> [u8; 4] {
             let start = (y * 32 + x) * 4;

@@ -55,7 +55,7 @@ try {
         const foot = document.querySelector(".chat-sidebar-footer");
         const moved = [];
         new MutationObserver(() => moved.push(performance.now())).observe(
-          foot.querySelector(".g-ghost-body"),
+          foot.querySelector(".g-ghost-eyes"),
           { attributeFilter: ["d"] },
         );
         const point = (clientX) =>

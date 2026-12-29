@@ -38,7 +38,7 @@ export interface GhostHandle {
   vanish(quietly?: boolean): Promise<void>;
   /** Pops back into the air in a burst of stars, wherever it stands by then. Or is just there. */
   appear(quietly?: boolean): Promise<void>;
-  /** How it hangs in the air as it was last drawn, for what keeps to its shape (`ghostPoint`). */
+  /** How it hangs in the air as it was last drawn, for what keeps to it, as its trail does. */
   stance(): GhostStance;
 }
 

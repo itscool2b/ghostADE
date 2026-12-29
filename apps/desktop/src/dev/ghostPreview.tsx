@@ -45,6 +45,11 @@ function Acts() {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {act("Cheer", (one) => one.cheer())}
         {act("Land", (one) => one.land())}
+        {act("Twirl", (one) => void one.twirl())}
+        {act("Out and in", (one) => {
+          void one.vanish();
+          setTimeout(() => void one.appear(), 900);
+        })}
         {act("Turn left", (one) => one.face(-1))}
         {act("Turn right", (one) => one.face(1))}
         {act("Fly", (one) => {

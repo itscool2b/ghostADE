@@ -1354,7 +1354,8 @@ async function chapters(browser, label) {
 /**
  * The ghost in the air, frame by frame, as setup leaves it to the tour and on its way home from the
  * last stop, with a loop and a turn in it. The clock stands still in between, so that a frame can be
- * pictured as it is and once more without the trail: its eyes have to look the same.
+ * pictured as it is and once more without the trail: that comes out from behind the ghost, so its eyes
+ * have to look the same.
  */
 async function trail(browser, label) {
   const t = await visit(browser, label, { look: { viewport: SMALL, deviceScaleFactor: 2 } });
@@ -1374,22 +1375,22 @@ async function trail(browser, label) {
   const look = () =>
     page.evaluate(() => {
       const trail = document.querySelector(".tour-trail");
-      const body = document.querySelector('[data-testid="tour-ghost"] .g-ghost-body');
+      const ghost = document.querySelector('[data-testid="tour-ghost"] .g-ghost');
+      const [body, eyes] = ["body", "eyes"].map((part) => ghost.querySelector(`.g-ghost-${part}`));
       const ends = trail?.getAttribute("d")?.match(/-?\d+(\.\d+)?/g);
       if (!ends) return null;
-      const eyes = body.cloneNode();
-      eyes.setAttribute("d", body.getAttribute("d").split("Z").slice(1).join("Z"));
-      body.after(eyes);
       const { left, top, width, height } = eyes.getBoundingClientRect();
-      const [round, to] = [eyes.getTotalLength(), eyes.getScreenCTM()];
-      const behind = Array.from({ length: 30 }, (_, i) =>
-        eyes.getPointAtLength((round * i) / 30).matrixTransform(to),
-      ).some((spot) => trail.isPointInFill(spot));
-      eyes.remove();
+      // Turned away it has none.
+      const [round, to] = [eyes.getAttribute("d") ? eyes.getTotalLength() : 0, eyes.getScreenCTM()];
+      const behind =
+        round > 0 &&
+        Array.from({ length: 30 }, (_, i) =>
+          eyes.getPointAtLength((round * i) / 30).matrixTransform(to),
+        ).some((spot) => trail.isPointInFill(spot));
       return {
         clip: { x: left, y: top, width, height },
         // Half way through turning round it is a line, and so are they.
-        open: width > body.ownerSVGElement.getBoundingClientRect().width / 4,
+        open: width > ghost.getBoundingClientRect().width / 5,
         behind,
         starts: Math.hypot(ends[0] - ends.at(-2), ends[1] - ends.at(-1)),
         shows: body.getBoundingClientRect().width,

@@ -3,14 +3,7 @@
  * shape of the light on it. Plain geometry, so it is tested without a window. The way the ghost
  * flies from one place to the next is the design system's (`ghostFlier` in @ghost/ui).
  */
-import {
-  bezierEase,
-  type FlightPoint,
-  type FlightPose,
-  GHOST_RATIO,
-  type GhostStance,
-  ghostPoint,
-} from "@ghost/ui/graphite";
+import { bezierEase, type FlightPoint, type FlightPose, GHOST_RATIO } from "@ghost/ui/graphite";
 import type { TourSide } from "./stops";
 
 export type Point = FlightPoint;
@@ -536,29 +529,4 @@ export function trailPath(wake: readonly Wake[], width: number): string {
     other.push(`${n(x - dy)} ${n(y + dx)}`);
   }
   return `M${one.join("L")}L${other.reverse().join("L")}z`;
-}
-
-/** The ghost's face, in the logo's units: its eyes wherever they look, and some body round them. */
-const FACE = [
-  [550, 157],
-  [955, 157],
-  [1002, 177],
-  [1022, 220],
-  [1040, 330],
-  [1036, 440],
-  [900, 585],
-  [460, 585],
-  [400, 300],
-] as const;
-
-/**
- * Everywhere but the ghost's face (`clip-rule: evenodd`), for its trail to be drawn in: the eyes are
- * holes, so a trail behind them would show there, and the ghost is one flat blue.
- */
-export function roundFace(at: Pose, hangs: GhostStance): string {
-  const face = FACE.map((point) => {
-    const { x, y } = ghostPoint(point, at, hangs);
-    return `${n(x)} ${n(y)}`;
-  });
-  return `M-9999-9999H29999V29999H-9999zM${face.join("L")}z`;
 }

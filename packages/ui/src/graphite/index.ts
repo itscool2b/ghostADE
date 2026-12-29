@@ -39,7 +39,6 @@ export {
   flightPose,
   flightTime,
   GHOST_RATIO,
-  ghostPoint,
   sail,
 } from "./ghostFlight";
 export type { GhostMood, GhostStance } from "./ghostLife";
