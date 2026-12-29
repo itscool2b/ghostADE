@@ -1,54 +1,51 @@
 # Ghost ADE website review, 28 December 2026
 
-This review covers the public home page in `apps/web`. The drawings and product captures use
-demonstration data. The site cannot run the illustrated command, pair a device or grant approval
+This review covers the one-page public site in `apps/web`. The product illustrations use
+demonstration data. The phone example cannot run a command, pair a device or grant approval
 on a computer.
 
 ## What changed
 
-The [opening](../../apps/web/app/home/Hero.tsx) puts the title and actions to the left of the
-animated ghost and three short lines of copy to its right. The agent marks below lead to the
-first product example. The full tour remains available at `/features#tour`.
-
-The [reference audit](reference-audit.md#the-website-28-december-2026) records the order of the
-sources and the measurements. Vercel sets the page grid and control sizes. Cash App supplies
-the arrangement and motion of the phone. The General Intelligence Company informs the sequence
-beside the routing diagram. Titan contributes a short interval between related strokes.
+The [opening](../../apps/web/app/home/Hero.tsx) keeps the Vercel composition. The main actions,
+agent links and changelog link now lead to sections in the same document. Subscriptions and
+remote access use Cash App’s arrangement of a central object between the heading and short copy.
+The General Intelligence Company informs the explanation beside the routing diagram. Titan
+contributes the brief interval between related strokes. The [reference audit](reference-audit.md#the-website-28-december-2026)
+records the measurements and source layouts.
 
 ## What to try
 
-1. Activate the ghost, follow a mark below it, then use the arrow keys to choose among all nine
-   agents. Check that the task, capture and sign-in guidance belong to the same agent.
-2. Choose a goal, routing and reports under [Software Factory](../../apps/web/app/home/FactoryStory.tsx).
-   The diagram follows shortcut keys, menu hints and tests. Replay a step or open `/#routes`
-   and `/#report` directly.
+1. Activate the ghost and follow an agent link. Visit [Subscriptions](../../apps/web/app/home/Plans.tsx)
+   and choose among the six illustrated plans. Follow the selected agent to the desktop example,
+   then use the arrow keys to switch among all nine agents.
+2. Choose the assignment, branches and reports under [Software Factory](../../apps/web/app/home/FactoryStory.tsx).
+   Follow the keyboard shortcuts, menu hints and tests. Replay a step or open `/#routes` and
+   `/#report` directly.
 3. Scroll through the [phone](../../apps/web/app/home/RemoteStory.tsx) in both directions. Try
    Allow once, Ask again and Reject for `pnpm test shortcuts`. Open `/#pairing` and choose the
-   assistant example. The demo should wait for a decision.
-4. Follow one of the three illustrated examples in Explore Ghost. Open the Tool index to find
-   the other links. The full feature guide groups the catalogue by job.
-5. Open the privacy questions at `/#trust`, then check Download and All installers at the end of
-   the page. With no active release, the primary action points to the download page.
+   assistant example. The demo waits for a decision.
+4. Use Take the tour to reach `/#tour`. Choose a chapter. In Explore Ghost, follow one of the
+   illustrations or open All features at `/#sections`. Each tool has a link to its own row.
+5. Open the privacy questions at `/#trust`. Choose Browse all changes at `/#changelog` to
+   load the archive in place. In `/#download`, open the installer and release information.
+   Without an active release the disclosure shows system requirements.
 
 ## Local browser evidence
 
-- At 1440 by 900 in Chromium, the opening title aligned with the 24px gutter. The ghost was
-  centered at x720, the right column began near x1060 and the six agent links centered at y838.
-  At 390 by 844 the ghost moved above the heading and the agent links fit a single swipeable row.
-- Visual checks included the three routing diagrams, the centered phone, the agent chooser,
-  the feature illustrations, the grouped questions and the download section. At 960 by 640
-  the phone fit below the navigation. A scroll check in Chromium confirmed the handset’s
-  position held steady through the middle of the field and released at the far edge.
-- Local Playwright checks exercised the Factory and phone controls in Chromium and Firefox
-  on desktop and mobile, including reduced motion and a separate page with JavaScript disabled.
-  WebKit checks exercised playback, replay, chapter links and both approval outcomes. The
-  repository’s stylesheet checks passed.
-- All twelve browser passes ran successfully in each of Chromium, WebKit and Firefox.
-  The layout checks covered widths from 320 to 3840px, landscape safe areas and high-density
-  displays. A keyboard check followed the Codex link into the picker and returned with Back.
-- The local server’s six installer destinations on both the homepage and download page
-  matched the release catalog. The offline fixture also checked the built download links
-  and release notes in Chromium and WebKit with JavaScript disabled.
+- At 1440 by 900 in Chromium, the opening title aligned with the 24px gutter. The ghost centered
+  at x720, the right column began near x1060 and the six agent links centered at y838. At 390
+  by 844 the ghost appeared above the heading and the links occupied a horizontally scrolling row.
+- A local Chromium check stepped through six subscription choices and inspected the inline tour.
+  The feature directory contained 36 rows in seven groups. Opening the changelog loaded the month
+  list. Opening the installer disclosure exposed six download links in the local release catalog.
+  The check did not download or install files.
+- In Chromium the phone entered cropped, held its place below the header, then left as the cobalt
+  field narrowed. Checks included a 960 by 640 laptop and a 320px phone. At desktop width the
+  Approval, Pairing and Assistant controls each measured 44px tall.
+- Playwright checks exercised the Factory and phone controls in Chromium, Firefox and WebKit.
+  The checks included reduced motion on desktop and mobile and a separate page without scripts.
+  WebKit also exercised playback, replay, chapter links and both approval outcomes. A scoped
+  Chromium accessibility check reported no axe violations in the phone section.
 
-This is browser evidence for a local preview. It does not establish native app behavior or a
-published release. For future changes, follow the [website rules](visual-language.md#website-composition).
+This is local browser evidence. It does not establish native app behavior or a published release.
+For future changes, follow the [website rules](visual-language.md#website-composition).

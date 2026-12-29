@@ -32,9 +32,9 @@ of logos is centered around y838. Related blocks stay close together lower on th
 short descriptions returning to 14/20. At 390px the menu target is 44px.
 
 Ghost adopts that three-column opening and the same horizontal alignment. The two-line title is
-“Agentic development”. The central mark is the shared flat light blue ghost, and the six marks
+“Ecosystem for all your agents”. The central mark is the shared flat light blue ghost, and the six marks
 below name agents Ghost runs. At phone width the ghost leads the centered stack and the six links
-become two columns. The following section holds the agent windows. The opening and section
+form one swipeable row. The subscription illustrations follow, then the agent windows. The opening and section
 headings keep Ghost’s limits of 64px and 44px.
 
 ### Cash App
@@ -44,10 +44,18 @@ field. At 1440 by 900 the phone is about 435px wide, starting near x502. The hea
 the left edge and the shorter explanation and action occupy the right column. The handset acts
 as a fixed point of reference while the content changes.
 
-Ghost uses the same arrangement on cobalt. The handset rises faster than the approaching
-section, then stays in place briefly while the reader scrolls. The desktop phone is sized to
-fit below the header. The right column offers a test approval, pairing and an assistant.
-The visitor controls the decision. Reduced motion and script-free views show the handset at rest.
+Following the scroll with a wheel shows two other details. The color withdraws toward the
+handset to expose white space. Further down, illustrated cards rise against a dark field.
+
+Ghost keeps Vercel’s opening and uses Cash App’s composition below it. A full-width ink section
+places six illustrated subscription choices between a short headline and an explanation. Each
+choice leads to its agent in the next section.
+
+The phone section uses cobalt. On desktop the screen rises into view from a cropped position,
+then fits under the navigation for interaction. On departure the copy moves up first, followed
+by the phone as the blue field retreats. Scrolling back reverses the sequence. The right
+column has three controls and one explanation at a time. With reduced motion or without
+scripts the full phone stays still and both approval outcomes remain available.
 
 ### The General Intelligence Company
 
@@ -58,9 +66,9 @@ The marks change from isolated squares into coordinated groups as the explanatio
 
 Ghost uses this composition for Software Factory. The reader can choose the assignment, branches
 or reports directly. The diagram sends a keyboard shortcut task from one coordinator to three
-workers, separates the branches and returns the results. The longer product catalogue has its
-own page. Three illustrated examples and a collapsible index on the home page lead to individual
-features, with the full tour at `/features#tour`.
+workers, separates the branches and returns the results. The product tour, seven groups of 36 features, questions,
+changelog and installer choices follow on the same page. Three illustrations link directly to
+feature descriptions. The archive loads when the reader asks for the full history.
 
 ### Titan
 

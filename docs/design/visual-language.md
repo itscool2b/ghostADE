@@ -71,7 +71,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
-| 28 December | Follow the reference layouts directly. Vercel sets the opening and controls, Cash App the moving phone, and The General Intelligence Company the presentation of complex work. Keep Titan to small motion details. |
+| 28 December | Keep the Vercel opening. Follow Cash App for the sections below it, especially subscriptions and the phone. Keep the whole product story, tour, feature directory, changelog and installers on one page. |
 | 27 December | No field of blue behind the opening's window: it stands on the white page. |
 | 24 December | No picture on it is dark, and nothing stands on black. |
 | 24 December | Big fields of blue are few: the phone and the close. |
@@ -354,29 +354,32 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ## Website composition
 
-The public pages in `apps/web` share the white appearance. Keep it in the markup for both system appearances, with no theme switch or stored choice. The [reference audit](reference-audit.md#the-website-28-december-2026) records the four source layouts in priority order.
+The public site in `apps/web` presents Ghost on one page. Navigation moves to sections of that document. Keep the white appearance in the markup for both system appearances, with no theme switch or stored choice. The [reference audit](reference-audit.md#the-website-28-december-2026) records the four source layouts in priority order.
 
 ### The rules of the page
 
 - **Use the page edges.** The wide column in `styles/base.css` reaches 1512px, with 24px outer gutters on desktop and 20px on phones. Respect safe areas. Align the lockup, the opening title and the wide sections to that grid. The navigation is 64px tall. The coordinator diagram and the text beside it share a narrower 1040px column.
-- **Let the white space do the separating.** Use the shared neutral lines for dividers, frames and controls. The remote demo is the one full-width field of cobalt. Keep the opening, questions and final download on white. Use the flat light blue ghost from the shared logo paths. Keep the illustrations in light mode.
+- **Let the white space do the separating.** Use the shared neutral lines for dividers, frames and controls. Place the subscription illustrations on a full-width ink field and the remote demo on cobalt. Keep the opening, product windows, questions and final download on white. Use the flat light blue ghost from the shared logo paths. Keep captures of the app in light mode.
 - **Keep the type hierarchy short.** Use Timeless Sans for text and Geist Mono for code. Small print is 12/16, compact labels 14/20, body text 14/22 or 15/22, and leads 16/24 or 18/26. Titles inside sections run from 20 to 24px. Section headings reach 44px and the opening alone reaches 64px. Use the shared tracking and medium weight. Start with the heading itself.
 - **Give a view one primary action.** Place the 40px Download and Take the tour pills 12px apart. Only Download is filled. The compact navigation action changes to an outline when the page’s main download action comes into view. Keep interactive targets at least 44px wherever the visible control is smaller.
 - **Keep the subject steady.** At desktop widths let a reader see the complete example and its controls together. Preserve the phone’s centerline and the bounds of the agent preview through a selection. Change dense views with a cut. Keep the focus ring visible and allow natural scrolling in both directions.
-- **Keep the page useful before scripts load.** Print the words, links, selected examples and native form controls. A script may animate a result or add replay. Reduced motion shows the completed scene and keeps the reader’s choice. Support keyboard and touch, high contrast, reflow and browser zoom. The platform action uses `ForSystem` in `platform.tsx` with a generic download link when the system is unknown.
+- **Keep the page useful before scripts load.** Print the words, links, selected examples and native form controls. A script may animate a result or add replay. Reduced motion shows the completed scene and keeps the reader’s choice. Support keyboard and touch, high contrast, reflow and browser zoom. The platform action uses `ForSystem` in `platform.tsx`. Give visitors a route to the full installer list when their system is unknown.
 - **Finish on the page ground.** Keep the final action, installer list and footer on white, including the area under a floating browser bar. Use the shared parts for links, menus, disclosures and installers.
 
 ### The parts, in order
 
 | Part | How it works |
 | --- | --- |
-| Opening (`#top`) | A changelog link sits under the navigation. At desktop width the two-line title and two actions sit on the left, the animated ghost occupies the center, and three concise lines sit on the right. Six agent marks form a row below. At phone width stack the mark, title, copy and actions, then arrange the six marks in two columns. |
+| Opening (`#top`) | A changelog link sits under the navigation. At desktop width the two-line title and two actions sit on the left, the animated ghost occupies the center, and three concise lines sit on the right. Six agent marks form a row below. At phone width stack the mark, title, copy and actions. Keep the six links in one horizontally scrollable row. |
+| Subscriptions (`#subscriptions`) | Present six provider plans on ink. The central illustration pairs a provider’s plan with its agent. Offer previous and next controls, a touch gesture and a link to that agent’s example. |
 | Agents (`#agents`) | Show the selected agent’s task and a light capture of its window next to a three-by-three chooser. The caption explains sign-in and what to look for. On phones, put the chooser above the portrait capture. Keep all nine names available and leave the selection to the reader. |
 | Software Factory (`#factory`) | Start with a statement, then a short list on the left of a finely ruled diagram. Trace a keyboard shortcut request from a coordinator to three workers. Separate branches show the routing. Reports flow back to the coordinator. Point to Settings under Experiments. |
-| Remote access (`#remote`) | The centered phone rises into a cobalt field with the title on the left and three choices on the right. It briefly holds its position on desktop. Show an approval request, pairing and a linked assistant. Allow once and Reject change the illustration locally. The demo runs no command and the pairing image contains no live code. |
-| Explore Ghost (`#features`) | One large illustration of worktrees sits beside project memory and background tasks. Each links to its section in the feature guide. The Tool index opens to sixteen links in four groups. |
+| Remote access (`#remote`) | On desktop, a cropped phone rises into a full-width cobalt field, settles between the title and the controls, then moves out as the field contracts. Keep the whole display visible for interaction. Approval, Pairing and Assistant each show one explanation and one screen. Allow once and Reject change the demo locally. It runs no command and contains no live pairing code. On narrow screens place the controls above the phone. |
+| Tour (`#tour`) | The tour follows the phone in the same document. Keep the eight chapters, a caption for each, and controls for pause and replay. |
+| Explore Ghost (`#features`) | The illustrations for worktrees, project memory and background tasks lead to their rows in the same page. All features leads to `#sections`, where seven groups organize 36 feature descriptions. Preserve direct links to the rows inside each disclosure. |
 | Questions (`#faq`) | Group the ten questions under Getting started, Working with agents, and Privacy and security. Open one answer at a time. Keep the privacy notice beside its group at `#trust`. |
-| Download (`#download`) | Center the platform action, supported systems and All installers disclosure on white. Follow with the footer directory. |
+| Changelog (`#changelog`) | Include the latest release in the page when available. Load the archive when Browse all changes opens, with a link to the full changelog if scripts are unavailable or loading fails. |
+| Download (`#download`) | Center the platform action on white. Put the installer choices, requirements, checksums and release notes in the disclosure below. Without a release, show system requirements. Follow with the footer directory. |
 
 Keep the following behavior across future changes.
 
@@ -392,9 +395,9 @@ They are the app itself, from public fixtures, in light, saved without loss at e
 
 ### The other pages
 
-They share the white frame in `ui.tsx`. A short page has a title, one line and a primary action where needed. Longer guides and documents have a section index that follows the reader. It folds on narrow screens. The footer has one neutral ground.
+The product site’s main links stay on the home page. Keep the direct URLs for existing links and fallback navigation. These pages share the white frame in `ui.tsx`. Longer guides and documents have a section index that follows the reader and folds on narrow screens.
 
-- **Features** groups the complete catalogue under seven headings with links to individual rows. The eight-chapter tour lives at `/features#tour` and loads on that route. The film keeps its pause, replay and chapter controls.
+- **Features** groups the complete catalogue under seven headings with links to individual rows. The inline tour at `/#tour` also works at its original address, `/features#tour`. The film keeps its pause, replay and chapter controls.
 - **Download** gives the visitor one primary installer when a release is available. Each platform has a row with the requirements, available files and checksums. Keep downloads on their counted links.
 - **Changelog** links every entry and lets the reader jump between months.
 - **Ghost Plus** keeps the current availability separate from the future plans. It stays out of site navigation.
@@ -407,7 +410,7 @@ The **remote page** is not the site: it is the app on a phone, in the computer's
 
 ### After the references
 
-Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls and hierarchy. Use [Cash App](https://cash.app/) for the phone’s full-width field and the timing of its arrival. Follow [The General Intelligence Company](https://www.generalintelligencecompany.com/) for the short explanation beside the evolving diagram. Limit [Titan](https://www.titan.com/) to details such as the stagger between strokes. See [the reference audit](reference-audit.md).
+Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls and hierarchy. Use [Cash App](https://cash.app/) for the full-width subscription and phone sections, the central object between two columns of copy, and the way that object enters and leaves with the scroll. Follow [The General Intelligence Company](https://www.generalintelligencecompany.com/) for the short explanation beside the evolving diagram. Limit [Titan](https://www.titan.com/) to details such as the stagger between strokes. See [the reference audit](reference-audit.md).
 
 ## iPhone app composition
 
