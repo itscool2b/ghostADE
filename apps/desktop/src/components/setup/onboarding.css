@@ -468,9 +468,11 @@
   animation-delay: calc(var(--setup-beat) * 7);
 }
 
-/* What is not out yet ends behind the ghost, never in the air: well inside its side, which leans. */
+/* What is not out yet ends behind the ghost, never in the air: well inside its side, which leans. The
+   name starts from there, so none of it stands where the ghost is still to land. */
 .setup-hello .setup-letters {
-  clip-path: inset(0 0 0 calc(-0.4em - var(--setup-lockup-gap)));
+  --setup-letters-in: calc(0.4em + var(--setup-lockup-gap));
+  clip-path: inset(0 0 0 calc(var(--setup-letters-in) * -1));
 }
 
 .onboarding:not([data-cinematic]) .setup-content[data-travel="forward"] .setup-hello .g-wordmark {
@@ -489,7 +491,7 @@
 
 @keyframes setup-letters-out {
   from {
-    transform: translateX(-112%);
+    transform: translateX(calc(-100% - var(--setup-letters-in)));
   }
 }
 
