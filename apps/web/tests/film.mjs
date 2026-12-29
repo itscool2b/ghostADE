@@ -405,13 +405,14 @@ export async function filmPlays(page) {
   await radio(page, NAMES.at(-1)).press("ArrowLeft");
   await shows(page, NAMES.at(-2));
 
-  // The last one gives the window another look, and its own again, and the day begins again.
+  // Search finds New chat, opens it, then brings up the agent chooser before the tour loops.
   await radio(page, NAMES.at(-2)).press("ArrowRight");
   await shows(page, NAMES.at(-1));
-  await page
-    .locator('.film-take[data-state="on"] [data-coming="turn"][data-in]')
-    .nth(1)
-    .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
+  for (const part of ["palette-7", "new-chat", "still-appearance"]) {
+    await page
+      .locator(`.film-take[data-state="on"] [data-in] img[src$="/film/${part}-2.webp"]`)
+      .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
+  }
   await until(
     page,
     (name) => document.querySelector(".film-frame").dataset.chapter === name,
