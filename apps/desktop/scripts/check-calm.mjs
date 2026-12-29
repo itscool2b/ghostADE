@@ -287,24 +287,19 @@ async function walk(context, url, chat, out, engine) {
   await page.getByTestId("composer-stop").waitFor();
   await page.waitForTimeout(400);
   await page.getByTestId("composer-input").evaluate((box) => box.focus());
-  const glides = page.evaluate(
-    () =>
-      new Promise((done) => {
-        const box = document.querySelector('[data-testid="composer-input"]');
-        const { set } = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
-        set.call(box, "And the refunds");
-        box.dispatchEvent(new Event("input", { bubbles: true }));
-        requestAnimationFrame(() =>
-          done(
-            document
-              .getAnimations()
-              .filter(({ id }) => id === "room")
-              .map(({ effect }) => effect.target.className),
-          ),
-        );
-      }),
-  );
-  assert.ok((await glides).length > 1, `${engine}: the row's controls make room for Send`);
+  // Asked before a frame is drawn: the window has changed by then, and WebKit counts a glide's time
+  // from here, so on a slow Mac the first frame can come when it is over.
+  const glides = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="composer-input"]');
+    const { set } = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+    set.call(box, "And the refunds");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    return document
+      .getAnimations()
+      .filter(({ id }) => id === "room")
+      .map(({ effect }) => effect.target.className);
+  });
+  assert.ok(glides.length > 1, `${engine}: the row's controls make room for Send, not ${glides}`);
 
   // Folded, the sidebar keeps a mark for each chat at work, and as many as its height holds. One
   // that changes leaves the others turning as they were.
