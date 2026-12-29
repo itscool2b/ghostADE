@@ -71,7 +71,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
-| 28 December | Rebuild the website with Vercel first for polish, Cash App for motion, General Intelligence Company for organization, and Titan for small details. |
+| 28 December | Follow the reference layouts directly. Vercel sets the opening and controls, Cash App the moving phone, and The General Intelligence Company the presentation of complex work. Keep Titan to small motion details. |
 | 27 December | No field of blue behind the opening's window: it stands on the white page. |
 | 24 December | No picture on it is dark, and nothing stands on black. |
 | 24 December | Big fields of blue are few: the phone and the close. |
@@ -354,44 +354,37 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ## Website composition
 
-`apps/web`. The page is white and stays white in both system appearances: the light theme is in the markup, and there is no switch and no stored choice.
+The public pages in `apps/web` share the white appearance. Keep it in the markup for both system appearances, with no theme switch or stored choice. The [reference audit](reference-audit.md#the-website-28-december-2026) records the four source layouts in priority order.
 
 ### The rules of the page
 
-- **White, ink and two fields of blue.** Everything stands on the white page or on one neutral ground, `--s-stage` (`#eef1f6`, 20px corners), with white cards on it. A big field of blue is allowed in two places: the phone, in cobalt, `#146ef5`, and the close, in the ghost's `#8cc3ff`. The opening has none ("that blue background, like that rectangle in the hero, looks weird"). Anywhere else blue is small and solid: a bar, the chosen name, a tick, a link.
-- **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
-- **Aside's and Grok's type.** One scale in `base.css`, read from their pages: small print 12/16, controls 14/20, text 14/22 and 15/22, a lead 16/24 and 18/26, a heading inside a part 20 to 24px, a part's title 28 to 44, and 40 to 64 for the opening alone. The column is 1120px wide, the bar 56px high, a button 34 and the page's one action 40. Nothing is ever set larger to fill a space: the space stays empty.
-- **Headings are medium.** Statements are solid ink at 500 (`--s-heavy`), tight (0.03 to 0.04em), sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
-- **One window per scene.** Check at 1142 by 1272, 1440 by 900 and 1280 by 720. In the opening, both the introduction and the walkthrough must fit as individual views. Keep the window, controls and current caption visible together while the change advances. Give smaller screens direct step selection.
-- **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
-- **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
-- **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
-- **Whole without help.** Without JavaScript every part stands complete and every choice still works, since choices are radios; under reduced motion nothing moves; by keyboard everything is reached, with a ring in the strong blue, in ink on the blue field; in high contrast a button keeps an edge and a mark its tile. Targets are 44px. No motion takes the wheel.
-- **It stands from its first frame.** Nothing moves or changes its words as the scripts come. What names the visitor's system is printed for each system and for none (`ForSystem` in `platform.tsx`), and the first script in the head says which is shown, before anything is drawn.
-- **It ends in one piece.** A page ends on its foot, whole in its last window, and what lies past the end has the foot's colour: under Safari's floating bar on an iPhone, and in a page that bounces. Where the window's scroll bar takes room of its own, its track shows that ground and it stays white.
-- **Not on it**: an eyebrow, a glow or a halo, a sky or clouds, a serif, a frame of lines round a section, a badge, a stock picture, a claim the app does not keep.
+- **Use the page edges.** The wide column in `styles/base.css` reaches 1512px, with 24px outer gutters on desktop and 20px on phones. Respect safe areas. Align the lockup, the opening title and the wide sections to that grid. The navigation is 64px tall. The coordinator diagram and the text beside it share a narrower 1040px column.
+- **Let the white space do the separating.** Use the shared neutral lines for dividers, frames and controls. The remote demo is the one full-width field of cobalt. Keep the opening, questions and final download on white. Use the flat light blue ghost from the shared logo paths. Keep the illustrations in light mode.
+- **Keep the type hierarchy short.** Use Timeless Sans for text and Geist Mono for code. Small print is 12/16, compact labels 14/20, body text 14/22 or 15/22, and leads 16/24 or 18/26. Titles inside sections run from 20 to 24px. Section headings reach 44px and the opening alone reaches 64px. Use the shared tracking and medium weight. Start with the heading itself.
+- **Give a view one primary action.** Place the 40px Download and Take the tour pills 12px apart. Only Download is filled. The compact navigation action changes to an outline when the page’s main download action comes into view. Keep interactive targets at least 44px wherever the visible control is smaller.
+- **Keep the subject steady.** At desktop widths let a reader see the complete example and its controls together. Preserve the phone’s centerline and the bounds of the agent preview through a selection. Change dense views with a cut. Keep the focus ring visible and allow natural scrolling in both directions.
+- **Keep the page useful before scripts load.** Print the words, links, selected examples and native form controls. A script may animate a result or add replay. Reduced motion shows the completed scene and keeps the reader’s choice. Support keyboard and touch, high contrast, reflow and browser zoom. The platform action uses `ForSystem` in `platform.tsx` with a generic download link when the system is unknown.
+- **Finish on the page ground.** Keep the final action, installer list and footer on white, including the area under a floating browser bar. Use the shared parts for links, menus, disclosures and installers.
 
 ### The parts, in order
 
 | Part | How it works |
 | --- | --- |
-| Opening | On desktop a two-line title sits beside a short explanation, the platform download and a quiet link to the tour. The window stands directly on the white page and the ghost comes up from behind it. |
-| Handoff (`#handoff`) | The window shows one change to Cadence. Annotate the button, give the plan to Claude Code, check the tests and comment on the diff. Four radios choose the step. On taller desktop windows the reader can also scroll through the change, in either direction. |
-| Agents (`#agents`) | Nine agents share a single preview. The selected agent has its own light capture and a sentence about how it signs in or works. On a phone the names form a three-by-three grid. |
-| Software Factory (`#factory`) | The coordinator splits the same task across separate branches. Three chapters show the assignment, routing and results. Call out that the feature is experimental. |
-| Remote access (`#remote`) | A phone on the cobalt field shows a test request. Visitors can approve it once or reject it in the illustration, see how pairing works and explore assistant access. The demo never runs a command. |
-| Feature index (`#features`) | Four groups have one drawing apiece and four links each. Every link goes directly to a description in the complete guide. |
-| Privacy (`#trust`) | Explain what stays on the machine and what agents send to their providers. Show credentials, command approval and the encrypted connection in three aligned scenes. |
-| Questions (`#faq`) | Ten questions in three groups. One answer opens at a time. The ghost moves to the answer being read. |
-| Download (`#download`) | A single ghost peeks over the light blue edge. Platform download and a fold with all installers. That field continues into the footer. |
+| Opening (`#top`) | A changelog link sits under the navigation. At desktop width the two-line title and two actions sit on the left, the animated ghost occupies the center, and three concise lines sit on the right. Six agent marks form a row below. At phone width stack the mark, title, copy and actions, then arrange the six marks in two columns. |
+| Agents (`#agents`) | Show the selected agent’s task and a light capture of its window next to a three-by-three chooser. The caption explains sign-in and what to look for. On phones, put the chooser above the portrait capture. Keep all nine names available and leave the selection to the reader. |
+| Software Factory (`#factory`) | Start with a statement, then a short list on the left of a finely ruled diagram. Trace a keyboard shortcut request from a coordinator to three workers. Separate branches show the routing. Reports flow back to the coordinator. Point to Settings under Experiments. |
+| Remote access (`#remote`) | The centered phone rises into a cobalt field with the title on the left and three choices on the right. It briefly holds its position on desktop. Show an approval request, pairing and a linked assistant. Allow once and Reject change the illustration locally. The demo runs no command and the pairing image contains no live code. |
+| Explore Ghost (`#features`) | One large illustration of worktrees sits beside project memory and background tasks. Each links to its section in the feature guide. The Tool index opens to sixteen links in four groups. |
+| Questions (`#faq`) | Group the ten questions under Getting started, Working with agents, and Privacy and security. Open one answer at a time. Keep the privacy notice beside its group at `#trust`. |
+| Download (`#download`) | Center the platform action, supported systems and All installers disclosure on white. Follow with the footer directory. |
 
 Keep the following behavior across future changes.
 
-- `home/Thread.tsx` brings the ghost to a new part when it has a place to land. The ghost stays clear of the words.
+- Use the shared mark in `home/HeroGhost.tsx`. The ghost looks around and responds to activation with a twirl when motion is enabled.
 - `home/Chapters.tsx` uses native radios. The chosen scene plays once, waits on its last frame and offers replay. The choice stays put until the reader changes it. Under reduced motion and without scripts the scenes stand at their end.
-- Draw the desktop with the shared marks, glyphs and `--m-*` tokens in `base.css`. `packages/ui/scripts/drawn-app.mts` maps them to the app. The opening uses the same captures of the browser, terminal and changes as the long tour.
-- Keep the entry points `#agents #all-agents #switching #handoff #factory #routes #report #remote #pairing #features #trust #faq #download`. Older links to `#worktrees #memory #secrets #queue #tasks #phone #games #tui #dictation #aloud #canvas #colorways` land in the index.
-- Name an agent's subscription only where its maker documents support for that plan. See [the plan sources](checkpoint-2026-12-22-site.md#the-plans-it-names).
+- Keep the agent marks, app glyphs and `--m-*` tokens shared. `packages/ui/scripts/drawn-app.mts` maps the website’s drawing tokens to the app.
+- Preserve the section anchors above. The older links `#all-agents`, `#switching` and `#handoff` lead to the agents. Keep `#routes`, `#report` and `#pairing` linked to their chapters and preserve the tool links in the index.
+- Name an agent’s subscription only where its maker documents support for that plan. See [the plan sources](checkpoint-2026-12-22-site.md#the-plans-it-names).
 
 ### Pictures of the app
 
@@ -414,7 +407,7 @@ The **remote page** is not the site: it is the app on a phone, in the computer's
 
 ### After the references
 
-Use [Vercel](https://vercel.com/) for spacing, type hierarchy, controls and contrast. Study [Cash App](https://cash.app/) for the way a stationary object carries a change through a scroll. Use [General Intelligence Company](https://www.generalintelligencecompany.com/) for how information unfolds beside a visual. Borrow only small details from [Titan](https://www.titan.com/), such as the timing of a line drawing in. See [the reference audit](reference-audit.md).
+Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls and hierarchy. Use [Cash App](https://cash.app/) for the phone’s full-width field and the timing of its arrival. Follow [The General Intelligence Company](https://www.generalintelligencecompany.com/) for the short explanation beside the evolving diagram. Limit [Titan](https://www.titan.com/) to details such as the stagger between strokes. See [the reference audit](reference-audit.md).
 
 ## iPhone app composition
 
@@ -429,7 +422,7 @@ Use [Vercel](https://vercel.com/) for spacing, type hierarchy, controls and cont
 
 ## Motion and accessibility
 
-- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, which grows as it opens, and a dialog or a page over the window, whose foot glides to where a step or another tab puts it. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the words of the website's opening and close, which come into focus as they arrive, and in its film the uncovering of letters, lines and a panel that unrolls.
+- **What moves**: position, size and opacity, on the compositor. Nothing changes layout as it moves, but for a fold, which grows as it opens, and a dialog or a page over the window, whose foot glides to where a step or another tab puts it. A few things are allowed more: the ghost's own outline with its ribbon and stars, the circle in which the look turns, the light over the words of work that goes on, the strokes of the website’s routing diagram, and the tour’s uncovering of letters, lines and a panel that unrolls.
 - **Times**: a press 80ms, hover 120, a menu's fade 120, a base change 160, a panel 180, a row or a slide 240, what lands 360, a spring 420, a flight 640, the ghost's arrival 1100. Closing is faster than opening. A wait is put into words after 300.
 - **Easing**: `--g-ease` for what changes, `--g-ease-glide` for what travels, `--g-ease-expo` for what arrives, `--g-ease-spring` and `-bounce` for what is picked up and set down.
 - **A list makes room.** When a row comes, goes or moves, the others start where they stood and glide to their places, and what is new fades in once there is room for it (`MakeRoom`). A list that is being filled or searched changes at once.

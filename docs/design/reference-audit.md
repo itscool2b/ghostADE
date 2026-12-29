@@ -24,49 +24,49 @@ the shared tokens and `apps/web/app/styles/base.css`.
 
 ### Vercel
 
-[Vercel](https://vercel.com/) carries the same spacing and type hierarchy through the menus,
-opening, three product examples, release cards, final action and directory of links. At 1440px
-wide the bar is 64px tall with 24px gutters. Navigation uses 14/20 type, 32px controls and 6px
-corners. The opening pairs two 40px pills with 12px between them. The largest type is 64/64 at
-400 with −0.06em tracking. Section titles use 56/56 at 450. A 20px gap separates related blocks
-and the compact descriptions return to 14/20. At 390px the two large sizes are 48/56 and 32/40,
-and the menu target is 44px.
+[Vercel](https://vercel.com/) sets the opening composition, the navigation and the rhythm of the
+controls. At 1440 by 900, the 64px header has 24px gutters, 14/20 type and compact 32px controls.
+The title starts at x24, set at 64/64 with tight tracking. Below it sit two 40px pills, 12px apart.
+The animated mark holds the center near x720, y420. Three lines of copy start near x1060. A row
+of logos is centered around y838. Related blocks stay close together lower on the page, with
+short descriptions returning to 14/20. At 390px the menu target is 44px.
 
-Ghost carries the left edge of the wordmark through the page, aligns controls on a common centre
-line and uses fine rules between rows. The 40px download and tour pills sit 12px apart. Only the
-download has a solid fill. The navigation keeps Ghost’s 56px bar and pill shapes. Large headings
-stay within Ghost’s 64px opening and 44px section limits. The examples come from the product
-itself, with release history on the changelog page.
+Ghost adopts that three-column opening and the same horizontal alignment. The two-line title is
+“Agentic development”. The central mark is the shared flat light blue ghost, and the six marks
+below name agents Ghost runs. At phone width the ghost leads the centered stack and the six links
+become two columns. The following section holds the agent windows. The opening and section
+headings keep Ghost’s limits of 64px and 44px.
 
 ### Cash App
 
-[Cash App](https://cash.app/) holds a subject in a masked area about 80% of the viewport high
-while its contents change with the scroll. Keeping the frame still makes it easy to pick out
-what changed on a card or a phone.
+[Cash App](https://cash.app/) places one handset close to the centerline of a solid full-width
+field. At 1440 by 900 the phone is about 435px wide, starting near x502. The headline sits near
+the left edge and the shorter explanation and action occupy the right column. The handset acts
+as a fixed point of reference while the content changes.
 
-In Ghost, the desktop window holds its place while the reader follows a request through annotation,
-handoff, tests and review. The changes happen inside the window. The phone also stays in place
-when the reader chooses a chapter. The browser owns the scroll. All four steps can be selected
-directly on short screens, with reduced motion and without JavaScript.
+Ghost uses the same arrangement on cobalt. The handset rises faster than the approaching
+section, then stays in place briefly while the reader scrolls. The desktop phone is sized to
+fit below the header. The right column offers a test approval, pairing and an assistant.
+The visitor controls the decision. Reduced motion and script-free views show the handset at rest.
 
 ### The General Intelligence Company
 
-[The General Intelligence Company](https://www.generalintelligencecompany.com/) introduces a
-problem, shows the separate agents and then explains how a coordinator brings them together.
-At 1440px a 1040px column holds a split layout with a 640px diagram. A compact 54px navigation
-bar and 15/21 body text leave the diagram room to explain the relationship.
+[The General Intelligence Company](https://www.generalintelligencecompany.com/) uses a 1040px
+column at 1440px wide. Around scroll positions 2600 through 5400, a large statement stays above
+a short explanation on the left and a finely framed diagram about 640px wide on the right.
+The marks change from isolated squares into coordinated groups as the explanation changes.
 
-Ghost follows one change to the download button in Cadence. After seeing two agents work in
-sequence, readers can choose any of the nine agents, see Software Factory divide the work
-between branches and answer a test request from a phone. Four illustrated lists lead directly
-to individual tools. The full features page groups the tools by job and keeps the longer tour
-at its own address, `/features#tour`.
+Ghost uses this composition for Software Factory. The reader can choose the assignment, branches
+or reports directly. The diagram sends a keyboard shortcut task from one coordinator to three
+workers, separates the branches and returns the results. The longer product catalogue has its
+own page. Three illustrated examples and a collapsible index on the home page lead to individual
+features, with the full tour at `/features#tour`.
 
 ### Titan
 
-[Titan](https://www.titan.com/) spaces short arrivals about 100ms apart within a roughly 400ms
-transition. Ghost uses this timing idea sparingly when related items come into view, with its
-own motion tokens. The reader can act as soon as a choice appears.
+[Titan](https://www.titan.com/) staggers short arrivals by about 100ms. Ghost uses this detail
+only for related marks, including the brief interval between paths in the routing diagram.
+The controls are available throughout.
 
 ## Aside, Venice, Jack & Jill and Attio Offsite, 23 and 24 December 2026
 
