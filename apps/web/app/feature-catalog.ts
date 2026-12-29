@@ -604,3 +604,119 @@ export const GROUPS: Group[] = [
 export function directoryId(id: string) {
   return id === "agents" || id === "remote" || id === "pairing" ? `feature-${id}` : id;
 }
+
+/** A second reading order follows one task across the groups. Each destination appears once. */
+const WORKFLOW = [
+  // Start a project and open its first preview.
+  "setup",
+  "open-project",
+  "project-folders",
+  "branch-start",
+  "worktrees",
+  "worktree-setup",
+  "secrets",
+  "run-command",
+  "browser",
+  "annotate",
+  // Review edits, restore a branch and check the installation.
+  "diffs",
+  "change-scope",
+  "checkpoints",
+  "recovery",
+  "diagnostics",
+  "app-updates",
+  "guided-tour",
+  "demo",
+  "agent-setup",
+  "sign-ins",
+  // Run a command, leave it working and get the review on a phone.
+  "tui",
+  "shortcuts",
+  "palette",
+  "terminal",
+  "agent-terminal",
+  "tasks",
+  "background",
+  "overnight",
+  "second-review",
+  "remote-changes",
+  "pull-request-alerts",
+  "push-alerts",
+  // Follow up on the work and find the conversation again.
+  "inbox",
+  "remote-chat",
+  "photos",
+  "attachments",
+  "canvas",
+  "dictation",
+  "aloud",
+  "notifications",
+  "dashboard",
+  "activity",
+  "context",
+  "history",
+  "chat-search",
+  "archive",
+  "retention",
+  "storage",
+  // Connect the browser, agent tools and external events.
+  "browser-data",
+  "browser-tools",
+  "split-view",
+  "games",
+  "steps",
+  "plugins",
+  "local-assistants",
+  "assistants",
+  "callbacks",
+  "routines",
+  "webhooks",
+  // Pair a device, test the app and decide what to allow.
+  "connections",
+  "pairing",
+  "devices",
+  "remote-screen",
+  "device-control",
+  "phone",
+  "android-setup",
+  "usb-testing",
+  "permissions",
+  "requests",
+  // Give the next agent context and guide a team through the plan.
+  "remote-memory",
+  "instructions",
+  "memory",
+  "handoffs",
+  "planning",
+  "coordination",
+  "task-board",
+  "worker-context",
+  "decisions",
+  "reports",
+  "steering",
+  "queue",
+  "queued-messages",
+  "switch-timing",
+  // Switch accounts, choose models and save preferences for the next project.
+  "remote-models",
+  "accounts",
+  "limits",
+  "routing-limits",
+  "routing",
+  "models",
+  "defaults",
+  "colorways",
+  "profiles",
+];
+
+const features = new Map(
+  GROUPS.flatMap(({ entries }) => entries.map((item) => [item.id, item] as const)),
+);
+const following = new Map(WORKFLOW.map((id, i) => [id, WORKFLOW[(i + 1) % WORKFLOW.length]]));
+
+export function relatedFeature(id: string) {
+  const target = following.get(id);
+  const next = target && features.get(target);
+  if (!next) throw new Error(`Missing related feature for ${id}`);
+  return next;
+}

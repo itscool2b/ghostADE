@@ -437,6 +437,7 @@ test("every shortcut in the home page index leads to a complete feature descript
   );
   assert.equal(count(features, 'class="feature-diagram"'), 7);
   const named = new Map();
+  const links = new Map();
   for (const [, id, row] of rows) {
     const title = /<strong>([^<]+)<\/strong>/.exec(row)?.[1];
     assert.ok(title, id);
@@ -444,9 +445,35 @@ test("every shortcut in the home page index leads to a complete feature descript
     assert.match(row, /<svg[^>]* aria-hidden="true"/, id);
     assert.ok(!named.has(id), id);
     named.set(id, title);
+    const link = /<a class="feature-related text-link" href="\/features#([^"]+)">([^<]+)<svg/.exec(
+      row,
+    );
+    assert.ok(link, `${id} has a named continuation`);
+    assert.equal(count(row, "<a "), 1, id);
+    const [, next, label] = link;
+    links.set(id, next);
+    assert.equal(
+      label,
+      next === "sign-ins" ? "Agent sign-ins" : entries.find((item) => item.id === next)?.title,
+      id,
+    );
     const target = directoryId(id);
-    assert.ok(home.includes(`<li class="page-row" id="${target}">${row}</li>`), target);
+    const inline = row.replace(`/features#${next}`, `/#${directoryId(next)}`);
+    assert.ok(home.includes(`<li class="page-row" id="${target}">${inline}</li>`), target);
   }
+  assert.equal(links.get("memory"), "handoffs");
+  assert.equal(links.get("browser"), "annotate");
+  assert.equal(links.get("device-control"), "phone");
+  // A reader can follow the whole sequence without getting stuck between two recommendations.
+  const visited = new Set();
+  let next = "setup";
+  while (!visited.has(next)) {
+    assert.ok(links.has(next), `missing feature #${next}`);
+    visited.add(next);
+    next = links.get(next);
+  }
+  assert.equal(visited.size, entries.length);
+  assert.equal(next, "setup");
   for (const [id, title] of Object.entries(FEATURE_NAMES)) {
     assert.ok(home.includes(`<li class="page-row" id="${id}">`), id);
     assert.equal(named.get(id), title, id);

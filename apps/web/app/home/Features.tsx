@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { directoryId, FeatureRows, GROUPS } from "../feature-groups";
 import { FEATURE_NAMES } from "../feature-names";
@@ -214,12 +214,14 @@ function matches(query: string) {
 function useFeatureSearch() {
   const [query, setQuery] = useState("");
   const active = Boolean(query);
+  const restore = useCallback(() => flushSync(() => setQuery("")), []);
   useEffect(() => {
     if (!active) return;
-    const restore = () => flushSync(() => setQuery(""));
     const follow = (event: MouseEvent) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest("a") : null;
+      // Restoring unmounts a result's link. Let its own SectionLink run first to keep keyboard focus.
+      if (link?.closest(".feature-results")) return;
       if (link?.hash && link.origin === location.origin && link.pathname === location.pathname)
         restore();
     };
@@ -229,12 +231,12 @@ function useFeatureSearch() {
       document.removeEventListener("click", follow, true);
       window.removeEventListener("popstate", restore);
     };
-  }, [active]);
-  return [query, setQuery] as const;
+  }, [active, restore]);
+  return [query, setQuery, restore] as const;
 }
 
 export function Features() {
-  const [query, setQuery] = useFeatureSearch();
+  const [query, setQuery, restore] = useFeatureSearch();
   const input = useRef<HTMLInputElement>(null);
   const results = query.trim() ? matches(query) : null;
   const count = results?.reduce((sum, group) => sum + group.entries.length, 0);
@@ -292,7 +294,7 @@ export function Features() {
           {results.map((group) => (
             <div className="feature-group" key={group.id} hidden={!group.entries.length}>
               <h3 className="heading">{group.label}</h3>
-              <FeatureRows group={group} home />
+              <FeatureRows group={group} home onFollow={restore} />
             </div>
           ))}
         </div>

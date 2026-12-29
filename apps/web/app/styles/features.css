@@ -52,6 +52,7 @@ html[data-ready] .feature-search {
   transition: border-color var(--d-fast) var(--s-swift);
 }
 .feature-search input::-webkit-search-cancel-button {
+  display: none;
   appearance: none;
 }
 .feature-search input::placeholder {
@@ -308,6 +309,19 @@ html[data-ready] .feature-search {
 .feature-group .row-text p {
   margin: 0;
   text-wrap: pretty;
+  max-width: 72ch;
+}
+.feature-related {
+  display: flex;
+  width: fit-content;
+  min-height: var(--s-target);
+  color: var(--s-soft);
+  margin-bottom: calc((var(--l-3) - var(--s-target)) / 2);
+  transition: color var(--d-fast) var(--s-swift);
+  background: none;
+}
+.feature-related:is(:hover, :focus-visible) {
+  color: var(--s-blue);
 }
 .feature-group .heading,
 .feature-group .disclosure-icon {
@@ -337,7 +351,20 @@ html[data-ready] .feature-search {
 }
 #sections .feature-group .row-text {
   grid-column: 3;
-  max-width: 72ch;
+  max-width: none;
+}
+@media (min-width: 761px) {
+  #sections .feature-group .row-text {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--sp-52);
+    gap: var(--group-gap);
+    align-items: start;
+  }
+  .feature-group .feature-related {
+    justify-self: end;
+    margin-top: calc((var(--l-3) - var(--s-target)) / 2);
+    text-align: right;
+  }
 }
 #sections .feature-group .page-row:target {
   border-color: var(--s-mark);
