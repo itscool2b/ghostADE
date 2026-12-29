@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { focusPickerChoice } from "./PickerChoices";
 
 /**
@@ -8,6 +9,14 @@ import { focusPickerChoice } from "./PickerChoices";
  *
  * The panel grows out of its button as it opens and goes back toward it as it closes (motion.css);
  * focus moves at once, and with reduced motion it simply opens and closes.
+ *
+ * What it holds is drawn with the first opening, just before it. A chat has nine of these, and a
+ * chat that opened drew them all, every model and every agent, for nobody to see. Nothing in one
+ * may wait for being drawn to begin its work.
+ *
+ * It opens itself, in the click, and is whole and in its place in its first frame: the browser says
+ * that it opened one only a frame later, and what was put right then was seen to jump. Whoever opens
+ * one without its button uses `openPopover`.
  */
 export function Popover({
   label,
@@ -34,21 +43,45 @@ export function Popover({
 }) {
   const root = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
+  // On a server all of it: a page without scripts opens it too.
+  const [drawn, setDrawn] = useState(() => typeof document === "undefined");
+  /** What `onOpenChange` was told last. */
+  const told = useRef(false);
+  const tell = useRef(onOpenChange);
+  tell.current = onOpenChange;
+  const isNow = useCallback((details: HTMLDetailsElement) => {
+    if (details.open === told.current) return;
+    told.current = details.open;
+    if (details.open) {
+      flushSync(() => setDrawn(true));
+      placeByButton(details);
+    }
+    setOpen(details.open);
+    tell.current?.(details.open);
+  }, []);
+  const show = useCallback(
+    (details: HTMLDetailsElement) => {
+      stayOpen(details);
+      details.open = true;
+      isNow(details);
+    },
+    [isNow],
+  );
   useEffect(() => {
     const details = root.current;
     if (!details) return;
-    // The panel settles out instead of vanishing; a click while it does keeps it open.
     const click = (event: MouseEvent) => {
       const summary = details.querySelector(":scope > summary");
-      if (!details.open || !(event.target instanceof Node) || !summary?.contains(event.target))
-        return;
+      if (event.defaultPrevented) return;
+      if (!(event.target instanceof Node) || !summary?.contains(event.target)) return;
       event.preventDefault();
-      if (closing(details)) stayOpen(details);
-      else closeDetails(details);
+      // The panel settles out instead of vanishing; a click while it does keeps it open.
+      if (details.open && !closing(details)) closeDetails(details);
+      else show(details);
     };
     details.addEventListener("click", click);
     return () => details.removeEventListener("click", click);
-  }, []);
+  }, [show]);
   useEffect(() => {
     if (!shortcut) return;
     const toggle = (event: KeyboardEvent) => {
@@ -62,14 +95,13 @@ export function Popover({
         closeDetails(element);
         element.querySelector("summary")?.focus();
       } else {
-        stayOpen(element);
-        element.open = true;
+        show(element);
         focusPickerChoice(element);
       }
     };
     document.addEventListener("keydown", toggle);
     return () => document.removeEventListener("keydown", toggle);
-  }, [shortcut]);
+  }, [shortcut, show]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -103,11 +135,8 @@ export function Popover({
     <details
       ref={root}
       className={`chat-popover ${className}`}
-      onToggle={(event) => {
-        if (event.currentTarget.open) placeByButton(event.currentTarget);
-        setOpen(event.currentTarget.open);
-        onOpenChange?.(event.currentTarget.open);
-      }}
+      // Closed, or opened by someone else.
+      onToggle={(event) => isNow(event.currentTarget)}
     >
       <summary
         aria-label={triggerLabel === null ? undefined : (triggerLabel ?? label)}
@@ -119,7 +148,7 @@ export function Popover({
         {trigger}
       </summary>
       <section className="chat-popover-panel" aria-label={label}>
-        {children}
+        {drawn ? children : null}
       </section>
     </details>
   );
@@ -201,6 +230,12 @@ function closeDetails(details: HTMLDetailsElement): void {
     return;
   }
   void Promise.allSettled(animations.map((animation) => animation.finished)).then(finish);
+}
+
+/** Opens a popover without its button, as a press on that would. */
+export function openPopover(details: HTMLDetailsElement): void {
+  stayOpen(details);
+  if (!details.open) details.querySelector<HTMLElement>(":scope > summary")?.click();
 }
 
 /** Closes the enclosing popover, optionally returning focus after its selected item is hidden. */

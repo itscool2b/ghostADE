@@ -7,7 +7,7 @@
  * sidebar draws placeholders, but never for a list that answers at once; a wait long enough to
  * notice is named in one quiet line, never as an error; a real fault stays an error with Retry.
  * The first chat that is opened after it (`?preview=tour&late`) is whole from its first frame, and so
- * is every dialog and every page over the window, which hold their place from then on.
+ * is every menu, every dialog and every page over the window, which hold their place from then on.
  * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit] [--only dialogs]
  */
 import assert from "node:assert/strict";
@@ -416,6 +416,117 @@ async function tabsOpenWhole(browser, what) {
 }
 
 /**
+ * Every menu is whole and in its place in its first frame, opened by its button, by a key or by its
+ * shortcut, the first time and again: what it holds is drawn only then (Popover.tsx). Until 28
+ * December 2026 the model menu opened a row too low, and in the smallest window the one that says
+ * where a chat works stood under its button for a frame, before it stood over it.
+ */
+async function menusOpenWhole(browser, what) {
+  const places = {
+    "a chat": {
+      at: "preview=tour&late",
+      open: async (page) => {
+        await page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" }).click();
+        await page.locator('[data-testid="turn-footer"]').first().waitFor();
+      },
+      menus: 8,
+    },
+    "New chat": {
+      at: "preview=new-worktree",
+      open: (page) => page.locator(".new-chat-worktree-popover").waitFor(),
+      menus: 3,
+    },
+    "the browser": { at: "preview=browser", only: ".browser-menu", menus: 1 },
+    "the terminal": { at: "preview=terminal-panel", only: ".terminal-panel-shells", menus: 1 },
+    "background tasks": { at: "preview=tasks-many", only: ".chat-task-overflow", menus: 1 },
+    "the notices": { at: "preview=agent-updates&app-update=available", menus: 2 },
+  };
+  const recorded = () => {
+    window.__menus = [];
+    return () => {
+      for (const menu of document.querySelectorAll(".chat-popover[open]:not([data-closing])")) {
+        const panel = menu.querySelector(":scope > .chat-popover-panel");
+        const { transformOrigin, maxHeight } = getComputedStyle(panel);
+        const place = [panel.offsetLeft, panel.offsetTop, panel.offsetWidth, panel.offsetHeight];
+        const holds = panel.querySelectorAll("*").length;
+        window.__menus.push(
+          `${holds} parts at ${place.join(" ")}, at most ${maxHeight}, out of ${transformOrigin}`,
+        );
+      }
+    };
+  };
+  await fewAtOnce(Object.entries(places), async ([name, { at, open, only = "", menus }]) => {
+    const page = await browser.newPage({ viewport: { width: 960, height: 640 } });
+    patience(page, 12000);
+    await page.addInitScript({ content: painted(recorded) });
+    await page.goto(`${url}/?${at}`);
+    const summaries = page.locator(`.chat-popover${only} > summary`).filter({ visible: true });
+    await open?.(page);
+    await summaries.first().waitFor();
+    const count = await summaries.count();
+    assert.ok(count >= menus, what(`${name} has ${count} menus, not ${menus}`));
+    for (let index = 0; index < count; index += 1) {
+      const summary = summaries.nth(index);
+      const keys = await summary.getAttribute("aria-keyshortcuts");
+      const called = await summary.evaluate((one) => one.parentElement.className);
+      const ways = {
+        "by its button": () => summary.click(),
+        again: () => summary.click(),
+        "by a key": async () => {
+          await summary.focus();
+          await page.keyboard.press("Enter");
+        },
+        ...(keys && { "by its shortcut": () => page.keyboard.press("Control+.") }),
+      };
+      for (const [way, act] of Object.entries(ways)) {
+        await page.evaluate(() => {
+          window.__menus.length = 0;
+        });
+        await act();
+        await page.waitForFunction(() => window.__menus.length > 12);
+        const states = [...new Set(await page.evaluate(() => window.__menus))];
+        const opened = `${name}: ${called}, opened ${way},`;
+        assert.equal(states.length, 1, what(`${opened} is drawn once, not ${states.join("; ")}`));
+        assert.doesNotMatch(states[0], /^0 parts/, what(`${opened} holds something`));
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !document.querySelector(".chat-popover[open]"));
+      }
+    }
+    await page.close();
+  });
+  // In a window too short for the whole model menu the menu scrolls, and its list in it. A wheel that
+  // has the list at its end goes on with the menu, also in one that was only just drawn.
+  const page = await browser.newPage({ viewport: { width: 960, height: 400 } });
+  patience(page, 12000);
+  await page.goto(`${url}/?preview=settled&agents=lineup`);
+  const menu = page.locator(".chat-model-popover").first();
+  await menu.locator(":scope > summary").click();
+  await page.getByTestId("picker-more-models").click();
+  const wheeled = await menu.evaluate((menu) => {
+    const panel = menu.querySelector(":scope > .chat-popover-panel");
+    const list = menu.querySelector(".chat-model-scroll");
+    const turn = () => {
+      const event = new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true });
+      list.firstElementChild.dispatchEvent(event);
+      return panel.scrollTop;
+    };
+    const [before, first] = [panel.scrollTop, turn()];
+    list.scrollTop = list.scrollHeight;
+    return {
+      scrolls: panel.scrollHeight > panel.clientHeight && list.scrollHeight > list.clientHeight,
+      inTheList: first - before,
+      atItsEnd: turn() - first > 0,
+    };
+  });
+  assert.deepEqual(
+    wheeled,
+    { scrolls: true, inTheList: 0, atItsEnd: true },
+    what("a wheel at the end of the models goes on with the menu"),
+  );
+  await page.close();
+}
+
+/**
  * The history of a chat, and one step out of it that is slow to read: the list the person pressed
  * it in stands as it was until there is something in its place.
  */
@@ -493,6 +604,7 @@ async function inspect(engine, launcher) {
     await slowDraftIsMentioned(browser, (text) => `${engine}: ${text}`);
     await tabsOpenWhole(browser, (text) => `${engine}: ${text}`);
     await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
+    await menusOpenWhole(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
@@ -675,7 +787,7 @@ async function inspect(engine, launcher) {
     assert.equal(settle, "0s", "no fade with reduced motion");
     await still.close();
     console.log(
-      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault, the first chat whole, and dialogs whole and in their place`,
+      `${engine}: the sidebar opens from kept lists, placeholders, a late answer and a fault, the first chat whole, and menus and dialogs whole and in their place`,
     );
   } finally {
     await browser.close();

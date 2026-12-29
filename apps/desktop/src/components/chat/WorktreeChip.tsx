@@ -10,7 +10,7 @@ import {
   type WorktreeOptions,
 } from "../../lib/chat/worktreeChoice";
 import { Select } from "../Select";
-import { Popover } from "./Popover";
+import { openPopover, Popover } from "./Popover";
 
 /** The words a chip shows, and its accessible name: the same words, then what it opens. */
 export function chipText(view: WorktreeChoiceView): {
@@ -116,7 +116,7 @@ export function WorktreeChip({
       const details = row.current?.querySelector("details");
       if (!details) return;
       setSide(placement(details));
-      details.open = true;
+      openPopover(details);
     };
     return () => {
       openRef.current = null;
