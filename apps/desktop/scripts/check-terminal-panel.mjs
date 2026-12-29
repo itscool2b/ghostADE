@@ -12,9 +12,10 @@
  * numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
  * pointer, and that the terminal never stands empty while it does, and takes its size in Ghost's
- * window on Linux once the edge stands still; that an exited shell says so; that the eighth started shell is the last (a tab that
- * never showed holds no shell and does not count); that a refused start shows Rust's words and
- * Try again; and that every state has no axe violations.
+ * window on Linux once the edge stands still; that it is written in the page where a WebGL cannot
+ * draw; that an exited shell says so; that the eighth started shell is the last (a tab that never
+ * showed holds no shell and does not count); that a refused start shows Rust's words and Try again;
+ * and that every state has no axe violations.
  *
  * Usage: node scripts/check-terminal-panel.mjs [--server URL] [--engines chromium,webkit]
  */
@@ -308,6 +309,33 @@ async function inspect(engine, launcher) {
     await there.waitForFunction(() => window.terminalPanelFixture.sizes().length === 2);
     assert.equal((await sizes(there)).length, 2);
     await linux.close();
+
+    // A WebGL that is there and cannot draw, as in a virtual Mac: the terminal is written in the page
+    // then, and nothing of a canvas is left over its words.
+    const without = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    patience(without, 12000);
+    uncaught(without, errors);
+    await without.addInitScript(() => {
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+        const drawing = getContext.call(this, kind, ...options);
+        if (kind === "webgl2") drawing?.getExtension("WEBGL_lose_context")?.loseContext();
+        return drawing;
+      };
+    });
+    await without.goto(`${url}/?preview=settled`);
+    await without.locator('[data-test-phase="live"]').waitFor();
+    await without.getByTestId("composer-input").click();
+    await without.keyboard.press("Control+Backquote");
+    await shows(without, "sidebar-scan>");
+    const written = without.locator(".terminal-panel-viewport .xterm-rows");
+    await written.filter({ hasText: "sidebar-scan>" }).waitFor();
+    assert.equal(
+      await without.locator(".terminal-panel-viewport canvas").count(),
+      0,
+      `${engine}: a canvas nobody draws on is left over the terminal's words`,
+    );
+    await without.close();
 
     // Delete on a tab and the close button stop their shells; exit ends a shell visibly.
     await tabs(page).nth(2).focus();

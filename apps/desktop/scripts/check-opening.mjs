@@ -445,12 +445,20 @@ async function menusOpenWhole(browser, what) {
   };
   const recorded = () => {
     window.__menus = [];
-    window.__sizes = [];
+    window.__begun = [];
+    // A menu's way in as it begins, and the size it begins at. How far it has come by the first frame
+    // says how busy the machine is: on one Mac it was over by then.
+    const begins = ({ target, animationName }) => {
+      if (animationName !== "ui-menu-in") return;
+      const way = target.getAnimations().find((one) => one.animationName === animationName);
+      const { a } = new DOMMatrixReadOnly(way.effect.getKeyframes()[0].transform);
+      window.__begun.push(`${target.parentElement.open ? "open" : "closed"} at ${a.toFixed(2)}`);
+    };
+    document.addEventListener("animationstart", begins, true);
     return () => {
       for (const menu of document.querySelectorAll(".chat-popover[open]:not([data-closing])")) {
         const panel = menu.querySelector(":scope > .chat-popover-panel");
-        const { transform, transformOrigin, maxHeight } = getComputedStyle(panel);
-        window.__sizes.push(new DOMMatrixReadOnly(transform).a);
+        const { transformOrigin, maxHeight } = getComputedStyle(panel);
         const place = [panel.offsetLeft, panel.offsetTop, panel.offsetWidth, panel.offsetHeight];
         const holds = panel.querySelectorAll("*").length;
         window.__menus.push(
@@ -489,7 +497,7 @@ async function menusOpenWhole(browser, what) {
       for (const [way, act] of Object.entries(ways)) {
         await page.evaluate(() => {
           window.__menus.length = 0;
-          window.__sizes.length = 0;
+          window.__begun.length = 0;
         });
         await act();
         await page.waitForFunction(() => window.__menus.length > 12);
@@ -498,11 +506,8 @@ async function menusOpenWhole(browser, what) {
         assert.equal(states.length, 1, what(`${opened} is drawn once, not ${states.join("; ")}`));
         assert.doesNotMatch(states[0], /^0 parts/, what(`${opened} holds something`));
         // Every time, and not only where the browser waits with it until the menu is open.
-        const sizes = await page.evaluate(() => window.__sizes);
-        assert.ok(
-          sizes[0] < 0.96 && sizes.at(-1) > sizes[0],
-          what(`${opened} grows out of its button, and not from ${sizes[0]} to ${sizes.at(-1)}`),
-        );
+        const begun = await page.evaluate(() => window.__begun);
+        assert.deepEqual(begun, ["open at 0.90"], what(`${opened} grows out of its button`));
         await page.keyboard.press("Escape");
         await page.waitForFunction(() => !document.querySelector(".chat-popover[open]"));
       }

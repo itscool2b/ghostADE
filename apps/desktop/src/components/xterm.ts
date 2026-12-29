@@ -197,7 +197,9 @@ export function createXterm(
     webgl.onContextLoss(() => webgl.dispose());
     term.loadAddon(webgl);
   } catch {
-    /* xterm keeps its DOM renderer. */
+    // xterm keeps its DOM renderer. It puts the canvas in the page before it knows whether it can
+    // draw on it, and where a WebGL is there and does not work, nobody takes that out again.
+    for (const canvas of host.querySelectorAll("canvas")) canvas.remove();
   }
   // A canvas that is given a new size is empty, and xterm draws on it again one frame later: a
   // terminal went blank for that frame whenever a pane opened beside it, and with every row its edge
