@@ -73,7 +73,6 @@ export class TerminalChatRuntime {
   #view: XtermView | null = null;
   #session: TerminalSession | null = null;
   #opening: Promise<void> | null = null;
-  #observer: ResizeObserver | null = null;
   #cleanups: (() => void)[] = [];
   #disposed = false;
   #wantsFocus = false;
@@ -212,11 +211,7 @@ export class TerminalChatRuntime {
     this.#cleanups.push(() => {
       for (const subscription of subscriptions) subscription.dispose();
     });
-    this.#observer = new ResizeObserver(() => {
-      if (this.host.isConnected) view.fit();
-    });
-    this.#observer.observe(this.host);
-    view.fit();
+    view.follow();
     if (this.#wantsFocus && this.host.isConnected) term.focus();
     this.#wantsFocus = false;
     void session.start(this.#chatId, { rows: term.rows, cols: term.cols });
@@ -280,8 +275,6 @@ export class TerminalChatRuntime {
   }
 
   async #teardown(): Promise<void> {
-    this.#observer?.disconnect();
-    this.#observer = null;
     for (const cleanup of this.#cleanups.splice(0)) cleanup();
     const closing = this.#session?.close();
     this.#session = null;

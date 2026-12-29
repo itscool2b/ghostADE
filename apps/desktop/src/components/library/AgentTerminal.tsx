@@ -64,13 +64,10 @@ export function AgentTerminal({
       const resize = term.onResize(({ rows, cols }) => {
         void connection.resize({ rows, cols });
       });
-      const observer = new ResizeObserver(view.fit);
-      observer.observe(element);
-      view.fit();
+      view.follow();
       void connection.start(agentId, { rows: term.rows, cols: term.cols });
       cleanup = () => {
         void connection.close();
-        observer.disconnect();
         textInput.dispose();
         binaryInput.dispose();
         resize.dispose();

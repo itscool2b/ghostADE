@@ -11,7 +11,8 @@
  * menu and the command palette offer the same toggle; that New terminal and the shell menu add
  * numbered tabs, arrows move between tabs, F2 renames, Delete and the close
  * button stop a shell; that the top edge resizes on the 4px grid from the keyboard and the
- * pointer, and that the terminal never stands empty while it does; that an exited shell says so; that the eighth started shell is the last (a tab that
+ * pointer, and that the terminal never stands empty while it does, and takes its size in Ghost's
+ * window on Linux once the edge stands still; that an exited shell says so; that the eighth started shell is the last (a tab that
  * never showed holds no shell and does not count); that a refused start shows Rust's words and
  * Try again; and that every state has no axe violations.
  *
@@ -100,6 +101,24 @@ const empties = painted(() => {
 });
 const focusInShell = (page) =>
   page.waitForFunction(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+
+/** What Ghost's window on Linux calls itself (WebKitGTK). */
+const LINUX_WINDOW =
+  "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15";
+
+/** Moves the panel's edge up by `way`, in `steps` long enough for a frame at each height. */
+async function dragUp(page, way, steps, before = () => {}) {
+  const box = await page.getByRole("separator", { name: "Resize terminal panel" }).boundingBox();
+  await page.mouse.move(box.x + 200, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.evaluate(() => window.terminals());
+  for (let step = 1; step <= steps; step++) {
+    await page.mouse.move(box.x + 200, box.y - (way * step) / steps);
+    await page.waitForTimeout(50);
+  }
+  await before();
+  await page.mouse.up();
+}
 
 async function audit(page, name, engine, scans) {
   await settled(page);
@@ -240,16 +259,7 @@ async function inspect(engine, launcher) {
     for (let step = 0; step < 4; step++) await page.keyboard.press("ArrowUp");
     assert.equal(await resizer.getAttribute("aria-valuenow"), "360");
     assert.equal(Math.round((await panel(page).boundingBox()).height), 360);
-    const box = await resizer.boundingBox();
-    await page.mouse.move(box.x + 200, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.evaluate(() => window.terminals());
-    for (let step = 1; step <= 4; step++) {
-      await page.mouse.move(box.x + 200, box.y - (61 * step) / 4);
-      // Long enough for a frame at each height.
-      await page.waitForTimeout(50);
-    }
-    await page.mouse.up();
+    await dragUp(page, 61, 4);
     // Its canvas was cleared with every new size, and drawn on again a frame later.
     const { sizes: heights, blank } = await page.evaluate(() => window.terminals());
     if (heights.length === 0) console.log(`${engine}: no WebGL here, so no canvas to be empty`);
@@ -270,6 +280,34 @@ async function inspect(engine, launcher) {
     assert.equal(await resizer.getAttribute("aria-valuenow"), "120");
     for (let step = 0; step < 10; step++) await page.keyboard.press("ArrowUp");
     await audit(page, "resized", engine, scans);
+
+    // The window on Linux shows nothing of a canvas that is given a size until the page's next
+    // frame, so there it has its new size once the edge stands still, and the shell is told once.
+    const linux = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      reducedMotion: "reduce",
+      colorScheme: "dark",
+      userAgent: LINUX_WINDOW,
+    });
+    const there = await linux.newPage();
+    patience(there, 12000);
+    uncaught(there, errors);
+    await there.addInitScript({ content: empties });
+    await there.goto(`${url}/?preview=settled`);
+    await there.locator('[data-test-phase="live"]').waitFor();
+    await there.getByTestId("composer-input").click();
+    await there.keyboard.press("Control+Backquote");
+    await shows(there, "sidebar-scan>");
+    assert.equal((await sizes(there)).length, 1);
+    await dragUp(there, 120, 12, async () => {
+      const seen = await there.evaluate(() => window.terminals());
+      assert.ok(seen.sizes.length <= 1, `${engine}: on Linux its size went along, ${seen.sizes}`);
+      const told = await there.evaluate(() => window.terminalPanelFixture.sizes());
+      assert.equal(told.length, 1, `${engine}: on Linux the shell was told on the way, ${told}`);
+    });
+    await there.waitForFunction(() => window.terminalPanelFixture.sizes().length === 2);
+    assert.equal((await sizes(there)).length, 2);
+    await linux.close();
 
     // Delete on a tab and the close button stop their shells; exit ends a shell visibly.
     await tabs(page).nth(2).focus();

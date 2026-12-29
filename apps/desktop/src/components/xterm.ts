@@ -17,6 +17,8 @@ export interface XtermView {
   readonly term: Terminal;
   /** Fits rows and columns to the element; does nothing while it has no size. */
   fit(): void;
+  /** Fits it now, and again whenever its element has another size, until it is disposed of. */
+  follow(): void;
   dispose(): void;
 }
 
@@ -41,6 +43,19 @@ let modules: Promise<XtermModules> | null = null;
 
 /** How long a terminal waits for what it draws with. After that it opens and measures again later. */
 const FONT_PATIENCE_MS = 1000;
+
+/**
+ * WebKitGTK, Ghost's window on Linux, stops showing a canvas the moment that is given a size, and
+ * shows the new picture with the page's next frame: a terminal stood empty for a frame or two as a
+ * pane came in beside it, and now and then while its edge was dragged. There it keeps its size until
+ * its place has stood still for longer than a pane takes to come in, when nothing is seen between.
+ * It is drawn again meanwhile, for a canvas that moves shows only what is drawn as it sets out.
+ */
+const CLEARS_AT_ONCE =
+  typeof navigator !== "undefined" &&
+  /\bLinux\b.*\bAppleWebKit\b/u.test(navigator.userAgent) &&
+  !/Chrome|Android/u.test(navigator.userAgent);
+const STILL_MS = 300;
 
 /** The font a terminal of `variant` draws with now, in Ghost's own stack when it is Ghost's. */
 function fontOf(variant: TerminalVariant): TerminalFontOptions {
@@ -250,11 +265,28 @@ export function createXterm(
     if (!dimensions || dimensions.cols < 2 || dimensions.rows < 1) return;
     term.resize(Math.min(1000, dimensions.cols), Math.min(1000, dimensions.rows));
   };
+  let still: ReturnType<typeof setTimeout> | undefined;
+  let place: ResizeObserver | null = null;
+  const follow = () => {
+    fitView();
+    if (place) return;
+    place = new ResizeObserver(() => {
+      if (!CLEARS_AT_ONCE) return fitView();
+      term.refresh(0, term.rows - 1);
+      drawNow(term);
+      clearTimeout(still);
+      still = setTimeout(fitView, STILL_MS);
+    });
+    place.observe(element);
+  };
   return {
     term,
     fit: fitView,
+    follow,
     dispose: () => {
       disposed = true;
+      clearTimeout(still);
+      place?.disconnect();
       sized?.disconnect();
       unsubscribeAppearance();
       unsubscribeFont();
