@@ -1,46 +1,89 @@
-// The home page's feature links, their destinations and the product tour on /features.
+// The complete directory on the homepage, its legacy route and the shared tour.
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
 import { bring, decoded, eventually, hide, PATIENT, toTop, until } from "./page.mjs";
 
-/** Every shortcut remains a native link, including when there is no script. */
+/** Native disclosures and fragments make the entire directory accessible before hydration. */
 export async function featureIndex(page) {
   const index = page.locator("#features");
+  const cards = index.locator(".feature-panel");
   assert.deepEqual(
-    await index
-      .locator(".feature-panel")
-      .evaluateAll((cards) =>
-        cards.map((card) => [card.hash, card.querySelector("h3").textContent.trim()]),
-      ),
-    ["worktrees", "memory", "tasks"].map((id) => [`#${id}`, FEATURE_NAMES[id]]),
+    await cards.evaluateAll((cards) =>
+      cards.map((card) => [card.pathname, card.hash, card.querySelector("h3").textContent.trim()]),
+    ),
+    ["worktrees", "memory", "tasks"].map((id) => ["/", `#${id}`, FEATURE_NAMES[id]]),
   );
   assert.equal(
     await index.getByRole("link", { name: "All features" }).getAttribute("href"),
-    "/features",
+    "/#sections",
   );
-  const summary = index.locator(".feature-tools summary");
-  const wasOpen = await index.locator(".feature-tools").evaluate(({ open }) => open);
-  if (!wasOpen) await summary.click();
-  await index.locator("li a").last().waitFor({ state: "visible" });
-  assert.equal(await index.locator(".feature-column h3").count(), 4);
-  const links = await index
-    .locator("li a")
-    .evaluateAll((links) =>
-      links.map((link) => [
-        link.id,
-        link.textContent.trim(),
-        link.getAttribute("href"),
-        link.clientHeight >= 44,
+  const groups = index.locator("#sections details.feature-group");
+  assert.deepEqual(
+    await groups.locator(".page-rows").evaluateAll((lists) => lists.map(({ id }) => id)),
+    [
+      "feature-agents",
+      "projects",
+      "automation",
+      "tools",
+      "review",
+      "feature-remote",
+      "preferences",
+    ],
+  );
+  const rows = await readRows(groups);
+  assert.equal(rows.size, 36);
+  const ids = await page.locator("[id]").evaluateAll((elements) => elements.map(({ id }) => id));
+  assert.equal(new Set(ids).size, ids.length, "every fragment has one destination");
+  for (const id of ["agents", "remote", "pairing", "feature-pairing"])
+    assert.ok(ids.includes(id), `#${id} still has a destination`);
+  const active = index.locator(".feature-group[open]");
+  await groups.first().locator("summary").click();
+  await groups.first().locator(".page-row").first().waitFor({ state: "visible" });
+  await cards.last().press("Enter");
+  await until(
+    page,
+    () => {
+      const target = document.getElementById("tasks");
+      const bounds = target.getBoundingClientRect();
+      return (
+        location.hash === "#tasks" &&
+        target.closest("details").open &&
+        bounds.height > 0 &&
+        bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
+        bounds.bottom <= innerHeight
+      );
+    },
+    null,
+    "the card opens its own group and scrolls to the task row",
+  );
+  assert.equal(await active.count(), 1);
+  await active.locator("summary").press("Enter");
+  assert.equal(await active.count(), 0);
+  assert.equal(await page.locator("#tour .film").count(), 1, "the tour is part of the home page");
+}
+
+async function readRows(groups) {
+  const rows = await groups
+    .locator(".page-row")
+    .evaluateAll((list) =>
+      list.map((item) => [
+        item.id,
+        item.querySelector("strong").textContent,
+        item.querySelector("p").textContent.trim(),
       ]),
     );
-  assert.deepEqual(
-    links,
-    Object.entries(FEATURE_NAMES).map(([id, label]) => [id, label, `/features#${id}`, true]),
+  const titles = new Map(rows.map(([id, title]) => [id, title]));
+  assert.equal(titles.size, rows.length, "each row has a distinct target");
+  assert.ok(
+    rows.every(([id, title, copy]) => id && title && copy),
+    "every tool has a description",
   );
-  assert.equal(await page.locator(".film").count(), 0, "the tour loads only on the features page");
-  if (!wasOpen) await summary.click();
+  for (const [id, label] of Object.entries(FEATURE_NAMES)) {
+    assert.equal(titles.get(id), label, `the original bookmark for ${label} leads to its row`);
+  }
+  return titles;
 }
 
 /** The rail on a wide screen and the fold on a phone reach the same groups. */
@@ -51,27 +94,7 @@ export async function featureGroups(page) {
     await groups.locator("h2").evaluateAll((headings) => headings.map(({ id }) => id)),
     ids,
   );
-  const rows = await groups
-    .locator(".page-row")
-    .evaluateAll((list) =>
-      list.map((item) => [
-        item.id,
-        item.querySelector("strong").textContent,
-        item.querySelector("p").textContent.trim(),
-      ]),
-    );
-  assert.equal(new Set(rows.map(([id]) => id)).size, rows.length, "each row has a distinct target");
-  assert.ok(
-    rows.every(([id, title, copy]) => id && title && copy),
-    "every tool has a description",
-  );
-  for (const [id, label] of Object.entries(FEATURE_NAMES)) {
-    assert.equal(
-      rows.find(([key]) => key === id)?.[1],
-      label,
-      `the shortcut for ${label} leads to its row`,
-    );
-  }
+  await readRows(groups);
   assert.equal(await page.locator("#tour .film").count(), 1, "the tour has its own anchor");
   const menu = page.locator("#sections .index-menu");
   if ((await menu.isVisible()) && !(await menu.evaluate(({ open }) => open))) {

@@ -1,16 +1,9 @@
+import { FeatureRows, GROUPS } from "../feature-groups";
 import { FEATURE_NAMES } from "../feature-names";
-import { Arrow, Disclosure } from "../ui";
+import { Arrow, Disclosure, SectionLink } from "../ui";
+import { keepSummary } from "./disclosures";
+import { FeatureDiagram } from "./FeatureDiagram";
 import { Glyph } from "./Glyph";
-
-const COLUMNS: readonly {
-  title: string;
-  tools: readonly (keyof typeof FEATURE_NAMES)[];
-}[] = [
-  { title: "Projects", tools: ["worktrees", "memory", "secrets", "coordination"] },
-  { title: "Chats", tools: ["handoffs", "queue", "tasks", "tui"] },
-  { title: "Testing", tools: ["annotate", "phone", "games", "diffs"] },
-  { title: "Personalization", tools: ["dictation", "aloud", "canvas", "colorways"] },
-];
 
 /** Project three separate editor windows onto the same drawing plane. */
 function Worktrees() {
@@ -148,6 +141,48 @@ const PANELS = [
   { id: "tasks", image: <Tasks />, copy: "Keep working while your tests run." },
 ] as const;
 
+/** Closing a tall group above a selection can move the new heading behind the sticky bar.
+ * Finish just that fold before the new one opens and keep the heading under the pointer. */
+function keepGroup(summary: HTMLElement) {
+  const previous = summary
+    .closest(".feature-directory")
+    ?.querySelector<HTMLDetailsElement>("details[open]");
+  const before = summary.getBoundingClientRect().top;
+  if (previous && previous.getBoundingClientRect().bottom <= before) {
+    previous.dataset.jump = "";
+    previous.open = false;
+    const after = summary.getBoundingClientRect().top;
+    delete previous.dataset.jump;
+    window.scrollBy({ top: after - before, behavior: "instant" });
+  }
+  keepSummary(summary);
+}
+
+/** Keep every tool in the document so native fragment navigation can open its disclosure. */
+function Directory() {
+  return (
+    <div className="feature-directory" id="sections">
+      {GROUPS.map((group) => (
+        <Disclosure
+          key={group.id}
+          className="expand feature-group"
+          name="feature-group"
+          onActivate={keepGroup}
+          summary={
+            <>
+              <span className="heading">{group.label}</span>
+              <span className="feature-purpose">{group.title}</span>
+              <FeatureDiagram name={group.id} />
+            </>
+          }
+        >
+          <FeatureRows group={group} home />
+        </Disclosure>
+      ))}
+    </div>
+  );
+}
+
 export function Features() {
   return (
     <section className="wrap feature-index" id="features" aria-labelledby="features-title">
@@ -155,41 +190,24 @@ export function Features() {
         <h2 className="title" id="features-title">
           Explore Ghost
         </h2>
-        <a href="/features" className="text-link">
-          All features <Arrow />
-        </a>
+        <SectionLink href="#sections" className="text-link">
+          All features <Arrow direction="down" />
+        </SectionLink>
       </div>
       <div className="feature-panels">
         {PANELS.map(({ id, image, copy }) => (
-          <a className="feature-panel" href={`/features#${id}`} key={id} data-reveal="panel">
+          <SectionLink className="feature-panel" href={`#${id}`} key={id} data-reveal="panel">
             {image}
             <div className="feature-caption">
               <h3 className="heading">
-                {FEATURE_NAMES[id]} <Arrow />
+                {FEATURE_NAMES[id]} <Arrow direction="down" />
               </h3>
               <p>{copy}</p>
             </div>
-          </a>
+          </SectionLink>
         ))}
       </div>
-      <Disclosure className="expand feature-tools" summary="Tool index">
-        <div className="feature-columns">
-          {COLUMNS.map(({ title, tools }) => (
-            <div className="feature-column" key={title}>
-              <h3>{title}</h3>
-              <ul>
-                {tools.map((id) => (
-                  <li key={id}>
-                    <a id={id} href={`/features#${id}`}>
-                      {FEATURE_NAMES[id]} <Arrow />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </Disclosure>
+      <Directory />
     </section>
   );
 }
