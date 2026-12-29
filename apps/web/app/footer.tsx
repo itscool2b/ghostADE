@@ -1,15 +1,16 @@
 import { Ghost, Wordmark } from "@ghost/ui/graphite";
+import { keepSummary } from "./home/disclosures";
 import { ForSystem } from "./platform";
 import { REPOSITORY } from "./repo";
-import { Arrow, SectionLink } from "./ui";
+import { Arrow, Disclosure, SectionLink } from "./ui";
 
 const COLUMNS: readonly { heading: string; links: readonly { href: string; text: string }[] }[] = [
   {
     heading: "Product",
     links: [
-      { href: "/#features", text: "Features" },
+      { href: "/features", text: "Features" },
       { href: "/#agents", text: "Agents" },
-      { href: "/#factory", text: "Factory" },
+      { href: "/#factory", text: "Software Factory" },
       { href: "/#remote", text: "Remote access" },
     ],
   },
@@ -41,18 +42,13 @@ const COLUMNS: readonly { heading: string; links: readonly { href: string; text:
   },
 ];
 
-/**
- * The page's foot, laid out as Jack & Jill's: one panel to the end of the page, the lockup beside
- * the links, a line, and who makes it. Under the home page it goes on from the close, on the same
- * field; under any other page it has the neutral ground, and starts with the way to the app, unless
- * the page has a filled button of its own (footer.css).
- */
+/** The home page's closing field carries on under these links. Other pages share a neutral foot. */
 export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="wrap">
         <div className="footer-call">
-          <p className="heading">Bring your agents together.</p>
+          <p className="heading">Get Ghost for your desktop.</p>
           <a className="btn btn-primary" href="/download">
             <ForSystem>
               {(platform) => (platform ? `Download for ${platform}` : "Download Ghost")}
@@ -67,11 +63,10 @@ export function SiteFooter() {
             <Wordmark mark={false} />
           </a>
           <nav className="footer-links" aria-label="Footer">
-            {COLUMNS.map((column) => (
-              <div className="footer-col" key={column.heading}>
-                <p className="footer-heading">{column.heading}</p>
+            {COLUMNS.map(({ heading, links }) => {
+              const list = (
                 <ul>
-                  {column.links.map((link) => (
+                  {links.map((link) => (
                     <li key={link.text}>
                       <SectionLink href={link.href}>
                         {link.text}
@@ -82,8 +77,23 @@ export function SiteFooter() {
                     </li>
                   ))}
                 </ul>
-              </div>
-            ))}
+              );
+              return (
+                <div className="footer-col" key={heading}>
+                  <p className="footer-heading">{heading}</p>
+                  {list}
+                  {/* A native fold on the phone keeps the download in view even without scripts. */}
+                  <Disclosure
+                    className="footer-fold"
+                    name="footer"
+                    summary={heading}
+                    onActivate={keepSummary}
+                  >
+                    {list}
+                  </Disclosure>
+                </div>
+              );
+            })}
           </nav>
         </div>
         <div className="footer-base">

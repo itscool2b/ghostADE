@@ -1,11 +1,42 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Roost } from "../home/Roost";
 import { Perch } from "../home/Thread";
-import { SectionLink } from "../ui";
+import { Disclosure, SectionLink } from "../ui";
 
 export interface Stop {
   readonly id: string;
   readonly label: string;
+}
+
+/** The same anchors in a sticky index for wide screens and a native fold on small ones. */
+export function Index({
+  id,
+  label,
+  summary,
+  stops,
+  children,
+}: {
+  id: string;
+  label: string;
+  summary: string;
+  stops: readonly Stop[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="index-layout" id={id}>
+      <Rail label={label} stops={stops} />
+      <Disclosure className="index-menu" summary={summary}>
+        <nav aria-label={label}>
+          {stops.map(({ id: target, label: name }) => (
+            <SectionLink key={target} href={`#${target}`}>
+              {name}
+            </SectionLink>
+          ))}
+        </nav>
+      </Disclosure>
+      <div className="index-content">{children}</div>
+    </div>
+  );
 }
 
 /** How far down the window a part has to come to be the one that is read. */

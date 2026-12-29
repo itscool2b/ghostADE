@@ -42,7 +42,7 @@ const PLATFORMS = [
   },
 ] as const;
 
-/** An installer's name in its system's column, where the catalogue's is too long for one line. */
+/** Short names fit alongside the file format and size on a phone. */
 const SHORT: Partial<Record<string, string>> = {
   macos_universal_dmg: "Universal",
   linux_x64_rpm: "Fedora and RPM",
@@ -266,31 +266,13 @@ export default function Download() {
               <InstallArt platform={os.name} version={release?.version} deb={deb}>
                 <Perch className="installer-ghost" empty={index !== on} />
               </InstallArt>
-              <h2 className="heading">
-                <SystemGlyph platform={os.name} />
-                {os.name}
-              </h2>
-              <p className="installer-sub">{os.architectures}</p>
-              {files.length ? (
-                <>
-                  {files.map((download) => (
-                    <article className="installer" key={download.kind}>
-                      <h3>
-                        {SHORT[download.kind] ??
-                          (download.label.split(" · ").slice(1).join(" · ") || os.format)}
-                      </h3>
-                      <p className="installer-facts">{facts(download)}</p>
-                      <a
-                        className="btn btn-quiet"
-                        href={counted(download.url)}
-                        rel="nofollow"
-                        aria-label={`Download ${download.label}`}
-                        onClick={take}
-                      >
-                        Download <Arrow direction="down" />
-                      </a>
-                    </article>
-                  ))}
+              <div className="installer-info">
+                <h2 className="heading">
+                  <SystemGlyph platform={os.name} />
+                  {os.name}
+                </h2>
+                <p className="installer-sub">{os.architectures}</p>
+                {files.length ? (
                   <Disclosure className="installer-more" summary="Requirements and SHA-256">
                     <p>{files[0]?.requirements}.</p>
                     <dl>
@@ -304,7 +286,31 @@ export default function Download() {
                       ))}
                     </dl>
                   </Disclosure>
-                </>
+                ) : null}
+              </div>
+              {files.length ? (
+                <ul className="installer-files">
+                  {files.map((download) => (
+                    <li className="installer" key={download.kind}>
+                      <a
+                        href={counted(download.url)}
+                        rel="nofollow"
+                        aria-label={`Download ${download.label}`}
+                        aria-describedby={`size-${download.kind}`}
+                        onClick={take}
+                      >
+                        <strong>
+                          {SHORT[download.kind] ??
+                            (download.label.split(" · ").slice(1).join(" · ") || os.format)}
+                        </strong>
+                        <span className="installer-facts" id={`size-${download.kind}`}>
+                          {facts(download)}
+                        </span>
+                        <Arrow direction="down" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <div className="installer">
                   <p className="installer-facts">

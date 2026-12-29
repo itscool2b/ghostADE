@@ -15,7 +15,7 @@ html[data-foot="close"] {
   --rule: rgb(var(--s-k) / 0.12);
   position: relative;
   margin-top: var(--s-section);
-  padding-block: var(--sp-10) var(--sp-6);
+  padding-block: var(--sp-10) var(--sp-5);
   background-color: var(--s-foot);
   font-size: var(--t-2);
   line-height: var(--l-2);
@@ -54,23 +54,27 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   display: none;
 }
 .footer-main {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-12);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--sp-6);
+}
+.home + .site-footer .footer-main {
+  padding-top: var(--sp-8);
+  border-top: 1px solid var(--rule);
 }
 /* The lockup, with the ghost in the white tile it has on a phone, so it is its own blue on any ground. */
 .footer-home {
-  flex: none;
+  justify-self: start;
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   border-radius: var(--r-md);
   color: var(--s-ink);
   text-decoration: none;
 }
 .footer-home .g-wordmark {
-  font-size: var(--t-5);
+  font-size: var(--t-4);
 }
 .footer-tile {
   position: relative;
@@ -87,20 +91,20 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   width: 68%;
   margin: auto;
 }
-/* The last column ends where the page does. */
 .footer-links {
   display: grid;
-  grid-template-columns: repeat(4, auto);
-  justify-content: space-between;
-  gap: var(--sp-8) var(--sp-6);
-  width: min(100%, 580px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-6) var(--sp-4);
 }
 .footer-heading {
   font-weight: var(--s-heavy);
 }
+.footer-fold {
+  display: none;
+}
 .footer-links ul {
   list-style: none;
-  margin-top: var(--sp-1);
+  margin-top: var(--sp-2);
   padding: 0;
 }
 .footer-links a {
@@ -109,11 +113,24 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   min-height: var(--sp-7);
   gap: var(--sp-1);
   border-radius: var(--r-xs);
-  background: linear-gradient(currentColor, currentColor) 0 90% / 0 1px no-repeat;
-  transition: background-size var(--d-swap) var(--s-out);
+  text-decoration: none;
+  color: var(--s-soft);
 }
-.footer-links a:hover {
-  background-size: 100% 1px;
+.home + .site-footer .footer-links a {
+  color: var(--s-ink);
+}
+.footer-links a:is(:hover, :focus-visible) {
+  color: var(--s-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .footer-links a {
+    transition: color var(--d-fast) var(--s-swift);
+  }
+  .footer-links a:hover .arrow {
+    transform: translate(2px, -2px);
+  }
 }
 .footer-base {
   display: flex;
@@ -142,16 +159,13 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
   width: 34px;
   padding: 0;
   rotate: -90deg;
+  background-color: var(--s-raised);
+  box-shadow: none;
 }
 
 @media (max-width: 899px) {
   .footer-main {
-    flex-direction: column;
-    gap: var(--sp-8);
-  }
-  .footer-links {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 639px) {
@@ -160,15 +174,68 @@ main:is([data-layout="tool"], [data-acts]) + .site-footer .footer-call {
     align-items: flex-start;
     gap: var(--sp-5);
   }
-  /* No wider than their names, so all four stand beside each other. Two and two are twice as high,
-     and the end of the home page, from the crowd down, was more than a window. */
+}
+@media (max-width: 743px) {
+  .site-footer {
+    padding-block: var(--sp-6) var(--sp-4);
+  }
+  .home + .site-footer {
+    padding-top: 0;
+  }
+  .footer-main {
+    gap: var(--sp-3);
+  }
+  .home + .site-footer .footer-main {
+    padding-top: var(--sp-5);
+  }
   .footer-links {
-    grid-template-columns: repeat(4, auto);
+    display: block;
+  }
+  .footer-heading,
+  .footer-col > ul {
+    display: none;
+  }
+  .footer-fold {
+    display: block;
+  }
+  .footer-col + .footer-col {
+    border-top: 1px solid var(--rule);
+  }
+  .footer-fold summary {
+    min-height: var(--s-target);
+    font-weight: var(--s-heavy);
+  }
+  .home + .site-footer .disclosure-icon {
+    color: var(--s-ink);
+  }
+  .footer-fold ul {
+    margin-top: 0;
+    padding-bottom: var(--sp-2);
+  }
+  .footer-fold a {
+    min-height: var(--s-target);
+  }
+  .footer-base {
+    margin-top: 0;
   }
 }
-@media (max-width: 479px) {
+/* A small window can fit the download and all four controls in its last screen. */
+@media (max-width: 743px) and (max-height: 759px) {
   .footer-links {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--sp-4);
+  }
+  .footer-col:first-child {
+    border-top: 1px solid var(--rule);
+  }
+  .home + .site-footer .footer-main {
+    border-top: none;
+    padding-top: 0;
+  }
+  .footer-base {
+    padding-top: var(--sp-3);
+    gap: var(--sp-2);
   }
 }
 @media (pointer: coarse) {

@@ -1,115 +1,67 @@
 import { Wordmark } from "@ghost/ui/graphite";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import { Glyph } from "./home/Glyph";
 import { ForSystem, usePlatform } from "./platform";
 import { GitHubMark, REPOSITORY } from "./repo";
 import { SectionLink } from "./ui";
 
-const groups = [
-  {
-    title: "Product",
-    columns: [
-      {
-        title: "Work with agents",
-        links: [
-          ["Agents", "/#agents"],
-          ["Handoff", "/#handoff"],
-          ["Software Factory", "/#factory"],
-        ],
-      },
-      {
-        title: "Tools",
-        links: [
-          ["Features", "/#features"],
-          ["Mobile testing", "/#phone"],
-          ["Remote access", "/#remote"],
-        ],
-      },
-    ],
-  },
-  {
-    title: "Resources",
-    columns: [
-      {
-        title: "Learn",
-        links: [
-          ["Security", "/#trust"],
-          ["Privacy", "/privacy"],
-          ["Changelog", "/changelog"],
-        ],
-      },
-      {
-        title: "Support",
-        links: [
-          ["Download", "/download"],
-          ["Contact", "mailto:ghostade.support@gmail.com"],
-          ["GitHub", REPOSITORY],
-        ],
-      },
-    ],
-  },
+const PRODUCT = [
+  ["Agents", "/#agents", "panel", "Run agents side by side"],
+  ["Handoff", "/#handoff", "flow", "Switch agents in a chat"],
+  ["Software Factory", "/#factory", "branch", "Delegate tasks and reviews"],
+  ["Remote access", "/#remote", "phone", "Continue from your phone"],
+  ["Security", "/#trust", "shield", "Control what agents can do"],
+  ["FAQ", "/#faq", "file", "Plans, setup and privacy"],
 ] as const;
 
 function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }) {
-  const hovering = useRef<HTMLDetailsElement | null>(null);
+  const hovering = useRef(false);
   return (
     <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
-      {groups.map((group) => (
-        <details
-          name={mobile ? "mobile-groups" : "desktop-groups"}
-          key={group.title}
-          className="nav-group"
-          onPointerEnter={(e) => {
-            if (
-              !mobile &&
-              e.pointerType === "mouse" &&
-              !e.currentTarget.closest("nav")?.querySelector("details[open]:focus-within")
-            ) {
-              hovering.current = e.currentTarget;
-              e.currentTarget.open = true;
-            }
-          }}
-          onPointerLeave={(e) => {
-            if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
-              e.currentTarget.open = false;
+      <details
+        className="nav-group"
+        onPointerEnter={(e) => {
+          if (mobile || e.pointerType !== "mouse" || e.currentTarget.open) return;
+          hovering.current = true;
+          e.currentTarget.open = true;
+        }}
+        onPointerLeave={(e) => {
+          if (!mobile && e.pointerType === "mouse" && !e.currentTarget.matches(":focus-within"))
+            e.currentTarget.open = false;
+        }}
+      >
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: The native summary handles keyboard activation. A click keeps a hover-open menu visible. */}
+        <summary
+          onClick={(e) => {
+            if (e.detail && hovering.current && e.currentTarget.parentElement?.hasAttribute("open"))
+              e.preventDefault();
+            hovering.current = false;
           }}
         >
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: The native summary handles keyboard activation. A pointer click keeps a hover-open menu visible. */}
-          <summary
-            onClick={(e) => {
-              if (
-                e.detail &&
-                hovering.current === e.currentTarget.parentElement &&
-                hovering.current?.open
-              )
-                e.preventDefault();
-              hovering.current = null;
-            }}
-          >
-            {group.title}
-          </summary>
-          <div className="nav-panel">
-            <div className="wrap">
-              {group.columns.map((column) => (
-                <div key={column.title}>
-                  <p>{column.title}</p>
-                  {column.links.map(([label, url]) => (
-                    <SectionLink key={url} href={url}>
-                      {label}
-                    </SectionLink>
-                  ))}
-                </div>
-              ))}
-            </div>
+          Product
+          <Glyph name="chevron" />
+        </summary>
+        <div className="nav-panel">
+          <div className="nav-products">
+            {PRODUCT.map(([label, url, icon, about]) => (
+              <SectionLink key={url} href={url}>
+                <Glyph name={icon} />
+                {label}
+                <span aria-hidden="true">{about}</span>
+              </SectionLink>
+            ))}
           </div>
-        </details>
-      ))}
+        </div>
+      </details>
+      <SectionLink href="/features" aria-current={path === "/features" ? "page" : undefined}>
+        Features
+      </SectionLink>
       <SectionLink href="/changelog" aria-current={path === "/changelog" ? "page" : undefined}>
         Changelog
       </SectionLink>
-      <SectionLink href="/#faq">FAQ</SectionLink>
       {mobile && (
-        <a className="btn btn-quiet" href={REPOSITORY}>
+        <a href={REPOSITORY}>
           <GitHubMark />
           GitHub
         </a>

@@ -8,6 +8,62 @@ const visit = async (page, address) => {
   await page.waitForFunction(() => document.documentElement.hasAttribute("data-ready"));
 };
 
+/** Each route points at the same tour. Escape returns a keyboard user to the opener. */
+async function productNavigation(page) {
+  const bar = page.getByRole("navigation", { name: "Main" });
+  const product = bar.locator("summary");
+  await product.press("Enter");
+  const topics = bar.locator(".nav-products a");
+  assert.deepEqual(
+    await topics.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+    ["/#agents", "/#handoff", "/#factory", "/#remote", "/#trust", "/#faq"],
+  );
+  await topics.last().focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await bar.locator("details[open]").count(), 0);
+  assert.ok(await product.evaluate((node) => document.activeElement === node));
+  for (const path of ["/features", "/changelog"]) {
+    assert.equal(await bar.locator(`:scope > a[href="${path}"]`).count(), 1);
+    assert.equal(await page.locator(`.footer-links a[href="${path}"]:visible`).count(), 1);
+  }
+}
+
+/** Each file has one measured size and its own checksum, exposed with the keyboard. */
+async function installerDetails(page) {
+  for (const group of await page.locator(".installer-group").all()) {
+    const summary = group.locator(".installer-more summary");
+    const files = group.locator(".installer a");
+    const addresses = await files.evaluateAll((links) =>
+      links.map((link) => ({
+        file: new URL(link.href).pathname.split("/").at(-1),
+        facts: document.getElementById(link.getAttribute("aria-describedby"))?.textContent,
+      })),
+    );
+    assert.ok(addresses.length);
+    for (const { facts } of addresses) assert.match(facts, /\d+\.\d MiB$/);
+    const top = () => summary.evaluate((node) => node.getBoundingClientRect().top + scrollY);
+    const at = await top();
+    await summary.press("Enter");
+    const details = group.locator(".installer-more .disclosure-content");
+    await eventually(
+      page,
+      () => details.evaluate((box) => box.clientHeight > 0 && box.clientHeight >= box.scrollHeight),
+      "all of the requirements are visible",
+    );
+    assert.ok(Math.abs((await top()) - at) < 1, "the requirements stay under the hand");
+    assert.deepEqual(
+      await group.locator("dt:visible").allTextContents(),
+      addresses.map(({ file }) => file),
+    );
+    const hashes = await group.locator("dd code:visible").allTextContents();
+    assert.equal(hashes.length, addresses.length);
+    for (const hash of hashes) assert.match(hash, /^[0-9a-f]{64}$/i);
+    await summary.press("Enter");
+    await details.waitFor({ state: "hidden" });
+    assert.equal(await group.locator("details[open]").count(), 0);
+  }
+}
+
 /** The page's one ghost has come to this place among those it goes to, and stands at no other. */
 const sits = (page, box, place, what) =>
   until(
@@ -38,6 +94,7 @@ const sits = (page, box, place, what) =>
  */
 export async function downloadLives(page, base) {
   await visit(page, `${base}/download`);
+  await productNavigation(page);
   // Until the page runs it holds one for each system, and shows the visitor's.
   const button = page.locator(".page-act .btn-primary:visible");
   let system;
@@ -72,6 +129,7 @@ export async function downloadLives(page, base) {
     link.click();
   });
   await page.locator(".installers .g-ghost-stars").waitFor({ state: "attached" });
+  await installerDetails(page);
   // A link to a system brings it there.
   await visit(page, `${base}/changelog`);
   await visit(page, `${base}/download#${others[1]}`);
@@ -84,6 +142,7 @@ export async function downloadLives(page, base) {
  */
 export async function railFollows(page, base) {
   for (const [path, label, heading] of [
+    ["features", "Feature groups", "#sections .part-head h2"],
     ["changelog", "Months", ".release-month h2"],
     ["privacy", "Contents", ".legal-body h2"],
     ["terms", "Contents", ".legal-body h2"],
@@ -91,11 +150,22 @@ export async function railFollows(page, base) {
     await visit(page, `${base}/${path}`);
     const links = page.locator(`.rail nav[aria-label="${label}"] a`);
     await links.first().waitFor();
-    assert.deepEqual(
-      await links.allTextContents(),
-      await page.locator(heading).allTextContents(),
-      `${path}: a link to every part`,
-    );
+    const targets = await page
+      .locator(heading)
+      .evaluateAll((all) => all.map((node) => `#${node.id}`));
+    const hrefs = (all) => all.map((link) => link.pathname === location.pathname && link.hash);
+    assert.deepEqual(await links.evaluateAll(hrefs), targets, `${path}: a link to every part`);
+    if (path === "features" || path === "changelog") {
+      assert.deepEqual(await page.locator(".index-menu a").evaluateAll(hrefs), targets);
+      const current = page.locator('.nav-bar > .nav-links > a[aria-current="page"]');
+      assert.equal(await current.getAttribute("href"), `/${path}`);
+    }
+    if (path !== "features") {
+      assert.deepEqual(
+        await links.allTextContents(),
+        await page.locator(heading).allTextContents(),
+      );
+    }
     const reads = async (index, what) => {
       await eventually(
         page,

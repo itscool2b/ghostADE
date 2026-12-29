@@ -78,13 +78,7 @@ export function SectionLink({
   );
 }
 
-/**
- * An inner page. A `wide` one is composed as Aside's: its title in the middle of the page (a second
- * sentence, `tone`, on its own line), one line under it, at most one thing to do (`action`), and then
- * what the page is for, across the page's column. A document has its title beside it, which stays
- * while it is read, with what it is made of under that (`beside`). Nothing stands above a title but,
- * on one page, the ghost (`art`).
- */
+/** Shared page frame. Documents keep their introduction beside the text. */
 export function Page({
   title,
   tone,
@@ -116,22 +110,24 @@ export function Page({
       data-acts={acts ? "" : undefined}
     >
       <div className="wrap page-column">
-        <header className={wide ? "page-head center-head" : "page-head"}>
+        <header className="page-head">
+          <div className="page-copy">
+            <h1 className="page-title">
+              {title}
+              {tone ? (
+                <>
+                  {" "}
+                  <span>{tone}</span>
+                </>
+              ) : null}
+            </h1>
+            {lead ? <p className="page-lead">{lead}</p> : null}
+          </div>
           {art ? (
             <div className="page-art" aria-hidden="true">
               {art}
             </div>
           ) : null}
-          <h1 className="page-title">
-            {title}
-            {tone ? (
-              <>
-                {" "}
-                <span>{tone}</span>
-              </>
-            ) : null}
-          </h1>
-          {lead ? <p className="page-lead">{lead}</p> : null}
           {action}
           {beside}
         </header>

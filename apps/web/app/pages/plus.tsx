@@ -50,7 +50,7 @@ function Places({ taken }: { taken: number }) {
           aria-hidden="true"
           focusable="false"
         >
-          <use href="#place" />
+          {i < taken ? <use href="#place" /> : <circle cx="546" cy="500" r="182" />}
         </svg>
       ))}
     </div>
@@ -61,12 +61,12 @@ function Places({ taken }: { taken: number }) {
 export default function Plus() {
   return (
     <Page wide title="Ghost Plus." lead={FREE_FOR_NOW}>
-      <section aria-labelledby="plus-plans">
+      <section className="plan-comparison" aria-labelledby="plus-plans">
         <div className="part-top">
-          <h2 id="plus-plans">When the plans start</h2>
+          <h2 id="plus-plans">Compare upcoming plans</h2>
           <p>
-            Right now, a free Ghost account gives you 25 connections at once. You make the account
-            in the app. Ghost on your computer is free and needs no account.
+            Today, a free Ghost account gives you 25 connections at once. Create it in the app. The
+            desktop app stays free and needs no account.
           </p>
         </div>
         {/* The ghost of every place, once. */}
@@ -97,7 +97,7 @@ export default function Plus() {
       </section>
       <Part
         id="plus-get"
-        title="Getting it"
+        title="Upgrading in Ghost"
         lead={
           <a className="text-link" href="/download">
             Download Ghost <Arrow />
