@@ -44,7 +44,18 @@ import {
   partsFit,
   typeHolds,
 } from "./look.mjs";
-import { bring, changes, eventually, hide, PATIENT, REST, settled, toTop, until } from "./page.mjs";
+import {
+  bring,
+  changes,
+  eventually,
+  hide,
+  PATIENT,
+  REST,
+  reached,
+  settled,
+  toTop,
+  until,
+} from "./page.mjs";
 import {
   downloadLives,
   linksMoved,
@@ -1164,7 +1175,8 @@ async function pages({ open, base, name }) {
       null,
       "the destination comes in under the bar",
     );
-  await monthLink.press("Enter");
+  await reached(monthLink);
+  await page.keyboard.press("Enter");
   await page.waitForURL(/#month-\d{4}-\d{2}$/);
   await belowBar();
   const month = page.locator(".release-month h2").nth(1);
@@ -1195,7 +1207,8 @@ async function pages({ open, base, name }) {
   await ready(page);
   await holds("the feature guide");
   await page.locator(".index-menu summary").click();
-  await page.locator('.index-menu a[href$="#review"]').press("Enter");
+  await reached(page.locator('.index-menu a[href$="#review"]'));
+  await page.keyboard.press("Enter");
   await page.waitForURL(/\/features#review$/);
   await belowBar();
   assert.ok(await page.locator("#review").evaluate((node) => node === document.activeElement));

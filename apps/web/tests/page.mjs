@@ -28,6 +28,22 @@ export const until = (page, ask, argument, what, patient) =>
   eventually(page, () => page.evaluate(ask, argument), what, patient);
 
 /**
+ * Gives the keyboard to something in a fold that has just been opened. A fold opens with a motion, and
+ * until its first frame WebKit still holds what is in it hidden, though Playwright calls it visible
+ * there. It takes no focus yet, and a key pressed then goes to the fold's own head and shuts it again.
+ */
+export const reached = (control) =>
+  eventually(
+    control.page(),
+    () =>
+      control.evaluate((el) => {
+        el.focus();
+        return document.activeElement === el;
+      }),
+    "what stands in an open fold takes the keyboard",
+  );
+
+/**
  * Loaded and decoded. WebKit refuses a decode asked for before a lazy picture starts to load, and
  * gives one up when it throws the picture out of its memory meanwhile: then it is asked again. Where
  * scripts are off Playwright's Firefox never answers one: there a loaded picture will do.

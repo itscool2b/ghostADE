@@ -4,7 +4,17 @@ import { isDeepStrictEqual } from "node:util";
 import { directoryId, GROUPS } from "../app/feature-catalog.ts";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
-import { bring, decoded, eventually, hide, PATIENT, settled, toTop, until } from "./page.mjs";
+import {
+  bring,
+  decoded,
+  eventually,
+  hide,
+  PATIENT,
+  reached,
+  settled,
+  toTop,
+  until,
+} from "./page.mjs";
 
 const entries = GROUPS.flatMap((group) => group.entries);
 
@@ -93,7 +103,8 @@ export async function featureIndex(page) {
   const folded = await directory.evaluate((element) => element.offsetHeight);
   await groups.first().locator("summary").click();
   await groups.first().locator(".page-row").first().waitFor({ state: "visible" });
-  await groups.first().locator(".feature-next").press("Enter");
+  await reached(groups.first().locator(".feature-next"));
+  await page.keyboard.press("Enter");
   await page.waitForURL("**/#projects");
   await active.locator("#projects").waitFor({ state: "visible" });
   assert.equal(await active.count(), 1);
@@ -189,7 +200,8 @@ export async function featureGroups(page) {
     await nav.locator("a").evaluateAll((links) => links.map(({ hash }) => hash)),
     ids.map((id) => `#${id}`),
   );
-  await nav.locator('a[href$="#review"]').press("Enter");
+  await reached(nav.locator('a[href$="#review"]'));
+  await page.keyboard.press("Enter");
   await until(
     page,
     () => {

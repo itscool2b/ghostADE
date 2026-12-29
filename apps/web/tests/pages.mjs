@@ -1,7 +1,7 @@
 // The pages beside the home page, alive: the ghost on each of them and what it does there. Checked
 // in a page that browser.mjs has opened, with motion.
 import assert from "node:assert/strict";
-import { changes, eventually, PATIENT, REST, redrawn, settled, until } from "./page.mjs";
+import { changes, eventually, PATIENT, REST, reached, redrawn, settled, until } from "./page.mjs";
 
 const visit = async (page, address) => {
   await page.goto(address);
@@ -26,7 +26,7 @@ async function productNavigation(page) {
       await topics.evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
       routes,
     );
-    await topics.last().focus();
+    await reached(topics.last());
     await page.keyboard.press("Escape");
     assert.equal(await bar.locator("details[open]").count(), 0);
     assert.ok(await summary.evaluate((node) => document.activeElement === node));
