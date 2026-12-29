@@ -208,7 +208,9 @@ function Plan() {
           <SpriteMark agent="claude-code" size={16} />
           Claude Code
           <Glyph name="chevron" />
-          <span className="plan-accept">Accept plan</span>
+          <label htmlFor="walk-1" className="plan-accept">
+            Accept plan
+          </label>
         </p>
         <p className="plan-done">
           <Glyph name="check" />

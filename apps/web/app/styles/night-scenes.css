@@ -182,8 +182,13 @@
   text-align: right;
   white-space: pre;
 }
-.night-sheet > .relay-lane {
-  border-top: 0;
+.relay-phone,
+.relay-computer {
+  position: relative;
+  overflow: clip;
+}
+.relay-phone .relay-lane {
+  bottom: calc(-2 * var(--row));
 }
 .relay-between {
   position: relative;

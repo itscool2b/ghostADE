@@ -131,14 +131,6 @@
 .app-hint {
   color: var(--m-fg-3);
 }
-.app-typed {
-  position: absolute;
-  inset: 0 auto auto 0;
-  overflow: hidden;
-  white-space: nowrap;
-  max-width: 100%;
-  opacity: 0;
-}
 
 .app-tools {
   display: flex;
@@ -148,7 +140,7 @@
   margin-top: 10px;
   color: var(--m-fg-2);
 }
-.app-tools > .glyph + .glyph {
+.app-tools > :where(.glyph) + .glyph {
   margin-left: 6px;
 }
 .app-agent {
@@ -253,7 +245,7 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px var(--m-rim-strong);
 }
-.ui :is(.app-new, .app-find) > .glyph {
+:is(.app-new, .app-find) > .glyph {
   color: var(--m-ink);
 }
 .app-nav,
@@ -455,11 +447,15 @@
   color: var(--m-fg-2);
 }
 .plan-accept {
+  cursor: pointer;
   margin-left: 6px;
   padding: 5px 14px;
   color: var(--m-on-ink);
   background: var(--m-ink);
   border-radius: 16px;
+}
+.plan-accept:hover {
+  background: var(--m-fg-2);
 }
 .ui .plan-done,
 .ui .plan-done .glyph {
@@ -562,7 +558,7 @@
 .app-version,
 .app-changes,
 .app-review,
-.hero-window:has([value="1"]:checked) .plan-action,
+.hero-window:has([value="1"]:checked) :is(.plan-action, .app-annotation),
 .hero-window:has(:is([value="2"], [value="3"]):checked) :is(.app-plan, .app-annotation),
 .hero-window:has([value="3"]:checked) :is(.app-tests, .app-browser),
 .hero-window:has(input:not([value="0"]):checked) .agent-first {
@@ -589,6 +585,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .plan-accept {
+    transition:
+      background-color var(--d-fast),
+      scale var(--d-press) var(--s-press);
+  }
+  .plan-accept:active {
+    scale: 0.97;
+  }
   .app-changes,
   .app-result,
   .app-review,
@@ -622,17 +626,6 @@
     transition:
       opacity var(--d-swap) var(--s-swift),
       translate var(--d-slow) var(--s-expo);
-  }
-  .ui[data-started] .app-typed[data-on] {
-    opacity: 1;
-  }
-  .ui[data-started] .app-typed[data-on] > span {
-    animation: app-type 1ms calc(200ms + var(--at) * 33ms) backwards;
-  }
-}
-@keyframes app-type {
-  from {
-    visibility: hidden;
   }
 }
 /* A scene's round button for once more, at its corner; it comes when the scene has ended. */

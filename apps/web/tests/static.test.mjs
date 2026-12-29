@@ -235,7 +235,7 @@ test("the home page opens with one statement, and each part with its heading", a
   );
   assert.match(home, /<title>Ghost ADE · Your coding agents, in one window<\/title>/);
   assert.match(
-    home,
+    words(/<div class="hero-intro"><p>([\s\S]*?)<\/p>/.exec(home)?.[1]),
     /Plan with Codex, build with Claude Code and review the changes in the same chat\./,
   );
   assert.match(home, /href="\/features#tour"/);

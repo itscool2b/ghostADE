@@ -134,3 +134,10 @@
     max-width: 30ch;
   }
 }
+
+@media (max-width: 743px) and (max-height: 759px) {
+  .close-field {
+    --above: var(--sp-6);
+    padding-bottom: var(--sp-4);
+  }
+}

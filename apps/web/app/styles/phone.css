@@ -88,13 +88,13 @@
   width: 34%;
   translate: 0 46%;
 }
-.away-ghost[data-pose="down"] > .g-ghost {
+.away-ghost:where([data-pose="down"]) > .g-ghost {
   translate: 0 118%;
 }
-.away-ghost[data-pose="start"] > .g-ghost {
+.away-ghost:where([data-pose="start"]) > .g-ghost {
   translate: 0 24%;
 }
-.away-ghost[data-pose="out"] > .g-ghost {
+.away-ghost:where([data-pose="out"]) > .g-ghost {
   translate: 0 -8%;
 }
 .handset {
@@ -396,11 +396,11 @@ button.r-pill:disabled {
 .r-bar > .agent-tile {
   margin: 0 calc(10 * var(--pt)) 0 calc(16 * var(--pt));
 }
-.r-bar > .r-duo > b {
+:where(.r-bar) > .r-duo > b {
   line-height: calc(22 * var(--pt));
   letter-spacing: -0.01em;
 }
-.r-bar > .r-duo + .sign {
+:where(.r-bar) > .r-duo + .sign {
   margin-left: calc(12 * var(--pt));
 }
 :is(.r-bar, .r-top) > .sign {
@@ -505,8 +505,8 @@ button.r-pill:disabled {
   list-style: none;
 }
 .r-static summary::-webkit-details-marker,
-.r-static:not([open]) summary > span + span,
-.r-static[open] summary > span:first-child,
+.r-static:not([open]) .r-repeat,
+.r-static[open] .r-answer,
 .r-ask-ways:has([open]) .r-static:not([open]),
 .r-ask:has([open]) > p {
   display: none;
@@ -573,6 +573,21 @@ button.r-pill:disabled {
   font-size: calc(16 * var(--pt));
   line-height: calc(22 * var(--pt));
 }
+
+.r-send {
+  display: grid;
+  place-items: center;
+  width: calc(44 * var(--pt));
+  height: calc(44 * var(--pt));
+  border-radius: 50%;
+  background: var(--s-line);
+  color: var(--m-fg-3);
+}
+.r-send > .sign {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+}
+
 .r-box > .sign {
   position: absolute;
   bottom: calc(18 * var(--pt));
@@ -599,20 +614,6 @@ button.r-pill:disabled {
   width: calc(10 * var(--pt));
   height: calc(10 * var(--pt));
 }
-.r-send {
-  display: grid;
-  place-items: center;
-  width: calc(44 * var(--pt));
-  height: calc(44 * var(--pt));
-  border-radius: 50%;
-  background: var(--s-line);
-  color: var(--m-fg-3);
-}
-.r-send > .sign {
-  width: calc(16 * var(--pt));
-  height: calc(16 * var(--pt));
-}
-
 /* The phone locked, and its apps: the ghost is the picture on it. */
 .r-lock,
 .r-home {
@@ -661,7 +662,7 @@ button.r-pill:disabled {
 .r-note > .r-when {
   margin-top: calc(14 * var(--pt));
 }
-.r-note > .r-duo > b {
+:where(.r-note) > .r-duo > b {
   line-height: calc(20 * var(--pt));
   font-weight: 500;
 }
@@ -866,12 +867,12 @@ button.r-pill:disabled {
   width: calc(32 * var(--pt));
   height: auto;
 }
-.r-top > .r-duo > b {
+:where(.r-top) > .r-duo > b {
   font-size: calc(18 * var(--pt));
   line-height: calc(24 * var(--pt));
   letter-spacing: -0.015em;
 }
-.r-top > .r-duo > span {
+:where(.r-top) > .r-duo > span {
   display: flex;
   align-items: center;
   gap: calc(6 * var(--pt));
@@ -1361,7 +1362,7 @@ button.r-pill:disabled {
     grid-area: auto / 1;
     margin-top: calc(var(--wide) * 0.3);
   }
-  .away-ghost[data-pose="out"] > .g-ghost {
+  .away-ghost:where([data-pose="out"]) > .g-ghost {
     translate: 0 10%;
   }
 }

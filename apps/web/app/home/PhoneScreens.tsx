@@ -216,8 +216,8 @@ export function AnswerScreen() {
                 ) : (
                   <details className="r-static" key={key}>
                     <summary className={pill}>
-                      <span>{label}</span>
-                      <span>Ask again</span>
+                      <span className="r-answer">{label}</span>
+                      <span className="r-repeat">Ask again</span>
                     </summary>
                     <p>{RESULTS[key]}</p>
                   </details>

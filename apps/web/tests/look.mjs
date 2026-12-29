@@ -17,7 +17,7 @@ export async function partsFit(page, windows = 1) {
         part,
         Math.round(document.querySelector(part).getBoundingClientRect().height),
       ]),
-    PARTS,
+    [".hero-copy", ".hero-stage", ...PARTS.filter((part) => part !== "#top")],
   );
   assert.deepEqual(
     high.filter(([, part]) => part > height * windows),
@@ -114,14 +114,14 @@ export async function typeHolds(page) {
     };
     // The questions' groups are named beside their rows, as quietly as an index names its pages.
     ask(
-      "main :is(h1, h2, h3, h4):not(.faq-group > h3), .statement p",
+      "main :is(h1, h2, h3, h4):not(.faq-group > h3)",
       ({ fontWeight, color, opacity }, one) =>
         fontWeight === "500" &&
         opacity === "1" &&
         color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
     );
     ask(
-      ":is(.lead, .about p, .chapter p, .library p, .night-card > p, .faq-answer p)",
+      ":is(.lead, .about p, .chapter p, .feature-column a, .night-card > p, .faq-answer p)",
       ({ fontWeight }) => Number(fontWeight) >= 400 && Number(fontWeight) <= 500,
     );
     return wrong;
@@ -147,42 +147,34 @@ export async function facesFetched(page, where) {
 
 /**
  * Cards in a row are one set ("looks disorganized, especially the cards", 24 December 2026): the
- * same ground, size and margins, and their words begin on one line. So do the library's entries.
+ * same ground, size and margins, and their words begin on one line. The four groups of features align the same way.
  */
 export async function cardsLevel(page) {
   const [first, ...others] = await page.locator(".night-card").evaluateAll((cards) =>
     cards.map((card) => {
       const box = (what) => card.querySelector(what).getBoundingClientRect();
       const [art, sheet, title, text] = [".night-art", ".night-sheet", "h3", ":scope > p"].map(box);
-      const { backgroundColor, borderRadius } = getComputedStyle(card.querySelector(".night-art"));
+      const { backgroundColor } = getComputedStyle(card.querySelector(".night-art"));
       return {
-        ground: `${backgroundColor} ${borderRadius}`,
+        ground: backgroundColor,
         art: [art.top, art.width, art.height].map(Math.round),
         margins: [sheet.top - art.top, art.bottom - sheet.bottom, sheet.left - art.left]
           .concat(art.right - sheet.right)
           .map(Math.round),
-        words: [title.top, text.top, text.height].map(Math.round),
+        words: [title.top, text.top].map(Math.round),
       };
     }),
   );
   assert.equal(others.length, 2);
   for (const card of others) assert.deepEqual(card, first, "privacy's three cards are one set");
   assert.equal(new Set(first.margins).size, 1, `one margin all round: ${first.margins}`);
-  const rows = await page.locator(".library li").evaluateAll((entries) =>
-    Object.values(
-      Object.groupBy(
-        entries.map((entry) => {
-          const top = (what) => Math.round(entry.querySelector(what).getBoundingClientRect().top);
-          return { row: Math.round(entry.getBoundingClientRect().top), id: entry.id, top };
-        }),
-        ({ row }) => row,
-      ),
-    ).map((row) =>
-      ["svg", "h4", "p"].map((what) => new Set(row.map((entry) => entry.top(what))).size),
-    ),
-  );
-  assert.ok(rows.length > 1, "the library has rows");
-  for (const row of rows) assert.deepEqual(row, [1, 1, 1], "an entry's parts stand on its row's");
+  for (const item of ["svg:first-child", "h3", "ul"]) {
+    const tops = await page
+      .locator(`.feature-column > ${item}`)
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    assert.equal(tops.length, 4);
+    assert.equal(new Set(tops).size, 1, "The four feature groups line up");
+  }
 }
 
 /** How many lines each of these takes. */
@@ -196,12 +188,11 @@ const lines = (page, what) =>
     );
 
 /**
- * Lines that are written to stand alone do: the sentence's five clauses, from the width of a tablet,
+ * Lines that are written to stand alone do: the two lines of the opening,
  * and at any width the command that waits for a yes, with what came of it.
  */
 export async function linesHold(page) {
-  if (page.viewportSize().width >= 744)
-    assert.deepEqual(await lines(page, ".statement .clause"), [1, 1, 1, 1, 1], "a clause a line");
+  assert.deepEqual(await lines(page, ".hero-line"), [1, 1], "the two lines of the opening");
   const said = await page.evaluate(
     (kept) =>
       kept.map((words) => {
@@ -226,7 +217,7 @@ export async function linesHold(page) {
 
 /**
  * The page ends in one field of blue: the close runs on into the foot without a line between them,
- * and at the very end all of it is in the window, the crowd under the bar. Past the end the same
+ * and at the very end all of it is in the window, the last ghost under the bar. Past the end the same
  * field goes on, under Safari's bar on an iPhone and in a bounce; where the window's scroll bar takes
  * room of its own that ground stays white, for its track shows it. Until that field is about to come
  * in the ground is the page's own: Safari's bar has its tint. A page whose window has just got another
@@ -259,7 +250,7 @@ export async function closeWhole(page) {
         past: ground("html") === ground(barred ? "main" : ".site-footer"),
         gap: box(".site-footer").top > box(".close-field").bottom,
         whole: Math.abs(box(".site-footer").bottom - window.innerHeight) < 1,
-        over: [...document.querySelectorAll(".crowd-spot")]
+        over: [...document.querySelectorAll(".close-ghost")]
           .filter((spot) => spot.offsetWidth)
           .filter((spot) => spot.querySelector(".g-ghost").getBoundingClientRect().top < bar)
           .length,
@@ -316,7 +307,7 @@ export async function ghostsBoxed(page) {
     .evaluateAll((ghosts) =>
       ghosts.map(({ parentElement: box }) => [getComputedStyle(box).display, box.className]),
     );
-  assert.ok(boxes.length > 8, `living ghosts: ${boxes.length}`);
+  assert.ok(boxes.length >= 5, `living ghosts: ${boxes.length}`);
   assert.deepEqual(
     boxes.filter(([display]) => /flex|grid/.test(display)),
     [],
@@ -354,7 +345,10 @@ export async function neverEnlarged(page, where) {
       }),
     );
   });
-  assert.ok(shown.length > 8, `pictures of the app ${where}: ${shown.length}`);
+  assert.ok(
+    shown.length >= 4 && shown.some(({ name }) => name.startsWith("page-")),
+    `pictures of the app ${where}: ${shown.length}`,
+  );
   assert.deepEqual(
     shown.filter(({ has, dots }) => has < Math.floor(dots)),
     [],

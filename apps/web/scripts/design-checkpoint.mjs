@@ -115,7 +115,7 @@ try {
     // The website is always white, so it is captured once, with the desktop's light views.
     if (theme === "light") {
       await page.goto(`${siteUrl}/`);
-      await page.getByRole("heading", { name: "Many agents. One window." }).waitFor();
+      await page.getByRole("heading", { name: "Your coding agents, in one window." }).waitFor();
       // Bring every picture in: those under the opening load as they near the window.
       for (const image of await page.locator("main img:visible").all())
         await image.scrollIntoViewIfNeeded();

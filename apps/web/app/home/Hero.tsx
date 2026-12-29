@@ -6,6 +6,7 @@ import { ForSystem, type Platform } from "../platform";
 import { AppWindow } from "./AppWindow";
 import { Glyph } from "./Glyph";
 import { HeroGhost } from "./HeroGhost";
+import { SpriteMark } from "./Sprite";
 import { Words } from "./Words";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
@@ -104,14 +105,20 @@ function Walkthrough() {
       if (input) input.checked = true;
     };
     let last = -1;
+    let previous = -1;
     let tick = 0;
     const sync = () => {
       tick = 0;
       const distance = root.offsetHeight - frame.offsetHeight;
-      if (distance <= 0) return;
+      if (distance <= 0) {
+        previous = -1;
+        return;
+      }
       const from =
         Number.parseFloat(getComputedStyle(frame).top) - root.getBoundingClientRect().top;
       const progress = Math.max(0, Math.min(1, from / distance));
+      if (progress === previous) return;
+      previous = progress;
       const index = Math.round(progress * (STEPS.length - 1));
       if (index !== last) {
         choose(index);
@@ -149,6 +156,7 @@ function Walkthrough() {
                 <input
                   type="radio"
                   className="sr-only"
+                  id={`walk-${index}`}
                   name="walk"
                   value={index}
                   defaultChecked={index === 0}
@@ -180,7 +188,19 @@ export function Hero() {
           </span>
         </h1>
         <div className="hero-intro">
-          <p>Plan with Codex, build with Claude Code and review the changes in the same chat.</p>
+          <p>
+            Plan with{" "}
+            <span className="hero-brand">
+              <SpriteMark agent="codex" size={18} />
+              Codex
+            </span>
+            , build with{" "}
+            <span className="hero-brand">
+              <SpriteMark agent="claude-code" size={18} />
+              Claude Code
+            </span>{" "}
+            and review the changes in the same chat.
+          </p>
           <div className="hero-actions">
             <DownloadAction />
             <a className="btn btn-lg btn-quiet" href="/features#tour">

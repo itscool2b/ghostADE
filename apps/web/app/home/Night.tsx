@@ -182,9 +182,12 @@ function RelayScene(turn: Turn) {
       label="Messages pass from a phone to a computer. Inside the relay between them they are unreadable."
     >
       <div className="night-sheet" aria-hidden="true">
-        <p className="night-row">
+        <p className="night-row relay-phone">
           <Tile glyph="phone" />
           <span className="night-name">Phone</span>
+          <span className="relay-lane mono">
+            <Belt at={play.beat}>{LANE}</Belt>
+          </span>
         </p>
         <p className="night-row relay-between">
           <Tile glyph="lock" />
@@ -193,12 +196,12 @@ function RelayScene(turn: Turn) {
             <Belt at={play.beat}>{LANE.map(sealed)}</Belt>
           </span>
         </p>
-        <p className="night-row">
+        <p className="night-row relay-computer">
           <Tile glyph="screen" />
           <span className="night-name">Computer</span>
-        </p>
-        <p className="relay-lane mono">
-          <Belt at={play.beat}>{LANE}</Belt>
+          <span className="relay-lane mono">
+            <Belt at={play.beat}>{LANE}</Belt>
+          </span>
         </p>
       </div>
     </Scene>
