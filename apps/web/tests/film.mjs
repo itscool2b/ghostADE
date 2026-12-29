@@ -49,7 +49,8 @@ async function featureSearch(page, index) {
 
   await field.fill("memory");
   await index.getByRole("link", { name: "Browse by category" }).press("Enter");
-  await page.waitForURL("**/#sections");
+  // The page glides there. What is pressed on the way is let go of on something else.
+  await featureLanded(page, "sections");
   assert.equal(await field.inputValue(), "");
   assert.equal(await directory.locator(".page-row").count(), entries.length);
 }
@@ -130,7 +131,7 @@ export async function featureLanded(page, id) {
         Number.parseFloat(getComputedStyle(target).scrollMarginTop);
       return (
         location.hash === `#${id}` &&
-        target.closest("details").open &&
+        target.closest("details")?.open !== false &&
         bounds.height > 0 &&
         Math.abs(bounds.top - landing) < 2 &&
         bounds.top >= document.querySelector(".site-nav").getBoundingClientRect().bottom - 1 &&
