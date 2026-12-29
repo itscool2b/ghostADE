@@ -261,10 +261,23 @@ function sizesMayWait() {
   window.__sizes = null;
   window.ResizeObserver = class extends Observer {
     constructor(tell) {
-      super((...told) => {
-        if (window.__sizes) window.__sizes.push(() => tell(...told));
-        else tell(...told);
+      super((entries, observer) => {
+        const sizes = window.__sizes;
+        if (!sizes) return tell(entries, observer);
+        // A delayed frame measures each row once. Replaying intermediate heights after the
+        // last frame would make the result depend on how many frames the machine painted.
+        if (!sizes.has(observer)) sizes.set(observer, { tell, rows: new Map() });
+        const { rows } = sizes.get(observer);
+        for (const entry of entries) rows.set(entry.target, entry);
       });
+    }
+    unobserve(target) {
+      window.__sizes?.get(this)?.rows.delete(target);
+      super.unobserve(target);
+    }
+    disconnect() {
+      window.__sizes?.delete(this);
+      super.disconnect();
     }
   };
 }
@@ -298,9 +311,12 @@ function framesComeLate(when) {
     for (const callback of held.values()) ask(callback);
     // The rows are measured after all of them.
     ask(() => {
-      const sizes = window.__sizes ?? [];
+      const sizes = window.__sizes;
       window.__sizes = null;
-      for (const tell of sizes) tell();
+      for (const [observer, { tell, rows }] of sizes ?? []) {
+        const entries = [...rows.values()].filter(({ target }) => target.isConnected);
+        if (entries.length) tell(entries, observer);
+      }
       window.__framesHeld = false;
     });
   };
@@ -322,7 +338,9 @@ function framesComeLate(when) {
   });
   const fourth = () => {
     if (when === "on its way") return stop();
-    window.__sizes = [];
+    window.__sizes = new Map();
+    // On a busy machine the last reveal can already have ended by the fourth frame.
+    if (!glides()) return stop();
     over.observe(document.body, {
       subtree: true,
       childList: true,
