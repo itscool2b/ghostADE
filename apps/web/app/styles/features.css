@@ -388,6 +388,10 @@ html[data-ready] .feature-search {
   transition: color var(--d-fast) var(--s-swift);
   background: none;
 }
+/* A breakpoint can change the link color while a closed disclosure suspends its transitions. */
+.feature-group:not([open]) .feature-related {
+  transition: none;
+}
 .feature-related:is(:hover, :focus-visible) {
   color: var(--s-blue);
 }
