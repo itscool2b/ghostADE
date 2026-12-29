@@ -22,7 +22,13 @@ afterEach(() => {
 });
 
 /** The box a terminal is opened in, and the element that box is put into. */
-const box = { className: "", remove: vi.fn(), getClientRects: vi.fn(() => [{}]) };
+const box = {
+  className: "",
+  remove: vi.fn(),
+  getClientRects: vi.fn(() => [{}]),
+  // No canvas: xterm keeps its own renderer where there is no WebGL.
+  querySelector: () => null,
+};
 const well = { append: vi.fn() };
 const createElement = () => box;
 
