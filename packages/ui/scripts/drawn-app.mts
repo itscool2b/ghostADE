@@ -1,7 +1,7 @@
 /**
  * The app where the website draws it: each `--m-*` colour of those drawings and the desktop token it
- * is (without `--g-`). The drawings are Ghost light, as the page is: the website's base.css holds
- * the values, and its static tests hold those to the tokens.
+ * is (without `--g-`). The drawings are Ghost Light, as the page is: the website's base.css holds
+ * the values, and its static tests hold those to the tokens. What no drawing uses is not listed.
  */
 
 export const DRAWN_APP = {
@@ -13,44 +13,25 @@ export const DRAWN_APP = {
   surface: "glass-layer",
   raised: "glass-pop",
   line: "line",
-  "line-faint": "line-faint",
-  ring: "ring-layer",
   rim: "glass-rim",
   "rim-strong": "glass-rim-strong",
   fill: "glass-control",
   "fill-hover": "glass-control-hover",
   card: "glass-card",
-  selected: "chosen",
   accent: "accent",
-  "on-accent": "on-accent",
   mark: "accent-line",
   blue: "volt",
   green: "green",
   red: "red",
-  amber: "warning",
-  "amber-bg": "warning-tint",
   "add-bg": "diff-add-line",
-  "del-bg": "diff-del-line",
   code: "code-bg",
   "code-fg": "code-fg",
-  keyword: "code-keyword",
-  string: "code-string",
-  number: "code-number",
-  function: "code-function",
-  type: "code-type",
-  attr: "code-attr",
-  comment: "code-dim",
-  terminal: "terminal-bg",
-  "terminal-fg": "terminal-fg",
-  "terminal-green": "ansi-green",
-  "terminal-blue": "ansi-blue",
-  "terminal-yellow": "ansi-yellow",
-  control: "shadow-control",
+  inline: "shadow-inline",
   pop: "shadow-pop",
 } as const satisfies Readonly<Record<string, string>>;
 
-/** How much of the mark is in a sent message's ground in light, over the pane (`--ui-paper`). */
-const PAPER = 0.11;
+/** How much of the ink is in a sent message's ground in light, over the pane (`--ui-paper`). */
+const PAPER = 0.045;
 
 type Appearance = "dark" | "light";
 type Values = Readonly<Record<string, string>>;
@@ -93,6 +74,6 @@ export function drawnApp(tokens: Values): Values {
   return {
     k: channels(value("fg-1")).join(" "),
     ...Object.fromEntries(Object.entries(DRAWN_APP).map(([ours, theirs]) => [ours, value(theirs)])),
-    paper: mix(value("glass-layer"), value("accent-line"), PAPER),
+    paper: mix(value("glass-layer"), value("fg-1"), PAPER),
   };
 }

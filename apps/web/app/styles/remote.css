@@ -577,14 +577,22 @@ body:has(.remote) {
   background-color: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-window));
 }
 
+/* Search is a grey fill at rest and a field with its hairline once it is typed in, as on a computer. */
 .remote .remote-filter {
   box-sizing: border-box;
   width: 100%;
   height: var(--remote-press);
   margin: 4px 0 12px;
   padding: 0 12px;
-  border-radius: var(--g-radius-10);
+  border-color: transparent;
+  border-radius: var(--g-radius-pill);
+  background-color: var(--g-glass-control);
   font-size: 16px;
+}
+
+.remote .remote-filter:focus {
+  border-color: var(--g-glass-rim-strong);
+  background-color: var(--g-glass-layer);
 }
 
 .remote-menu {

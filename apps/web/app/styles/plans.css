@@ -163,7 +163,7 @@
   --key-edge: var(--m-rim-strong);
   --key-face: var(--s-bg);
   --key-wall: var(--m-line);
-  --key-side: var(--m-line-faint);
+  --key-side: var(--s-step);
   --key-line: var(--s-soft);
   grid-area: 1 / 2 / 3 / 3;
   width: min(100%, 110svh, 1040px);
@@ -229,14 +229,14 @@
   height: auto;
 }
 .eco-key[data-family] {
-  --key-face: var(--s-chosen);
+  --key-face: var(--s-lit);
   --key-line: var(--s-blue);
   --lift: -7%;
 }
 .eco-key[data-next] {
   --key-edge: var(--s-ghost);
   --key-wall: var(--s-ghost);
-  --key-side: var(--s-chosen);
+  --key-side: var(--s-lit);
   --key-line: var(--s-blue);
   --lift: -14%;
 }
@@ -265,7 +265,7 @@
   height: 37.85%;
   z-index: 10;
   --key-wall: var(--s-ghost);
-  --key-side: var(--s-chosen);
+  --key-side: var(--s-lit);
   --key-edge: var(--m-rim);
 }
 .eco-center .eco-shell {
