@@ -8,6 +8,8 @@
  * notice is named in one quiet line, never as an error; a real fault stays an error with Retry.
  * The first chat that is opened after it (`?preview=tour&late`) is whole from its first frame, and so
  * is every menu, every dialog and every page over the window, which hold their place from then on.
+ * What a press would have to wait for is done before it: the code of a chat's view is read while no
+ * chat is open, and a menu is drawn as the hand comes to its button.
  * Usage: node scripts/check-opening.mjs [--server URL] [--engines chromium,webkit] [--only dialogs]
  */
 import assert from "node:assert/strict";
@@ -531,6 +533,102 @@ async function menusOpenWhole(browser, what) {
 }
 
 /**
+ * A menu nobody came to holds nothing: a chat has nine of them, and one that opened drew them all.
+ * The pointer or the keyboard that comes to its button has it drawn, still closed, before the press.
+ */
+async function menusAreDrawnAsTheHandComes(browser, what) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  patience(page, 12000);
+  await page.goto(`${url}/?preview=settled`);
+  const menus = page.locator(".chat-popover").filter({ visible: true });
+  await menus.nth(2).waitFor();
+  const held = () =>
+    menus.evaluateAll((all) =>
+      all.map((menu) => {
+        const panel = menu.querySelector(":scope > .chat-popover-panel");
+        return `${menu.open ? "open" : "closed"}, ${panel.childElementCount > 0 ? "drawn" : "empty"}`;
+      }),
+    );
+  const nobody = await held();
+  assert.deepEqual([...new Set(nobody)], ["closed, empty"], what("a menu nobody came to is drawn"));
+  const ways = {
+    "the pointer": (button) => button.hover(),
+    "the keyboard": (button) => button.focus(),
+  };
+  for (const [index, [who, comes]] of Object.entries(ways).entries()) {
+    await comes(menus.nth(index).locator(":scope > summary"));
+    await page
+      .waitForFunction(
+        (index) =>
+          [...document.querySelectorAll(".chat-popover")]
+            .filter((menu) => menu.checkVisibility())
+            .at(index)
+            .querySelector(":scope > .chat-popover-panel").childElementCount > 0,
+        index,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+    assert.deepEqual(
+      await held(),
+      nobody.map((state, one) => (one <= index ? "closed, drawn" : state)),
+      what(`${who} that comes to a menu's button has that one drawn, and it stays closed`),
+    );
+  }
+  await page.close();
+}
+
+/**
+ * The code of a chat's view is read before the first chat is opened (viewAhead.tsx), or the press
+ * would wait for it: a whole view is drawn once, out of the page, and nothing of it stays.
+ */
+async function viewIsReadAhead(browser, what) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  patience(page, 12000);
+  const errors = [];
+  uncaught(page, errors);
+  page.on("console", (line) => line.type() === "error" && errors.push(line.text()));
+  await page.addInitScript(() => {
+    window.__ahead = [];
+    const append = Node.prototype.appendChild;
+    Node.prototype.appendChild = function (child) {
+      const added = append.call(this, child);
+      // A root of React's own that is not in the page. It is given what it holds in one piece.
+      if (!this.isConnected && Object.keys(this).some((key) => key.startsWith("__reactContainer")))
+        window.__ahead.push({
+          root: this,
+          view: child.matches('[data-testid="chat-view"]'),
+          words: child.textContent,
+          footer: child.querySelectorAll('[data-testid="turn-footer"]').length,
+          box: child.querySelectorAll(".chat-composer").length,
+          onThePage: document.querySelectorAll('[data-testid="chat-view"]').length,
+        });
+      return added;
+    };
+  });
+  await page.goto(`${url}/?preview=tour`);
+  const row = page.getByTestId("chat-row").filter({ hasText: "Fix the checkout total" });
+  await row.waitFor();
+  await page
+    .waitForFunction(() => window.__ahead.length > 0, null, { timeout: 8000 })
+    .catch(() => {});
+  const ahead = () => page.evaluate(() => window.__ahead.map(({ root, ...said }) => said));
+  const [first] = await ahead();
+  assert.ok(first, what("a chat's view is read while no chat is open"));
+  assert.match(first.words, /Hello[\s\S]*A word and code\./, what("it is read with a turn in it"));
+  assert.deepEqual(
+    { ...first, words: undefined },
+    { view: true, words: undefined, footer: 1, box: 1, onThePage: 0 },
+    what("the whole view is read, and none of it on the page"),
+  );
+  await page.waitForFunction(() => window.__ahead[0].root.childNodes.length === 0);
+  await row.click();
+  await page.locator('[data-testid="turn-footer"]').first().waitFor();
+  assert.equal((await ahead()).length, 1, what("a chat's view is read ahead once"));
+  assert.deepEqual(errors, [], what("reading a view ahead says nothing"));
+  await page.close();
+}
+
+/**
  * The history of a chat, and one step out of it that is slow to read: the list the person pressed
  * it in stands as it was until there is something in its place.
  */
@@ -609,6 +707,8 @@ async function inspect(engine, launcher) {
     await tabsOpenWhole(browser, (text) => `${engine}: ${text}`);
     await listStandsUntilRead(browser, (text) => `${engine}: ${text}`);
     await menusOpenWhole(browser, (text) => `${engine}: ${text}`);
+    await menusAreDrawnAsTheHandComes(browser, (text) => `${engine}: ${text}`);
+    await viewIsReadAhead(browser, (text) => `${engine}: ${text}`);
     if (values.only === "dialogs") return;
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({

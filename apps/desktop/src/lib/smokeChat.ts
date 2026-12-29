@@ -24,6 +24,7 @@ import {
   firstDifference,
   one,
   pressEnter,
+  reachForMenus,
   readFullTranscript,
   readTranscript,
   revealTranscriptItem,
@@ -160,7 +161,12 @@ async function scenario<Name extends string>(
   } else {
     try {
       await hooks.showChats();
-      await steps(checks);
+      const leaveMenus = reachForMenus();
+      try {
+        await steps(checks);
+      } finally {
+        leaveMenus();
+      }
     } catch (error) {
       // Checks catch their own failures; this is the scenario itself failing between them.
       errors.push(errorMessage(error));

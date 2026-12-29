@@ -12,6 +12,9 @@
  * through the native value setter followed by an input event (so React sees a change), and Enter in
  * the message box. Waits poll until the page shows what they wait for, and fail with what they
  * waited for after a deadline, so a broken step ends the run instead of hanging it.
+ *
+ * What is in a menu is read and pressed without opening it. A menu draws what it holds as a hand
+ * comes to its button (`components/chat/Popover.tsx`), so one comes to every menu (`reachForMenus`).
  */
 
 /** How often waits look at the page again. */
@@ -124,6 +127,26 @@ function formatSeconds(ms: number): string {
 
 function isDisabled(element: HTMLElement): boolean {
   return "disabled" in element && element.disabled === true;
+}
+
+/** How often the run looks for menus that hold nothing yet, besides every time the page changes. */
+const REACH_MS = 100;
+
+/** Brings a hand to every menu that has not drawn what it holds, until the answer is called. */
+export function reachForMenus(): () => void {
+  const reach = () => {
+    for (const button of document.querySelectorAll("details > summary"))
+      if (button.nextElementSibling?.childElementCount === 0)
+        button.dispatchEvent(new PointerEvent("pointerenter"));
+  };
+  const changes = new MutationObserver(reach);
+  changes.observe(document, { subtree: true, childList: true });
+  const again = setInterval(reach, REACH_MS);
+  reach();
+  return () => {
+    changes.disconnect();
+    clearInterval(again);
+  };
 }
 
 /** Clicks an element that is there and enabled now. */

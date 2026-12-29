@@ -142,7 +142,9 @@ export function readViewAhead(): () => void {
     clearTimeout(settled);
     drawn.disconnect();
     store.close();
-    root.unmount();
+    // A moment later: whoever opens a chat leaves from within React's own work, and it takes no root
+    // away in the middle of that.
+    setTimeout(() => root.unmount());
   };
   const drawn = new MutationObserver(() => {
     read = true;

@@ -358,22 +358,20 @@ export function VirtualRows({
         )
           virtual.resizeItem(index, virtual.options.measureElement(node, undefined, virtual));
       }
-      if (typeof ResizeObserver === "undefined") return;
-      follower.current ??= new ResizeObserver(settleRows);
       if (node) {
         if (!followed.current.has(node)) {
-          follower.current.observe(node);
+          follower.current?.observe(node);
           followed.current.add(node);
         }
         return;
       }
       for (const element of followed.current)
         if (!element.isConnected) {
-          follower.current.unobserve(element);
+          follower.current?.unobserve(element);
           followed.current.delete(element);
         }
     },
-    [virtual, stick, settleRows],
+    [virtual, stick],
   );
   useLayoutEffect(() => {
     seen.current = { keys: new Set(rows.map((row) => row.key)), revision: historyRevision };
@@ -381,14 +379,22 @@ export function VirtualRows({
     for (const [key, time] of arrivals.current)
       if (at - time > ARRIVAL_MS) arrivals.current.delete(key);
   });
+  // Observers report in the order they were made. TanStack makes its own once it has the scroller,
+  // and what that takes a row to measure is what this one draws in the same frame: made first, it
+  // would draw its own number and the frame after it TanStack's, a pixel away. Strict Mode replays
+  // this after disconnecting, with the same mounted rows.
   useLayoutEffect(() => {
-    // Strict Mode replays setup after disconnecting, with the same mounted row elements.
-    for (const element of followed.current) {
-      if (element.isConnected) follower.current?.observe(element);
-      else followed.current.delete(element);
-    }
-    return () => follower.current?.disconnect();
-  }, []);
+    if (follower.current || !virtual.scrollElement || typeof ResizeObserver === "undefined") return;
+    follower.current = new ResizeObserver(settleRows);
+    for (const element of followed.current) follower.current.observe(element);
+  });
+  useLayoutEffect(
+    () => () => {
+      follower.current?.disconnect();
+      follower.current = null;
+    },
+    [],
+  );
   // A partial page may grow the anchor item itself. While restoring its visible text fragment,
   // automatic row-size compensation would apply that same prefix height a second time.
   virtual.shouldAdjustScrollPositionOnItemSizeChange =
