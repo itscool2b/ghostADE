@@ -4,7 +4,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 
 - Who decided what, and when, is one line each in [The owner's rulings](#the-owners-rulings).
 - What was read in other products, and what was taken from each, is in [reference-audit.md](reference-audit.md); what no longer sets anything is in [reference-history.md](reference-history.md).
-- What was last built, looked at and measured is in the [record of 24 December 2026](checkpoint-2026-12-24-rebrand.md).
+- The current review records cover [the website](checkpoint-2026-12-28-site.md) and [the rebrand](checkpoint-2026-12-24-rebrand.md).
 - The checklist for something new is in [developing-in-ghost.md](../developing-in-ghost.md), "Looks".
 
 ## The look in short
@@ -71,6 +71,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The website | |
 | --- | --- |
+| 28 December | Rebuild the website with Vercel first for polish, Cash App for motion, General Intelligence Company for organization, and Titan for small details. |
 | 27 December | No field of blue behind the opening's window: it stands on the white page. |
 | 24 December | No picture on it is dark, and nothing stands on black. |
 | 24 December | Big fields of blue are few: the phone and the close. |
@@ -361,7 +362,7 @@ What each surface is and the rules that make it. How a feature works is in its o
 - **Solid.** No tint as a ground, no gradient, no transparency where a colour is meant. No picture is dark and nothing stands on black: the near black is for words and for the pill that acts. The one thing drawn with a sheen is the metal edge of the phone.
 - **Aside's and Grok's type.** One scale in `base.css`, read from their pages: small print 12/16, controls 14/20, text 14/22 and 15/22, a lead 16/24 and 18/26, a heading inside a part 20 to 24px, a part's title 28 to 44, and 40 to 64 for the opening alone. The column is 1120px wide, the bar 56px high, a button 34 and the page's one action 40. Nothing is ever set larger to fill a space: the space stays empty.
 - **Headings are medium.** Statements are solid ink at 500 (`--s-heavy`), tight (0.03 to 0.04em), sentence case, with one line under them at most. What explains is `--s-soft`, never pale.
-- **One window a part.** Every part fits a window of 1142 by 1272, and one of 1440 by 900, the opening with the whole of its app window. In one of 1280 by 720 only the opening runs on.
+- **One window per scene.** Check at 1142 by 1272, 1440 by 900 and 1280 by 720. In the opening, both the introduction and the walkthrough must fit as individual views. Keep the window, controls and current caption visible together while the change advances. Give smaller screens direct step selection.
 - **One set.** Cards in a row share their ground, their height, their margins and the line their drawings stand on. Nothing touches a card's side and nothing is cut by accident.
 - **Nothing dense over something dense.** A picture never fades over a picture, and words never slide under words: slide, cut or cover. A picture is decoded before it is shown.
 - **One filled button in view**, an ink pill. The bar has the lockup, the links, GitHub and Download, and its Download is filled only while no other filled button is in view. A quiet button in the bar stands on the neutral ground, without a line round it.
@@ -372,24 +373,25 @@ What each surface is and the rules that make it. How a feature works is in its o
 
 ### The parts, in order
 
-| Part | What it is | After |
-| --- | --- | --- |
-| Opening | a statement in one line in the middle, the plans you bring, one ink pill, and the app's window, as wide as the page's column, on the white page with nothing behind it; the ghost comes up from behind its edge, twirls, goes and pops up elsewhere round it | Aside |
-| Agents (`#agents`) | the nine names in one sentence, in the page's largest letters and solid ink, each with its maker's mark; they never move, and the one in turn is blue. A line says how it signs in and what its window shows, and one row of nine windows slides to it: chats of one invented workspace, each in its agent's theme and at something else the app does | Venice |
-| Handoff (`#handoff`), Software Factory (`#factory`) | a heading and three short chapters at one side, and at the other one tall stage of white sheets on the neutral ground that plays the chosen one; the second is the first mirrored | Jack & Jill, Aside |
-| The phone (`#remote`) | a whole phone in the middle of a field of cobalt, the words at its left and three chapters at its right, over a few big flat shapes cut from the ghost (its head, its eyes, its hem); its glass is the stage, and Allow once can be pressed | Venice |
-| Statement | five lines, as large as a part's title, that ink in word by word as they are scrolled; each ends on a small piece of the app, and the last two words are blue | Attio Offsite |
-| The film (`#features`) | one working day in the app, played moment by moment from the app's own pixels on one card, with its eight chapters and their words under it, or beside it where the window is low | |
-| The library | twelve things the app holds, four to a row on one ground, each a flat drawing that plays once, a title and a short sentence, each with its own link; all twelve fit one window with their heading | Aside |
-| Privacy (`#trust`) | a centred heading over three sheets of one size on the neutral ground, which play one after another | Aside |
-| Questions (`#faq`) | plain rows with hairlines, what they are about at their left, one open at a time; the ghost goes from the title to the answer that was asked for | Aside |
-| Close and footer (`#download`) | one panel of the ghost's blue to the end of the page: a crowd of seven ghosts coming up over its horizon, a statement, one pill, every installer under one fold, then the footer on the same field | Jack & Jill, Aside |
+| Part | How it works |
+| --- | --- |
+| Opening | On desktop a two-line title sits beside a short explanation, the platform download and a quiet link to the tour. The window stands directly on the white page and the ghost comes up from behind it. |
+| Handoff (`#handoff`) | The window shows one change to Cadence. Annotate the button, give the plan to Claude Code, check the tests and comment on the diff. Four radios choose the step. On taller desktop windows the reader can also scroll through the change, in either direction. |
+| Agents (`#agents`) | Nine agents share a single preview. The selected agent has its own light capture and a sentence about how it signs in or works. On a phone the names form a three-by-three grid. |
+| Software Factory (`#factory`) | The coordinator splits the same task across separate branches. Three chapters show the assignment, routing and results. Call out that the feature is experimental. |
+| Remote access (`#remote`) | A phone on the cobalt field shows a test request. Visitors can approve it once or reject it in the illustration, see how pairing works and explore assistant access. The demo never runs a command. |
+| Feature index (`#features`) | Four groups have one drawing apiece and four links each. Every link goes directly to a description in the complete guide. |
+| Privacy (`#trust`) | Explain what stays on the machine and what agents send to their providers. Show credentials, command approval and the encrypted connection in three aligned scenes. |
+| Questions (`#faq`) | Ten questions in three groups. One answer opens at a time. The ghost moves to the answer being read. |
+| Download (`#download`) | A single ghost peeks over the light blue edge. Platform download and a fold with all installers. That field continues into the footer. |
 
-- **The ghost goes from part to part** (`home/Thread.tsx`): it twirls out where you were and pops up where you are, at a place each part keeps for it, never over words.
-- **Chapters** (`home/Chapters.tsx`): a group of radios whose words are all readable all the time, with a bar over the chosen one that fills in step with its scene. The next follows by itself until somebody picks one; from then on a bare arrow plays theirs again.
-- **The app drawn on the page** uses `--m-*` in `base.css`, which are the desktop's own tokens in Ghost light. `packages/ui/scripts/drawn-app.mts` says which, and `static.test.mjs` holds them to it. When the app's look changes, the drawing changes with it.
-- **Anchors are kept**: `#agents #all-agents #switching #handoff #factory #routes #report #remote #pairing #features #trust #faq #download`, and in the library `#worktrees #memory #secrets #queue #tasks #phone #games #tui #dictation #aloud #canvas #colorways`. A link to a part that is gone lands on what took its place.
-- **Plans** are named under the opening only where the maker says that its agent signs in with them ([the plans it names](checkpoint-2026-12-22-site.md#the-plans-it-names)).
+Keep the following behavior across future changes.
+
+- `home/Thread.tsx` brings the ghost to a new part when it has a place to land. The ghost stays clear of the words.
+- `home/Chapters.tsx` uses native radios. The chosen scene plays once, waits on its last frame and offers replay. The choice stays put until the reader changes it. Under reduced motion and without scripts the scenes stand at their end.
+- Draw the desktop with the shared marks, glyphs and `--m-*` tokens in `base.css`. `packages/ui/scripts/drawn-app.mts` maps them to the app. The opening uses the same captures of the browser, terminal and changes as the long tour.
+- Keep the entry points `#agents #all-agents #switching #handoff #factory #routes #report #remote #pairing #features #trust #faq #download`. Older links to `#worktrees #memory #secrets #queue #tasks #phone #games #tui #dictation #aloud #canvas #colorways` land in the index.
+- Name an agent's subscription only where its maker documents support for that plan. See [the plan sources](checkpoint-2026-12-22-site.md#the-plans-it-names).
 
 ### Pictures of the app
 
@@ -397,18 +399,14 @@ They are the app itself, from public fixtures, in light, saved without loss at e
 
 ### The other pages
 
-They share one frame (`Page` in `ui.tsx`), after Aside's download page and changelog and Jack & Jill's pricing. None has a field of blue: what is blue on them is the ghost, a mark, or what is chosen, and the footer under them stands on the neutral ground. The frame has two shapes:
+They share the white frame in `ui.tsx`. A short page has a title, one line and a primary action where needed. Longer guides and documents have a section index that follows the reader. It folds on narrow screens. The footer has one neutral ground.
 
-- A **wide** page has its title in the middle, one line under it and at most one thing to do. Then come white cards on the neutral ground, or a heading at the left with rows beside it (`pages/parts.tsx`).
-- A **document** has its title beside it, with a list of its own headings, and both stay while it is read.
-
-What each one is:
-
-- **Download**: the visitor's own installer is the one filled button. Under it the three systems stand side by side, each with a drawing of how it installs, every installer with its format and size, and its requirements and hashes in a fold. The ghost sits on the visitor's system, goes to the one pointed at, and twirls when something is taken. Every link is counted.
-- **Changelog**: every entry can be found and linked. The months stand beside it, with the ghost at the one being read.
-- **Ghost Plus** is linked from nowhere. It says what is free now before what comes later, and shows the two plans side by side with a place for every connection and a ghost in as many as the plan has.
-- **The 404**: the ghost is the zero, and cannot keep to its place.
-- **Terms and Privacy** take the frame and nothing else: their words are never changed here.
+- **Features** groups the complete catalogue under seven headings with links to individual rows. The eight-chapter tour lives at `/features#tour` and loads on that route. The film keeps its pause, replay and chapter controls.
+- **Download** gives the visitor one primary installer when a release is available. Each platform has a row with the requirements, available files and checksums. Keep downloads on their counted links.
+- **Changelog** links every entry and lets the reader jump between months.
+- **Ghost Plus** keeps the current availability separate from the future plans. It stays out of site navigation.
+- **The 404** uses the ghost as the zero and provides a route back.
+- **Terms and Privacy** share the frame. Their legal text belongs to the owner.
 
 The **admin page** ([admin.md](../admin.md)) is linked from nowhere. Its title, its tabs and Sign out stand in one row, and everything under them is white cards in an even grid on the neutral ground. A chart shows one measure on one scale, with its numbers in a fold under it, and colour says only that something failed or asks for a look.
 
@@ -416,7 +414,7 @@ The **remote page** is not the site: it is the app on a phone, in the computer's
 
 ### After the references
 
-Compositions come from four sites, read in light mode: [Aside](https://aside.com/) and [Venice](https://venice.inc/) first, [Jack & Jill](https://www.jackandjill.ai/) and [Attio Offsite](https://offsite.attio.com/) second. [reference-audit.md](reference-audit.md) says what was taken from each and what was left. Nothing of theirs ships but the typeface, which is under its own free licence: no code, colour, copy or art.
+Use [Vercel](https://vercel.com/) for spacing, type hierarchy, controls and contrast. Study [Cash App](https://cash.app/) for the way a stationary object carries a change through a scroll. Use [General Intelligence Company](https://www.generalintelligencecompany.com/) for how information unfolds beside a visual. Borrow only small details from [Titan](https://www.titan.com/), such as the timing of a line drawing in. See [the reference audit](reference-audit.md).
 
 ## iPhone app composition
 

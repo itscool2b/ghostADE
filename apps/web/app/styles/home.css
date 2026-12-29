@@ -371,3 +371,13 @@
     box-shadow: none;
   }
 }
+
+@media (forced-colors: active) {
+  .walk-step:has(:checked) .walk-label {
+    text-decoration: underline;
+    text-underline-offset: 0.24em;
+  }
+  .walk-step:has(:focus-visible) {
+    outline-color: Highlight;
+  }
+}
