@@ -704,7 +704,8 @@ async function still({ open, base, name }) {
   await agentsChosen(page);
   await agentsShown(page);
 
-  assert.equal(await page.locator(".agent-preview img").count(), AGENTS.length);
+  assert.equal(await page.locator(".agent-preview .handoff-chat").count(), AGENTS.length);
+  assert.equal(await page.locator("#agents img, #agents picture").count(), 0);
   assert.deepEqual(
     await page.getByRole("button", { name: /pause|play/i }).allTextContents(),
     [],

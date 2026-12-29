@@ -1,6 +1,6 @@
-// The manual agent chooser must keep its selection and show one matching undistorted window.
+// The manual agent chooser keeps its selection and shows one matching continuation of the plan.
 import assert from "node:assert/strict";
-import { bring, decoded, REST, settled, until } from "./page.mjs";
+import { bring, REST, settled, until } from "./page.mjs";
 
 export const AGENTS = [
   "claude-code",
@@ -17,7 +17,7 @@ const radio = (page, id) => page.locator(`#pick-${id}`);
 export const nameOf = (page, id) => page.locator(`#name-${id}`);
 export const chosen = (page) => page.locator(".agent-choice input:checked").getAttribute("value");
 
-/** A selection changes the content of the right column, never the grid or its labels. */
+/** A selection changes the reply, never the grid or its labels. */
 const names = (page) =>
   page.locator(".agent-choice").evaluateAll((rows) =>
     rows.map((row) => {
@@ -54,7 +54,49 @@ export async function roster(page, wanted) {
   assert.equal(await visible.count(), 1, "one preview");
   assert.equal(await visible.getAttribute("id"), `agent-${id}`);
   assert.equal(await radio(page, id).getAttribute("aria-describedby"), `agent-${id}`);
-  assert.match(await visible.locator("figcaption").textContent(), /^Use .+\. .+\.$/);
+  const source = await nameOf(page, id === "codex" ? "claude-code" : "codex").textContent();
+  const recipient = await nameOf(page, id).textContent();
+  const chat = visible.locator(".handoff-chat:visible");
+  assert.equal(await chat.getAttribute("data-brand"), id);
+  const context = await chat.locator(".handoff-context:visible").textContent();
+  assert.equal(context.trim().replace(/\s+/g, " "), `${source} ${recipient}`);
+  const author = await chat.locator(".handoff-answer strong:visible").textContent();
+  assert.equal(author.trim(), recipient);
+  const description = await visible.locator("figcaption").textContent();
+  assert.ok(description.startsWith(`${recipient} picks up ${source}’s command menu plan.`), id);
+}
+
+/** On phones the plan folds away. On larger screens it must remain readable behind the chat. */
+async function readable(page, id) {
+  const clipped = await page.locator(`#agent-${id}`).evaluate((figure) => {
+    const chat = figure.querySelector(".handoff-chat").getBoundingClientRect();
+    const plan = figure.querySelector(".handoff-plan").getBoundingClientRect();
+    const problems = [];
+    if (figure.clientWidth > 545 && !plan.width) problems.push("missing source plan");
+    const text = document.createTreeWalker(figure, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      const parent = node.parentElement;
+      // The decorative input fades out below the reply. The caption is for screen readers.
+      if (!node.textContent.trim() || parent.closest("figcaption, .handoff-compose")) continue;
+      const behind = parent.closest(".handoff-plan");
+      if (behind && !plan.width) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()];
+      const left = behind ? plan.left : chat.left;
+      const right = behind ? chat.left : chat.right;
+      if (
+        !lines.length ||
+        parseFloat(getComputedStyle(parent).fontSize) < 12 ||
+        lines.some(
+          (line) => line.left < left - 1 || line.right > right + 1 || line.bottom > chat.bottom + 1,
+        )
+      )
+        problems.push(node.textContent);
+    }
+    return problems;
+  });
+  assert.deepEqual(clipped, [], `readable handoff to ${id}`);
 }
 
 export async function agentsShown(page) {
@@ -63,24 +105,9 @@ export async function agentsShown(page) {
   for (const id of AGENTS) {
     await nameOf(page, id).click();
     await roster(page, id);
-    const picture = page.locator(`#agent-${id} img`);
-    await decoded(picture);
-    assert.deepEqual(
-      await picture.evaluate((img) => {
-        const { width, height } = img.getBoundingClientRect();
-        const file = Number(/-(\d+)\.webp$/.exec(img.currentSrc)?.[1]);
-        return {
-          matching: img.currentSrc.includes(`/agents/${img.closest("figure").id.slice(6)}-`),
-          sharp: file >= width * devicePixelRatio - 1,
-          whole: Math.abs(width / height - (window.innerWidth < 600 ? 4 / 5 : 3 / 2)) < 0.01,
-          told: img.alt.length > 30,
-        };
-      }),
-      { matching: true, sharp: true, whole: true, told: true },
-      id,
-    );
+    await readable(page, id);
+    assert.deepEqual(await names(page), before, `the names stand still after choosing ${id}`);
   }
-  assert.deepEqual(await names(page), before, "the names stand still");
   await nameOf(page, "claude-code").click();
 }
 
@@ -104,6 +131,7 @@ export async function agentsTapped(page) {
   for (const id of ["hermes", "claude-code", "codex", "cursor"]) {
     await nameOf(page, id).tap();
     await roster(page, id);
+    await readable(page, id);
   }
 }
 

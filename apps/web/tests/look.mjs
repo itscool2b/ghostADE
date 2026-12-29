@@ -313,8 +313,8 @@ export async function ghostsBoxed(page) {
  */
 export async function neverEnlarged(page, where) {
   const shown = await page.evaluate(async () => {
-    // Check the nine overlapping agent captures and the active still in the inline tour.
-    const pictures = [...document.querySelectorAll(".agent-preview img, #tour .film-still")].filter(
+    // The handoff is live text. Only the inline tour uses desktop captures.
+    const pictures = [...document.querySelectorAll("#tour .film-still")].filter(
       (picture) => picture.getBoundingClientRect().width > 0,
     );
     const loaded = (one) =>
@@ -336,10 +336,7 @@ export async function neverEnlarged(page, where) {
       }),
     );
   });
-  assert.ok(
-    shown.length === 10 && new Set(shown.map(({ name }) => name)).size === 10,
-    `pictures of the app ${where}: ${shown.length}`,
-  );
+  assert.equal(shown.length, 1, `one active tour still ${where}`);
   assert.deepEqual(
     shown.filter(({ has, dots }) => has < Math.floor(dots)),
     [],

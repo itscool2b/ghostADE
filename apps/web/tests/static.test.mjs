@@ -327,38 +327,57 @@ test("every place of the home page that was ever linked is there once", async ()
       assert.equal(count(home, ` id="${place}"`), 1, `/${path}: #${place}`);
 });
 
-test("the home page names every agent, and shows the app with each of them", async () => {
+test("each agent continues the same plan with a distinct, accessible handoff", async () => {
   const home = await pageHtml("");
-  const choices = [...home.matchAll(/<label class="agent-choice"[^>]*>([\s\S]*?)<\/label>/g)];
-  assert.deepEqual(
-    choices.map(([, label]) => words(label)),
-    [
-      "Claude Code",
-      "Codex",
-      "Cursor",
-      "Grok Build",
-      "OpenCode",
-      "Antigravity",
-      "Pi",
-      "oh-my-pi",
-      "Hermes",
-    ],
-  );
-  assert.match(home, /role="radiogroup" aria-label="Agents Ghost runs"/);
-  assert.deepEqual(radios(home, "agent"), { values: AGENTS, chosen: "claude-code" });
-  // A maker's mark and a radio for each agent. Its description is the caption under its window.
-  assert.equal(count(home, 'class="name-mark"'), AGENTS.length);
-  for (const agent of AGENTS) {
+  const section = /<section [^>]*id="agents"[^>]*>([\s\S]*?)<\/section>/.exec(home)?.[1] ?? "";
+  const choices = [...section.matchAll(/<label class="agent-choice"[^>]*>([\s\S]*?)<\/label>/g)];
+  const names = choices.map(([, label]) => words(label));
+  assert.deepEqual(names, [
+    "Claude Code",
+    "Codex",
+    "Cursor",
+    "Grok Build",
+    "OpenCode",
+    "Antigravity",
+    "Pi",
+    "oh-my-pi",
+    "Hermes",
+  ]);
+  assert.match(section, /role="radiogroup" aria-label="Agents Ghost runs"/);
+  assert.deepEqual(radios(section, "agent"), { values: AGENTS, chosen: "claude-code" });
+  assert.equal(count(section, 'class="name-mark"'), AGENTS.length);
+  assert.equal(count(section, '<figure class="agent-preview"'), AGENTS.length);
+  assert.doesNotMatch(section, /<picture|<img|\b(?:themes?|colou?rways?)\b/i);
+  assert.doesNotMatch(home, /\/product\/agents\//);
+  const answers = new Set();
+  for (const [index, agent] of AGENTS.entries()) {
+    const source = agent === "codex" ? "Claude Code" : "Codex";
+    const recipient = names[index];
     const preview =
       new RegExp(`<figure class="agent-preview" id="agent-${agent}">([\\s\\S]*?)</figure>`).exec(
-        home,
+        section,
       )?.[1] ?? "";
-    assert.ok(preview.includes(`/product/agents/${agent}-1200.webp`), agent);
-    const caption = /<figcaption><b>([^<]+)<\/b>([\s\S]*?)<\/figcaption>/.exec(preview);
-    assert.match(caption?.[1] ?? "", /^Use .+\.$/, agent);
-    assert.ok(words(caption?.[2] ?? "").length > 24, agent);
-    assert.equal(count(home, `aria-describedby="agent-${agent}"`), 1, agent);
+    assert.ok(choices[index][1].includes(`aria-describedby="agent-${agent}"`), agent);
+    const plan = /class="handoff-plan"[^>]*>([\s\S]*?)<\/div>/.exec(preview)?.[1] ?? "";
+    assert.ok(words(plan).includes(`${source}’s plan`), agent);
+    assert.match(plan, /Bind the shortcut/, agent);
+    assert.ok(preview.includes(`class="handoff-chat" data-brand="${agent}"`), agent);
+    const ask = /class="handoff-ask">([^<]+)<\/p>/.exec(preview)?.[1];
+    const reply = /class="handoff-answer"><strong>([\s\S]*?)<\/strong><p>([^<]+)<\/p>/.exec(
+      preview,
+    );
+    assert.ok(ask && reply, agent);
+    assert.equal(words(reply[1]), recipient, agent);
+    answers.add(reply[2]);
+    assert.match(preview, /class="handoff-diff">[\s\S]*?<code>[^<]+<\/code>/, agent);
+    const caption = /<figcaption[^>]*>([\s\S]*?)<\/figcaption>/.exec(preview)?.[1] ?? "";
+    assert.equal(
+      words(caption),
+      `${recipient} picks up ${source}’s command menu plan. ${ask} ${reply[2]}`,
+      agent,
+    );
   }
+  assert.equal(answers.size, AGENTS.length, "each selection has a different reply");
 });
 
 test("the stories say in words what their scenes draw", async () => {
@@ -477,24 +496,17 @@ test("the home page answers ten questions and offers every installer", async () 
       assert.ok(home.includes(`href="${counted(download.url)}"`), download.file);
 });
 
-test("agent and tour pictures load lazily with descriptions", async () => {
+test("tour pictures load lazily with descriptions on both pages", async () => {
   const home = pictures(await pageHtml(""));
   const film = pictures(await pageHtml("features"));
   const marks = home.filter((picture) => picture.includes('class="g-agent-mark-logo"'));
-  const agents = home.filter((picture) => source(picture)?.startsWith("/product/agents/"));
-  assert.deepEqual(
-    home.filter((picture) => source(picture)?.startsWith("/product/film/")).map(source),
-    film.map(source),
-  );
-  assert.deepEqual(
-    agents.map(source),
-    AGENTS.map((agent) => `/product/agents/${agent}-1200.webp`),
-  );
+  const inline = home.filter((picture) => source(picture)?.startsWith("/product/film/"));
+  assert.deepEqual(inline.map(source), film.map(source));
   assert.deepEqual(
     film.map(source),
     CHAPTERS.map(({ name }) => `/product/film/still-${name}-2.webp`),
   );
-  for (const picture of [...agents, ...film]) {
+  for (const picture of [...inline, ...film]) {
     assert.match(picture, /width="\d+" height="\d+"/, source(picture));
     assert.match(picture, /loading="lazy"/, source(picture));
     assert.match(picture, /alt="[^"]{30,}"/, source(picture));
@@ -581,18 +593,7 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
   // Owner, 23 December 2026: every picture of the app is of the highest quality. So each is as many
   // whole pixels to a point of the window as it says, and is stored without losing any (webpSize).
   const reel = JSON.parse(await readFile(new URL("../app/film.json", import.meta.url), "utf8"));
-  const home = await pageHtml("");
   const wanted = new Map();
-  // Each agent's window is there for screens of 100, 150, 200 and 300 percent, and an upright one for
-  // a phone's.
-  const wide = [600, 900, 1200, 1800];
-  const tall = [720, 1080, 1224];
-  for (const agent of AGENTS) {
-    for (const width of wide)
-      wanted.set(`agents/${agent}-${width}.webp`, { width, height: (width * 640) / 960 });
-    for (const width of tall)
-      wanted.set(`agents/${agent}-tall-${width}.webp`, { width, height: (width * 720) / 576 });
-  }
   assert.deepEqual(reel.densities, [2, 3]);
   for (const density of reel.densities)
     for (const [part, { box }] of Object.entries(reel.parts))
@@ -621,19 +622,6 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
     ...moments.flatMap(({ show = [] }) => show.map((part) => [part].flat()[0])),
   ]);
   assert.deepEqual([...new Set(told)].sort(), Object.keys(reel.parts).sort());
-  // A picture is offered at every one of them, for the browser to take what its screen can show.
-  const offered = (file, widths) =>
-    widths.map((width) => `${file}${width}.webp ${width}w`).join(", ");
-  for (const agent of AGENTS) {
-    const file = `/product/agents/${agent}-`;
-    const picture = pictures(home).find((one) => one.includes(`"${file}1200.webp"`));
-    assert.ok(picture.includes(`srcSet="${offered(file, wide)}"`), agent);
-    assert.match(picture, / sizes="[^"]+" width="960" height="640"/, agent);
-    const phone = new RegExp(
-      `<source media="[^"]+" srcSet="${offered(`${file}tall-`, tall)}"[^>]*>`,
-    );
-    assert.match(phone.exec(home)?.[0] ?? "", / sizes="[^"]+" width="576" height="720"/, agent);
-  }
   const features = await pageHtml("features");
   for (const { name } of CHAPTERS) {
     const still = pictures(features).find((picture) => picture.includes(`/film/still-${name}-`));
