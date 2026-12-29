@@ -1,9 +1,58 @@
 // The complete directory on the homepage, its legacy route and the shared tour.
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
+import { directoryId, GROUPS } from "../app/feature-catalog.ts";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
 import { bring, decoded, eventually, hide, PATIENT, settled, toTop, until } from "./page.mjs";
+
+const entries = GROUPS.flatMap((group) => group.entries);
+
+/** Search uses the same titles, descriptions and groups. A link restores every entry before jumping. */
+async function featureSearch(page, index) {
+  const field = index.getByRole("searchbox", { name: "Search features" });
+  if (!(await page.locator("html[data-ready]").count())) {
+    assert.equal(await field.count(), 0, "no inactive search without scripts");
+    return;
+  }
+  const directory = index.locator("#sections");
+  const status = index.getByRole("status");
+  const visible = directory.locator(".page-row:visible");
+  const projects = GROUPS.find(({ id }) => id === "projects");
+  await field.fill("  PrOjEcTs  ");
+  assert.equal(
+    await directory.locator("#projects .page-row:visible").count(),
+    projects.entries.length,
+  );
+  assert.equal(await status.textContent(), `${await visible.count()} features found`);
+  await field.fill("project   MEMORY");
+  assert.ok(await directory.locator("#memory p").isVisible());
+  assert.equal(await directory.locator("#memory strong").textContent(), FEATURE_NAMES.memory);
+  assert.equal(await directory.locator("#tasks:visible").count(), 0);
+  const ids = await index.locator("[id]").evaluateAll((list) => list.map(({ id }) => id));
+  assert.equal(new Set(ids).size, ids.length, "a matching feature has one target");
+  await field.press("Escape");
+  assert.equal(await field.inputValue(), "");
+  assert.equal(await directory.locator(".page-row").count(), entries.length);
+
+  const memory = projects.entries.find(({ id }) => id === "memory");
+  await field.fill(memory.copy);
+  assert.equal(await status.textContent(), "1 feature found");
+  assert.equal(await visible.getAttribute("id"), memory.id);
+  await field.fill("no-result-849632");
+  assert.equal(await visible.count(), 0);
+  assert.match(await status.textContent(), /No features found/);
+  await index.getByRole("button", { name: "Clear search" }).click();
+  assert.equal(await field.inputValue(), "");
+  assert.ok(await field.evaluate((input) => input === document.activeElement));
+  assert.equal(await directory.locator("details").count(), GROUPS.length);
+
+  await field.fill("memory");
+  await index.getByRole("link", { name: "All features" }).press("Enter");
+  await page.waitForURL("**/#sections");
+  assert.equal(await field.inputValue(), "");
+  assert.equal(await directory.locator(".page-row").count(), entries.length);
+}
 
 /** Native disclosures and fragments make the entire directory accessible before hydration. */
 export async function featureIndex(page) {
@@ -32,8 +81,8 @@ export async function featureIndex(page) {
       "preferences",
     ],
   );
-  const rows = await readRows(groups);
-  assert.equal(rows.size, 36);
+  await readRows(groups, directoryId);
+  await featureSearch(page, index);
   const ids = await page.locator("[id]").evaluateAll((elements) => elements.map(({ id }) => id));
   assert.equal(new Set(ids).size, ids.length, "every fragment has one destination");
   for (const id of ["agents", "remote", "pairing", "feature-pairing"])
@@ -43,6 +92,15 @@ export async function featureIndex(page) {
   const folded = await directory.evaluate((element) => element.offsetHeight);
   await groups.first().locator("summary").click();
   await groups.first().locator(".page-row").first().waitFor({ state: "visible" });
+  await groups.first().locator(".feature-next").press("Enter");
+  await page.waitForURL("**/#projects");
+  await active.locator("#projects").waitFor({ state: "visible" });
+  assert.equal(await active.count(), 1);
+  const field = index.getByRole("searchbox");
+  if (await field.count()) {
+    await field.fill("memory");
+    assert.equal(await directory.locator("#tasks").count(), 0);
+  }
   await cards.last().press("Enter");
   await until(
     page,
@@ -67,6 +125,7 @@ export async function featureIndex(page) {
     "the card opens its own group and scrolls to the task row",
   );
   await settled(page);
+  assert.equal(await groups.locator(".page-row").count(), entries.length);
   assert.equal(await active.count(), 1);
   await active.locator("summary").press("Enter");
   await until(
@@ -79,7 +138,7 @@ export async function featureIndex(page) {
   assert.equal(await page.locator("#tour .film").count(), 1, "the tour is part of the home page");
 }
 
-async function readRows(groups) {
+async function readRows(groups, target = (id) => id) {
   const rows = await groups
     .locator(".page-row")
     .evaluateAll((list) =>
@@ -90,6 +149,10 @@ async function readRows(groups) {
       ]),
     );
   const titles = new Map(rows.map(([id, title]) => [id, title]));
+  assert.deepEqual(
+    rows,
+    entries.map(({ id, title, copy }) => [target(id), title, copy]),
+  );
   assert.equal(titles.size, rows.length, "each row has a distinct target");
   assert.ok(
     rows.every(([id, title, copy]) => id && title && copy),
@@ -98,7 +161,6 @@ async function readRows(groups) {
   for (const [id, label] of Object.entries(FEATURE_NAMES)) {
     assert.equal(titles.get(id), label, `the original bookmark for ${label} leads to its row`);
   }
-  return titles;
 }
 
 /** The rail on a wide screen and the fold on a phone reach the same groups. */

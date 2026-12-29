@@ -63,7 +63,7 @@ html[data-ready] .feature-search {
 }
 .feature-search input:focus {
   border-color: var(--s-focus);
-  outline-offset: 1px;
+  outline-offset: -1px;
 }
 .feature-search button {
   position: absolute;
