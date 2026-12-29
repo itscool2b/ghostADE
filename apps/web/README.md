@@ -35,12 +35,12 @@ Arch Linux, which lacks the Ubuntu libraries it is built against.)
 
 | Pass | What it asks |
 | --- | --- |
-| `still` | the opening, agent picker, home page controls, feature groups and tour under reduced motion |
+| `still` | the opening, agent handoff, home page controls, feature groups and tour under reduced motion |
 | `phone` | the same at 390 and 320px wide, at three dots to a pixel, by touch, with the menu's sheet |
 | `pages` | other pages at 320px, including the feature groups, navigation, forms and links |
 | `moving` | the animated ghost, agent selection and scroll entrances |
 | `stories` | every chapter and scene played to its end, chosen, and played again |
-| `film` | following each agent mark to its preview, then playback, controls and image resolution at `/features#tour` |
+| `film` | the agent links, tour playback at `/#tour`, controls and image resolution on `/features` |
 | `sizes` | the moving page from 2560 to 320px wide, what goes on out of sight, and motion turned off midway |
 | `windows` | every page in every window, from 320 to 3840px wide, phones lying down and low laptops too, with a finger and with a mouse: nothing wider than the window, cut, over something else, covered or too small to touch |
 | `glide` | a glide to a part, and a page that opens in its middle |
@@ -81,14 +81,13 @@ takes its color, type, layout and corner scales from `app/styles/base.css`.
 shadows, eyebrows and raw colors outside `base.css`.
 
 - **The opening** in `app/home/Hero.tsx` places the download and tour beside the animated
-  mark. Each of the six agent links selects its preview and opens the picker. On narrow screens
+  mark. Each of the six agent links selects an agent in the handoff demo. On narrow screens
   swipe the row to reach the remaining links.
 - **Subscriptions** at `/#subscriptions` pairs each provider plan with its agent. Swipe the card or
-  use the arrows, then follow the link to select that agent in the preview.
-- **The agent list** in `Agents.tsx` pairs each radio with a picture of that agent in Ghost.
-  Selection stays with the reader. Wide and portrait captures keep the chat legible.
-  The task and window move into place as the reader scrolls. They share the phone’s
-  `useScrollEntrance` hook, which measures the section without moving the controls.
+  use the arrows, then follow the link to select that agent in the demo.
+- **Agent handoff** at `/#agents` shows how a second agent picks up the same task in Ghost.
+  `app/home/Agents.tsx` renders the conversation with shared Ghost UI components in the
+  default light theme. The demo runs in the browser without contacting an agent.
 - **Software Factory and remote access** use `Chapters.tsx` and `scene.tsx`. Their clock in
   `app/motion.ts` pauses offscreen. Without scripts or with reduced motion, each chapter shows
   its result. The phone demo also uses native disclosures for both outcomes without scripts.
@@ -112,12 +111,12 @@ node apps/web/scripts/product-images.mjs
 node apps/web/scripts/readme-images.mjs
 ```
 
-The first takes the film (`--only film`, `scripts/film.mjs`), the windows of the nine agents
-(`--only agents`) and the link cards (`--only og`, `scripts/opening.mjs`); the second the pictures of
-the repository's README. The link cards alone need no desktop. For product captures,
-the scripts start the desktop preview on port 1427 or take
-`--server http://127.0.0.1:1427`, and `--out <folder>` writes elsewhere, to look first. The script
-compares every moment of the film with the whole window, dot for dot, and fails where they differ.
+The first command captures the tour (`--only film`, `scripts/film.mjs`) and the link cards
+(`--only og`, `scripts/opening.mjs`). The second captures images for the repository README.
+The link cards render without a desktop preview. For the tour and README, the scripts start
+the desktop preview on port 1427 or use an existing one with `--server http://127.0.0.1:1427`.
+Use `--out <folder>` to inspect captures separately. The tour script compares every frame
+with the full desktop window and fails if any pixels differ.
 No agent runs and nothing is sent. Take the pictures again whenever the app changes a pictured
 state ([developing-in-ghost.md](../../docs/developing-in-ghost.md), "The website"). Keep the
 desktop, browser client and native iPhone app distinct.
