@@ -379,7 +379,7 @@ try {
     patience(page, 10000);
     try {
       await page.goto(address(server.url, surface, "light"), { waitUntil: "load" });
-      await shown(page);
+      await shown(page, "light");
       await settle(page);
       if (surface.steps) {
         await surface.steps(page);

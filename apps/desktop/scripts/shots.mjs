@@ -7,6 +7,7 @@
  *   node apps/desktop/scripts/shots.mjs --label before
  *   node apps/desktop/scripts/shots.mjs --label after --only settings,remote
  *   node apps/desktop/scripts/shots.mjs --label after --themes dark
+ *   node apps/desktop/scripts/shots.mjs --label small --size 960x640
  *   pnpm check:shots --only images,settings-chats --reduced-motion
  *
  * `--only` takes surface names or their beginnings.
@@ -32,8 +33,11 @@ const themes = flag("themes", "dark,light").split(",").filter(Boolean);
 const port = Number(flag("port", "1481"));
 const workers = Number(flag("workers", "4"));
 
-const WIDE = { width: 1440, height: 900 };
-const TALL = { width: 1440, height: 1700 };
+const [width, height] = flag("size", "1440x900").split("x").map(Number);
+if (!(width > 0 && height > 0)) throw new Error("--size is a width and a height, as in 960x640");
+const WINDOW = { width, height };
+/** For what scrolls: the same width, and as much of it as there is to see. */
+const TALL = { width, height: Math.max(1700, height) };
 
 const wanted = SURFACES.filter(
   (surface) => only.length === 0 || only.some((part) => surface.name.startsWith(part)),
@@ -74,7 +78,7 @@ async function take(context, surface, theme) {
       new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
     );
     await page.goto(address(origin, surface, theme), { waitUntil: "load", timeout: 60_000 });
-    await shown(page);
+    await shown(page, theme);
     await settle(page);
     if (surface.steps) {
       await surface.steps(page);
@@ -154,7 +158,7 @@ try {
   const browser = await chromium.launch({ headless: true });
   try {
     const context = await browser.newContext({
-      viewport: WIDE,
+      viewport: WINDOW,
       reducedMotion: args.includes("--reduced-motion") ? "reduce" : "no-preference",
     });
     const queue = wanted.flatMap((surface) => themes.map((theme) => [surface, theme]));

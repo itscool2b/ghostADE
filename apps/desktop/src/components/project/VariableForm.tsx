@@ -38,6 +38,7 @@ export function VariableForm({
   busy,
   full = false,
   existing = [],
+  inDialog = false,
   onSave,
   onCancel,
   onDirty,
@@ -51,6 +52,8 @@ export function VariableForm({
   readonly full?: boolean;
   /** The names the project has, so adding one of them says it replaces the value. */
   readonly existing?: readonly string[];
+  /** A dialog is a sheet already: there the form has no edge of its own and ends as a dialog does. */
+  readonly inDialog?: boolean;
   /** Saves it; resolves true once saved, and the form empties. */
   readonly onSave: (draft: VariableDraft) => Promise<boolean>;
   readonly onCancel?: () => void;
@@ -94,7 +97,7 @@ export function VariableForm({
   };
   return (
     <form
-      className="g-sheet project-variable-form"
+      className={inDialog ? "project-variable-form" : "g-sheet project-variable-form"}
       data-testid="project-env-form"
       aria-label={replacing ? `Replace ${replacing.name}'s value` : "Add a variable"}
       onSubmit={(event) => void submit(event)}
@@ -147,7 +150,7 @@ export function VariableForm({
           {problem ?? `${finalName} is already set. Saving replaces its value.`}
         </p>
       ) : null}
-      <div className="g-sheet-foot project-variable-foot">
+      <div className={`${inDialog ? "g-dialog-actions" : "g-sheet-foot"} project-variable-foot`}>
         {replacing ? (
           <span className="project-variable-kind">
             {replacing.secret ? "A secret: its value is never shown again." : "Shown as it is."}
@@ -171,13 +174,17 @@ export function VariableForm({
         )}
         <span className="project-variable-space" />
         {onCancel ? (
-          <button type="button" className="g-button g-button-ghost g-button-28" onClick={onCancel}>
+          <button
+            type="button"
+            className={inDialog ? "g-button" : "g-button g-button-ghost g-button-28"}
+            onClick={onCancel}
+          >
             Cancel
           </button>
         ) : null}
         <button
           type="submit"
-          className="g-button g-button-primary g-button-28"
+          className={`g-button g-button-primary${inDialog ? "" : " g-button-28"}`}
           disabled={blocked}
           data-testid="project-env-save"
         >
@@ -248,6 +255,7 @@ export function VariableDialog({
           </p>
         ) : (
           <VariableForm
+            inDialog
             initial={initial}
             busy={busy}
             existing={existing}

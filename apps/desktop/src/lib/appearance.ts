@@ -97,18 +97,21 @@ export function initializeAppearance(): void {
   if (controller || typeof window === "undefined") return;
   const query = new URLSearchParams(window.location.search);
   const preview = import.meta.env.DEV && query.has("preview");
+  // A fixture page of its own (dev/alone.ts) has no `preview` in its address, and takes the look
+  // that is named there as well.
+  const named = import.meta.env.DEV ? query.get("theme") : null;
   // White until the profile says otherwise, as the window behind the page is (Rust's `appearance`):
   // a computer that is dark never shows a new profile dark first.
   let initial: AppearancePreference = "light";
-  if (preview) {
+  if (isAppearance(named)) initial = named;
+  else if (preview) {
     let saved: string | null = null;
     try {
       saved = window.localStorage.getItem(PREVIEW_KEY);
     } catch {
       /* Storage may be disabled. */
     }
-    const override = query.get("theme");
-    initial = isAppearance(override) ? override : isAppearance(saved) ? saved : "system";
+    initial = isAppearance(saved) ? saved : "system";
   }
   setTextSizePreference(preview && query.get("textSize") === "compact" ? "compact" : textSize);
   system = window.matchMedia("(prefers-color-scheme: dark)");

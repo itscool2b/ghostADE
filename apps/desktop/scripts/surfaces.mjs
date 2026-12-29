@@ -81,6 +81,17 @@ const onboarding = (count, tool) => async (page) => {
   if (tool) await page.getByRole("button", { name: tool }).click();
 };
 
+/** The microphone of the dictation fixture pressed, and then its controls: what it is to hear. */
+const dictate =
+  (...heard) =>
+  async (page) => {
+    await page.getByRole("button", { name: "Dictate a message", exact: true }).click();
+    await page.getByTestId("dictation-bar").waitFor();
+    // The fixture's controls act without taking the focus, as the engine does.
+    for (const name of heard)
+      await page.getByRole("button", { name, exact: true }).evaluate((node) => node.click());
+  };
+
 const SETTINGS_PAGES = [
   "general",
   "appearance",
@@ -177,7 +188,6 @@ const OTHER_MODES = [
   "chat-options",
   "instructions",
   "delete-data",
-  "setup",
   "agents",
   "agents-installing",
   "new-project",
@@ -597,8 +607,8 @@ export const SURFACES = [
   { name: "opening-fault", query: "preview=opening&fail&late=50" },
   { name: "opening-empty", query: "preview=opening&empty&late=50" },
   { name: "opening-window", query: "preview=tour&open&late=600000" },
-  { name: "first-run", query: "preview=first-run" },
-  { name: "first-run-toured", query: "preview=first-run&toured" },
+  { name: "first-run", query: "preview=first-run", steps: onboarding(0) },
+  { name: "first-run-toured", query: "preview=first-run&toured", steps: onboarding(0) },
   // Tasks beside the chat.
   {
     name: "tasks-panel",
@@ -638,8 +648,18 @@ export const SURFACES = [
   ...["denied", "missing", "unsupported"].map((kind) => ({
     name: `dictation-${kind}`,
     query: `preview=dictation&case=${kind}`,
+    steps: dictate(),
   })),
-  { name: "dictation-running", query: "preview=dictation&auto=1" },
+  {
+    name: "dictation-running",
+    query: "preview=dictation",
+    steps: dictate("Hear words", "Pause", "Hear words"),
+  },
+  {
+    name: "dictation-draft",
+    query: `preview=dictation&draft=${encodeURIComponent("Look at the message box first.")}`,
+    steps: dictate("Hear words"),
+  },
   // The panes beside a chat, in each state their setup and their running have.
   ...[
     "setup",
@@ -761,32 +781,91 @@ export const SURFACES = [
     name: `agent-installations-${kind}`,
     page: "/scripts/fixtures/agent-installations.html",
     query: `case=${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Choose executable" }).click();
+      await page.getByRole("radio").nth(2).waitFor();
+      if (kind !== "stale") return;
+      await page.getByRole("radio").nth(1).check();
+      await page.getByRole("button", { name: "Use this executable" }).click();
+      await page.getByRole("alert").waitFor();
+    },
   })),
   { name: "chat-auth", page: "/scripts/fixtures/chat-auth.html", query: "status" },
+  ...["waits", "refused"].map((kind) => ({
+    name: `chat-auth-${kind}`,
+    page: "/scripts/fixtures/chat-auth.html",
+    query: `status&${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      const ends = kind === "waits" ? "passed" : "failed";
+      await page.locator(`dialog[data-outcome="${ends}"]`).waitFor({ timeout: 15_000 });
+    },
+  })),
   { name: "error-screen", page: "/scripts/fixtures/diagnostics.html", query: "view=error" },
+  { name: "folder-resolution", page: "/scripts/fixtures/folder-resolution.html" },
   ...["normal", "stale", "refresh"].map((kind) => ({
     name: `folder-resolution-${kind}`,
     page: "/scripts/fixtures/folder-resolution.html",
     query: `case=${kind}`,
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Search for repository" }).click();
+      await page.getByRole("button", { name: "C:\\Code\\project", exact: true }).click();
+      const use = page.getByRole("button", { name: "Use on this device" });
+      await use.waitFor();
+      if (kind === "normal") return;
+      await use.click();
+      await page.getByRole("alert").waitFor();
+    },
   })),
-  ...["normal", "uncertain", "reopen", "refresh"].map((kind) => ({
-    name: `repository-publication-${kind}`,
+  ...["", "normal", "uncertain", "reopen", "refresh"].map((kind) => ({
+    name: `repository-publication${kind && `-${kind}`}`,
     page: "/scripts/fixtures/repository-publication.html",
     query: `case=${kind}`,
     steps: async (page) => {
       await page.getByRole("button", { name: "Publish to GitHub" }).click();
-      await page.getByRole("textbox", { name: "Repository name" }).waitFor();
+      const name = page.getByRole("textbox", { name: "Repository name" });
+      await name.waitFor();
+      if (!kind) return;
+      const again = kind === "reopen";
+      if (!again) await name.fill("project");
+      await page
+        .getByRole("button", { name: `Review ${again ? "saved " : ""}publication`, exact: true })
+        .click();
+      const confirm = page.getByRole("button", {
+        name: again ? "Finish reviewed publication" : "Create private repository",
+      });
+      await confirm.waitFor();
+      if (kind === "normal" || again) return;
+      await confirm.click();
+      await page.getByRole("status").waitFor();
+      if (kind === "refresh") await page.getByRole("alert").waitFor();
     },
   })),
   ...["cancel", "stale", "restore", "empty"].map((kind) => ({
     name: `workspace-removal-${kind}`,
     page: "/scripts/fixtures/workspace-removal.html",
     query: `case=${kind}`,
+    steps: async (page) => {
+      if (kind !== "stale") return;
+      await page.getByRole("button", { name: "Remove project", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+    },
   })),
-  ...["", "ready", "error"].map((kind) => ({
+  // Installing an agent: what it will run, the installer at work, and each way it ends.
+  ...["", "running", "ready", "undetected", "failed"].map((kind) => ({
     name: `setup-actions${kind && `-${kind}`}`,
     page: "/setup-actions.html",
-    query: kind,
+    query: ["ready", "undetected", "failed"].includes(kind) ? `ends=${kind}` : "",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Review installation" }).click();
+      const start = page.getByRole("button", { name: "Start installation" });
+      await start.waitFor();
+      if (!kind) return;
+      await start.click();
+      await page
+        .locator(kind === "running" ? ".terminal-sheet .xterm" : ".terminal-sheet[data-outcome]")
+        .waitFor();
+    },
   })),
   { name: "sidebar-footer", page: "/scripts/fixtures/sidebar-footer.html", query: "remote=on" },
 ];
@@ -795,9 +874,15 @@ export const SURFACES = [
 export const address = (origin, { page = "/", query }, theme) =>
   `${origin}${page}?${[query, `theme=${theme}`].filter(Boolean).join("&")}`;
 
-/** Waits until the app has drawn something, in its root or, a dialog alone, beside it. */
-export const shown = (page) =>
-  page.waitForFunction(() => document.querySelector("#root > *, dialog[open]"));
+/**
+ * Waits until the app has drawn something, in its root or, a dialog alone, beside it. A page that
+ * does not take the look its address names would be looked at in the wrong one, so that is a fault.
+ */
+export const shown = async (page, theme) => {
+  await page.waitForFunction(() => document.querySelector("#root > *, dialog[open]"));
+  const look = await page.evaluate(() => document.documentElement.dataset.theme);
+  if (look !== theme) throw new Error(`asked for in ${theme}, and stands in ${look ?? "none"}`);
+};
 
 /**
  * Sheets fade in and controls settle their colours: wait for every finite animation, but never for
