@@ -7,13 +7,35 @@ export const PATIENT = 8000;
 /** A living ghost is drawn at least twelve times a second, so this long without one is rest. */
 export const REST = 600;
 
-export const bring = (page, selector, block = "center") =>
+/**
+ * Goes to a part, or to the page's top, at once, as soon as the page stands. What takes the keyboard is
+ * glided to, and a jump made before that glide is over may not hold: now and then Chromium goes on with
+ * the glide and takes the page back. Where scripts are off there are no frames to wait for.
+ */
+const jump = (page, selector, block) =>
   page.evaluate(
-    ([part, block]) => document.querySelector(part).scrollIntoView({ block, behavior: "instant" }),
+    ([selector, block]) => {
+      const go = () =>
+        selector
+          ? document.querySelector(selector).scrollIntoView({ block, behavior: "instant" })
+          : window.scrollTo({ top: 0, behavior: "instant" });
+      if (!document.documentElement.hasAttribute("data-ready")) return go();
+      return new Promise((done) => {
+        let place = window.scrollY;
+        let still = 0;
+        const look = () => {
+          still = window.scrollY === place ? still + 1 : 0;
+          place = window.scrollY;
+          if (still < 3) requestAnimationFrame(look);
+          else done(go());
+        };
+        requestAnimationFrame(look);
+      });
+    },
     [selector, block],
   );
-export const toTop = (page) =>
-  page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+export const bring = (page, selector, block = "center") => jump(page, selector, block);
+export const toTop = (page) => jump(page);
 
 /** Asks until the answer is yes. It asks from here, so it works where scripts are off too. */
 export async function eventually(page, ask, what, patient = PATIENT) {
