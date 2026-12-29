@@ -67,7 +67,7 @@ function AgentLink({ id }: { id: AgentBrandId }) {
       data-brand={id}
       onClick={() => document.getElementById(`pick-${id}`)?.click()}
     >
-      <svg aria-hidden="true" width="30" height="30">
+      <svg className="agent-symbol" data-brand={id} aria-hidden="true" width="30" height="30">
         <use href={`#agent-logo-${id}`} />
       </svg>
       {AGENT_BRANDS[id].name}

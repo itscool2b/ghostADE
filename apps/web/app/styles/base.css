@@ -332,6 +332,20 @@ svg {
   overflow: hidden;
 }
 
+/* Some published marks use white ink. Keep their silhouettes on the white page
+   even when the pointer or keyboard brings out a mark's original colour. */
+.agent-symbol {
+  --agent-filter: grayscale(1) brightness(0.36);
+  --agent-filter-color: grayscale(1) brightness(0.12);
+  filter: var(--agent-filter);
+}
+.agent-symbol[data-brand="opencode"] {
+  --agent-filter-color: grayscale(1) brightness(0.28);
+}
+.agent-symbol:is([data-brand="claude-code"], [data-brand="grok"]) {
+  --agent-filter-color: none;
+}
+
 @media (scripting: none) {
   .script-loading {
     display: none;

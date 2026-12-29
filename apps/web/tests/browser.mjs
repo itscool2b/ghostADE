@@ -8,6 +8,7 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import AxeBuilder from "@axe-core/playwright";
+import sharp from "sharp";
 import { chromium, firefox, webkit } from "../../desktop/scripts/engines.mjs";
 import { directoryId, GROUPS, relatedFeature } from "../app/feature-catalog.ts";
 import {
@@ -204,6 +205,22 @@ async function checkOpening(page) {
     { lines: 2, clear: true, centered: true, row: true, links: 6 },
     JSON.stringify(page.viewportSize()),
   );
+}
+
+/** A visible SVG can still be white on white when a filter changes. Check the paint. */
+async function agentMarks(page) {
+  const links = await page.locator(".hero-agent").all();
+  for (const state of ["hover", "focus"]) {
+    await page.mouse.move(0, 0);
+    if (state === "focus") await page.keyboard.press("Tab");
+    for (const link of links) {
+      await link[state]();
+      const id = await link.getAttribute("data-brand");
+      const mark = await link.locator("svg").screenshot();
+      const ink = await sharp(mark).greyscale().raw().toBuffer();
+      assert.ok(ink.some((pixel) => pixel < 160), `${id} has visible ink on ${state}`);
+    }
+  }
 }
 
 async function agentLinks(page) {
@@ -732,6 +749,7 @@ async function still({ open, base, name }) {
   assert.equal(await appearance.getAttribute("data-feature"), "colorways");
   assert.equal(await pageColour(page), PAGE);
   await checkOpening(page);
+  await agentMarks(page);
   await checkBar(page);
   // The desktop links must clear both actions from the first desktop width.
   for (const width of [881, 920, 1024, 1132, 1280, 1440]) {

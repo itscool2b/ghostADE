@@ -111,7 +111,6 @@ html.js .hero-ghost:enabled {
 .hero-agent svg {
   width: 1.28em;
   height: 1.28em;
-  filter: grayscale(1) brightness(0.36);
 }
 .hero-agent[data-brand="opencode"] {
   font-family: var(--g-mono);
@@ -125,7 +124,7 @@ html.js .hero-ghost:enabled {
   font-weight: 400;
 }
 .hero-agent:is(:hover, :focus-visible) svg {
-  filter: none;
+  filter: var(--agent-filter-color);
 }
 @media (prefers-reduced-motion: no-preference) {
   .hero-agent svg {
