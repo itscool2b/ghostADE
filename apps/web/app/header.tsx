@@ -48,16 +48,22 @@ function Menu({ name, groups, mobile }: (typeof menus)[number] & { mobile: boole
   );
 }
 
-function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }) {
+function Navigation({ mobile = false, current }: { mobile?: boolean; current: string }) {
   return (
     <nav className="nav-links" aria-label={mobile ? "Menu" : "Main"}>
       {menus.map((menu) => (
         <Menu key={menu.name} {...menu} mobile={mobile} />
       ))}
-      <SectionLink href="/features" aria-current={path === "/features" ? "page" : undefined}>
+      <SectionLink
+        href="/#features"
+        aria-current={current === "#features" ? "location" : undefined}
+      >
         Features
       </SectionLink>
-      <SectionLink href="/changelog" aria-current={path === "/changelog" ? "page" : undefined}>
+      <SectionLink
+        href="/#changelog"
+        aria-current={current === "#changelog" ? "location" : undefined}
+      >
         Changelog
       </SectionLink>
     </nav>
@@ -67,7 +73,11 @@ function Navigation({ mobile = false, path }: { mobile?: boolean; path: string }
 export function SiteHeader() {
   const menu = useRef<HTMLDetailsElement>(null);
   const bar = useRef<HTMLElement>(null);
-  const path = useLocation().pathname.replace(/\/+$/, "") || "/";
+  const { pathname, hash } = useLocation();
+  const path = pathname.replace(/\/+$/, "") || "/";
+  // The fragment is not sent to the server. Apply it after hydration.
+  const [current, setCurrent] = useState("");
+  useEffect(() => setCurrent(path === "/" ? hash : ""), [path, hash]);
 
   // Default to quiet in the printed page. Once the page runs, the bar can take over when
   // neither the opening nor the close (or the way home on an error page) is in view.
@@ -142,20 +152,19 @@ export function SiteHeader() {
         <a className="nav-home" href="/" aria-label="Ghost home">
           <Wordmark size={15} />
         </a>
-        <Navigation path={path} />
+        <Navigation current={current} />
         <div className="nav-end">
           <a className="btn btn-quiet nav-github" href={REPOSITORY} draggable={false}>
             <GitHubMark />
             GitHub
           </a>
-          <a
+          <SectionLink
             className={`btn ${quiet ? "btn-quiet" : "btn-primary"} nav-cta`}
-            href="/download"
-            draggable={false}
-            aria-current={here ? "page" : undefined}
+            href="/#download"
+            aria-current={current === "#download" ? "location" : undefined}
           >
             Download <Arrow direction="down" />
-          </a>
+          </SectionLink>
           <details className="nav-menu" ref={menu}>
             <summary className="nav-menu-button">
               <span className="sr-only">Menu</span>
@@ -165,18 +174,18 @@ export function SiteHeader() {
               </svg>
             </summary>
             <div className="nav-sheet">
-              <Navigation mobile path={path} />
+              <Navigation mobile current={current} />
               <a href={REPOSITORY} className="btn btn-quiet btn-lg">
                 <GitHubMark />
                 GitHub
               </a>
-              <a
+              <SectionLink
                 className={`btn ${here || inBody === null ? "btn-quiet" : "btn-primary"} btn-lg`}
-                href="/download"
-                aria-current={here ? "page" : undefined}
+                href="/#download"
+                aria-current={current === "#download" ? "location" : undefined}
               >
                 Download Ghost <Arrow direction="down" />
-              </a>
+              </SectionLink>
             </div>
           </details>
         </div>

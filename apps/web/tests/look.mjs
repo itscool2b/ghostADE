@@ -1,23 +1,21 @@
 // What the owner has ruled about how the site looks (docs/design/visual-language.md), asked of the
 // page itself: checked in a page that browser.mjs has opened, where nothing moves.
 import assert from "node:assert/strict";
-import { PARTS } from "./ghost.mjs";
 import { eventually } from "./page.mjs";
 
-/**
- * Every part is told in one window, or in a low one nearly ("this section is too long", 24 December
- * 2026): none is higher than `windows` of them.
- */
+/** Every story fits a viewport, with separate screens for the feature art and directory. */
 export async function partsFit(page, windows = 1) {
   const { width, height } = page.viewportSize();
-  const high = await page.evaluate(
-    (parts) =>
-      parts.map((part) => [
-        part,
-        Math.round(document.querySelector(part).getBoundingClientRect().height),
-      ]),
-    PARTS,
-  );
+  const high = await page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const parts = Array.from(
+      document.querySelectorAll("main > section:not(#features)"),
+      (section) => [section.id, Math.round(section.getBoundingClientRect().height)],
+    );
+    parts.push(["features", Math.round(box(".feature-panels").bottom - box("#features").top)]);
+    parts.push(["feature directory", Math.round(box(".feature-directory").height)]);
+    return parts;
+  });
   assert.deepEqual(
     high.filter(([, part]) => part > height * windows),
     [],
@@ -49,6 +47,10 @@ export async function fieldsBlue(page) {
     return [...found];
   });
   assert.deepEqual(fields, ["remote"], "the big fields of blue");
+  const ink = await page
+    .locator("#subscriptions")
+    .evaluate((section) => getComputedStyle(section).backgroundColor);
+  assert.equal(ink, "rgb(7, 7, 7)", "the subscription stage uses the near-black surface");
 }
 
 /**
@@ -107,22 +109,25 @@ export async function typeHolds(page) {
           );
       }
     };
-    // Inactive chapter controls use regular weight and the secondary text colour.
+    // Factory selections use stronger type. The phone switches between equal-weight tabs.
     ask(
       "main :is(h1, h2, h3, h4):not(.chapter > h3, .faq-subhead > h3)",
       ({ fontWeight, color, opacity }, one) =>
         fontWeight === "500" &&
         opacity === "1" &&
-        color === (one.closest("#remote") ? "rgb(255, 255, 255)" : ink),
+        color === (one.closest("#subscriptions, #remote") ? "rgb(255, 255, 255)" : ink),
     );
     ask(".faq-subhead > h3", ({ fontWeight }) => fontWeight === "500");
     ask(
       ".chapter > h3",
       ({ fontWeight }, heading) =>
-        fontWeight === (heading.parentElement.querySelector("input").checked ? "500" : "400"),
+        fontWeight ===
+        (heading.closest("#remote") || heading.parentElement.querySelector("input").checked
+          ? "500"
+          : "400"),
     );
     ask(
-      ":is(.lead, .hero-lines, .chapter p, .feature-column a, .feature-caption p, .faq-answer)",
+      ":is(.lead, .hero-lines, .hero-mobile, .plans-copy > p, .chapter p, .feature-purpose, .feature-caption p, .faq-answer)",
       ({ fontWeight }) => Number(fontWeight) >= 400 && Number(fontWeight) <= 500,
     );
     return wrong;
@@ -178,20 +183,18 @@ export async function cardsLevel(page) {
     assert.deepEqual(panel.frame, large.frame, "matching frames");
     assert.deepEqual(panel.inset, large.inset, "matching caption margins");
   }
-  const index = page.locator(".feature-tools");
-  const opened = await index.evaluate((node) => node.open);
-  if (!opened) await index.locator("summary").evaluate((node) => node.click());
-  try {
-    for (const item of ["h3", "ul"]) {
-      const tops = await page
-        .locator(`.feature-column > ${item}`)
-        .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().top)));
-      assert.equal(tops.length, 4);
-      assert.equal(new Set(tops).size, 1, "the tool index aligns in four columns");
-    }
-  } finally {
-    if (!opened) await index.locator("summary").evaluate((node) => node.click());
-  }
+  const columns = await page
+    .locator(".feature-directory .feature-group summary")
+    .evaluateAll((items) =>
+      items.map((item) =>
+        [".heading", ".feature-purpose", ".feature-diagram", ".disclosure-icon"].map((selector) =>
+          Math.round(item.querySelector(selector).getBoundingClientRect().left),
+        ),
+      ),
+    );
+  assert.equal(columns.length, 7, "all seven feature groups appear");
+  for (const row of columns)
+    assert.deepEqual(row, columns[0], "the tool names, summaries and diagrams line up");
 }
 
 /** How many lines each of these takes. */
@@ -214,6 +217,12 @@ export async function linesHold(page) {
       "three lines beside the ghost",
     );
   }
+  if (page.viewportSize().width < 600)
+    assert.deepEqual(
+      await lines(page, ".hero-mobile"),
+      [2],
+      "the mobile introduction spans two lines",
+    );
   const labels = await page
     .locator(".hero-agent")
     .evaluateAll((items) => items.map((item) => item.scrollWidth <= item.clientWidth + 1));
@@ -234,7 +243,7 @@ export async function closeWhole(page) {
         const box = (selector) => document.querySelector(selector).getBoundingClientRect();
         return (
           box(".close .title").top >= box(".site-nav").bottom - 1 &&
-          box(".close summary").bottom <= innerHeight + 1
+          box(".close-files > summary").bottom <= innerHeight + 1
         );
       }),
     `the download call fits under the bar at ${width}px`,
@@ -304,8 +313,10 @@ export async function ghostsBoxed(page) {
  */
 export async function neverEnlarged(page, where) {
   const shown = await page.evaluate(async () => {
-    // All nine previews occupy the same grid cell. Check the inactive agents as well.
-    const pictures = [...document.querySelectorAll(".agent-preview img")];
+    // Check the nine overlapping agent captures and the active still in the inline tour.
+    const pictures = [...document.querySelectorAll(".agent-preview img, #tour .film-still")].filter(
+      (picture) => picture.getBoundingClientRect().width > 0,
+    );
     const loaded = (one) =>
       new Promise((done, broken) => {
         const tell = () =>
@@ -326,7 +337,7 @@ export async function neverEnlarged(page, where) {
     );
   });
   assert.ok(
-    shown.length === 9 && new Set(shown.map(({ name }) => name)).size === 9,
+    shown.length === 10 && new Set(shown.map(({ name }) => name)).size === 10,
     `pictures of the app ${where}: ${shown.length}`,
   );
   assert.deepEqual(

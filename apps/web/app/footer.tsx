@@ -9,7 +9,7 @@ type Directory = { heading: string; links: [label: string, href: string][] };
 const product: Directory = {
   heading: "Product",
   links: [
-    ["Features", "/features"],
+    ["Features", "/#features"],
     ["Agents", "/#agents"],
     ["Handoff", "/#handoff"],
     ["Software Factory", "/#factory"],
@@ -19,37 +19,37 @@ const product: Directory = {
 const workspace: Directory = {
   heading: "Workspace",
   links: [
-    ["Projects", "/features#projects"],
-    ["Worktrees", "/features#worktrees"],
-    ["Project memory", "/features#memory"],
-    ["Terminal", "/features#terminal"],
-    ["Preferences", "/features#preferences"],
+    ["Projects", "/#projects"],
+    ["Worktrees", "/#worktrees"],
+    ["Project memory", "/#memory"],
+    ["Terminal", "/#terminal"],
+    ["Preferences", "/#preferences"],
   ],
 };
 const development: Directory = {
   heading: "Development",
   links: [
-    ["Automation", "/features#automation"],
-    ["Browser", "/features#annotate"],
-    ["Mobile testing", "/features#phone"],
-    ["Code review", "/features#diffs"],
-    ["Plugins and MCP", "/features#plugins"],
+    ["Automation", "/#automation"],
+    ["Browser", "/#annotate"],
+    ["Mobile testing", "/#phone"],
+    ["Code review", "/#diffs"],
+    ["Plugins and MCP", "/#plugins"],
   ],
 };
 const downloads: Directory = {
   heading: "Download",
   links: [
-    ["Windows", "/download#windows"],
-    ["macOS", "/download#macos"],
-    ["Linux", "/download#linux"],
-    ["Installation", "/download#before-you-install"],
+    ["Windows", "/#windows"],
+    ["macOS", "/#macos"],
+    ["Linux", "/#linux"],
+    ["Installation", "/#before-you-install"],
   ],
 };
 const resources: Directory = {
   heading: "Resources",
   links: [
-    ["Product tour", "/features#tour"],
-    ["Changelog", "/changelog"],
+    ["Product tour", "/#tour"],
+    ["Changelog", "/#changelog"],
     ["FAQ", "/#faq"],
     ["GitHub", REPOSITORY],
     ["Contact", "mailto:ghostade.support@gmail.com"],
@@ -87,10 +87,10 @@ export const menus: { name: string; groups: Directory[] }[] = [
         heading: "Getting started",
         links: [
           ["Feature overview", "/#features"],
-          ["Supported agents", "/features#sign-ins"],
+          ["Supported agents", "/#sign-ins"],
           ["Get Ghost", "/#download"],
-          ["Installation", "/download#before-you-install"],
-          ["All installers", "/download"],
+          ["Installation", "/#before-you-install"],
+          ["All installers", "/#installers"],
         ],
       },
       { ...resources, links: resources.links.filter(([, url]) => url !== "/#faq") },
@@ -120,11 +120,11 @@ export function SiteFooter() {
       <div className="wrap">
         <div className="footer-call">
           <p className="heading">Get Ghost for your desktop.</p>
-          <a className="btn btn-primary" href="/download">
+          <SectionLink className="btn btn-primary" href="/#download">
             <ForSystem>
               {(platform) => (platform ? `Download for ${platform}` : "Download Ghost")}
             </ForSystem>
-          </a>
+          </SectionLink>
         </div>
         <nav className="footer-links" aria-label="Footer">
           {COLUMNS.map(({ heading, links }) => (

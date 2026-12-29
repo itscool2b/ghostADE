@@ -15,7 +15,7 @@ async function productNavigation(page) {
   assert.deepEqual(await menus.locator("summary").allTextContents(), ["Product", "Resources"]);
   for (const [i, routes] of [
     ["/#agents", "/#handoff", "/#factory", "/#remote", "/#trust", "/#faq"],
-    ["/#features", "/features#sign-ins", "/#download", "/download#before-you-install", "/download"],
+    ["/#features", "/#sign-ins", "/#download", "/#before-you-install", "/#installers"],
   ].entries()) {
     const menu = menus.nth(i);
     const summary = menu.locator("summary");
@@ -31,7 +31,7 @@ async function productNavigation(page) {
     assert.equal(await bar.locator("details[open]").count(), 0);
     assert.ok(await summary.evaluate((node) => document.activeElement === node));
   }
-  for (const path of ["/features", "/changelog"]) {
+  for (const path of ["/#features", "/#changelog"]) {
     assert.equal(await bar.locator(`:scope > a[href="${path}"]`).count(), 1);
     assert.equal(await page.locator(`.footer-links a[href="${path}"]:visible`).count(), 1);
   }
@@ -143,6 +143,25 @@ export async function downloadLives(page, base) {
   await visit(page, `${base}/changelog`);
   await visit(page, `${base}/download#${others[1]}`);
   await on(others[1], "by a link");
+
+  // Both entry points resolve the same six files, including a deep link into a folded directory.
+  const files = () =>
+    page
+      .locator(".installers .installer a")
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  const legacy = await files();
+  await visit(page, `${base}/#${others[1]}`);
+  await page.locator(`.close-files[open] #${others[1]}`).waitFor();
+  assert.deepEqual(
+    await files(),
+    legacy,
+    "the inline installer directory matches the download page",
+  );
+  assert.ok(
+    legacy.includes(await page.locator(".close-actions .btn-primary:visible").getAttribute("href")),
+    "the suggested installer is one of the published files",
+  );
+  assert.equal(await page.locator(".close-files #release-notes:visible").count(), 1);
 }
 
 /**
@@ -166,8 +185,7 @@ export async function railFollows(page, base) {
     assert.deepEqual(await links.evaluateAll(hrefs), targets, `${path}: a link to every part`);
     if (path === "features" || path === "changelog") {
       assert.deepEqual(await page.locator(".index-menu a").evaluateAll(hrefs), targets);
-      const current = page.locator('.nav-bar > .nav-links > a[aria-current="page"]');
-      assert.equal(await current.getAttribute("href"), `/${path}`);
+      assert.equal(await page.locator(`.nav-bar > .nav-links > a[href="/#${path}"]`).count(), 1);
     }
     if (path !== "features") {
       assert.deepEqual(

@@ -5,7 +5,7 @@
   text-align: center;
 }
 .close-copy {
-  max-width: 1060px;
+  max-width: 1224px;
 }
 .close .lead {
   margin: var(--sp-4) auto var(--sp-8);
@@ -15,79 +15,31 @@
   display: flex;
   justify-content: center;
 }
-.close .expand > summary {
+.close-actions .note {
+  text-wrap: balance;
+}
+.close-files > summary {
   width: fit-content;
   min-height: var(--s-target);
   margin: var(--sp-2) auto;
   font-size: var(--t-2);
   line-height: var(--l-2);
-}
-.close .expand > summary:hover {
   color: var(--s-soft);
 }
-.systems {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-4);
-  padding: var(--sp-4) 0 0;
-  list-style: none;
+.close-files > summary:is(:hover, :focus-visible) {
+  color: var(--s-ink);
+}
+.close .close-options {
+  padding-top: var(--sp-8);
   text-align: left;
 }
-.system {
+.close-options .installer-info .heading {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: var(--sp-5);
-  border-radius: var(--r-xs);
-  border: 1px solid var(--s-line);
-  background: var(--s-raised);
+  align-items: center;
+  gap: var(--sp-3);
 }
-.system .os-glyph {
+.close-options .installer-info .os-glyph {
+  flex: none;
   width: var(--sp-5);
   height: var(--sp-5);
-  margin-bottom: var(--sp-6);
-}
-.system .heading {
-  font-size: var(--t-4);
-  line-height: var(--l-4);
-  letter-spacing: var(--s-tracking);
-}
-.system p {
-  margin-top: var(--sp-1);
-  color: var(--s-soft);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-  text-wrap: pretty;
-}
-.system-files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: auto;
-  padding-top: var(--sp-5);
-}
-/* Solid on the white of a card. */
-.system .btn-quiet {
-  background-color: var(--s-stage);
-  box-shadow: none;
-}
-.systems-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2) var(--sp-6);
-  margin-top: var(--sp-5);
-  font-size: var(--t-2);
-  line-height: var(--l-2);
-}
-
-@media (max-width: 743px) {
-  .systems {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sp-3);
-  }
-  .system .os-glyph {
-    margin-bottom: var(--sp-4);
-  }
 }
