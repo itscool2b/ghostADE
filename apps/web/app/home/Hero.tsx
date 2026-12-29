@@ -1,9 +1,10 @@
 import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
 import catalog from "#release-catalog";
 import { ForSystem, type Platform } from "../platform";
-import { SectionLink } from "../ui";
+import { Arrow, SectionLink } from "../ui";
 import { Glyph } from "./Glyph";
 import { HeroGhost } from "./HeroGhost";
+import { AgentSymbol } from "./Sprite";
 
 /** A plain glyph for the visitor's system, drawn on the pill beside its name. Decorative. */
 export function SystemGlyph({ platform }: { platform: Platform }) {
@@ -67,9 +68,7 @@ function AgentLink({ id }: { id: AgentBrandId }) {
       data-brand={id}
       onClick={() => document.getElementById(`pick-${id}`)?.click()}
     >
-      <svg className="agent-symbol" data-brand={id} aria-hidden="true" width="30" height="30">
-        <use href={`#agent-logo-${id}`} />
-      </svg>
+      <AgentSymbol id={id} />
       {AGENT_BRANDS[id].name}
     </SectionLink>
   );
@@ -112,6 +111,10 @@ export function Hero() {
           <AgentLink key={id} id={id} />
         ))}
       </div>
+      <SectionLink className="hero-next" href="#subscriptions">
+        <span className="sr-only">Explore the feature keyboard</span>
+        <Arrow direction="down" />
+      </SectionLink>
     </section>
   );
 }

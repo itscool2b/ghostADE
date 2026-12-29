@@ -24,6 +24,22 @@ export const AGENTS: readonly AgentBrandId[] = AGENT_BRAND_IDS.filter((id) => id
 
 const symbolId = (agent: string) => `agent-logo-${agent}`;
 
+/** A bare mark beside the agent name, on the site's white ground. */
+export function AgentSymbol({ id }: { id: AgentBrandId }) {
+  return (
+    <svg
+      className="agent-symbol"
+      data-brand={id}
+      width="24"
+      height="24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <use href={`#${symbolId(id)}`} />
+    </svg>
+  );
+}
+
 /**
  * Each agent's own mark, defined once for the whole page. The home page shows the marks dozens of
  * times; drawing every copy inline made the HTML four times heavier (one mark is 50 KB of paths).

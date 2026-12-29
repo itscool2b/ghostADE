@@ -1,8 +1,9 @@
-import { AGENT_BRANDS, type AgentBrandId } from "@ghost/ui";
+import { AGENT_BRANDS } from "@ghost/ui";
 import { Fragment, useRef } from "react";
 import { useScrollEntrance } from "../motion";
 import { keys } from "./Chapters";
 import { Glyph } from "./Glyph";
+import { AgentSymbol } from "./Sprite";
 
 /** Different continuations of one plan. Only the recipient's turn changes. */
 const TURNS = {
@@ -73,21 +74,6 @@ const TURNS = {
 
 const AGENTS = Object.keys(TURNS) as (keyof typeof TURNS)[];
 
-function Mark({ id }: { id: AgentBrandId }) {
-  return (
-    <svg
-      className="agent-symbol"
-      data-brand={id}
-      width="24"
-      height="24"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <use href={`#agent-logo-${id}`} />
-    </svg>
-  );
-}
-
 function Handoff({ id }: { id: keyof typeof TURNS }) {
   const from = id === "codex" ? "claude-code" : "codex";
   const source = AGENT_BRANDS[from].name;
@@ -98,7 +84,7 @@ function Handoff({ id }: { id: keyof typeof TURNS }) {
       <div className="handoff-plan" aria-hidden="true">
         <strong>Command menu</strong>
         <span>
-          <Mark id={from} /> {source}’s plan
+          <AgentSymbol id={from} /> {source}’s plan
         </span>
         <ul>
           <li data-active={turn.task === "shortcut" || undefined}>
@@ -115,13 +101,14 @@ function Handoff({ id }: { id: keyof typeof TURNS }) {
       <div className="handoff-chat" data-brand={id} aria-hidden="true">
         <div className="handoff-context">
           <Glyph name="panel" />
-          <Mark id={from} /> {source} <Glyph name="right" /> <Mark id={id} /> {recipient}
+          <AgentSymbol id={from} /> {source} <Glyph name="right" /> <AgentSymbol id={id} />{" "}
+          {recipient}
           <Glyph name="compose" />
         </div>
         <p className="handoff-ask">{turn.ask}</p>
         <div className="handoff-answer">
           <strong>
-            <Mark id={id} /> {recipient}
+            <AgentSymbol id={id} /> {recipient}
           </strong>
           <p>{turn.answer}</p>
           <div className="handoff-diff">
@@ -181,7 +168,7 @@ export function Agents() {
                 aria-describedby={`agent-${id}`}
               />
               <span className="name-mark">
-                <Mark id={id} />
+                <AgentSymbol id={id} />
               </span>
               {AGENT_BRANDS[id].name}
               <Glyph name="check" />

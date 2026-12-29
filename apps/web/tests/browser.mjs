@@ -185,7 +185,7 @@ async function checkOpening(page) {
     const brands = rect(".hero-brands");
     const heading = document.querySelector(".hero-title");
     const wide = matchMedia("(min-width:860px)").matches;
-    const landscape = matchMedia("(max-height:510px) and (min-width:600px)").matches;
+    const landscape = matchMedia("(max-height:510px) and (min-width:540px)").matches;
     return {
       lines: Math.round(title.height / parseFloat(getComputedStyle(heading).lineHeight)),
       clear: wide
@@ -218,7 +218,10 @@ async function agentMarks(page) {
       const id = await link.getAttribute("data-brand");
       const mark = await link.locator("svg").screenshot();
       const ink = await sharp(mark).greyscale().raw().toBuffer();
-      assert.ok(ink.some((pixel) => pixel < 160), `${id} has visible ink on ${state}`);
+      assert.ok(
+        ink.some((pixel) => pixel < 160),
+        `${id} has visible ink on ${state}`,
+      );
     }
   }
 }
@@ -390,6 +393,15 @@ async function checkBar(page) {
   const main = page.getByRole("navigation", { name: "Main" });
   assert.deepEqual(await main.locator(":scope > a").allTextContents(), ["Features", "Changelog"]);
   const product = main.locator("summary").first();
+  for (const [key, link] of [
+    ["ArrowDown", "Ecosystem"],
+    ["ArrowUp", "Plugins and MCP"],
+  ]) {
+    await product.press(key);
+    assert.equal(await main.locator("a:focus").textContent(), link);
+    await page.keyboard.press("Escape");
+    assert.ok(await product.evaluate((el) => el.matches(":focus")));
+  }
   await product.press("Enter");
   assert.equal(await main.locator(".nav-group[open] a").count(), 16);
   assert.equal(await ground(page), `${PAGE} 1`, "an open menu has the page's white behind it");
@@ -569,6 +581,7 @@ const artifacts = fileURLToPath(new URL("../../../target/web-checks/", import.me
 async function singlePage(page) {
   const main = await page.locator("main").elementHandle();
   for (const [link, hash] of [
+    [".hero-next", "subscriptions"],
     [".hero-actions .btn-quiet", "tour"],
     [".hero-actions .btn-primary", "download"],
     [".hero-news", "changelog"],
@@ -751,6 +764,19 @@ async function still({ open, base, name }) {
   await checkOpening(page);
   await agentMarks(page);
   await checkBar(page);
+  // A tall screen used to expose the top of the animated keyboard before the first scroll.
+  await toTop(page);
+  for (const [width, height] of [
+    [1773, 1272],
+    [3840, 2160],
+    [568, 320],
+    [320, 568],
+  ]) {
+    await resize(page, width, height);
+    await checkOpening(page);
+    const edge = await page.locator("#subscriptions").boundingBox();
+    assert.equal(Math.round(edge.y), height, `the opening fills ${width} by ${height}`);
+  }
   // The desktop links must clear both actions from the first desktop width.
   for (const width of [881, 920, 1024, 1132, 1280, 1440]) {
     await resize(page, width, 1000);
