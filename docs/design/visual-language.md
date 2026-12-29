@@ -9,7 +9,7 @@ This file is the authority for how Ghost looks: the desktop app, the website, th
 
 ## The look in short
 
-1. The brand is one flat, light blue ghost. It is alive, and it is never shaded, recoloured or made 3D.
+1. The brand is one flat, light blue ghost in a navy cap, worn backwards. It is alive, and it is never shaded, recoloured or made 3D.
 2. White is white and dark is near black, with plain greys between them. No grey has a tint.
 3. Ink speaks and ink acts: words, the button that acts, and a switch or a tick that is on are ink. What is chosen is a soft grey. The ghost's blue is for the ghost, Send, links, focus, progress and the dot of what needs you.
 4. One typeface, Timeless Sans. Code and machine text are Geist Mono.
@@ -24,6 +24,7 @@ Each holds until a newer one replaces it. All dates are 2026, newest first.
 
 | The look | |
 | --- | --- |
+| 29 December | The picture the owner chose is the logo, everywhere: the ghost in a navy cap worn backwards, with white eyes. |
 | 29 December | What is chosen is a soft grey and what is on is ink. The blue stays on the ghost, Send, links, focus, progress and the dot of what needs you. |
 | 29 December | Five corners, two shadows, one hairline. A fill or a hairline, never both. |
 | 29 December | Line drawings draw themselves once and then stand still. |
@@ -100,27 +101,28 @@ Ghost is the design system and its two looks, Ghost Light and Ghost Dark (saved 
 
 ### The mark
 
-`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the outline, the two slanted eyes cut out of it, a second pair for 24px and under (a little larger and twice as far apart, so they stay two), and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The owner's sheet it was traced from is [brand/logo-sheet.png](brand/logo-sheet.png).
+`packages/ui/src/graphite/logoPaths.ts` is the mark's one source: the ghost, its two upright eyes, the cap it wears backwards, a second pair of eyes for 24px and under (a little larger and further apart, so they stay two), the same ghost drawn for one colour, and the outline of the words "Ghost ADE". `Logo`, `Wordmark`, the app icons, the favicons, the link cards, the tray and the iPhone's marks are drawn or generated from it. The ghost was traced from the picture the owner chose, [brand/ghost-given.png](brand/ghost-given.png), and the words from the sheet before it, [brand/logo-sheet.png](brand/logo-sheet.png).
 
-- The ghost is `#8cc3ff` on every ground and in both looks (`--g-ghost`). `tone="ink"` is for the few places the system draws in one colour: the menu bar and high contrast.
-- Its eyes are holes. What is behind the ghost shows through them.
-- It is a little wider than tall (1092 by 1000). `size` is its width.
-- The name is an outline too, never typed: the ghost before the words, 1.93 times as wide as the type is high, or over them at 2.97 times (`stacked`), as the sheet sets them (`LOCKUP`). These two lockups are the only ones. Which file is for what outside the code is in [brand/](brand).
+- The ghost is `#90d5fd` (`--g-ghost`) and its eyes are white (`--g-ghost-eyes`), on every ground and in both looks.
+- Its cap is navy: `#243a5e` on light, and on dark the same hue a step lighter, `#3a5d97`, which is as far from near black as a sign has to be (3:1; `--g-ghost-cap`). The brim's underside and the button on top are deeper than the cap (`--g-ghost-under`). The ghost never takes the cap off and never turns it round: it belongs to it in every pose, flight and trick (`ghostCap.ts`).
+- Where there is one colour the ghost has a drawing of its own (`tone="ink"`, `LOGO_INK_PATH`): its eyes are open and its cap is set off by a gap. That is the Mac's menu bar, icons somebody has tinted or clear, and the iPhone's Lock Screen and tinted widgets. High contrast draws the same from the styles, with `--g-ghost-ground` for a ground that is not the page's.
+- It is a little wider than tall (1145 by 1000). `size` is its width.
+- The name is an outline too, never typed: the ghost before the words, 2.02 times as wide as the type is high, or over them at 3.11 times (`stacked`), its body as large as the sheet sets it (`LOCKUP`). These two lockups are the only ones. Which file is for what outside the code is in [brand/](brand).
 - Every icon is the ghost on a white tile, `#ffffff` (the owner, 27 December 2026: "make the iOS app icon the white background one. Use that same white background icon for the favicon and for every other icon too"): the app's on Windows, macOS and Linux, the iPhone's, in light and in dark, the tray's, the favicons, the home-screen icons and the account's picture. A large tile has the sheet's hairline, `#e3e5eb`, so that it has an edge on white; a small one has none. Only what a system draws in one colour has no tile: the Mac's menu bar, and icons somebody has tinted or clear. The tray's dot is ink while agents work and orange when one needs you, in a ring of the tile's white. An icon is drawn for its size, never shrunk from a larger one: on a tile up to 48px the ghost stands on whole pixels, with eyes set for that size (`packages/ui/scripts/icon.mts`).
-- A Mac also gets the icon in layers (`icons/Ghost.icon`). Since version 26 macOS lights an icon that is one picture: it shades the ghost from its head down, and sets the icon in a grey frame wherever it is small. The layers say that the ghost takes no light, so it is flat there too. The iPhone's icon is made the same way (`AppIcon.icon`), for iOS does the same.
-- Never shade it, light it, give it an outline, another colour, a texture or a glow.
+- A Mac also gets the icon in layers (`icons/Ghost.icon`). Since version 26 macOS lights an icon that is one picture: it shades the ghost from its head down, and sets the icon in a grey frame wherever it is small. The layers say that the ghost takes no light, so it is flat there too. In a tinted or clear icon a layer has only one colour, so one layer is the ghost in its colours and another the drawing for one colour, and each shows where the other is hidden. The iPhone's icon is made the same way (`AppIcon.icon`), for iOS does the same.
+- Never shade it, light it, give it an outline, another colour, a texture or a glow, and never draw it without its cap.
 
 ### The living ghost
 
-`Ghost` (`packages/ui/src/graphite/Ghost.tsx`) is the one living ghost, in the app and on the site. At rest it is exactly the logo. It floats, the hem of its sheet ripples, it blinks, glances about and looks at the pointer. Carried, it leans and streams behind itself; set down, it gives a little.
+`Ghost` (`packages/ui/src/graphite/Ghost.tsx`) is the one living ghost, in the app and on the site. At rest it is exactly the logo. It floats, the hem of its sheet ripples under a cap that sits still, it blinks, glances about and looks at the pointer. Carried, it leans and streams behind itself; set down, it gives a little.
 
-- Its tricks are few and mean something: a small **cheer** when work is finished, the **twirl** (twice round in a ribbon of its own, throwing off stars), and **vanish** and **appear**, a pop in a burst of stars. The ribbon and half of the stars are the deeper blue, `--g-accent-line`, as flat as the ghost.
+- Its tricks are few and mean something: a small **cheer** when work is finished, the **twirl** (twice round in a ribbon of its own, throwing off stars, its cap going round with it), and **vanish** and **appear**, a pop in a burst of stars. The ribbon and half of the stars are the deeper blue, `--g-accent-line`, as flat as the ghost.
 - In the app it lives on the start screen and New chat, at the foot of the sidebar (where it cheers when an agent finishes in a chat nobody is looking at), beside Settings and in About, in setup, the tour and What's new, on the page where an agent is connected, on the error screen, and at home in the drawings of empty pages.
 - Never in the message box, a transcript, a row, a control or a list. It is not a loader (that is the pixel loader) and not an agent.
 - It is decoration: the words beside it say what is so, and screen readers pass it by. The start screen, where it stands alone, is named "Ghost".
-- It flies along one shallow arc (`ghostFlight.ts`): a short way takes less time, and it looks where it is going. One driver (`ghostFlier.ts`) stands it in a layer over the page and flies it to wherever it is wanted next. Its trail in the tour comes out from behind its body in one curve, and is left out where its eyes are: they are holes, and it stays one flat blue.
+- It flies along one shallow arc (`ghostFlight.ts`): a short way takes less time, and it looks where it is going. One driver (`ghostFlier.ts`) stands it in a layer over the page and flies it to wherever it is wanted next. Its trail in the tour comes out from behind its body in one curve, in the same flat blue.
 - `calm` is for one that is always in view: it only looks and blinks, and holds still for 0.4 s after a press or a key, so what was asked for goes first. `still` is the logo standing still.
-- All ghosts share one frame clock. They stop off screen and in a hidden window. Where the window is painted by the processor they only look and blink. A living ghost stands in a plain box, never directly in a flex or grid container: there each of its frames lays out the whole page. Under reduced motion the ghost is the logo, and a trick is over the moment it is asked for.
+- All ghosts share one frame clock. They stop off screen and in a hidden window. Where the window is painted by the processor they only look and blink. A living ghost stands in a plain box, never directly in a flex or grid container: there each of its frames lays out the whole page. Under reduced motion the ghost is the logo, its eyes shut where it sleeps, and a trick is over the moment it is asked for.
 - `GhostLine` is the ghost as one line that draws itself, for an arrival.
 
 ### Drawings
@@ -138,19 +140,19 @@ Ghost is white, near black, plain greys and one blue. Values are in `tokens.css`
 | Window, pane, raised | `--g-window`, `--g-glass-layer`, `--g-glass-pop` | `#ffffff` | `#090909`, `#101010`, `#1a1a1a` | the ground, the solid panes, and menus, dialogs, toasts and the message box |
 | Words | `--g-fg-1` to `-4` | `#0d0d0d` `#454545` `#666666` `#a3a3a3` | `#f3f3f3` `#b0b0b0` `#969696` `#636363` | what is said, what goes with it, what explains it, and what is off (never words to be read) |
 | What acts, and what is on | `--g-primary` with `--g-on-light` | ink | off-white | the one filled button of a view, a switch that is on, a ticked box, a chosen radio |
-| The mark | `--g-ghost` | `#8cc3ff` | `#8cc3ff` | the ghost |
-| Send | `--g-accent` with `--g-on-accent` | `#8cc3ff`, ink on it | the same | Send in every message box, and nothing else |
-| Thin blue | `--g-accent-line` | `#146ef5` | `#8cc3ff` | a meter, a travelling line, the dot of what is live or needs you, the caret, a thin rule |
+| The mark | `--g-ghost`, `--g-ghost-cap` | `#90d5fd`, `#243a5e` | `#90d5fd`, `#3a5d97` | the ghost and its cap, and nothing else is navy |
+| Send | `--g-accent` with `--g-on-accent` | `#90d5fd`, ink on it | the same | Send in every message box, and nothing else |
+| Thin blue | `--g-accent-line` | `#146ef5` | `#90d5fd` | a meter, a travelling line, the dot of what is live or needs you, the caret, a thin rule |
 | Chosen | `--g-chosen`, `--g-chosen-rim` | black at 6%, ink | white at 9%, off-white | the open chat, the open tab, a chosen segment or option; the rim is the edge of a choice shown as a card or a picture |
-| Blue words | `--g-volt` | `#0f5bd6` | `#8cc3ff` | links, and the words for what needs you |
-| Focus, selected text | `--g-focus`, `--g-selection` | `#146ef5`, `#bfdfff` | `#8cc3ff`, `#203a5a` | the ring, the selection |
+| Blue words | `--g-volt` | `#0f5bd6` | `#90d5fd` | links, and the words for what needs you |
+| Focus, selected text | `--g-focus`, `--g-selection` | `#146ef5`, `#c2e8fe` | `#90d5fd`, `#203a5a` | the ring, the selection |
 | Good, wrong, look | `--g-green`, `--g-red`, `--g-warning` | `#0f6b3a` `#b3231f` `#8a4a00` | `#5fd598` `#fd7772` `#e7cc76` | the words of a state and of a diff, and nothing else |
 | The same without words | `--g-green-line`, `--g-red-line`, `--g-warning-line` | `#0f9548` `#e0322c` `#c26a00` | the same as the words | a dot, a bar, a tick: the words' deep colours look brown at that size |
 
-- **The blue never goes** on the button that acts, on what is chosen or on, on body text or headings, on a card, a pane or a menu, on an icon at rest, or on any large area of the app. On white, `#8cc3ff` is a fill with ink on it: it measures 1.85:1, so it is never a word, a thin line or the only sign of a state there. `--g-accent-line` and `--g-volt` are for those.
+- **The blue never goes** on the button that acts, on what is chosen or on, on body text or headings, on a card, a pane or a menu, on an icon at rest, or on any large area of the app. On white, `#90d5fd` is a fill with ink on it: it measures 1.6:1, so it is never a word, a thin line or the only sign of a state there. `--g-accent-line` and `--g-volt` are for those.
 - **Fills and edges are pure black or pure white at set strengths**, so every grey is plain. A card is 2.5% in light and 3% in dark, a control at rest 4.5 and 5.5, one under the hand 7 and 9, one pressed 10 and 14. The hairline is 7 and 7.5, and the stronger one round a field 12 and 13. The style gate and `check-look.mjs` refuse a grey with a tint.
 - **Colour means something.** A state is a flat dot and a word. A chip and a label are grey, and only their word or their dot has the colour. An agent's colour is on its own mark, small.
-- **Contrast.** The first three texts keep 4.5:1 on every layer of both looks, and the tests hold it. Ink on the ghost's blue is 10.5:1, white on `#146ef5` 4.6:1.
+- **Contrast.** The first three texts keep 4.5:1 on every layer of both looks, and the tests hold it. Ink on the ghost's blue is 12.1:1, white on `#146ef5` 4.6:1.
 
 ### Light and dark
 
@@ -279,7 +281,7 @@ No surface blurs what is behind it. No box larger than 40% of the window casts a
 
 Two looks, and no other theme (the owner, 28 December 2026: "delete every theme except dark mode and light mode of just ghost"). Both stand in `packages/ui/src/graphite/tokens.css`. `tokens.ts`, the native window's `native_colors.rs` and the iPhone's palettes (`apps/ios/scripts/write-palettes.mts`) take their values from there, and the tests fail when one drifts or a contrast is missed.
 
-- A look changes colour only, never type, space, shape or motion. The ghost is its own blue in both.
+- A look changes colour only, never type, space, shape or motion. The ghost is its own blue in both, and its cap a step lighter in dark.
 - **White first.** A new profile opens in Ghost Light, on a computer that is dark too, and the window never shows dark on the way there. What a profile has chosen stays.
 - **Whoever wore another theme** has Ghost Light or Ghost Dark, as that theme was light or dark. The name it is saved under is `aura`. Any other name in a settings file reads as `aura` and keeps its light or dark, and a file from before there was that choice goes on following the computer. Never set such a file aside.
 - A desktop goes on sending `theme: "aura"` to phones: the apps and pages from before drop a look without a name.
@@ -425,7 +427,7 @@ Follow [Vercel](https://vercel.com/) first for the opening, spacing, controls an
 - **Glass is for navigation, content is solid.** The tab bar, the toolbars, the message box, the strip that says what works or waits and floating buttons are Liquid Glass. Rows, cards, the transcript, code and diffs are on Ghost's own solid layers. A card is a fill with nothing round it, as on the desktop. The desktop's rule against translucency does not reach the app's chrome; leave it.
 - **The look is the computer's**, light or dark, from palettes generated out of `tokens.css`, never copied by hand. The app is white until a computer has said otherwise. A phone can be given a look of its own in the app's Settings, and keeps it.
 - **What acts is ink**, one filled button to a view, and Send is the accent, as on the desktop. What was sent is the same step of grey. Status is a dot and the remote page's words, in ink.
-- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The ghost lives at the welcome, the lock, pairing, a computer that is away and the end of Settings. On the widgets it stands in its own blue, asleep while nothing works and nothing asks. The launch screen is Ghost's own window in each appearance.
+- **The mark, the drawings and the type are the desktop's**, generated from the same sources: the living ghost (`LivingGhost`), held step for step to what the desktop's does; the drawings, whose lines draw themselves once and then stand, with the ghost at home in them; and Timeless Sans and Geist Mono with Dynamic Type. The ghost lives at the welcome, the lock, pairing, a computer that is away and the end of Settings. On the widgets it stands in its own colours, asleep while nothing works and nothing asks, and where a widget has one colour it is the drawing made for one. The launch screen is Ghost's own window in each appearance.
 - **Large text** follows Dynamic Type to the accessibility sizes. A sheet's words scroll over its buttons rather than being cut.
 - **Motion** is iOS's own springs, a zoom from a row into its chat, numbers that roll, and haptics only where something happened. Reduce Motion stills it, and Reduce Transparency makes the glass solid.
 

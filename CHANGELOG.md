@@ -12,6 +12,8 @@ checks the format, and with `--dates` checks each day against the time GitHub sa
 
 ## 2026-12-29
 
+- The ghost wears a cap now. It is Ghost's new logo, everywhere: in the app, on the icon, in the tray and on your phone, in light and dark. The app's light blue is a little lighter, to match. ([#314](https://github.com/itscool2b/ghostADE/pull/314))
+
 - Ghost has one clean look, in light and dark. Every other theme is gone. You keep light or dark, and new installs start in light. Ghost no longer says the database is busy. It always closes, restarts and updates when you ask, even with an agent's dev server running, and names what it waits for. If it ever hangs, a log on your computer helps find out why. Debug bundles name the right version. Dictation keeps your words whatever the chat does. Terminals no longer blink or resize. Drawings stand still, long chats run smoother, and selected text is easy to see. The iPhone app and remote page match. ([#312](https://github.com/itscool2b/ghostADE/pull/312))
 
 ## 2026-12-28
