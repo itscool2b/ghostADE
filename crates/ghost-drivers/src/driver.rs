@@ -120,6 +120,10 @@ pub struct NativeStartOptions {
     /// Explicitly enable the native SDK's file checkpointing.
     #[serde(skip_serializing_if = "is_false")]
     pub file_checkpointing: bool,
+    /// The agent reads and changes nothing: the start of a side chat (`asker`). A connection that
+    /// cannot hold its agent to that refuses the start.
+    #[serde(skip_serializing_if = "is_false")]
+    pub read_only: bool,
 }
 
 fn is_false(value: &bool) -> bool {

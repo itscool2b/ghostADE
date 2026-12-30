@@ -1,5 +1,6 @@
 //! Native Claude Code driver and protocol mapping.
 
+mod asker;
 mod rules;
 mod session;
 mod tasks;
@@ -8,6 +9,8 @@ pub mod wire;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::{asker::silence_is_a_no, setup as test_setup};
 
 use crate::driver::{AgentDriver, DriverContext, DriverExit};
 use futures::{FutureExt, future::BoxFuture};

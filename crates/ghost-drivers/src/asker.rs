@@ -1,0 +1,238 @@
+//! The start of an asker: the agent of a side chat, which reads and changes nothing
+//! (docs/side-chat.md).
+//!
+//! Every connection that can hold its agent to that has a lock of its own, made of the agent's own
+//! switches, and every one is closed until proven: the agent must say of itself that it has the lock
+//! and nothing more before anything it answers is taken in, and silence is a no. What the locks have
+//! in common is here: which connections have one, what the start of an asker must never hold, and how
+//! one that broke is stopped. A start that is not an asker's, or on a connection without a lock,
+//! fails before a process exists, so a slip above this layer costs a question and never a file.
+
+use crate::driver::{DriverError, DriverExit, SessionSetup};
+use ghost_process::ShutdownPlan;
+use ghost_protocol::{Autonomy, DriverKind, ErrorKind};
+use std::time::Duration;
+
+/// Whether Ghost can hold this connection's agent to reading: only where its driver enforces a
+/// lock (the table test below proves each). A new connection does not compile until somebody
+/// decides.
+pub fn can_ask(kind: DriverKind) -> bool {
+    match kind {
+        // The demo agent only tells stories. An asker of it leaves the ones with tools out.
+        DriverKind::Claude | DriverKind::Mock => true,
+        DriverKind::Acp | DriverKind::Codex | DriverKind::Headless | DriverKind::Pi => false,
+    }
+}
+
+/// The first thing every driver does with a start. One that is no asker's passes. An asker's is
+/// looked through, and refused on a connection without a lock.
+pub(crate) fn admit(kind: DriverKind, setup: &SessionSetup) -> Result<(), DriverExit> {
+    if !setup.native_start.read_only {
+        return Ok(());
+    }
+    if !can_ask(kind) {
+        return Err(DriverExit::StartFailed(error(
+            "This agent cannot be kept from changing files, so it may not answer in a side chat. Choose another agent for it.",
+        )));
+    }
+    check(setup).map_err(DriverExit::StartFailed)
+}
+
+/// What an asker is told when what its agent says of itself is not the lock.
+pub(crate) fn broken(agent: &str, fault: &str) -> DriverError {
+    DriverError {
+        kind: ErrorKind::AgentError,
+        message: format!(
+            "{agent} did not keep to reading: {fault}. Ghost stopped it. Update {agent}, or choose another agent for this side chat."
+        ),
+        detail: None,
+    }
+}
+
+/// How such an agent is stopped: at once. The usual stop leaves it five seconds.
+pub(crate) const STOP_NOW: ShutdownPlan = ShutdownPlan {
+    stdin_eof_grace: Duration::ZERO,
+    sigterm_grace: Duration::ZERO,
+    kill_confirm: Duration::from_secs(2),
+};
+
+/// What an asker is refused while it runs: another access level, a workflow, a rewind.
+pub(crate) const READS_ONLY: &str = "A side chat can read and nothing else.";
+
+fn error(message: &str) -> DriverError {
+    DriverError {
+        kind: ErrorKind::ProtocolError,
+        message: message.into(),
+        detail: None,
+    }
+}
+
+/// Why this start is not an asker's, if it asks for anything an asker must not have.
+fn check(setup: &SessionSetup) -> Result<(), DriverError> {
+    let start = &setup.native_start;
+    if setup.autonomy != Autonomy::Ask
+        || setup.desired.contains_key(crate::controls::ACCESS)
+        || setup.desired.contains_key(crate::controls::WORKFLOW)
+    {
+        return Err(error("A side chat has no access level and no workflow."));
+    }
+    // The chat it asks about is copied, never continued: an asker that opened that very session
+    // would write its questions into it.
+    if setup.resume.is_some() && !start.fork {
+        return Err(error("A side chat never continues the chat it asks about."));
+    }
+    if start.resume_at.is_some() || start.file_checkpointing {
+        return Err(error("A side chat keeps no checkpoints."));
+    }
+    if setup
+        .mcp_servers
+        .iter()
+        .any(|server| !crate::mcp::managed_files(server))
+    {
+        return Err(error("A side chat starts without any other tools."));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::driver::{
+        AgentSpawner, DriverContext, DriverFactory, NativeStartOptions, event_channel,
+    };
+    use crate::factory::StandardDriverFactory;
+    use futures::future::BoxFuture;
+    use ghost_process::{SpawnError, SpawnSpec, SpawnedProcess};
+    use ghost_protocol::session::ConfigValue;
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+
+    /// For a start that must fail before there is a process.
+    struct NoProcess;
+
+    impl AgentSpawner for NoProcess {
+        fn spawn(&self, _: SpawnSpec) -> BoxFuture<'static, Result<SpawnedProcess, SpawnError>> {
+            panic!("a process was started")
+        }
+    }
+
+    fn asker() -> SessionSetup {
+        let mut setup = crate::claude::test_setup();
+        setup.native_start = NativeStartOptions {
+            read_only: true,
+            ..Default::default()
+        };
+        setup
+    }
+
+    #[test]
+    fn an_asker_starts_with_nothing_but_its_reading() {
+        assert!(check(&asker()).is_ok());
+        let mut forked = asker();
+        forked.resume = Some("019a0000-0000-7000-8000-000000000009".into());
+        forked.native_start.fork = true;
+        assert!(check(&forked).is_ok());
+        let mut reads = asker();
+        reads.mcp_servers = vec![crate::mcp::tests::files()];
+        assert!(check(&reads).is_ok());
+    }
+
+    #[test]
+    fn whatever_an_asker_must_not_have_fails_its_start() {
+        type Slip = fn(&mut SessionSetup);
+        let slips: [(&str, Slip); 9] = [
+            ("full access", |s| s.autonomy = Autonomy::FullAuto),
+            ("edits", |s| s.autonomy = Autonomy::AutoEdit),
+            ("an access choice", |s| {
+                s.desired.insert(
+                    crate::controls::ACCESS.into(),
+                    ConfigValue::Choice {
+                        value: "acceptEdits".into(),
+                    },
+                );
+            }),
+            ("a workflow", |s| {
+                s.desired.insert(
+                    crate::controls::WORKFLOW.into(),
+                    ConfigValue::Choice {
+                        value: "execute".into(),
+                    },
+                );
+            }),
+            ("the chat's own session", |s| {
+                s.resume = Some("019a0000-0000-7000-8000-000000000009".into());
+            }),
+            ("an earlier point", |s| {
+                s.resume = Some("019a0000-0000-7000-8000-000000000009".into());
+                s.native_start.fork = true;
+                s.native_start.resume_at = Some("019a0000-0000-7000-8000-000000000008".into());
+            }),
+            ("checkpoints", |s| s.native_start.file_checkpointing = true),
+            ("another server", |s| {
+                s.mcp_servers = vec![crate::mcp::tests::server()];
+            }),
+            ("another server beside its own", |s| {
+                s.mcp_servers = vec![crate::mcp::tests::files(), crate::mcp::tests::server()];
+            }),
+        ];
+        for (name, slip) in slips {
+            let mut setup = asker();
+            slip(&mut setup);
+            assert!(check(&setup).is_err(), "{name}");
+        }
+    }
+
+    /// Every connection there is. A new one does not compile here either.
+    const EVERY: [DriverKind; 6] = {
+        use DriverKind::{Acp, Claude, Codex, Headless, Mock, Pi};
+        match Acp {
+            Acp | Claude | Codex | Headless | Mock | Pi => [Acp, Claude, Codex, Headless, Mock, Pi],
+        }
+    };
+
+    async fn started(kind: DriverKind, setup: SessionSetup) -> DriverExit {
+        let (_tx, commands) = mpsc::unbounded_channel();
+        let (events, _rx) = event_channel();
+        StandardDriverFactory
+            .create(kind)
+            .run(DriverContext {
+                commands,
+                events,
+                spawner: Arc::new(NoProcess),
+                setup,
+            })
+            .await
+    }
+
+    /// The rule for every connection: started as an asker's it is proven to hold the lock, or it
+    /// refuses before a process exists. Nothing in between.
+    #[tokio::test(start_paused = true)]
+    async fn every_connection_holds_the_lock_or_refuses() {
+        for kind in EVERY {
+            if can_ask(kind) {
+                match kind {
+                    DriverKind::Claude => crate::claude::silence_is_a_no().await,
+                    DriverKind::Mock => crate::mock_driver::an_asker_only_talks().await,
+                    kind => panic!("{kind:?} may answer, and nothing here proves its lock"),
+                }
+                // Whatever its lock, it is never started with more than an asker may have.
+                let mut loose = asker();
+                loose.autonomy = Autonomy::FullAuto;
+                assert!(
+                    matches!(started(kind, loose).await, DriverExit::StartFailed(_)),
+                    "{kind:?}"
+                );
+                continue;
+            }
+            let mut setup = asker();
+            if kind == DriverKind::Headless {
+                setup.dialect = "grok-stream".into();
+            }
+            let exit = started(kind, setup).await;
+            let DriverExit::StartFailed(error) = exit else {
+                panic!("{kind:?}: {exit:?}");
+            };
+            assert!(error.message.contains("may not answer"), "{kind:?}");
+        }
+    }
+}

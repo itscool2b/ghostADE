@@ -29,6 +29,13 @@ pub fn managed_project(server: &ResolvedMcpServer) -> bool {
     server.definition.id == "aura-project"
         && server.definition.name.replace('-', "_") == "ghost_project"
 }
+/// Ghost's reading server: a side chat's files where its agent has no reading tool that is not a
+/// shell (docs/side-chat.md). It is the only server an asker may have, and nobody else gets it.
+pub fn managed_files(server: &ResolvedMcpServer) -> bool {
+    server.definition.id == "ghost-files" && server.definition.name == FILES
+}
+/// The reading server's name, which Codex puts before its tools' names.
+pub const FILES: &str = "ghost_files";
 /// One of Ghost's own optional servers: left out, not failed, where a connection cannot load it.
 pub fn managed(server: &ResolvedMcpServer) -> bool {
     managed_memory(server)
@@ -234,6 +241,18 @@ pub(crate) mod tests {
     use super::*;
     use ghost_protocol::mcp::*;
     use std::collections::BTreeMap;
+    /// The reading server an asker may have.
+    pub(crate) fn files() -> ResolvedMcpServer {
+        let mut server = server();
+        server.definition.id = "ghost-files".into();
+        server.definition.name = FILES.into();
+        server.definition.transport = McpTransport::Stdio {
+            command: "/bin/ghost".into(),
+            args: vec!["--ghost-files-helper".into(), "--mcp".into()],
+        };
+        server.credentials.headers.clear();
+        server
+    }
     pub(crate) fn server() -> ResolvedMcpServer {
         ResolvedMcpServer {
             definition: McpDefinition {

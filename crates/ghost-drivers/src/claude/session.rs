@@ -345,11 +345,15 @@ pub(super) fn launch(setup: &SessionSetup, native_id: &str) -> ghost_process::La
     } else {
         mode(setup.autonomy)
     };
-    launch.args.extend([
-        "--permission-mode".into(),
-        initial.into(),
-        "--allow-dangerously-skip-permissions".into(),
-    ]);
+    if setup.native_start.read_only {
+        super::asker::lock(&mut launch);
+    } else {
+        launch.args.extend([
+            "--permission-mode".into(),
+            initial.into(),
+            "--allow-dangerously-skip-permissions".into(),
+        ]);
+    }
     launch.args.push(
         match &setup.resume {
             Some(id) => format!("--resume={id}"),
@@ -495,6 +499,9 @@ struct Session {
     commands_due: Option<Instant>,
     command_list: Option<Vec<ghost_protocol::SlashCommand>>,
     failure: Option<DriverError>,
+    /// An asker's lock (`asker`), and whether it broke: then the process is stopped at once.
+    lock: super::asker::Lock,
+    broken: bool,
     stopping: bool,
     usage: UsageInfo,
     telemetry_dirty: [bool; 2],
@@ -552,6 +559,11 @@ impl Session {
     }
     fn options(&mut self) {
         let mut options = translate::options(&self.init, &self.model, self.effort.as_deref());
+        // An asker has a model and a thinking level. There is no access to choose.
+        if self.setup.native_start.read_only {
+            self.outbox.push_back(DriverEvent::Options(options));
+            return;
+        }
         options.push(crate::controls::select(
             crate::controls::ACCESS,
             "Access",
@@ -718,13 +730,45 @@ impl Session {
                 if native != "plan" {
                     self.execution_mode = native.into();
                 }
-                if self.ready {
+                if self.ready && !self.setup.native_start.read_only {
                     self.options();
                     self.outbox
                         .push_back(DriverEvent::Autonomy(autonomy(self.setup.autonomy, native)));
                 }
             }
         }
+    }
+    /// Whether something an asker says may be taken in. What does not hold its lock ends the
+    /// session at once, with the reason.
+    fn admits(&mut self, frame: &Value) -> bool {
+        if self.broken {
+            return false;
+        }
+        match self.lock.says(frame) {
+            super::asker::Said::Take => true,
+            super::asker::Said::Leave => false,
+            super::asker::Said::Stop(fault) => {
+                self.break_lock(&fault);
+                false
+            }
+        }
+    }
+    fn break_lock(&mut self, fault: &str) {
+        let failure = crate::asker::broken("Claude Code", fault);
+        // A session that is not ready yet tells its failure by itself.
+        if self.ready {
+            self.outbox.push_back(DriverEvent::Event {
+                turn: self.turn.clone(),
+                event: GhostEvent::Error {
+                    kind: failure.kind,
+                    message: failure.message.clone(),
+                    detail: None,
+                    recoverable: false,
+                },
+            });
+        }
+        self.broken = true;
+        self.failure = Some(failure);
     }
     fn native_identity(&mut self, frame: &Value) -> bool {
         let actual = frame["session_id"]
@@ -823,10 +867,13 @@ impl Session {
         self.ready = true;
         self.outbox
             .push_back(DriverEvent::RunState { idle: self.idle });
-        self.outbox.push_back(DriverEvent::Autonomy(autonomy(
-            self.setup.autonomy,
-            &self.mode,
-        )));
+        let asks_only = self.setup.native_start.read_only;
+        if !asks_only {
+            self.outbox.push_back(DriverEvent::Autonomy(autonomy(
+                self.setup.autonomy,
+                &self.mode,
+            )));
+        }
         self.options();
         self.outbox
             .push_back(DriverEvent::Commands(translate::reduce_commands(
@@ -839,19 +886,23 @@ impl Session {
             capabilities: Capabilities {
                 images: true,
                 interrupt: true,
-                resume: true,
-                fork: true,
+                resume: !asks_only,
+                fork: !asks_only,
                 rewind: self.setup.native_start.file_checkpointing,
                 set_model: true,
                 set_effort: true,
-                permissions: true,
+                permissions: !asks_only,
                 usage: true,
                 limits: true,
-                slash_commands: true,
+                slash_commands: !asks_only,
                 add_dirs: true,
-                plan_edits: true,
-                plan_notes: true,
-                autonomy_levels: vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask],
+                plan_edits: !asks_only,
+                plan_notes: !asks_only,
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else {
+                    vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+                },
                 ..Default::default()
             },
             resumed: if self.setup.resume.is_some() && !self.setup.native_start.fork {
@@ -1152,6 +1203,11 @@ impl Session {
                     return;
                 }
                 let request = match (&*option_id, &value) {
+                    (crate::controls::WORKFLOW | crate::controls::ACCESS, _)
+                        if self.setup.native_start.read_only =>
+                    {
+                        Err(error(ErrorKind::ProtocolError, crate::asker::READS_ONLY))
+                    }
                     ("model", ConfigValue::Choice { value: model }) => {
                         Ok(json!({"subtype":"set_model","model":model}))
                     }
@@ -1201,6 +1257,13 @@ impl Session {
                 reply,
             } => {
                 if reply.is_closed() {
+                    return;
+                }
+                if self.setup.native_start.read_only {
+                    let _ = reply.send(Err(error(
+                        ErrorKind::ProtocolError,
+                        crate::asker::READS_ONLY,
+                    )));
                     return;
                 }
                 let deadline = arrived + self.setup.timings.request;
@@ -1403,6 +1466,21 @@ impl Session {
         }
     }
     fn approval(&mut self, id: String, request: Value) {
+        // Nobody is asked for an asker: a request is refused here, before it could be shown.
+        if self.setup.native_start.read_only {
+            if self.sink.is_closed() {
+                return;
+            }
+            if request["subtype"] == "elicitation" {
+                self.response(&id, json!({"action":"cancel"}));
+            } else {
+                self.response(
+                    &id,
+                    json!({"behavior":"deny","message":crate::asker::READS_ONLY}),
+                );
+            }
+            return;
+        }
         if request["subtype"] == "elicitation" {
             self.elicitation(id, &request);
             return;
@@ -1683,6 +1761,19 @@ impl Session {
                         }
                     }
                 }
+                if self.setup.native_start.read_only {
+                    // The mode came with the launch. Nothing changes it, and nothing asks to.
+                    if let Some(fault) = payload["current_permission_mode"]
+                        .as_str()
+                        .and_then(super::asker::mode_fault)
+                    {
+                        self.break_lock(&fault);
+                        return;
+                    }
+                    self.execution_mode = self.mode.clone();
+                    self.configure_effort();
+                    return;
+                }
                 let startup_mode = match self.startup_mode() {
                     Ok(mode) => mode,
                     Err(err) => {
@@ -1863,6 +1954,9 @@ impl Session {
         }
     }
     fn event(&mut self, frame: Value) {
+        if self.setup.native_start.read_only && !self.admits(&frame) {
+            return;
+        }
         let draining_transport_failure = self
             .failure
             .as_ref()
@@ -2226,6 +2320,9 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Claude, &setup) {
+        return refused;
+    }
     let native_id = match native_session_id(&setup) {
         Ok(id) => id,
         Err(error) => return DriverExit::StartFailed(error),
@@ -2285,6 +2382,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         commands_due: None,
         command_list: None,
         failure: None,
+        lock: super::asker::Lock::default(),
+        broken: false,
         stopping: false,
         questions: BTreeMap::new(),
         elicitations: BTreeMap::new(),
@@ -2320,7 +2419,12 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let mut drain_since: Option<Instant> = None;
     loop {
         if s.failure.is_some() && closing.is_none() && shutdown.is_none() && !process_done {
-            closing = Some((Instant::now(), ShutdownPlan::STANDARD));
+            let plan = if s.broken {
+                crate::asker::STOP_NOW
+            } else {
+                ShutdownPlan::STANDARD
+            };
+            closing = Some((Instant::now(), plan));
         }
         if let Some((due, plan)) = closing
             && (Instant::now() >= due || s.idle)
