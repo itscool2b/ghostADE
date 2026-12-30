@@ -4,6 +4,7 @@ use crate::{error::AppError, state::AppState};
 use ghost_core::extensions::{ExtensionLink, ExtensionLinks, ExtensionParts, Extensions};
 use ghost_protocol::extensions::*;
 use ghost_remote::{BoxFuture, Service};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -11,14 +12,38 @@ use std::{
 };
 use tauri::{Emitter, Manager, State};
 
+// A profile can be reopened while an old program is still shutting down. The
+// profile keeps its bot id, but its new link must survive the old owner's Drop.
+static LINK_FILES: Mutex<()> = Mutex::new(());
+fn files() -> MutexGuard<'static, ()> {
+    LINK_FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+struct Lease {
+    id: String,
+    digest: [u8; 32],
+}
+impl Lease {
+    fn current(&self, data: &std::path::Path) -> Option<PathBuf> {
+        let path = ghost_door::link::path(data, &self.id)?;
+        let actual = ghost_door::link::read(&path)?;
+        let digest: [u8; 32] = Sha256::digest(actual.secret().as_bytes()).into();
+        (digest == self.digest).then_some(path)
+    }
+    fn remove_current(&self, data: &std::path::Path) {
+        if self.current(data).is_some() {
+            crate::bot_link_file::forget(data, &self.id);
+        }
+    }
+}
+
 struct Links {
     data: PathBuf,
     profile: String,
     service: Service,
-    ids: Mutex<HashMap<String, String>>,
+    ids: Mutex<HashMap<String, Lease>>,
 }
 impl Links {
-    fn ids(&self) -> MutexGuard<'_, HashMap<String, String>> {
+    fn ids(&self) -> MutexGuard<'_, HashMap<String, Lease>> {
         self.ids
             .lock()
             .unwrap_or_else(|failure| failure.into_inner())
@@ -31,9 +56,10 @@ impl Links {
         given: &ExtensionGiven,
     ) -> Result<ExtensionLink, String> {
         let mut ids = self.ids();
-        let file = if let Some(id) = ids.get(extension) {
-            ghost_door::link::path(&self.data, id)
-                .filter(|path| path.is_file())
+        let _guard = files();
+        let file = if let Some(lease) = ids.get(extension) {
+            lease
+                .current(&self.data)
                 .ok_or("The extension's link disappeared. Switch the extension off and on.")?
         } else {
             let new = self
@@ -50,7 +76,13 @@ impl Links {
                     return Err("Ghost could not save the extension's private link.".into());
                 }
             };
-            ids.insert(extension.to_owned(), new.id);
+            ids.insert(
+                extension.to_owned(),
+                Lease {
+                    id: new.id,
+                    digest: Sha256::digest(address.as_bytes()).into(),
+                },
+            );
             path
         };
         // PATH is rebuilt by the extension runner and includes no project variables.
@@ -70,8 +102,10 @@ impl Links {
 
 impl Drop for Links {
     fn drop(&mut self) {
-        for id in self.ids().values() {
-            crate::bot_link_file::forget(&self.data, id);
+        let ids = self.ids();
+        let _guard = files();
+        for lease in ids.values() {
+            lease.remove_current(&self.data);
         }
     }
 }
@@ -99,21 +133,29 @@ impl ExtensionLinks for Links {
     fn forget<'a>(&'a self, extension: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let mut ids = self.ids();
+            let _guard = files();
+            if ids
+                .get(extension)
+                .is_some_and(|lease| lease.current(&self.data).is_none())
+            {
+                ids.remove(extension);
+                return;
+            }
             let _ = self
                 .service
                 .change_extension(&self.profile, extension, None);
-            if let Some(id) = ids.remove(extension) {
-                crate::bot_link_file::forget(&self.data, &id);
+            if let Some(lease) = ids.remove(extension) {
+                lease.remove_current(&self.data);
             }
         })
     }
     fn link_of(&self, extension: &str) -> Option<String> {
-        self.ids().get(extension).cloned()
+        self.ids().get(extension).map(|lease| lease.id.clone())
     }
     fn whose(&self, link: &str) -> Option<String> {
         self.ids()
             .iter()
-            .find(|(_, id)| *id == link)
+            .find(|(_, lease)| lease.id == link)
             .map(|(key, _)| key.clone())
     }
 }
@@ -364,4 +406,26 @@ pub async fn extension_stop(state: State<'_, AppState>, id: String) -> Result<()
     let extensions = sessions.extensions().ok_or_else(unavailable)?;
     extensions.stop(&id);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_old_extension_does_not_read_or_remove_its_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let id = "testExtension";
+        let address = "https://localhost/first";
+        let file = crate::bot_link_file::keep(path, id, address).unwrap();
+        let old = Lease {
+            id: id.into(),
+            digest: Sha256::digest(address.as_bytes()).into(),
+        };
+        assert!(old.current(path).is_some());
+        crate::bot_link_file::keep(path, id, "https://localhost/replacement").unwrap();
+        assert!(old.current(path).is_none());
+        old.remove_current(path);
+        assert!(file.is_file());
+    }
 }

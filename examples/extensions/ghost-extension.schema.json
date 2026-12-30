@@ -69,6 +69,22 @@
           "type": "boolean"
         }
       },
+      "allOf": [
+        {
+          "if": { "properties": { "full_access": { "const": true } }, "required": ["full_access"] },
+          "then": {
+            "properties": { "full": { "const": true }, "approve": { "const": true } },
+            "required": ["full", "approve"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "ship_unasked": { "const": true } },
+            "required": ["ship_unasked"]
+          },
+          "then": { "properties": { "ship": { "const": true } }, "required": ["ship"] }
+        }
+      ],
       "required": [],
       "additionalProperties": false
     },
