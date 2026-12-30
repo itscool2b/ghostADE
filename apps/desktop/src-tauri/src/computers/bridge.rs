@@ -319,7 +319,7 @@ pub(super) fn script(site: &super::address::Site, dark: bool) -> String {
         "keys": KEYS,
         "command": cfg!(target_os = "macos"),
     });
-    format!("{}({ghost});", include_str!("bridge.js").trim_end())
+    include_str!("bridge.js").replacen("GIVEN", &ghost.to_string(), 1)
 }
 
 #[cfg(test)]
@@ -523,7 +523,7 @@ mod tests {
             .expect("the website");
         let script = script(&site, true);
         assert!(script.contains(r#""origin":"https://onghost.dev""#));
-        assert!(script.contains(r#""look":"dark""#));
+        assert!(script.contains(r#""look":"dark""#) && !script.contains("GIVEN"));
         for no in ["__TAURI", "invoke(", "fetch(", "eval("] {
             assert!(!script.contains(no), "{no}");
         }

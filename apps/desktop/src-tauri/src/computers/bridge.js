@@ -3,7 +3,9 @@
 // itself, never in a frame and never at another address, and it can do three things: say how this
 // window looks, take what the page says about itself, and hand the page what Ghost tells it. What
 // the page says is checked where it arrives (bridge.rs), whoever called `say`.
-((ghost) => {
+(() => {
+  // Written in here as the page opens (bridge.rs): its address, this window's look, and the keys.
+  const ghost = GIVEN;
   if (window.top !== window.self || location.origin !== ghost.origin) return;
   if (!/^\/remote\/?$/.test(location.pathname)) return;
   const say = (message) => {
@@ -32,7 +34,9 @@
   window.addEventListener(
     "keydown",
     (event) => {
-      const held = ghost.command ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      const held = ghost.command
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey;
       if (!event.isTrusted || !held || event.altKey || event.shiftKey || event.repeat) return;
       if (event.isComposing || !ghost.keys.includes(event.key.toLowerCase())) return;
       event.preventDefault();
@@ -41,4 +45,4 @@
     },
     true,
   );
-})
+})();
