@@ -930,7 +930,11 @@ async function low(browser, url, _out, engine) {
   const { page, bot, dialog, plays, link, approve } = on;
   const fits = async (what) => {
     await settled(page);
-    const { down, across } = await page.locator("dialog[open]").evaluate((card) => {
+    // DialogPlace can still be holding the previous step's height between frames in WebKit.
+    // Measure on the frame it finishes. A real overflow at rest must still fail.
+    const cardAtRest = page.locator("dialog[open]:not([data-gliding]):not([data-waits])");
+    await cardAtRest.waitFor();
+    const { down, across } = await cardAtRest.evaluate((card) => {
       const body = card.querySelector(".g-dialog-body");
       const box = card.getBoundingClientRect();
       const out = [...card.querySelectorAll("*")].filter((node) => {
