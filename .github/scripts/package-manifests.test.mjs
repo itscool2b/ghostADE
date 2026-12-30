@@ -605,8 +605,8 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
     "runner/stage/SHA256SUMS",
     sumsText +
       [
-        HASH.other + "  ghost-serve_1.2.3_linux_x64.tar.gz",
-        HASH.other + "  ghost-serve_1.2.3_linux_arm64.tar.gz",
+        `${HASH.other}  ghost-serve_1.2.3_linux_x64.tar.gz`,
+        `${HASH.other}  ghost-serve_1.2.3_linux_arm64.tar.gz`,
         "",
       ].join("\n"),
   );
@@ -670,8 +670,8 @@ test("Publish puts them into the commit that points the page at the release", in
   assert.equal(
     file(SERVER_CATALOGUE),
     [
-      HASH.other + "  ghost-serve_1.2.3_linux_x64.tar.gz",
-      HASH.other + "  ghost-serve_1.2.3_linux_arm64.tar.gz",
+      `${HASH.other}  ghost-serve_1.2.3_linux_x64.tar.gz`,
+      `${HASH.other}  ghost-serve_1.2.3_linux_arm64.tar.gz`,
     ].join("\n"),
   );
   assert.equal(JSON.parse(file(CATALOGUE)).release.version, "1.2.3");
