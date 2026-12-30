@@ -29,7 +29,7 @@ const ATTEMPT: Duration = Duration::from_secs(10);
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
 /// A bot link's entry in secure storage. Its name is a digest: it names no link or assistant.
-fn entry(bot_id: &str) -> Result<TokenEntry, TokenError> {
+pub(crate) fn entry(bot_id: &str) -> Result<TokenEntry, TokenError> {
     TokenEntry::new(&format!("remote-callback:{bot_id}"))
 }
 
@@ -292,18 +292,6 @@ pub async fn send(delivery: Delivery) -> Told {
     tokio::time::sleep(RETRY_AFTER).await;
     // Signed again: a signature carries its time.
     attempt(&client, &request(&delivery, &key, seconds())).await
-}
-
-/// The entry names of every key this module may have kept for `bot_ids`, for removal with the
-/// app's data.
-pub fn remove_keys(bot_ids: &[String]) -> usize {
-    let Ok(store) = NativeTokens::new() else {
-        return 0;
-    };
-    bot_ids
-        .iter()
-        .filter(|id| entry(id).and_then(|entry| store.remove(&entry)).is_err())
-        .count()
 }
 
 #[cfg(test)]

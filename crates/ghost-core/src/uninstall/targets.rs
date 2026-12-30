@@ -10,6 +10,16 @@ use std::path::PathBuf;
 use super::Scope;
 use crate::paths::{APP_IDENTIFIER, LEGACY_IDENTIFIERS, holds_data};
 
+/// What opens the installed app at sign-in, once the person turned that on, by the names the
+/// desktop crate's `login_start` writes: this name's first, then the one from when the app was
+/// o7. A development build has names of its own, which no cleanup here takes. On Windows they are
+/// values under the `Run` key of the registry, which only the desktop crate reads and removes.
+pub const RUN_VALUES: [&str; 2] = ["Ghost", "o7"];
+/// On macOS, launch agents: `~/Library/LaunchAgents/<label>.plist`.
+pub const LAUNCH_AGENTS: [&str; 2] = ["dev.onghost.open-at-sign-in", "codes.o7.open-at-sign-in"];
+/// On Linux, entries in the `autostart` folder of the person's configuration.
+pub const AUTOSTART_ENTRIES: [&str; 2] = ["ghost.desktop", "o7.desktop"];
+
 /// The platform whose layout to use. Tests pick one; the app uses [`Os::current`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
@@ -64,6 +74,9 @@ pub struct Targets {
     pub owned_dirs: Vec<PathBuf>,
     /// Files named after Ghost: macOS preferences and cookies, the single-instance socket.
     pub owned_files: Vec<PathBuf>,
+    /// What opens Ghost at sign-in, where that is a file. An autostart entry goes only when it
+    /// is Ghost's own, since its name is one another program may use.
+    pub login_starts: Vec<PathBuf>,
     /// Data folders chosen with `GHOST_DATA_DIR`: only [`super::DATA_ENTRIES`] go.
     pub shared_roots: Vec<PathBuf>,
     /// Every data folder, for worktrees and secure-store index entries.
@@ -80,6 +93,7 @@ impl Targets {
         let ids = [APP_IDENTIFIER, o7, auracode];
         let mut owned_dirs = Vec::new();
         let mut owned_files = Vec::new();
+        let mut login_starts = Vec::new();
         let mut data_roots = Vec::new();
         // The data folder in use first (the one holding data, as `DataRoot::resolve` picks it),
         // then the other name's, which may hold worktrees too.
@@ -146,6 +160,23 @@ impl Targets {
                 }
             }
         }
+        match os {
+            // Values in the registry, which are no files (`RUN_VALUES`).
+            Os::Windows => {}
+            Os::Macos => {
+                if let Some(home) = &dirs.home {
+                    let agents = home.join("Library").join("LaunchAgents");
+                    login_starts
+                        .extend(LAUNCH_AGENTS.map(|label| agents.join(format!("{label}.plist"))));
+                }
+            }
+            Os::Other => {
+                if let Some(config) = &dirs.config {
+                    let autostart = config.join("autostart");
+                    login_starts.extend(AUTOSTART_ENTRIES.map(|name| autostart.join(name)));
+                }
+            }
+        }
         let mut shared_roots = Vec::new();
         if let Some(root) = env_root
             && Some(&root) != default_root.as_ref()
@@ -158,6 +189,7 @@ impl Targets {
             scope: Scope::Machine,
             owned_dirs,
             owned_files,
+            login_starts,
             shared_roots,
             data_roots,
             temp_dir: dirs.temp.clone(),
@@ -171,6 +203,7 @@ impl Targets {
             scope: Scope::DataFolder,
             owned_dirs: Vec::new(),
             owned_files: Vec::new(),
+            login_starts: Vec::new(),
             shared_roots: vec![root.clone()],
             data_roots: vec![root],
             temp_dir: None,

@@ -17,10 +17,15 @@ const REVIEW: DataCleanupReview = {
   items: [
     {
       kind: "data",
-      path: "C:\\Users\\you\\AppData\\Local\\si.auracode.desktop",
+      path: "C:\\Users\\you\\AppData\\Local\\dev.onghost.desktop",
       bytes: 1_288_490_189,
     },
-    { kind: "app", path: "C:\\Users\\you\\AppData\\Roaming\\si.auracode.desktop", bytes: null },
+    { kind: "app", path: "C:\\Users\\you\\AppData\\Roaming\\dev.onghost.desktop", bytes: null },
+    {
+      kind: "start",
+      path: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Ghost",
+      bytes: null,
+    },
   ],
   worktrees: [
     {
@@ -71,14 +76,19 @@ function render(
 }
 
 describe("Delete all Ghost data", () => {
-  it("lists exactly what Rust reviewed, with sizes and the agent tokens", () => {
+  it("lists exactly what Rust reviewed, with sizes and what secure storage holds", () => {
     const html = render(REVIEW);
     expect(html).toContain(">Chats and settings</dt>");
-    expect(html).toContain("C:\\Users\\you\\AppData\\Local\\si.auracode.desktop");
+    expect(html).toContain("C:\\Users\\you\\AppData\\Local\\dev.onghost.desktop");
     expect(html).toContain("1.2 GB");
     expect(html).toContain(">Window and web data</dt>");
+    // By the name its switch has in Settings, and without a size where there is none.
+    expect(html).toMatch(
+      />Open at sign-in<\/dt><dd class="ui-rows-detail ui-mono">HKCU\\Software\\[^<]+\\Run\\Ghost</,
+    );
+    expect(html).toContain(">Sign-ins and keys</dt>");
     expect(html).toContain(
-      "Sign-in tokens of agent accounts you added in Ghost, kept in Windows Credential Manager.",
+      "tokens of agent accounts you added, and the keys of your variables and bots, in Windows Credential Manager.",
     );
     expect(html).toContain("Your agents, their settings and your repositories are not touched.");
   });

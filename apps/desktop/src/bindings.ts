@@ -2427,6 +2427,8 @@ export type DataCleanupItemKind =
 "data" | 
 /**  Window position, web caches, preferences. */
 "app" | 
+/**  What opens Ghost at sign-in: a file, or a value in Windows' registry. */
+"start" | 
 /**  An entry Ghost made in a data folder it does not own by name. */
 "entry" | 
 /**  Update downloads and other leftovers in the temporary folder. */
@@ -2440,8 +2442,8 @@ export type DataCleanupReview = {
 	items: DataCleanupItem[],
 	worktrees: DataCleanupWorktree[],
 	/**
-	 *  Where the sign-in tokens of added agent accounts are: "Windows Credential Manager", "the
-	 *  macOS keychain" or "the desktop keyring" (the Secret Service on Linux).
+	 *  Where the sign-ins and keys Ghost keeps are: "Windows Credential Manager", "the macOS
+	 *  keychain" or "the desktop keyring" (the Secret Service on Linux).
 	 */
 	secure_store: string | null,
 	/**  macOS: the app bundle "move Ghost to the Trash" would move; `None` where it cannot. */

@@ -881,7 +881,8 @@ them on (23 November 2026):
   `~/Library/LaunchAgents` on macOS, an autostart entry in `~/.config/autostart` on Linux (the
   AppImage's own path for an AppImage). An entry that opens another copy of Ghost is not this
   one's. A development build keeps an entry of its own, and a copy started with `GHOST_DATA_DIR`
-  cannot have one, because the start would open the usual data folder (`login_start.rs`).
+  cannot have one, because the start would open the usual data folder (`login_start.rs`). The entry
+  goes with Ghost's data, and one whose program is gone opens nothing ([uninstall.md](uninstall.md)).
 - **Keep this computer awake** holds off idle sleep while remote access is on and a paired
   device, or a bot link that has not expired, can reach the open workspace. The screen still
   turns off, and closing a laptop or choosing Sleep still sleeps it. It is the hold Ghost already

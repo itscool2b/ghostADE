@@ -7,12 +7,13 @@
 //!
 //! 1. Ghost's worktrees ([`worktrees`]): clean ones, and those with unsaved work the person chose
 //!    to delete, go with their Git registration; the rest stay where they are, unlocked;
-//! 2. the folders and files Ghost names after itself ([`Targets`]), around kept worktrees;
+//! 2. the folders and files Ghost names after itself ([`Targets`]), around kept worktrees, and
+//!    the file that opens it at sign-in;
 //! 3. in a data folder chosen with `GHOST_DATA_DIR`, only the entries Ghost made in it;
 //! 4. the updater's leftovers in the temporary folder.
 //!
-//! The desktop removes the added agent accounts' tokens from secure storage beside this, from
-//! [`agent_account_ids`].
+//! The desktop removes what is no file beside this: what Ghost kept in secure storage (for the
+//! profiles by [`secret_ids`]) and, on Windows, the registry's start at sign-in ([`RUN_VALUES`]).
 //!
 //! What stays, and why, is in `docs/uninstall.md`: the person's agents and every agent home
 //! (`~/.claude`, `~/.codex`, `~/.pi` and the rest are never read), their repositories, branches
@@ -30,7 +31,7 @@ mod worktrees;
 use std::path::{Path, PathBuf};
 
 pub use remove::Retry;
-pub use targets::{Os, PlatformDirs, Targets};
+pub use targets::{AUTOSTART_ENTRIES, LAUNCH_AGENTS, Os, PlatformDirs, RUN_VALUES, Targets};
 pub use worktrees::{GitTool, Worktree};
 
 /// How far a cleanup reaches.
@@ -52,6 +53,8 @@ pub enum ItemKind {
     /// Another folder or file the platform keeps for Ghost: window position, web caches,
     /// preferences.
     App,
+    /// What opens Ghost at sign-in.
+    Start,
     /// An entry Ghost made in a data folder it does not own by name.
     Entry,
     /// A leftover of the updater or the CLI in the temporary folder.
@@ -164,6 +167,19 @@ type IsOurs = fn(&str) -> bool;
 /// Ghost's own entries in it. Such a folder goes whole when nothing else is in it; else only
 /// Ghost's entries do.
 const COMMON_FOLDERS: &[(&str, IsOurs)] = &[
+    // Agents a person added to Ghost, and their programs.
+    ("agents", |name| {
+        matches!(
+            name,
+            "agents.json"
+                | "agents.lock"
+                | "empty"
+                | "installed"
+                | "leftover"
+                | "marks"
+                | "registry.json"
+        )
+    }),
     ("devices", |name| matches!(name, "android" | "ios")),
     ("game", |name| {
         matches!(
@@ -209,6 +225,11 @@ pub fn plan(targets: &Targets, git: &GitTool) -> Plan {
     }
     for file in &targets.owned_files {
         push(ItemKind::App, file.clone(), &mut items);
+    }
+    for file in &targets.login_starts {
+        if opens_ghost(file) {
+            push(ItemKind::Start, file.clone(), &mut items);
+        }
     }
     for root in &targets.shared_roots {
         for entry in data_entries(root) {
@@ -285,19 +306,17 @@ pub fn execute(plan: &Plan, choice: &WorktreeChoice, git: &GitTool, retry: &Retr
     report
 }
 
-/// The added agent accounts ([`crate::agent_accounts`]) listed by every profile the plan removes,
-/// by id, so their tokens leave secure storage with the profiles. Read before anything is removed.
-pub fn agent_account_ids(plan: &Plan) -> Vec<String> {
-    let mut ids: Vec<String> = plan
-        .items
+/// The ids of what every profile in `data_roots` keeps in secure storage, so it leaves with them:
+/// the token of each added agent account ([`crate::agent_accounts`]) and the key of the project
+/// variables ([`crate::project_env`]). Read before anything is removed.
+pub fn secret_ids(data_roots: &[PathBuf]) -> Vec<String> {
+    let mut ids: Vec<String> = data_roots
         .iter()
-        .filter(|item| item.path.file_name().is_some_and(|name| name == "profiles"))
-        .filter_map(|item| std::fs::read_dir(&item.path).ok())
+        .filter_map(|root| std::fs::read_dir(root.join("profiles")).ok())
         .flat_map(|entries| entries.filter_map(|entry| entry.ok()))
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .flat_map(|entry| {
             let mut ids = crate::agent_accounts::AgentAccountsStore::stored_ids(&entry.path());
-            // The key of the profile's project variables is kept the same way.
             ids.extend(crate::project_env::ProjectEnv::stored_id(&entry.path()));
             ids
         })
@@ -305,6 +324,18 @@ pub fn agent_account_ids(plan: &Plan) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+/// Whether what opens at sign-in by the file `path` is Ghost. A launch agent is Ghost's by its
+/// name. An autostart entry's name is one another program may use, so its command tells: Ghost
+/// has always written one that opens the program in the background.
+fn opens_ghost(path: &Path) -> bool {
+    path.extension().is_some_and(|kind| kind == "plist")
+        || std::fs::read_to_string(path).is_ok_and(|text| {
+            text.lines()
+                .map(str::trim)
+                .any(|line| line.starts_with("Exec=\"") && line.ends_with("\" --background"))
+        })
 }
 
 /// The entries Ghost made in `root`, by [`DATA_ENTRIES`] and [`COMMON_FOLDERS`].
