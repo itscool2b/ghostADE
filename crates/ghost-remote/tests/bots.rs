@@ -1286,14 +1286,14 @@ impl Rig {
         Self::on(
             tempfile::tempdir().expect("folder"),
             App::new(World::whole()),
+            Arc::default(),
         )
         .await
     }
 
-    /// The service on what `folder` keeps, before `app`.
-    async fn on(folder: tempfile::TempDir, app: Arc<App>) -> Self {
+    /// The service on what `folder` keeps, before `app`, with bots that are woken at `told`.
+    async fn on(folder: tempfile::TempDir, app: Arc<App>, told: Arc<Address>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("listen");
-        let told = Arc::new(Address::default());
         let telling = told.clone();
         let service = Service::start(
             Config {
@@ -1342,6 +1342,12 @@ impl Rig {
 
     /// Ghost is quit and opened again on the same files.
     async fn again(self) -> Self {
+        let (folder, app, told) = self.quits().await;
+        Self::on(folder, app, told).await
+    }
+
+    /// Ghost is quit. What is left can be opened again.
+    async fn quits(self) -> (tempfile::TempDir, Arc<App>, Arc<Address>) {
         self.service.shutdown();
         let door = self.folder.path().join("door.json");
         for _ in 0..500 {
@@ -1351,8 +1357,10 @@ impl Rig {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!door.exists(), "the door closes with Ghost");
-        let Self { folder, app, .. } = self;
-        Self::on(folder, app).await
+        let Self {
+            folder, app, told, ..
+        } = self;
+        (folder, app, told)
     }
 
     /// A link that sees only `p1` and may start as much as it likes.
@@ -3711,3 +3719,6 @@ async fn through_a_relay_the_same_rules_hold() {
         }
     }
 }
+
+#[path = "bots/hears.rs"]
+mod hears;
