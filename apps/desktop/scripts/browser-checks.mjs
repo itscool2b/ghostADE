@@ -94,6 +94,7 @@ export const CHECKS = [
   check("canvas"),
   check("chat-auth"),
   check("composer-follow"),
+  check("computers"),
   check("customization"),
   check("dashboard"),
   check("delete-data"),

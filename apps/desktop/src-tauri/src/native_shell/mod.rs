@@ -1,5 +1,6 @@
 //! Native long-run shell. Session status feeds it even when no webview is attached.
 
+pub(crate) mod computers;
 mod model;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 mod power;
@@ -514,12 +515,13 @@ fn install_notification_actions(app: &tauri::AppHandle) {
         if action.action_id() != "tap" {
             return;
         }
-        let chat = action
-            .notification()
-            .and_then(|notice| notice.extra().get("chat_id"))
-            .and_then(serde_json::Value::as_str);
-        if let Some(chat) = chat
-            && let Some(shell) = handler_app.try_state::<Arc<NativeShell>>()
+        let text = |key: &str| {
+            action
+                .notification()
+                .and_then(|notice| notice.extra().get(key))
+                .and_then(serde_json::Value::as_str)
+        };
+        if let Some(shell) = handler_app.try_state::<Arc<NativeShell>>()
             && action
                 .notification()
                 .and_then(|notice| notice.extra().get("profile_epoch"))
@@ -535,11 +537,28 @@ fn install_notification_actions(app: &tauri::AppHandle) {
                     .as_ref()
                     .map(|profile| profile.id.as_str())
         {
-            shell.open_chat(&handler_app, chat);
+            if let Some(chat) = text("chat_id") {
+                shell.open_chat(&handler_app, chat);
+            } else if let (Some(computer), Some(chat)) =
+                (text(computers::COMPUTER), text(computers::CHAT_THERE))
+            {
+                crate::computers::open_from_notice(&handler_app, computer, chat);
+            }
         }
     }) {
         tracing::warn!(%error, "notification click navigation is unavailable");
     }
+}
+
+/// Whether the person has Ghost's window in front of them.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn in_front(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window(crate::window::MAIN_WINDOW)
+        .is_some_and(|window| {
+            window.is_visible().unwrap_or(true)
+                && !window.is_minimized().unwrap_or(false)
+                && window.is_focused().unwrap_or(true)
+        })
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]

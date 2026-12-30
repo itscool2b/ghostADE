@@ -75,7 +75,8 @@
   display: inline-flex;
 }
 
-.remote-lists > .g-notice {
+.remote-lists > .g-notice,
+.remote-lists [role="tabpanel"] > .g-notice {
   margin-top: var(--g-space-12);
 }
 

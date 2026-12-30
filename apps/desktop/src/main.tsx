@@ -157,6 +157,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/calmPreview").then(({ mountCalmPreview }) =>
           mountCalmPreview(container),
         );
+      else if (mode === "computers")
+        void import("./dev/computersPreview").then(({ mountComputersPreview }) =>
+          mountComputersPreview(container),
+        );
       else if (mode === "agent-windows")
         void import("./dev/agentWindowsPreview").then(({ mountAgentWindowsPreview }) =>
           mountAgentWindowsPreview(container),

@@ -151,6 +151,12 @@ export const MODES = [
   "settings&page=remote&remote=on&setting=Automations",
   "settings&page=remote&setting=Bots",
   "settings&page=remote&setting=Automations",
+  // The computers this one uses: their tab with one in each state, and none; then the whole window
+  // with one in the place of a chat, and one that cannot be there.
+  "settings&page=remote&remote=on&setting=Computers&computers=studio:ready:2,attic:away,old:removed",
+  "settings&page=remote&setting=Computers",
+  "computers&open=studio",
+  "computers&open=studio&computers=studio:elsewhere,attic:asleep",
   // The Ghost account on it: leading the page signed out, then following the lists, and what
   // the page says on a computer the plan has no room for.
   "settings&page=remote&remote=on&account=out&plan=unsigned",

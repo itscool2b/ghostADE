@@ -583,6 +583,7 @@ function phaseOf(view: string | null): Phase {
       return {
         name: "ended",
         reason: "This link was already used. Pair again from Ghost on your computer.",
+        why: "spent",
         back: "fixture",
       };
     default:
@@ -779,7 +780,10 @@ function fixtureClient(search: URLSearchParams): RemoteClient {
     stop: nothing,
     wake: nothing,
     use: nothing,
-    forget: refuse,
+    forget: async () => {
+      change({ phase: { name: "empty" }, host: null, hosts: [], overview: null, chat: null });
+      return true;
+    },
     discard: refuse,
     open: async (id: string) => show(left.get(id) ?? listed(id)),
     close: () => show(null),
@@ -819,7 +823,8 @@ function fixtureClient(search: URLSearchParams): RemoteClient {
     setModel: refuse,
     setThinking: refuse,
     refresh: refuse,
-    follow: refuse,
+    follow: async (id: string) => show(left.get(id) ?? listed(id)),
+    newest: async (id: string) => listed(id).transcript,
     interrupt: refuse,
     permission: refuse,
     answer: async (_chat: string, request: string, answer: UiAnswer | null) => {

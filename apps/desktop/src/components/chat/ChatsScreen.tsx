@@ -33,6 +33,7 @@ import {
   projectChatContext,
 } from "../../lib/chat/newChatContext";
 import type { Transport } from "../../lib/chat/transport";
+import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
@@ -64,6 +65,9 @@ import {
   type WorkspaceStore,
   type WorkspaceView,
 } from "../../lib/workspace";
+import { computerNotices } from "../computers/ComputerNotices";
+import { ComputerView } from "../computers/ComputerView";
+import { useOpenComputer } from "../computers/useOpenComputer";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { Kept } from "../Kept";
@@ -260,11 +264,14 @@ export function ChatsScreen({
   onAppearance,
   onFactorySettings,
   remote = remoteApi,
+  computers = computersStore,
+  onComputers,
   onCustomize,
   onInstructions,
   active = true,
   workspace,
   openChatRequest,
+  computerRequest,
   newChatRequest,
   setup = setupApi,
   memory = projectMemoryApi,
@@ -300,12 +307,18 @@ export function ChatsScreen({
   readonly onFactorySettings?: () => void;
   /** What Remote access's light reads: this computer's own state, never the relay. */
   readonly remote?: RemoteLightApi;
+  /** The person's other computers, each used in the place of a chat. */
+  readonly computers?: ComputersStore;
+  /** Opens Settings on the other computers, or on the button that adds one. */
+  readonly onComputers?: (setting?: "Computers" | "Add a computer") => void;
   readonly onCustomize?: (projectId: string | null) => void;
   /** Opens Settings' Instructions on a scope: global, a project folder, or a chat's folder. */
   readonly onInstructions?: (target: InstructionsTarget, chatLabel?: string) => void;
   readonly active?: boolean;
   readonly workspace?: WorkspaceStore;
   readonly openChatRequest?: { id: string };
+  /** Opens another computer, on a chat there when one is named: from Settings or a notification. */
+  readonly computerRequest?: { readonly computer: string; readonly chat: string | null };
   /** Opens New chat with this agent chosen (setup's "Explore the local demo" asks for the Demo agent). */
   readonly newChatRequest?: { id: string; agent: string };
   /** Settings' saved preferences: New chat starts with the default agent selected. */
@@ -716,6 +729,26 @@ export function ChatsScreen({
     occasion: tourOccasion,
     request: tourRequest,
   });
+  // The other computers are read once the chats are in. One of them is in the pane while no chat and
+  // no New chat is (useOpenComputer.ts).
+  const others = useComputers(computers, !opening);
+  const elsewhere = useOpenComputer({
+    computers: others.computers,
+    selected,
+    coming,
+    composing,
+    rests: active && !touring.out,
+    has: (chat) => knownChats.has(chat),
+    show: (place) => {
+      if (place.chat !== null) {
+        void openChat(place.chat, () => setComposing(place.composing));
+        return;
+      }
+      showChat(null);
+      setComposing(place.composing);
+    },
+  });
+  useRequest(computerRequest, ({ computer, chat }) => elsewhere.open(computer, chat));
   const openNewChat = () => {
     // A first prompt begun in the tour is shown again instead of a new one.
     const kept = touring.keepsDraft();
@@ -801,6 +834,7 @@ export function ChatsScreen({
       data-glass={info.glass}
       data-os={info.os}
       data-sidebar-collapsed={collapsed}
+      data-computer-open={elsewhere.computer ? "" : undefined}
     >
       <PaneRoom within={shell} order={String(collapsed)} />
       <aside className="chat-sidebar" aria-label="Sidebar">
@@ -847,6 +881,9 @@ export function ChatsScreen({
           }
           factoryOpen={factory !== null}
           members={members}
+          computers={others.computers}
+          computer={coming === null ? (elsewhere.computer?.id ?? null) : null}
+          onComputer={(id) => elsewhere.open(id)}
           selected={coming ?? selected}
           onSelect={openChat}
           onNewChat={openNewChat}
@@ -860,16 +897,18 @@ export function ChatsScreen({
           remote={onRemote ? <RemoteLight api={remote} onOpen={onRemote} /> : undefined}
           notifications={
             <Notifications
-              items={noticeItems({
-                storage: snapshot.storage,
-                env: snapshot.env,
-                onRetryEnv: () => void app.retryEnv(),
-                recoveryNotice: info.recovery_notice,
-                onRecoveryDismissed,
-                notices: info.notices.filter((notice) => !dismissedNotices.has(notice)),
-                onDismissNotice: (notice) =>
-                  setDismissedNotices((current) => toggled(current, notice, true)),
-                schedules: stoppedSchedules.map((schedule) => ({
+              items={[
+                ...computerNotices(others.computers, elsewhere.open),
+                ...noticeItems({
+                  storage: snapshot.storage,
+                  env: snapshot.env,
+                  onRetryEnv: () => void app.retryEnv(),
+                  recoveryNotice: info.recovery_notice,
+                  onRecoveryDismissed,
+                  notices: info.notices.filter((notice) => !dismissedNotices.has(notice)),
+                  onDismissNotice: (notice) =>
+                    setDismissedNotices((current) => toggled(current, notice, true)),
+                  schedules: stoppedSchedules.map((schedule) => ({
                   id: schedule.id,
                   name: schedule.name,
                   text: schedule.stopped?.text ?? "",
@@ -878,12 +917,14 @@ export function ChatsScreen({
                     void schedules?.change(() => schedules.api.seen(schedule.id)).catch(() => {}),
                 })),
                 memoryEdits: memoryBanners,
-                updates: updateItems(agentUpdates, {
-                  working: (agentId) => workingChats(snapshot.chats, agentId),
-                  updatability,
-                  actions: updateActions,
+                
+                  updates: updateItems(agentUpdates, {
+                    working: (agentId) => workingChats(snapshot.chats, agentId),
+                    updatability,
+                    actions: updateActions,
+                  }),
                 }),
-              })}
+              ]}
             />
           }
         />
@@ -914,7 +955,19 @@ export function ChatsScreen({
               : null
           }
         />
-        {selected === null && !composing ? <LaunchArt quiet={touring.out} /> : null}
+        {elsewhere.computer ? (
+          <ComputerView
+            key={elsewhere.computer.id}
+            store={computers}
+            computer={elsewhere.computer}
+            request={elsewhere.request}
+            unavailable={others.unavailable}
+            onBack={elsewhere.back}
+            onManage={onComputers ? () => onComputers("Computers") : undefined}
+          />
+        ) : selected === null && !composing ? (
+          <LaunchArt quiet={touring.out} />
+        ) : null}
         {/* A first prompt somebody began, with its files, stays while the tour shows a chat. */}
         {(composing && selected === null) || touring.held ? (
           <Kept
@@ -1079,6 +1132,22 @@ export function ChatsScreen({
               detail: "Choose an agent and project",
               run: openNewChat,
             },
+            ...(others.computers ?? []).map(({ id, name }) => ({
+              id: `computer:${id}`,
+              title: `Open ${name}`,
+              detail: "One of your other computers",
+              run: () => elsewhere.open(id),
+            })),
+            ...(onComputers
+              ? [
+                  {
+                    id: "computer-add",
+                    title: "Add a computer",
+                    detail: "Use the Ghost on another computer from here",
+                    run: () => onComputers("Add a computer"),
+                  },
+                ]
+              : []),
             ...(workspace
               ? [
                   {

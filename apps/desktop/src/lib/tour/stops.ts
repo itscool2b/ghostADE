@@ -340,6 +340,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
   },
   {
+    id: "computers",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use your other computers",
+    body: "In Settings > Remote access > Computers, add a computer that runs Ghost. It gets a row in this sidebar, and its chats open here.",
+  },
+  {
     id: "themes",
     topic: "organize",
     place: "window",
@@ -370,6 +379,8 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",
   "remote-light": "The Settings stop explains the light and who is connected.",
+  "computers-fold":
+    "The stop on other computers says where they stand; a heading folds as Projects does.",
 };
 
 /** What the tour offers before a flight. */

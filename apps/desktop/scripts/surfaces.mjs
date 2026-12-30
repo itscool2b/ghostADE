@@ -22,7 +22,7 @@ const then =
     for (const step of steps) await step(page);
   };
 
-/** A tab of Remote access (Devices, Bots, Automations), by its name. */
+/** A tab of Remote access (Devices, Bots, Automations, Computers), by its name. */
 const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 /** A button inside the open dialog, by its name. */
@@ -133,6 +133,27 @@ const dictate =
 /** The fixture's GitHub has answered for the page of pull requests, or for its issues. */
 const heard = (page) => page.getByTestId("pull-row").first().waitFor();
 const heardIssues = (page) => page.getByTestId("issue-row").first().waitFor();
+
+/** Other computers, one in each way a row can stand; then the dialog that adds one, with a link. */
+const COMPUTERS =
+  "studio:ready:2,attic:asleep,basement:away,shed:signed_out,loft:paused,office:elsewhere,old:removed,lab:version,barn:unreached,cabin:stopped";
+const addComputer = (link, takes) => async (page) => {
+  await tab("Computers")(page);
+  await press("Add a computer")(page);
+  if (!link) return;
+  if (takes)
+    await page.evaluate((ms) => {
+      window.computersFixture.takes = ms;
+    }, takes);
+  const code = [link.repeat(22), "p".repeat(11), "k".repeat(43)].join(".");
+  await page.getByTestId("computers-link").fill(`https://onghost.dev/remote#${code}`);
+  await page.getByTestId("computers-connect").click();
+  if (takes) return;
+  await page
+    .getByTestId("computers-open-added")
+    .or(page.getByRole("dialog").getByRole("alert"))
+    .waitFor();
+};
 
 const SETTINGS_PAGES = [
   "general",
@@ -786,6 +807,85 @@ export const SURFACES = [
     name: "remote-ghost-plus",
     query: `${REMOTE}&account=free`,
     steps: (page) => page.getByTestId("account-upgrade").click(),
+  },
+  // The other computers this one uses: their tab, a row opened, the dialog's two steps, and what
+  // each can say. A frame stands in for a computer's page (dev/computersFixture.ts).
+  {
+    name: "remote-computers",
+    query: `${REMOTE}&account=plus&computers=${COMPUTERS}`,
+    steps: tab("Computers"),
+    tall: true,
+  },
+  {
+    name: "remote-computers-none",
+    query: "preview=settings&page=remote&account=plus",
+    steps: tab("Computers"),
+    tall: true,
+  },
+  {
+    name: "remote-computers-unavailable",
+    query: `${REMOTE}&account=plus&computers-off`,
+    steps: tab("Computers"),
+    tall: true,
+  },
+  {
+    name: "remote-computer-open",
+    query: `${REMOTE}&account=plus&computers=studio:removed`,
+    steps: then(tab("Computers"), open("studio")),
+  },
+  {
+    name: "remote-computer-untold",
+    query: `${REMOTE}&account=plus&computers=studio:ready,attic:away`,
+    steps: then(tab("Computers"), open("attic"), async (page) => {
+      await page.getByRole("button", { name: "Remove attic" }).click();
+      await page.getByTestId("computers-untold").waitFor();
+    }),
+  },
+  { name: "remote-add-a-computer", query: `${REMOTE}&account=plus`, steps: addComputer() },
+  {
+    name: "remote-add-a-computer-busy",
+    query: `${REMOTE}&account=plus`,
+    steps: addComputer("b", 60_000),
+  },
+  {
+    name: "remote-add-a-computer-refused",
+    query: `${REMOTE}&account=plus`,
+    steps: addComputer("o"),
+  },
+  { name: "remote-computer-added", query: `${REMOTE}&account=plus`, steps: addComputer("a") },
+  { name: "remote-computer-added-quiet", query: `${REMOTE}&account=plus`, steps: addComputer("q") },
+  { name: "computers-sidebar", query: `preview=computers&chat&computers=${COMPUTERS}` },
+  { name: "computers-open", query: "preview=computers&open=studio" },
+  {
+    name: "computers-folded",
+    query: "preview=computers&open=studio&computers=studio:ready,attic:ready:3",
+    steps: (page) => page.getByRole("button", { name: "Collapse sidebar", exact: true }).click(),
+  },
+  ...["away", "signed_out", "paused", "elsewhere", "removed", "unpaired", "version"].map(
+    (state) => ({
+      name: `computers-${state.replace("_", "-")}`,
+      query: `preview=computers&open=studio&computers=studio:${state}`,
+    }),
+  ),
+  ...["opening", "unreached", "stopped"].map((state) => ({
+    name: `computers-${state}`,
+    query: "preview=computers&open=studio&computers=studio:ready",
+    steps: async (page) => {
+      await page.getByTestId("computer-page").waitFor();
+      await page.evaluate(
+        (now) => window.computersFixture.say("studio", { state: now, open: false }),
+        state,
+      );
+      await page
+        .getByTestId(state === "opening" ? "computer-opening" : "computer-halted")
+        .waitFor();
+    },
+  })),
+  { name: "computers-unavailable", query: "preview=computers&open=studio&computers-off" },
+  {
+    name: "computers-bell",
+    query: "preview=computers&open=studio",
+    steps: (page) => page.getByTestId("notifications-bell").click(),
   },
   // The chat's other moments: one that opens, one that could not, and how a turn ends.
   ...[

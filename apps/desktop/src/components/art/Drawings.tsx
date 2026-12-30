@@ -135,6 +135,19 @@ export function DevicesDrawing() {
   );
 }
 
+/** No other computer yet: a laptop here, a larger one elsewhere, and the ghost at home there. */
+export function ComputersDrawing() {
+  return (
+    <Drawing ghost={{ x: 85, y: 5.5, width: 44 }}>
+      <Sheet d={boxPath(66, 36, 82, 46, 7)} i={0} />
+      <Line d="M107 82v7M94 89h26" i={1} />
+      <Sheet d={boxPath(20, 46, 60, 38, 6)} i={2} />
+      <Sheet d="M10 84h80l-4 6H14z" i={3} />
+      <Line d="M32 58h20M32 67h32" i={4} className="faded" />
+    </Drawing>
+  );
+}
+
 /** A list of bots with none linked: the ghost, and a bot it could talk to. */
 export function BotsDrawing() {
   return (

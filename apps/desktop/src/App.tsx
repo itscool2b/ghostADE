@@ -1,6 +1,6 @@
 import type { AgentBrandId, OrbState } from "@ghost/ui";
 import { MotionConfig } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppInfo, InstructionsTarget, StressConfig } from "./bindings";
 import { AutomationsPage } from "./components/automations/AutomationsPage";
 import { ChatsScreen } from "./components/chat/ChatsScreen";
@@ -16,6 +16,7 @@ import { WhatsNewCard } from "./components/whatsNew/WhatsNew";
 import type { AppStore } from "./lib/chat/appStore";
 import type { Transport } from "./lib/chat/transport";
 import { composing } from "./lib/composing";
+import { computersStore } from "./lib/computers";
 import { errorMessage } from "./lib/errors";
 import { installFocusReturn, restoreFocusSoon } from "./lib/focusReturn";
 import { useStream } from "./lib/hooks";
@@ -142,6 +143,8 @@ export function App({
   // What the chats are asked to do. They do each once, however often they come back (lib/once.ts).
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
+  const [computerRequest, setComputerRequest] =
+    useState<ComponentProps<typeof ChatsScreen>["computerRequest"]>();
   // The tour: asked for from Settings and What's new, and offered by the ghost, which flies in as
   // setup ends.
   const [tourRequest, setTourRequest] = useState<TourRequest>();
@@ -154,6 +157,16 @@ export function App({
         setAutomations(null);
         setView("chats");
         setOpenChatRequest({ id });
+      }),
+    [],
+  );
+  // The same for one that another computer brought.
+  useEffect(
+    () =>
+      computersStore.onOpen(({ computer, chat }) => {
+        setDashboardOpen(false);
+        setView("chats");
+        setComputerRequest({ computer, chat });
       }),
     [],
   );
@@ -400,6 +413,7 @@ export function App({
             updates={updatesApi}
             workspace={workspace}
             openChatRequest={openChatRequest}
+            computerRequest={computerRequest}
             newChatRequest={newChatRequest}
             offersTour={info.launch.type === "normal" && whatsNew === null}
             tourRequest={tourRequest}
@@ -414,6 +428,7 @@ export function App({
             onAutomations={(projectId, making = false) => setAutomations({ projectId, making })}
             schedules={schedulesStore}
             onRemote={() => openSettings("remote")}
+            onComputers={(setting) => openSettings("remote", { setting })}
             onAppearance={() => openSettings("appearance", { setting: "Light or dark" })}
             onFactorySettings={() => openSettings("factory")}
             dashboardOpen={dashboardOpen}
@@ -454,6 +469,10 @@ export function App({
             info={info}
             onBack={() => setView(settingsReturn)}
             onDiagnostics={() => setView("diagnostics")}
+            onComputer={(computer) => {
+              setComputerRequest({ computer, chat: null });
+              setView("chats");
+            }}
             onSetup={() => {
               setRestartSetup(true);
               setView("setup");

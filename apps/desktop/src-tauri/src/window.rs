@@ -90,8 +90,9 @@ pub fn set_webview_visible(app: &AppHandle, visible: bool) {
         ) {
             tracing::warn!(%error, visible, "could not update webview visibility");
         }
-        // The browser's page over the panel follows the window.
+        // The browser's page over the panel follows the window, and so does another computer's.
         crate::browser::window_shown(app, visible);
+        crate::computers::window_shown(app, visible);
     }
     #[cfg(not(windows))]
     let _ = (app, visible);

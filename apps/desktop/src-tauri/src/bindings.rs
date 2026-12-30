@@ -63,6 +63,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<crate::ghost_account::AccountStatus>()
         // The payload of `auracode-browser` (browser::EVENT).
         .typ::<crate::browser::BrowserEvent>()
+        // The payload of `ghost-computers` (computers::EVENT).
+        .typ::<crate::computers::ComputersEvent>()
         // The payload of `ghost-mobile` (mobile::EVENT).
         .typ::<ghost_devices::manager::MobileStatus>()
         // The payload of `ghost-game` (game::EVENT).
@@ -93,6 +95,17 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::browser::commands::browser_clear,
             crate::browser::commands::browser_open_outside,
             crate::browser::commands::browser_agent_call,
+            crate::computers::commands::computers_list,
+            crate::computers::commands::computers_add,
+            crate::computers::commands::computers_add_cancel,
+            crate::computers::commands::computers_show,
+            crate::computers::commands::computers_place,
+            crate::computers::commands::computers_picture,
+            crate::computers::commands::computers_focus,
+            crate::computers::commands::computers_take_keyboard,
+            crate::computers::commands::computers_look,
+            crate::computers::commands::computers_remove,
+            crate::computers::commands::computers_take_navigation,
             crate::mobile::mobile_status,
             crate::mobile::mobile_refresh,
             crate::mobile::mobile_fetch_offer,

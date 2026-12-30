@@ -35,6 +35,7 @@ pub mod chat_import;
 pub mod clone_commands;
 pub mod commands;
 pub mod composer_commands;
+pub mod computers;
 pub mod config_library;
 pub mod conversation_commands;
 pub mod coordinator_commands;
@@ -304,6 +305,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     remote::setup(app.handle(), &rt);
     // After remote access: the entitlement kept from last time goes to its relay.
     ghost_account::setup(app.handle());
+    computers::setup(app.handle());
     general_preferences::refresh(app.handle());
     // After the saved preferences: the first check waits a while, and honours the switch.
     if smoke.is_none() {

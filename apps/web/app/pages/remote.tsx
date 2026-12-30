@@ -77,6 +77,7 @@ import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
 import { formatDuration } from "../../../desktop/src/lib/format";
 import { AroundPage, useAround, useHome, usePush } from "../remote/around";
 import { broughtBack, useBack, useLayer } from "../remote/back";
+import { ghostWindow, inGhost, joinWindow, onWindowLook, windowLook } from "../remote/bridge";
 import {
   type Look,
   lookOf,
@@ -292,6 +293,11 @@ export default function RemotePage() {
   }, []);
   const around = useMemo(() => page && { ...page, pair: setAsking }, [page]);
   const client = page?.client;
+  // In the window of a Ghost on another computer, the page tells that window how it stands.
+  useEffect(() => {
+    const ghost = client && ghostWindow();
+    return ghost ? joinWindow(client, ghost) : undefined;
+  }, [client]);
   return (
     <main id="main" className="remote">
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed script. */}
@@ -407,7 +413,12 @@ function Themed({
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
   const inside = state.chat !== null || state.opening !== null;
-  useLook(wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
+  // In Ghost's own window the page wears that window's look, whatever its computer has on.
+  const around = useSyncExternalStore(onWindowLook, windowLook, () => null);
+  useLook(
+    around ? { appearance: around } : wornLook(state),
+    inside ? `chat ${state.phase.name}` : state.phase.name,
+  );
   return children;
 }
 
@@ -701,6 +712,7 @@ function ListScreen({
   const offered = useRef<boolean | null>(null);
   if (overview) offered.current ??= way !== null && settled === false;
   const away = state.phase.name === "away" || (state.phase.name !== "ready" && state.unreachable);
+  const name = state.host?.name || overview?.host_name || "Your computer";
   const matches = useMemo(() => {
     if (!overview) return [];
     const names = new Map(overview.projects.map((project) => [project.id, project.name]));
@@ -760,6 +772,11 @@ function ListScreen({
   };
   return (
     <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
+      {/* In Ghost's window that window heads the page, with the computer's name, how it stands, and
+          what becomes of its pairing. */}
+      {inGhost() ? (
+        <h1 className="sr-only">{name}</h1>
+      ) : (
       <header className="remote-bar">
         {installed ? (
           <span className="remote-mark">
@@ -771,7 +788,7 @@ function ListScreen({
           </a>
         )}
         <div className="remote-bar-title">
-          <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
+          <h1>{name}</h1>
           <LinkState state={state} />
         </div>
         <button
@@ -784,6 +801,7 @@ function ListScreen({
           <Dots />
         </button>
       </header>
+      )}
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">
         {overview && overview.chats.length > 5 && (

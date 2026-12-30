@@ -4,9 +4,9 @@
  * device that opens a pairing link. The Ghost account on the page is checked the same way
  * (`?account=`, `?plan=`): the account fixture stands in for the site, and no code is mailed.
  *
- * The page's three lists are tabs (Devices, Bots, Automations), one in view at a time with its
- * count and its one action; a row opens to say what the thing may do and to offer its actions;
- * and a bot link is made in four steps. Every right, refusal and warning is asserted where it now
+ * The page's lists are tabs (Devices, Bots, Automations, and Computers, which check-computers.mjs
+ * goes through), one in view at a time with its count and its one action; a row opens to say what
+ * the thing may do and to offer its actions; and a bot link is made in four steps. Every right, refusal and warning is asserted where it now
  * stands, and that nothing is made, and nothing turns on, before Create link.
  */
 import assert from "node:assert/strict";
@@ -17,9 +17,9 @@ import { endsApart } from "./edges.mjs";
 import { patience } from "./patience.mjs";
 import { uncaught } from "./uncaught.mjs";
 
-/** The three lists, a tab each: `show` brings one into view. */
+/** The lists, a tab each: `show` brings one into view. */
 function listsOf(page) {
-  const list = page.getByRole("tablist", { name: "What reaches this computer" });
+  const list = page.getByRole("tablist", { name: "Connections" });
   const tab = (name) => list.getByRole("tab", { name: new RegExp(`^${name} \\d+$`) });
   return {
     tab,
@@ -90,9 +90,11 @@ export async function checkRemote(browser, url, out, engine) {
     await page.keyboard.press("ArrowRight");
     await page.getByText("No automations", { exact: true }).waitFor();
     await page.keyboard.press("ArrowRight");
+    await page.getByText("No other computers yet", { exact: true }).waitFor();
+    await page.keyboard.press("ArrowRight");
     assert.equal(await lists.tab("Devices").getAttribute("aria-selected"), "true");
     await page.keyboard.press("ArrowLeft");
-    assert.equal(await lists.tab("Automations").getAttribute("aria-selected"), "true");
+    assert.equal(await lists.tab("Computers").getAttribute("aria-selected"), "true");
     await lists.show("Devices");
     // What the relay can read is one line away, folded.
     const fine = page.locator("details.settings-more");

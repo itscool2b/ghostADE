@@ -92,6 +92,22 @@ const PLACES = [
     null,
     [[".agent-pane-head", ".agent-pane-title p > span:last-child", "whole"]],
   ],
+  // Another computer has the name its person gave it: in the sidebar, over its page, and where its
+  // page cannot be.
+  [
+    "/?preview=computers&open=studio&computers=studio:removed,attic:ready:2",
+    null,
+    [
+      [".chat-sidebar", ".computer-row > .chat-row-title", "dots"],
+      [".computer-header", ".chat-header-title", "dots"],
+      [".computer-page", ".ui-pane-message > h2", "whole"],
+    ],
+  ],
+  [
+    "/?preview=settings&page=remote&remote=on&setting=Computers",
+    null,
+    [[".remote-item", ".remote-item .g-card-name > span", "whole"]],
+  ],
   [
     "/scripts/fixtures/diagnostics.html?view=error",
     null,
