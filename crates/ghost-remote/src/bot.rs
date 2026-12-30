@@ -12,12 +12,14 @@
 
 pub mod control;
 pub(crate) mod fence;
+mod history;
 mod lean;
 pub mod log;
 pub(crate) mod once;
 mod place;
 pub mod preview;
 pub mod rules;
+mod ship;
 pub(crate) mod within;
 
 pub(crate) use fence::THE_PERSONS;
@@ -548,11 +550,12 @@ pub async fn call(
     if known(tool) && !allowed(tool, rights) {
         return Answer::refused(refusal(tool, rights));
     }
-    let answer = if lean::CHAT_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool) {
-        lean::run(backend, owner, tool, args, rights, later).await
-    } else {
-        run(backend, owner, tool, args, rights).await
-    };
+    let answer =
+        if tool == "ship" || lean::CHAT_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool) {
+            lean::run(backend, owner, tool, args, rights, later).await
+        } else {
+            run(backend, owner, tool, args, rights).await
+        };
     match answer {
         Ok(answer) | Err(answer) => answer,
     }

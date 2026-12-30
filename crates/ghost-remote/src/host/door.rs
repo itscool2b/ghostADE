@@ -318,7 +318,7 @@ async fn handle(
         };
     match req.op.as_str() {
         "rights" => {
-            tell(&mut write,json!({"ok":true,"full":rights.full && !rights.read_only,"read":rights.read_only,"v":bot::TOOLS_VERSION})).await;
+            tell(&mut write,json!({"ok":true,"full":rights.full && !rights.read_only,"read":rights.read_only,"ship":rights.ship && !rights.read_only,"v":bot::TOOLS_VERSION})).await;
         }
         "tools" => {
             tell(&mut write, json!({"ok":true,"tools":typed::tools(rights)})).await;

@@ -250,7 +250,7 @@ test("reports health and hides everything else", async () => {
     ok: true,
     protocol: 1,
     tools: 12,
-    full_tools: 17,
+    full_tools: 19,
     second_tools: 7,
     second_full_tools: 11,
     first_tools: 8,

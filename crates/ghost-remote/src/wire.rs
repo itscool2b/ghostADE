@@ -1306,6 +1306,8 @@ pub struct BotLink<'a> {
     /// computer checks each call itself.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub read: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ship: bool,
     /// Which set of tools this copy of the app answers ([`crate::bot::TOOLS_VERSION`]), for the
     /// relay to list that one. A relay from before the number ignores it.
     pub v: u32,
@@ -1504,7 +1506,8 @@ mod tests {
                 "chat_accounts_v1",
                 "message_ids_v1",
                 "bot_asks_v1",
-                "web_push_v1","speed_v1"
+                "web_push_v1",
+                "speed_v1"
             ]
         );
         assert_eq!(
@@ -1524,7 +1527,8 @@ mod tests {
                 "chat_images_v1",
                 "chat_accounts_v1",
                 "message_ids_v1",
-                "bot_asks_v1","speed_v1"
+                "bot_asks_v1",
+                "speed_v1"
             ]
         );
         assert!(

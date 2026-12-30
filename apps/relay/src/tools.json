@@ -552,5 +552,93 @@
       "readOnlyHint": false,
       "destructiveHint": false
     }
+  },
+  {
+    "name": "history",
+    "full": true,
+    "since": 7,
+    "description": "Preview undo, rewind or fork at a saved turn. Set confirm only after review.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "undo",
+            "rewind",
+            "fork"
+          ]
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat",
+        "turn",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "ship",
+    "ship": true,
+    "since": 7,
+    "description": "Preview a commit, push, pull request or continued work until green. Set confirm after review. Ghost asks its owner unless already authorized.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "commit",
+            "push",
+            "pull_request",
+            "until_green"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
   }
 ]
