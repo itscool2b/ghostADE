@@ -15,11 +15,13 @@ export function finishedElsewhere(
   before: ReadonlySet<string>,
   chats: readonly Standing[] | null,
   open: string | null,
+  second: string | null = null,
 ): number {
   return (chats ?? []).filter(
     (chat) =>
       before.has(chat.id) &&
       chat.id !== open &&
+      chat.id !== second &&
       !chat.needs_attention &&
       !chat.snoozed &&
       (chat.status === "ready" || chat.status === "stopped"),
@@ -27,13 +29,17 @@ export function finishedElsewhere(
 }
 
 /** How many times an agent has finished in a chat nobody was looking at, since the app opened. */
-export function useFinishes(chats: readonly Standing[] | null, open: string | null): number {
+export function useFinishes(
+  chats: readonly Standing[] | null,
+  open: string | null,
+  second: string | null = null,
+): number {
   const before = useRef<ReadonlySet<string>>(new Set());
   const [count, setCount] = useState(0);
   useEffect(() => {
-    const ended = finishedElsewhere(before.current, chats, open);
+    const ended = finishedElsewhere(before.current, chats, open, second);
     before.current = onATurn(chats);
     if (ended > 0) setCount((total) => total + ended);
-  }, [chats, open]);
+  }, [chats, open, second]);
   return count;
 }

@@ -604,6 +604,35 @@ const attachments: Scene = {
 
 export const TOOLS: Readonly<Record<string, Scene>> = {
   "chat-view": chatView,
+  "open-beside": {
+    moments: [
+      { name: "left", ms: 950, hand: null },
+      { name: "right", ms: 2200, hand: null },
+    ],
+    still: "right",
+    draw: ({ since }) => (
+      <>
+        <Sheet at={[12, 12, 162, 170]}>
+          <span className="scene-talk">
+            <span className="scene-mine">
+              <Said>Fix the page.</Said>
+            </span>
+            <Lines widths={[85, 95, 62]} />
+          </span>
+        </Sheet>
+        {since("right") ? (
+          <Sheet at={[184, 12, 162, 170]}>
+            <span className="scene-talk">
+              <span className="scene-mine">
+                <Said>Test the API.</Said>
+              </span>
+              <Lines widths={[96, 72]} />
+            </span>
+          </Sheet>
+        ) : null}
+      </>
+    ),
+  },
   "side-chat": {
     moments: [
       { name: "asked", ms: 1300, hand: null },

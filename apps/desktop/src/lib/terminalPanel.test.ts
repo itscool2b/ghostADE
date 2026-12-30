@@ -503,6 +503,7 @@ function command(id: string, change: Partial<AgentTerminalInfo> = {}): AgentTerm
     ended_at: null,
     exit_code: null,
     running: true,
+    check: false,
     stopped: false,
     ...change,
   };

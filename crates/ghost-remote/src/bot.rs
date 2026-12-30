@@ -10,13 +10,16 @@
 //! app ([`fence`]) that whatever a tool does passes again, step by step. The first lines of
 //! [`rules`] say what a new tool has to write, and where.
 
+pub mod control;
 pub(crate) mod fence;
+mod history;
 mod lean;
 pub mod log;
 pub(crate) mod once;
 mod place;
 pub mod preview;
 pub mod rules;
+mod ship;
 pub(crate) mod within;
 
 pub(crate) use fence::THE_PERSONS;
@@ -143,7 +146,8 @@ impl Rights {
 }
 
 /// The tools a read-only link has, in both sets.
-pub const READ_TOOLS: [&str; 9] = [
+pub const READ_TOOLS: [&str; 10] = [
+    "find",
     "inbox",
     "chats",
     "projects",
@@ -164,7 +168,7 @@ pub use lean::{CHAT_TOOLS as LEAN_CHAT_TOOLS, FULL_TOOLS as LEAN_FULL_TOOLS};
 
 /// The set of tools this copy of the app answers, which it tells the relay with its bot links.
 /// A relay that knows the number lists that set; one that does not lists the first.
-pub const TOOLS_VERSION: u32 = 6;
+pub const TOOLS_VERSION: u32 = 7;
 
 /// Whether `tool` is one the relay offers at all. A name outside is refused before anything runs.
 pub fn known(tool: &str) -> bool {
@@ -546,11 +550,12 @@ pub async fn call(
     if known(tool) && !allowed(tool, rights) {
         return Answer::refused(refusal(tool, rights));
     }
-    let answer = if lean::CHAT_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool) {
-        lean::run(backend, owner, tool, args, rights, later).await
-    } else {
-        run(backend, owner, tool, args, rights).await
-    };
+    let answer =
+        if tool == "ship" || lean::CHAT_TOOLS.contains(&tool) || lean::FULL_TOOLS.contains(&tool) {
+            lean::run(backend, owner, tool, args, rights, later).await
+        } else {
+            run(backend, owner, tool, args, rights).await
+        };
     match answer {
         Ok(answer) | Err(answer) => answer,
     }

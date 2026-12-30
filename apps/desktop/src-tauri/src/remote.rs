@@ -862,6 +862,7 @@ impl AppBackend {
     pub(crate) fn alone(state: Arc<AppState>) -> Self {
         Self {
             home: Home::Alone(state),
+            links: false,
             profile: String::new(),
         }
     }
@@ -1062,7 +1063,56 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
     }
 }
 
+mod work;
+
 impl Backend for AppBackend {
+    fn command_caller(
+        &self,
+        local: std::net::SocketAddrV4,
+        peer: std::net::SocketAddrV4,
+    ) -> BoxFuture<'_, ghost_remote::bot::Caller> {
+        Box::pin(async move {
+            use ghost_remote::bot::Caller;
+            let Ok(chats) = self.sessions() else {
+                return Caller::Unknown;
+            };
+            let ends = ghost_process::peer::Ends {
+                here: local,
+                there: peer,
+            };
+            match chats.chat_of_caller(ends).await {
+                Ok(Some(id)) => Caller::Chat(id),
+                Ok(None) => Caller::Person,
+                Err(_) => Caller::Unknown,
+            }
+        })
+    }
+
+    fn command_open(&self, folder: Option<String>) -> Result<(), BackendError> {
+        use tauri::Emitter;
+        let _lease = self.sessions().map_err(failed)?;
+        let app = self.home.window()?;
+        if let Some(path) = &folder {
+            let folder = std::path::Path::new(path);
+            if !folder.is_absolute() || !folder.is_dir() {
+                return Err(BackendError::new(
+                    "invalid",
+                    "Choose an existing folder on this computer.",
+                ));
+            }
+        }
+        crate::window::show_and_focus(app).map_err(failed)?;
+        if let Some(folder) = folder {
+            app.emit_to(
+                crate::window::MAIN_WINDOW,
+                "ghost-command-open",
+                (&self.profile, folder),
+            )
+            .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
+        }
+        Ok(())
+    }
+
     fn set_speed<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1151,7 +1201,7 @@ impl Backend for AppBackend {
 
     fn for_links(&self) -> Option<Arc<dyn Backend>> {
         Some(Arc::new(Self {
-            app: self.app.clone(),
+            home: self.home.clone(),
             profile: self.profile.clone(),
             links: true,
         }))
@@ -1589,6 +1639,35 @@ impl Backend for AppBackend {
             let sessions = self.sessions().map_err(failed)?;
             sessions
                 .send(chat_id, text)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: ghost_remote::bot::control::Operation,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sender = sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::control(&sessions, chat, op, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::find_code(&sessions, project, query)
                 .await
                 .map_err(|error| failed(error.into()))
         })
@@ -2187,6 +2266,48 @@ impl Backend for AppBackend {
 
     /// One file of the chat's branch changes, before (at the base) and after (in its folder),
     /// only when it is among them: nothing else is read.
+    fn turn_history<'a>(
+        &'a self,
+        chat: &'a str,
+        turn: &'a str,
+        action: ghost_remote::backend::HistoryAction,
+        confirm: bool,
+    ) -> BoxFuture<'a, Result<ghost_remote::backend::HistoryResult, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::history(&sessions, chat, turn, action, confirm)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
+    fn review_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+    ) -> BoxFuture<'a, Result<(ghost_remote::bot::preview::Preview, String), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::review(&sessions, chat, what)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
+    fn apply_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::apply(&sessions, chat, what, token)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
     fn branch_diff<'a>(
         &'a self,
         chat_id: &'a str,

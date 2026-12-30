@@ -685,6 +685,28 @@ impl Backend for App {
         })
     }
 
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: ghost_remote::bot::control::Operation,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            assert!(sender.is_some());
+            self.step(format!("control {chat}")).await;
+            self.room(chat, |_| format!("{op:?}"))
+        })
+    }
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        _query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            self.step(format!("search {project}")).await;
+            Ok("A matching line".into())
+        })
+    }
     fn send_from<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1029,6 +1051,29 @@ impl Backend for App {
         })
     }
 
+    fn turn_history<'a>(&'a self, chat: &'a str, turn: &'a str, action: ghost_remote::backend::HistoryAction, confirm: bool) -> BoxFuture<'a,Result<ghost_remote::backend::HistoryResult, BackendError>> {
+Box::pin(async move {
+    self.step(format!("history {chat} {action:?} {turn} {confirm}")).await;
+    self.room(chat, |_| ghost_remote::backend::HistoryResult{text:"Saved turn".into(),fork:None})
+})
+    }
+
+    fn review_publication<'a>(&'a self, chat: &'a str, what: &'a ghost_remote::backend::Publication) -> BoxFuture<'a,Result<(ghost_remote::bot::preview::Preview,String), BackendError>> {
+Box::pin(async move {
+    let _=what;
+    self.step(format!("review_publication {chat}")).await;
+    self.room(chat, |_| (ghost_remote::bot::preview::Preview { wants: "push a commit".to_owned(), ..Default::default() },"first".to_owned()))
+})
+    }
+
+    fn apply_publication<'a>(&'a self, chat: &'a str, what: &'a ghost_remote::backend::Publication, token:&'a str) -> BoxFuture<'a,Result<String, BackendError>> {
+Box::pin(async move {
+    let _=what;
+    self.step(format!("apply_publication {chat} {token}")).await;
+    self.room(chat, |_| "Pushed one commit.".into())
+})
+    }
+
     fn branch_diff<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1079,6 +1124,7 @@ impl Backend for App {
                         }]
                     };
                     Outcome::Options(ChatOptions {
+                        speed: None,
                         models: one("opus"),
                         model: Some("opus".into()),
                         thinking: one("high"),
@@ -1608,6 +1654,13 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
         ("chats", json!({}), anything),
         ("chats", json!({ "query": "login", "page": 1 }), anything),
         ("projects", json!({}), anything),
+        ("find", json!({"project":project,"query":"login"}), anything),
+        ("queue", json!({"chat":chat}), chats),
+        (
+            "ask",
+            json!({"chat":chat,"question":"What did the last message say?"}),
+            chats,
+        ),
         ("read", json!({ "chat": chat }), anything),
         (
             "read",
@@ -1797,6 +1850,8 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
             json!({ "project_id": project, "markdown": "Tests first." }),
             full,
         ),
+        ("history",json!({"chat":chat,"action":"fork","turn":"first"}),full),
+        ("ship",json!({"chat":chat,"action":"push"}),|rights| rights.ship && !rights.read_only),
     ];
     table
         .into_iter()

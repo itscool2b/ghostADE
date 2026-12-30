@@ -64,6 +64,7 @@ export function ChatActionsDialog({
   transport,
   onChanged,
   onSetAside,
+  onBeside,
   onClose,
 }: {
   readonly entry: WorkspaceChat;
@@ -74,6 +75,7 @@ export function ChatActionsDialog({
   readonly transport: Transport;
   readonly onChanged: (chat: ChatSummary) => void;
   /** Asks until when the chat is set aside, in a dialog of its own (SetAside.tsx). */
+  readonly onBeside?: () => void;
   readonly onSetAside?: () => void;
   readonly onClose: () => void;
 }) {
@@ -252,6 +254,11 @@ export function ChatActionsDialog({
           >
             {entry.pinned ? "Unpin chat" : "Pin chat"}
           </button>
+          {onBeside && !entry.archived ? (
+            <button type="button" className="g-button" disabled={saving} onClick={onBeside}>
+              Open beside
+            </button>
+          ) : null}
           {chat.snoozed && wake ? (
             <button
               type="button"

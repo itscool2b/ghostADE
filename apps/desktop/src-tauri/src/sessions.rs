@@ -502,6 +502,8 @@ pub(crate) fn start_profile_chats(
         Spawner::new(registry.clone(), rt.clone()),
         rt.clone(),
     )));
+    manager.start_checks();
+    manager.work_on_pull_requests();
     Some(ChatRuntime {
         store,
         manager,

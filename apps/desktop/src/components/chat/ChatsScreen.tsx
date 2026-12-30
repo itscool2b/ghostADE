@@ -1,5 +1,7 @@
+import { listen } from "@tauri-apps/api/event";
 import { PanelLeft } from "lucide-react";
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -33,10 +35,12 @@ import {
   projectChatContext,
 } from "../../lib/chat/newChatContext";
 import type { Transport } from "../../lib/chat/transport";
+import { chatImports, followChatImport } from "../../lib/chatImport";
 import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
+import { inTauri } from "../../lib/ipc";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { LOOSE, lastPlace, looseActs, NO_FOLDER } from "../../lib/looseChats";
 import { navigationTarget } from "../../lib/nativeNavigation";
@@ -68,6 +72,7 @@ import {
   type WorkspaceStore,
   type WorkspaceView,
 } from "../../lib/workspace";
+import { PaneDivider } from "../browser/BrowserPanel";
 import { computerNotices } from "../computers/ComputerNotices";
 import { ComputerView } from "../computers/ComputerView";
 import { useOpenComputer } from "../computers/useOpenComputer";
@@ -88,6 +93,7 @@ import {
 } from "./AgentUpdateBanner";
 import { AppUpdate } from "./AppUpdate";
 import { Banners, noticeItems } from "./Banners";
+import { useBeside } from "./Beside";
 import { ChatActionsDialog } from "./ChatActionsDialog";
 import { ChatList, projectName } from "./ChatList";
 import { ChatView } from "./ChatView";
@@ -102,7 +108,6 @@ import { SetAsideDialog } from "./SetAside";
 import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
-import { useOpenChat } from "./useOpenChat";
 import { readViewAhead } from "./viewAhead";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
@@ -395,13 +400,14 @@ export function ChatsScreen({
   // Startup notices put away for this run.
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(new Set());
   // The chat in the pane, and the one on its way there.
-  const {
-    selected,
-    coming,
-    joined,
-    open: openChat,
-    show: showChat,
-  } = useOpenChat(transport, snapshot.storage);
+  const pair = useBeside(
+    transport,
+    snapshot.storage,
+    info.profile?.id ?? "local",
+    snapshot.chatsCached ? null : snapshot.chats,
+    active,
+  );
+  const { selected, coming, open: openChat, show: showChat } = pair;
   // A chat switch by keyboard (Ctrl+1 to 9) takes the focused terminal or composer away with the
   // old chat: focus returns to what held it last and is on screen (lib/focusReturn.ts).
   useEffect(() => {
@@ -475,7 +481,7 @@ export function ChatsScreen({
   const shell = useRef<HTMLDivElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   // The ghost at the sidebar's foot is glad when an agent finishes out of sight.
-  const finished = useFinishes(snapshot.chats, selected);
+  const finished = useFinishes(snapshot.chats, selected, pair.second);
   /** The stops of the tour this profile has seen, once its preferences are read. */
   const [tourSeen, setTourSeen] = useState<readonly string[] | null>(null);
   const organization = useSyncExternalStore(
@@ -496,7 +502,7 @@ export function ChatsScreen({
     readonly tab: ProjectTab;
   } | null>(null);
   // New project; an existing project's settings are its page's Settings tab.
-  const [newProject, setNewProject] = useState(false);
+  const [newProject, setNewProject] = useState<boolean | string>(false);
   // Remove project…, from its heading's menu.
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const [chatOptions, setChatOptions] = useState<string | null>(null);
@@ -527,6 +533,14 @@ export function ChatsScreen({
   useEffect(() => {
     void workspace?.refresh();
   }, [workspace, chatIds]);
+  useEffect(() => {
+    if (!workspace || !inTauri()) return;
+    return followChatImport(chatImports, () => {
+      void app.reloadChats();
+      void workspace.refresh();
+    });
+  }, [app, workspace]);
+
   // A quiet startup and an hourly pass. The host reads this profile's policy on each pass.
   useEffect(() => {
     if (!workspace?.api.maintain || !active) return;
@@ -808,6 +822,31 @@ export function ChatsScreen({
       );
   };
 
+  // Only offer a folder. Opening a new project still needs the person's review.
+  const commandOpen = useRef<(folder: string) => void>(() => {});
+  useLayoutEffect(() => {
+    commandOpen.current = (folder) => {
+      if (!workspace || !organization.data || newProject || composing) return;
+      const project = projects.find((p) => p.folders.some((f) => f.path === folder));
+      if (project) newChatIn?.(project);
+      else setNewProject(folder);
+    };
+  });
+  useEffect(() => {
+    if (!inTauri()) return;
+    let live = true;
+    const stop = listen<[string, string]>(
+      "ghost-command-open",
+      ({ payload: [profile, folder] }) => {
+        if (live && profile === profileId) commandOpen.current(folder);
+      },
+    ).catch(() => undefined);
+    return () => {
+      live = false;
+      void stop.then((off) => off?.());
+    };
+  }, [profileId]);
+
   /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
   const asideCommands = (): PaletteCommand[] => {
     const chat = selected === null ? undefined : liveById.get(selected);
@@ -927,6 +966,8 @@ export function ChatsScreen({
           computers={others.computers}
           computer={coming === null ? (elsewhere.computer?.id ?? null) : null}
           onComputer={(id) => elsewhere.open(id)}
+          second={pair.second}
+          onBeside={pair.beside}
           selected={coming ?? selected}
           onSelect={openChat}
           onNewChat={() => openNewChat(null)}
@@ -975,6 +1016,8 @@ export function ChatsScreen({
       <TypingAhead api={transport.composer} />
       <main
         className="chat-main"
+        data-beside={pair.both ? "" : undefined}
+        style={pair.both ? ({ "--beside-share": pair.share } as CSSProperties) : undefined}
         // Not as it is captured: what the tour then draws would put a field back to what it held
         // before the letter you typed.
         onInput={touring.used}
@@ -1040,48 +1083,80 @@ export function ChatsScreen({
             />
           </Kept>
         ) : null}
-        {selected !== null ? (
-          <ChatView
-            coordinator={member?.role === "coordinator"}
-            team={team}
-            active={active}
-            visited={touring.visiting}
-            rehearsesView={touring.rehearsesView}
-            onOpenChat={(id) => {
-              openChat(id);
-              void app.reloadChats();
-              void workspace?.refresh();
-            }}
-            key={selected}
-            chatId={selected}
-            joined={joined}
-            onCommands={setChatCommands}
-            terminals={terminals}
-            transport={transport}
-            listed={snapshot.chats?.find((chat) => chat.id === selected) ?? null}
-            project={selectedLoose ? NO_FOLDER : (selectedProject?.name ?? null)}
-            projectId={selectedProject?.id ?? null}
-            onProjectPage={
-              selectedProject
-                ? (tab) => setProjectPanel({ project: selectedProject, tab })
-                : undefined
-            }
-            folderLabel={selectedFolder?.display_name ?? null}
-            loose={
-              selectedLoose && loose.act
-                ? { projects: projects.length, onAct: (what) => loose.act?.(selected, what) }
-                : undefined
-            }
-            storage={snapshot.storage}
-            agents={snapshot.agents}
-            onManageAccounts={onAgents}
-            onOpenAgents={onAgents}
-            onRefreshAgents={refreshAgents}
-            onSetAside={openAside ? () => setSettingAside({ chatId: selected }) : undefined}
-            onBringBack={openAside ? () => openAside.wake(selected) : undefined}
-            roles={selectedEntry?.roles ?? null}
-            onSetRole={workspace && listedChat !== null ? setRole : undefined}
-          />
+        {pair.both ? <PaneDivider pair share={pair.share} save={pair.setShare} /> : null}
+        {pair.frames.map(({ id, joined, frame }) => {
+          const current = id === selected;
+          const entry = current
+            ? selectedEntry
+            : organization.data?.chats.find((row) => row.chat.id === id);
+          const project = current
+            ? selectedProject
+            : projects.find((candidate) => candidate.id === entry?.project_id);
+          const folder = current
+            ? selectedFolder
+            : project?.folders.find((item) => item.id === entry?.folder_id);
+          const noFolder = current ? selectedLoose : isLoose(entry);
+          const belongs = current ? member : coordination ? members.get(id) : undefined;
+          return (
+            <ChatView
+              key={id}
+              frame={frame}
+              onBeside={pair.beside}
+              coordinator={belongs?.role === "coordinator"}
+              team={
+                current ? (
+                  team
+                ) : belongs ? (
+                  <CoordinatorTeam
+                    api={coordinator}
+                    member={belongs}
+                    chats={snapshot.chats ?? []}
+                    onOpenChat={openChat}
+                    onBoard={() => setFactory({ projectId: belongs.project_id, task: false })}
+                  />
+                ) : null
+              }
+              active={active && current}
+              visited={current && touring.visiting}
+              rehearsesView={current && touring.rehearsesView}
+              onOpenChat={(next) => {
+                openChat(next);
+                void app.reloadChats();
+                void workspace?.refresh();
+              }}
+              chatId={id}
+              joined={joined}
+              onCommands={current ? setChatCommands : undefined}
+              terminals={terminals}
+              transport={transport}
+              listed={liveById.get(id) ?? null}
+              project={noFolder ? NO_FOLDER : (project?.name ?? null)}
+              projectId={project?.id ?? null}
+              onProjectPage={project ? (tab) => setProjectPanel({ project, tab }) : undefined}
+              folderLabel={folder?.display_name ?? null}
+              loose={
+                noFolder && loose.act
+                  ? { projects: projects.length, onAct: (what) => loose.act?.(id, what) }
+                  : undefined
+              }
+              storage={snapshot.storage}
+              agents={snapshot.agents}
+              onManageAccounts={onAgents}
+              onOpenAgents={onAgents}
+              onRefreshAgents={refreshAgents}
+              onSetAside={
+                aside && !entry?.archived ? () => setSettingAside({ chatId: id }) : undefined
+              }
+              onBringBack={aside && !entry?.archived ? () => aside.wake(id) : undefined}
+              roles={entry?.roles ?? null}
+              onSetRole={current && workspace && listedChat !== null ? setRole : undefined}
+            />
+          );
+        })}
+        {pair.notice ? (
+          <p className="conversation-notice" role="status">
+            {pair.notice}
+          </p>
         ) : null}
       </main>
       {palette && active ? (
@@ -1099,7 +1174,19 @@ export function ChatsScreen({
               : undefined
           }
           commands={[
-            ...(selected !== null ? chatCommands : []),
+            ...(selected !== null
+              ? [
+                  ...chatCommands,
+                  {
+                    id: "open-beside",
+                    title: pair.both ? "Close other pane" : "Open beside",
+                    detail: pair.wide
+                      ? "Work in two chats side by side"
+                      : "Two chats need a window at least 1200 pixels wide",
+                    run: () => pair.beside(),
+                  },
+                ]
+              : []),
             ...asideCommands(),
             ...(selected !== null && selectedLoose && loose.act
               ? looseActs(projects.length).map(({ act, label, detail }) => ({
@@ -1386,6 +1473,7 @@ export function ChatsScreen({
       ) : null}
       {newProject && workspace ? (
         <ProjectDialog
+          initialFolder={typeof newProject === "string" ? newProject : null}
           key={`${info.profile?.id}:new`}
           onLocated={() => app.reloadChats()}
           store={workspace}
@@ -1430,6 +1518,10 @@ export function ChatsScreen({
       {optionsEntry && workspace ? (
         <ChatActionsDialog
           entry={optionsEntry}
+          onBeside={() => {
+            setChatOptions(null);
+            pair.beside(optionsEntry.chat.id);
+          }}
           autoDeleteDays={autoDeleteDays}
           onDeleted={() => void app.reloadChats()}
           chat={liveById.get(optionsEntry.chat.id) ?? optionsEntry.chat}

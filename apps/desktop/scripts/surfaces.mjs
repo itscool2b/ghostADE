@@ -550,6 +550,17 @@ export const SURFACES = [
     tall: true,
   },
   {
+    name: "beside",
+    query: "preview=calm&chat=calm-empty",
+    steps: async (page) => {
+      await page.getByTestId("composer-input").waitFor();
+      if ((page.viewportSize()?.width ?? 0) >= 1200) {
+        await page.keyboard.press("Control+Shift+Backslash");
+        await page.getByRole("separator", { name: "Resize chats" }).waitFor();
+      }
+    },
+  },
+  {
     name: "side-chat",
     query: "preview=settled&agents=lineup",
     steps: async (page) => {

@@ -11,6 +11,7 @@ import {
   Square,
   SquareTerminal,
   Terminal as TerminalIcon,
+  X,
 } from "lucide-react";
 import type { AgentEntry, ChatSummary } from "../../bindings";
 import { chatActivity } from "../../lib/chat/activity";
@@ -76,6 +77,8 @@ function ChatHeader({
   onExport,
   onDebug,
   onSetAside,
+  closeBeside,
+  onBeside,
   onBringBack,
   changesOpen = false,
   run,
@@ -143,6 +146,8 @@ function ChatHeader({
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
   /** Asks until when the chat is set aside. */
+  readonly closeBeside?: () => void;
+  readonly onBeside?: () => void;
   readonly onSetAside?: () => void;
   /** Brings the chat back that is set aside; there only while it is. */
   readonly onBringBack?: () => void;
@@ -324,6 +329,17 @@ function ChatHeader({
               );
             })}
           </fieldset>
+        ) : null}
+        {closeBeside ? (
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-icon g-button-28"
+            aria-label="Close this pane"
+            title="Close this pane"
+            onClick={closeBeside}
+          >
+            <X size={16} />
+          </button>
         ) : null}
         {side ? (
           <button
@@ -578,6 +594,17 @@ function ChatHeader({
             </button>
           </div>
           <div className="chat-header-actions">
+            {onBeside ? (
+              <button
+                type="button"
+                className="g-menu-item"
+                data-testid="chat-beside"
+                data-tour="open-beside"
+                onClick={item(() => onBeside())}
+              >
+                {closeBeside ? "Close other pane" : "Open beside"}
+              </button>
+            ) : null}
             {onSetAside || onBringBack ? (
               <button
                 type="button"

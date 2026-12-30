@@ -415,7 +415,13 @@ impl Says<'_> {
     fn signal(&self, link: &Listener) -> NewSignal {
         let (chat, seq) = (&self.entry.chat, self.settled.seq);
         let (words, line) = self.words(link.rights);
-        let at = now();
+        // Sibling chats settle concurrently. Keep the order of the events that settled them.
+        let at = self
+            .items
+            .iter()
+            .rev()
+            .find(|row| i64::from(row.seq) == seq)
+            .map_or_else(now, |row| row.at);
         NewSignal {
             bot: link.id.clone(),
             mark: format!("chat:{}:{seq}", chat.id),

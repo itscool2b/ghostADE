@@ -347,7 +347,7 @@ pub(super) fn fence_for(
 ) -> Arc<Fence> {
     let sender = lock(&shared.registry).sender_of(bot);
     let gate = linked(shared, scope, bot, limited, came);
-    Fence::new(backend.clone(), gate, sender)
+    Fence::new(crate::bot::for_links(backend), gate, sender)
 }
 
 /// Why a link that proved itself may not go on, by how it stands; none when it may. `command`: it

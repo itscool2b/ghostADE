@@ -733,6 +733,100 @@ impl Backend for Fence {
         Box::pin(self.deliver(chat_id, text, attachments))
     }
 
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: super::control::Operation,
+        _sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use super::control::{Change, Operation as Op};
+        Box::pin(async move {
+            let needs = match &op {
+                Op::Pin(_) | Op::Snooze(_) => Needs::Full,
+                Op::Queue(_) | Op::Steer { .. } | Op::Ask { .. } | Op::ForceStop => Needs::Chats,
+            };
+            let stands = self.enter_to(chat, needs).await?;
+            if let Some(within) = &stands.within
+                && !matches!(op, Op::Queue(Change::List) | Op::Ask { .. })
+            {
+                within.may_send(&self.inner, chat).await?;
+            }
+            if let Op::Ask {
+                agent: Some(agent), ..
+            } = &op
+                && !self
+                    .overview()
+                    .await?
+                    .agents
+                    .iter()
+                    .any(|a| a.id == *agent && a.available)
+            {
+                return Err(refused("This agent is not available to the link."));
+            }
+            let acts = !matches!(op, Op::Queue(Change::List));
+            let start = if matches!(op, Op::Steer { .. } | Op::Ask { .. }) {
+                Some(Start::count(&*self.gate)?)
+            } else {
+                None
+            };
+            if matches!(op, Op::Steer { .. }) {
+                self.begin(chat).await;
+            }
+            self.enter_to(chat, needs).await?;
+            let result = self.inner.bot_control(chat, op, Some(&self.sender)).await?;
+            if let Some(start) = start {
+                start.spent();
+            }
+            if acts {
+                self.did();
+            }
+            self.enter_to(chat, needs).await?;
+            Ok(result)
+        })
+    }
+
+    fn stop_own(&self) -> BoxFuture<'_, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            self.gate.stands()?.may(Needs::Chats)?;
+            let chats = self
+                .overview()
+                .await?
+                .chats
+                .into_iter()
+                .map(|c| c.chat.id)
+                .collect();
+            self.gate.stands()?.may(Needs::Chats)?;
+            let result = self
+                .inner
+                .stop_sent_by(vec![self.sender.id.clone()], Some(chats), false)
+                .await?;
+            if !result.is_empty() {
+                self.did();
+            }
+            Ok(result)
+        })
+    }
+
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let admits = || {
+                let stands = self.gate.stands()?;
+                if !stands.sees(project) {
+                    return Err(BackendError::new("not_found", NO_PROJECT));
+                }
+                Ok(())
+            };
+            admits()?;
+            let answer = self.inner.find_code(project, query).await?;
+            admits()?;
+            Ok(answer)
+        })
+    }
+
     fn set_speed<'a>(
         &'a self,
         chat_id: &'a str,
@@ -979,6 +1073,43 @@ impl Backend for Fence {
             self.enter_to(chat_id, Needs::Full).await?;
             self.inner.branch_changes(chat_id, base, max_files).await
         })
+    }
+
+    fn turn_history<'a>(&'a self, chat: &'a str, turn: &'a str, action: crate::backend::HistoryAction, confirm: bool) -> BoxFuture<'a,Result<crate::backend::HistoryResult, BackendError>> {
+Box::pin(async move {
+    let stands=self.enter_to(chat, Needs::Full).await?;
+    let start = if confirm && action == crate::backend::HistoryAction::Fork { Some(Start::count(&*self.gate)?) } else {None};
+    let result = self.inner.turn_history(chat,turn,action,confirm).await?;
+    if let Some(id) = result.fork.as_ref() {
+        if let Some(start)=start { start.spent(); }
+        {
+            let mut learned=lock(&self.learned);
+            if let Some(home)=learned.homes.get(chat).cloned() {learned.homes.insert(id.clone(),home);}
+            learned.made.push(id.clone());
+        }
+        self.gate.made(id);
+        self.gate.begin(id,-1).await;
+        hold_access(&self.inner,id, Most::of(stands.rights)).await.map_err(|reason|BackendError::new("failed",reason.text))?;
+    }
+    if confirm {self.did();}
+    Ok(result)
+})
+    }
+
+    fn review_publication<'a>(&'a self, chat: &'a str, what: &'a crate::backend::Publication) -> BoxFuture<'a,Result<(crate::bot::preview::Preview,String), BackendError>> {
+Box::pin(async move {
+    self.enter_to(chat,Needs::Ship).await?;
+    self.inner.review_publication(chat,what).await
+})
+    }
+
+    fn apply_publication<'a>(&'a self, chat: &'a str, what: &'a crate::backend::Publication, token:&'a str) -> BoxFuture<'a,Result<String, BackendError>> {
+Box::pin(async move {
+    self.enter_to(chat,Needs::Ship).await?;
+    let result=self.inner.apply_publication(chat,what,token).await?;
+    self.did();
+    Ok(result)
+})
     }
 
     fn branch_diff<'a>(

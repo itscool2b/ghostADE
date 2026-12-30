@@ -159,6 +159,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     page: "chats",
+    title: "Import chats",
+    words: "chat history bring in old conversations agents saved folders",
+  },
+  {
+    page: "chats",
     title: "Auto-archive",
     words: "chat history inactive days automatic archive old retention cleanup",
   },

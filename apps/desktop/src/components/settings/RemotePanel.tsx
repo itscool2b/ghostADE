@@ -28,7 +28,6 @@ import type {
 } from "../../bindings";
 import {
   type AccountApi,
-  type AccountStanding,
   accountApi,
   FREE_FOR_NOW,
   freeForNow,
@@ -85,6 +84,7 @@ const TAB_OF: Readonly<Record<string, Tab>> = {
 
 /** What a tab says while nobody is signed in: what that keeps from being made there. */
 const SIGN_IN: Readonly<Record<Tab, string>> = {
+  computers: "Sign in to your Ghost account to add another computer.",
   devices: "Sign in to your Ghost account to pair a device.",
   bots: "A bot on this computer needs no account. Sign in to your Ghost account to link one that runs somewhere else.",
   automations: "Sign in to your Ghost account to make an automation.",
@@ -574,7 +574,7 @@ export function RemotePanel({
                 className="g-button g-button-primary g-button-28"
                 type="button"
                 data-testid={maker.testId}
-                disabled={status === null || (blocked !== null && tab !== "bots")}
+                disabled={shut}
                 onClick={maker.make}
               >
                 {maker.label}
@@ -584,7 +584,7 @@ export function RemotePanel({
         </div>
         {/* Why nothing new can be made, and what is paused, where the action and the rows are. The
             card that links a bot asks for the sign-in itself. */}
-        {blocked && !(tab === "bots" && signedOut) ? (
+        {blocked && !outward && !(tab === "bots" && signedOut) ? (
           <Notice
             role="status"
             testId="remote-blocked"

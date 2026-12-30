@@ -22,7 +22,17 @@ pub struct Level {
 /// only for full control, one marked `since` only from that set on, only the tools that read for
 /// a read-only link, and none of the marks.
 pub fn listed(level: Level) -> Vec<Value> {
-    let tools: Vec<Value> = serde_json::from_str(TOOLS).unwrap_or_default();
+    listed_for(level, false)
+}
+
+/// Shipping is granted independently of full control.
+pub fn listed_for(level: Level, ship: bool) -> Vec<Value> {
+    let source = if level.version < 7 {
+        include_str!("../../../apps/relay/src/tools-2-to-6.json")
+    } else {
+        TOOLS
+    };
+    let tools: Vec<Value> = serde_json::from_str(source).unwrap_or_default();
     let since = |value: &Value| {
         value
             .get("since")
@@ -30,7 +40,11 @@ pub fn listed(level: Level) -> Vec<Value> {
             .map_or(2, |since| u32::try_from(since).unwrap_or(u32::MAX))
     };
     let marked = |value: &Value| value.get("full").and_then(Value::as_bool) == Some(true);
-    let has = |value: &Value| (level.full || !marked(value)) && since(value) <= level.version;
+    let has = |value: &Value| {
+        (level.full || !marked(value))
+            && (ship || value.get("ship").and_then(Value::as_bool) != Some(true))
+            && since(value) <= level.version
+    };
     tools
         .into_iter()
         .filter(|tool| has(tool))
@@ -38,6 +52,7 @@ pub fn listed(level: Level) -> Vec<Value> {
         .map(|mut tool| {
             if let Some(object) = tool.as_object_mut() {
                 object.remove("full");
+                object.remove("ship");
                 object.remove("since");
             }
             if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
@@ -45,6 +60,7 @@ pub fn listed(level: Level) -> Vec<Value> {
                 for argument in properties.values_mut() {
                     if let Some(argument) = argument.as_object_mut() {
                         argument.remove("full");
+                        argument.remove("ship");
                         argument.remove("since");
                     }
                 }

@@ -25,11 +25,12 @@ use crate::{
 };
 
 /// The tools every bot link has.
-pub const CHAT_TOOLS: [&str; 9] = [
-    "inbox", "chats", "projects", "read", "send", "wait", "answer", "stop", "task",
+pub const CHAT_TOOLS: [&str; 12] = [
+    "ask", "queue", "find", "inbox", "chats", "projects", "read", "send", "wait", "answer", "stop",
+    "task",
 ];
 /// The tools only a full-control link has.
-pub const FULL_TOOLS: [&str; 5] = ["set", "changes", "look", "memory", "new_project"];
+pub const FULL_TOOLS: [&str; 6] = ["history", "set", "changes", "look", "memory", "new_project"];
 /// What `send` takes only from a full-control link: they choose how the agent runs.
 const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can turn on full control for it, on its page in Ghost: Settings, Remote access.";
 
@@ -71,6 +72,8 @@ struct Read {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Send {
+    #[serde(default)]
+    now: bool,
     chat: Option<String>,
     folder: Option<String>,
     agent: Option<String>,
@@ -129,14 +132,11 @@ struct Reply {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ChatOnly {
-    chat: String,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Set {
     chat: String,
+    speed: Option<String>,
+    pinned: Option<bool>,
+    snooze: Option<u32>,
     model: Option<String>,
     thinking: Option<String>,
     access: Option<String>,
@@ -288,11 +288,12 @@ async fn run_tool(
         }
         "answer" => answer(backend, owner, arguments(args)?, rights).await,
         "task" => task(backend, owner, arguments(args)?, later, rights).await,
-        "stop" => {
-            let args: ChatOnly = arguments(args)?;
-            backend.interrupt(&args.chat).await?;
-            Ok(Answer::ok("Stopping the turn."))
-        }
+        "stop" => super::control::stop(backend, args).await,
+        "ask" => super::control::ask(backend, args).await,
+        "find" => super::control::find(backend, args).await,
+        "queue" => super::control::queue(backend, args).await,
+        "history" => super::history::run(backend, args, rights).await,
+        "ship" => super::ship::run(backend, args, rights, later).await,
         "set" => set(backend, arguments(args)?, rights).await,
         "look" => look(backend, arguments(args)?).await,
         "changes" => {
@@ -405,6 +406,18 @@ async fn send(
     }
     if let Some(access) = &args.access {
         access_level(access, rights)?;
+    }
+    if args.now {
+        let Some(chat) = args
+            .chat
+            .as_deref()
+            .filter(|_| args.folder.is_none() && args.agent.is_none() && !chooses)
+        else {
+            return Err(Answer::failed(
+                "To steer, give chat, text and now. Change options separately with set.",
+            ));
+        };
+        return super::control::steer(backend, owner, chat, args.text).await;
     }
     let (chat_id, started) = match (args.chat.take(), args.folder.take()) {
         (Some(chat), None) => {
@@ -1200,7 +1213,30 @@ async fn set(backend: &Arc<dyn Backend>, args: Set, rights: Rights) -> Result<An
     .into_iter()
     .flatten()
     .collect();
-    if changes.is_empty() {
+    let mut done: Vec<String> = Vec::new();
+    if let Some(speed) = args.speed {
+        backend.set_speed(&chat, &speed).await?;
+        done.push("Updated speed.".to_owned());
+    }
+    if let Some(pinned) = args.pinned {
+        done.push(
+            backend
+                .bot_control(&chat, super::control::Operation::Pin(pinned), None)
+                .await?,
+        );
+    }
+    if let Some(minutes) = args.snooze {
+        done.push(
+            backend
+                .bot_control(
+                    &chat,
+                    super::control::Operation::Snooze(Some(minutes)),
+                    None,
+                )
+                .await?,
+        );
+    }
+    if changes.is_empty() && done.is_empty() {
         return Ok(Answer::ok(
             match backend.act(Action::Options { chat_id: chat }).await? {
                 Outcome::Options(options) => offered(&options),
@@ -1208,7 +1244,6 @@ async fn set(backend: &Arc<dyn Backend>, args: Set, rights: Rights) -> Result<An
             },
         ));
     }
-    let mut done: Vec<String> = Vec::new();
     for action in changes {
         match backend.act(action).await {
             Ok(Outcome::Chat { id }) => done.push(format!(
@@ -1243,8 +1278,33 @@ fn offered(options: &ChatOptions) -> String {
             .collect();
         format!("{name}: {}\n", values.join(", "))
     };
+    let speed = options.speed.as_ref().map_or_else(String::new, |speed| {
+        use ghost_protocol::session::ConfigKind;
+        let choices = match &speed.kind {
+            ConfigKind::Toggle { current } => {
+                format!("off, on (current {})", if *current { "on" } else { "off" })
+            }
+            ConfigKind::Select { current, choices } => format!(
+                "{} (current {current})",
+                choices
+                    .iter()
+                    .take(20)
+                    .map(|c| c.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        };
+        format!(
+            "speed: {choices}. {}\n",
+            speed
+                .unavailable
+                .as_deref()
+                .or(speed.note.as_deref())
+                .unwrap_or("Faster speeds may cost more.")
+        )
+    });
     format!(
-        "{}{}{}",
+        "{}{}{}{speed}",
         list("model", &options.models, &options.model),
         list("thinking", &options.thinking, &options.thinking_level),
         list("access", &options.access, &options.access_mode),

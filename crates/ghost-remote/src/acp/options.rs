@@ -140,6 +140,7 @@ mod tests {
 
     fn all() -> ChatOptions {
         ChatOptions {
+            speed: None,
             models: choices(&["small", "large"]),
             model: Some("small".into()),
             thinking: choices(&["low", "high"]),

@@ -7,7 +7,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { built } from "./built.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { Tokens, webKey, webPushOf } from "../src/webpush.ts";
 
@@ -54,16 +54,7 @@ async function relayWith(bindings, options = {}, outboundService = service) {
   const relay = new Miniflare(
     convertV4MiniflareOptions({
       ...options,
-      modules: [
-        {
-          type: "ESModule",
-          path: "index.js",
-          contents: await readFile(
-            fileURLToPath(new URL("../build/index.js", import.meta.url)),
-            "utf8",
-          ),
-        },
-      ],
+      modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: {
         ROOMS: { className: "Room", useSQLite: true },

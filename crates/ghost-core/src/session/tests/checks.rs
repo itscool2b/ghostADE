@@ -357,7 +357,8 @@ async fn a_failure_is_the_person_s_unless_the_project_says_otherwise() {
     let run = runs(&rig, &chat, 1).await.remove(0);
     assert_eq!(
         (run.state, run.results[0].exit_code, run.sent, run.needs),
-        (CheckState::Failed, Some(3), false, true)
+        (CheckState::Failed, Some(3), false, true),
+        "check ended with {:?} and {:?}", run.reason, run.note
     );
     assert_eq!(handle.commands().len(), 1, "nothing is sent to the agent");
     let standing = rig.manager.checks_standing();

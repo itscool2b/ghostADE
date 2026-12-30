@@ -2,7 +2,7 @@
   {
     "name": "inbox",
     "since": 3,
-    "description": "What needs you across every chat, in one call: chats asking for an answer (with the request and its options), chats still working, and chats that finished in the last day with what each came to. Start here when you come back to Ghost.",
+    "description": "New results, missed events, pending requests and tasks.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -14,7 +14,7 @@
   },
   {
     "name": "chats",
-    "description": "List the open chats on the computer, newest first: id, status, title, project, agent.",
+    "description": "List chats, optionally filtered by words.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -35,7 +35,7 @@
   },
   {
     "name": "projects",
-    "description": "List the projects with their ids, their folder ids (send starts a chat in one) and the agents ready to start one.",
+    "description": "List projects, folders and available agents.",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -47,7 +47,7 @@
   },
   {
     "name": "read",
-    "description": "Read a chat's latest turn: what was asked, the agent's last steps, its answer, and any request it waits on.",
+    "description": "Recent turns, commands and waiting requests from one chat.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -66,7 +66,9 @@
           "description": "Longer excerpts."
         }
       },
-      "required": ["chat"],
+      "required": [
+        "chat"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -76,7 +78,7 @@
   {
     "name": "task",
     "since": 4,
-    "description": "Hand Ghost a whole piece of work in one call. It starts an agent on its own Git branch, so nothing else is touched, tells it to plan, build, run the project's checks and commit, and, with review on, has a second agent review the result. Ghost tells you when it is all done if this link has a call back; then end your turn. Use it for new work; send continues a chat.",
+    "description": "Hand off a whole goal. Ghost uses a new branch when possible, then reviews. Without any project it creates an empty folder.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -86,7 +88,7 @@
         },
         "project": {
           "type": "string",
-          "description": "A project's id or name from projects. Without one: the project worked in most recently."
+          "description": "Name or id. Without one, use the most recent project."
         },
         "agent": {
           "type": "string",
@@ -104,7 +106,10 @@
         },
         "when": {
           "type": "string",
-          "enum": ["now", "tonight"],
+          "enum": [
+            "now",
+            "tonight"
+          ],
           "since": 6,
           "description": "tonight: queue it to start between 1 and 6 in the morning on the computer's clock, on capacity the person is not using; three a night, one at a time."
         },
@@ -112,6 +117,11 @@
           "type": "string",
           "since": 6,
           "description": "A queued task's id (q...): take it off the queue. No goal needed."
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Retry key for this call, kept a day."
         }
       },
       "additionalProperties": false
@@ -123,7 +133,7 @@
   },
   {
     "name": "send",
-    "description": "Send a message to a chat's coding agent, or start a chat in a folder with it, then wait for the turn and return its result. The agent can edit files and run commands on that computer. If the turn is not done in time, call wait.",
+    "description": "Send text to chat, or start in folder. Agents can edit files and run commands. Call wait if unfinished.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -161,12 +171,27 @@
         },
         "access": {
           "type": "string",
-          "enum": ["ask", "auto_edit", "full_auto"],
+          "enum": [
+            "ask",
+            "auto_edit",
+            "full_auto"
+          ],
           "description": "What the agent may do without asking: nothing, edit files, or everything.",
           "full": true
+        },
+        "now": {
+          "type": "boolean",
+          "description": "Steer a running turn without stopping it."
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Retry key for this call, kept a day."
         }
       },
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -190,7 +215,9 @@
           "description": "Default 45."
         }
       },
-      "required": ["chat"],
+      "required": [
+        "chat"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -224,7 +251,10 @@
           "maximum": 200
         }
       },
-      "required": ["chat", "request"],
+      "required": [
+        "chat",
+        "request"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -234,19 +264,129 @@
   },
   {
     "name": "stop",
-    "description": "Stop the turn a chat's agent is working on. The chat stays.",
+    "description": "Stop one chat, or all work started by this link. Force ends a single agent.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "chat": {
           "type": "string"
+        },
+        "all": {
+          "type": "boolean"
+        },
+        "force": {
+          "type": "boolean"
         }
       },
-      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
       "readOnlyHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "ask",
+    "since": 7,
+    "description": "Ask about this chat in isolation. No tools or edits. Give agent to choose model or thinking.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "thinking": {
+          "type": "string"
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Retry key for this call, kept a day."
+        }
+      },
+      "required": [
+        "chat",
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "queue",
+    "since": 7,
+    "description": "Review or change your queued messages. Position 1 goes next.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "hold",
+            "resume",
+            "edit",
+            "move",
+            "remove"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "chat"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "find",
+    "since": 7,
+    "description": "Search chats. With project, search that project's code instead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
       "destructiveHint": false
     }
   },
@@ -268,7 +408,11 @@
         },
         "access": {
           "type": "string",
-          "enum": ["ask", "auto_edit", "full_auto"]
+          "enum": [
+            "ask",
+            "auto_edit",
+            "full_auto"
+          ]
         },
         "title": {
           "type": "string",
@@ -284,9 +428,23 @@
         "start": {
           "type": "boolean",
           "description": "Start a stopped chat's agent."
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "speed": {
+          "type": "string",
+          "description": "A listed speed. Faster modes can cost extra."
+        },
+        "snooze": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Minutes aside. 0 brings it back."
         }
       },
-      "required": ["chat"],
+      "required": [
+        "chat"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -308,7 +466,9 @@
           "type": "string"
         }
       },
-      "required": ["chat"],
+      "required": [
+        "chat"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -328,10 +488,15 @@
         },
         "of": {
           "type": "string",
-          "enum": ["browser", "device"]
+          "enum": [
+            "browser",
+            "device"
+          ]
         }
       },
-      "required": ["chat"],
+      "required": [
+        "chat"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -353,7 +518,9 @@
           "type": "string"
         }
       },
-      "required": ["project"],
+      "required": [
+        "project"
+      ],
       "additionalProperties": false
     },
     "annotations": {
@@ -376,12 +543,102 @@
           "type": "string"
         }
       },
-      "required": ["path"],
+      "required": [
+        "path"
+      ],
       "additionalProperties": false
     },
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false
+    }
+  },
+  {
+    "name": "history",
+    "full": true,
+    "since": 7,
+    "description": "Preview undo, rewind or fork at a saved turn. Set confirm only after review.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "turn": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "undo",
+            "rewind",
+            "fork"
+          ]
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat",
+        "turn",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "ship",
+    "ship": true,
+    "since": 7,
+    "description": "Preview a commit, push, pull request or continued work until green. Set confirm after review. Ghost asks its owner unless already authorized.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "commit",
+            "push",
+            "pull_request",
+            "until_green"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "chat",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   }
 ]

@@ -608,6 +608,8 @@ pub struct Declared {
     pub full: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub read: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ship: bool,
     pub v: u32,
     /// The address its bot signs in at again.
     #[serde(skip_serializing_if = "Option::is_none")]
