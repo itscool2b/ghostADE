@@ -325,6 +325,9 @@ fn rights(value: &Value) -> Result<ExtensionRights, String> {
     if rights.full_access && !rights.full {
         return Err("\"rights\": \"full_access\" needs \"full\" as well.".into());
     }
+    if rights.full_access && !rights.approve {
+        return Err("\"rights\": \"full_access\" also needs \"approve\".".into());
+    }
     if rights.ship_unasked && !rights.ship {
         return Err("\"rights\": \"ship_unasked\" needs \"ship\" as well.".into());
     }

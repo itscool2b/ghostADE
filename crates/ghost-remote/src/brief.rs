@@ -52,11 +52,18 @@ fn windows(account: &[(String, f64)]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
+/// The phone gets counts only. Titles, account limits and identifiers stay off
+/// its lock screen even if the normal message would fit in one notification.
+pub(crate) struct Daily {
+    pub(crate) text: String,
+    pub(crate) notification: String,
+}
+
 pub(crate) async fn build(
     backend: &dyn Backend,
     link: &Listener,
     at: i64,
-) -> Result<Option<String>, BackendError> {
+) -> Result<Option<Daily>, BackendError> {
     if link.paused || link.expired || link.following.is_empty() {
         return Ok(None);
     }
@@ -90,6 +97,12 @@ pub(crate) async fn build(
     if groups.iter().all(Vec::is_empty) {
         return Ok(None);
     }
+    let notification = format!(
+        "{} waiting for you, {} failed, {} finished.",
+        groups[0].len(),
+        groups[1].len(),
+        groups[2].len()
+    );
     let mut out = String::from("Daily brief for chats you follow");
     for (label, mut rows) in [
         "Needs you",
@@ -115,7 +128,10 @@ pub(crate) async fn build(
         out.push_str("\nLast reported limits\n");
         out.push_str(&quotas.join("\n"));
     }
-    Ok(Some(out))
+    Ok(Some(Daily {
+        text: out,
+        notification,
+    }))
 }
 
 #[cfg(test)]

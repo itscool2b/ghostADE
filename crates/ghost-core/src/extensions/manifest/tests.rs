@@ -406,6 +406,15 @@ fn nothing_is_there_twice_and_nothing_is_endless() {
 #[test]
 fn a_right_brings_what_it_stands_on() {
     let rights = |value: Value| with("/rights", value).expect("reads").rights;
+    assert!(
+        with("/rights", json!({"full":true,"full_access":true}))
+            .unwrap_err()
+            .contains("approve")
+    );
+    let mut approved = rights(json!({"full":true,"full_access":true,"approve":true}));
+    assert!(approved.standing().full_access);
+    approved.approve = false;
+    assert!(!approved.standing().full_access);
     let talks = ExtensionRights {
         read: true,
         chats: true,

@@ -72,6 +72,10 @@ public struct NotificationWords: Sendable, Hashable {
             body = line ?? "The pull request changed."
             level = .active
             relevance = 0.6
+        case .brief:
+            body = line ?? "Your daily brief is ready."
+            level = .active
+            relevance = 0.4
         case .queuedFailed:
             body = line.map { "Could not start: \($0)" } ?? "Work queued for tonight could not start."
             level = .active

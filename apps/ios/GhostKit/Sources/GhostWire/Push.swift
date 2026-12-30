@@ -16,6 +16,7 @@ public struct PushPayload: Codable, Sendable, Hashable {
         case pullRequest = "pull_request"
         /// Work queued for tonight could not start.
         case queuedFailed = "queued_failed"
+        case brief
         /// What was asked was answered elsewhere: the notification goes quietly.
         case resolved
         /// From the computer's Settings, to see that notifications arrive.
@@ -129,6 +130,12 @@ public struct PushPrefs: Codable, Sendable, Hashable {
     public var failed: Bool
     /// A task's review is in, or queued work could not start.
     public var tasks: Bool
+    /// Absent on phones paired before daily summaries were available.
+    private var briefs: Bool?
+    public var wantsBrief: Bool {
+        get { briefs ?? false }
+        set { briefs = newValue }
+    }
     /// `all` chats, or only `mine`: those started or answered from this phone.
     public var scope: String
 
@@ -152,15 +159,15 @@ extension RemoteOp {
     /// Where Apple delivers this phone's notifications, for this computer to send to. `env` is
     /// `sandbox` for development builds, `production` for the App Store's.
     public static func pushRegister(token: String, env: String, prefs: PushPrefs) -> RemoteOp {
-        RemoteOp(
+        var choices: [String: JSONValue] = [
+            "asking": .bool(prefs.asking), "finished": .bool(prefs.finished), "failed": .bool(prefs.failed),
+            "tasks": .bool(prefs.tasks), "scope": .string(prefs.scope),
+        ]
+        if prefs.wantsBrief && prefs.scope == "all" { choices["briefs"] = .bool(true) }
+        return RemoteOp(
             "push_register",
-            [
-                "token": .string(token), "env": .string(env),
-                "prefs": .object([
-                    "asking": .bool(prefs.asking), "finished": .bool(prefs.finished), "failed": .bool(prefs.failed),
-                    "tasks": .bool(prefs.tasks), "scope": .string(prefs.scope),
-                ]),
-            ], feature: "push")
+            ["token": .string(token), "env": .string(env), "prefs": .object(choices)],
+            feature: "push")
     }
     public static let pushUnregister = RemoteOp("push_unregister", feature: "push")
     public static let pushTest = RemoteOp("push_test", feature: "push")

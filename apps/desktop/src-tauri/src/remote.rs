@@ -349,7 +349,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
 /// Why the service could not start: its saved settings could not be read.
 struct Unavailable(String);
 
-/// The open profile's id, which a device or a bot link is bound to; empty while none is open.
+/// The desktop binds a session grant to the manager of this profile.
 struct LinkedAssistant {
     service: Service,
     profile: String,
@@ -371,7 +371,7 @@ impl ghost_core::session::Assistant for LinkedAssistant {
 fn bind_assistant(state: &AppState, service: &Service) {
     let profile = open_profile(state);
     if !profile.is_empty()
-        && let Ok(sessions) = state.sessions()
+        && let Ok(sessions) = state.sessions_of(&profile)
     {
         sessions.set_assistant(Arc::new(LinkedAssistant {
             service: service.clone(),
