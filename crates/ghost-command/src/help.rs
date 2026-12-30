@@ -53,7 +53,22 @@ pub fn screen(tools: &[Tool]) -> String {
         .map(Tool::word)
         .collect();
     if !more.is_empty() {
-        out.push_str(&format!("\nAlso: {}.\n", more.join(", ")));
+        out.push_str("\nAlso: ");
+        let mut col = 6;
+        for (i, word) in more.iter().enumerate() {
+            if i != 0 {
+                if col + word.len() + 3 > 80 {
+                    out.push_str(",\n      ");
+                    col = 6;
+                } else {
+                    out.push_str(", ");
+                    col += 2;
+                }
+            }
+            out.push_str(word);
+            col += word.len();
+        }
+        out.push_str(".\n");
     }
     out.push_str(
         "\n  --wait   Wait for the work's result    --json   The answer as Ghost gives it\n",
@@ -201,9 +216,14 @@ mod tests {
             }
             assert!(text.contains(CODES));
         }
-        assert!(
-            screen(&tools()).contains("Also: projects, set, changes, look, memory, new-project")
-        );
+        let all = screen(&tools());
+        let more = all.split_once("Also: ").expect("additional commands").1;
+        for tool in tools()
+            .into_iter()
+            .filter(|tool| !SHOWN.contains(&tool.name.as_str()))
+        {
+            assert!(more.contains(&tool.word()), "missing {}", tool.word());
+        }
         assert!(!screen(&[]).contains("Also:"));
     }
 
