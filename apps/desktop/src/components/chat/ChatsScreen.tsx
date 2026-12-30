@@ -31,6 +31,7 @@ import { MADE_MS } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
   type ChatsView,
+  commandFolder,
   createdChatOpens,
   newChatAgent,
   projectChatContext,
@@ -823,30 +824,55 @@ export function ChatsScreen({
       );
   };
 
-  // Only offer a folder. Opening a new project still needs the person's review.
+  // The command may arrive before the workspace or while a draft is on screen. Ask for
+  // its pending folder only when a new draft can safely take the foreground.
+  const canOffer =
+    !!workspace &&
+    !!organization.data &&
+    !newProject &&
+    !opening &&
+    active &&
+    !touring.out &&
+    !(composing && selected === null);
   const commandOpen = useRef<(folder: string) => void>(() => {});
   useLayoutEffect(() => {
     commandOpen.current = (folder) => {
-      if (!workspace || !organization.data || newProject || composing) return;
-      const project = projects.find((p) => p.folders.some((f) => f.path === folder));
-      if (project) newChatIn?.(project);
-      else setNewProject(folder);
+      if (!canOffer || !organization.data) return;
+      const match = commandFolder(projects, folder);
+      if (match) {
+        const context = projectChatContext(match.project, organization.data);
+        flyGhost(() => {
+          showChat(null);
+          setComposing(true);
+          setListView("chats");
+          setDraft(new NewChatDraft(transport, { ...context, folderId: match.folderId }));
+        });
+      } else setNewProject(folder);
     };
   });
   useEffect(() => {
-    if (!inTauri()) return;
+    if (!inTauri() || !canOffer) return;
     let live = true;
-    const stop = listen<[string, string]>(
-      "ghost-command-open",
-      ({ payload: [profile, folder] }) => {
-        if (live && profile === profileId) commandOpen.current(folder);
-      },
-    ).catch(() => undefined);
+    const take = () => {
+      if (!live) return;
+      void commands
+        .terminalTakeFolder(profileId)
+        .then((folder) => {
+          if (live && folder) commandOpen.current(folder);
+        })
+        .catch(() => {});
+    };
+    const stop = listen("ghost-command-open", take)
+      .then((off) => {
+        take();
+        return off;
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
       void stop.then((off) => off?.());
     };
-  }, [profileId]);
+  }, [profileId, canOffer]);
 
   /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
   const asideCommands = (): PaletteCommand[] => {

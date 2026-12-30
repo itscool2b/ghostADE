@@ -229,8 +229,13 @@ fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
     let choice = choose(&plan, options);
     // Before the folders that name them.
     let kept_secrets = remove_secrets(&secrets(&targets.data_roots));
+    // The terminal link's ownership record can live inside the data being cleaned.
+    let terminal = installed_apps(targets.scope, crate::command_path::forget);
     let mut report = uninstall::execute(&plan, &choice, &git, &Retry::PATIENT);
-    for (place, removed) in installed_apps(targets.scope, crate::login_start::forget) {
+    for (place, removed) in installed_apps(targets.scope, crate::login_start::forget)
+        .into_iter()
+        .chain(terminal)
+    {
         let path = PathBuf::from(place);
         match removed {
             Ok(()) => report.removed.push(path),

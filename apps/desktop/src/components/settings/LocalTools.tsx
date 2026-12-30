@@ -37,6 +37,7 @@ export function CommandSettings() {
       );
     } catch (err) {
       fail(errorMessage(err));
+      void settle(commands.terminalLink()).then(show, () => {});
     } finally {
       setBusy(false);
     }
@@ -50,7 +51,11 @@ export function CommandSettings() {
           detail={
             link?.paused
               ? "Paused. Turn off and back on to renew the link."
-              : "Programs on this computer can start, read and control chats in this profile."
+              : link?.isolated
+                ? "Programs can control chats in this profile. This copy leaves your search path alone."
+                : inTauri() && navigator.platform.startsWith("Win")
+                  ? "Programs can control chats in this profile. Adds Ghost’s bin folder to your user Path. Open a new terminal after switching on."
+                  : "Programs can control chats in this profile. On Mac and AppImage, adds a link in ~/.local/bin."
           }
         >
           <Switch
@@ -94,7 +99,22 @@ export function CommandSettings() {
             ) : null}
           </Row>
         ) : null}
-        {on && link?.found && link.found !== link.executable ? (
+        {on && link?.path_hint ? (
+          <Row title="Add the command to your shell" detail={link.path_hint}>
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(link.path_hint ?? "")
+                  .catch((err) => fail(errorMessage(err)))
+              }
+            >
+              Copy line
+            </button>
+          </Row>
+        ) : null}
+        {link?.found && link.found !== link.executable ? (
           <Row title="Another command comes first" detail={link.found} />
         ) : null}
       </Card>

@@ -20,6 +20,13 @@ pub const LAUNCH_AGENTS: [&str; 2] = ["dev.onghost.open-at-sign-in", "codes.o7.o
 /// On Linux, entries in the `autostart` folder of the person's configuration.
 pub const AUTOSTART_ENTRIES: [&str; 2] = ["ghost.desktop", "o7.desktop"];
 
+/// A shared location. The desktop checks its ownership marker and the command target
+/// before removing just this install's entry. Never put PATH or the bin folder in owned_dirs.
+#[cfg(windows)]
+pub const TERMINAL_LOCATION: &str = r"HKCU\Environment\Path (Ghost terminal folder)";
+#[cfg(not(windows))]
+pub const TERMINAL_LOCATION: &str = ".local/bin/ghost";
+
 /// The platform whose layout to use. Tests pick one; the app uses [`Os::current`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
