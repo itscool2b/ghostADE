@@ -685,7 +685,7 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
   const bot = "link-a-bot.png";
   assert.deepEqual(files.sort(), [...wanted.keys(), bot].sort());
   const { width, height } = pixels(await readFile(new URL(bot, folder)));
-  assert.deepEqual([width, height], [880, 1118]);
+  assert.deepEqual([width, height], [880, 1248]);
   assert.ok((await pageHtml("bots")).includes("/product/link-a-bot.png"));
 
   for (const [file, size] of wanted)

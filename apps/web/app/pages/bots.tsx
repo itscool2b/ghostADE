@@ -40,7 +40,7 @@ export default function Bots() {
             className="guide-dialog"
             src="/product/link-a-bot.png"
             width="440"
-            height="559"
+            height="624"
             alt="The Link Grok Bot card with the instructions and the Copy and open button."
           />
         }
