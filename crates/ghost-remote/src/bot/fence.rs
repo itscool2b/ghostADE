@@ -917,6 +917,28 @@ impl Backend for Fence {
         })
     }
 
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let admits = || {
+                let stands = self.gate.stands()?;
+                stands.may(Needs::Chats)?;
+                if !project.map_or_else(|| stands.everywhere(), |id| stands.sees(id)) {
+                    return Err(BackendError::new("not_found", NO_PROJECT));
+                }
+                Ok(())
+            };
+            admits()?;
+            let text = self.inner.saved_prompt(project, name, values).await?;
+            admits()?;
+            Ok(text)
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         project: &'a str,

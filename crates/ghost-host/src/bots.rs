@@ -4,6 +4,8 @@
 //! any of this is reached; the chats' manager does it.
 
 mod checks;
+mod prompts;
+pub use prompts::saved_prompt;
 mod usage;
 use std::sync::Arc;
 

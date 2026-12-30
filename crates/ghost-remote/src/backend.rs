@@ -582,6 +582,20 @@ pub trait Backend: Send + Sync + 'static {
         })
     }
 
+    fn saved_prompt<'a>(
+        &'a self,
+        _project: Option<&'a str>,
+        _name: &'a str,
+        _values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot look up saved prompts.",
+            ))
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         _project: &'a str,

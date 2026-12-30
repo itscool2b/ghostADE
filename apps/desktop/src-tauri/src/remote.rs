@@ -1735,6 +1735,20 @@ impl Backend for AppBackend {
         })
     }
 
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            ghost_host::bots::saved_prompt(&sessions, project, name, values)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         project: &'a str,
