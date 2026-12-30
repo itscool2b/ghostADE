@@ -74,6 +74,7 @@ import {
 } from "../../../desktop/src/lib/chat/transcript";
 import { workedLabel, workFold } from "../../../desktop/src/lib/chat/workFold";
 import { formatDuration } from "../../../desktop/src/lib/format";
+import { ghostWindow, inGhost, joinWindow, onWindowLook, windowLook } from "../remote/bridge";
 import {
   type Look,
   lookOf,
@@ -256,6 +257,11 @@ export default function RemotePage() {
       next.stop();
     };
   }, []);
+  // In the window of a Ghost on another computer, the page tells that window how it stands.
+  useEffect(() => {
+    const ghost = client && ghostWindow();
+    return ghost ? joinWindow(client, ghost) : undefined;
+  }, [client]);
   return (
     <main id="main" className="remote">
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, hashed script. */}
@@ -362,7 +368,9 @@ function Themed({
 }) {
   const state = useSyncExternalStore(client.subscribe, client.getState, client.getState);
   const inside = state.chat !== null || state.opening !== null;
-  useLook(wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
+  // In Ghost's own window the page wears that window's look, whatever its computer has on.
+  const around = useSyncExternalStore(onWindowLook, windowLook, () => null);
+  useLook(around ? { appearance: around } : wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
   return children;
 }
 
@@ -689,22 +697,32 @@ function ListScreen({
   return (
     <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
       <header className="remote-bar">
-        <a className="remote-mark" href="/" aria-label="Ghost">
-          <LinkGhost state={state} />
-        </a>
+        {/* In Ghost's window the way to the site and what a browser does with its pairings are not
+            this page's to offer: the window has both. */}
+        {inGhost() ? (
+          <span className="remote-mark">
+            <LinkGhost state={state} />
+          </span>
+        ) : (
+          <a className="remote-mark" href="/" aria-label="Ghost">
+            <LinkGhost state={state} />
+          </a>
+        )}
         <div className="remote-bar-title">
           <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
           <LinkState state={state} />
         </div>
-        <button
-          type="button"
-          className="remote-icon"
-          aria-label="This computer"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          <Dots />
-        </button>
+        {inGhost() ? null : (
+          <button
+            type="button"
+            className="remote-icon"
+            aria-label="This computer"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Dots />
+          </button>
+        )}
       </header>
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">

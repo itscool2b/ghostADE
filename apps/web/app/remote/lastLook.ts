@@ -9,9 +9,10 @@ const LAST_LOOK = "ghost-remote-look";
 
 /**
  * The page's first words, before what it shows: they put that look on the root, which follows the
- * phone without one. The build hashes it into the static CSP (scripts/headers.mjs).
+ * phone without one. In Ghost's own window it is the window's look (bridge.ts). The build hashes it
+ * into the static CSP (scripts/headers.mjs).
  */
-export const LOOK_SCRIPT = `(function(){try{var l=JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),a=l&&l.appearance;if(a==="light"||a==="dark")document.documentElement.dataset.theme=a}catch(e){}})();`;
+export const LOOK_SCRIPT = `(function(){try{var g=window.ghostWindow,l=g?{appearance:g.look}:JSON.parse(localStorage.getItem(${JSON.stringify(LAST_LOOK)})),a=l&&l.appearance;if(a==="light"||a==="dark")document.documentElement.dataset.theme=a}catch(e){}})();`;
 
 /** Keeps the look for the next opening; with none, the next one is Ghost's own. */
 export function keepLook(look: Look | null): void {

@@ -95,6 +95,9 @@ export interface Overview {
   readonly default_agent: string | null;
 }
 
+/** Why a pairing is over, in a word: for Ghost's window, which says it in its own (bridge.ts). */
+export type Why = "incomplete" | "spent" | "version" | "elsewhere" | "removed" | "refused" | "other";
+
 export type Phase =
   /** Nothing is paired and no pairing link was opened. */
   | { readonly name: "empty" }
@@ -110,6 +113,7 @@ export type Phase =
   | {
       readonly name: "ended";
       readonly reason: string;
+      readonly why: Why;
       readonly refused?: string;
       readonly back?: string;
     };
@@ -173,6 +177,8 @@ interface Pending {
 }
 
 const VERSION = 1;
+/** Before this comes a chat's newest history. */
+const NEWEST = 4_294_967_295;
 const PING_MS = 25_000;
 const PONG_MS = 10_000;
 /** After the page was away: how long the relay has to answer before the session is replaced. */
@@ -295,6 +301,8 @@ export class RemoteClient {
   #paint: (() => void) | null = null;
   /** The computer this page was with when a pairing link took over, to go back to if it fails. */
   #back: string | null = null;
+  /** What a computer lists this device as, when somebody chose a name; else the browser's. */
+  #name: string | null = null;
   #unwatch: (() => void) | null = null;
 
   /** `origin` is the relay's WebSocket origin, the page's own unless a test says otherwise. */
@@ -337,10 +345,12 @@ export class RemoteClient {
   /**
    * Pairs with the computer a link names, whatever this page is doing: a session with another
    * computer ends, and every computer paired before stays paired. If the link does not work, the
-   * page offers the way back to the computer it was with.
+   * page offers the way back to the computer it was with. `name` is what the computer is to list
+   * this device as.
    */
-  async pair(fragment: string): Promise<void> {
+  async pair(fragment: string, name?: string): Promise<void> {
     this.#watch();
+    this.#name = name ?? null;
     const current = this.#credential;
     const back =
       current?.kind === "device"
@@ -371,7 +381,7 @@ export class RemoteClient {
     // The session with the computer this page was with ends here, whatever the link turns out to be.
     this.#credential = null;
     if (!pairing) {
-      this.#end("This pairing link is not complete.");
+      this.#end("incomplete", "This pairing link is not complete.");
       return;
     }
     const key = await importSecret(pairing.key);
@@ -636,13 +646,17 @@ export class RemoteClient {
     const credential = this.#credential;
     if (reason === "busy") return;
     if (reason === "version") {
-      this.#end("This page and the Ghost on that computer do not match. Update Ghost.");
+      this.#end(
+        "version",
+        "This page and the Ghost on that computer do not match. Update Ghost.",
+      );
       return;
     }
     if (credential?.kind === "device" && reason === "elsewhere") {
       // A pairing reaches the workspace it was made in. The key is still good there.
       const host = credential.host;
       this.#end(
+        "elsewhere",
         `${host.hostName} has another workspace open. This browser is paired with a different one: open that workspace in Ghost, or pair this browser again from the one that is open.`,
         host.hostId,
       );
@@ -654,6 +668,7 @@ export class RemoteClient {
       void this.#refusedDevice(credential.host);
     } else {
       this.#end(
+        "spent",
         "This pairing link was already used or has expired. Create a new one in Ghost: Settings, Remote access, Pair a device.",
       );
     }
@@ -675,16 +690,17 @@ export class RemoteClient {
       return;
     }
     this.#end(
+      "removed",
       `${host.hostName} no longer accepts this browser. If you removed it in Ghost's Settings, pair again from there.`,
       host.hostId,
     );
   }
 
   /**
-   * Ends this pairing with `reason`. After a pairing link that did not work, the page offers the
+   * Ends this pairing with `reason`, and `why` in a word. After a pairing link that did not work, the page offers the
    * computer it was with before, when there was one.
    */
-  #end(reason: string, refused?: string) {
+  #end(why: Why, reason: string, refused?: string) {
     this.#selection++;
     const back =
       this.#credential?.kind !== "device" && this.#back && this.#back !== refused
@@ -697,6 +713,7 @@ export class RemoteClient {
       phase: {
         name: "ended",
         reason,
+        why,
         ...(refused ? { refused } : {}),
         ...(back ? { back } : {}),
       },
@@ -748,7 +765,9 @@ export class RemoteClient {
           // The computer refused to pair, in its own words (its devices are full, the link
           // closed): that is the end of this link, and reconnecting would only spend it again.
           if (error instanceof RemoteError && this.#credential?.kind === "pair") {
-            this.#end(error.message);
+            const { code } = error;
+            const why = code === "expired" ? "spent" : code === "refused" ? "refused" : "other";
+            this.#end(why, error.message);
             return;
           }
           this.#socket?.close();
@@ -785,7 +804,7 @@ export class RemoteClient {
     if (credential.kind === "pair") {
       const paired = (await this.#request({
         op: "pair",
-        name: deviceName(navigator.userAgent),
+        name: this.#name ?? deviceName(navigator.userAgent),
       })) as { device_id: string; device_key: string };
       const raw = decode(paired.device_key, 32);
       if (!raw) throw new Error("unexpected device key");
@@ -1128,6 +1147,16 @@ export class RemoteClient {
     });
   }
 
+  /** A chat's newest history without opening it: for what the chat waits on (bridge.ts). */
+  async newest(chatId: string): Promise<Transcript> {
+    const page = (await this.#request({
+      op: "history",
+      chat_id: chatId,
+      before_seq: NEWEST,
+    })) as HistoryPage;
+    return applyEntries(emptyTranscript(page.cut_turn_id), compactToolUpdates(entriesOf(page)));
+  }
+
   /** Reads the page of history before what is shown. */
   async loadEarlier(): Promise<void> {
     const navigation = this.#navigation;
@@ -1339,16 +1368,22 @@ export class RemoteClient {
     this.#afterRemoval(hosts);
   }
 
-  /** Unpairs this browser: the computer forgets the device and this browser its key. */
-  async forget(): Promise<void> {
+  /**
+   * Unpairs this browser: the computer forgets the device and this browser its key. Answers whether
+   * the computer was told; one that was not still lists the device.
+   */
+  async forget(): Promise<boolean> {
     const credential = this.#credential;
-    if (credential?.kind !== "device") return;
+    if (credential?.kind !== "device") return false;
     const host = credential.host;
     const selection = this.#selection;
     // Best effort there; here the key goes whatever the computer says.
-    await this.#request({ op: "forget" }, PROBE_MS).catch(() => {});
-    if (selection !== this.#selection) return;
-    await this.discard(host.hostId);
+    const told = await this.#request({ op: "forget" }, PROBE_MS).then(
+      () => true,
+      () => false,
+    );
+    if (selection === this.#selection) await this.discard(host.hostId);
+    return told;
   }
 
   #afterRemoval(hosts: readonly SavedHost[]) {
