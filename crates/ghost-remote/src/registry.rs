@@ -296,6 +296,10 @@ pub struct Bot {
     /// May show its person a form in its own chat for what an agent asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forms: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_hour: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_assistant: bool,
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<String>>,
@@ -1641,6 +1645,8 @@ impl Registry {
             ship: rights.ship,
             ship_unasked: rights.ship_unasked,
             forms: rights.forms,
+            brief_hour: None,
+            ask_assistant: false,
             projects: None,
             day_limit: Some(ghost_protocol::remote::DAY_LIMIT),
             day: None,

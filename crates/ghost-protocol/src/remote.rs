@@ -160,6 +160,12 @@ pub struct RemoteBot {
     /// May show its person a form in its own chat for what an agent asks. Never for full access.
     #[serde(default)]
     pub forms: bool,
+    /// A daily summary in the computer's local time. None turns it off.
+    #[serde(default)]
+    pub brief_hour: Option<u8>,
+    /// Agents in chats this link follows may ask it a question.
+    #[serde(default)]
+    pub ask_assistant: bool,
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default)]
     pub projects: Option<Vec<String>>,
@@ -226,6 +232,12 @@ pub struct RemoteBotRights {
     pub ship_unasked: bool,
     pub approve: bool,
     pub forms: bool,
+    /// A daily summary in the computer's local time. None turns it off.
+    #[serde(default)]
+    pub brief_hour: Option<u8>,
+    /// Agents in chats this link follows may ask it a question.
+    #[serde(default)]
+    pub ask_assistant: bool,
     /// Only with `full` and `approve`.
     pub full_access: bool,
     /// None: all projects, new ones too.

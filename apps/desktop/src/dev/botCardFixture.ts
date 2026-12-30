@@ -139,6 +139,8 @@ export function botCardFixture({
       ship: rights.ship,
       ship_unasked: rights.ship_unasked,
       forms: rights.forms,
+      brief_hour: rights.brief_hour ?? null,
+      ask_assistant: rights.ask_assistant ?? false,
       projects: rights.projects,
       day_limit: rights.day_limit,
       started_today: 0,

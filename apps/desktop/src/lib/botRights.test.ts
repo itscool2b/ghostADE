@@ -21,6 +21,8 @@ const all: RemoteBotRights = {
   ship_unasked: true,
   approve: true,
   forms: true,
+  brief_hour: null,
+  ask_assistant: true,
   full_access: true,
   projects: ["project-web"],
   day_limit: 5,
@@ -79,12 +81,15 @@ describe("what a bot may do", () => {
     // A link without a limit has none, and a choice says none with 0: null would give it one.
     expect(rightsOf({ ...link, day_limit: null }).day_limit).toBe(0);
     // One from before these rights has none of them, and sees every project.
-    const { ship, ship_unasked, forms, projects, day_limit, ...before } = link;
+    const { ship, ship_unasked, forms, ask_assistant, brief_hour, projects, day_limit, ...before } =
+      link;
     expect(rightsOf(before)).toEqual({
       ...all,
       ship: false,
       ship_unasked: false,
       forms: false,
+      ask_assistant: false,
+      brief_hour: null,
       projects: null,
       day_limit: 0,
     });

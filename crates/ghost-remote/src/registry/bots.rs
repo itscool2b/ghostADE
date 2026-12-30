@@ -37,6 +37,8 @@ pub struct BotRights {
     pub projects: Option<Vec<String>>,
     /// Starts a day; none: no limit.
     pub day_limit: Option<u32>,
+    pub brief_hour: Option<u8>,
+    pub ask_assistant: bool,
 }
 
 impl From<ghost_protocol::remote::RemoteBotRights> for BotRights {
@@ -53,6 +55,8 @@ impl From<ghost_protocol::remote::RemoteBotRights> for BotRights {
             }
             .coherent(),
             projects: asked.projects,
+            brief_hour: asked.brief_hour.filter(|hour| *hour < 24),
+            ask_assistant: !asked.read_only && asked.ask_assistant,
             day_limit: match asked.day_limit {
                 None => Some(DAY_LIMIT),
                 Some(0) => None,
@@ -173,6 +177,8 @@ impl Registry {
         bot.ship = rights.ship;
         bot.ship_unasked = rights.ship_unasked;
         bot.forms = rights.forms;
+        bot.ask_assistant = set.ask_assistant && !rights.read_only;
+        bot.brief_hour = set.brief_hour.filter(|hour| *hour < 24);
         bot.projects = set.projects.map(kept_projects);
         bot.day_limit = set.day_limit;
         let narrower = narrower(&before, bot);
@@ -412,6 +418,7 @@ mod tests {
             rights: EVERYTHING,
             projects: Some(vec!["p2".into(), "p1".into(), "p2".into(), String::new()]),
             day_limit: Some(3),
+            ..Default::default()
         };
         let changed = registry.set_bot_rights(&id, set).unwrap().unwrap();
         // Seeing fewer projects is less than before, whatever else it may now do.
@@ -440,6 +447,7 @@ mod tests {
             },
             projects: None,
             day_limit: None,
+            ..Default::default()
         };
         assert!(registry.set_bot_rights(&id, set).unwrap().unwrap().narrower);
         let bot = registry.bots()[0].clone();
@@ -457,6 +465,7 @@ mod tests {
             rights: EVERYTHING,
             projects: None,
             day_limit: None,
+            ..Default::default()
         };
         assert!(!registry.set_bot_rights(&id, set).unwrap().unwrap().narrower);
         assert!(registry.lowering().is_empty());
@@ -542,6 +551,7 @@ mod tests {
             rights: Rights::FULL,
             projects,
             day_limit: None,
+            ..Default::default()
         };
         registry
             .set_bot_rights(&id, sees(Some(vec!["p2".into()])))
@@ -595,6 +605,7 @@ mod tests {
             rights: Rights::CHATS,
             projects: None,
             day_limit: Some(2),
+            ..Default::default()
         };
         registry.set_bot_rights(&id, set).unwrap();
         let (monday, tuesday) = (20_261_228, 20_261_229);
@@ -621,6 +632,7 @@ mod tests {
             rights: Rights::CHATS,
             projects: None,
             day_limit: None,
+            ..Default::default()
         };
         registry.set_bot_rights(&id, set).unwrap();
         for _ in 0..50 {
@@ -644,6 +656,7 @@ mod tests {
                 rights: Rights::CHATS,
                 projects: None,
                 day_limit: Some(DAY_LIMIT),
+                ..Default::default()
             }
         );
         for (day_limit, kept) in [

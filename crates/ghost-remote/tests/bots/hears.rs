@@ -544,6 +544,7 @@ async fn activity_polls_are_scoped_and_can_replay_the_last_page() {
                 rights: Rights::CHATS,
                 projects: Some(vec![]),
                 day_limit: None,
+                ..Default::default()
             },
         )
         .expect("save");
