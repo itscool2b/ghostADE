@@ -34,7 +34,7 @@ pub const REMOTE_CHANGED: &str = "auracode-remote-changed";
 const PAGE_BYTES: u32 = 256 * 1024;
 /// The longer side of a picture a bot is shown, and its JPEG quality: small enough for the
 /// relay's messages (2 MiB) and a bot's own limits, large enough to read a page.
-const PICTURE_SIDE: u32 = 1600;
+pub(crate) const PICTURE_SIDE: u32 = 1600;
 const PICTURE_QUALITY: u8 = 75;
 /// The most a picture may take on the wire, in base64.
 const PICTURE_BYTES: usize = 1536 * 1024;
@@ -1063,6 +1063,7 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 
 mod phone;
 mod project_tools;
+mod resources;
 mod work;
 
 impl Backend for AppBackend {
@@ -1708,6 +1709,19 @@ impl Backend for AppBackend {
         })
     }
 
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: ghost_remote::bot::resources::Resource,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            resources::perform(self, target, op).await
+        })
+    }
+
     fn bot_project<'a>(
         &'a self,
         project: &'a str,
@@ -1718,6 +1732,20 @@ impl Backend for AppBackend {
             let permit = permit
                 .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
             project_tools::apply(self, project, operation, permit).await
+        })
+    }
+
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            ghost_host::bots::saved_prompt(&sessions, project, name, values)
+                .await
+                .map_err(|error| failed(error.into()))
         })
     }
 
@@ -2023,10 +2051,13 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<ghost_remote::Picture, BackendError>> {
         use base64::Engine as _;
         Box::pin(async move {
-            drop(self.sessions().map_err(failed)?);
+            let sessions = self.sessions().map_err(failed)?;
             let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Browser => {
+                    let port = resources::server(self, &sessions, chat_id).await?;
+                    crate::browser::bot::picture(window, chat_id, port).await
+                }
                 ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;

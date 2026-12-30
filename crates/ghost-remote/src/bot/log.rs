@@ -29,6 +29,7 @@ pub fn sentence(tool: &str, args: &Value) -> String {
         Some(level) => format!("{did}, with {level}"),
         None => did.to_owned(),
     };
+    let action = args.get("action").and_then(Value::as_str);
     match tool {
         "send" if names(args, "folder") => with_access("Started a chat"),
         "send" => with_access(plain),
@@ -42,6 +43,8 @@ pub fn sentence(tool: &str, args: &Value) -> String {
         "respond_to_request" if !names(args, "option_id") => "Declined what a chat asked".into(),
         "set" => {
             let mut changed: Vec<String> = [
+                ("project", "its project"),
+                ("folder", "its folder"),
                 ("title", "its title"),
                 ("model", "its model"),
                 ("thinking", "its thinking"),
@@ -77,10 +80,42 @@ pub fn sentence(tool: &str, args: &Value) -> String {
             Some(level) => format!("{plain} to {level}"),
             None => plain.into(),
         },
+        "look" if action.is_some() => match action {
+            Some("click") => "Clicked in a chat's browser",
+            Some("type") => "Typed in a chat's browser",
+            Some("press") => "Pressed a key in a chat's browser",
+            Some("open") => "Opened a page in a chat's browser",
+            Some("scroll") => "Scrolled a chat's browser",
+            Some("tap") => "Tapped a chat's emulator",
+            _ => plain,
+        }
+        .into(),
         "look" if args.get("of").and_then(Value::as_str) == Some("device") => {
             "Took a picture of a chat's emulator".into()
         }
         "memory" if names(args, "markdown") => "Edited a project's memory".into(),
+        "usage" if names(args, "switch") => "Switched a chat to another sign-in".into(),
+        "memory" if args.get("list") == Some(&Value::Bool(true)) => {
+            "Listed a project's notes".into()
+        }
+        "memory" if names(args, "note") => "Read a project note".into(),
+        "plan" | "checks" | "run" | "factory" | "automation" => match (tool, action) {
+            ("plan", Some("accept")) => "Accepted a plan",
+            ("plan", Some("decline")) => "Declined a plan",
+            ("plan", Some("changes")) => "Asked for changes to a plan",
+            ("checks", Some("run")) => "Started checks",
+            ("checks", Some("fix")) => "Asked an agent to fix failed checks",
+            ("run", Some("start")) => "Started the app",
+            ("run", Some("stop")) => "Stopped the app",
+            ("factory", Some("goal")) => "Gave Software Factory a goal",
+            ("factory", Some("pause")) => "Paused Software Factory",
+            ("factory", Some("resume")) => "Resumed Software Factory",
+            ("automation", Some("make")) => "Made a schedule",
+            ("automation", Some("pause")) => "Paused an automation",
+            ("automation", Some("run")) => "Started an automation",
+            _ => plain,
+        }
+        .into(),
         "archive_chat" if args.get("archived") == Some(&Value::Bool(false)) => {
             "Took a chat out of the archive".into()
         }

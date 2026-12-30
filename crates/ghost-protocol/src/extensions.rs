@@ -25,7 +25,7 @@ pub struct ExtensionRights {
     pub full: bool,
     /// Says yes to what agents ask for.
     pub approve: bool,
-    /// Lets a chat it starts run without asking. Needs `full`.
+    /// Lets a chat it starts run without asking. Needs `full` and `approve`.
     pub full_access: bool,
     /// Commits, pushes and opens pull requests, each after the person confirmed a preview.
     pub ship: bool,
@@ -64,7 +64,7 @@ impl ExtensionRights {
             chats,
             full,
             approve: self.approve && chats,
-            full_access: self.full_access && full,
+            full_access: self.full_access && full && self.approve,
             ship,
             ship_unasked: self.ship_unasked && ship,
         }

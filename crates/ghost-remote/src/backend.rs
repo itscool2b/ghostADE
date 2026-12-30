@@ -552,6 +552,19 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    fn bot_resource<'a>(
+        &'a self,
+        _target: &'a str,
+        _op: crate::bot::resources::Resource,
+        _sender: Option<&'a PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This resource needs the desktop app.",
+            ))
+        })
+    }
 
     /// Software Factory and schedules for a single visible project. Only a link's
     /// fence supplies a live permit. A backend without a desktop refuses.
@@ -565,6 +578,20 @@ pub trait Backend: Send + Sync + 'static {
             Err(BackendError::new(
                 "unavailable",
                 "Open this project in the desktop app.",
+            ))
+        })
+    }
+
+    fn saved_prompt<'a>(
+        &'a self,
+        _project: Option<&'a str>,
+        _name: &'a str,
+        _values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot look up saved prompts.",
             ))
         })
     }

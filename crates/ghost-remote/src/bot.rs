@@ -10,18 +10,23 @@
 //! app ([`fence`]) that whatever a tool does passes again, step by step. The first lines of
 //! [`rules`] say what a new tool has to write, and where.
 
+mod checks;
 pub mod control;
 pub(crate) mod fence;
 mod history;
 mod lean;
 pub mod log;
+mod look;
 mod mcp;
 pub(crate) mod once;
 mod place;
+mod plan;
 pub mod preview;
+pub mod resources;
 pub mod project;
 pub mod rules;
 mod ship;
+mod usage;
 pub(crate) mod within;
 
 pub(crate) use fence::THE_PERSONS;
@@ -148,7 +153,9 @@ impl Rights {
 }
 
 /// The tools a read-only link has, in both sets.
-pub const READ_TOOLS: [&str; 10] = [
+pub const READ_TOOLS: [&str; 12] = [
+    "usage",
+    "checks",
     "find",
     "inbox",
     "chats",

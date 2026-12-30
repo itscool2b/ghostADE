@@ -29,11 +29,7 @@ const then =
 const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 /** A row that opens, by the name it wears. */
-const open = (name) => (page) =>
-  page
-    .getByRole("button", { name: new RegExp(`^${name}`), expanded: false })
-    .first()
-    .click();
+const open = (name) => (page) => page.getByRole("button", { name, expanded: false }).first().click();
 
 /** An agent of "More agents", its sheet open, and Add pressed in it where `then` waits for that. */
 const offered = (name, ...steps) =>
@@ -571,7 +567,12 @@ export const SURFACES = [
     query: "preview=calm&chat=calm-long&several",
     steps: async (page) => {
       await page.getByRole("button", { name: "Compare", exact: true }).click();
-      await page.getByText("Passed · 3 checks").first().waitFor();
+      const modal = page.getByRole("dialog", { name: "Compare agents" });
+      await modal.getByText("No checks recorded.").waitFor();
+      // On narrow screens only the selected result is visible.
+      const second = modal.getByRole("button", { name: "Claude Code 2", exact: true });
+      if (await second.isVisible()) await second.click();
+      await modal.getByText("Passed · 3 checks").first().waitFor();
     },
   },
   {

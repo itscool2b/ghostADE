@@ -208,7 +208,7 @@ function EditRule({
   const [goes, wrong] = [useId(), useId()];
   useLayoutEffect(() => {
     void words;
-    if (field.current) fitTextarea(field.current, 34, 240);
+    if (field.current) fitTextarea(field.current, 36, 240);
   }, [words]);
   useLayoutEffect(() => {
     const node = field.current;

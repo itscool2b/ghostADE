@@ -480,6 +480,10 @@
         },
         "run": {
           "type": "string"
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["chat"],
@@ -493,7 +497,7 @@
   {
     "name": "plan",
     "since": 7,
-    "description": "Read or answer a plan.",
+    "description": "Read a plan. Use its request id to answer. For changes, give text.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -505,6 +509,9 @@
           "enum": ["read", "changes", "decline", "accept"]
         },
         "text": {
+          "type": "string"
+        },
+        "request": {
           "type": "string"
         }
       },
@@ -629,7 +636,8 @@
       "additionalProperties": false
     },
     "annotations": {
-      "readOnlyHint": true
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -733,6 +741,10 @@
         "action": {
           "type": "string",
           "enum": ["status", "start", "stop"]
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["chat"],

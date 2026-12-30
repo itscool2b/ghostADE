@@ -91,12 +91,12 @@ operation, including a retry or a call from an older client. Activity records
 the kind of operation and its outcome. Tool descriptions and schemas live in
 `apps/relay/src/tools.json`. Older computers still get their own tool lists.
 
-- **Read only** allows `inbox`, `chats`, `projects`, `read`, `wait` and `find`.
-- **Chats** adds `task`, `send`, `answer`, `stop`, `ask`, `queue` and `wake_me`.
+- **Read only** allows `inbox`, `chats`, `projects`, `read`, `wait`, `find`, `usage` and `checks`.
+- **Chats** adds `task`, `send`, `answer`, `stop`, `ask`, `queue`, `plan` and `wake_me`.
   A normal message queues behind work. Set `now` to steer. Supply `once`
   where the tool offers it to retry without starting the same work twice.
 - **Full control** adds `set`, `changes`, `look`, `memory`, `new_project`
-  and `history`. It lets a bot choose a model and thinking level when starting a chat.
+  `history`, `run`, `factory` and `automation`. It lets a bot choose a model and thinking level when starting a chat.
 - **Ship** allows a bot to prepare a commit, push or pull request. Ghost asks
   before publishing unless the owner also chose to let that link ship on its own.
   The confirmation is tied to the repository, branch and revision being published.
@@ -121,9 +121,39 @@ A link unused for 90 days
 stops working (a call is told it expired); **Renew** in its row gives it a new address, shown
 once, and the old address stops working at once, with what the link may do unchanged.
 
-No link has a tool for Settings, accounts or sign-in, installing or updating software, remote
-access itself, deleting data, a raw terminal, or reading a file by its path. The tools are
-described to bots in `apps/relay/src/tools.json` and run in `crates/ghost-remote/src/bot/lean.rs`.
+No link can change Settings, create a sign-in, install software, grant itself
+rights, delete projects, type into a raw terminal or read a file by path.
+The computer enforces the permissions in `crates/ghost-remote/src/bot/rules.rs`
+even when a client ignores its advertised tool list.
+
+### Using project controls
+
+Tool set 7 checks the selected project or chat on each call. A desktop-only
+control is unavailable on a server without that capability. Where a tool accepts
+`once`, reuse it only for a retry of the same operation.
+
+- **Usage.** `usage` shows the agent's limits for this chat. With full control,
+  `switch` takes a handle for a saved Claude sign-in offered to this chat. It
+  changes just this chat. It reveals no account name, underlying ID or credential.
+- **Checks.** `checks` returns results. With full control, `action: "run"` runs
+  the project's trusted checks. Supply a run ID to retry it. `fix` requires a
+  failed run and spends one daily start. A link cannot add shell commands here.
+- **Plans.** `plan` reads a pending plan or the current turn's steps. Use the
+  pending request ID for `changes` with a note, `decline`, or `accept`. Acceptance
+  requires **Answer for you** and only approves that request once. Plans larger
+  than 16 KiB need review in Ghost.
+- **Run.** `run` reports status and the local port. It can start or stop the
+  saved Run command in a ready worktree while Chats is open. The terminal is
+  visible to the person. Starting it uses one daily start.
+- **Move.** For `set`, supply just `chat`, `project` and `folder` together.
+  The destination must be available to the link and the chat ready to move.
+- **Software Factory.** The person starts it first. `factory` can read the
+  board, add a goal, pause or resume. A goal or a resume uses one daily start.
+- **Schedules.** `automation` lists IDs and states in the chosen project.
+  It omits instructions and hook addresses. `make` saves a paused schedule in
+  Ask mode. Set either `minutes` (15 to 10080) or a daily local `time` (HH:MM).
+  Only the person can turn on repeats. A link can pause a schedule or hook by
+  ID. A one-off `run` uses one daily start and only works for a schedule.
 
 ### Seeing the work (`look`)
 
@@ -153,14 +183,10 @@ that a change looks right without the person.
 A bot pays for a link in tokens three ways, and the tools are shaped by all three:
 
 1. **The tools' descriptions**, read again on every step of the bot's own turn. The first set
-   was 21 tools and 11.4 KB as listed (about 3,200 tokens) for a full-control link, 4.7 KB for a
-   chats link. The second set was 11 tools and 5.5 KB (about 1,500 tokens, estimated from its
-   size), 3.4 KB for a chats link; the current one adds `inbox` (12 tools, 5.9 KB, and 3.8 KB
-   for a chats link), then `task` and, for full control only, `look` (7.4 KB for full control). They share their shape: one `set` where there were seven tools that changed a chat,
-   `changes` and `memory` that read or write by whether an argument is given, and no titles.
-   Every tool says whether it only reads and whether it can destroy (`readOnlyHint`,
-   `destructiveHint`), which costs about 370 bytes and lets an assistant decide what to ask its
-   person about before calling.
+   was 21 tools and 11.4 KB for a full-control link. Set 7 lists eight tools
+   for read-only access, sixteen for chats and twenty-six with all rights.
+   `usage` and `checks` have smaller, read-only schemas for callers without
+   full control. The annotations help a client decide when to ask its user.
    A call that has just sent a message or an answer gives the chat up to three seconds to be
    seen working before it reads it: the computer acknowledges either a moment before the chat's
    state says so, and a look in that moment once returned "stopped" as a turn's result.
@@ -216,13 +242,15 @@ the question takes it. A form or a sign-in an MCP server asks for is left for th
 
 `memory` reads and writes a project's brief: the short part of its memory that every chat
 receives, at most 4 KiB (see "Project memory" in [desktop-customization.md](desktop-customization.md)).
-A bot does not see or change the project's notes. Its save is recorded as a bot's, not as the
-owner's, so the computer shows a notice of it with Undo, as it does for an agent's.
+With full control, `list: true` lists the notes and `note` reads one with its
+revision. To change one, the person must allow agent edits to memory. Send the
+revision just read, or `new` to create a note, with its description and Markdown.
+A stale revision cannot overwrite newer work. The person sees who saved it and
+can use Undo.
 
-The relay serves both sets, because the app and the relay are updated apart: a copy of the app
-says which set it answers in its bot links (`v`), a relay lists that one, and an older copy,
-which says nothing, is listed the first (`apps/relay/src/tools-first.json`, `bot.rs`). A copy
-of the app answers both, so it also works with a relay from before.
+The computer advertises its tool set in `v`. The relay lists that version's
+tools and fields, using the original set for a computer that gives no version.
+This allows the desktop and the relay to update independently.
 
 The level limits the bot's own tools. It is not a wall around the computer: a link that sends
 messages directs agents, and agents run commands within the chat's access level.
@@ -396,6 +424,7 @@ a file instead of the environment:
   and sends the link's token only after the door proves it holds the key (`crypto::door_proof`,
   an HMAC under the challenge), so a program that took the port while Ghost was not running learns
   nothing (an automated security review of #197 asked for this).
+
 ### What an MCP client can ask for
 
 Clients that initialize with an earlier protocol version keep their ordinary
@@ -718,14 +747,16 @@ it.
 
 ### What the relay stores and limits
 
-Per computer: a mark that it has an owner, when it was last connected, the hashes of its bot
-tokens, what each link may do (read only, full control) and which tool set it was made for, and,
-for its limits on notifications, when its notifications went out in the last hour, by a hash of
-each phone's address at Apple. No D1, R2 or KV. A room no computer has connected to for thirty
-days forgets all of it; the computer sends its bot links again whenever it connects. The relay
-holds one secret, Apple's push key (`APNS_KEY`, set by the owner), and one more Durable Object
-(`Apns`) keeps the token it signs for Apple with. Without the key it sends no notifications and
-never says it does.
+A room keeps the computer's ownership mark, last connection, bot token
+hashes, rights, tool versions, sign-in grants and the short-lived references
+described above. For notification limits it counts sends by a hash of the
+destination. A room idle for thirty days forgets its state. When the computer
+reconnects it registers its links again.
+
+Plan verification uses `PLAN_KEYS`. Browser push uses `VAPID_KEY`. Native
+iPhone notifications require the Apple key and identifiers, configured
+separately. The `Apns` Durable Object caches the short-lived Apple token.
+Configuring one channel does not enable the other.
 
 - A computer's id is the first sixteen bytes of a SHA-256 over a fixed label and its key
   (`crypto::host_id`), so only the key can claim the id. The Worker checks that before a request
@@ -1327,9 +1358,9 @@ Security, from the review of 10 November 2026 (each is a known limit, not a surp
 
 Features:
 
-- **Telling a bot through MCP itself.** A link is told through its assistant's own webhook
-  ("Telling a bot when a chat is done"). The MCP Events extension would let a bot subscribe
-  without its person copying an address and a key; too few assistants take it yet.
+- **MCP event subscriptions by webhook.** Clients can poll for activity
+  through MCP. Push delivery uses the assistant's own callback, configured
+  in Ghost or verified with `wake_me`.
 - A read-only level for a paired device (bot links have one).
 - New chats in a worktree, queue controls and access-level changes from the page. Worktree
   tasks and changing a chat's access level are available in Ghost for iPhone.

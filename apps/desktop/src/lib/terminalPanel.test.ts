@@ -6,6 +6,7 @@ import type {
   ProjectTerminalReview,
 } from "../bindings";
 import type { AgentTerminalApi } from "./agentTerminal";
+import { botRun } from "./botRun";
 import type { ProjectToolsApi } from "./projectTools";
 import type { TerminalState, TerminalTransport } from "./terminal";
 import type { OfferedShell, RememberedPanel, TerminalMemory } from "./terminalMemory";
@@ -95,6 +96,7 @@ function rig(
       transport,
       disposed: false,
       status: onStatus,
+      startDetached: async () => onStatus({ state: "running" }),
       attach: vi.fn(),
       detach: vi.fn(),
       focus: vi.fn(),
@@ -111,6 +113,33 @@ function rig(
 }
 
 describe("the docked terminal panels", () => {
+  it("uses the saved Run tab for a link and leaves other chats and terminals alone", async () => {
+    const { panels, runtimes } = rig();
+    const transport = {} as TerminalTransport;
+    const terminal = vi.fn(() => transport);
+    const info = vi.fn(async () => ({
+      command: { program: "pnpm", args: ["dev"] },
+      folder: "/work",
+      port: 25020,
+    }));
+    const run = (action: "status" | "start" | "stop") =>
+      botRun(panels, { info, terminal }, { chat: "one", action }, () => true);
+    await panels.newTab("one");
+    panels.runTab("other", transport, "/somewhere", "http://localhost:25021");
+    expect(await run("status")).toBe("stopped");
+    expect(await Promise.all([run("start"), run("start")])).toEqual(["running", "already_running"]);
+    expect(terminal).toHaveBeenCalledTimes(1);
+    expect(terminal).toHaveBeenCalledWith("one");
+    expect(await run("status")).toBe("running");
+    expect(await run("stop")).toBe("stopped");
+    expect(await run("stop")).toBe("stopped");
+    expect(runtimes.map((r) => r.disposed)).toEqual([false, false, true]);
+    expect(panels.runningTab("other")).not.toBeNull();
+    expect(
+      await botRun(panels, { info, terminal }, { chat: "one", action: "start" }, () => false),
+    ).toBe("unavailable");
+    expect(terminal).toHaveBeenCalledTimes(1);
+  });
   it("shows setup output in a docked tab and leaves completion to the Rust owner", async () => {
     const { panels, runtimes, api, tab } = rig();
     const transport = {} as TerminalTransport;

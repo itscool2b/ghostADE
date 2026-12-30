@@ -771,12 +771,26 @@ impl Backend for Fence {
         use super::control::{Change, Operation as Op};
         Box::pin(async move {
             let needs = match &op {
+                Op::Usage { switch: None } | Op::CheckResults => Needs::Reading,
+                Op::Usage { switch: Some(_) } | Op::RunChecks { .. } | Op::FixChecks { .. } => {
+                    Needs::Full
+                }
                 Op::Pin(_) | Op::Snooze(_) => Needs::Full,
-                Op::Queue(_) | Op::Steer { .. } | Op::Ask { .. } | Op::ForceStop => Needs::Chats,
+                Op::PlanNote { .. }
+                | Op::Queue(_)
+                | Op::Steer { .. }
+                | Op::Ask { .. }
+                | Op::ForceStop => Needs::Chats,
             };
             let stands = self.enter_to(chat, needs).await?;
             if let Some(within) = &stands.within
-                && !matches!(op, Op::Queue(Change::List) | Op::Ask { .. })
+                && !matches!(
+                    op,
+                    Op::Queue(Change::List)
+                        | Op::Ask { .. }
+                        | Op::CheckResults
+                        | Op::Usage { switch: None }
+                )
             {
                 within.may_send(&self.inner, chat).await?;
             }
@@ -792,16 +806,27 @@ impl Backend for Fence {
             {
                 return Err(refused("This agent is not available to the link."));
             }
-            let acts = !matches!(op, Op::Queue(Change::List));
-            let start = if matches!(op, Op::Steer { .. } | Op::Ask { .. }) {
+            let acts = !matches!(
+                op,
+                Op::Queue(Change::List) | Op::CheckResults | Op::Usage { switch: None }
+            );
+            let start = if matches!(op, Op::Steer { .. } | Op::Ask { .. } | Op::FixChecks { .. }) {
                 Some(Start::count(&*self.gate)?)
             } else {
                 None
             };
-            if matches!(op, Op::Steer { .. }) {
+            if matches!(op, Op::Steer { .. } | Op::FixChecks { .. }) {
                 self.begin(chat).await;
             }
-            self.enter_to(chat, needs).await?;
+            let current = self.enter_to(chat, needs).await?;
+            if let Op::PlanNote { request, .. } = &op {
+                if request.starts_with(ghost_protocol::BOT_REQUEST) {
+                    return Err(refused(THE_PERSONS));
+                }
+                // A revision note can only accompany a reject-once decision. The
+                // manager validates both the request and option when applying it.
+                Within::may_answer(current.within.as_ref(), chat)?;
+            }
             let result = self.inner.bot_control(chat, op, Some(&self.sender)).await?;
             if let Some(start) = start {
                 start.spent();
@@ -889,6 +914,28 @@ impl Backend for Fence {
         })
     }
 
+    fn saved_prompt<'a>(
+        &'a self,
+        project: Option<&'a str>,
+        name: &'a str,
+        values: &'a std::collections::BTreeMap<String, String>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let admits = || {
+                let stands = self.gate.stands()?;
+                stands.may(Needs::Chats)?;
+                if !project.map_or_else(|| stands.everywhere(), |id| stands.sees(id)) {
+                    return Err(BackendError::new("not_found", NO_PROJECT));
+                }
+                Ok(())
+            };
+            admits()?;
+            let text = self.inner.saved_prompt(project, name, values).await?;
+            admits()?;
+            Ok(text)
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         project: &'a str,
@@ -906,6 +953,72 @@ impl Backend for Fence {
             let answer = self.inner.find_code(project, query).await?;
             admits()?;
             Ok(answer)
+        })
+    }
+
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: super::resources::Resource,
+        _sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use super::resources::{Resource, Run};
+        Box::pin(async move {
+            let acts = op.acts();
+            // Look destinations up in the bound workspace before checking the link again.
+            let destination = if matches!(op, Resource::Move { .. }) {
+                Some(self.inner.overview().await?)
+            } else {
+                None
+            };
+            let stands = match &op {
+                Resource::Notes(_) => {
+                    let stands = self.gate.stands()?;
+                    stands.may(Needs::Full)?;
+                    if !stands.sees(target) {
+                        return Err(BackendError::new("not_found", NO_PROJECT));
+                    }
+                    stands
+                }
+                Resource::Move { project, folder } => {
+                    let stands = self.enter_to(target, Needs::Full).await?;
+                    if !stands.sees(project)
+                        || !destination.is_some_and(|o| {
+                            o.projects.iter().any(|p| {
+                                p.id == *project && p.folders.iter().any(|f| f.id == *folder)
+                            })
+                        })
+                    {
+                        return Err(BackendError::new("not_found", NO_FOLDER));
+                    }
+                    stands
+                }
+                Resource::Run(_) | Resource::Page(_) | Resource::Device(_) => {
+                    self.enter_to(target, Needs::Full).await?
+                }
+            };
+            // Never let a chat expand its workspace or start a saved command through this route.
+            if acts && stands.within.is_some() {
+                return Err(refused(
+                    "A chat's agent cannot change these resources through a link.",
+                ));
+            }
+            let start = if matches!(op, Resource::Run(Run::Start)) {
+                Some(Start::count(&*self.gate)?)
+            } else {
+                None
+            };
+            let result = self
+                .inner
+                .bot_resource(target, op, Some(&self.sender))
+                .await?;
+            if let Some(start) = start {
+                start.spent();
+            }
+            if acts {
+                self.did();
+            }
+            Ok(result)
         })
     }
 

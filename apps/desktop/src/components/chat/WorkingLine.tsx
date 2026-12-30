@@ -111,8 +111,8 @@ export function WorkingLine({
     return () => clearTimeout(timer);
   }, [visible]);
 
-  // The rotation rests while the line is hidden or the window is.
-  useEffect(() => {
+  // Cancel before paint when motion is reduced or this line goes out of view.
+  useLayoutEffect(() => {
     if (still || !shown || !seen) return;
     const timer = setTimeout(
       () => {

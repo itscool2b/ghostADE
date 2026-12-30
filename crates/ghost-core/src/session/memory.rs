@@ -181,6 +181,28 @@ impl SessionManager {
             _ => Err(failed("Invalid memory reply.")),
         }
     }
+    /// A linked assistant follows the same edit switch as the chat's own agent.
+    pub async fn bot_save_memory_note(
+        &self,
+        input: SaveMemoryNote,
+    ) -> Result<MemoryNote, SessionError> {
+        if !self.agent_memory_writes() {
+            return Err(failed(
+                "The owner has turned off edits to project memory. Tell them what you would have saved.",
+            ));
+        }
+        match self
+            .deps()
+            .store
+            .memory(Command::BotSaveNote(input))
+            .await
+            .map_err(failed)?
+        {
+            Reply::Note(note) => Ok(note),
+            _ => Err(failed("Invalid memory reply.")),
+        }
+    }
+
     /// The user's removal of one note; answers the memory as it then stands.
     pub async fn delete_memory_note(
         &self,

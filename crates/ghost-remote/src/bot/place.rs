@@ -34,7 +34,8 @@ pub(super) fn pick<'a>(overview: &'a Overview, asked: Option<&str>) -> Result<Pl
     };
     if let Some(asked) = asked {
         return projects()
-            .find(|project| project.id == asked || project.name.eq_ignore_ascii_case(asked))
+            .find(|project| project.id == asked)
+            .or_else(|| projects().find(|project| project.name.eq_ignore_ascii_case(asked)))
             .map(Place::Project)
             .ok_or_else(|| {
                 Answer::failed(if projects().next().is_none() {
