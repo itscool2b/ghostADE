@@ -10,7 +10,7 @@
  * spring or an easing, so nothing it does can jump.
  */
 import { type GhostMagic, ribbonAt, type Spark, sparksAt } from "./ghostMagic";
-import type { GhostPose, Pair } from "./ghostPose";
+import { GHOST_MIDDLE, type GhostPose, type Pair } from "./ghostPose";
 
 /** `idle` floats and looks about, `wait` bobs a little quicker, `asleep` has its eyes shut. */
 export type GhostMood = "idle" | "wait" | "asleep";
@@ -180,7 +180,7 @@ export function ghostLife(seed = 1): GhostLife {
     sparks.push({
       born: clock + after,
       lives: 0.55 + chance() * 0.35,
-      from: [540 + side * (380 + chance() * 90), 420 + chance() * 420],
+      from: [570 + side * (400 + chance() * 90), 440 + chance() * 420],
       speed: [side * (900 + chance() * 1100), -(200 + chance() * 1500)],
       size: 104 * (0.6 + chance() * 0.7),
       spin: side * (2 + chance() * 3),
@@ -255,14 +255,14 @@ export function ghostLife(seed = 1): GhostLife {
       sparks.push({
         born: clock,
         lives: 0.4,
-        from: [560, 480],
+        from: MIDDLE,
         speed: [0, -200],
         size: 330,
         spin: 3.4,
         dot: false,
         pale: false,
       });
-      burst([560, 480], 12, 2000, 0.17, 330);
+      burst(MIDDLE, 12, 2000, 0.17, 330);
     },
     settle: () => {
       if (!trick) return false;
@@ -423,8 +423,9 @@ const share = (k: number, from: number, to: number) =>
 const hump = (k: number, a: number, b: number, c: number, d: number) =>
   smooth(share(k, a, b)) * (1 - smooth(share(k, c, d)));
 
-/** Where it is when nothing is left of it, for its stars to fly from. */
-const VANISHED: Pair = [560, 330];
+/** Its middle, and where it is when nothing is left of it, for its stars to fly from. */
+const MIDDLE: Pair = GHOST_MIDDLE;
+const VANISHED: Pair = [GHOST_MIDDLE[0], GHOST_MIDDLE[1] - 150];
 /** The share of a trick after which it is set down. */
 const SET = 0.74;
 

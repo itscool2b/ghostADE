@@ -61,6 +61,7 @@ private struct WidgetGround: View {
 
 struct NeedsYouView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var rendering
     @Environment(\.colorScheme) private var scheme
     let entry: SnapshotEntry
 
@@ -148,7 +149,6 @@ struct NeedsYouView: View {
                     // Nothing waits: the ghost has the widget to itself, up while agents work and
                     // asleep when all is quiet.
                     still(width: 56, asleep: snapshot.working == 0)
-                        .foregroundStyle(Color(palette.ghost))
                     Spacer(minLength: 0)
                     Text(snapshot.working == 0 ? "All quiet" : "\(snapshot.working) working")
                         .font(.footnote.weight(.medium))
@@ -164,13 +164,19 @@ struct NeedsYouView: View {
         }
     }
 
-    /// The ghost standing still, in the colour of what is around it, or in the tint the person gave
-    /// their widgets.
+    /// The ghost standing still in its own colours. On the Lock Screen, and where the person gave their
+    /// widgets a tint, there is one colour for all of it, and it is the drawing made for one.
     private func still(width: CGFloat, asleep: Bool) -> some View {
-        GhostLogo(width: width, asleep: asleep)
-            .frame(width: width, height: width / GhostLogo.aspectRatio)
-            .widgetAccentable()
-            .accessibilityHidden(true)
+        Group {
+            if rendering == .fullColor {
+                GhostLogo(width: width, asleep: asleep)
+            } else {
+                GhostInk(asleep: asleep)
+            }
+        }
+        .frame(width: width, height: width / GhostLogo.aspectRatio)
+        .widgetAccentable()
+        .accessibilityHidden(true)
     }
 
     /// Something waits for the person: a dot in the ghost's blue, as in the app. The words are ink.
@@ -180,7 +186,7 @@ struct NeedsYouView: View {
 
     private func header(_ snapshot: SharedSnapshot, _ palette: Palette) -> some View {
         HStack(spacing: 6) {
-            still(width: 18, asleep: false).foregroundStyle(Color(palette.ghost))
+            still(width: 18, asleep: false)
             Text(snapshot.computers.count == 1 ? snapshot.computers[0].hostName : "Ghost")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color(palette.fg2))

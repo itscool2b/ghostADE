@@ -25,7 +25,7 @@ function picture(): string {
   page.fillStyle = "#c9ccd1";
   page.fillRect(48, 128, 420, 14);
   page.fillRect(48, 156, 340, 14);
-  page.strokeStyle = "#8cc3ff";
+  page.strokeStyle = "#90d5fd";
   page.lineWidth = 8;
   page.strokeRect(32, 204, 180, 84);
   return canvas.toDataURL("image/png").split(",")[1] ?? "";

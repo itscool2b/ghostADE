@@ -1,4 +1,5 @@
 import GhostMarks
+import GhostTheme
 import SwiftUI
 import VisionKit
 
@@ -26,7 +27,9 @@ struct ScannerView: View {
             } else {
                 Color.black.ignoresSafeArea()
                 VStack(spacing: 14) {
+                    // It stands on black in both looks, and wears the cap that is seen there.
                     LivingGhost(calm: true)
+                        .environment(\.ghostPalette, Palettes.palette(dark: true))
                         .frame(width: 72, height: 72 / GhostLogo.aspectRatio)
                         .padding(.bottom, 6)
                     Text("The camera is not available")

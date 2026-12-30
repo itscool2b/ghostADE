@@ -641,7 +641,6 @@ body > .page {
   width: var(--sp-10);
   height: var(--sp-10);
   border-radius: var(--r);
-  background: var(--s-raised);
   box-shadow: inset 0 0 0 1px var(--s-rim);
 }
 .how-step {
@@ -698,6 +697,8 @@ body > .page {
   inset: 0;
   display: grid;
   place-items: center;
+  border-radius: inherit;
+  background: inherit;
   opacity: 0;
 }
 .how-shell {
@@ -940,7 +941,7 @@ html:has(#months) {
   width: clamp(112px, 10vw, 132px);
 }
 .place {
-  fill: var(--s-ghost);
+  color: var(--s-ghost);
   overflow: visible;
 }
 /* One that is still to be had. */
@@ -1288,6 +1289,7 @@ html:has(#months) {
     border-radius: var(--r-xs);
   }
   .rail a[aria-current] .g-ghost {
+    --g-ghost-ground: Highlight;
     color: HighlightText;
   }
   .change:target {
@@ -1296,7 +1298,7 @@ html:has(#months) {
   }
   /* A place still to be had is hollow beside those that are taken. */
   .place {
-    fill: CanvasText;
+    color: CanvasText;
   }
   .place[data-open] {
     fill: none;

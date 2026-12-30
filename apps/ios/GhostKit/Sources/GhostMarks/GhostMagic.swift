@@ -86,7 +86,7 @@ struct GhostMagic: Sendable, Equatable {
     }
 
     /// The ribbon's path round the ghost: its middle, how wide and how deep the ring is, its tilt.
-    private static let ring = (x: 520.0, y: 640.0, wide: 690.0, deep: 170.0, tilt: -0.16)
+    private static let ring = (x: 560.0, y: 660.0, wide: 720.0, deep: 170.0, tilt: -0.16)
     private static let ribs = 34
 
     /// Adds the ribbon with its head at `turn` and `long` radians of tail, `thick` units wide at its

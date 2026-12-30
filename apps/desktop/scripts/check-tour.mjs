@@ -21,7 +21,7 @@
  * - `chapters`: one left half way goes on where it was left, a finished one starts over, and the tour
  *   is found again in Settings and in Search.
  * - `trail`: in the air the ghost is the flat logo: its trail comes from behind it and never shows in
- *   its eyes, which are holes.
+ *   its eyes.
  * - `caps`: the keys a card names stand in line with its words, as a Mac has them and as Windows does.
  * - `small`: every stop has room in the smallest window. `still`: with less motion nothing flies.
  * - `once`: every scene plays once and stands at its end without the hand, however long one looks:
@@ -195,13 +195,22 @@ function measure() {
 
 /**
  * Keeps what every card says of the count from the moment it stands, in `tourCounts`, and how many
- * times the tour's offer came, in `tourOffers`.
+ * times the tour's offer came, in `tourOffers`, and came into view, in `tourEntrances`.
  */
 function counting() {
   const said = new Map();
   const offers = new Set();
   window.tourCounts = () => [...said.values()];
   window.tourOffers = () => offers.size;
+  let entrances = 0;
+  window.tourEntrances = () => entrances;
+  document.addEventListener(
+    "animationstart",
+    ({ target, animationName }) => {
+      if (animationName === "tour-card-in" && offers.has(target)) entrances += 1;
+    },
+    true,
+  );
   new MutationObserver(() => {
     for (const offer of document.querySelectorAll('[data-testid="tour-offer"]')) offers.add(offer);
     for (const card of document.querySelectorAll('[data-testid="tour-card"][data-placed]')) {
@@ -488,6 +497,8 @@ async function flight(browser, label, look, command) {
   assert.match(waiting.layer.background, /rgba\(0, 0, 0, 0\)|transparent/, what("no fill"));
   await t.audit("the offer");
   assert.equal(await page.evaluate(() => window.tourOffers()), 1, what("it is offered once"));
+  const entrances = await page.evaluate(() => window.tourEntrances());
+  assert.ok(entrances <= 1, what(`the offer comes into view once, and not ${entrances} times`));
 
   await offer.getByRole("button", { name: "Take the tour" }).click();
   const flown = [];
@@ -1354,7 +1365,8 @@ async function chapters(browser, label) {
 /**
  * The ghost in the air, frame by frame, as setup leaves it to the tour and on its way home from the
  * last stop, with a loop and a turn in it. The clock stands still in between, so that a frame can be
- * pictured as it is and once more without the trail: its eyes have to look the same.
+ * pictured as it is and once more without the trail: that comes out from behind the ghost, so its eyes
+ * have to look the same.
  */
 async function trail(browser, label) {
   const t = await visit(browser, label, { look: { viewport: SMALL, deviceScaleFactor: 2 } });
@@ -1374,22 +1386,22 @@ async function trail(browser, label) {
   const look = () =>
     page.evaluate(() => {
       const trail = document.querySelector(".tour-trail");
-      const body = document.querySelector('[data-testid="tour-ghost"] .g-ghost-body');
       const ends = trail?.getAttribute("d")?.match(/-?\d+(\.\d+)?/g);
       if (!ends) return null;
-      const eyes = body.cloneNode();
-      eyes.setAttribute("d", body.getAttribute("d").split("Z").slice(1).join("Z"));
-      body.after(eyes);
+      const ghost = document.querySelector('[data-testid="tour-ghost"] .g-ghost');
+      const [body, eyes] = ["body", "eyes"].map((part) => ghost.querySelector(`.g-ghost-${part}`));
       const { left, top, width, height } = eyes.getBoundingClientRect();
-      const [round, to] = [eyes.getTotalLength(), eyes.getScreenCTM()];
-      const behind = Array.from({ length: 30 }, (_, i) =>
-        eyes.getPointAtLength((round * i) / 30).matrixTransform(to),
-      ).some((spot) => trail.isPointInFill(spot));
-      eyes.remove();
+      // Turned away it has none.
+      const [round, to] = [eyes.getAttribute("d") ? eyes.getTotalLength() : 0, eyes.getScreenCTM()];
+      const behind =
+        round > 0 &&
+        Array.from({ length: 30 }, (_, i) =>
+          eyes.getPointAtLength((round * i) / 30).matrixTransform(to),
+        ).some((spot) => trail.isPointInFill(spot));
       return {
         clip: { x: left, y: top, width, height },
         // Half way through turning round it is a line, and so are they.
-        open: width > body.ownerSVGElement.getBoundingClientRect().width / 4,
+        open: width > ghost.getBoundingClientRect().width / 5,
         behind,
         starts: Math.hypot(ends[0] - ends.at(-2), ends[1] - ends.at(-1)),
         shows: body.getBoundingClientRect().width,

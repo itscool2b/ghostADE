@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { LOGO_PATH } from "@ghost/ui/graphite";
+import { logoParts } from "@ghost/ui/graphite";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LaunchArt } from "./LaunchArt";
@@ -24,7 +24,7 @@ describe("the start screen", () => {
     expect(markup.match(/class="g-ghost[ "]/g)).toHaveLength(2);
     expect(markup).toContain("g-ghost g-ghost-line drawn-ghost-line");
     expect(markup).toContain("g-ghost drawn-ghost-solid");
-    expect(markup).toContain(LOGO_PATH);
+    for (const [, d] of logoParts()) expect(markup).toContain(d);
   });
 
   it("stands still where motion is not welcome, with no line left under the ghost", () => {

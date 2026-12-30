@@ -93,14 +93,21 @@ struct RenderTests {
         #expect(ghostClaude.pixel(2, 12).a == 0)
     }
 
-    @Test("draws the ghost in its own blue in both appearances, its eyes holes, alive or still")
+    @Test("draws the ghost in its own colours in both appearances, alive or still")
     func ghost() throws {
         for palette in [dark, light] {
-            for view in [AnyView(LivingGhost(calm: true)), AnyView(GhostLogo().fill(Color(palette.ghost)))] {
-                let image = try Bitmap(view.frame(width: 109, height: 100), palette: palette, size: 109)
-                #expect(image.width == 109 && image.height == 100)
-                #expect(image.matches(64, 64, RGBA(hex: 0x8cc3ff)), "\(image.pixel(64, 64))")
-                #expect(image.pixel(64, 36).a == 0 && image.pixel(83, 36).a == 0)
+            for view in [AnyView(LivingGhost(calm: true)), AnyView(GhostLogo())] {
+                let image = try Bitmap(view.frame(width: 229, height: 200), palette: palette, size: 229)
+                #expect(image.width == 229 && image.height == 200)
+                let parts: [(String, x: Int, y: Int, RGBA)] = [
+                    ("body", 128, 128, palette.ghost), ("one eye", 152, 72, palette.ghostEyes),
+                    ("the other", 184, 72, palette.ghostEyes), ("crown", 140, 24, palette.ghostCap),
+                    ("head in the opening", 171, 32, palette.ghost),
+                    ("under the brim", 80, 56, palette.ghostUnder),
+                ]
+                for (part, x, y, color) in parts {
+                    #expect(image.matches(x, y, color), "\(part): \(image.pixel(x, y))")
+                }
                 #expect(image.pixel(2, 2).a == 0)
             }
         }

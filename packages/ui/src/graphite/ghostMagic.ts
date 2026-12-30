@@ -75,7 +75,7 @@ export function sparksAt(sparks: readonly Spark[], clock: number): readonly [str
 }
 
 /** The ribbon's path round the ghost: its middle, how wide and how deep the ring is, its tilt. */
-const RING = { x: 520, y: 640, wide: 690, deep: 170, tilt: -0.16 } as const;
+const RING = { x: 560, y: 660, wide: 720, deep: 170, tilt: -0.16 } as const;
 const STEPS = 34;
 
 /**

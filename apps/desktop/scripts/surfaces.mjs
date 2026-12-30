@@ -8,6 +8,7 @@
  * that bring it about, `tall` when there is more of it than a window shows, and `hover` when the
  * pointer is part of it and has to stay where the steps left it.
  */
+import { settled } from "./audit.mjs";
 
 const press = (name) => async (page) => {
   await page.getByRole("button", { name, exact: true }).first().click();
@@ -906,15 +907,6 @@ export const shown = async (page, theme) => {
  */
 export const settle = async (page) => {
   await page.evaluate(() => document.fonts.ready);
-  await page
-    .waitForFunction(
-      () =>
-        document
-          .getAnimations()
-          .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-      null,
-      { timeout: 4000 },
-    )
-    .catch(() => {});
+  await settled(page, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(250);
 };

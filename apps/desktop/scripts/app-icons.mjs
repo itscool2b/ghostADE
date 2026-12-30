@@ -22,6 +22,7 @@ import {
   icns,
   ico,
   icon,
+  inked,
   layered,
   outline,
   paint,
@@ -29,7 +30,6 @@ import {
   png,
 } from "../../../packages/ui/scripts/icon.mts";
 import {
-  LOGO_COLOR,
   LOGO_VIEWBOX,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
@@ -49,24 +49,27 @@ const inset = (size) => icon(size, 2 * Math.ceil((size * 824) / 1024 / 2));
 /** The notification area's icon at each screen scale, from 100% to 300%. */
 const TRAY = [16, 20, 24, 28, 32, 36, 40, 48];
 
-/** 22 points at twice their density, the menu bar's whole height, with a ghost of 18. */
+/**
+ * 22 points at twice their density, the menu bar's whole height, with a ghost of 18. The gap under its
+ * cap falls on one row of pixels there.
+ */
 function menuBar() {
-  const box = { x: 4, y: 6, width: 36, height: 33 };
-  return paint(44, 44, [ghost(44, 44, box, eyes(34, 13, 23, 4.2, 8)), "#000000"]);
+  const box = { x: 4, y: 6, width: 36, height: 31 };
+  return paint(44, 44, [inked(44, 44, box, eyes(26, 16, 21, 3, 5)), "#000000"]);
 }
 
 /**
- * The installer's side: a ghost rising past the edges of its panel, under the name. The installer
- * scales a bitmap by leaving out rows and columns, so this one is three times the size it is shown
- * at on a plain screen, and each of its pixels is the mean of the nine around it: whichever are left,
- * its edges stay smooth.
+ * The installer's side: a ghost that comes up from the foot of its panel, with its whole cap in it,
+ * under the name. The installer scales a bitmap by leaving out rows and columns, so this one is three
+ * times the size it is shown at on a plain screen, and each of its pixels is the mean of the nine
+ * around it: whichever are left, its edges stay smooth.
  */
 function installer() {
   const scale = 3;
   const [width, height] = [164 * scale, 314 * scale];
   const [across, down] = LOGO_VIEWBOX;
-  const wide = 330 * scale;
-  const rising = { x: -133 * scale, y: 104 * scale, width: wide, height: (wide * down) / across };
+  const wide = 212 * scale;
+  const rising = { x: -46 * scale, y: 176 * scale, width: wide, height: (wide * down) / across };
   const em = 22 * scale;
   const line = { x: 18 * scale, y: 42 * scale, width: (WORDMARK_WIDTH * em) / 1000, height: em };
   const name = place(outline(WORDMARK_PATH), [WORDMARK_WIDTH, 1000], line);
@@ -74,7 +77,7 @@ function installer() {
     width,
     height,
     [new Float64Array(width * height).fill(1), "#eef1f6"],
-    [soft(ghost(width, height, rising), width, height), LOGO_COLOR],
+    ...ghost(width, height, rising).map(([part, color]) => [soft(part, width, height), color]),
     [soft(cover(name, width, height), width, height), "#0b0d12"],
   );
 }
@@ -104,7 +107,7 @@ function diskImage() {
   const wide = 204 * scale;
   const peeking = {
     x: (width - wide) / 2,
-    y: 262 * scale,
+    y: 264 * scale,
     width: wide,
     height: (wide * down) / across,
   };
@@ -118,7 +121,7 @@ function diskImage() {
     width,
     height,
     [new Float64Array(width * height).fill(1), "#ffffff"],
-    [ghost(width, height, peeking), LOGO_COLOR],
+    ...ghost(width, height, peeking),
     ...arrow.map((part) => [cover(part, width, height), "#0b0d12"]),
   );
 }

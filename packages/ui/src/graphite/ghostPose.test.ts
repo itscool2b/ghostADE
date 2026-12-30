@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { GHOST_REST, type GhostPose, ghostPath } from "./ghostPose";
-import { LOGO_PATH, LOGO_SMALL_PATH } from "./logoPaths";
+import { GHOST_LAYERS, GHOST_REST, type GhostPose, ghostParts } from "./ghostPose";
+import { LOGO_OUTLINE_PATH, logoParts } from "./logoPaths";
 
 const pose = (part: Partial<GhostPose>): GhostPose => ({ ...GHOST_REST, ...part });
+const body = (part: Partial<GhostPose>) => ghostParts(pose(part)).body;
+/** Its eyes, left then right, as what is drawn of each. */
+const eyes = (part: Partial<GhostPose>) => ghostParts(pose(part)).eyes.split("Z").slice(0, -1);
 const numbers = (d: string) => (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
 
 /** The outline's knots with the handle before and after each. */
@@ -30,38 +33,54 @@ const bend = ({ before, knot, after }: ReturnType<typeof joins>[number]) => {
 
 describe("the living ghost", () => {
   it("is exactly the logo while nothing moves it", () => {
-    expect(ghostPath(GHOST_REST)).toBe(LOGO_PATH);
-    expect(ghostPath(GHOST_REST, true)).toBe(LOGO_SMALL_PATH);
+    for (const small of [false, true]) {
+      const parts = ghostParts(GHOST_REST, small);
+      const drawn = GHOST_LAYERS.filter(([layer]) => parts[layer]);
+      expect(drawn.map(([layer, part]) => [part, parts[layer]])).toEqual(logoParts(small));
+      // Only in a turn is any of its cap behind it in the cap's own colour.
+      expect(parts.back).toBe("");
+    }
     // Time alone does not move it: only a ripple or wind does.
-    expect(ghostPath(pose({ time: 12.4 }))).toBe(LOGO_PATH);
+    expect(ghostParts(pose({ time: 12.4 }))).toEqual(ghostParts(GHOST_REST));
   });
 
-  it("moves its feet and keeps its crown", () => {
-    const rest = joins(LOGO_PATH);
-    const now = joins(ghostPath(pose({ time: 1.3, ripple: 1.6, wind: [-120, 20] })));
-    const travelled = now.map(({ knot }, i) =>
-      Math.hypot(knot[0] - (rest[i]?.knot[0] ?? 0), knot[1] - (rest[i]?.knot[1] ?? 0)),
-    );
-    // Knots, in order: left flank, the left foot's top and bottom, notch, middle foot, notch, right
-    // foot, the right side, the crown.
-    expect(travelled[8]).toBe(0);
-    expect(travelled[7]).toBe(0);
-    expect(travelled[2]).toBeGreaterThan(60);
-    expect(travelled[2]).toBeGreaterThan(travelled[0] ?? 0);
+  it("moves its feet, and nothing where its cap sits", () => {
+    const rest = joins(LOGO_OUTLINE_PATH);
+    for (const wind of [
+      [-120, 20],
+      [220, -60],
+    ] as const) {
+      const now = joins(body({ time: 1.3, ripple: 1.6, wind }));
+      const travelled = now.map(({ knot }, i) =>
+        Math.hypot(knot[0] - (rest[i]?.knot[0] ?? 0), knot[1] - (rest[i]?.knot[1] ?? 0)),
+      );
+      // Knots, in order: where the back leaves the cap, the left side, its corner, the left foot, a
+      // fold's two, the middle foot, a fold's two, the right foot, the right side, where that goes
+      // under the cap, the top of the head.
+      expect(travelled).toHaveLength(13);
+      expect(travelled[0]).toBeLessThan(0.2);
+      expect(travelled[11]).toBe(0);
+      expect(travelled[12]).toBe(0);
+      expect(travelled[3]).toBeGreaterThan(60);
+      expect(travelled[3]).toBeGreaterThan(travelled[1] ?? 0);
+    }
   });
 
-  it("stays as smooth as the logo at every join, whatever the wind", () => {
-    const still = joins(LOGO_PATH).map(bend);
+  it("stays as smooth as the logo at every join, whatever the wind, and its folds stay folds", () => {
+    const still = joins(LOGO_OUTLINE_PATH).map(bend);
+    const folds = still.flatMap((turn, i) => (turn > 90 ? [i] : []));
+    expect(folds).toEqual([4, 7]);
     for (const wind of [
       [0, 0],
       [-180, 40],
       [90, -60],
     ] as const)
       for (let time = 0; time < 4; time += 0.37)
-        joins(ghostPath(pose({ time, ripple: 2.4, wind }))).forEach((join, i) => {
-          expect(bend(join), `join ${i} at ${time.toFixed(2)} s`).toBeLessThan(
-            (still[i] ?? 0) + 1.2,
-          );
+        joins(body({ time, ripple: 2.4, wind })).forEach((join, i) => {
+          expect(
+            Math.abs(bend(join) - (still[i] ?? 0)),
+            `join ${i} at ${time.toFixed(2)} s`,
+          ).toBeLessThan(folds.includes(i) ? 15 : 1.2);
         });
   });
 
@@ -71,7 +90,7 @@ describe("the living ghost", () => {
         [-220, 60],
         [120, 0],
       ] as const) {
-        const values = numbers(ghostPath(pose({ time, ripple: 2.4, wind })));
+        const values = numbers(body({ time, ripple: 2.4, wind }));
         for (const value of values) {
           expect(Number.isFinite(value)).toBe(true);
           expect(value).toBeGreaterThan(-420);
@@ -81,7 +100,6 @@ describe("the living ghost", () => {
   });
 
   it("shuts its eyes to a line, and curves them when it is glad", () => {
-    const eyes = (part: Partial<GhostPose>) => ghostPath(pose(part)).split("Z").slice(1, 3);
     const tall = (d: string | undefined) => {
       const y = numbers(d ?? "").filter((_, i) => i % 2 === 1);
       return Math.max(...y) - Math.min(...y);
@@ -98,12 +116,15 @@ describe("the living ghost", () => {
   });
 
   it("looks with both eyes, and keeps them inside its face", () => {
-    const [left, right] = ghostPath(pose({ look: [1, 1] }))
-      .split("Z")
-      .slice(1, 3)
-      .map(numbers);
     const across = (values: number[] | undefined) => (values ?? []).filter((_, i) => i % 2 === 0);
-    expect(Math.min(...across(left))).toBeGreaterThan(541.5);
-    expect(Math.max(...across(right))).toBeLessThan(1000);
+    const down = (values: number[] | undefined) => (values ?? []).filter((_, i) => i % 2 === 1);
+    const [still] = eyes({}).map(numbers);
+    const [left, right] = eyes({ look: [1, 1] }).map(numbers);
+    expect(Math.min(...across(left))).toBeGreaterThan(Math.min(...across(still)) + 30);
+    expect(Math.max(...across(right))).toBeLessThan(1060);
+    // As far up as it looks, they stay under the edge of its cap.
+    for (const glad of [0, 1])
+      for (const eye of eyes({ look: [0, -1], glad }).map(numbers))
+        expect(Math.min(...down(eye))).toBeGreaterThan(236);
   });
 });

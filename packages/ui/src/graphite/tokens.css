@@ -27,28 +27,35 @@
   --g-primary-active: #cbcbcb;
   /* A primary that cannot act yet: a tenth of its ink, with a label that can still be read. */
   --g-fill-primary-disabled: rgb(255 255 255 / 0.09);
-  /* The ghost's own blue: the mark, in light and in dark (logoPaths.ts). */
-  --g-ghost: #8cc3ff;
+  /*
+   * The mark's own colours (logoPaths.ts): the ghost and its eyes, the same in light and in dark, and
+   * its navy cap with the darker underside of that. On near black the cap is a step lighter, or it
+   * would not be seen.
+   */
+  --g-ghost: #90d5fd;
+  --g-ghost-eyes: #ffffff;
+  --g-ghost-cap: #3a5d97;
+  --g-ghost-under: #24406f;
   /*
    * The ghost's blue where it means something. As a fill (Send, a badge that counts) it takes
    * --g-on-accent for what stands on it; --g-accent-line is a dot, a meter or a thin line; --g-volt
    * is a link's words, deep enough to read. What is chosen or on is grey or ink, never blue
    * (--g-chosen), and the button that acts is ink.
    */
-  --g-accent: #8cc3ff;
-  --g-accent-hover: #a3cfff;
-  --g-accent-active: #75b4f7;
+  --g-accent: #90d5fd;
+  --g-accent-hover: #a6ddfd;
+  --g-accent-active: #79c6f5;
   /* Send with nothing to send yet: as grey as a button that cannot act. */
   --g-fill-accent-disabled: rgb(255 255 255 / 0.09);
   --g-on-accent: #0d0d0d;
   /* The same colour as a bar, a dot or a thin line, deep enough on the page to be seen (3:1). */
-  --g-accent-line: #8cc3ff;
+  --g-accent-line: #90d5fd;
   /* What is chosen: a grey of the ink, one step over what is under the pointer; its edge is the ink. */
   --g-chosen: rgb(255 255 255 / 0.09);
   --g-chosen-rim: #f3f3f3;
   /* The mist the tour lays over what it is not talking about. The window works through it. */
   --g-mist: rgb(9 9 9 / 0.6);
-  --g-volt: #8cc3ff;
+  --g-volt: #90d5fd;
   --g-green: #5fd598;
   --g-red: #fd7772;
   --g-red-hover: #fe938e;
@@ -67,15 +74,15 @@
   --g-heat: var(--g-accent-line);
   --g-diff-hunk: #0c0c0c;
   --g-selection: #203a5a;
-  --g-focus: #8cc3ff;
+  --g-focus: #90d5fd;
   --g-code-fg: #d6d6d6;
   --g-code-dim: #8f8f8f;
-  --g-code-keyword: #8cc3ff;
+  --g-code-keyword: #90d5fd;
   --g-code-string: #8fdcb9;
   --g-code-number: #c8aaf2;
   --g-code-function: #f3f3f3;
-  --g-code-type: #8cc3ff;
-  --g-code-builtin: #8cc3ff;
+  --g-code-type: #90d5fd;
+  --g-code-builtin: #90d5fd;
   --g-code-attr: #f3f3f3;
   --g-ansi-black: #515151;
   --g-ansi-red: #fd7772;
@@ -105,7 +112,7 @@
   --g-code-bg: #171717;
   --g-terminal-bg: #101010;
   --g-terminal-fg: #d6d6d6;
-  --g-terminal-cursor: #8cc3ff;
+  --g-terminal-cursor: #90d5fd;
   --g-terminal-cursor-text: #101010;
   --g-terminal-selection: #203a5a;
   --g-color-scheme: dark;
@@ -381,6 +388,8 @@
 }
 
 :root[data-theme="light"] {
+  --g-ghost-cap: #243a5e;
+  --g-ghost-under: #10213f;
   --g-bg: #ffffff;
   --g-surface-1: #ffffff;
   --g-surface-2: #fafafa;
@@ -397,9 +406,9 @@
   --g-primary-hover: #2b2b2b;
   --g-primary-active: #000000;
   --g-fill-primary-disabled: rgb(0 0 0 / 0.07);
-  --g-accent: #8cc3ff;
-  --g-accent-hover: #7ab8fc;
-  --g-accent-active: #68abf5;
+  --g-accent: #90d5fd;
+  --g-accent-hover: #7ecafa;
+  --g-accent-active: #6cbdf3;
   --g-fill-accent-disabled: rgb(0 0 0 / 0.06);
   --g-on-accent: #0d0d0d;
   --g-accent-line: #146ef5;
@@ -415,7 +424,7 @@
   --g-warning-line: #c26a00;
   --g-heat: var(--g-accent-line);
   --g-diff-hunk: #fafafa;
-  --g-selection: #bfdfff;
+  --g-selection: #c2e8fe;
   --g-focus: #146ef5;
   --g-code-fg: #242424;
   --g-code-dim: #696969;
@@ -456,7 +465,7 @@
   --g-terminal-fg: #242424;
   --g-terminal-cursor: #146ef5;
   --g-terminal-cursor-text: #ffffff;
-  --g-terminal-selection: #bfdfff;
+  --g-terminal-selection: #c2e8fe;
   --g-color-scheme: light;
   --g-scrim: rgb(0 0 0 / 0.18);
   --g-diff-add-line: #e9f6ef;
@@ -485,6 +494,8 @@
 /* No JavaScript is needed to follow the system appearance. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
+    --g-ghost-cap: #243a5e;
+    --g-ghost-under: #10213f;
     --g-bg: #ffffff;
     --g-surface-1: #ffffff;
     --g-surface-2: #fafafa;
@@ -501,9 +512,9 @@
     --g-primary-hover: #2b2b2b;
     --g-primary-active: #000000;
     --g-fill-primary-disabled: rgb(0 0 0 / 0.07);
-    --g-accent: #8cc3ff;
-    --g-accent-hover: #7ab8fc;
-    --g-accent-active: #68abf5;
+    --g-accent: #90d5fd;
+    --g-accent-hover: #7ecafa;
+    --g-accent-active: #6cbdf3;
     --g-fill-accent-disabled: rgb(0 0 0 / 0.06);
     --g-on-accent: #0d0d0d;
     --g-accent-line: #146ef5;
@@ -519,7 +530,7 @@
     --g-warning-line: #c26a00;
     --g-heat: var(--g-accent-line);
     --g-diff-hunk: #fafafa;
-    --g-selection: #bfdfff;
+    --g-selection: #c2e8fe;
     --g-focus: #146ef5;
     --g-code-fg: #242424;
     --g-code-dim: #696969;
@@ -560,7 +571,7 @@
     --g-terminal-fg: #242424;
     --g-terminal-cursor: #146ef5;
     --g-terminal-cursor-text: #ffffff;
-    --g-terminal-selection: #bfdfff;
+    --g-terminal-selection: #c2e8fe;
     --g-color-scheme: light;
     --g-scrim: rgb(0 0 0 / 0.18);
     --g-diff-add-line: #e9f6ef;

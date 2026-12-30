@@ -1,4 +1,4 @@
-import { LOGO_SMALL_PATH, LOGO_VIEWBOX } from "@ghost/ui/graphite";
+import { LOGO_VIEWBOX, logoParts } from "@ghost/ui/graphite";
 import type { CSSProperties } from "react";
 import { Glyph } from "../home/Glyph";
 import { pageMeta } from "../meta";
@@ -35,6 +35,8 @@ const TIERS = [
   },
 ] as const;
 
+const [WIDE, HIGH] = LOGO_VIEWBOX;
+
 /** A place for each of the twenty-five, and a ghost in as many as the plan has. */
 function Places({ taken }: { taken: number }) {
   return (
@@ -45,12 +47,12 @@ function Places({ taken }: { taken: number }) {
           key={i}
           className="place"
           data-open={i < taken ? undefined : ""}
-          viewBox={`0 0 ${LOGO_VIEWBOX[0]} ${LOGO_VIEWBOX[1]}`}
+          viewBox={`0 0 ${WIDE} ${HIGH}`}
           style={{ "--i": i } as CSSProperties}
           aria-hidden="true"
           focusable="false"
         >
-          {i < taken ? <use href="#place" /> : <circle cx="546" cy="500" r="182" />}
+          {i < taken ? <use href="#place" /> : <circle cx={WIDE / 2} cy={HIGH / 2} r="190" />}
         </svg>
       ))}
     </div>
@@ -72,7 +74,11 @@ export default function Plus() {
         {/* The ghost of every place, once. */}
         <svg className="sprite" aria-hidden="true" focusable="false">
           <defs>
-            <path id="place" fillRule="evenodd" d={LOGO_SMALL_PATH} />
+            <g id="place">
+              {logoParts(true).map(([part, d]) => (
+                <path key={part} className={`g-ghost-${part}`} d={d} />
+              ))}
+            </g>
           </defs>
         </svg>
         <div className="tiers">

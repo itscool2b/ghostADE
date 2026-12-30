@@ -37,19 +37,20 @@ in the product.
 
 ## The ghost
 
-Everything about it is in `src/graphite`, and it is always the same flat, light blue shape.
+Everything about it is in `src/graphite`, and it is always the same flat, light blue shape in its navy
+cap, worn backwards.
 
-- **`logoPaths.ts`** is the one source of the logo: its outline, its eyes, the small pair of eyes for
-  24px and under, the name as an outline, and how the owner's sheet sets the two together
-  (`LOCKUP`) and on the app's icon (`APP_ICON`).
+- **`logoPaths.ts`** is the one source of the logo: the ghost, its eyes and its cap with their colors
+  (`logoParts`), the small pair of eyes for 24px and under, the drawing for one color, the name as an
+  outline, and how the two stand together (`LOCKUP`) and on the app's icon (`APP_ICON`).
 - **`Logo`** is the logo standing still, and **`Wordmark`** the logo with its name, before it or
   over it. In running text, write the name.
 - **`Ghost`** is the logo alive. It floats, blinks, looks about or at the pointer (`look`), and only
   looks and blinks where it is always in view (`calm`). Its handle lets it `watch` something,
   `cheer`, `twirl`, `vanish` and `appear`. Where motion is not wanted it is the logo.
 - **`GhostLine`** is the ghost as one line that draws itself.
-- **`ghostPose.ts`** and **`ghostTwirl.ts`** say what shape it has at a moment, **`ghostLife.ts`** and
-  **`ghostMagic.ts`** how it behaves and what it throws off, **`ghostFlight.ts`** the arc it flies, and
+- **`ghostPose.ts`**, **`ghostTwirl.ts`** and **`ghostCap.ts`** say what shape it and its cap have at a
+  moment, **`ghostLife.ts`** and **`ghostMagic.ts`** how it behaves and what it throws off, **`ghostFlight.ts`** the arc it flies, and
   **`ghostFlier.ts`** drives it from place to place on a page. All but the last are plain functions,
   tested without a window.
 

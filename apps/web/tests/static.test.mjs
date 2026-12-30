@@ -4,13 +4,17 @@ import { access, readdir, readFile, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
 import { baseTokens, drawnApp } from "../../../packages/ui/scripts/drawn-app.mts";
 import { pixels } from "../../../packages/ui/scripts/icon.mts";
 import {
-  LOGO_PATH,
-  LOGO_SMALL_PATH,
+  LOGO_CAP,
+  LOGO_COLOR,
+  LOGO_TILE,
+  LOGO_UNDER,
   LOGO_VIEWBOX,
+  logoParts,
 } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { counted } from "../app/counted.ts";
 import { directoryId, GROUPS } from "../app/feature-catalog.ts";
@@ -561,10 +565,19 @@ test("the app drawn on the page wears the desktop's own colors", async () => {
     "--s-mark": "accent-line",
     "--s-chosen": "chosen",
     "--s-focus": "focus",
+    "--s-selection": "selection",
     "--s-green": "green",
   }))
     assert.equal(ours(name), light[token], `${name} is the desktop's --g-${token}`);
   assert.equal(ours("--s-bg"), "#ffffff");
+  // The app's icon stands on white on either page, with the cap for a light ground.
+  const icon = /\n\.how-tile,\n\.r-icon \{\n([^}]+)\}/.exec(base)?.[1];
+  for (const line of [
+    `--g-ghost-cap: ${LOGO_CAP.light}`,
+    `--g-ghost-under: ${LOGO_UNDER.light}`,
+    `background: ${LOGO_TILE}`,
+  ])
+    assert.ok(icon?.includes(`  ${line};\n`), line);
   for (const name of ["ink", "soft", "faint", "line"]) {
     const value = ours(`--s-${name}`);
     assert.match(value, /^#([a-f0-9]{2})\1\1$/i, name);
@@ -596,10 +609,12 @@ test("every ghost in the HTML is the logo, whole, on every page", async () => {
     assert.ok(drawn.length >= 2, `/${path}: ${drawn.length} ghosts`);
     for (const ghost of drawn) {
       assert.ok(ghost.includes(box), `/${path}: ${ghost.slice(0, 120)}`);
-      const outline = / d="([^"]+)"/.exec(ghost)?.[1];
+      const parts = [...ghost.matchAll(/ class="g-ghost-(\w+)" d="([^"]+)"/g)].map(
+        ([, part, d]) => [part, d],
+      );
       assert.ok(
-        [LOGO_PATH, LOGO_SMALL_PATH].includes(outline),
-        `/${path}: ${outline?.slice(0, 60)}`,
+        [false, true].some((small) => isDeepStrictEqual(parts, logoParts(small))),
+        `/${path}: ${parts.map(([part, d]) => `${part} ${d.slice(0, 30)}`)}`,
       );
     }
     // What the ghost replaced (owner, 23 December 2026) is nowhere beside it.
@@ -1064,12 +1079,11 @@ test("the site manifest and raster icons point to the generated ghost at each si
       return Buffer.from(rgba).toString("hex", at, at + 3);
     };
     assert.equal(color(0.04, 0.5), "ffffff", `${src} stands on another tile`);
-    assert.equal(color(0.5, 0.6), "8cc3ff", `${src} is drawn in another blue`);
+    assert.equal(color(0.5, 0.6), LOGO_COLOR.slice(1), `${src} is drawn in another blue`);
   }
-  assert.match(
-    await readFile(new URL("favicon.svg", root), "utf8"),
-    /<rect [^>]*#ffffff.*#8cc3ff/s,
-  );
+  const vector = await readFile(new URL("favicon.svg", root), "utf8");
+  for (const color of [LOGO_TILE, LOGO_COLOR, LOGO_CAP.light])
+    assert.ok(vector.includes(`fill="${color}"`), `favicon.svg has no ${color}`);
 });
 
 test("the home page describes the site and desktop app in JSON-LD", async () => {

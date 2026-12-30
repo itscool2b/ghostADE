@@ -380,6 +380,7 @@ export function SetupMap({
           left: share((PICTURE - GHOST) / 2),
           top: share((PICTURE - GHOST_HIGH) / 2),
           width: share(GHOST),
+          height: share(GHOST_HIGH),
         }}
       />
       {drawn.map((item) => {

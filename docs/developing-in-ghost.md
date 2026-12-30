@@ -332,7 +332,7 @@ Before a change that people can see is merged:
    one edge: it starts and ends with the message box's words, and a card is as wide as the box
    (`--ui-gutter`, `--ui-lead`). Blue is for Send, a link, the focus ring, progress and the dot of
    what needs somebody. What is chosen is a soft grey (`--g-chosen`); what is on, and the button that
-   acts, are ink. On white the ghost's `#8cc3ff` is a fill with ink on it; words and thin lines take
+   acts, are ink. On white the ghost's `#90d5fd` is a fill with ink on it; words and thin lines take
    `--g-volt` and `--g-accent-line`. What draws a picture for somebody else (a screenshot with marks
    on it) takes its colours from the look with `lookColor` (`lib/lookColor.ts`).
 4. **Design every state**: empty, loading, error, off, busy, done, long text. Text breaks a word that

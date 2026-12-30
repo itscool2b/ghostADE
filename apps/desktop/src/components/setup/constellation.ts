@@ -5,7 +5,7 @@
  *
  * Angles are in degrees, clockwise from the right, as the window has them.
  */
-import { bezierEase } from "@ghost/ui/graphite";
+import { bezierEase, GHOST_RATIO } from "@ghost/ui/graphite";
 
 export interface Spot {
   readonly x: number;
@@ -25,9 +25,9 @@ export interface Step extends Spot {
 
 /** The picture is a square this wide, with the ghost in the middle; it scales with its pane. */
 export const PICTURE = 520;
-/** How large the ghost stands in it; the logo is 1092 by 1000. */
+/** How large the ghost stands in it. */
 export const GHOST = 118;
-export const GHOST_HIGH = (GHOST * 1000) / 1092;
+export const GHOST_HIGH = GHOST * GHOST_RATIO;
 
 const MIDDLE = PICTURE / 2;
 const RING = 194;
@@ -129,7 +129,7 @@ export const wayRound = (before: Place, home: Place): readonly Step[] =>
     return from(home, spot(angle, RING), size);
   }, 24);
 
-/** Round and into the ghost, as setup closes. Gone by then: its eyes can be seen through. */
+/** Round and into the ghost, as setup closes. Gone as it gets there, so nothing passes over it. */
 export const wayOut = (home: Place): readonly Step[] =>
   steps((t) => {
     const k = t * t * (1.6 - 0.6 * t);

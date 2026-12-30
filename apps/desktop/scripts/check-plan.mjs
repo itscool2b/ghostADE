@@ -10,7 +10,7 @@
  */
 import assert from "node:assert/strict";
 import { parseArgs } from "node:util";
-import AxeBuilder from "./audit.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { chromium, engineList, webkit } from "./engines.mjs";
 import { patience } from "./patience.mjs";
 import { previewServer } from "./preview-server.mjs";
@@ -350,13 +350,7 @@ async function inspect(engine, launcher) {
       const build = waiting.getByRole("button", { name: /Accept and build with/ });
       await build.waitFor();
       await page.evaluate(() => document.fonts.ready);
-      await page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every(
-            (one) => one.playState !== "running" || one.effect?.getTiming().iterations === Infinity,
-          ),
-      );
+      await settled(page);
       const pressed = await build.boundingBox();
       await build.click();
       await page

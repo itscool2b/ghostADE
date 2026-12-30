@@ -6,6 +6,8 @@ How Ghost 0.31 was asked for, made and checked. What the look is now: [visual-la
 
 The owner, on 28 December 2026: the empty chat's drawing "spams itself" during a dictation, "databases busy" and a restart refused although no agent worked, everything smoother, an "extremely polished clean UI" with the sidebar's top left named first, and "delete every theme except dark mode and light mode of just ghost", white the default.
 
+On 29 December, while it was being finished, with a picture: "make this the new logo. EVERYTWHBERE". That is [The ghost's cap](#the-ghosts-cap).
+
 ## What it was, and what changed
 
 | What was seen | What it was | Now |
@@ -66,7 +68,17 @@ None of the browser checks saw these. Each has one now, shown to fail without it
 - Every terminal was laid out for twelve columns while Settings hid it, and went blank for a frame at each new size. In the window of Linux it also vanished while it moved.
 - A menu closed and opened again at once did not take the keyboard.
 
-## Decided on the way
+## The ghost's cap
+
+The ghost was traced from the owner's picture ([brand/ghost-given.png](brand/ghost-given.png)) to a tenth of a pixel. All that draws it takes it from [logoPaths.ts](../../packages/ui/src/graphite/logoPaths.ts): the app, the site, every icon, the installers, the cards a link shows and the iPhone app.
+
+- **It wears it always.** The cap sits still while the sheet ripples under it. When the ghost twirls, the brim goes round behind its head and comes back in front, and the opening over the strap goes with it.
+- **On near black the cap is a step lighter.** The picture stands on white. There its navy has a contrast of 11 to 1, and on near black 1.7, where only a ghost with a dent in its head was left. In dark it is the same hue at 3 to 1.
+- **The eyes are white everywhere.** They were holes, which are near black on a dark page. The picture's are white.
+- **One blue.** The picture's is `#90d5fd`, and the app's light blue was `#8cc3ff`. Two that near each other look like a mistake, so all of it is the ghost's now.
+- **Where there is one colour it is another drawing.** With the cap filled like the ghost, the two are one blot. So the cap is set off by a gap there: in a Mac's menu bar, in high contrast, on the Lock Screen, and in the tinted and clear icons of macOS and iOS, whose layers take one colour each.
+- **At the size of a tab the cap's opening is closed**, for there it is about a pixel high and only makes the navy dirty.
+
 
 - What is chosen is a soft grey and what is on is ink. It replaces the blue of 24 December.
 - Follow my computer is a switch in Settings, off for new people. Whoever wore another theme keeps its light or dark.

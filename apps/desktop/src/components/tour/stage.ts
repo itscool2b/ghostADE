@@ -21,7 +21,6 @@ import {
   mixHole,
   type Point,
   type Pose,
-  roundFace,
   trailPath,
   type Wake,
   wide,
@@ -91,7 +90,6 @@ export class TourStage {
   readonly #parts: StageParts;
   readonly #mist: SVGPathElement;
   readonly #trail: SVGPathElement;
-  readonly #round: SVGPathElement;
   readonly #edge: SVGRectElement;
   readonly #flier: GhostFlier;
   /** The flier's steps: this stage's frame takes them, after it has looked at the window. */
@@ -120,7 +118,6 @@ export class TourStage {
     this.#parts = parts;
     this.#mist = parts.light.querySelector(".tour-mist") as SVGPathElement;
     this.#trail = parts.light.querySelector(".tour-trail") as SVGPathElement;
-    this.#round = parts.light.querySelector("path.tour-round-face") as SVGPathElement;
     this.#edge = parts.light.querySelector(".tour-ring") as SVGRectElement;
     this.#flier = ghostFlier(
       parts.ghost,
@@ -391,7 +388,6 @@ export class TourStage {
     while ((this.#wake.at(-1)?.at ?? now) < now - WAKE_MS) this.#wake.pop();
     const wake = this.#wake.map(({ at, ...place }) => ({ ...place, age: (now - at) / WAKE_MS }));
     this.#trail.setAttribute("d", trailPath(wake, size * WAKE_WIDE));
-    this.#round.setAttribute("d", roundFace(this.#flier.now, hangs));
   }
 
   /** It has no trail any more. */

@@ -47,9 +47,7 @@ try {
       );
       assert.equal(await page.evaluate(() => window.injected), undefined);
       // The sheet's buttons settle their colours once the terminal is ready; audit that state.
-      await page.waitForFunction(() =>
-        document.getAnimations().every((animation) => !(animation instanceof CSSTransition)),
-      );
+      await settled(page);
       assert.deepEqual(
         (await new AxeBuilder({ page }).analyze()).violations,
         [],

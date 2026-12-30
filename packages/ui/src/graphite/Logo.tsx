@@ -1,9 +1,9 @@
 import {
   LOCKUP,
-  LOGO_PATH,
+  LOGO_INK_PATH,
   LOGO_SMALL_MAX,
-  LOGO_SMALL_PATH,
   LOGO_VIEWBOX,
+  logoParts,
   WORDMARK_PATH,
   WORDMARK_WIDTH,
 } from "./logoPaths";
@@ -11,7 +11,10 @@ import {
 export interface LogoProps {
   /** Width of the logo in px; its height follows from the logo's shape. Default 20. */
   readonly size?: number;
-  /** `ghost` is its own light blue, in light and in dark. `ink` takes the colour of the text around it. */
+  /**
+   * `ghost` is its own light blue in its navy cap, in light and in dark. `ink` is the drawing for one
+   * colour, in that of the text around it.
+   */
   readonly tone?: "ghost" | "ink";
   readonly className?: string;
   /** Accessible name; without one the logo is decorative. */
@@ -19,9 +22,9 @@ export interface LogoProps {
 }
 
 /**
- * The Ghost logo in its own light blue (`--g-ghost`), a little wider than tall, so `size` is its
- * width. At `LOGO_SMALL_MAX` px and below it draws the small variant, whose eyes stand further apart
- * and stay two at that size. `Ghost` is the same shape alive.
+ * The Ghost logo in its own colours (`--g-ghost` and those after it), a little wider than tall, so
+ * `size` is its width. At `LOGO_SMALL_MAX` px and below it draws the small variant, whose eyes stand
+ * further apart and stay two at that size. `Ghost` is the same drawing alive.
  */
 export function Logo({ size = 20, tone = "ghost", className, label }: LogoProps) {
   const box = Number.isFinite(size) ? Math.max(8, Math.min(1024, Math.round(size))) : 20;
@@ -39,7 +42,13 @@ export function Logo({ size = 20, tone = "ghost", className, label }: LogoProps)
       aria-hidden={label ? undefined : true}
       focusable="false"
     >
-      <path fillRule="evenodd" d={box <= LOGO_SMALL_MAX ? LOGO_SMALL_PATH : LOGO_PATH} />
+      {tone === "ink" ? (
+        <path d={LOGO_INK_PATH} />
+      ) : (
+        logoParts(box <= LOGO_SMALL_MAX).map(([part, d]) => (
+          <path key={part} className={`g-ghost-${part}`} d={d} />
+        ))
+      )}
     </svg>
   );
 }

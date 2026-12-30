@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import AxeBuilder from "./audit.mjs";
+import AxeBuilder, { settled } from "./audit.mjs";
 import { checkEngines } from "./engines.mjs";
 import { painted } from "./painted.mjs";
 import { patience } from "./patience.mjs";
@@ -154,11 +154,7 @@ for (const [engine, launcher] of checkEngines()) {
         "150%",
       );
       await dialog.getByRole("button", { name: "Fit to window", exact: true }).click();
-      await page.waitForFunction(() =>
-        document
-          .getAnimations()
-          .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity),
-      );
+      await settled(page);
       assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-enlarged.png`) });
       await page.keyboard.press("Escape");
@@ -241,13 +237,7 @@ for (const [engine, launcher] of checkEngines()) {
           await new Promise(requestAnimationFrame);
           return before && before === next && next === positions();
         });
-        await page.waitForFunction(() =>
-          document
-            .getAnimations()
-            .every(
-              (a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity,
-            ),
-        );
+        await settled(page);
         assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
         assert.equal(
           await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),

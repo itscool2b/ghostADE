@@ -2,17 +2,26 @@
  * The logo, alive: the ghost's shape at a moment, as a pure function, so it can be drawn into HTML,
  * moved by the frame clock (Ghost.tsx) and tested without a window.
  *
- * It is one shape. Its crown keeps still and its feet are cloth: a wave runs down the body and out
- * along the hem, wider the further down it goes, and wind blows the feet back. The curves are bent
- * by a smooth field and their handles by that field's slope, so every join stays as smooth as it is
- * in the logo. Its eyes are holes that look about, shut along their own lean, and curve when it is
- * glad. It can turn round on the spot (ghostTwirl.ts). With nothing going on it is exactly the logo
- * (ghostPose.test.ts).
+ * It is the logo's flat parts, one on the other. The head keeps still under its cap and the feet are
+ * cloth: a wave runs down the body and out along the hem, wider the further down it goes, and wind
+ * blows the feet back. The curves are bent by a smooth field and their handles by that field's slope,
+ * so every join stays as smooth as it is in the logo. Its eyes look about, shut to a line, and curve
+ * when it is glad. It can turn round on the spot (ghostTwirl.ts), its cap with it (ghostCap.ts). With
+ * nothing going on it is exactly the logo (ghostPose.test.ts).
  */
+import { type GhostCap, turnedCap } from "./ghostCap";
+import { type Pair, pairs, put } from "./ghostShape";
 import { twirledEye, twirledOutline } from "./ghostTwirl";
-import { LOGO_EYE_PATHS, LOGO_OUTLINE_PATH, LOGO_SMALL_EYE_PATHS } from "./logoPaths";
+import {
+  LOGO_CAP_PATH,
+  LOGO_EYE_PATHS,
+  LOGO_OUTLINE_PATH,
+  LOGO_SMALL_EYE_PATHS,
+  LOGO_UNDER_PATH,
+  type LogoPart,
+} from "./logoPaths";
 
-export type Pair = readonly [number, number];
+export type { Pair } from "./ghostShape";
 
 export interface GhostPose {
   /** Its own clock, in seconds: where the waves in its hem have got to. */
@@ -34,7 +43,7 @@ export interface GhostPose {
 }
 
 /** What the drawing turns and stretches about: the middle of its body, in the logo's units. */
-export const GHOST_MIDDLE: Pair = [560, 480];
+export const GHOST_MIDDLE: Pair = [590, 520];
 
 /** Hanging still, looking ahead: the logo. */
 export const GHOST_REST: GhostPose = {
@@ -48,13 +57,13 @@ export const GHOST_REST: GhostPose = {
   flare: 0,
 };
 
-/** How far the whole ghost leans, crown to feet, in radians: the lean of its eyes. */
+/** How far the ghost's body leans, head to feet, in radians. */
 const LEAN = (24.2 * Math.PI) / 180;
 /** Down the body from the crown, and across it. */
 const DOWN: Pair = [-Math.sin(LEAN), Math.cos(LEAN)];
 const ACROSS: Pair = [Math.cos(LEAN), Math.sin(LEAN)];
 /** The middle of its face, which the feet hang from. */
-const FACE: Pair = [620, 330];
+const FACE: Pair = [840, 360];
 
 /** How far a full look moves the eyes, across and down. */
 const LOOK: Pair = [44, 30];
@@ -64,15 +73,6 @@ const QUARTER = 0.5522847498;
 const EIGHTH = 0.2652164898;
 
 type Curve = readonly [Pair, Pair, Pair];
-
-/** Every coordinate pair of a path made of M, C, L and Z commands. */
-const pairs = (d: string): Pair[] => {
-  const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-  return Array.from({ length: numbers.length >> 1 }, (_, i) => [
-    numbers[i * 2] as number,
-    numbers[i * 2 + 1] as number,
-  ]);
-};
 
 /** The outline as where it starts and the curves from there. */
 const [START, CURVES] = (() => {
@@ -93,7 +93,8 @@ function moved([x, y]: Pair, { time, ripple, wind }: GhostPose): Pair {
   const dx = x - FACE[0];
   const dy = y - FACE[1];
   const down = dx * DOWN[0] + dy * DOWN[1];
-  const loose = smooth((down - 40) / 800);
+  // Nothing moves where the cap sits, or it would come away from the head.
+  const loose = smooth((down - 110) / 720);
   if (loose === 0) return [0, 0];
   const across = dx * ACROSS[0] + dy * ACROSS[1];
   const beat = time * 2.1;
@@ -107,7 +108,6 @@ function moved([x, y]: Pair, { time, ripple, wind }: GhostPose): Pair {
   ];
 }
 
-const put = (value: number) => Math.round(value * 10) / 10;
 const write = ([x, y]: Pair) => `${put(x)} ${put(y)}`;
 
 /** The outline with its feet where the pose has them. */
@@ -265,13 +265,9 @@ function eye(shape: Eye, side: number, { look, shut, glad, turn }: GhostPose): s
   const up = 1 - 0.93 * Math.max(0, Math.min(1, shut));
   // Curved, they stand a little further apart, so the two arches never meet.
   const apart = Math.min(1, Math.abs(glad)) * wide * 0.32 * side;
-  const cx = middle[0] + look[0] * LOOK[0] + ACROSS[0] * apart;
-  const cy = middle[1] + look[1] * LOOK[1] + ACROSS[1] * apart;
-  const at = ([along, across]: Pair) => {
-    const a = along * up;
-    const b = across * narrow;
-    return write([cx - DOWN[0] * a + ACROSS[0] * b, cy - DOWN[1] * a + ACROSS[1] * b]);
-  };
+  const cx = middle[0] + look[0] * LOOK[0] + apart;
+  const cy = middle[1] + look[1] * LOOK[1];
+  const at = ([along, across]: Pair) => write([cx + across * narrow, cy - along * up]);
   if (glad === 0) {
     const r = wide;
     const h = half;
@@ -300,12 +296,29 @@ function eye(shape: Eye, side: number, { look, shut, glad, turn }: GhostPose): s
   return `${d}Z`;
 }
 
-/** The ghost at a moment, as one even-odd path whose holes are its eyes. */
-export function ghostPath(pose: GhostPose, small = false): string {
+/** The ghost at a moment, a path for each of its layers, from the furthest away to the nearest. */
+export interface GhostParts extends GhostCap {
+  readonly body: string;
+  readonly eyes: string;
+}
+/** The layers in the order they are drawn, and what each is coloured as. */
+export const GHOST_LAYERS = [
+  ["back", "cap"],
+  ["under", "under"],
+  ["body", "body"],
+  ["eyes", "eyes"],
+  ["cap", "cap"],
+] as const satisfies readonly (readonly [keyof GhostParts, LogoPart])[];
+
+/** The logo's own cap, on a ghost that has not turned. */
+const WORN: GhostCap = { back: "", under: LOGO_UNDER_PATH, cap: LOGO_CAP_PATH };
+
+export function ghostParts(pose: GhostPose, small = false): GhostParts {
   const eyes = ahead(pose)
     ? small
       ? LOGO_SMALL_EYE_PATHS
       : LOGO_EYE_PATHS
     : (small ? SMALL_EYES : EYES).map((shape, i) => eye(shape, i ? 1 : -1, pose));
-  return outline(pose) + eyes.join("");
+  const { back, under, cap } = pose.turn === 0 ? WORN : turnedCap(pose.turn);
+  return { back, under, body: outline(pose), eyes: eyes.join(""), cap };
 }

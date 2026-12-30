@@ -9,7 +9,8 @@ private struct Goldens: Decodable {
         let name: String
         let pose: [Double]
         let small: Bool
-        let path: String
+        /// The path of each of its layers, in the order they are drawn.
+        let layers: [String]
     }
 
     struct Told: Decodable {
@@ -87,8 +88,12 @@ struct LivingGhostTests {
             let n = golden.pose
             let pose = GhostPose(
                 time: n[0], ripple: n[1], look: Pair(n[2], n[3]), shut: n[4], glad: n[5], turn: n[6], flare: n[7])
-            let wrong = try strayed(pose.steps(small: golden.small), from: golden.path, near: Self.rounding)
-            #expect(wrong == nil, "\(golden.name): \(wrong ?? "")")
+            let layers = pose.parts(small: golden.small).layers
+            #expect(layers.count == golden.layers.count)
+            for (index, (mine, theirs)) in zip(layers, golden.layers).enumerated() {
+                let wrong = try strayed(mine.steps, from: theirs, near: Self.rounding)
+                #expect(wrong == nil, "\(golden.name), layer \(index): \(wrong ?? "")")
+            }
         }
     }
 

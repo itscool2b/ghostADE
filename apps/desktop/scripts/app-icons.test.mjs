@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { icon, pixels } from "../../../packages/ui/scripts/icon.mts";
+import { LOGO_CAP, LOGO_COLOR } from "../../../packages/ui/src/graphite/logoPaths.ts";
 import { appIcons } from "./app-icons.mjs";
 
 const tauri = resolve(dirname(fileURLToPath(import.meta.url)), "../src-tauri");
@@ -83,14 +84,37 @@ test("a Mac gets the icon in layers beside the picture that the systems before 2
   }
 });
 
-test("the ghost has two eyes at every size Windows draws, and stands clear of its tile", () => {
+test("one ghost shows in each look a Mac has: in its colours, or drawn for one", () => {
+  const { groups } = JSON.parse(drawn.get("icons/Ghost.icon/icon.json"));
+  /** The drawings that show in an appearance. One it does not name is as in every other. */
+  const shown = (appearance) =>
+    groups.flatMap(({ layers }) =>
+      layers
+        .filter((layer) => {
+          const said = layer["hidden-specializations"];
+          const own = said.find((one) => one.appearance === appearance);
+          return !(own ?? said.find((one) => !one.appearance)).value;
+        })
+        .map((layer) => layer["image-name"]),
+    );
+  assert.deepEqual([shown("light"), shown("dark")], [["ghost.svg"], ["ghost.svg"]]);
+  // Clear and tinted icons have one colour, and three laid on each other would be one blot.
+  assert.deepEqual(shown("tinted"), ["ghost-ink.svg"]);
+  const asset = (name) => String(drawn.get(`icons/Ghost.icon/Assets/${name}`));
+  const fills = (name) => new Set(asset(name).match(/fill="[^"]+"/g));
+  assert.equal(fills("ghost.svg").size, 4, "under the cap, the ghost, its eyes and the cap");
+  assert.equal(fills("ghost-ink.svg").size, 1);
+});
+
+test("the ghost has two eyes and its cap at every size Windows draws, and stands clear of its tile", () => {
   const frames = pictures("icon.ico", drawn.get("icons/icon.ico"));
+  const red = (hex) => Number.parseInt(hex.slice(1, 3), 16);
   for (const { width, height, rgba } of frames) {
     assert.equal(width, height);
-    // How much of the ghost a pixel has. Its blue is 8c in red where the white tile is ff.
+    // How much of the ghost a pixel has. Its blue has less red than the white tile and its eyes.
     const blue = (x, y) => {
       const at = (y * width + x) * 4;
-      return ((255 - rgba[at]) / (255 - 0x8c)) * (rgba[at + 3] / 255);
+      return ((255 - rgba[at]) / (255 - red(LOGO_COLOR))) * (rgba[at + 3] / 255);
     };
     // Through the middle of the eyes: ghost, eye, ghost, eye, ghost.
     const y = Math.round(height * 0.375);
@@ -101,6 +125,9 @@ test("the ghost has two eyes at every size Windows draws, and stands clear of it
     let eyes = 0;
     for (let x = from; x <= to; x++) if (clear[x] && !clear[x - 1]) eyes++;
     assert.equal(eyes, 2, `${width}px: ${row.map((value) => value.toFixed(1)).join(" ")}`);
+    // Over them the cap, in its whole navy somewhere.
+    const above = Array.from({ length: y * width }, (_, i) => rgba[i * 4]);
+    assert.ok(above.includes(red(LOGO_CAP.light)), `${width}px: the ghost has no cap`);
     for (let i = 0; i < width; i++)
       // The hairline of a large tile counts for a quarter.
       for (const [x, edge] of [

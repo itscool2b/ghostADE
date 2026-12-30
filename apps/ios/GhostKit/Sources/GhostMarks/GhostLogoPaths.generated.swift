@@ -3,30 +3,40 @@
 
 import CoreGraphics
 
-/// The Ghost logo: a ghost leaning into its flight, with three feet and two eyes cut right through
-/// it. One even-odd shape whose holes are the eyes, and the lettering that stands beside it.
+/// The Ghost logo: a ghost leaning into its flight, with three feet, two white eyes and a navy cap
+/// worn backwards, a path for each of its flat parts, and the lettering that stands beside it.
 enum GhostLogoPaths {
-    /// The ghost's coordinate space, which it fills.
-    static let viewBox = CGSize(width: 1092, height: 1000)
+    /// The coordinate space of the ghost in its cap, which they fill.
+    static let viewBox = CGSize(width: 1145, height: 1000)
 
-    /// The outline, without its eyes: nine curves, from the left flank round the feet.
-    static let outline = "M192.2 305.7C104.8 474.7 91.4 698.8 19.3 856.3C-26.9 957.2 19.8 998.7 61.1 1000C166.3 1003.3 228.8 788.1 336.4 794.7C436.3 800.9 309.9 982 446.5 971.1C549.5 962.9 654.3 773.4 744.9 758.7C840.4 743.2 765.7 864.6 822.1 884C924.5 919.1 1082 677 1091.2 437.1C1101 180.3 916.8 7.9 689.4 0.2C490.3 -6.6 310.9 76.2 192.2 305.7Z"
+    /// The ghost without its eyes: thirteen curves, from where its back comes out from under the cap
+    /// round the feet and up its right side, and over the head inside the cap.
+    static let outline = "M451.8 290.9C328.8 335.9 230.5 404.5 152.7 500.9C97 569.8 0 704.3 0 836.6C0 912.7 42.1 1000 135.5 1000C219.2 1000 340.4 943.7 454.4 769.6C450 786.7 447.8 803.3 447.8 820.4C447.8 903.5 499.6 945.7 554.9 945.7C647.5 945.7 736.9 857.1 787.3 770.2C786.1 781.3 785.8 790.2 785.8 801.4C785.8 852.2 814.1 891.3 866.2 891.3C992.9 891.3 1145.1 628.2 1145.1 463.5C1145.1 445.1 1149 368.6 1092.3 268.9C1075 190 985 42 790 42C640 42 488 130 451.8 290.9Z"
 
-    /// The two eyes, left then right: capsules that lean with the ghost.
+    /// The cap: its crown and its brim, with the opening over the strap cut out.
+    static let cap = "M495.8 166.7C537.6 106.3 627.9 26.7 782.4 26.7C904.1 26.7 964.9 71.1 995.2 96.5C1063.6 153.7 1095.2 247.5 1095.2 258.4C1095.2 262.4 1094.2 266.1 1092.3 268.9C1050.4 240.4 970.8 226.3 853.9 226.3C634.8 226.3 525.7 265.8 472.7 283.6C465.7 286 458.7 288.4 451.8 290.9C451.6 275.8 454.9 270.6 461.1 250.8C445.5 248.4 427 246.9 412.5 246.9C364.9 246.9 304.8 258.2 291.4 293.6C289.5 289.3 288.4 284.8 288.4 280C288.4 233.9 383.1 185.6 495.8 166.7ZM768.6 192.9C816.2 186.6 894.1 185.9 944.4 192.4C939.6 146.9 899 119.6 856.2 119.6C806.1 119.6 771.1 153.3 768.6 192.9Z"
+
+    /// What of the cap is behind the ghost: the underside of the brim, and the button on top.
+    static let under = "M291.4 293.6C301.9 317 338.8 331.3 371.7 336.7C447.1 344.4 536.1 305.5 529.4 252.1C523.9 232.1 460.5 238.8 412.7 239.2C358.2 239.2 304.8 256.6 291.4 293.6ZM730.4 43.1L730.4 26.3C732.1 10.6 750 0 770.4 0C790.9 0 809.3 8.4 812.2 27L812.2 43.1Z"
+
+    /// The two eyes, left then right: upright capsules.
     static let eyes = [
-        "M627.5 256.2C639.8 229 671.7 216.8 698.9 229.1C726.1 241.3 738.3 273.2 726 300.4L652.3 464.6C640 491.8 608.1 504 580.9 491.7C553.7 479.5 541.5 447.6 553.8 420.4Z",
-        "M814.5 256.2C826.8 229 858.7 216.8 885.9 229.1C913.1 241.3 925.3 273.2 913 300.4L839.3 464.6C827 491.8 795.1 504 767.9 491.7C740.7 479.5 728.5 447.6 740.8 420.4Z",
+        "M720.7 322.9C720.7 299.9 739.4 281.2 762.4 281.2C785.5 281.2 804.2 299.9 804.2 322.9L804.2 396.2C804.2 419.3 785.5 438 762.4 438C739.4 438 720.7 419.3 720.7 396.2Z",
+        "M878.5 322.9C878.5 299.9 897.2 281.2 920.3 281.2C943.3 281.2 962 299.9 962 322.9L962 396.2C962 419.3 943.3 438 920.3 438C897.2 438 878.5 419.3 878.5 396.2Z",
     ]
 
-    /// The small variant's eyes: a little larger, with twice the room between them, so at icon sizes
-    /// they stay two.
+    /// The small variant's eyes: larger and further apart, so at icon sizes they stay two.
     static let smallEyes = [
-        "M588.6 243.8C602.1 213.6 637.6 200.1 667.9 213.7C698.1 227.2 711.6 262.7 698 293L615.4 477C601.9 507.2 566.4 520.7 536.1 507.1C505.9 493.6 492.4 458.1 506 427.8Z",
-        "M846.6 243.8C860.1 213.6 895.6 200.1 925.9 213.7C956.1 227.2 969.6 262.7 956 293L873.4 477C859.9 507.2 824.4 520.7 794.1 507.1C763.9 493.6 750.4 458.1 764 427.8Z",
+        "M684 329C684 298.1 709.1 273 740 273C770.9 273 796 298.1 796 329L796 419C796 449.9 770.9 475 740 475C709.1 475 684 449.9 684 419Z",
+        "M890 329C890 298.1 915.1 273 946 273C976.9 273 1002 298.1 1002 329L1002 419C1002 449.9 976.9 475 946 475C915.1 475 890 449.9 890 419Z",
     ]
 
     /// The widest the ghost is drawn with the small variant's eyes.
     static let smallMaxWidth: CGFloat = 24
+
+    /// The logo in one colour: the cap set off from the ghost by a gap, and the eyes, a little lower,
+    /// cut right through. The two eyes are the last of its shapes.
+    static let ink = "M356 333.4C321.8 325.1 288.4 307.3 288.4 280C288.4 233.9 383.1 185.6 495.8 166.7C532.7 113.4 607.4 45.1 730.4 26.3C732.1 10.6 750 0 770.4 0C790.9 0 809.3 8.4 812.2 27C914.2 34.1 967.5 73.3 995.2 96.5C1063.6 153.7 1095.2 247.5 1095.2 258.4C1095.2 262.4 1094.2 266.1 1092.3 268.9C1050.4 240.4 970.8 226.3 853.9 226.3C634.8 226.3 525.7 265.8 472.7 283.6C431.1 297.6 392.3 314.1 356 333.4ZM768.6 192.9C816.2 186.6 894.1 185.9 944.4 192.4C939.6 146.9 899 119.6 856.2 119.6C806.1 119.6 771.1 153.3 768.6 192.9ZM1106.6 296.2C1050.4 274.4 970.8 260.3 853.9 260.3C634.8 260.3 525.7 299.8 472.7 317.6C431.1 331.6 392.3 348.1 356 367.4C343.2 364.4 330.6 359.9 319.7 354.1C255.7 393.2 200.4 441.9 152.7 500.9C97 569.8 0 704.3 0 836.6C0 912.7 42.1 1000 135.5 1000C219.2 1000 340.4 943.7 454.4 769.6C450 786.7 447.8 803.3 447.8 820.4C447.8 903.5 499.6 945.7 554.9 945.7C647.5 945.7 736.9 857.1 787.3 770.2C786.1 781.3 785.8 790.2 785.8 801.4C785.8 852.2 814.1 891.3 866.2 891.3C992.9 891.3 1145.1 628.2 1145.1 463.5C1145.1 446.8 1148.3 382.4 1106.6 296.2ZM720.7 352.9C720.7 329.9 739.4 311.2 762.4 311.2C785.5 311.2 804.2 329.9 804.2 352.9L804.2 426.2C804.2 449.3 785.5 468 762.4 468C739.4 468 720.7 449.3 720.7 426.2ZM878.5 352.9C878.5 329.9 897.2 311.2 920.3 311.2C943.3 311.2 962 329.9 962 352.9L962 426.2C962 449.3 943.3 468 920.3 468C897.2 468 878.5 449.3 878.5 426.2Z"
 
     /// "Ghost ADE" as an outline, so the name looks the same everywhere and never waits for a font.
     /// One em is 1000 units and the line it stands on is y 0.
@@ -38,6 +48,6 @@ enum GhostLogoPaths {
     /// How the sheet sets the two together, in em of the lettering: how wide the ghost is and how
     /// far the name is from it, before the words and over them. Over them the distance is to the
     /// top of the capitals.
-    static let before = (ghost: CGFloat(1.93), gap: CGFloat(0.327))
-    static let over = (ghost: CGFloat(2.97), gap: CGFloat(0.45))
+    static let before = (ghost: CGFloat(2.02), gap: CGFloat(0.327))
+    static let over = (ghost: CGFloat(3.11), gap: CGFloat(0.45))
 }

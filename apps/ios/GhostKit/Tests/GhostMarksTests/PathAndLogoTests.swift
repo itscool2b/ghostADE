@@ -138,39 +138,70 @@ struct AgentLogoTests {
 @Suite("The Ghost logo")
 struct GhostLogoTests {
     @Test("fits the rect it is given at the ghost's own proportion, centred")
+    @MainActor
     func fits() {
-        for logo in [GhostLogo(), GhostLogo(smallEyes: true), GhostLogo(asleep: true)] {
-            let bounds = logo.path(in: CGRect(x: 0, y: 0, width: 200, height: 300)).boundingRect
+        for ink in [GhostInk(), GhostInk(asleep: true)] {
+            let bounds = ink.path(in: CGRect(x: 0, y: 0, width: 200, height: 300)).boundingRect
             #expect(abs(bounds.width - 200) < 1)
             #expect(abs(bounds.height - 200 / GhostLogo.aspectRatio) < 1)
             #expect(abs(bounds.midX - 100) < 1 && abs(bounds.midY - 150) < 1)
         }
-        #expect(abs(GhostLogo.aspectRatio - 1092.0 / 1000.0) < 1e-12)
+        #expect(abs(GhostLogo.aspectRatio - 1145.0 / 1000.0) < 1e-12)
         #expect(GhostLogo.smallEyesMaxWidth == 24)
         #expect(GhostLogo(width: 24).smallEyes)
         #expect(!GhostLogo(width: 25).smallEyes)
         #expect(GhostLogo(width: 18, asleep: true).asleep)
     }
 
-    @Test("draws the eyes as holes under either fill rule: further apart when small, arcs asleep")
+    /// Whether a point is in a layer, under either fill rule. It is never in one and not the other.
+    private func covers(_ steps: [SVGPathParser.Command], _ point: CGPoint) -> Bool {
+        let path = SVGPathParser.path(steps)
+        let (winding, evenOdd) = (path.contains(point), path.contains(point, eoFill: true))
+        #expect(winding == evenOdd, "\(point)")
+        return winding
+    }
+
+    @Test("wears its cap: what shows of it over the ghost, what is behind, and the opening in it")
+    func cap() {
+        for pose in [GhostPose.rest, .asleep] {
+            let ghost = pose.parts(small: false)
+            #expect(ghost.back.isEmpty)
+            let (crown, opening, underTheBrim, button) = (p(700, 120), p(856, 160), p(400, 280), p(770, 12))
+            #expect(covers(ghost.cap, crown))
+            #expect(!covers(ghost.cap, opening) && covers(ghost.body, opening))
+            #expect(covers(ghost.under, underTheBrim) && !covers(ghost.cap, underTheBrim))
+            #expect(covers(ghost.under, button) && !covers(ghost.cap, button))
+        }
+    }
+
+    @Test("draws its eyes larger and further apart when small, and as arcs asleep")
     func eyes() {
-        let rect = CGRect(x: 0, y: 0, width: 1092, height: 1000)
-        let full = GhostLogo().path(in: rect)
-        let small = GhostLogo(smallEyes: true).path(in: rect)
-        let asleep = GhostLogo(asleep: true).path(in: rect)
-        let body = p(640, 640)
-        let eyes = [p(640, 360), p(827, 360)]
-        let smallEyeOnly = p(548, 400)
-        let underTheLids = p(620, 400)
+        let full = GhostPose.rest.parts(small: false)
+        let small = GhostPose.rest.parts(small: true)
+        let asleep = GhostPose.asleep.parts(small: false)
+        let smallEyeOnly = p(740, 460)
+        let underTheLids = p(762, 407)
+        for eye in [p(762, 360), p(920, 360)] {
+            #expect(covers(full.eyes, eye) && covers(small.eyes, eye) && !covers(asleep.eyes, eye))
+            for ghost in [full, small, asleep] { #expect(covers(ghost.body, eye)) }
+        }
+        #expect(!covers(full.eyes, smallEyeOnly) && covers(small.eyes, smallEyeOnly))
+        #expect(covers(asleep.eyes, underTheLids))
+    }
+
+    @Test("leaves its cap's edge and its eyes open where there is one colour, awake and asleep")
+    func ink() {
+        let rect = CGRect(x: 0, y: 0, width: 1145, height: 1000)
+        let (awake, asleep) = (GhostInk().path(in: rect), GhostInk(asleep: true).path(in: rect))
+        let (eyes, underTheLids) = ([p(762, 390), p(920, 390)], p(762, 437))
         for eoFill in [false, true] {
-            for ghost in [full, small, asleep] { #expect(ghost.contains(body, eoFill: eoFill)) }
-            for eye in eyes {
-                #expect(!full.contains(eye, eoFill: eoFill))
-                #expect(!small.contains(eye, eoFill: eoFill))
-                #expect(asleep.contains(eye, eoFill: eoFill))
+            for ghost in [awake, asleep] {
+                for inked in [p(640, 640), p(700, 120)] { #expect(ghost.contains(inked, eoFill: eoFill)) }
+                for open in [p(854, 243), p(856, 160)] { #expect(!ghost.contains(open, eoFill: eoFill)) }
             }
-            #expect(full.contains(smallEyeOnly, eoFill: eoFill))
-            #expect(!small.contains(smallEyeOnly, eoFill: eoFill))
+            for eye in eyes {
+                #expect(!awake.contains(eye, eoFill: eoFill) && asleep.contains(eye, eoFill: eoFill))
+            }
             #expect(!asleep.contains(underTheLids, eoFill: eoFill))
         }
     }

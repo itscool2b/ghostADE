@@ -1,11 +1,4 @@
-import {
-  flightPose,
-  GHOST_RATIO,
-  GHOST_REST,
-  type GhostPose,
-  ghostPath,
-  LOGO_VIEWBOX,
-} from "@ghost/ui/graphite";
+import { flightPose, GHOST_RATIO } from "@ghost/ui/graphite";
 import { describe, expect, it } from "vitest";
 import type { SetupAction, SetupSnapshot } from "../../bindings";
 import { DEFAULT_GENERAL } from "../setup";
@@ -23,7 +16,6 @@ import {
   mixHole,
   type Pose,
   place,
-  roundFace,
   type Size,
   trailPath,
   type Wake,
@@ -604,64 +596,6 @@ describe("the ghost's trail", () => {
   it("runs out behind the ghost once that has landed, and never ahead of it", () => {
     for (const { x } of pairs(trailPath([was(100, 50, 0.6), was(80, 50, 0.8), was(60, 50, 1)], 20)))
       expect(x).toBeLessThanOrEqual(100);
-  });
-});
-
-describe("the ghost's face, which its trail leaves out", () => {
-  // The logo in its own units, upright.
-  const [across, down] = LOGO_VIEWBOX;
-  const upright = { x: 0, y: 0, lean: 0, wide: 1, tall: 1 };
-  const path = roundFace({ x: across / 2, y: down / 2, size: across }, upright);
-  const face = pairs(path.slice(path.lastIndexOf("M")));
-  /** How far a point is inside every edge of the face, in units. Below nothing it is outside. */
-  const inside = ({ x, y }: Spot) =>
-    Math.min(
-      ...face.map((from, i) => {
-        const to = face[(i + 1) % face.length] as Spot;
-        const cross = (to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x);
-        return cross / apartBy(from, to);
-      }),
-    );
-  const drawn = (pose: Partial<GhostPose>) =>
-    ghostPath({ ...GHOST_REST, ...pose }, true)
-      .split("Z")
-      .filter(Boolean);
-
-  it("holds both eyes, wherever they look and however glad they are", () => {
-    const sides = [-1, -0.7, 0, 0.7, 1];
-    const looks = sides.flatMap((x) => sides.map((y) => [x, y] as const));
-    // A curve keeps within its handles, so they are all there is to ask.
-    for (const glad of [-1, 0, 0.5, 1])
-      for (const shut of [0, 0.5, 1])
-        for (const look of looks)
-          for (const spot of drawn({ glad, shut, look }).slice(1).flatMap(pairs))
-            expect(inside(spot)).toBeGreaterThan(4);
-  });
-  it("lies under the body, whichever way the wind blows that", () => {
-    for (const time of [0, 0.7, 1.4, 2.1])
-      for (const wind of [
-        [0, 0],
-        [-250, 0],
-        [250, 0],
-        [0, 140],
-        [0, -140],
-      ] as const) {
-        const [outline] = drawn({ time, wind, ripple: 2.1 });
-        const [start, ...rest] = pairs(outline as string);
-        let from = start as Spot;
-        for (let i = 0; i + 2 < rest.length; i += 3) {
-          const [a, b, to] = rest.slice(i, i + 3) as [Spot, Spot, Spot];
-          for (let k = 0; k <= 1; k += 0.05) {
-            const [p, q, r, s] = [(1 - k) ** 3, 3 * k * (1 - k) ** 2, 3 * k * k * (1 - k), k ** 3];
-            const spot = {
-              x: p * from.x + q * a.x + r * b.x + s * to.x,
-              y: p * from.y + q * a.y + r * b.y + s * to.y,
-            };
-            expect(inside(spot)).toBeLessThan(-10);
-          }
-          from = to;
-        }
-      }
   });
 });
 

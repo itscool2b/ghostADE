@@ -7,8 +7,8 @@
  *   - Sources/GhostMarks/AgentBrands.generated.swift: brand ids and names and their aliases
  *     (brand.ts), two-letter codes (AgentMark.tsx), the agents whose white marks sit on the brand
  *     plate (graphite.css), and the state labels screen readers hear (orb/states.ts).
- *   - Sources/GhostMarks/GhostLogoPaths.generated.swift: the ghost and "Ghost ADE" as the owner's
- *     sheet letters it (logoPaths.ts).
+ *   - Sources/GhostMarks/GhostLogoPaths.generated.swift: the ghost in its cap, a path for each of its
+ *     parts, and "Ghost ADE" as the owner's sheet letters it (logoPaths.ts).
  *   - Tests/GhostMarksTests/MarkGoldens.generated.swift: agentCode, getBrand and logoSide on samples,
  *     for the Swift ports to match.
  *
@@ -273,48 +273,69 @@ ${labels.join("\n")}
 );
 
 const [width, height] = paths.LOGO_VIEWBOX as readonly [number, number];
-for (const d of [paths.LOGO_OUTLINE_PATH, ...paths.LOGO_EYE_PATHS, ...paths.LOGO_SMALL_EYE_PATHS]) {
+for (const d of [
+  paths.LOGO_OUTLINE_PATH,
+  ...paths.LOGO_EYE_PATHS,
+  ...paths.LOGO_SMALL_EYE_PATHS,
+  paths.LOGO_CAP_PATH,
+  paths.LOGO_UNDER_PATH,
+  paths.LOGO_INK_PATH,
+]) {
   if (!PATH_COMMANDS.test(d))
     throw new Error("logoPaths.ts: path uses commands beyond M L H V C Z");
 }
-if (paths.LOGO_PATH !== paths.LOGO_OUTLINE_PATH + paths.LOGO_EYE_PATHS.join("")) {
-  throw new Error("logoPaths.ts: LOGO_PATH is no longer the outline and the eyes");
-}
 if (!LETTER_COMMANDS.test(paths.WORDMARK_PATH))
   throw new Error("logoPaths.ts: the lettering uses commands beyond M L Q Z");
-// The ghost's blue is a token on the phone as everywhere (Palette.ghost): the two must be one.
-const ghostBlue = /--g-ghost:\s*([^;]+);/.exec(
-  readFileSync(repo("packages/ui/src/graphite/tokens.css"), "utf8"),
-)?.[1];
-if (ghostBlue !== paths.LOGO_COLOR)
-  throw new Error("tokens.css: --g-ghost is no longer the logo's own blue");
+// Its colours are tokens on the phone as everywhere (Palette.ghost and those after it): dark first,
+// then light. They must be the logo's own.
+const tokens = readFileSync(repo("packages/ui/src/graphite/tokens.css"), "utf8");
+for (const [name, dark, light] of [
+  ["ghost", paths.LOGO_COLOR],
+  ["ghost-eyes", paths.LOGO_EYES],
+  ["ghost-cap", paths.LOGO_CAP.dark, paths.LOGO_CAP.light],
+  ["ghost-under", paths.LOGO_UNDER.dark, paths.LOGO_UNDER.light],
+]) {
+  const [first, second] = [...tokens.matchAll(new RegExp(`--g-${name}:\\s*([^;]+);`, "g"))];
+  if (first?.[1] !== dark || second?.[1] !== light)
+    throw new Error(`tokens.css: --g-${name} is no longer the logo's own colour`);
+}
 emit(
   repo("apps/ios/GhostKit/Sources/GhostMarks/GhostLogoPaths.generated.swift"),
   `${swiftHeader(SCRIPT, "packages/ui/src/graphite/logoPaths.ts", CHECK)}
 import CoreGraphics
 
-/// The Ghost logo: a ghost leaning into its flight, with three feet and two eyes cut right through
-/// it. One even-odd shape whose holes are the eyes, and the lettering that stands beside it.
+/// The Ghost logo: a ghost leaning into its flight, with three feet, two white eyes and a navy cap
+/// worn backwards, a path for each of its flat parts, and the lettering that stands beside it.
 enum GhostLogoPaths {
-    /// The ghost's coordinate space, which it fills.
+    /// The coordinate space of the ghost in its cap, which they fill.
     static let viewBox = CGSize(width: ${swiftNumber(width)}, height: ${swiftNumber(height)})
 
-    /// The outline, without its eyes: nine curves, from the left flank round the feet.
+    /// The ghost without its eyes: thirteen curves, from where its back comes out from under the cap
+    /// round the feet and up its right side, and over the head inside the cap.
     static let outline = ${swiftString(paths.LOGO_OUTLINE_PATH)}
 
-    /// The two eyes, left then right: capsules that lean with the ghost.
+    /// The cap: its crown and its brim, with the opening over the strap cut out.
+    static let cap = ${swiftString(paths.LOGO_CAP_PATH)}
+
+    /// What of the cap is behind the ghost: the underside of the brim, and the button on top.
+    static let under = ${swiftString(paths.LOGO_UNDER_PATH)}
+
+    /// The two eyes, left then right: upright capsules.
     static let eyes = [
 ${paths.LOGO_EYE_PATHS.map((d: string) => `        ${swiftString(d)},`).join("\n")}
     ]
 
-    /// The small variant's eyes: a little larger, with twice the room between them, so at icon sizes
-    /// they stay two.
+    /// The small variant's eyes: larger and further apart, so at icon sizes they stay two.
     static let smallEyes = [
 ${paths.LOGO_SMALL_EYE_PATHS.map((d: string) => `        ${swiftString(d)},`).join("\n")}
     ]
 
     /// The widest the ghost is drawn with the small variant's eyes.
     static let smallMaxWidth: CGFloat = ${swiftNumber(paths.LOGO_SMALL_MAX)}
+
+    /// The logo in one colour: the cap set off from the ghost by a gap, and the eyes, a little lower,
+    /// cut right through. The two eyes are the last of its shapes.
+    static let ink = ${swiftString(paths.LOGO_INK_PATH)}
 
     /// "Ghost ADE" as an outline, so the name looks the same everywhere and never waits for a font.
     /// One em is 1000 units and the line it stands on is y 0.

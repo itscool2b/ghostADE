@@ -926,7 +926,7 @@ class Setup {
 
   /**
    * "Ghost ADE" comes out from behind the ghost, once that is at its place. What is not out yet ends
-   * under its body, at the height of every letter, and none of it is seen through its eyes. The
+   * under it, at the height of every letter, and none of it is seen before the ghost's own edge. The
    * clocks of both are held, and in each frame the page is asked what lies along the letters.
    */
   async name() {
@@ -939,7 +939,7 @@ class Setup {
       await page.addInitScript(() => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync(`.setup-ghost, .setup-ghost * { pointer-events: auto !important; }
-          .setup-ghost svg > :not(.g-ghost-body) { display: none; }
+          .setup-ghost svg > :not(.g-ghost-whole) { display: none; }
           .setup-hello .g-wordmark {
             animation-duration: calc(100 * var(--g-dur-flight)) !important;
           }`);
@@ -963,7 +963,7 @@ class Setup {
           const gone = time - window.setOut - delay;
           way.currentTime = delay + (gone > 0 ? 100 * gone : gone);
         }
-        const body = document.querySelector(".setup-ghost .g-ghost-body");
+        const ghost = document.querySelector(".setup-ghost .g-ghost-whole");
         const perch = document.querySelector(".setup-hello [data-perch]").getBoundingClientRect();
         const ink = name.querySelector("path").getBoundingClientRect();
         const starts = name.getBoundingClientRect().left;
@@ -974,7 +974,11 @@ class Setup {
           const spots = [];
           for (let x = perch.left; x < perch.right + em / 2; x += 1) {
             const here = document.elementsFromPoint(x, ink.top + (ink.height * row) / 10);
-            spots.push({ x, ghost: here.includes(body), name: here.includes(name) });
+            spots.push({
+              x,
+              ghost: here.some((node) => ghost.contains(node)),
+              name: here.includes(name),
+            });
           }
           const first = spots.find((spot) => spot.name);
           const side = spots.findLast((spot) => spot.ghost)?.x;

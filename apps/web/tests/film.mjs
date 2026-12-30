@@ -9,6 +9,7 @@ import {
   decoded,
   eventually,
   hide,
+  jumps,
   PATIENT,
   reached,
   settled,
@@ -321,9 +322,19 @@ export async function filmStands(page) {
   await stands(page, NAMES.at(-1));
 }
 
-/** A chapter is on: its own pictures are in, all of them drawn, and its words can be read. */
-async function shows(page, name) {
-  await until(
+/**
+ * Waits for what the film shows on its way. The page itself looks, twenty times a second: the film goes
+ * on by itself, and a chapter of six seconds can be over before a slow machine has asked twice. It looks
+ * by the clock, as the film plays: one of GitHub's Macs drew no frame in ten seconds of it.
+ */
+const passes = (page, ask, argument, what, patient = PATIENT) =>
+  page
+    .waitForFunction(ask, argument, { polling: 50, timeout: patient })
+    .catch(({ message }) => assert.fail(`${what}: ${message}`));
+
+/** A chapter is on: its name is chosen, its pictures are in and drawn, and its words can be read. */
+const shows = (page, name) =>
+  passes(
     page,
     ([name, base]) => {
       const { dataset } = document.querySelector(".film-frame");
@@ -338,14 +349,22 @@ async function shows(page, name) {
           base.join() &&
         photos.every((photo) => photo.complete && photo.naturalWidth > 0) &&
         words.length === 1 &&
-        words[0].id === `about-${name}`
+        words[0].id === `about-${name}` &&
+        document.querySelector(`.film-names input[value="${name}"]`).checked
       );
     },
     [name, chapterOf(name).base],
-    `${name} is on, its pictures in and its words under it`,
+    `${name} is on, its name chosen, its pictures in and its words under it`,
   );
-  assert.ok(await radio(page, name).isChecked(), name);
-}
+/** The film has come to a chapter by itself. */
+const comes = (page, name, what, patient) =>
+  passes(
+    page,
+    (name) => document.querySelector(".film-frame").dataset.chapter === name,
+    name,
+    what,
+    patient,
+  );
 
 /** The film goes on from the moment it is at. */
 async function goesOn(page, when) {
@@ -432,6 +451,7 @@ async function decodesAhead(page) {
  */
 export async function filmPlays(page) {
   await decodes(page);
+  await jumps(page);
   await bring(page, ".film");
   await page.locator(".film-frame[data-plays]").waitFor({ timeout: 2 * PATIENT });
   await until(
@@ -456,20 +476,18 @@ export async function filmPlays(page) {
   await hide(page, false);
   await goesOn(page, "once the tab is looked at");
 
-  // The first chapter is started again by its own name, and the second follows it by itself; whoever
-  // is on the names by keyboard goes along.
+  // From the second name the keyboard goes back to the first, and the second follows that by itself;
+  // whoever is on the names by keyboard goes along. The chapter that is left has only just begun: one
+  // that ends in the middle of a press takes the keyboard with it, and the press lands on another name.
   const [first, second] = NAMES;
-  await radio(page, first).press("Space");
-  await shows(page, first);
-  await until(
-    page,
-    (name) => document.querySelector(".film-frame").dataset.chapter === name,
-    second,
-    `${second} follows ${first}`,
-    long(first) + PATIENT,
-  );
+  const last = NAMES.at(-1);
+  await label(page, second).click();
   await shows(page, second);
-  await until(
+  await radio(page, second).press("ArrowLeft");
+  await shows(page, first);
+  await comes(page, second, `${second} follows ${first}`, long(first) + PATIENT);
+  await shows(page, second);
+  await passes(
     page,
     (name) => document.activeElement?.value === name,
     second,
@@ -482,24 +500,32 @@ export async function filmPlays(page) {
     await shows(page, name);
   }
   assert.equal(await play(page).count(), 0, "a name that is pressed plays");
-  await radio(page, NAMES.at(-1)).press("ArrowLeft");
+  // Pressed once more, the one that is on starts again, and so does the line over it.
+  const line = await label(page, last).locator(".film-line i").elementHandle();
+  await label(page, last).click();
+  await passes(page, (line) => !line.isConnected, line, "a name pressed once more starts again");
+  await shows(page, last);
+  await radio(page, last).press("ArrowLeft");
   await shows(page, NAMES.at(-2));
 
-  // Search finds New chat, opens it, then brings up the agent chooser before the tour loops.
+  // Search finds New chat, opens it, then brings up the agent chooser before the tour loops. Each is
+  // there for a second or two, so one wait sees them all.
   await radio(page, NAMES.at(-2)).press("ArrowRight");
-  await shows(page, NAMES.at(-1));
-  for (const part of ["palette-7", "new-chat", "still-appearance"]) {
-    await page
-      .locator(`.film-take[data-state="on"] [data-in] img[src$="/film/${part}-2.webp"]`)
-      .waitFor({ timeout: long(NAMES.at(-1)) + PATIENT });
-  }
-  await until(
+  await shows(page, last);
+  await passes(
     page,
-    (name) => document.querySelector(".film-frame").dataset.chapter === name,
-    first,
-    "the day begins again",
-    long(NAMES.at(-1)) + PATIENT,
+    (parts) => {
+      window.seen ??= [];
+      const next = parts[window.seen.length];
+      const shown = `.film-take[data-state="on"] [data-in] img[src$="/film/${next}-2.webp"]`;
+      if (document.querySelector(shown)) window.seen.push(next);
+      return window.seen.length === parts.length;
+    },
+    ["palette-7", "new-chat", "still-appearance"],
+    "Search finds New chat, opens it and offers the agents",
+    long(last) + PATIENT,
   );
+  await comes(page, first, "the day begins again", long(last) + PATIENT);
   await decodesAhead(page);
 }
 
@@ -509,6 +535,7 @@ export async function filmPlays(page) {
  * is in the film stands where it stood, and the window is no wider than what stays in one piece.
  */
 export async function filmLessens(page) {
+  await jumps(page);
   await bring(page, ".film");
   await page.locator(".film-frame[data-plays]").waitFor({ timeout: 2 * PATIENT });
   await pause(page).click();

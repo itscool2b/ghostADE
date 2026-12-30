@@ -150,12 +150,9 @@ export function Tour({
     // It can hold the keyboard itself, which it does while the ghost is in the air (Flight.tsx).
     <div ref={tour} className="tour" tabIndex={-1} data-phase={state.phase} data-testid="tour">
       <svg ref={light} className="tour-light" aria-hidden="true" focusable="false">
-        <clipPath id="tour-round-face">
-          <path className="tour-round-face" clipRule="evenodd" />
-        </clipPath>
         <path className="tour-mist" fillRule="evenodd" />
         <rect className="tour-ring" />
-        <path className="tour-trail" clipPath="url(#tour-round-face)" />
+        <path className="tour-trail" />
       </svg>
       {stage && state.phase === "offer" ? (
         <Offer

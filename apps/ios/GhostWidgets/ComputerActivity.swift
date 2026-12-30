@@ -69,7 +69,7 @@ private func summary(_ state: GhostActivityAttributes.ContentState, name: String
 /// The colours of an activity, which stands on black in light and in dark.
 private let look = Palettes.palette(dark: true)
 
-/// The ghost standing still in its own blue: up while work runs or something waits, asleep when all
+/// The ghost standing still in its own colours: up while work runs or something waits, asleep when all
 /// is done. A Live Activity does not animate.
 private struct Mark: View {
     let state: GhostActivityAttributes.ContentState
@@ -77,7 +77,7 @@ private struct Mark: View {
 
     var body: some View {
         GhostLogo(width: width, asleep: state.opened && state.asking == 0 && state.working == 0)
-            .fill(Color(look.ghost))
+            .environment(\.ghostPalette, look)
             .frame(width: width, height: width / GhostLogo.aspectRatio)
             .accessibilityHidden(true)
     }

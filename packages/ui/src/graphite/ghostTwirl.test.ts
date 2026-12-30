@@ -1,16 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { GHOST_REST, type GhostPose, ghostPath, type Pair } from "./ghostPose";
-import { twirledEye, twirledOutline } from "./ghostTwirl";
+import { GHOST_REST, type GhostPose, ghostParts, type Pair } from "./ghostPose";
+import { pairs } from "./ghostShape";
+import { AXIS, twirledEye, twirledOutline } from "./ghostTwirl";
 import { LOGO_OUTLINE_PATH } from "./logoPaths";
 
 const still = (): Pair => [0, 0];
-const pairs = (d: string): Pair[] => {
-  const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
-  return Array.from({ length: numbers.length >> 1 }, (_, i) => [
-    numbers[i * 2] as number,
-    numbers[i * 2 + 1] as number,
-  ]);
-};
 /** Points along a path of cubic (C) or quadratic (Q) curves, close together. */
 const along = (d: string, fine = 24): Pair[] => {
   const points = pairs(d);
@@ -46,24 +40,28 @@ const TURNS = Array.from({ length: 48 }, (_, i) => (i / 48) * 2 * Math.PI);
 describe("the ghost turning round", () => {
   it("is the logo, within half a hundredth of its width, when nothing has turned it", () => {
     const logo = along(LOGO_OUTLINE_PATH, 300);
+    let off = 0;
     for (const [x, y] of along(twirledOutline(0, 0, still))) {
-      const near = Math.min(...logo.map(([a, b]) => Math.hypot(a - x, b - y)));
-      expect(near).toBeLessThan(5);
+      let near = Number.POSITIVE_INFINITY;
+      for (const [a, b] of logo) near = Math.min(near, (a - x) ** 2 + (b - y) ** 2);
+      off = Math.max(off, Math.sqrt(near));
     }
+    expect(off).toBeLessThan(5);
   });
 
   it("stays one body all the way round: as tall, near as wide, and in one place", () => {
     for (const flare of [0, 0.4, 1])
       for (const turn of TURNS) {
         const { left, right, top, foot } = box(along(twirledOutline(turn, flare, still)));
-        expect(top).toBeGreaterThan(-12);
-        expect(top).toBeLessThan(30);
+        // Its head is as high as it was: the cap sits on it.
+        expect(top).toBeGreaterThan(40);
+        expect(top).toBeLessThan(46);
         expect(foot).toBeGreaterThan(820);
         expect(foot).toBeLessThan(1010);
         expect(right - left).toBeGreaterThan(780);
         expect(right - left).toBeLessThan(1420);
         // It sways about its middle and does not wander off.
-        expect(Math.abs((left + right) / 2 - 560)).toBeLessThan(190);
+        expect(Math.abs((left + right) / 2 - AXIS)).toBeLessThan(190);
       }
   });
 
@@ -78,21 +76,25 @@ describe("the ghost turning round", () => {
 
   it("never jumps as it turns", () => {
     const step = 0.05;
-    for (const flare of [0, 0.5, 1])
-      for (let turn = 0; turn < 2 * Math.PI; turn += step) {
-        const next = pairs(twirledOutline(turn + step, flare, still));
-        pairs(twirledOutline(turn, flare, still)).forEach(([x, y], i) => {
-          const [a, b] = next[i] as Pair;
-          expect(Math.hypot(a - x, b - y)).toBeLessThan(40);
+    for (const flare of [0, 0.5, 1]) {
+      let before = pairs(twirledOutline(0, flare, still));
+      for (let turn = step; turn < 2 * Math.PI + step; turn += step) {
+        const now = pairs(twirledOutline(turn, flare, still));
+        const gone = now.map(([x, y], i) => {
+          const [a, b] = before[i] as Pair;
+          return Math.hypot(a - x, b - y);
         });
+        expect(Math.max(...gone), `${flare} at ${turn}`).toBeLessThan(40);
+        before = now;
       }
+    }
   });
 
   it("takes its eyes round the side and back, inside its body", () => {
-    const face: Pair = [620, 230];
-    expect(twirledEye(face, 1e-6)?.x).toBeCloseTo(620, 0);
+    const face: Pair = [840, 360];
+    expect(twirledEye(face, 1e-6)?.x).toBeCloseTo(840, 0);
     // To the right first, then away behind, and in again from the left.
-    expect(twirledEye(face, 0.5)?.x).toBeGreaterThan(640);
+    expect(twirledEye(face, 0.5)?.x).toBeGreaterThan(900);
     expect(twirledEye(face, Math.PI)).toBeNull();
     expect(twirledEye(face, 5.4)?.x).toBeLessThan(600);
     for (const turn of TURNS) {
@@ -107,10 +109,10 @@ describe("the ghost turning round", () => {
   });
 
   it("draws no eyes on its back", () => {
-    const holes = (part: Partial<GhostPose>) =>
-      ghostPath({ ...GHOST_REST, ...part }).split("M").length - 2;
-    expect(holes({})).toBe(2);
-    expect(holes({ turn: Math.PI, flare: 1 })).toBe(0);
-    expect(holes({ turn: 0.4, flare: 0.5 })).toBe(2);
+    const eyes = (part: Partial<GhostPose>) =>
+      ghostParts({ ...GHOST_REST, ...part }).eyes.split("M").length - 1;
+    expect(eyes({})).toBe(2);
+    expect(eyes({ turn: Math.PI, flare: 1 })).toBe(0);
+    expect(eyes({ turn: 0.4, flare: 0.5 })).toBe(2);
   });
 });
