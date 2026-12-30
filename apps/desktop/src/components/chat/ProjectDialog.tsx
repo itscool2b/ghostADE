@@ -34,7 +34,9 @@ export function ProjectDialog({
   onCreated,
   onLocated,
   cloneApi,
+  initialFolder = null,
 }: {
+  readonly initialFolder?: string | null;
   readonly store: WorkspaceStore;
   readonly transport: Transport;
   readonly agents: readonly AgentEntry[] | null;
@@ -50,14 +52,14 @@ export function ProjectDialog({
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [removed, setRemoved] = useState(false);
   const [draft, setDraft] = useState<ProjectDraft>({
-    name: "",
+    name: initialFolder ? projectName(initialFolder) : "",
     color: PROJECT_COLORS[0].value,
     agent: "",
     model: "",
   });
   const edit = (change: Partial<ProjectDraft>) =>
     setDraft((current) => ({ ...current, ...change }));
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null>(initialFolder);
   const [localError, setLocalError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   // This dialog's own save; another screen's change never disables it.

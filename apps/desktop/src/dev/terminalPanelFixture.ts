@@ -312,6 +312,7 @@ export function agentTerminalFixture(folder = FOLDER): AgentTerminalFixture {
         ended_at: null,
         exit_code: null,
         running: true,
+        check: false,
         stopped: false,
       },
       bytes: [],

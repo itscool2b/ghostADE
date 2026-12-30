@@ -315,7 +315,7 @@ describe("chats without a folder", () => {
     const menus = (html: string) => html.match(/data-testid="chat-row-menu"/g)?.length ?? 0;
     expect(menus(draw({ onLoose: noop, onChatOptions: noop }))).toBe(2);
     expect(menus(draw({ onChatOptions: noop }))).toBe(0);
-    const archive = draw({ archived: true, onLoose: noop, onChatOptions: noop });
+    const archive = draw({ view: "archived", onLoose: noop, onChatOptions: noop });
     expect(menus(archive)).toBe(0);
     expect(archive).not.toContain("loose-chats");
     expect(titles(archive)).toEqual(["Second thought", "First thought", "In a project"]);

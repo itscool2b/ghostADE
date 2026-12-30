@@ -10,7 +10,7 @@
 //! are the relay's own list (`apps/relay/src/tools.json`), filtered as the relay filters them
 //! (`ghost_door::tools`).
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

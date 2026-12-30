@@ -34,6 +34,7 @@ pub async fn send(
         attachments,
         annotations: Vec::new(),
         mentions: Vec::new(),
+        issues: Vec::new(),
     };
     chats
         .composer_send_by(chat_id, input, Some(sender.clone()))

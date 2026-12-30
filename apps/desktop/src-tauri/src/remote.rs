@@ -862,6 +862,7 @@ impl AppBackend {
     pub(crate) fn alone(state: Arc<AppState>) -> Self {
         Self {
             home: Home::Alone(state),
+            links: false,
             profile: String::new(),
         }
     }
@@ -1063,6 +1064,41 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 }
 
 impl Backend for AppBackend {
+    fn command_caller(
+        &self,
+        local: std::net::SocketAddrV4,
+        peer: std::net::SocketAddrV4,
+    ) -> BoxFuture<'_, ghost_remote::bot::Caller> {
+        Box::pin(async move {
+            use ghost_remote::bot::Caller;
+            let Ok(chats) = self.sessions() else { return Caller::Unknown; };
+            let ends = ghost_process::peer::Ends { here: local, there: peer };
+            match chats.chat_of_caller(ends).await {
+                Ok(Some(id)) => Caller::Chat(id),
+                Ok(None) => Caller::Person,
+                Err(_) => Caller::Unknown,
+            }
+        })
+    }
+
+    fn command_open(&self, folder: Option<String>) -> Result<(), BackendError> {
+        use tauri::Emitter;
+        let _lease = self.sessions().map_err(failed)?;
+        let app = self.home.window()?;
+        if let Some(path) = &folder {
+            let folder = std::path::Path::new(path);
+            if !folder.is_absolute() || !folder.is_dir() {
+                return Err(BackendError::new("invalid", "Choose an existing folder on this computer."));
+            }
+        }
+        crate::window::show_and_focus(app).map_err(failed)?;
+        if let Some(folder) = folder {
+            app.emit_to(crate::window::MAIN_WINDOW, "ghost-command-open", (&self.profile, folder))
+                .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
+        }
+        Ok(())
+    }
+
     fn set_speed<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1151,7 +1187,7 @@ impl Backend for AppBackend {
 
     fn for_links(&self) -> Option<Arc<dyn Backend>> {
         Some(Arc::new(Self {
-            app: self.app.clone(),
+            home: self.home.clone(),
             profile: self.profile.clone(),
             links: true,
         }))
