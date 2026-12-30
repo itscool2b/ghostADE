@@ -59,7 +59,8 @@ fn system_offset(at: i64) -> Option<i64> {
 }
 
 #[cfg(unix)]
-#[allow(unsafe_code)] // Read-only questions about the clock; the contract is stated at each call.
+#[allow(unsafe_code)]
+// Read-only questions about the clock; the contract is stated at each call.
 // Both time_t and tm_gmtoff can be narrower than i64 on 32-bit systems.
 #[allow(clippy::useless_conversion)]
 fn system_offset(at: i64) -> Option<i64> {

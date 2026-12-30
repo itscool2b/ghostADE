@@ -21,6 +21,7 @@ pub(crate) mod once;
 mod place;
 pub mod preview;
 pub mod resources;
+pub mod project;
 pub mod rules;
 mod ship;
 mod usage;

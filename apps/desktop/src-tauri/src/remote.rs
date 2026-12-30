@@ -1062,6 +1062,7 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 }
 
 mod phone;
+mod project_tools;
 mod resources;
 mod work;
 
@@ -1718,6 +1719,19 @@ impl Backend for AppBackend {
             sender
                 .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
             resources::perform(self, target, op).await
+        })
+    }
+
+    fn bot_project<'a>(
+        &'a self,
+        project: &'a str,
+        operation: ghost_remote::bot::project::Operation,
+        permit: Option<&'a ghost_remote::bot::project::Permit>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let permit = permit
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            project_tools::apply(self, project, operation, permit).await
         })
     }
 
