@@ -14,6 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::oneshot;
 
 use super::retention::{Action, Candidate};
+pub(crate) use super::rows::folder_name;
 use super::writer::Request;
 use super::{
     AgentSessionRow, ChatStore, EventRow, StoreError, TitleSource, TurnEnd, TurnRow, TurnStatus,

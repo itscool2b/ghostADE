@@ -121,16 +121,10 @@ fn home(agent: TerminalAgent, set_env: &[(OsString, OsString)], env: &ResolvedEn
 pub(in crate::session) fn cli_env(
     launch: &LaunchSpec,
     env: &ResolvedEnv,
-) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    let mut vars: std::collections::BTreeMap<ghost_process::EnvKey, std::ffi::OsString> = env
-        .vars
-        .iter()
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    for (key, value) in &launch.set_env {
-        vars.insert(ghost_process::EnvKey::new(key.clone()), value.clone());
-    }
-    vars.into_iter()
+) -> Vec<(OsString, OsString)> {
+    ghost_process::child_env(env, &launch.set_env)
+        .0
+        .into_iter()
         .map(|(key, value)| (key.as_os_str().to_owned(), value))
         .collect()
 }

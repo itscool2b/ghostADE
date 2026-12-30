@@ -36,11 +36,15 @@ impl Lines {
         } else {
             Box::new(BufReader::with_capacity(BUFFER, file))
         };
-        Ok(Self {
+        Ok(Self::of(source))
+    }
+
+    pub fn of(source: Box<dyn BufRead + Send>) -> Self {
+        Self {
             source,
             line: Vec::new(),
             read: 0,
-        })
+        }
     }
 
     /// The next line, without its end; `None` after the last. A line the file breaks off in is

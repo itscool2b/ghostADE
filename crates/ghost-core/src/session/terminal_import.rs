@@ -467,12 +467,33 @@ impl Reading {
         }
     }
 
-    /// A message of a session `hermes sessions export` printed.
+    /// A message of a session `hermes sessions export` printed, unless the person took it back or
+    /// Hermes wrote it to itself.
     fn hermes(&mut self, message: &Value) {
+        const TO_ITSELF: [&str; 9] = [
+            "hidden",
+            "note",
+            "auto_continue",
+            "model_switch",
+            "synthesized",
+            "process_complete",
+            "async_delegation_complete",
+            "internal_notification",
+            "final",
+        ];
+        let undone = message["active"] == 0 && message["compacted"] != 1;
+        if undone || message["_compressed_summary"] == true {
+            return;
+        }
         let at = epoch_millis(&message["timestamp"]).unwrap_or(0);
         let text = text_of(&message["content"]);
         match message["role"].as_str() {
-            Some("user") => self.asked(&text, at),
+            Some("user") => {
+                let kind = message["display_kind"].as_str().unwrap_or("");
+                if !TO_ITSELF.contains(&kind) && message["observed"] != 1 {
+                    self.asked(&text, at);
+                }
+            }
             Some("assistant") => {
                 self.answered(&text, at);
                 for call in message["tool_calls"].as_array().into_iter().flatten() {
@@ -974,10 +995,8 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
-    /// Runs the command in `folder` with the chat's environment, without a console window, and
-    /// returns what it printed, bounded in time and size. Anything else (it failed to start, ran
-    /// too long) reads as nothing.
-    fn run(&self, folder: &Path, args: &[&str]) -> Option<String> {
+    /// Starts the command in `folder` with the chat's environment, without a console window.
+    fn start(&self, folder: &Path, args: &[&str]) -> Option<std::process::Child> {
         use std::process::{Command, Stdio};
         let mut command = Command::new(&self.program);
         command
@@ -994,7 +1013,13 @@ impl Cli {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = command.spawn().ok()?;
+        command.spawn().ok()
+    }
+
+    /// Runs the command and returns what it printed, bounded in time and size. Anything else (it
+    /// failed to start, ran too long) reads as nothing.
+    pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Option<String> {
+        let mut child = self.start(folder, args)?;
         let mut stdout = child.stdout.take()?;
         let reader = std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -1018,10 +1043,72 @@ impl Cli {
         let bytes = reader.join().ok()?;
         finished.then(|| String::from_utf8_lossy(&bytes).into_owned())
     }
+
+    /// Runs the command and hands over what it prints as it comes, a line at a time (`None` for one
+    /// too long to hold), until `each` has enough. The command is ended when it says nothing for
+    /// `silence`, or when `stop` says so. True when it said all it had to, or `each` had enough.
+    pub(crate) fn lines(
+        &self,
+        folder: &Path,
+        args: &[&str],
+        silence: std::time::Duration,
+        stop: &dyn Fn() -> bool,
+        each: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> bool {
+        use super::import::lines::{Line, Lines};
+        use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+        use std::time::{Duration, Instant};
+        let Some(mut child) = self.start(folder, args) else {
+            return false;
+        };
+        let (sender, printed) = sync_channel::<Option<String>>(2);
+        if let Some(stdout) = child.stdout.take() {
+            std::thread::spawn(move || {
+                let mut lines = Lines::of(Box::new(std::io::BufReader::new(stdout)));
+                while let Ok(Some(line)) = lines.next() {
+                    let line = match line {
+                        Line::Text(text) => Some(text.into_owned()),
+                        Line::TooLong => None,
+                    };
+                    if sender.send(line).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        let mut heard = Instant::now();
+        let ended = loop {
+            match printed.recv_timeout(Duration::from_millis(50)) {
+                Ok(line) => {
+                    if !each(line.as_deref()) {
+                        break Some(true);
+                    }
+                    heard = Instant::now();
+                }
+                Err(RecvTimeoutError::Disconnected) => break None,
+                Err(RecvTimeoutError::Timeout) if heard.elapsed() > silence => break Some(false),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            if stop() {
+                break Some(false);
+            }
+        };
+        // It closed its output: how it ends says whether that was all.
+        while ended.is_none() && heard.elapsed() <= silence && !stop() {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) => break,
+            }
+        }
+        drop(child.kill());
+        drop(child.wait());
+        ended.unwrap_or(false)
+    }
 }
 
 /// Milliseconds from a number of seconds or of milliseconds (agents write either).
-fn epoch_millis(value: &Value) -> Option<Millis> {
+pub(crate) fn epoch_millis(value: &Value) -> Option<Millis> {
     let number = value.as_f64()?;
     if !number.is_finite() || number <= 0.0 {
         return None;
@@ -1185,7 +1272,7 @@ pub(crate) fn opencode_export(text: &str, from: Millis) -> Imported {
 }
 
 /// The JSON a command printed, after anything it printed first.
-fn json_in(text: &str) -> Option<Value> {
+pub(crate) fn json_in(text: &str) -> Option<Value> {
     let start = text.find(['{', '['])?;
     read(text[start..].trim()).ok()
 }
