@@ -135,4 +135,25 @@ mod conformance {
         }
         assert!(!collaboration.is_valid(&json!({"mode":"unknown","settings":{"model":"gpt-5"}})));
     }
+
+    /// The speeds as the driver reads and sends them, against the oldest Codex Ghost works with.
+    #[test]
+    fn speeds_are_named_as_the_schema_has_them() {
+        let requests = validator("ClientRequest");
+        let turn = |tier: Value| json!({"id":1,"method":"turn/start","params":{"threadId":"t","input":[],"serviceTier":tier}});
+        assert!(requests.is_valid(&turn(json!("priority"))));
+        assert!(requests.is_valid(&turn(json!("default"))));
+        assert!(!requests.is_valid(&turn(json!({"id":"priority"}))));
+        let models = validator("v2/ModelListResponse");
+        let model = |tiers: Value| json!({"data":[{"id":"m","model":"m","displayName":"M","description":"","hidden":false,"isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[],"defaultServiceTier":null,"serviceTiers":tiers}],"nextCursor":null});
+        let fast = json!({"id":"priority","name":"Fast","description":"2x speed, increased usage"});
+        let errors: Vec<_> = models
+            .iter_errors(&model(json!([fast])))
+            .map(|error| error.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!models.is_valid(&model(json!([{"name":"Fast"}]))));
+        let opened = validator("v2/ThreadStartResponse");
+        assert!(!opened.is_valid(&json!({"serviceTier":3})));
+    }
 }

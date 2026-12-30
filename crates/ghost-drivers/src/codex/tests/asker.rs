@@ -168,6 +168,7 @@ async fn ready(h: &mut Harness) -> ReadyInfo {
 
 fn ask(h: &Harness, turn: &str) {
     h.tx.send(DriverCommand::Prompt {
+                    speed:crate::driver::PromptSpeed::Chosen,
         turn: TurnRef {
             turn_id: turn.into(),
         },

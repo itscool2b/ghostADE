@@ -580,6 +580,8 @@ fn select(id: &str, category: ConfigCategory, current: &str, values: &[&str]) ->
                 .collect(),
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 

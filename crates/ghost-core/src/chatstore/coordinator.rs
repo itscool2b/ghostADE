@@ -230,11 +230,7 @@ pub(crate) fn cut(text: &str, max: usize) -> &str {
 }
 
 fn project(conn: &Connection, id: &str) -> rusqlite::Result<()> {
-    if !conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND deleted=0)",
-        [id],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if !super::loose_chats::listed(conn, id)? {
         return Err(invalid("This project is unavailable."));
     }
     Ok(())

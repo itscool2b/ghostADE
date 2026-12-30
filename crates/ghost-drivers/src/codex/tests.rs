@@ -333,6 +333,7 @@ impl Harness {
                 parts: vec![PromptPart::Text {
                     text: "hello".into(),
                 }],
+                speed: Default::default(),
             })
             .unwrap();
     }
@@ -1193,6 +1194,7 @@ async fn an_unanswered_callback_is_cancelled_before_turn_completion() {
 pub(crate) mod asker;
 #[path = "tests/model_recovery.rs"]
 mod model_recovery;
+mod speed;
 
 #[tokio::test(start_paused = true)]
 async fn native_plan_uses_advertised_collaboration_and_builtin_instructions() {

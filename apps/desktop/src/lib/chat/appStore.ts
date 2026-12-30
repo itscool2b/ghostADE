@@ -5,12 +5,14 @@ import type {
   ChatStatusUpdate,
   ChatSummary,
   EnvStatus,
+  StartChoices,
   StorageStatus,
 } from "../../bindings";
 import { authSignedIn } from "../agentAuth";
 import { errorMessage } from "../errors";
 import { keep, keepEach } from "../same";
 import type { NewChatContext } from "./newChatContext";
+import { type NewChatStartApi, startOf } from "./newChatStart";
 import type { Transport } from "./transport";
 
 /**
@@ -433,6 +435,11 @@ export function agentChoice(agent: AgentEntry): {
 
 export interface NewChatState {
   readonly agentId: string | null;
+  /**
+   * What was chosen here for this chat, by agent: going to another one and back keeps it. The rest
+   * follows the project's and Settings' defaults.
+   */
+  readonly choices: Readonly<Record<string, StartChoices>>;
   readonly folder: string | null;
   readonly picking: boolean;
   readonly creating: boolean;
@@ -444,16 +451,22 @@ export interface NewChatState {
   readonly maintenanceError: string | null;
 }
 
-/** The New chat screen: an agent, a folder from the picker, and Create. */
+/** What New chat's own controls ask: what an agent offers, and whether it is signed in. */
+export type NewChatApi = NewChatStartApi & Pick<Transport, "agentMaintenance" | "agentAuthStatus">;
+
+/** The New chat screen: an agent, what is chosen for the chat, a folder from the picker, and Create. */
 export class NewChatDraft {
   static #nextKey = 0;
   readonly key = ++NewChatDraft.#nextKey;
   readonly context: NewChatContext | null;
+  /** Where New chat opens if that was asked for (lib/looseChats.ts); by itself, on what was last. */
+  readonly place: string | null;
   readonly #transport: Transport;
   readonly #listeners = new Set<() => void>();
   #selection = 0;
   #state: NewChatState = {
     agentId: null,
+    choices: {},
     folder: null,
     picking: false,
     creating: false,
@@ -465,9 +478,14 @@ export class NewChatDraft {
     maintenanceError: null,
   };
 
-  constructor(transport: Transport, context: NewChatContext | null = null) {
+  constructor(
+    transport: Transport,
+    context: NewChatContext | null = null,
+    place: string | null = null,
+  ) {
     this.#transport = transport;
     this.context = context;
+    this.place = place;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -478,6 +496,22 @@ export class NewChatDraft {
   };
 
   readonly getSnapshot = (): NewChatState => this.#state;
+
+  /** What New chat's controls ask through. */
+  get api(): NewChatApi {
+    return this.#transport;
+  }
+
+  /** The model, thinking level, speed, access and other options for a chat with `agentId`. */
+  choose(agentId: string, choices: StartChoices): void {
+    this.#set({ ...this.#state, choices: { ...this.#state.choices, [agentId]: choices } });
+  }
+
+  /** What was chosen for the chat this would make, or nothing. */
+  start(): StartChoices | null {
+    const { agentId, choices } = this.#state;
+    return agentId === null ? null : startOf(choices[agentId]);
+  }
 
   chooseAgent(agentId: string): void {
     const selection = ++this.#selection;
@@ -590,7 +624,7 @@ export class NewChatDraft {
       return null;
     this.#set({ ...this.#state, creating: true, error: null });
     try {
-      const chat = await this.#transport.chatCreate(agentId, folder);
+      const chat = await this.#transport.chatCreate(agentId, folder, this.start());
       this.#set({ ...this.#state, creating: false });
       return chat;
     } catch (error) {

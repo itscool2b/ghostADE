@@ -19,11 +19,13 @@ import {
   type EventBatch,
   type FolderBlockers,
   type HistoryPage,
+  type NewChatLists,
   type PromptAck,
   type QueuedPrompt,
   type SessionControlChange,
   type SessionLists,
   type SmokeReport,
+  type StartChoices,
   type StorageStatus,
   type TerminalChunk,
   type UiAnswer,
@@ -309,8 +311,27 @@ export function chatsList(): Promise<ChatSummary[]> {
   return settle(commands.chatsList());
 }
 
-export function chatCreate(agentId: string, folder: string): Promise<ChatSummary> {
-  return settle(commands.chatCreate(agentId, folder));
+/** `start` is what was chosen for the chat before it was made; without it the defaults hold. */
+export function chatCreate(
+  agentId: string,
+  folder: string,
+  start: StartChoices | null = null,
+): Promise<ChatSummary> {
+  return settle(commands.chatCreate(agentId, folder, start));
+}
+
+/**
+ * What a new chat with `agentId` in a project's folder would show and start with, once `choices`
+ * are laid over the defaults. `wait` asks the agent what it offers where Ghost does not know yet.
+ */
+export function newChatLists(
+  agentId: string,
+  folderId: string | null,
+  choices: StartChoices,
+  wait: boolean,
+  loose = false,
+): Promise<NewChatLists> {
+  return settle(commands.newChatLists(agentId, folderId, choices, wait, loose));
 }
 
 /**

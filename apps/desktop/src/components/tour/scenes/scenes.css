@@ -321,6 +321,14 @@
   line-height: var(--g-leading-meta);
 }
 
+/* Under the message box, where the chat works: New chat's own quiet line. */
+.scene-place {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  padding: var(--g-space-12) var(--g-space-16) 0;
+}
+
 .scene-mono {
   font-family: var(--g-mono);
   font-size: var(--g-text-meta);

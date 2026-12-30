@@ -130,6 +130,38 @@
             ]
           },
           "pending": null
+        },
+        {
+          "id": "speed",
+          "name": "Speed",
+          "description": "How fast the model answers, from the next turn.",
+          "category": "speed",
+          "kind": {
+            "type": "select",
+            "current": "standard",
+            "choices": [
+              {
+                "value": "standard",
+                "name": "Standard",
+                "description": "The model's ordinary speed",
+                "group": null
+              },
+              {
+                "value": "priority",
+                "name": "Fast",
+                "description": "2x speed, increased usage",
+                "group": null
+              },
+              {
+                "value": "ultrafast",
+                "name": "Ultrafast",
+                "description": "The fastest available responses for latency-sensitive work.",
+                "group": null
+              }
+            ]
+          },
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         }
       ]
     },
@@ -292,6 +324,38 @@
             ]
           },
           "pending": null
+        },
+        {
+          "id": "speed",
+          "name": "Speed",
+          "description": "How fast the model answers, from the next turn.",
+          "category": "speed",
+          "kind": {
+            "type": "select",
+            "current": "standard",
+            "choices": [
+              {
+                "value": "standard",
+                "name": "Standard",
+                "description": "The model's ordinary speed",
+                "group": null
+              },
+              {
+                "value": "priority",
+                "name": "Fast",
+                "description": "2x speed, increased usage",
+                "group": null
+              },
+              {
+                "value": "ultrafast",
+                "name": "Ultrafast",
+                "description": "The fastest available responses for latency-sensitive work.",
+                "group": null
+              }
+            ]
+          },
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         }
       ]
     },

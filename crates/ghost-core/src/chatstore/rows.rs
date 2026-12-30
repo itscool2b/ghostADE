@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ghost_drivers::driver::PromptSpeed;
 use ghost_protocol::{Autonomy, Millis, StopReason};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -97,7 +98,8 @@ fn title_source_str(source: TitleSource) -> &'static str {
 
 /// Creates a chat in `new.folder`, reusing the project, folder and location already recorded for
 /// that path on this device; otherwise a project named after the folder, a local folder whose origin
-/// is this device, and its location here.
+/// is this device, and its location here. The folder of a chat that was started without one is that
+/// chat's own: another chat there gets a project like any other.
 pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<ChatRecord> {
     let path = super::stored_path(&new.folder);
     let existing: Option<(String, String)> = conn
@@ -106,6 +108,7 @@ pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<
              JOIN project_folders pf ON pf.id = fl.folder_id \
              JOIN projects p ON p.id = pf.project_id \
              WHERE fl.device_id = ?1 AND fl.path = ?2 AND pf.deleted = 0 AND p.deleted = 0 \
+             AND p.loose = 0 \
              ORDER BY pf.created_at, p.created_at, pf.id LIMIT 1",
         )?
         .query_row(params![new.device_id, path], |row| {
@@ -197,9 +200,13 @@ pub(crate) fn load_chat(
     let initial_model = if agent_session.is_none() {
         // The project's model applies to its default agent's chats, however either id is stored.
         conn.query_row("SELECT p.default_model,p.default_agent,c.active_agent FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?1 AND p.deleted=0",[chat_id],|row| Ok((row.get::<_,Option<String>>(0)?,row.get::<_,Option<String>>(1)?,row.get::<_,Option<String>>(2)?))).optional()?.and_then(|(model,default,active)| {
-            let same = default.as_deref().is_none_or(|default| ghost_agents::agent_of(default) == ghost_agents::agent_of(active.as_deref().unwrap_or("")));
-            model.filter(|_| same)
+            super::chat_start::project_model(model, default.as_deref(), active.as_deref().unwrap_or(""))
         })
+    } else {
+        None
+    };
+    let start = if agent_session.is_none() {
+        super::chat_start::load(conn, device_id, chat_id, &chat.agent_id)?
     } else {
         None
     };
@@ -228,6 +235,7 @@ pub(crate) fn load_chat(
         marks: super::marks::read(conn, chat_id)?,
         terminal_session,
         chat_account,
+        start,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,
         initial_model,
         remote_history: remote_history(conn, chat_id)?,
@@ -314,7 +322,7 @@ fn parse_session_host(value: &str) -> ghost_protocol::agents::AgentHost {
 /// The chat's queued prompts, oldest first.
 pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<QueuedRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, chat_id, text, held, created_at, parts_json, origin FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
+        "SELECT id, chat_id, text, held, created_at, parts_json, origin, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
     )?;
     let rows = stmt.query_map(params![chat_id], |row| {
         Ok(QueuedRow {
@@ -335,6 +343,10 @@ pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Q
                 .map_or(ghost_protocol::PromptOrigin::Person, |origin| {
                     ghost_protocol::PromptOrigin::from_wire(&origin)
                 }),
+            // Words that cannot be read never make a prompt faster.
+            speed: row
+                .get::<_, Option<String>>(7)?
+                .map(|speed| serde_json::from_str(&speed).unwrap_or(PromptSpeed::Ordinary)),
         })
     })?;
     rows.collect()
@@ -462,7 +474,8 @@ pub(crate) fn insert_agent_session(
         row.controls_json,
     ])?;
     conn.execute("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.force_fresh',json('false'),'$.resume_source',NULL,'$.connection',NULL,'$.native_start',json('{}')) WHERE chat_id=?1", [&row.chat_id])?;
-    Ok(())
+    // The session keeps from here on what was chosen before it.
+    super::chat_start::save(conn, device_id, &row.chat_id, None)
 }
 
 /// Sets the patch's `Some` fields; `None` keeps a field.
@@ -631,8 +644,8 @@ pub(crate) fn queue_put(
     row: &QueuedRow,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, speed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
     .execute(params![
         row.id,
@@ -643,6 +656,11 @@ pub(crate) fn queue_put(
         device_id,
         serde_json::to_string(&row.parts).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
         row.origin.is_ghost().then(|| row.origin.as_str()),
+        row.speed
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
     ])?;
     Ok(())
 }
@@ -997,6 +1015,7 @@ pub(crate) mod tests {
                 held: false,
                 created_at: 9,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1011,6 +1030,7 @@ pub(crate) mod tests {
                 held: true,
                 created_at: 8,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1184,9 +1204,26 @@ pub(crate) mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 },
             )
             .expect("put");
+        }
+        // Nothing said of its speed leaves it to who sent it. Words nobody can read (a newer copy's)
+        // never make a prompt faster than the ordinary speed.
+        let speed = |chat: &str| queued(conn, chat).expect("read")[0].speed.clone();
+        assert_eq!(speed(&a), None);
+        for (word, read) in [
+            (
+                r#"{"speed":"exactly","value":{"type":"toggle","value":true}}"#,
+                PromptSpeed::Exactly(ghost_protocol::session::ConfigValue::Toggle { value: true }),
+            ),
+            (r#"{"speed":"warp"}"#, PromptSpeed::Ordinary),
+            ("chosen", PromptSpeed::Ordinary),
+        ] {
+            conn.execute("UPDATE queued_prompts SET speed=?1 WHERE id='1'", [word])
+                .expect("speed");
+            assert_eq!(speed(&a), Some(read), "{word}");
         }
         assert_eq!(queue_hold(conn, Some(&a), true).expect("hold"), 1);
         assert!(queued(conn, &a).expect("a")[0].held);

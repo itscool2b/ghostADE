@@ -20,6 +20,7 @@ mod failures;
 mod identity;
 mod results;
 mod rewind;
+mod speed;
 
 struct Quiet(Arc<FakeSpawner>);
 impl AgentSpawner for Quiet {
@@ -195,6 +196,7 @@ impl Harness {
                 parts: vec![PromptPart::Text {
                     text: "hello".into(),
                 }],
+                speed: Default::default(),
             })
             .expect("command");
     }

@@ -522,6 +522,19 @@ describe("the transcript reducer", () => {
     expect(model.segments[0]?.end?.stopReason).toBe("cancelled");
   });
 
+  it("keeps the speed a turn ran at, and says nothing of an ordinary one", () => {
+    const model = build(
+      numbered([
+        ["t1", ev.turnStarted("t1")],
+        ["t1", ev.turnEnded("t1", "end_turn", { speed: "Fast" })],
+        ["t2", ev.turnStarted("t2")],
+        ["t2", ev.turnEnded("t2")],
+      ]),
+    );
+    expect(model.segments[0]?.end?.speed).toBe("Fast");
+    expect(model.segments[1]?.end).not.toHaveProperty("speed");
+  });
+
   it("marks where unsaved rows are missing", () => {
     const model = applyEntries(emptyTranscript(), [
       ...numbered([

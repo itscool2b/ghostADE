@@ -191,6 +191,83 @@ pub async fn chat_move(
     Ok(state.sessions()?.chat_move(&chat_id, request).await?)
 }
 
+/// A chat with nothing chosen but its agent: Ghost makes it an empty folder of its own and starts
+/// it there. It is in no project a person sees.
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_loose_create(
+    state: State<'_, AppState>,
+    agent_id: String,
+    start: Option<ghost_protocol::start::StartChoices>,
+) -> Result<WorkspaceChat, AppError> {
+    Ok(state
+        .sessions()?
+        .chat_loose_create_with(&agent_id, Some(start.unwrap_or_default()))
+        .await?)
+}
+
+/// Makes a chat without a folder a project called `name`: its folder and the chat stay where they
+/// are, and others can start there from now on.
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_make_project(
+    webview: Webview,
+    state: State<'_, AppState>,
+    chat_id: String,
+    name: String,
+) -> Result<WorkspaceChat, AppError> {
+    current(&webview, &state)?;
+    Ok(state.sessions()?.chat_make_project(&chat_id, &name).await?)
+}
+
+/// Deletes a chat without a folder, archived or not. Its files stay where they are. The profile
+/// stays leased until the writer has finished, even if the invoking webview goes away.
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_loose_delete(
+    webview: Webview,
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<(), AppError> {
+    current(&webview, &state)?;
+    let lease = state.sessions()?;
+    let manager = (*lease).clone();
+    Ok(manager.delete_loose_chat(&chat_id, Box::new(lease)).await?)
+}
+
+/// Shows the folder a chat works in in this computer's file manager. The page names the chat,
+/// never a path.
+#[tauri::command]
+#[specta::specta]
+pub async fn chat_show_files(
+    webview: Webview,
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<(), AppError> {
+    current(&webview, &state)?;
+    let folder = state.sessions()?.chat_folder(&chat_id).await?;
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        // A folder that is gone opens nothing on some systems, and says nothing about it.
+        folder.is_dir().then(|| {
+            tauri_plugin_opener::open_path(&folder, None::<&str>).map_err(|error| {
+                tracing::warn!(%error, "a chat's folder could not be opened");
+            })
+        })
+    })
+    .await;
+    match opened {
+        Ok(Some(Ok(()))) => Ok(()),
+        Ok(None) => Err(AppError::new(
+            AppErrorCode::InvalidArgument,
+            "This chat's folder is not there any more.",
+        )),
+        Ok(Some(Err(()))) | Err(_) => Err(AppError::new(
+            AppErrorCode::Internal,
+            "The folder could not be opened.",
+        )),
+    }
+}
+
 /// What a folder the person picked already is: its projects (compared canonical, so a link or
 /// another spelling of the same folder finds them) and whether Ghost manages it as a worktree.
 #[tauri::command]
@@ -216,8 +293,12 @@ pub async fn chat_create_preview(
 pub async fn chat_project_create(
     state: State<'_, AppState>,
     request: ProjectChatCreate,
+    start: Option<ghost_protocol::start::StartChoices>,
 ) -> Result<WorkspaceChat, AppError> {
-    Ok(state.sessions()?.chat_project_create(request).await?)
+    Ok(state
+        .sessions()?
+        .chat_project_create_with(request, start.unwrap_or_default())
+        .await?)
 }
 
 /// Only this desktop window can request maintenance. Keep the profile leased until the

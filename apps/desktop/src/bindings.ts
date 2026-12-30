@@ -803,7 +803,7 @@ export const commands = {
 	worktreePrPreview: (chatId: string, worktreeId: string, input: PullRequestInput) => typedError<PullRequestPreview, AppError>(__TAURI_INVOKE("worktree_pr_preview", { chatId, worktreeId, input })),
 	worktreePrApply: (chatId: string, token: string) => typedError<PullRequestResult, AppError>(__TAURI_INVOKE("worktree_pr_apply", { chatId, token })),
 	worktreeChatPreview: (input: WorktreeChatInput) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("worktree_chat_preview", { input })),
-	worktreeChatApply: (token: string) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token })),
+	worktreeChatApply: (token: string, start: StartChoices | null) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token, start })),
 	worktreeRecreatePreview: (chatId: string, worktreeId: string) => typedError<WorktreeRecreatePreview, AppError>(__TAURI_INVOKE("worktree_recreate_preview", { chatId, worktreeId })),
 	worktreeRecreateApply: (chatId: string, worktreeId: string, token: string) => typedError<WorktreeActionResult, AppError>(__TAURI_INVOKE("worktree_recreate_apply", { chatId, worktreeId, token })),
 	/**  Every chat, newest activity first. */
@@ -838,7 +838,27 @@ export const commands = {
 	 *  another spelling of the same folder finds them) and whether Ghost manages it as a worktree.
 	 */
 	workspaceFolderMatches: (path: string) => typedError<FolderMatches, AppError>(__TAURI_INVOKE("workspace_folder_matches", { path })),
-	chatProjectCreate: (request: ProjectChatCreate) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_project_create", { request })),
+	chatProjectCreate: (request: ProjectChatCreate, start: StartChoices | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_project_create", { request, start })),
+	/**
+	 *  A chat with nothing chosen but its agent: Ghost makes it an empty folder of its own and starts
+	 *  it there. It is in no project a person sees.
+	 */
+	chatLooseCreate: (agentId: string, start: StartChoices | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_loose_create", { agentId, start })),
+	/**
+	 *  Makes a chat without a folder a project called `name`: its folder and the chat stay where they
+	 *  are, and others can start there from now on.
+	 */
+	chatMakeProject: (chatId: string, name: string) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_make_project", { chatId, name })),
+	/**
+	 *  Deletes a chat without a folder, archived or not. Its files stay where they are. The profile
+	 *  stays leased until the writer has finished, even if the invoking webview goes away.
+	 */
+	chatLooseDelete: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_loose_delete", { chatId })),
+	/**
+	 *  Shows the folder a chat works in in this computer's file manager. The page names the chat,
+	 *  never a path.
+	 */
+	chatShowFiles: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_show_files", { chatId })),
 	/**
 	 *  Stops these chats, a turn in progress included, and answers once their agents' processes
 	 *  are gone: an action that waited for them can then go at once.
@@ -855,15 +875,22 @@ export const commands = {
 	 */
 	folderBlockers: (scope: FolderScope) => typedError<FolderBlockers, AppError>(__TAURI_INVOKE("folder_blockers", { scope })),
 	/**
-	 *  Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent. Creating a
-	 *  chat whose agent `needs_download` is the consent to download its adapter.
+	 *  Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent with what was
+	 *  chosen for it (`start`). Creating a chat whose agent `needs_download` is the consent to download
+	 *  its adapter.
 	 */
-	chatCreate: (agentId: string, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create", { agentId, folder })),
+	chatCreate: (agentId: string, folder: string, start: StartChoices | null) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create", { agentId, folder, start })),
 	/**
 	 *  Creates a chat on an explicitly selected execution host. Unsupported hosts are refused before
 	 *  writing the chat or starting any native process.
 	 */
 	chatCreateOnHost: (agentId: string, agentHost: AgentHost, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create_on_host", { agentId, agentHost, folder })),
+	/**
+	 *  What a new chat of `agent_id` in a project's folder would show and start with, once `choices` are
+	 *  made for it: New chat's controls, before there is a chat. `wait`: first ask an agent that can say
+	 *  what it offers without a conversation, when that is not known here yet.
+	 */
+	newChatLists: (agentId: string, folderId: string | null, choices: StartChoices, wait: boolean, loose: boolean) => typedError<NewChatLists, AppError>(__TAURI_INVOKE("new_chat_lists", { agentId, folderId, choices, wait, loose })),
 	/**
 	 *  Opens a view of a chat: the snapshot and the newest history page, consistent with the frames
 	 *  `channel` carries from `next_seq` on. Opening a chat never starts its agent. A webview has one
@@ -897,6 +924,11 @@ export const commands = {
 	 *  when the model offers none.
 	 */
 	agentThinkingLevels: (agentId: string, model: string | null) => typedError<ConfigChoice[], AppError>(__TAURI_INVOKE("agent_thinking_levels", { agentId, model })),
+	/**
+	 *  The speeds `model` of `agent_id` has (`None`: the model the agent starts on), for Settings'
+	 *  default speed. Nothing when unknown or when the model has only one.
+	 */
+	agentSpeeds: (agentId: string, model: string | null) => typedError<ConfigOption | null, AppError>(__TAURI_INVOKE("agent_speeds", { agentId, model })),
 	/**  Removes a queued prompt. */
 	chatCancelQueued: (chatId: string, promptId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_cancel_queued", { chatId, promptId })),
 	/**  The words of a queued prompt as typed, for editing it in place. */
@@ -2160,7 +2192,9 @@ export type ComposerInput = {
 };
 
 /**  What an option controls, which decides where the UI shows it. */
-export type ConfigCategory = "model" | "effort" | "mode" | "model_config" | "other";
+export type ConfigCategory = "model" | "effort" | 
+/**  How fast the model answers. The faster choices cost more, by the maker's own terms. */
+"speed" | "mode" | "model_config" | "other";
 
 export type ConfigChoice = {
 	value: string,
@@ -2182,6 +2216,13 @@ export type ConfigOption = {
 	kind: ConfigKind,
 	/**  A change waiting for the turn to end (Hermes changes mode only while idle). */
 	pending: ConfigValue | null,
+	/**
+	 *  One line for the person about what choosing it means, such as what it costs, from what the
+	 *  maker says.
+	 */
+	note?: string | null,
+	/**  Why it cannot be chosen now, in a sentence. With it, a speed that is still chosen is paused. */
+	unavailable?: string | null,
 };
 
 /**  A value for a [`ConfigOption`]: a choice for a select, a flag for a toggle. */
@@ -2642,7 +2683,9 @@ export type ErrorInfo = {
 /**  What kind of failure an [`GhostEvent::Error`] reports, which decides the error card's actions. */
 export type ErrorKind = "agent_unavailable" | "folder_missing" | "folder_not_allowed" | "spawn_failed" | "start_timeout" | "protocol_mismatch" | "auth_required" | 
 /**  The account the agent runs on reached its usage limit. */
-"usage_limit" | "agent_error" | "agent_exited" | "protocol_error" | "storage" | "internal" | "other";
+"usage_limit" | 
+/**  The prompt was not given to the agent, so it waits in the queue. */
+"not_sent" | "agent_error" | "agent_exited" | "protocol_error" | "storage" | "internal" | "other";
 
 /**
  *  A frame of events for one chat, sent from the core to the UI over a Tauri channel.
@@ -3036,7 +3079,23 @@ export type GeneralPreferences = {
 	 *  `None`: the model's own default.
 	 */
 	default_effort: string | null,
+	/**
+	 *  The speed new chats with `default_agent` start at, chosen for `default_model`: a value of
+	 *  the agent's list, or `on` and `off` where it has a switch. `None`: the ordinary one. A
+	 *  faster one costs more, so only the person puts it here (docs/speed.md).
+	 */
+	default_speed: string | null,
 	default_autonomy: Autonomy,
+	/**
+	 *  The person chose `default_autonomy` themselves. Until they do, a chat without a folder may
+	 *  only edit the files in its own ([`crate::session::NewChatDefaults::autonomy_for`]).
+	 */
+	default_autonomy_chosen: boolean,
+	/**
+	 *  Where chats without a folder keep their files: a folder on this computer, by its full path.
+	 *  `None`: `Ghost` in the person's home folder.
+	 */
+	loose_chats_folder: string | null,
 	/**  Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled. */
 	automatic_checkpoints: boolean,
 	/**  Whole days since activity. Zero disables automatic archiving. */
@@ -3152,29 +3211,31 @@ export type GhostEvent =
  *  Who sent the prompt. Absent in rows written before December 2026, which the UI still
  *  reads by their text; present, it is the only thing that marks a prompt as Ghost's own.
  */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
+origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
 /**  Ended by recovery at startup: Ghost quit or crashed while the turn ran. */
-recovered: boolean }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
+recovered: boolean; 
+/**  The speed the agent said the turn ran at ("Fast"), when it was faster than standard. */
+speed?: string | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
 /**  The user's prompt text, as sent. The session actor emits it; drivers never do. */
-({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "tool_call",
 } & ToolCall | {
 	type: "tool_update",
 } & ToolUpdate | {
 	type: "permission_requested",
-} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "ui_request",
 } & UiRequest | 
 /**  The answer to a [`UiRequest`]; `None` when it was dismissed, withdrawn or closed. */
-({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
+({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
 /**  A background task's record: a subagent or a background command ([`tasks`]). */
 {
 	type: "task_updated",
 } & BackgroundTask | 
 /**  One step of a background task's work, added or replaced by its `step_id`. */
-({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "usage_updated",
-} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
+} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
 /**  Live header state; never stored. */
 {
 	type: "session_updated",
@@ -3189,9 +3250,9 @@ preview: string | null;
  */
 held?: boolean | null; 
 /**  Who sent the prompt, sent with `Queued` when Ghost did ([`PromptOrigin`]). */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
+origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
 /**  More context, such as the agent's redacted stderr tail. */
-detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
+detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
 
 export type GitFileState = {
 	path: string,
@@ -3924,6 +3985,16 @@ export type NativeRewind = {
 	insertions: number | null,
 	deletions: number | null,
 	skipped_links: number | null,
+};
+
+/**  What a new chat of one agent would show and start with. */
+export type NewChatLists = {
+	/**  The lists an open chat has, standing at what this one would start with. */
+	lists: SessionLists,
+	/**  Whether the agent's models are known. Until then the lists have no options. */
+	known: boolean,
+	/**  Whether the agent can say what it offers before it ever had a chat. */
+	can_ask: boolean,
 };
 
 export type NoticeLevel = "info" | "warning" | "error";
@@ -5210,6 +5281,11 @@ export type SessionInfo = {
 	 *  while it is stopped, since its next start signs in with it.
 	 */
 	account_switch?: AccountSwitch | null,
+	/**
+	 *  The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+	 *  standard. What the chat chose is in its options; this is what happens.
+	 */
+	speed?: string | null,
 };
 
 /**
@@ -5275,12 +5351,20 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
 /**  Records tour stops as seen. Names already listed are kept once; the list only grows. */
 { type: "tour_seen"; stops: string[] } | 
 /**
- *  Changing the agent clears the default model and thinking level, which belong to the
+ *  Changing the agent clears the default model, thinking level and speed, which belong to the
  *  previous agent.
  */
 { type: "default_agent"; agent_id: string | null } | 
-/**  Changing the model clears the default thinking level, which was chosen for the old one. */
-{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
+/**
+ *  Changing the model clears the default thinking level and speed, which were chosen for the
+ *  old one.
+ */
+{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | 
+/**
+ *  Where chats without a folder keep their files from now on; `None` returns to the folder in
+ *  the person's home. Folders made before stay where they are.
+ */
+{ type: "loose_chats_folder"; folder: string | null } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
 /**  Turns on or off copying Git-ignored instruction files into new worktree chats. */
 { type: "copy_instructions_to_worktrees"; enabled: boolean } | 
 /**  Turns on or off agents' edits to project memory. Off leaves it read-only for them. */
@@ -5468,6 +5552,19 @@ export type SpeechVoice = {
 	gender: string | null,
 	/**  One line on how it sounds, from the catalogue. */
 	description: string,
+};
+
+/**
+ *  What somebody chose for a chat that does not exist yet, or whose agent never started. What is not
+ *  here follows the project's and Settings' defaults, and after those the agent's own.
+ */
+export type StartChoices = {
+	/**  By option id: the model, the thinking level, the speed and the agent's other options. */
+	options?: { [key in string]: ConfigValue },
+	/**  One of the access choices the lists showed. */
+	access?: string | null,
+	/**  One of the working modes the lists showed (Plan). */
+	workflow?: string | null,
 };
 
 /**  The projects Ghost can start. */

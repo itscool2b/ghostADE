@@ -55,21 +55,36 @@ impl ChatActor {
         self.require_remote_handoff()?;
         let parts = vec![PromptPart::Text { text: text.clone() }];
         let running = self.status == SessionStatus::Running && self.turn.is_some();
+        let steers = self.capabilities.as_ref().is_some_and(|c| c.steer);
+        let mode = if running
+            && mode == WorkerMode::Auto
+            && steers
+            && !self.may_join_turn(&speed::speed_by_origin(PromptOrigin::Project))
+        {
+            // The person runs this turn faster than ordinary. It is theirs, so it is neither
+            // joined nor stopped: the message is the next turn.
+            WorkerMode::Queue
+        } else {
+            mode
+        };
         if mode != WorkerMode::Queue && self.normalizer.has_open_requests() {
             return Err(SessionError::OptionInvalid(
                 "The worker needs the person to answer a request. Nothing sent.".into(),
             ));
         }
-        if mode == WorkerMode::Steer
-            || (running
-                && mode == WorkerMode::Auto
-                && self.capabilities.as_ref().is_some_and(|c| c.steer))
-        {
+        if mode == WorkerMode::Steer || (running && mode == WorkerMode::Auto && steers) {
             let turn = self.turn.as_ref().ok_or_else(|| {
                 SessionError::OptionInvalid("No active turn to steer. Nothing sent.".into())
             })?;
             let (reply, answer) = oneshot::channel();
-            self.steer(turn.id.clone(), text, parts, PromptOrigin::Project, reply);
+            self.steer(
+                turn.id.clone(),
+                text,
+                parts,
+                PromptOrigin::Project,
+                None,
+                reply,
+            );
             return Ok(WorkerDelivery::Steering(answer));
         }
         let redirect = running && mode != WorkerMode::Queue;
@@ -86,7 +101,7 @@ impl ChatActor {
         {
             return Err(SessionError::OptionInvalid("Cannot safely interrupt this worker. Nothing sent. Use queue for a later follow-up.".into()));
         }
-        let ack = self.send(text, parts, PromptOrigin::Project)?;
+        let ack = self.send(text, parts, PromptOrigin::Project, None)?;
         if redirect {
             self.interrupt_for(&ack.prompt_id);
             Ok(WorkerDelivery::Redirecting)
@@ -118,9 +133,12 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
+        // What its sender says of its speed ([`QueuedRow::speed`]).
+        speed: Option<PromptSpeed>,
         reply: oneshot::Sender<Result<SteeringAck, SessionError>>,
     ) {
         self.flush();
+        let speed = speed.unwrap_or_else(|| speed::speed_by_origin(origin));
         let invalid = if self.steering_pending {
             Some(SessionError::OptionInvalid(
                 "Wait for the current steering delivery to finish.".into(),
@@ -128,6 +146,10 @@ impl ChatActor {
         } else if !self.steering_allowed(&turn_id) {
             Some(SessionError::OptionInvalid(
                 "This agent cannot steer the selected running turn.".into(),
+            ))
+        } else if !self.may_join_turn(&speed) {
+            Some(SessionError::OptionInvalid(
+                "This turn runs faster than the ordinary speed, which the person chose for their own messages. Nothing sent. Queue it as a message of its own.".into(),
             ))
         } else if self.store.is_paused() {
             Some(SessionError::StorageUnavailable(

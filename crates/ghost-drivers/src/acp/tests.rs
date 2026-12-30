@@ -3,6 +3,8 @@
 
 #[path = "callback_lifecycle_tests.rs"]
 mod callback_lifecycle;
+#[path = "speed_tests.rs"]
+mod speeds;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -230,6 +232,7 @@ impl Harness {
                 turn_id: turn_id.into(),
             },
             parts: vec![PromptPart::Text { text: text.into() }],
+            speed: Default::default(),
         });
     }
 
@@ -2374,6 +2377,7 @@ async fn image_parts_end_the_turn_at_once() {
             blob: "ab".into(),
             mime: "image/png".into(),
         }],
+        speed: Default::default(),
     });
     let events = harness.events_until(is_turn_ended).await;
     let (_, reason, _, error) = turn_ended(&events);

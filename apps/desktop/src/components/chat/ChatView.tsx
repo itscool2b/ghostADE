@@ -74,7 +74,7 @@ import { Composer } from "./Composer";
 import { ConversationDialog, type ConversationIntent } from "./ConversationDialog";
 import { DebugBundleDialog } from "./DebugBundleDialog";
 import { GitDialog } from "./GitDialog";
-import { Header } from "./Header";
+import { Header, type LooseMenu } from "./Header";
 import { PermissionCard } from "./PermissionCard";
 import { Pickers } from "./Pickers";
 import type { PlanApproval } from "./PlanCard";
@@ -125,6 +125,7 @@ export const ChatView = steady(function ChatView({
   projectId = null,
   onProjectPage,
   folderLabel = null,
+  loose,
   storage,
   agents,
   onOpenChat,
@@ -156,6 +157,8 @@ export const ChatView = steady(function ChatView({
   readonly onProjectPage?: (tab: ProjectTab) => void;
   /** Rust's display label for the chat's selected project folder, including managed branches. */
   readonly folderLabel?: string | null;
+  /** What a chat without a folder can become, for its More menu; absent for one in a project. */
+  readonly loose?: LooseMenu;
   /** The polled storage status: a failed join retries, and an unsaved gap joins again, on change. */
   readonly storage: StorageStatus | null;
   readonly agents: readonly AgentEntry[] | null;
@@ -673,13 +676,15 @@ export const ChatView = steady(function ChatView({
         : null,
     [files, resolver, opensIn, chatId],
   );
-  // Every status change reads the hand-over again, and the last answer stands meanwhile, also when
-  // the reading fails: an agent goes through several while it starts, and Send must not blink off
-  // at each. The core checks a message against it anyway. Only what this view changed itself (a
-  // revision) waits for the new answer.
+  // Every status change reads the hand-over again, and so does another folder, of which the agent
+  // is told. The last answer stands meanwhile, also when the reading fails: an agent goes through
+  // several while it starts, and Send must not blink off at each. The core checks a message against
+  // it anyway. Only what this view changed itself (a revision) waits for the new answer.
   const handoffKnown = useRef<number | null>(null);
+  const listedFolder = listed?.folder;
   useEffect(() => {
     void status;
+    void listedFolder;
     if (!transport.conversation || state.phase !== "live") return;
     let stale = false;
     if (handoffKnown.current !== handoffRevision) setHandoffLoaded(false);
@@ -706,7 +711,7 @@ export const ChatView = steady(function ChatView({
     return () => {
       stale = true;
     };
-  }, [transport.conversation, state.phase, chatId, status, handoffRevision]);
+  }, [transport.conversation, state.phase, chatId, status, listedFolder, handoffRevision]);
   const live = hasProcess(status);
   // Git changes wait only for an agent at work: a ready one stays, or is stopped by Rust first.
   const working = live && status !== "ready";
@@ -1627,6 +1632,7 @@ export const ChatView = steady(function ChatView({
             listed={listed}
             project={project}
             folderLabel={folderLabel}
+            loose={loose}
             onProject={onProjectPage ? () => onProjectPage("Overview") : undefined}
             onVariables={onProjectPage ? () => onProjectPage("Variables") : undefined}
             agent={agent}

@@ -242,6 +242,7 @@ pub(crate) fn parse_row(kind: &str, payload: &str, turn_id: Option<&str>) -> Opt
         usage: None,
         duration_ms: None,
         recovered: false,
+        speed: None,
     })
 }
 
@@ -302,6 +303,7 @@ mod tests {
                     usage: None,
                     duration_ms: None,
                     recovered: false,
+                    speed: None,
                 },
             )],
         );
@@ -488,6 +490,7 @@ mod tests {
                 usage: None,
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             }
         );
         assert_eq!(
@@ -648,6 +651,7 @@ mod tests {
                     usage: None,
                     duration_ms: Some(1200),
                     recovered: false,
+                    speed: None,
                 },
             ];
             for event in events {

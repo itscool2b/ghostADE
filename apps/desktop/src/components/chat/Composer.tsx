@@ -550,26 +550,34 @@ ${value}`
 export function AddMenu({
   onAttach,
   attachDisabled,
-  canvas,
+  canvas = null,
   variables = null,
+  tour = "attachments",
 }: {
   readonly onAttach: (() => void) | null;
   readonly attachDisabled: boolean;
-  readonly canvas: { readonly open: boolean; readonly onToggle: () => void } | null;
+  /** None in New chat: a drawing belongs to its chat. */
+  readonly canvas?: { readonly open: boolean; readonly onToggle: () => void } | null;
   /** Adds a variable or secret to the chat's project, which its agents get in their shells. */
   readonly variables?: { readonly projectName: string; readonly onAdd: () => void } | null;
+  /** The tour's stop at this control, or null where the tour shows it elsewhere. */
+  readonly tour?: string | null;
 }) {
   const attachHint = useId();
   const canvasHint = useId();
   const variableHint = useId();
+  const adds = [
+    "files",
+    "images",
+    ...(canvas ? ["a drawing"] : []),
+    ...(variables ? ["a secret"] : []),
+  ];
   return (
     <Popover
       label="Add to message"
-      tour="attachments"
+      tour={tour ?? undefined}
       className="chat-add-popover"
-      tip={
-        variables ? "Add files, images, a drawing or a secret" : "Add files, images or a drawing"
-      }
+      tip={`Add ${adds.slice(0, -1).join(", ")} or ${adds.at(-1)}`}
       trigger={<Plus size={16} aria-hidden="true" />}
     >
       <fieldset className="picker-choices" aria-label="Add to message" onKeyDown={movePickerFocus}>

@@ -110,7 +110,7 @@ impl SessionManager {
                     if let Some(values)=select(catalog.effort(current).flatten()) {
                         levels.insert(model.to_owned(),values);
                     }
-                    if let Some(values)=select(catalog.control("speed")) {
+                    if let Some(values)=select(catalog.speed(current)) {
                         speeds.insert(model.to_owned(),values);
                     }
                 }

@@ -494,6 +494,7 @@ async fn run_process(
     if let Some(DriverCommand::Prompt {
         turn: requested,
         parts,
+        ..
     }) = &first
     {
         let text = match text_prompt(parts) {
@@ -630,7 +631,7 @@ async fn run_process(
                     None | Some(DriverCommand::Shutdown { .. } | DriverCommand::Interrupt) => {
                         stopped = true; sink.close(); shutdown = Some(control.shutdown(ShutdownPlan::FORCE));
                     }
-                    Some(DriverCommand::Prompt { turn: requested, parts }) => {
+                    Some(DriverCommand::Prompt { turn: requested, parts, .. }) => {
                         if !ready_sent || turn.is_some() { out.push_back(ended(requested.turn_id, failure("The fallback is not idle."))); }
                         else {
                             match text_prompt(&parts) {

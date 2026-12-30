@@ -20,6 +20,8 @@ lenient_enum! {
     pub enum ConfigCategory {
         Model = "model",
         Effort = "effort",
+        /// How fast the model answers. The faster choices cost more, by the maker's own terms.
+        Speed = "speed",
         Mode = "mode",
         ModelConfig = "model_config",
         Other = "other",
@@ -38,6 +40,15 @@ pub struct ConfigOption {
     pub kind: ConfigKind,
     /// A change waiting for the turn to end (Hermes changes mode only while idle).
     pub pending: Option<ConfigValue>,
+    /// One line for the person about what choosing it means, such as what it costs, from what the
+    /// maker says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub note: Option<String>,
+    /// Why it cannot be chosen now, in a sentence. With it, a speed that is still chosen is paused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub unavailable: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -591,6 +602,8 @@ mod tests {
                     pending: Some(ConfigValue::Choice {
                         value: "smart".into(),
                     }),
+                    note: None,
+                    unavailable: None,
                 },
                 ConfigOption {
                     id: "fast".into(),
@@ -599,6 +612,8 @@ mod tests {
                     category: ConfigCategory::Other,
                     kind: ConfigKind::Toggle { current: true },
                     pending: None,
+                    note: None,
+                    unavailable: None,
                 },
             ],
             commands: vec![SlashCommand {
@@ -686,6 +701,7 @@ mod tests {
                         usage: None,
                         duration_ms: Some(10),
                         recovered: false,
+                        speed: None,
                     },
                 }],
                 has_more: true,

@@ -11,10 +11,12 @@ import type {
   EnvStatus,
   EventBatch,
   HistoryPage,
+  NewChatLists,
   PromptAck,
   QueuedPrompt,
   SessionControlChange,
   SessionLists,
+  StartChoices,
   StorageStatus,
   UiAnswer,
 } from "../../bindings";
@@ -64,6 +66,7 @@ import {
   chatsList,
   envRefresh,
   envStatus,
+  newChatLists,
   pickFolder,
   statusSubscribe,
   storageStatus,
@@ -128,7 +131,15 @@ export interface Transport {
   envRefresh(): Promise<EnvStatus>;
   pickFolder(): Promise<string | null>;
   chatsList(): Promise<ChatSummary[]>;
-  chatCreate(agentId: string, folder: string): Promise<ChatSummary>;
+  chatCreate(agentId: string, folder: string, start?: StartChoices | null): Promise<ChatSummary>;
+  /** What a new chat would show and start with, once `choices` are laid over the defaults. */
+  newChatLists(
+    agentId: string,
+    folderId: string | null,
+    choices: StartChoices,
+    wait: boolean,
+    loose?: boolean,
+  ): Promise<NewChatLists>;
   statusSubscribe(onUpdate: (update: ChatStatusUpdate) => void, onEnd: () => void): Promise<string>;
   storageStatus(): Promise<StorageStatus>;
 
@@ -207,6 +218,7 @@ export const tauriTransport: Transport = {
   pickFolder,
   chatsList,
   chatCreate,
+  newChatLists,
   statusSubscribe,
   storageStatus,
   attach: chatAttach,

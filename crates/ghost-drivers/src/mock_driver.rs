@@ -19,6 +19,8 @@
 //! | `/stress <n>` | [`MockScript::stress`] with n tokens |
 //! | anything else | [`MockScript::demo_turn`] |
 //!
+//! Its models differ in their speeds ([`speed`]): a switch, a list of three, and none.
+//!
 //! Each turn runs as its own task that sends what it emits to the driver's loop, which hands it on
 //! with permits; adjacent deltas of one message merge while they wait, so a slow session costs
 //! the script's text and no more.
@@ -48,9 +50,11 @@ use tokio_util::sync::CancellationToken;
 use crate::acp::dialect::EDIT_KINDS;
 use crate::driver::{
     AgentDriver, DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    EventSender, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup,
+    EventSender, PermissionOutcome, PromptSpeed, ReadyInfo, ResumeOutcome, SessionSetup,
 };
 use crate::mock::{MockScript, MockStep, RunOutcome, play};
+
+mod speed;
 
 /// How the demo agent behaves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -253,6 +257,8 @@ fn candidate(requested: Autonomy) -> (&'static str, AutoAnswer) {
     }
 }
 
+const DEFAULT_MODEL: &str = "mock-fast";
+
 fn select(
     id: &str,
     name: &str,
@@ -278,18 +284,24 @@ fn select(
                 .collect(),
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 
-/// Model, Effort, Mode and a Fast toggle.
+/// Model, Effort and Mode; the model's speeds come after them.
 fn synthetic_options(mode: &str) -> Vec<ConfigOption> {
     vec![
         select(
             "model",
             "Model",
             ConfigCategory::Model,
-            "mock-fast",
-            &[("mock-fast", "Mock Fast"), ("mock-smart", "Mock Smart")],
+            DEFAULT_MODEL,
+            &[
+                (DEFAULT_MODEL, "Mock Fast"),
+                ("mock-smart", "Mock Smart"),
+                ("mock-plain", "Mock Plain"),
+            ],
         ),
         select(
             "effort",
@@ -309,14 +321,6 @@ fn synthetic_options(mode: &str) -> Vec<ConfigOption> {
                 ("ask", "Ask"),
             ],
         ),
-        ConfigOption {
-            id: "fast".into(),
-            name: "Fast mode".into(),
-            description: Some("Shorter answers, sooner".into()),
-            category: ConfigCategory::ModelConfig,
-            kind: ConfigKind::Toggle { current: false },
-            pending: None,
-        },
     ]
 }
 
@@ -393,6 +397,7 @@ struct Mock {
     setup: SessionSetup,
     spawn_id: String,
     options: Vec<ConfigOption>,
+    speeds: speed::Speeds,
     requested: Autonomy,
     hand_picked: Option<String>,
     ready: bool,
@@ -417,7 +422,9 @@ impl Mock {
         } = ctx;
         let (msgs_tx, msgs) = mpsc::unbounded_channel();
         let requested = setup.autonomy;
+        let speeds = speed::Speeds::default();
         let mut options = synthetic_options(candidate(requested).0);
+        options.extend(speeds.option(DEFAULT_MODEL));
         if setup.native_start.read_only {
             options.retain(|option| option.category != ConfigCategory::Mode);
         }
@@ -431,6 +438,7 @@ impl Mock {
             setup,
             spawn_id: uuid::Uuid::now_v7().hyphenated().to_string(),
             options,
+            speeds,
             requested,
             hand_picked: None,
             ready: false,
@@ -524,6 +532,11 @@ impl Mock {
     fn become_ready(&mut self) {
         self.push(DriverEvent::Status(DriverStatus::Configuring));
         for (option_id, value) in self.setup.desired.clone() {
+            // A speed waits for a model that has it.
+            if self.speeds.keep(&option_id, &value) {
+                self.show_speeds();
+                continue;
+            }
             match self.validate(&option_id, &value) {
                 Ok(()) => self.set_current(&option_id, &value),
                 Err(_) => {
@@ -601,9 +614,9 @@ impl Mock {
                 crate::mcp::unsupported(reply, "The demo agent does not connect MCP servers.")
             }
             DriverCommand::Shutdown { plan } => self.begin_end(plan.cancel_grace),
-            DriverCommand::Prompt { turn, parts } => {
+            DriverCommand::Prompt { turn, parts, speed } => {
                 if self.ready {
-                    self.start_turn(turn.turn_id, &parts);
+                    self.start_turn(turn.turn_id, &parts, &speed);
                 } else {
                     self.push(turn_error(
                         turn.turn_id,
@@ -771,7 +784,7 @@ impl Mock {
         }
     }
 
-    fn start_turn(&mut self, turn_id: String, parts: &[PromptPart]) {
+    fn start_turn(&mut self, turn_id: String, parts: &[PromptPart], speed: &PromptSpeed) {
         if self.turn.is_some() {
             self.push(turn_error(turn_id, internal("A turn is already running.")));
             return;
@@ -818,6 +831,12 @@ impl Mock {
             ignore_interrupt: plan == TurnPlan::IgnoreCancel,
         });
         self.push(DriverEvent::Status(DriverStatus::Prompting));
+        if let Some(speed) = speed::of_prompt(&self.options, speed) {
+            self.push(DriverEvent::TurnSpeed {
+                turn_id: turn_id.clone(),
+                speed: Some(speed),
+            });
+        }
         let task = TurnTask {
             turn_id,
             spawn_id: self.spawn_id.clone(),
@@ -857,6 +876,7 @@ impl Mock {
 
     fn set_option(&mut self, option_id: &str, value: &ConfigValue) -> Result<(), DriverError> {
         self.validate(option_id, value)?;
+        self.speeds.keep(option_id, value);
         self.set_current(option_id, value);
         self.push(DriverEvent::Options(self.options.clone()));
         if option_id == "mode"
@@ -883,6 +903,25 @@ impl Mock {
                 _ => {}
             }
         }
+        if option_id == "model" {
+            self.show_speeds();
+        }
+    }
+
+    /// The speeds follow the model, each with what was chosen for it.
+    fn show_speeds(&mut self) {
+        let model = self
+            .options
+            .iter()
+            .find(|option| option.id == "model")
+            .and_then(|option| match &option.kind {
+                ConfigKind::Select { current, .. } => Some(current.clone()),
+                ConfigKind::Toggle { .. } => None,
+            })
+            .unwrap_or_default();
+        self.options
+            .retain(|option| option.category != ConfigCategory::Speed);
+        self.options.extend(self.speeds.option(&model));
     }
 
     fn current_mode(&self) -> Option<String> {
@@ -1612,6 +1651,8 @@ mod tests {
         AgentSpawner, DriverTimings, EventReceiver, StopPlan, TurnRef, event_channel,
     };
 
+    mod speeds;
+
     /// Spawns through `FakeSpawner` with a log that writes nothing. The demo agent spawns
     /// nothing; a spawn would leave no file behind either.
     struct QuietSpawner(Arc<FakeSpawner>);
@@ -1710,6 +1751,7 @@ mod tests {
                     turn_id: turn_id.into(),
                 },
                 parts: vec![PromptPart::Text { text: text.into() }],
+                speed: Default::default(),
             });
         }
 
@@ -1946,6 +1988,7 @@ mod tests {
                     mime: "image/png".into(),
                 },
             ],
+            speed: Default::default(),
         });
         let events = demo.until(is_turn_ended).await;
         assert_eq!(text_of(&events), "image received");

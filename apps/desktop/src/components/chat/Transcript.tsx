@@ -202,6 +202,7 @@ export const Transcript = steady(function Transcript({
               reasoning: liveReasoning(tailTurn),
               since: workingSince(`${state.chatId}:${tailTurn.key}`, Date.now()),
               model: state.session?.model ?? null,
+              speed: state.session?.speed ?? null,
             },
   );
   const rows: TranscriptRow[] = [];

@@ -498,9 +498,9 @@ impl Pending {
                 self.sessions.insert(row.id.clone(), row.chat_id.clone());
                 Attribution::Chat(row.chat_id.clone())
             }
-            Op::SaveTerminalSession { chat_id, .. } | Op::SaveChatAccount { chat_id, .. } => {
-                Attribution::Chat(chat_id.clone())
-            }
+            Op::SaveTerminalSession { chat_id, .. }
+            | Op::SaveChatAccount { chat_id, .. }
+            | Op::SaveChatStart { chat_id, .. } => Attribution::Chat(chat_id.clone()),
             Op::UpdateAgentSession { id, .. } | Op::SaveNativeIdentity { id, .. } => {
                 known(&self.sessions, id)
             }
@@ -648,6 +648,13 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
                 .as_ref()
                 .map_or(0, |limit| limit.message.len())
                 .saturating_add(SMALL)
+        }),
+        Op::SaveChatStart { record, .. } => record.as_ref().map_or(SMALL, |record| {
+            record
+                .options
+                .keys()
+                .map(|id| id.len().saturating_add(SMALL))
+                .fold(SMALL, usize::saturating_add)
         }),
         Op::InsertAgentSession(row) => row
             .config_json
@@ -995,6 +1002,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::InsertAgentSession(_) => "insert_agent_session",
         Op::SaveTerminalSession { .. } => "save_terminal_session",
         Op::SaveChatAccount { .. } => "save_chat_account",
+        Op::SaveChatStart { .. } => "save_chat_start",
         Op::UpdateAgentSession { .. } => "update_agent_session",
         Op::SaveNativeIdentity { .. } => "save_native_identity",
         Op::BeginTurn { .. } => "begin_turn",
@@ -2395,6 +2403,12 @@ fn apply(
             chat_id,
             record.as_ref(),
         )),
+        Op::SaveChatStart { chat_id, record } => sql(super::chat_start::save(
+            conn,
+            device_id,
+            chat_id,
+            record.as_ref(),
+        )),
         Op::UpdateAgentSession { id, patch } => {
             sql(rows::update_agent_session(conn, device_id, id, patch))
         }
@@ -2464,6 +2478,10 @@ enum DeadOp<'a> {
     SaveChatAccount {
         chat_id: &'a str,
         record: Option<&'a super::ChatAccountRecord>,
+    },
+    SaveChatStart {
+        chat_id: &'a str,
+        record: Option<&'a super::ChatStartRecord>,
     },
     UpdateAgentSession {
         id: &'a str,
@@ -2539,6 +2557,10 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
                 record: record.as_ref(),
             },
             Op::SaveChatAccount { chat_id, record } => DeadOp::SaveChatAccount {
+                chat_id,
+                record: record.as_ref(),
+            },
+            Op::SaveChatStart { chat_id, record } => DeadOp::SaveChatStart {
                 chat_id,
                 record: record.as_ref(),
             },
@@ -2720,6 +2742,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");

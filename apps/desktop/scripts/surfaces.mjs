@@ -44,6 +44,8 @@ const picker = (name) => (page) =>
     .first()
     .click();
 
+const modelMenu = (page) => page.locator('summary[aria-label*="Model and"]').first().click();
+
 /** A key in the shape Anthropic gives them, put together here so no file holds one whole. */
 const pastedKey = ["sk", "ant", "api03", "Q".repeat(44) + "w".repeat(44)].join("-");
 
@@ -249,8 +251,28 @@ export const SURFACES = [
   {
     name: "menu-model",
     query: "preview=settled",
-    steps: (page) => page.locator('summary[aria-label*="Model and"]').first().click(),
+    steps: modelMenu,
   },
+  // The bolt beside the model in each of its states, its row in the model's menu, and the mark of a
+  // turn that runs fast.
+  { name: "speed-off", query: "preview=settled&speed=two" },
+  {
+    name: "speed-tip",
+    query: "preview=settled&speed=two",
+    steps: async (page) => {
+      await page.getByTestId("speed").getByRole("button").hover();
+      await page.waitForTimeout(900);
+    },
+    hover: true,
+  },
+  { name: "speed-on", query: "preview=settled&speed=fast" },
+  { name: "speed-paused", query: "preview=settled&speed=paused" },
+  { name: "speed-three", query: "preview=settled&speed=three", steps: picker("Speed: Standard") },
+  { name: "speed-held", query: "preview=settled&speed=held", steps: picker("Speed: Standard") },
+  { name: "speed-menu", query: "preview=settled&speed=two", steps: modelMenu },
+  { name: "speed-menu-three", query: "preview=settled&speed=three", steps: modelMenu },
+  { name: "speed-menu-held", query: "preview=settled&speed=held", steps: modelMenu },
+  { name: "speed-working", query: "preview=working-long&speed=fast" },
   {
     name: "search",
     query: "preview=settled",

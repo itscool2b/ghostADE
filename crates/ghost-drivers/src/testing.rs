@@ -610,6 +610,7 @@ fn in_turn(event: DriverEvent, turn_id: String) -> DriverEvent {
             turn: Some(turn_id),
             request,
         },
+        DriverEvent::TurnSpeed { speed, .. } => DriverEvent::TurnSpeed { turn_id, speed },
         DriverEvent::TurnEnded {
             stop_reason,
             usage,
@@ -907,6 +908,7 @@ mod tests {
                 turn_id: turn_id.into(),
             },
             parts: vec![PromptPart::Text { text: "hi".into() }],
+            speed: Default::default(),
         }
     }
 
@@ -948,7 +950,8 @@ mod tests {
             [
                 LoggedCommand::Prompt {
                     turn_id: "t1".into(),
-                    parts: vec![PromptPart::Text { text: "hi".into() }]
+                    parts: vec![PromptPart::Text { text: "hi".into() }],
+                    speed: Default::default(),
                 },
                 LoggedCommand::Shutdown
             ]
@@ -1183,7 +1186,8 @@ mod tests {
             first,
             LoggedCommand::Prompt {
                 turn_id: "t1".into(),
-                parts: vec![PromptPart::Text { text: "hi".into() }]
+                parts: vec![PromptPart::Text { text: "hi".into() }],
+                speed: Default::default(),
             },
             "a command that arrives while it waits"
         );

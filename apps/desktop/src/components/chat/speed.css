@@ -1,0 +1,245 @@
+/*
+ * Speed (SpeedButton.tsx, docs/speed.md): the bolt beside the model, its row in the model's menu,
+ * and the small mark of a turn that ran fast. Ink on plain ground, never blue and never a glow.
+ *
+ * The bolt is Lucide's. At the ordinary speed it is an outline. On its way on it draws itself once
+ * and fills from its foot up while two short strokes leave it at its side, all of it in 400ms; then
+ * it stands still. Under reduced motion, with motion off, and where the window paints on the CPU,
+ * it is simply on.
+ */
+.speed-bolt {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--bolt, 16px);
+  height: var(--bolt, 16px);
+}
+
+.speed-bolt svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--g-icon-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The filled bolt lies over the outline and is cut to what is filled so far. */
+.speed-bolt-ink {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(100% -2px -2px);
+  transition: clip-path var(--g-dur-fast) var(--g-ease);
+}
+
+.speed-bolt-ink > svg {
+  fill: currentColor;
+}
+
+.speed-bolt[data-filled] > .speed-bolt-ink {
+  clip-path: inset(-2px);
+}
+
+.speed-bolt[data-turning] .speed-bolt-line {
+  stroke-dasharray: 1;
+  animation: speed-bolt-draw var(--g-dur-base) var(--g-ease) backwards;
+}
+
+.speed-bolt[data-turning] > .speed-bolt-ink {
+  transition: none;
+  animation: speed-bolt-fill var(--g-dur-headline) linear var(--g-dur-base) backwards;
+}
+
+.speed-bolt-wind {
+  opacity: 0;
+  animation: speed-bolt-wind var(--g-dur-headline) var(--g-ease-out) var(--g-dur-fast) backwards;
+}
+
+@keyframes speed-bolt-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes speed-bolt-fill {
+  from {
+    clip-path: inset(100% -2px -2px);
+  }
+}
+
+@keyframes speed-bolt-wind {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
+/* ---------- The bolt in the row under the message ---------- */
+
+.chat-speed {
+  display: inline-flex;
+  flex: none;
+}
+
+/* One round control of the row's own height, whether a press changes it or opens it. */
+.chat-pickers details.chat-speed-popover > summary {
+  justify-content: center;
+  width: var(--g-control);
+  padding: 0;
+  color: var(--g-fg-3);
+}
+
+.chat-speed-button {
+  position: relative;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .chat-pickers details.chat-speed-popover > summary:hover {
+    color: var(--g-fg-1);
+  }
+}
+
+.chat-speed[data-fast] :is(.chat-speed-button, details.chat-speed-popover > summary) {
+  color: var(--g-fg-1);
+}
+
+/* Chosen, and resting: its own limit was reached, and it comes back by itself. */
+.chat-speed[data-rests] .speed-bolt {
+  color: var(--g-fg-4);
+}
+
+/* What it is, what it costs and its keys: the name is the first line. */
+.chat-speed :is(.chat-speed-button, summary)[data-tip]::after {
+  right: 0;
+  left: auto;
+  width: max-content;
+  max-width: 280px;
+  text-align: left;
+  white-space: pre-line;
+}
+
+.chat-speed-popover > .chat-popover-panel {
+  width: min(320px, calc(100vw - 80px));
+  padding: var(--g-space-4);
+  gap: 0;
+}
+
+/* The sentence under the speeds: what the faster one costs, or why it cannot be had. */
+.chat-speed-line {
+  margin: 0;
+  padding: var(--g-space-6) var(--g-space-8);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.chat-speed-held {
+  padding: var(--g-space-6) var(--g-space-8) 0;
+  color: var(--g-fg-1);
+  font-weight: var(--g-weight-medium);
+}
+
+.chat-speed-held + .chat-speed-line {
+  padding-top: var(--g-space-2);
+}
+
+/* ---------- The row in the model's menu ---------- */
+
+.chat-picker-speed {
+  display: flex;
+  flex: none;
+  gap: var(--g-space-12);
+  min-width: 0;
+  padding: var(--g-space-8);
+  box-shadow: inset 0 1px var(--g-line);
+}
+
+/* Its name stands beside the speeds, on their line and under Thinking's. */
+.chat-picker-speed > h3 {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--g-control);
+  margin: 0;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-regular);
+}
+
+:is(.chat-picker-thinking, .chat-picker-speed) > h3 {
+  min-width: 56px;
+}
+
+.chat-picker-speed > .ui-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Two or three words stand together, each in a pill of its own size, and the line under them starts
+   where the first one does. */
+.chat-picker-speed .picker-choices[data-layout="segments"] > .g-segment {
+  flex: 0 1 auto;
+  padding: 0 var(--g-space-12);
+}
+
+.chat-picker-speed .chat-picker-line {
+  padding: 0 var(--g-space-12);
+}
+
+/* One plain line under a choice, on the edge its words start at. */
+.chat-picker-line {
+  margin: 0;
+  padding: 0 var(--g-space-8);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+/* ---------- A turn that ran fast ---------- */
+
+.speed-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-4);
+  color: inherit;
+  white-space: nowrap;
+}
+
+.chat-footer-meta > .speed-mark:not(:first-child) {
+  margin-left: var(--g-space-4);
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .speed-bolt[data-turning] :is(.speed-bolt-line, .speed-bolt-ink, .speed-bolt-wind),
+  .speed-bolt[data-turning] > .speed-bolt-ink,
+  .speed-bolt-ink {
+    transition: none;
+    animation: none;
+  }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"], [data-paint="cpu"])
+  .speed-bolt
+  :is(.speed-bolt-line, .speed-bolt-ink, .speed-bolt-wind) {
+  transition: none;
+  animation: none;
+}

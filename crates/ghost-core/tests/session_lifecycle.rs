@@ -1301,7 +1301,8 @@ async fn newer_rows_load_leniently() {
             stop_reason: StopReason::Other,
             usage: None,
             duration_ms: None,
-            recovered: false
+            recovered: false,
+            speed: None,
         }
     );
 }

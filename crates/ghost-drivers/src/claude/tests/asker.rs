@@ -107,6 +107,7 @@ pub(crate) async fn silence_is_a_no() {
                 h.send(json!({"type":"result","subtype":"success","session_id":COPY,"user_message_uuid":"t1","terminal_reason":"completed","usage":{}})).await;
                 while !matches!(h.event().await, DriverEvent::TurnEnded { .. }) {}
                 h.tx.send(DriverCommand::Prompt {
+                    speed:crate::driver::PromptSpeed::Chosen,
                     turn: TurnRef {
                         turn_id: "t2".into(),
                     },

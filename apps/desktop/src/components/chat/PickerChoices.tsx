@@ -51,7 +51,10 @@ export function PickerChoices({
   enabled,
   onChoose,
   effort = false,
+  segments = effort,
   lines = false,
+  held,
+  describedBy,
   children,
   after,
 }: {
@@ -62,21 +65,29 @@ export function PickerChoices({
   readonly busy?: string | null;
   readonly enabled: boolean;
   readonly onChoose: (value: string) => void;
+  /** The thinking level: a segmented row whose places the digits choose. */
   readonly effort?: boolean;
+  /** One segmented row, the choices side by side. */
+  readonly segments?: boolean;
   /** One line per choice: its name, then its description in a quieter tone beside it. */
   readonly lines?: boolean;
+  /** Choices that cannot be had now. They stand there, and the words beside them say why. */
+  readonly held?: (value: string) => boolean;
+  /** The element with words about all of them. */
+  readonly describedBy?: string;
   readonly children?: ReactNode;
   /** A row after the choices, inside the list so the arrow keys reach it ("More models"). */
   readonly after?: ReactNode;
 }) {
-  if (effort)
+  if (segments)
     // The thinking level is one segmented row: the levels side by side, the chosen one raised,
-    // digits choosing by position.
+    // digits choosing by position. The speeds stand in one like it, without the digits.
     return (
       <fieldset
         className="picker-choices g-segmented"
         data-layout="segments"
         aria-label={label}
+        aria-describedby={describedBy}
         onKeyDown={movePickerFocus}
       >
         {children}
@@ -88,8 +99,12 @@ export function PickerChoices({
             data-picker-value={choice.value}
             aria-pressed={value === choice.value}
             aria-busy={busy === choice.value || undefined}
-            disabled={!enabled}
-            title={[choice.name, choice.description, index < 9 ? `Key ${index + 1}` : null]
+            disabled={!enabled || held?.(choice.value)}
+            title={[
+              choice.name,
+              choice.description,
+              effort && index < 9 ? `Key ${index + 1}` : null,
+            ]
               .filter(Boolean)
               .join(" · ")}
             onClick={() => onChoose(choice.value)}
@@ -104,6 +119,7 @@ export function PickerChoices({
       className={lines ? "picker-choices picker-choices-lines" : "picker-choices"}
       data-glide=""
       aria-label={label}
+      aria-describedby={describedBy}
       onKeyDown={movePickerFocus}
     >
       {children}
@@ -114,7 +130,7 @@ export function PickerChoices({
           data-picker-value={choice.value}
           aria-pressed={value === choice.value}
           aria-busy={busy === choice.value || undefined}
-          disabled={!enabled}
+          disabled={!enabled || held?.(choice.value)}
           title={choice.description ?? undefined}
           onClick={() => onChoose(choice.value)}
         >

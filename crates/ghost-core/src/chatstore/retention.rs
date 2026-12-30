@@ -75,6 +75,9 @@ pub(crate) fn due(conn: &Connection, now: i64, policy: Policy) -> rusqlite::Resu
         .collect()
 }
 
+/// Work in the chat, or something else that needs it. What its own next prompt carries (another
+/// agent, another folder) is written again from the messages whenever it is wanted, so it holds
+/// nothing back; a fork and the chat it came from hold each other.
 fn protected(conn: &Connection, chat: &str, deleting: bool) -> rusqlite::Result<bool> {
     let busy: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM turns WHERE chat_id=?1 AND status='running')
@@ -84,8 +87,8 @@ fn protected(conn: &Connection, chat: &str, deleting: bool) -> rusqlite::Result<
          OR EXISTS(SELECT 1 FROM coordinator_projects WHERE coordinator_chat_id=?1)
          OR EXISTS(SELECT 1 FROM coordinator_workers WHERE chat_id=?1)
          OR EXISTS(SELECT 1 FROM project_memory_proposals WHERE chat_id=?1 AND state='pending')
-         OR EXISTS(SELECT 1 FROM chat_continuations WHERE chat_id=?1 AND deleted=0)
-         OR EXISTS(SELECT 1 FROM chat_continuations WHERE source_chat_id=?1 AND (deleted=0 OR ?2))
+         OR EXISTS(SELECT 1 FROM chat_continuations WHERE chat_id=?1 AND source_chat_id<>?1 AND deleted=0)
+         OR EXISTS(SELECT 1 FROM chat_continuations WHERE source_chat_id=?1 AND chat_id<>?1 AND (deleted=0 OR ?2))
          OR (?2 AND EXISTS(SELECT 1 FROM sync_turns WHERE chat_id=?1))",
         params![chat, deleting], |row| row.get(0),
     )?;
@@ -178,10 +181,11 @@ pub(crate) fn apply(
         conn.execute(&format!("DELETE FROM {table} WHERE chat_id=?1"), [chat])?;
     }
     conn.execute(
-        "DELETE FROM settings WHERE key IN (?1,?2)",
+        "DELETE FROM settings WHERE key IN (?1,?2,?3)",
         params![
             super::chat_account_key(device, chat),
-            super::terminal_session_key(device, chat)
+            super::terminal_session_key(device, chat),
+            super::chat_start::key(device, chat)
         ],
     )?;
     // Preserve the identity tombstone. Project memory, agent-owned history and working folders
@@ -191,6 +195,12 @@ pub(crate) fn apply(
         worktree_branch=NULL,auto_archived_at=NULL,updated_at=?2,device_id=?3 WHERE id=?1",
         params![chat, now, device],
     )?;
+    // The hidden project of a chat without a folder goes with its last chat. The folder stays.
+    let project: String =
+        conn.query_row("SELECT project_id FROM chats WHERE id=?1", [chat], |r| {
+            r.get(0)
+        })?;
+    super::loose_chats::close_when_empty(conn, device, now, &project)?;
     Ok(true)
 }
 

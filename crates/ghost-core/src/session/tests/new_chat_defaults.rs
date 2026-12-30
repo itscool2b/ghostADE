@@ -57,9 +57,11 @@ async fn a_new_chat_starts_with_the_default_autonomy_and_its_agents_default_mode
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::Ask,
+        autonomy_chosen: true,
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: None,
+        speed: None,
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
@@ -93,9 +95,11 @@ async fn another_agents_default_model_never_reaches_a_chat() {
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("codex".into()),
         model: Some("gpt-5.5-codex".into()),
         effort: Some("high".into()),
+        speed: Some("priority".into()),
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
@@ -108,9 +112,11 @@ async fn another_agents_default_model_never_reaches_a_chat() {
 fn a_default_model_follows_the_agent_whichever_connection_named_it() {
     let defaults = NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("codex-acp".into()),
         model: Some("gpt-6".into()),
         effort: Some("xhigh".into()),
+        speed: Some("priority".into()),
     };
     assert_eq!(defaults.model_for("codex").as_deref(), Some("gpt-6"));
     assert_eq!(defaults.model_for("codex-acp").as_deref(), Some("gpt-6"));
@@ -123,6 +129,12 @@ fn a_default_model_follows_the_agent_whichever_connection_named_it() {
     assert_eq!(defaults.effort_for("codex", Some("gpt-5")), None);
     assert_eq!(defaults.effort_for("codex", None), None);
     assert_eq!(defaults.effort_for("claude", Some("gpt-6")), None);
+    // And so was the speed, which costs more: only that agent on that model starts fast.
+    let speed = |agent, model| defaults.speed_for(agent, model);
+    assert_eq!(speed("codex", Some("gpt-6")).as_deref(), Some("priority"));
+    assert_eq!(speed("codex", Some("gpt-5")), None);
+    assert_eq!(speed("codex", None), None);
+    assert_eq!(speed("claude", Some("gpt-6")), None);
     let agent_default = NewChatDefaults {
         model: None,
         ..defaults
@@ -141,9 +153,11 @@ async fn a_new_chat_starts_on_the_default_thinking_level_with_the_default_model(
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: Some("high".into()),
+        speed: None,
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
@@ -187,6 +201,8 @@ async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
                 choices: vec![choice(model)],
             },
             pending: None,
+            note: None,
+            unavailable: None,
         }]))
     };
     let mut ready = ready_step("models");
@@ -257,6 +273,8 @@ async fn the_models_an_agent_lists_are_kept_for_settings() {
             choices: vec![choice("small"), choice("large")],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let effort = ConfigOption {
         id: "effort".into(),
@@ -268,6 +286,8 @@ async fn the_models_an_agent_lists_are_kept_for_settings() {
             choices: vec![choice("low"), choice("high")],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let (driver, _handle) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),

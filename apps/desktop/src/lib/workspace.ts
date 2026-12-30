@@ -5,7 +5,9 @@ import {
   type ProjectChatCreate,
   type ProjectCreate,
   type ProjectInput,
+  type ProjectSummary,
   type RoleModel,
+  type StartChoices,
   type WorkspaceChat,
   type WorkspaceSnapshot,
 } from "../bindings";
@@ -20,6 +22,28 @@ export function deletionDate(entry: WorkspaceChat | undefined, days: number): Da
   );
   return Number.isFinite(date.getTime()) ? date : null;
 }
+
+/**
+ * Whether this chat runs without a folder of the person's. It has an empty one of its own and a
+ * project of its own around it, and that project is never shown.
+ */
+export function isLoose(entry: Pick<WorkspaceChat, "marks"> | null | undefined): boolean {
+  return entry?.marks?.loose === true;
+}
+
+/**
+ * The projects a person sees, in the workspace's order: every list, count and offer of projects reads
+ * them here. A chat without a folder brings its own project, which only its chat is found through.
+ */
+export function listedProjects(
+  workspace: Pick<WorkspaceSnapshot, "projects"> | null | undefined,
+): readonly ProjectSummary[] {
+  const projects = workspace?.projects ?? NONE;
+  return projects.some((project) => project.loose)
+    ? projects.filter((project) => !project.loose)
+    : projects;
+}
+const NONE: readonly ProjectSummary[] = [];
 
 /** Presentation transport only. Rust owns validation, persistence and session/folder safeguards. */
 export const workspaceApi = {
@@ -40,11 +64,24 @@ export const workspaceApi = {
   /** What a picked folder already is: its projects (Rust compares canonical folders) and
    * whether it is a managed worktree. */
   folderMatches: (path: string) => settle(commands.workspaceFolderMatches(path)),
-  createChat: (request: ProjectChatCreate) => settle(commands.chatProjectCreate(request)),
+  /** `start` is what was chosen for the chat before it was made. */
+  createChat: (request: ProjectChatCreate, start: StartChoices | null = null) =>
+    settle(commands.chatProjectCreate(request, start)),
+  /** A chat without a folder: Rust makes it an empty one of its own. */
+  createLoose: (agentId: string, start: StartChoices | null = null) =>
+    settle(commands.chatLooseCreate(agentId, start)),
+  /** Makes a project of this name out of a chat without a folder, right where it is. */
+  makeProject: (id: string, name: string) => settle(commands.chatMakeProject(id, name)),
+  /** Deletes a chat without a folder. Its folder and the files in it stay. */
+  deleteLoose: (id: string) => settle(commands.chatLooseDelete(id)),
+  /** Opens the chat's folder in the computer's own file manager. */
+  showFiles: (id: string) => settle(commands.chatShowFiles(id)),
 };
 type Cleanup = "maintain" | "deleteArchived";
-export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup> &
-  Partial<Pick<typeof workspaceApi, Cleanup>>;
+/** What a chat without a folder needs. Where they are missing, New chat asks for a folder. */
+type Loose = "createLoose" | "makeProject" | "deleteLoose" | "showFiles";
+export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup | Loose> &
+  Partial<Pick<typeof workspaceApi, Cleanup | Loose>>;
 export interface WorkspaceView {
   readonly data: WorkspaceSnapshot | null;
   /** Last project created from this window, once the snapshot includes it. */
@@ -115,8 +152,13 @@ export class WorkspaceStore {
   /** Called inside perform, including when New chat turns a picked folder into a project. */
   async createProject(request: ProjectCreate) {
     const project = await this.api.createProject(request);
-    this.#pendingProjectId = project.id;
+    this.reveal(project.id);
     return project;
+  }
+
+  /** Called inside perform: the next read shows this project as one just made. */
+  reveal(projectId: string): void {
+    this.#pendingProjectId = projectId;
   }
 
   /** Reads the workspace. A read started later answers for this one, so it never lands stale. */

@@ -5,7 +5,7 @@ import {
   Check,
   ChevronDown,
   Folder,
-  FolderOpen,
+  FolderPlus,
   Plus,
   RefreshCw,
   Search,
@@ -43,8 +43,9 @@ import { fitsItself, fitTextarea } from "../../lib/fitTextarea";
 import { blockersFromChats, type FolderBusyApi, folderBusyApi } from "../../lib/folderBusy";
 import { agentVersion, builtInPath } from "../../lib/format";
 import { sameFolder } from "../../lib/gitWorkspace";
+import { LOOSE, lastPlace, NO_FOLDER } from "../../lib/looseChats";
 import type { TerminalTransport } from "../../lib/terminal";
-import { EMPTY_WORKSPACE, type WorkspaceStore } from "../../lib/workspace";
+import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { type WorktreeChatApi, worktreeChatApi } from "../../lib/worktreeChat";
 import { type WorktreeRecoveryApi, worktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { TerminalSheet } from "../TerminalSheet";
@@ -56,10 +57,14 @@ import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
 import { needsRecovery, WorktreeRecoveryList, worktreesToReview } from "./WorktreeRecoveryList";
 import "./new-chat.css";
-import { Select } from "../Select";
+import { Select, type SelectChoice } from "../Select";
+import { folderChoices } from "./folderChoices";
 
 const noSubscribe = () => () => {};
 const emptyWorkspace = () => EMPTY_WORKSPACE;
+
+/** The last row of the folder's choice: it opens the computer's own folder picker. */
+const PICK = "pick";
 
 /** How fast the ghost comes up from the start screen, in pixels a second, and for how long, in ms. */
 const RISE = { speed: 420, time: 340 } as const;
@@ -200,12 +205,16 @@ const STATE_LABEL: Record<ChoiceState, string> = {
 /**
  * New chat, after Grok's start screen: the logo, one sentence, and one composer card holding the
  * agents that can run here (each showing whether it is still being looked for, ready, or waiting
- * on a sign-in), the folder, and Create. Agents that cannot run here wait under "Other agents"
- * with their reason. Creating the chat starts its agent; errors show under the card.
+ * on a sign-in) and Create. Agents that cannot run here wait under "Other agents" with their
+ * reason. Creating the chat starts its agent; errors show under the card.
+ *
+ * Nothing has to be chosen first. The line under the card says where the chat works and changes it:
+ * without a folder (Ghost makes it an empty one of its own), in a project's folder, or in one picked
+ * now. It opens on what was used last, and in the project a chat was started from.
  *
  * In a Git project folder the chat gets its own worktree by default (the Codex app's per-thread
- * Worktree mode): one chip row under the card says where it will work, and its popover changes
- * that. A plain folder shows nothing extra and the chat works in it directly.
+ * Worktree mode): one chip in that line says so, and its popover changes it. A plain folder shows
+ * nothing extra and the chat works in it directly.
  */
 export function NewChat({
   agents,
@@ -214,6 +223,7 @@ export function NewChat({
   onRefreshAgents,
   onCreated,
   workspace,
+  profile = "local",
   worktreeApi = worktreeChatApi,
   recoveryApi = worktreeRecoveryApi,
   folderBusy = folderBusyApi,
@@ -228,6 +238,8 @@ export function NewChat({
   /** The chat is made. This page stays as it was sent until the promise settles. */
   readonly onCreated: (chat: ChatSummary) => void | Promise<void>;
   readonly workspace?: WorkspaceStore;
+  /** Whose last place New chat opens on. */
+  readonly profile?: string;
   readonly worktreeApi?: WorktreeChatApi;
   readonly recoveryApi?: WorktreeRecoveryApi;
   /** Stops the chats working in the chosen folder ("Stop these chats"). */
@@ -245,8 +257,12 @@ export function NewChat({
     workspace?.getSnapshot ?? emptyWorkspace,
   );
   const group = useId();
-  // Null keeps automatic project prefill separate from an explicit choice, including clearing it.
+  // Null keeps what New chat opens on apart from a choice made here: a folder's id, no folder at
+  // all (`LOOSE`), or "" for the folder picked now.
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [usedLast] = useState(() => draft.place ?? lastPlace.of(profile));
+  const [madeBefore] = useState(organization.createdProjectId);
+  const canBeLoose = workspace?.api.createLoose !== undefined;
   const [agentQuery, setAgentQuery] = useState("");
   const [retained, setRetained] = useState<ManagedWorktree[]>([]);
   const [retainedLoaded, setRetainedLoaded] = useState(!workspace);
@@ -347,31 +363,45 @@ export function NewChat({
   // project first, then the one used last), so another spelling of it never makes a new project.
   const answer = match && match.path === state.folder ? match.found : null;
   const matched = chosenMatch(answer, draft.context?.projectId ?? null);
-  // The draft's project (every project without one), and the project a picked folder is in.
-  const shownProject = (project: { readonly id: string }) =>
-    !draft.context || project.id === draft.context.projectId || project.id === matched?.project_id;
-  const folders =
-    organization.data?.projects
-      .filter(shownProject)
-      .flatMap((project) => project.folders)
-      .filter(sourceFolder) ?? [];
+  const projects = workspace
+    ? listedProjects(organization.data)
+        .map((project) => ({ ...project, folders: project.folders.filter(sourceFolder) }))
+        .filter((project) => project.folders.length > 0)
+    : [];
+  const folders = projects.flatMap((project) => project.folders);
   const picked = state.folder ? folders.find((folder) => folder.path === state.folder) : undefined;
-  const automaticFolder = projectSourceFolder(draft.context, organization.data, retained);
-  const requestedFolder = folderId ?? (state.folder ? "" : automaticFolder) ?? "";
-  const knownFolder =
-    (folders.some((folder) => folder.id === requestedFolder) ? requestedFolder : "") ||
-    matched?.folder_id ||
-    picked?.id ||
-    "";
+  const loaded = organization.data !== null;
+  // Where New chat opens: in the project it was started from, else where the last one works, or in
+  // a project added while it is open. That folder may be gone by now, which only the workspace says,
+  // and then it is no folder again.
+  const made = organization.createdProjectId;
+  const opensOn =
+    (made !== madeBefore && projects.find((project) => project.id === made)?.folders[0]?.id) ||
+    usedLast;
+  const stillThere = folders.some(
+    (folder) => folder.id === opensOn && folder.folder_state === "ok",
+  );
+  const last = stillThere ? opensOn : canBeLoose && (loaded || opensOn === LOOSE) ? LOOSE : null;
+  const automatic = draft.context
+    ? projectSourceFolder(draft.context, organization.data, retained)
+    : last;
+  const requestedFolder = folderId ?? (state.folder ? "" : automatic) ?? "";
+  const loose = canBeLoose && requestedFolder === LOOSE;
+  const knownFolder = loose
+    ? ""
+    : (folders.some((folder) => folder.id === requestedFolder) ? requestedFolder : "") ||
+      matched?.folder_id ||
+      picked?.id ||
+      "";
   const retainedPick =
-    !knownFolder && state.folder
+    !loose && !knownFolder && state.folder
       ? retained.find((record) => sameFolder(record.path, state.folder as string))
       : undefined;
   const managedPicked =
-    !knownFolder && state.folder ? (answer?.worktree ?? retainedPick) : undefined;
+    !loose && !knownFolder && state.folder ? (answer?.worktree ?? retainedPick) : undefined;
   // A picked folder waits for Rust's answer before it is used or added, so it never joins twice.
   const pickPending = Boolean(workspace && state.folder && !folderId && !answer);
-  const loaded = organization.data !== null;
+
   // A picked folder in no project joins the workspace by itself (the effect below). Create waits
   // for exactly that, from Rust's answer until the folder is in the workspace (and while the
   // workspace still loads, before the effect can add it), so a click never adds the folder a
@@ -578,34 +608,70 @@ export function NewChat({
     !pickPending &&
     !joining &&
     !managedPicked &&
-    (state.folder !== null || knownFolder !== "") &&
+    (loose || state.folder !== null || knownFolder !== "") &&
     !addingFolder &&
     !submitting &&
     (terminalMode || !context.busy) &&
     !worktree.creating &&
     !state.creating &&
     state.maintenanceBusy !== "update";
-  const chosenFolder =
-    preview?.folder.path ??
-    folders.find((folder) => folder.id === knownFolder)?.path ??
-    state.folder;
-  const projects = workspace
-    ? (organization.data?.projects ?? [])
-        .filter(shownProject)
-        .map((project) => ({ ...project, folders: project.folders.filter(sourceFolder) }))
-        .filter((project) => project.folders.length > 0)
-    : [];
+  const chosenFolder = loose
+    ? null
+    : (preview?.folder.path ??
+      folders.find((folder) => folder.id === knownFolder)?.path ??
+      state.folder);
   const selectedProject = projects.find((project) =>
     project.folders.some((folder) => folder.id === knownFolder),
   );
+  /** What the line over the box adds to "New chat": the project it starts in. */
+  const startsIn = loose ? null : (selectedProject?.name ?? draft.context?.projectName ?? null);
+  const places: SelectChoice[] = [
+    ...(canBeLoose
+      ? [
+          {
+            value: LOOSE,
+            label: NO_FOLDER,
+            disabled: false,
+            icon: <Folder size={16} aria-hidden="true" />,
+          },
+        ]
+      : []),
+    ...folderChoices(projects).map((choice, at) =>
+      at === 0 && canBeLoose ? { ...choice, line: true } : choice,
+    ),
+    {
+      value: PICK,
+      label: state.picking ? "Choosing…" : "Choose a folder…",
+      disabled: state.picking,
+      icon: <FolderPlus size={16} aria-hidden="true" />,
+      acts: true,
+    },
+  ];
+  const choosePlace = (place: string) => {
+    if (place === PICK) {
+      void draft.chooseFolder().then((folder) => {
+        if (folder !== null) setFolderId("");
+      });
+      return;
+    }
+    setFolderId(place);
+    // The project's agent fills an empty choice only: an agent already picked here stays picked when
+    // the folder changes.
+    const agent = projects.find((project) =>
+      project.folders.some((folder) => folder.id === place),
+    )?.default_agent;
+    if (agent && draft.getSnapshot().agentId === null) draft.chooseAgent(agent);
+  };
   const recoveries = worktreesToReview(
     retainedLoaded ? retained : [],
     organization.data ? new Set(organization.data.chats.map((entry) => entry.chat.id)) : null,
     (record) =>
-      !selectedProject ||
-      selectedProject.folders.some(
+      // Without a folder they are none of this chat's: only what stopped half way is brought up.
+      (loose && needsRecovery(record)) ||
+      (!loose && !selectedProject) ||
+      selectedProject?.folders.some(
         (folder) => folder.path !== null && sameFolder(folder.path, record.source),
-      ),
+      ) === true,
   );
   const selectedState = selected ? choiceState(selected) : null;
   const startLabel = starting
@@ -640,11 +706,16 @@ export function NewChat({
           return;
         }
         const agentId = state.agentId;
+        const start = draft.start();
         submitted.current = true;
         setSubmitting(true);
         setCreateError(null);
         void workspace
           .perform(async () => {
+            if (loose && agentId && workspace.api.createLoose) {
+              const entry = await workspace.api.createLoose(agentId, start);
+              return { type: "local" as const, entry, place: LOOSE };
+            }
             let destination = knownFolder;
             let added = false;
             if (!destination && state.folder) {
@@ -677,24 +748,29 @@ export function NewChat({
             if (decision.type === "worktree") {
               // A folder first reviewed by this Create shows its worktree before making one.
               if (added) return null;
-              const result = await folderChoice.create(decision.plan);
-              return { type: "worktree" as const, result };
+              const result = await folderChoice.create(decision.plan, start);
+              return { type: "worktree" as const, result, place: destination };
             }
             const checked = await workspace.api.preview(destination);
             setPreview(checked);
             if (checked.busy_chats.length > 0 && !allowBusy) return null;
-            const entry = await workspace.api.createChat({
-              folder_id: destination,
-              agent_id: agentId,
-              allow_busy_folder: allowBusy,
-            });
-            return { type: "local" as const, entry };
+            const entry = await workspace.api.createChat(
+              {
+                folder_id: destination,
+                agent_id: agentId,
+                allow_busy_folder: allowBusy,
+              },
+              start,
+            );
+            return { type: "local" as const, entry, place: destination };
           })
           .then(async (outcome) => {
             const made = outcome.ok ? outcome.value : null;
             // Rust persisted a worktree's setup admission before exposing its chat.
-            if (made)
+            if (made) {
+              lastPlace.set(profile, made.place);
               await created(made.type === "local" ? made.entry.chat : made.result.chat.chat);
+            }
             submitted.current = false;
             setSubmitting(false);
             if (!outcome.ok) setCreateError(outcome.error);
@@ -712,17 +788,17 @@ export function NewChat({
         </div>
         <h1 className="new-chat-title">
           <Words text="New chat" />
-          {draft.context ? (
+          {startsIn !== null ? (
             <span className="new-chat-tone">
               {" "}
-              <Words text={`in ${draft.context.projectName}`} from={2} />
+              <Words text={`in ${startsIn}`} from={2} />
             </span>
           ) : null}
         </h1>
       </header>
       {/*
        * Type first (owner, 17 November 2026): the message box leads, as the Grok Bot app's new
-       * chat does, with the agent, the folder and Chat or Terminal as chips under the words.
+       * chat does, with the agent and Chat or Terminal as chips under the words.
        */}
       <div
         className="new-chat-card"
@@ -868,54 +944,6 @@ export function NewChat({
                 </Popover>
               )}
             </div>
-            {projects.length > 0 ? (
-              <Select
-                className="g-select new-chat-projects"
-                aria-label="Project folder"
-                value={knownFolder}
-                onChange={(event) => {
-                  setFolderId(event.currentTarget.value);
-                  const project = organization.data?.projects.find((item) =>
-                    item.folders.some((folder) => folder.id === event.currentTarget.value),
-                  );
-                  // The project's agent fills an empty choice only: an agent already picked here
-                  // stays picked when the folder changes.
-                  if (project?.default_agent && draft.getSnapshot().agentId === null)
-                    draft.chooseAgent(project.default_agent);
-                }}
-              >
-                <option value="">{draft.context ? "Select folder" : "Projects"}</option>
-                {projects.map((project) => (
-                  <optgroup key={project.id} label={project.name}>
-                    {project.folders.map((folder) => (
-                      <option
-                        key={folder.id}
-                        value={folder.id}
-                        disabled={folder.folder_state !== "ok"}
-                      >
-                        {folder.display_name}
-                        {folder.folder_state !== "ok" ? " (unavailable on this device)" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </Select>
-            ) : null}
-            <button
-              type="button"
-              className="g-button g-button-ghost g-button-icon g-button-28 new-chat-pick"
-              data-testid="new-chat-pick-folder"
-              aria-label={state.picking ? "Choosing…" : "Choose folder"}
-              title="Choose folder"
-              disabled={state.picking}
-              onClick={() => {
-                void draft.chooseFolder().then((folder) => {
-                  if (folder !== null) setFolderId("");
-                });
-              }}
-            >
-              <FolderOpen size={14} aria-hidden="true" />
-            </button>
             {terminalOffered ? (
               <span className="new-chat-interface" data-testid="new-chat-interface">
                 <fieldset className="g-segmented new-chat-interface-choice" aria-label="Open in">
@@ -977,32 +1005,41 @@ export function NewChat({
         </div>
       </div>
       {/*
-       * Under the card, one quiet line: the folder by its name (the whole path in its tooltip) and
-       * where the chat works in it, then at the right the agent's facts and the agents that cannot
-       * run here, each a popover. Consent, warnings and errors follow under the line.
+       * Under the card, one quiet line: where the chat works, by the folder's name (the whole path in
+       * its tooltip) and what happens there, then at the right the agent's facts and the agents that
+       * cannot run here, each a popover. Consent, warnings and errors follow under the line.
        */}
       <div className="new-chat-context">
-        <p className="new-chat-where">
-          <Folder className="new-chat-folder-icon" size={14} aria-hidden="true" />
-          <span
-            className="new-chat-path"
-            data-testid="new-chat-folder"
-            data-test-folder={state.folder ?? ""}
-            data-empty={chosenFolder ? undefined : ""}
-            title={chosenFolder ?? undefined}
-          >
-            {chosenFolder ? projectName(chosenFolder) : "No folder chosen"}
-          </span>
-          {worktree.kind === "none" || worktree.kind === "plain" ? (
-            <span className="new-chat-where-mode">
-              {chosenFolder
-                ? worktreeMode
-                  ? "Starts in a separate worktree"
-                  : "Starts in this folder"
-                : "Select a folder to continue"}
-            </span>
+        <div className="new-chat-where">
+          <Select
+            className="new-chat-place"
+            aria-label="Project folder"
+            data-testid="new-chat-place"
+            data-tour="no-folder"
+            value={loose ? LOOSE : knownFolder}
+            choices={places}
+            onChange={(event) => choosePlace(event.currentTarget.value)}
+            face={
+              <>
+                <Folder className="new-chat-folder-icon" size={14} aria-hidden="true" />
+                <span
+                  className="new-chat-path"
+                  data-testid="new-chat-folder"
+                  data-test-folder={loose ? "" : (state.folder ?? "")}
+                  data-empty={loose || chosenFolder ? undefined : ""}
+                  title={chosenFolder ?? undefined}
+                >
+                  {loose ? NO_FOLDER : chosenFolder ? projectName(chosenFolder) : "Choose a folder"}
+                </span>
+              </>
+            }
+          />
+          {loose ? (
+            <span className="new-chat-where-mode">Ghost makes an empty one for this chat</span>
+          ) : chosenFolder && (worktree.kind === "none" || worktree.kind === "plain") ? (
+            <span className="new-chat-where-mode">Starts in this folder</span>
           ) : null}
-        </p>
+        </div>
         <WorktreeChip
           view={worktree}
           busyChats={preview?.busy_chats.length ?? 0}

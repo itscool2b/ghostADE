@@ -353,6 +353,7 @@ async fn heard(
             && let Some(text) = question.take()
         {
             let _ = agent.commands.send(DriverCommand::Prompt {
+                speed: if files { ghost_drivers::driver::PromptSpeed::Chosen } else { ghost_drivers::driver::PromptSpeed::Ordinary },
                 turn: TurnRef {
                     turn_id: turn.clone(),
                 },

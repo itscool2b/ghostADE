@@ -1,8 +1,9 @@
 //! One owner for protocol correlation, callback obligations, deadlines and process shutdown.
-use super::{options, requests, translate, wire};
+use super::{options, requests, speed, translate, wire};
 use crate::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    LoggedCommand, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup, SteerResult,
+    LoggedCommand, PermissionOutcome, PromptSpeed, ReadyInfo, ResumeOutcome, SessionSetup,
+    SteerResult,
 };
 use crate::jsonrpc::{self, Incoming, RpcError, RpcOut};
 use futures::future::BoxFuture;
@@ -112,6 +113,8 @@ struct PlanReview {
     turn_id: String,
     usage: Option<TokenUsage>,
     edited: Option<String>,
+    /// How fast its turn may run: an approved plan is carried out at the same.
+    rule: PromptSpeed,
 }
 
 struct ActiveTurn {
@@ -120,6 +123,13 @@ struct ActiveTurn {
     native_id: Option<String>,
     interrupt: bool,
     usage: Option<TokenUsage>,
+    model: String,
+    /// How fast it may run, as whoever sent it.
+    rule: PromptSpeed,
+    /// The speed this turn was sent with, until Codex says the thread has it.
+    asked_tier: Option<String>,
+    /// The speed last passed on for it.
+    speed: Option<String>,
 }
 struct Callback {
     id: Value,
@@ -160,6 +170,15 @@ struct Session {
     cursors: BTreeSet<String>,
     model: String,
     effort: Option<String>,
+    /// The speed chosen for this chat, kept while a model without it is chosen.
+    speed: Option<String>,
+    /// The speed Codex says the thread has (its answer to opening, `thread/settings/updated`).
+    reported_tier: Option<String>,
+    /// The one it had before a turn named a tier, by the person's own Codex settings. It is what
+    /// the chat is set to while nothing was chosen in Ghost.
+    own_tier: Option<String>,
+    /// A turn named a tier.
+    moved_tier: bool,
     workflow: String,
     collaboration_modes: BTreeSet<String>,
     /// Its MCP servers states as it reported them starting (`mcpServer/startupStatus/updated`).
@@ -303,14 +322,42 @@ impl Session {
         ));
     }
     fn options(&mut self) {
-        let mut options = options::options(&self.models, &self.model, self.effort.as_deref());
-        if !self.asks_only()
-            && self.collaboration_modes.contains("plan")
-            && self.collaboration_modes.contains("default")
+        let mut options = options::options(
+            &self.models,
+            &self.model,
+            options::Chosen {
+                effort: self.effort.as_deref(),
+                speed: self.speed.as_deref(),
+                own_tier: self.own_tier.as_deref(),
+            },
+        );
+        if !self.asks_only() && self.collaboration_modes.contains("plan") && self.collaboration_modes.contains("default")
         {
             options.push(crate::controls::workflow(&self.workflow));
         }
         self.outbox.push_back(DriverEvent::Options(options));
+    }
+    /// Passes on the speed Codex says the open turn runs at. A turn sent with another speed than
+    /// the thread had waits for Codex to say that the thread has it.
+    fn turn_speed(&mut self) {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        if let Some(asked) = &active.asked_tier {
+            if !speed::same(Some(asked), self.reported_tier.as_deref()) {
+                return;
+            }
+            active.asked_tier = None;
+        }
+        let speed = speed::faster(&self.models, &active.model, self.reported_tier.as_deref());
+        if speed == active.speed {
+            return;
+        }
+        active.speed.clone_from(&speed);
+        self.outbox.push_back(DriverEvent::TurnSpeed {
+            turn_id: active.aura_id.clone(),
+            speed,
+        });
     }
     fn run_state(&mut self, idle: bool) {
         self.idle = idle;
@@ -799,6 +846,8 @@ impl Session {
                         Some(ConfigValue::Choice { .. }) => None,
                         _ => open.reasoning_effort,
                     };
+                    self.own_tier.clone_from(&open.service_tier);
+                    self.reported_tier = open.service_tier;
                     if asks_only && self.setup.resume.is_some() {
                         let params = super::asker::unplaced(self.thread.as_deref());
                         self.request("thread/settings/update", params, Purpose::Unplaced);
@@ -895,6 +944,7 @@ impl Session {
                         if active.interrupt {
                             self.interrupt();
                         }
+                        self.turn_speed();
                         if reply.turn.status != wire::TurnStatus::InProgress {
                             self.completed(reply.turn);
                         }
@@ -1010,6 +1060,22 @@ impl Session {
                 }
             }
             "thread/closed" => self.fail(error(ErrorKind::AgentExited, "Codex closed the thread.")),
+            // What the thread has from now on, sent when a turn changed it.
+            "thread/settings/updated" => {
+                let Some(settings) = params["threadSettings"].as_object() else {
+                    return;
+                };
+                let tier = settings
+                    .get("serviceTier")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if !self.moved_tier && tier != self.own_tier {
+                    self.own_tier.clone_from(&tier);
+                    self.options();
+                }
+                self.reported_tier = tier;
+                self.turn_speed();
+            }
             "turn/started" => {
                 if let Ok(turn) = serde_json::from_value::<wire::Turn>(params["turn"].clone()) {
                     if turn.id.is_empty() {
@@ -1127,6 +1193,7 @@ impl Session {
                     turn_id: active.aura_id,
                     usage: active.usage,
                     edited: None,
+                    rule: active.rule,
                 });
                 self.translator.finish_turn();
                 self.refresh_limits();
@@ -1418,6 +1485,7 @@ impl Session {
                 },
                 vec![ghost_protocol::PromptPart::Text { text }],
                 review.request_id,
+                review.rule,
             );
         } else {
             self.outbox.push_back(DriverEvent::TurnEnded {
@@ -1538,10 +1606,10 @@ impl Session {
                     };
                 self.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":native_turn,"clientUserMessageId":message_id,"input":input}), Purpose::Steer { native_turn, reply });
             }
-            DriverCommand::Prompt { turn, parts } => {
+            DriverCommand::Prompt { turn, parts, speed } => {
                 self.proof.spend();
                 let client_id = turn.turn_id.clone();
-                self.prompt(turn, parts, client_id);
+                self.prompt(turn, parts, client_id, speed);
             }
             DriverCommand::Interrupt => {
                 while let Some(command) = self.held.pop_front() {
@@ -1673,6 +1741,8 @@ impl Session {
                     if option_id == "model" {
                         self.model = choice.clone();
                         self.effort = None;
+                    } else if option_id == speed::SPEED {
+                        self.speed = Some(choice.clone());
                     } else {
                         self.effort = (choice != "default").then(|| choice.clone());
                     }
@@ -1705,6 +1775,7 @@ impl Session {
         turn: crate::driver::TurnRef,
         parts: Vec<ghost_protocol::PromptPart>,
         client_id: String,
+        rule: PromptSpeed,
     ) {
         if self.active.is_some()
             || self.review.is_some()
@@ -1744,12 +1815,30 @@ impl Session {
         if self.asks_only() {
             params["environments"] = super::asker::nowhere();
         }
+        let tier = speed::for_turn(
+            &self.models,
+            &self.model,
+            speed::Tiers {
+                chosen: self.speed.as_deref(),
+                own: self.own_tier.as_deref(),
+                moved: self.moved_tier,
+            },
+            &rule,
+        );
+        if let Some(tier) = &tier {
+            params["serviceTier"] = json!(tier);
+            self.moved_tier = true;
+        }
         self.active = Some(ActiveTurn {
             proposal: None,
             aura_id: turn.turn_id.clone(),
             native_id: None,
             interrupt: false,
             usage: None,
+            model: self.model.clone(),
+            rule,
+            asked_tier: tier,
+            speed: None,
         });
         self.run_state(false);
         if self.collaboration_modes.contains("plan") && self.collaboration_modes.contains("default")
@@ -2009,6 +2098,10 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let init_deadline =
         Instant::now() + setup.timings.open_ceiling.min(setup.launch.startup_timeout);
     let proof = super::asker::Proof::of(setup.native_start.no_tools);
+    let speed = match setup.desired.get(speed::SPEED) {
+        Some(ConfigValue::Choice { value }) => Some(value.clone()),
+        _ => None,
+    };
     let mut s = Session {
         rpc: RpcOut::new(process.io.stdin, false),
         log: process.log,
@@ -2035,6 +2128,10 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         cursors: BTreeSet::new(),
         model: String::new(),
         effort: None,
+        speed,
+        reported_tier: None,
+        own_tier: None,
+        moved_tier: false,
         workflow: "execute".into(),
         collaboration_modes: BTreeSet::new(),
         mcp_states: Vec::new(),

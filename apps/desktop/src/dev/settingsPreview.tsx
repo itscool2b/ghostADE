@@ -103,15 +103,19 @@ const setup: SetupApi = {
       if (general.default_agent !== action.agent_id) {
         general.default_model = null;
         general.default_effort = null;
+        general.default_speed = null;
       }
       general.default_agent = action.agent_id;
     }
     if (action.type === "default_model") {
-      if (general.default_model !== action.model) general.default_effort = null;
+      if (general.default_model !== action.model) {
+        general.default_effort = null;
+        general.default_speed = null;
+      }
       general.default_model = action.model;
     }
+    if (action.type === "default_speed") general.default_speed = action.speed;
     if (action.type === "default_effort") general.default_effort = action.effort;
-    if (action.type === "default_autonomy") general.default_autonomy = action.value;
     if (action.type === "auto_archive_days") general.auto_archive_days = action.days;
     if (action.type === "auto_delete_days") general.auto_delete_days = action.days;
     if (action.type === "automatic_checkpoints") general.automatic_checkpoints = action.enabled;
@@ -132,9 +136,12 @@ const setup: SetupApi = {
     if (action.type === "automatic_updates") general.automatic_updates = action.enabled;
     if (action.type === "coordinated_projects") general.coordinated_projects = action.enabled;
     if (action.type === "speech_voice") general.speech_voice = action.voice;
-    // Software Factory's rules and router, and continuing on another account, as the window
-    // shows them (Rust checks them the same way: onboarding.rs).
+    // Access, the place of chats without a folder, Software Factory's rules and router, and
+    // continuing on another account, as the window shows them (Rust checks them the same way:
+    // onboarding.rs).
     if (
+      action.type === "default_autonomy" ||
+      action.type === "loose_chats_folder" ||
       action.type === "continue_on_another_account" ||
       action.type === "factory_mode" ||
       action.type === "factory_route" ||
@@ -326,6 +333,10 @@ function agentsFixture() {
     demo,
   ];
   const transport = new FakeTransport({
+    pickFolder: async () => {
+      if (search.has("nopicker")) throw new Error("The folder picker could not be shown.");
+      return "D:\\Work\\Scratch";
+    },
     agentsList: async () => listed,
     agentsRefresh: async () => listed,
     agentSetConnection: async () => listed,

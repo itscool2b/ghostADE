@@ -273,7 +273,7 @@ impl SessionManager {
                         organization
                             .projects
                             .iter()
-                            .find(|project| project.id == entry.project_id)
+                            .find(|project| project.id == entry.project_id && !project.loose)
                             .map(|project| project.name.clone())
                     })
                 });

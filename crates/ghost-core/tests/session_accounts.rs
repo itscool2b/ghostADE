@@ -784,6 +784,8 @@ async fn a_limit_of_the_models_own_week_names_the_model() {
             }],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let (first, _) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),

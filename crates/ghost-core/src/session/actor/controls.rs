@@ -28,7 +28,7 @@ fn legacy(value: Autonomy) -> (&'static str, &'static str) {
     }
 }
 /// The level a `legacy:` access value names.
-fn legacy_level(value: &str) -> Option<Autonomy> {
+pub(super) fn legacy_level(value: &str) -> Option<Autonomy> {
     [Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
         .into_iter()
         .find(|level| legacy(*level).0 == value)
@@ -112,6 +112,132 @@ fn offered_as(option: &ConfigOption, current: &str) -> Option<ConfigOption> {
             ..option.clone()
         })
 }
+/// The access levels New chat offers for a connection: the ones it last reported, or before it ever
+/// ran here, the ones its driver has.
+pub(super) fn connection_levels(
+    spec: Option<&AgentSpec>,
+    catalog: Option<&Catalog>,
+) -> Vec<Autonomy> {
+    catalog
+        .map(|catalog| catalog.autonomy_levels.clone())
+        .filter(|levels| !levels.is_empty())
+        .or_else(|| spec.map(|spec| ghost_drivers::controls::access_levels(spec.kind, spec.id)))
+        .unwrap_or_default()
+}
+
+/// What the access and the working mode of a chat are read from.
+pub(super) struct Reading<'a> {
+    /// The agent runs, and its own lists decide.
+    pub live: bool,
+    pub options: &'a [ConfigOption],
+    /// While the agent is not running (a chat loaded at launch, a new chat, one that is still
+    /// starting), the controls its connection last listed stand in for its own, showing what the
+    /// next start asks for rather than what an earlier process ran with.
+    pub catalog: Option<&'a Catalog>,
+    pub chosen: &'a SessionControlPreferences,
+    pub autonomy: &'a AutonomyState,
+    pub level: Autonomy,
+    pub levels: &'a [Autonomy],
+    pub pending: Option<&'a (String, ConfigValue)>,
+}
+impl Reading<'_> {
+    /// Control `id` as the agent last listed it in this run, else as its connection did.
+    fn last(&self, id: &str) -> Option<&ConfigOption> {
+        self.options
+            .iter()
+            .find(|option| option.id == id)
+            .or_else(|| self.catalog.and_then(|catalog| catalog.control(id)))
+    }
+
+    pub(super) fn controls(&self) -> SessionControls {
+        let mut access = descriptor(self.options, ACCESS, self.chosen.access.clone());
+        if !self.live
+            && let Some(requested) = self.chosen.access.as_deref()
+            && let Some(option) = self
+                .last(ACCESS)
+                .and_then(|option| offered_as(option, requested))
+        {
+            access = descriptor(&[option], ACCESS, Some(requested.to_owned()));
+        }
+        if access.choices.is_empty() {
+            access.requested = self
+                .chosen
+                .access
+                .clone()
+                .or_else(|| Some(legacy(self.level).0.into()));
+            access.effective = if self
+                .autonomy
+                .note
+                .as_ref()
+                .is_some_and(|s| s.contains("refused"))
+            {
+                None
+            } else {
+                Some(legacy(self.autonomy.requested).0.into())
+            };
+            if self.chosen.access.is_some() {
+                access.effective = None;
+            }
+            access.choices = self
+                .levels
+                .iter()
+                .map(|v| {
+                    let (id, name) = legacy(*v);
+                    SessionControlChoice {
+                        value: id.into(),
+                        name: name.into(),
+                        description: Some(
+                            match v {
+                                Autonomy::FullAuto => "Never asks. The agent's own limits apply.",
+                                Autonomy::AutoEdit => "Edits without asking; asks for the rest.",
+                                Autonomy::Ask => "Asks before it changes files or runs commands.",
+                            }
+                            .into(),
+                        ),
+                        legacy_autonomy: Some(*v),
+                    }
+                })
+                .collect();
+        }
+        access.native_mode = self.autonomy.native_mode.clone();
+        access.note = access.note.or_else(|| self.autonomy.note.clone());
+        let mut workflow = descriptor(self.options, WORKFLOW, self.chosen.workflow.clone());
+        if !self.live
+            && let Some(requested) = self
+                .chosen
+                .workflow
+                .as_deref()
+                .or_else(|| workflow.choices.is_empty().then_some("execute"))
+            && let Some(option) = self
+                .last(WORKFLOW)
+                .and_then(|option| offered_as(option, requested))
+        {
+            workflow = descriptor(&[option], WORKFLOW, self.chosen.workflow.clone());
+        }
+        // A change on its way shows as pending where the choices name it: a level chosen from the
+        // ones shown before the agent's own lists names none of them, and they show it once applied.
+        if let Some((id, value)) = self.pending {
+            let target = if id == ACCESS {
+                &mut access
+            } else {
+                &mut workflow
+            };
+            let value = choice_value(value);
+            if value
+                .as_ref()
+                .is_some_and(|value| target.choices.iter().any(|choice| &choice.value == value))
+            {
+                target.pending = value;
+                target.requested = target.pending.clone();
+            }
+        }
+        SessionControls {
+            version: 1,
+            access,
+            workflow,
+        }
+    }
+}
 impl ChatActor {
     /// The access levels this chat can ask for: the running agent's, else the ones its saved
     /// session or its connection last reported (a chat loaded at launch has not started yet).
@@ -146,110 +272,20 @@ impl ChatActor {
         on_full_access(&self.control_lists())
     }
 
-    /// Control `id` as the agent last listed it in this run, else as its connection did.
-    fn last_control<'a>(
-        &'a self,
-        catalog: Option<&'a Catalog>,
-        id: &str,
-    ) -> Option<&'a ConfigOption> {
-        self.options
-            .iter()
-            .find(|option| option.id == id)
-            .or_else(|| catalog.and_then(|catalog| catalog.control(id)))
-    }
-
     pub(super) fn control_lists(&self) -> SessionControls {
         let live = self.options_live();
-        // While the agent is not running (a chat loaded at launch, a new chat still starting),
-        // the controls it or its connection last listed stand in for its own, showing what the
-        // next start asks for rather than what an earlier process ran with.
         let catalog = if live { None } else { self.catalog() };
-        let mut access = descriptor(&self.options, ACCESS, self.controls.access.clone());
-        if !live
-            && let Some(requested) = self.controls.access.as_deref()
-            && let Some(option) = self
-                .last_control(catalog.as_ref(), ACCESS)
-                .and_then(|option| offered_as(option, requested))
-        {
-            access = descriptor(&[option], ACCESS, Some(requested.to_owned()));
+        Reading {
+            live,
+            options: &self.options,
+            catalog: catalog.as_ref(),
+            chosen: &self.controls,
+            autonomy: &self.autonomy_state,
+            level: self.autonomy,
+            levels: &self.known_levels(),
+            pending: self.control_pending.as_ref(),
         }
-        if access.choices.is_empty() {
-            access.requested = self
-                .controls
-                .access
-                .clone()
-                .or_else(|| Some(legacy(self.autonomy).0.into()));
-            access.effective = if self
-                .autonomy_state
-                .note
-                .as_ref()
-                .is_some_and(|s| s.contains("refused"))
-            {
-                None
-            } else {
-                Some(legacy(self.autonomy_state.requested).0.into())
-            };
-            if self.controls.access.is_some() {
-                access.effective = None;
-            }
-            access.choices = self
-                .known_levels()
-                .iter()
-                .map(|v| {
-                    let (id, name) = legacy(*v);
-                    SessionControlChoice {
-                        value: id.into(),
-                        name: name.into(),
-                        description: Some(
-                            match v {
-                                Autonomy::FullAuto => "Never asks. The agent's own limits apply.",
-                                Autonomy::AutoEdit => "Edits without asking; asks for the rest.",
-                                Autonomy::Ask => "Asks before it changes files or runs commands.",
-                            }
-                            .into(),
-                        ),
-                        legacy_autonomy: Some(*v),
-                    }
-                })
-                .collect();
-        }
-        access.native_mode = self.autonomy_state.native_mode.clone();
-        access.note = access.note.or_else(|| self.autonomy_state.note.clone());
-        let mut workflow = descriptor(&self.options, WORKFLOW, self.controls.workflow.clone());
-        if !live
-            && let Some(requested) = self
-                .controls
-                .workflow
-                .as_deref()
-                .or_else(|| workflow.choices.is_empty().then_some("execute"))
-            && let Some(option) = self
-                .last_control(catalog.as_ref(), WORKFLOW)
-                .and_then(|option| offered_as(option, requested))
-        {
-            workflow = descriptor(&[option], WORKFLOW, self.controls.workflow.clone());
-        }
-        // A change on its way shows as pending where the choices name it: a level chosen from the
-        // ones shown before the agent's own lists names none of them, and they show it once applied.
-        if let Some((id, value)) = &self.control_pending {
-            let target = if id == ACCESS {
-                &mut access
-            } else {
-                &mut workflow
-            };
-            let value = choice_value(value);
-            if value
-                .as_ref()
-                .is_some_and(|value| target.choices.iter().any(|choice| &choice.value == value))
-            {
-                target.pending = value;
-                target.requested = target.pending.clone();
-            }
-        }
-        SessionControls {
-            version: 1,
-            access,
-            workflow,
-        }
+        .controls()
     }
     pub(super) fn native_desired(&self) -> BTreeMap<String, ConfigValue> {
         let mut desired = self.desired.clone();
@@ -423,9 +459,10 @@ impl ChatActor {
         let _ = reply.send(Ok(self.lists()));
     }
 
-    /// Saves the chat's native control choices with its session, when it has one yet.
+    /// Saves the chat's native control choices with its session, or with the chat until it has one.
     fn persist_controls(&mut self) {
         let Some(session) = &mut self.agent_session else {
+            self.keep_start();
             return;
         };
         let controls_json = serde_json::to_string(&self.controls).ok();

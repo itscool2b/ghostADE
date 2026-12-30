@@ -15,6 +15,8 @@ pub(crate) use tests::{
     setup as test_setup,
 };
 
+pub(crate) use session::{native_controls, offered_speed};
+
 use crate::driver::{AgentDriver, DriverContext, DriverExit};
 use futures::{FutureExt, future::BoxFuture};
 

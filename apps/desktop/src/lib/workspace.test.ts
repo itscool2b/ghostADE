@@ -54,6 +54,16 @@ describe("workspace operations", () => {
     expect(store.getSnapshot().createdProjectId).toBe("new");
   });
 
+  it("shows a chat's folder that became a project as one just made", async () => {
+    const store = new WorkspaceStore({
+      snapshot: async () => snapshotOf("made"),
+    } as unknown as WorkspaceApi);
+    await store.refresh();
+    expect(store.getSnapshot().createdProjectId).toBeNull();
+    await store.perform(async () => store.reveal("made"));
+    expect(store.getSnapshot().createdProjectId).toBe("made");
+  });
+
   it("shows the workspace kept from the last launch until the first read answers", async () => {
     const read = deferred<WorkspaceSnapshot>();
     const store = new WorkspaceStore({ snapshot: () => read.promise } as unknown as WorkspaceApi);
