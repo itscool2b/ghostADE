@@ -4,9 +4,10 @@ import { readdir, readFile } from "node:fs/promises";
 const folder = new URL("../build/", import.meta.url);
 
 /** The modules `pnpm run worker:build` made, for Miniflare. */
-export async function built() {
+export async function built(entry) {
   const letters = (await readdir(folder)).filter((name) => name.endsWith(".woff2"));
   return [
+    ...(entry ? [{ type: "ESModule", path: "entry.js", contents: entry }] : []),
     {
       type: "ESModule",
       path: "index.js",

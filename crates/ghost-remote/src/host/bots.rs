@@ -165,6 +165,7 @@ fn spent(limit: u32, minute: u16) -> String {
 
 /// How a call came by its link. By default it is Ghost's own, which does for the link what its
 /// owner set up.
+#[derive(Clone)]
 pub(super) struct Came {
     /// Who makes the call: it may narrow what the link may do ([`command::reach`]).
     pub from: Caller,
@@ -346,7 +347,7 @@ pub(super) fn fence_for(
 ) -> Arc<Fence> {
     let sender = lock(&shared.registry).sender_of(bot);
     let gate = linked(shared, scope, bot, limited, came);
-    Fence::new(backend.clone(), gate, sender)
+    Fence::new(crate::bot::for_links(backend), gate, sender)
 }
 
 /// Why a link that proved itself may not go on, by how it stands; none when it may. `command`: it

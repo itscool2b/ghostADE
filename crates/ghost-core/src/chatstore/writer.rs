@@ -333,6 +333,10 @@ pub(crate) enum Request {
         command: super::folder_resolution::Command,
         reply: oneshot::Sender<Result<super::folder_resolution::Reply, StoreError>>,
     },
+    SavedPrompts {
+        command: super::saved_prompts::PromptCommand,
+        reply: oneshot::Sender<Result<Vec<super::saved_prompts::SavedPrompt>, StoreError>>,
+    },
     AgentCatalogs {
         command: super::agent_catalogs::Command,
         reply: oneshot::Sender<Result<Option<String>, StoreError>>,
@@ -758,6 +762,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::SetupAttempt { .. }) => 2048,
         Work::Request(Request::ReadSetupAttempt { .. }) => 1024,
         Work::Request(Request::FolderResolution { command, .. }) => command.bytes(),
+        Work::Request(Request::SavedPrompts { command, .. }) => command.bytes(),
         Work::Request(Request::AgentCatalogs { command, .. }) => command.bytes(),
         Work::Request(Request::WorkspaceRemoval { command, .. }) => command.bytes(),
         Work::Request(Request::Steering { command, .. }) => command.bytes(),
@@ -1060,6 +1065,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::SetupAttempt { .. }) => "worktree setup attempt",
         Work::Request(Request::ReadSetupAttempt { .. }) => "read worktree setup attempt",
         Work::Request(Request::FolderResolution { .. }) => "folder resolution",
+        Work::Request(Request::SavedPrompts { .. }) => "saved prompts",
         Work::Request(Request::AgentCatalogs { .. }) => "agent catalogs",
         Work::Request(Request::WorkspaceRemoval { .. }) => "workspace removal",
         Work::Request(Request::Steering { .. }) => "steering",
@@ -1822,6 +1828,17 @@ impl Writer {
                     self.write_tx(|conn| {
                         super::folder_resolution::execute(conn, &device, now, command)
                     })
+                };
+                let _ = reply.send(result);
+            }
+            Request::SavedPrompts { command, reply } => {
+                let now = now_millis();
+                let result = if !command.writes() {
+                    self.read(|conn| super::saved_prompts::execute(conn, now, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::saved_prompts::execute(conn, now, command))
                 };
                 let _ = reply.send(result);
             }

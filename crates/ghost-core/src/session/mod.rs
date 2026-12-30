@@ -705,6 +705,24 @@ impl SessionManager {
         }
     }
 
+    /// Saved text belongs to this profile and cannot grant access to a chat by itself.
+    pub async fn saved_prompts(
+        &self,
+        command: crate::chatstore::saved_prompts::PromptCommand,
+    ) -> Result<Vec<crate::chatstore::saved_prompts::SavedPrompt>, SessionError> {
+        command
+            .check()
+            .map_err(|message| SessionError::Organization(message.to_owned()))?;
+        if let crate::chatstore::saved_prompts::PromptCommand::Save { choices, .. } = &command {
+            actor::check_choices(choices)?;
+        }
+        self.deps()
+            .store
+            .saved_prompts(command)
+            .await
+            .map_err(|error| storage_error(&error))
+    }
+
     fn deps(&self) -> &ManagerDeps {
         &self.inner.shared.deps
     }

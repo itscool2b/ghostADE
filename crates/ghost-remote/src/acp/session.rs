@@ -833,7 +833,8 @@ impl Session {
 
     async fn set(&mut self, id: &str, value: &Value) -> Result<Value, RpcError> {
         let what = options::noted(&self.chat, id, value);
-        let action = match self.offer(true).await {
+        // The reply itself carries the changed options. Do not first announce the old ones.
+        let action = match self.offer(false).await {
             Ok(options) => options::change(&options, &self.chat, id, value)?,
             Err(error) => {
                 self.note("set", what, Some(&error));
@@ -1028,6 +1029,9 @@ fn stuck(info: &SessionInfo) -> Option<(&'static str, bool)> {
     Some(match info.queue_wait.as_ref()? {
         QueueWait::Held { after } => (
             match after {
+                HoldCause::Unconfirmed => {
+                    "Ghost could not confirm delivery. Check the message in Ghost first."
+                }
                 HoldCause::Bot => "The bot paused this queue. Resume it in Ghost first.",
                 HoldCause::Restart => {
                     "This message was not sent: earlier ones wait in the chat since Ghost started again. Send or discard them in Ghost first."

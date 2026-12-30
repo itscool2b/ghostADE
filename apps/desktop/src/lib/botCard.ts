@@ -372,17 +372,16 @@ type Standing = Pick<AccountStanding, "available" | "signed_in"> | null;
 export function missingFirst(
   status: Pick<RemoteStatus, "enabled" | "devices" | "bots" | "automations" | "plan">,
   standing: Standing,
-  kind: string,
+  _kind: string,
   here = false,
 ): Missing | null {
+  if (here) return null;
   const accounts = standing?.available === true;
-  if (accounts && !standing.signed_in && !here) return "account";
+  if (accounts && !standing.signed_in) return "account";
   const added = status.devices.length + status.bots.length + status.automations.length;
   if (!status.enabled && added > 0) return "remote-access";
   const { plan } = status;
-  // One that takes the place of another needs no place of its own.
-  if (accounts && plan?.settled === true && plan.used >= plan.limit)
-    return linkedBefore(kind, status.bots) ? null : "room";
+  if (accounts && plan?.settled && plan.no_room) return "room";
   return null;
 }
 

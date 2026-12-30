@@ -11,6 +11,7 @@ import type {
 } from "../../bindings";
 import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
+import { chatImports } from "../../lib/chatImport";
 import { chatInterfaces } from "../../lib/chatInterface";
 import { useResolvedAppearance } from "../../lib/hooks";
 import { useModelChoices, useSpeedChoices } from "../../lib/modelChoices";
@@ -19,6 +20,7 @@ import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
 import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
+import { ImportDialog } from "../import/ImportDialog";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
@@ -518,6 +520,7 @@ export function ChatsPage({
 }) {
   const general = prefs.shown?.general ?? DEFAULT_GENERAL;
   const disabled = !prefs.saved;
+  const [importing, setImporting] = useState(false);
   const [deleteDays, reviewDelete] = useState<number | null>(null);
   const [installed, setInstalled] = useState<readonly ProjectEditor[] | null>(null);
   // New chats' interface is this device's choice (lib/chatInterface.ts), not a saved preference.
@@ -654,6 +657,20 @@ export function ChatsPage({
       >
         <Card>
           <Row
+            title="Import chats"
+            detail="Choose conversations your agents saved on this computer."
+          >
+            <button
+              type="button"
+              className="g-button g-button-outline g-button-28"
+              disabled={disabled}
+              data-testid="settings-import-chats"
+              onClick={() => setImporting(true)}
+            >
+              Choose chats
+            </button>
+          </Row>
+          <Row
             title="Auto-archive"
             detail="Move inactive chats to Archived. Restore them from the sidebar."
           >
@@ -702,6 +719,7 @@ export function ChatsPage({
           </Row>
         </Card>
       </Section>
+      {importing ? <ImportDialog store={chatImports} onClose={() => setImporting(false)} /> : null}
       {deleteDays !== null ? (
         <Modal title="Delete old chats automatically?" onClose={() => reviewDelete(null)}>
           <p>

@@ -422,11 +422,7 @@ pub trait Backend: Send + Sync + 'static {
         attachments: Vec<String>,
         _sender: &'a PromptSender,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        if attachments.is_empty() {
-            self.send(chat_id, text)
-        } else {
-            self.send_input(chat_id, text, attachments)
-        }
+        self.send_unattended(chat_id, text, attachments, None)
     }
     /// Stops what `senders` (links, by id) started and what of theirs still waits: a turn one of
     /// their messages began is interrupted, and their messages that wait in a queue are taken off
@@ -504,6 +500,48 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    /// Identifies the program using Ghost's command socket. An unidentified caller receives no extra rights.
+    fn command_caller(
+        &self,
+        _local: std::net::SocketAddrV4,
+        _peer: std::net::SocketAddrV4,
+    ) -> BoxFuture<'_, crate::bot::Caller> {
+        Box::pin(async { crate::bot::Caller::Unknown })
+    }
+    /// A linked bot's command. Only its fence supplies a sender, never a tool argument.
+    fn bot_control<'a>(
+        &'a self,
+        _chat: &'a str,
+        _op: crate::bot::control::Operation,
+        _sender: Option<&'a PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot perform that chat operation.",
+            ))
+        })
+    }
+    fn find_code<'a>(
+        &'a self,
+        _project: &'a str,
+        _query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot search code.",
+            ))
+        })
+    }
+    fn stop_own(&self) -> BoxFuture<'_, Result<Vec<String>, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "Stopping work requires a bot link.",
+            ))
+        })
+    }
     fn command_open(&self, _folder: Option<String>) -> Result<(), BackendError> {
         Err(BackendError::new(
             "unavailable",
@@ -520,7 +558,21 @@ pub trait Backend: Send + Sync + 'static {
         text: String,
         attachments: Vec<String>,
         speed: Option<ConfigValue>,
-    ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        if speed.is_some() {
+            return Box::pin(async {
+                Err(BackendError::new(
+                    "unavailable",
+                    "This connection cannot choose a speed.",
+                ))
+            });
+        }
+        if attachments.is_empty() {
+            self.send(chat_id, text)
+        } else {
+            self.send_input(chat_id, text, attachments)
+        }
+    }
     /// Sets a speed by its wire value, only from this agent's current list.
     fn set_speed<'a>(
         &'a self,

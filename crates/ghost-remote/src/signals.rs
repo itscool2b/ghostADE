@@ -445,7 +445,7 @@ pub fn counted(counts: &BTreeMap<String, u32>) -> String {
     let times = |n: u32| match n {
         1 => "once".to_owned(),
         2 => "twice".to_owned(),
-        n => format!("{n} times"),
+        n => format!("{} times", crate::command::grouped(n as usize)),
     };
     let mut chats = Vec::new();
     let mut rest = Vec::new();
@@ -663,7 +663,13 @@ impl Boxes {
         let mut waiting = self.signals(Command::Waiting { bot: bot.into() }).await?;
         // A summary row is written last, but replaces the oldest unread rows.
         // Keep it first when folding or counting again. Since still uses the real cursor.
-        waiting.sort_by_key(|signal| !signal.mark.starts_with("fold:"));
+        waiting.sort_by(|a, b| {
+            let key = |s: &Signal| (!s.mark.starts_with("fold:"), s.at);
+            key(a)
+                .cmp(&key(b))
+                .then_with(|| a.chat.cmp(&b.chat))
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(waiting)
     }
 

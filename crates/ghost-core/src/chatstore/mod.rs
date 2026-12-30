@@ -63,6 +63,7 @@ pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod rules;
 pub(crate) mod schedules;
+pub mod saved_prompts;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod side_chat;
@@ -425,6 +426,21 @@ impl ChatStore {
         )
         .await
     }
+    pub(crate) async fn saved_prompts(
+        &self,
+        command: saved_prompts::PromptCommand,
+    ) -> Result<Vec<saved_prompts::SavedPrompt>, StoreError> {
+        let (writes, bytes) = (command.writes(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(
+            writes,
+            bytes,
+            Request::SavedPrompts { command, reply },
+            answer,
+        )
+        .await
+    }
+
     /// The agents' model catalogs, saved as one device-only setting of this profile.
     pub(crate) async fn agent_catalogs(
         &self,

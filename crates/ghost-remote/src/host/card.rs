@@ -309,7 +309,7 @@ impl Serving {
             // What was said is said again after a while, unless it is heard.
             self.shared.card.nudge();
         }
-        if up == self.asked {
+        if up == self.asked_bot {
             return;
         }
         if let Ok(json) = serde_json::to_string(&Event::BotAsk { asked: up.as_ref() }) {
@@ -327,7 +327,7 @@ impl Serving {
                 }
             }
         }
-        self.asked = up;
+        self.asked_bot = up;
     }
 }
 

@@ -482,6 +482,7 @@ fn started(turn: &str, prompt: &str, origin: Option<PromptOrigin>) -> GhostEvent
 fn ended(turn: &str, stop_reason: StopReason) -> GhostEvent {
     GhostEvent::TurnEnded {
         turn_id: turn.into(),
+        speed: None,
         stop_reason,
         usage: None,
         duration_ms: None,
@@ -515,6 +516,7 @@ fn error_event(kind: ErrorKind, message: &str) -> GhostEvent {
 fn prompt_is(prompt: &str, state: PromptState, held: Option<bool>) -> GhostEvent {
     GhostEvent::PromptLifecycle {
         prompt_id: prompt.into(),
+        place: None,
         state,
         preview: None,
         held,
@@ -701,7 +703,6 @@ struct Program {
     taken_back: Vec<Value>,
     serving: tokio::task::JoinHandle<()>,
     link: Arc<Way>,
-    app: Arc<App>,
 }
 
 impl Program {
@@ -722,7 +723,6 @@ impl Program {
             taken_back: Vec::new(),
             serving: tokio::spawn(serve(BufReader::new(their_read), their_write, by, start)),
             link,
-            app: app.clone(),
         }
     }
 
@@ -961,6 +961,7 @@ fn options(access: &str) -> ChatOptions {
         values.iter().map(choice).collect()
     };
     ChatOptions {
+        speed: None,
         models: choices(&["small", "large"]),
         model: Some("small".into()),
         thinking: vec![],
@@ -1906,6 +1907,8 @@ async fn a_session_nobody_uses_lets_go_of_the_chat_and_misses_nothing() {
     app.happens("c1", says("On it."));
     let status = ChatStatusUpdate {
         chat_id: "c1".into(),
+        snoozed: None,
+        goes_on_at: None,
         status: SessionStatus::Running,
         needs_attention: false,
         title: None,

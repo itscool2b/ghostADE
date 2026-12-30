@@ -33,6 +33,19 @@ pub async fn chat_export_markdown(
     state: State<'_, AppState>,
     chat_id: String,
 ) -> Result<Option<String>, AppError> {
+    export_markdown(webview, state, Source::Chat(chat_id)).await
+}
+
+pub(crate) enum Source {
+    Chat(String),
+    Prompt(String),
+}
+
+pub(crate) async fn export_markdown(
+    webview: Webview,
+    state: State<'_, AppState>,
+    source: Source,
+) -> Result<Option<String>, AppError> {
     let page = state.pages.for_view(webview.label());
     if state.quit.is_quitting() || !page.is_current() {
         return Err(AppError::new(
@@ -51,17 +64,38 @@ pub async fn chat_export_markdown(
     // Cancellation of IPC cannot release profile admission while publication is still running.
     tokio::spawn(async move {
         let _lease = lease;
-        let markdown = runtime
-            .store
-            .export_markdown(&chat_id)
-            .await
-            .map_err(|error| AppError::new(AppErrorCode::StorageUnavailable, error.to_string()))?;
+        let (name, title, markdown) = match source {
+            Source::Chat(id) => (
+                "ghost-chat.md",
+                "Export saved chat as Markdown",
+                runtime.store.export_markdown(&id).await.map_err(|error| {
+                    AppError::new(AppErrorCode::StorageUnavailable, error.to_string())
+                })?,
+            ),
+            Source::Prompt(id) => {
+                use ghost_core::chatstore::saved_prompts::PromptCommand;
+                let prompt = _lease
+                    .saved_prompts(PromptCommand::List {
+                        project_id: None,
+                        all: true,
+                    })
+                    .await?
+                    .into_iter()
+                    .find(|prompt| prompt.id == id)
+                    .ok_or_else(|| AppError::invalid_argument("This prompt was deleted."))?;
+                (
+                    "ghost-prompt.md",
+                    "Export saved prompt as Markdown",
+                    format!("# {}\n\n{}", prompt.name, prompt.text),
+                )
+            }
+        };
         let (tx, rx) = tokio::sync::oneshot::channel();
         let mut dialog = app
             .dialog()
             .file()
-            .set_title("Export saved chat as Markdown")
-            .set_file_name("ghost-chat.md")
+            .set_title(title)
+            .set_file_name(name)
             .add_filter("Markdown", &["md"])
             .set_can_create_directories(true);
         if let Some(window) = app.get_webview_window(window::MAIN_WINDOW) {

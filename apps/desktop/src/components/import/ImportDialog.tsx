@@ -1,4 +1,5 @@
-import { AgentMark, getBrand } from "@ghost/ui/graphite";
+import { getBrand } from "@ghost/ui";
+import { AgentMark } from "@ghost/ui/graphite";
 import { ChevronRight } from "lucide-react";
 import {
   type ReactNode,
@@ -347,6 +348,7 @@ function Choosing({
   readonly onStop: () => void;
 }) {
   const { folders, ask, closed } = found;
+  const allId = useId();
   const here = folders.filter((folder) => folder.place === "here");
   const away = folders.filter((folder) => folder.place !== "here");
   const notes = leftOut(found);
@@ -381,8 +383,9 @@ function Choosing({
         <div className="import-found">
           <div className="import-head">
             {here.length > 1 ? (
-              <label>
+              <label htmlFor={allId}>
                 <Tick
+                  id={allId}
                   taken={takenIn(choices, here)}
                   of={chatsIn(here)}
                   onChange={(all) => onChoose(withFolders(choices, here, all))}
@@ -466,11 +469,13 @@ function leftOut({ known, unreadable, more }: ChatImportFound): string[] {
 
 /** A tick for some chats. It stands between on and off while only some of them are taken. */
 function Tick({
+  id,
   taken,
   of,
   label,
   onChange,
 }: {
+  readonly id: string;
   readonly taken: number;
   readonly of: number;
   readonly label?: string;
@@ -483,6 +488,7 @@ function Tick({
   });
   return (
     <input
+      id={id}
       ref={box}
       type="checkbox"
       aria-label={label}
@@ -562,8 +568,9 @@ function FolderRow({
   const more = folder.agents.length - MARKS;
   return (
     <li className="import-folder" data-testid="import-folder">
-      <label className="import-tick">
+      <label className="import-tick" htmlFor={`${panel}-check`}>
         <Tick
+          id={`${panel}-check`}
           taken={taken}
           of={folder.chats}
           label={`Bring in ${folder.name}`}

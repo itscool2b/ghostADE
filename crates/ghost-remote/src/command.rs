@@ -408,7 +408,7 @@ pub fn split(text: &str, missing: usize, chars: usize) -> (&str, String) {
 }
 
 /// A number as people read it: 1,204.
-fn grouped(number: usize) -> String {
+pub(crate) fn grouped(number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
     for (at, digit) in digits.chars().enumerate() {

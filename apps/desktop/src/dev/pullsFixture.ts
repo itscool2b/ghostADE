@@ -518,6 +518,10 @@ export function pullsFixture(kind: string | null, linear: string | null = null):
       calls.push(`preview ${pick.key}`);
       throw new Error("The fixture of New chat answers this.");
     },
+    apply: async (_token, pick) => {
+      calls.push(`apply ${pick.key}`);
+      throw new Error("The fixture of New chat answers this.");
+    },
     linearConnect: async (key) => {
       calls.push("linear key");
       await new Promise((next) => setTimeout(next, 4 * step));

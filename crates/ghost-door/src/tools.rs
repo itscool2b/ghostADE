@@ -22,7 +22,12 @@ pub struct Level {
 /// only for full control, one marked `since` only from that set on, only the tools that read for
 /// a read-only link, and none of the marks.
 pub fn listed(level: Level) -> Vec<Value> {
-    let tools: Vec<Value> = serde_json::from_str(TOOLS).unwrap_or_default();
+    let source = if level.version < 7 {
+        include_str!("../../../apps/relay/src/tools-2-to-6.json")
+    } else {
+        TOOLS
+    };
+    let tools: Vec<Value> = serde_json::from_str(source).unwrap_or_default();
     let since = |value: &Value| {
         value
             .get("since")

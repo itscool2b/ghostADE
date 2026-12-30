@@ -125,6 +125,7 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   default_autonomy_chosen: false,
   loose_chats_folder: null,
   automatic_checkpoints: false,
+  extensions: false,
   auto_archive_days: 10,
   auto_delete_days: 0,
   notifications: true,

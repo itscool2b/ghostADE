@@ -373,6 +373,8 @@ async fn a_link_sees_the_chats_of_its_projects_only() {
     app.begins("c1", "t1", "theirs", "Later");
     let running = ChatStatusUpdate {
         chat_id: "c1".into(),
+        snoozed: None,
+        goes_on_at: None,
         status: SessionStatus::Running,
         needs_attention: false,
         title: None,

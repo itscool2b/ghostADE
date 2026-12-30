@@ -26,7 +26,7 @@ use tokio::{
     time::Instant,
 };
 
-use super::{Service, Shared, Stage, TELL_AFTER, bots, lock, now, start_review, tell_phones};
+use super::{News, Service, Shared, Stage, TELL_AFTER, bots, lock, notify, now, start_review};
 use crate::{
     backend::{Backend, BackendError, BoxFuture},
     bot::{Needs, Rights, fence::Fence},
@@ -175,14 +175,25 @@ pub(super) fn settle(
     let (shared, backend) = (shared.clone(), backend.clone());
     let (scope, chat) = (scope.to_owned(), chat.to_owned());
     tokio::spawn(async move {
+        let ask = cause.phones.and_then(|_| {
+            let task = lock(&shared.registry).task_of(&chat);
+            let mut about = vec![chat.as_str()];
+            about.extend(
+                task.as_ref()
+                    .map(|task| task.builder.as_str())
+                    .filter(|id| *id != chat),
+            );
+            notify::ask_looking(&shared, &about)
+        });
         tokio::time::sleep(TELL_AFTER).await;
+        let looking = notify::looked(&shared, ask);
         // Let go before the chat is read: what changes from here on is looked at again.
         if alone {
             lock(&shared.signals.settling).remove(&chat);
         }
         // What cannot be read now is looked at again within the minute (`catch_up`).
         if let Ok(overview) = backend.overview().await {
-            let _ = look(&shared, &backend, &scope, &overview, &chat, cause).await;
+            let _ = look(&shared, &backend, &scope, &overview, &chat, cause, looking).await;
         }
     });
 }
@@ -217,6 +228,7 @@ async fn look(
     overview: &Overview,
     chat: &str,
     cause: Cause,
+    looking: std::collections::HashSet<String>,
 ) -> Result<(), BackendError> {
     let Some(entry) = overview.chats.iter().find(|entry| entry.chat.id == chat) else {
         return Ok(());
@@ -237,9 +249,12 @@ async fn look(
         )
     };
     // The chat moved on since: a later change tells of that.
+    if entry.chat.snoozed.is_some() && stage != Stage::Asking {
+        notify::no_longer(shared, &notify::About::of(overview, entry));
+    }
     let phones = cause
         .phones
-        .filter(|(at, _)| any_push && *at == stage)
+        .filter(|(at, _)| any_push && entry.chat.snoozed.is_none() && *at == stage)
         .map(|(_, event)| event);
     if stage == Stage::Busy || (links.is_empty() && review.is_none() && phones.is_none()) {
         return Ok(());
@@ -269,15 +284,16 @@ async fn look(
         }
     }
     if let Some(event) = phones.filter(|_| began.is_none()) {
-        tell_phones(
-            shared,
+        News {
             overview,
             entry,
-            &items,
+            items: &items,
             event,
-            task.as_ref(),
-            note.as_deref(),
-        );
+            task: task.as_ref(),
+            note: note.as_deref(),
+            looking,
+        }
+        .tell(shared);
     }
 
     let (Some(settled), false) = (settled, links.is_empty()) else {
@@ -399,7 +415,13 @@ impl Says<'_> {
     fn signal(&self, link: &Listener) -> NewSignal {
         let (chat, seq) = (&self.entry.chat, self.settled.seq);
         let (words, line) = self.words(link.rights);
-        let at = now();
+        // Sibling chats settle concurrently. Keep the order of the events that settled them.
+        let at = self
+            .items
+            .iter()
+            .rev()
+            .find(|row| i64::from(row.seq) == seq)
+            .map_or_else(now, |row| row.at);
         NewSignal {
             bot: link.id.clone(),
             mark: format!("chat:{}:{seq}", chat.id),
@@ -560,6 +582,7 @@ pub(super) async fn catch_up(
                 &overview,
                 &chat,
                 Cause::default(),
+                Default::default(),
             )
             .await;
         }
@@ -801,7 +824,11 @@ impl Round<'_> {
             let count = u32::try_from(waiting.len()).unwrap_or(u32::MAX);
             *counted |= mail.waiting != count;
             mail.waiting = count;
-            if !enabled || !link.reached() || misses || !mail.flying.is_empty() {
+            let local = link
+                .way
+                .as_ref()
+                .is_some_and(|way| crate::callback::on_this_computer(&way.callback.url));
+            if !(enabled || local) || !link.reached() || misses || !mail.flying.is_empty() {
                 return Ok(Next::In(LOOK));
             }
             if let Some(left) = mail
@@ -863,7 +890,7 @@ impl Round<'_> {
             // Paused, changed or removed while its chats were read: the next look sees how it is.
             let registry = lock(&self.shared.registry);
             if registry.scope() != self.scope
-                || !registry.enabled()
+                || !(registry.enabled() || crate::callback::on_this_computer(&way.callback.url))
                 || registry
                     .listener(&link.id, at)
                     .is_none_or(|now| !now.reached() || now.way.as_ref() != Some(&way))
@@ -1317,7 +1344,16 @@ pub(super) async fn go_on(shared: &Arc<Shared>, backend: &Arc<dyn Backend>, scop
             ..Cause::default()
         };
         for chat in &chats {
-            let _ = look(shared, backend, scope, &overview, chat, cause).await;
+            let _ = look(
+                shared,
+                backend,
+                scope,
+                &overview,
+                chat,
+                cause,
+                Default::default(),
+            )
+            .await;
         }
         if in_one_line(shared, backend, &boxes, scope, &bot)
             .await

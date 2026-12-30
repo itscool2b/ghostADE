@@ -202,8 +202,13 @@ fn connect(
     bot: &str,
     token: &str,
     from: Caller,
+    calling: bool,
+    profile: &str,
 ) -> Result<(Arc<Connection>, bot::Rights, bool), Value> {
     let registry = lock(&shared.registry);
+    if registry.scope() != profile {
+        return Err(refused("The open workspace changed. Try again."));
+    }
     if registry.hook_of(bot).is_some() {
         return Err(refused("An automation's address cannot be used here."));
     }
@@ -211,7 +216,11 @@ fn connect(
         return Err(refused(bots::REMOVED));
     };
     let own = registry.here_only(bot);
-    if let Some(held) = bots::held(&registry.standing(bot), own) {
+    // A tool goes through answer_call, where a refused call is logged too. Typed commands
+    // can complete locally, so they still check here.
+    if (!calling || own)
+        && let Some(held) = bots::held(&registry.standing(bot), own)
+    {
         return Err(refused(&held.text));
     }
     let reach = command::reach(&registry, bot, &from, registry.bot_rights(bot))
@@ -235,11 +244,14 @@ fn connect(
     ))
 }
 
-fn plain(shared: &Shared, req: &DoorRequest, from: &Caller, proven: bool) -> Value {
+fn plain(shared: &Shared, req: &DoorRequest, from: &Caller, proven: bool, profile: &str) -> Value {
     if !proven {
         return refused("This request needs the key of the running Ghost.");
     }
     let registry = lock(&shared.registry);
+    if registry.scope() != profile {
+        return refused("The open workspace changed. Try again.");
+    }
     if req.op == "command" {
         return match command::link(&registry, from) {
             Ok(link) => json!({"ok":true,"link":link}),
@@ -273,9 +285,16 @@ async fn handle(
     use crate::acp::Link;
     // A marker can only narrow a caller's rights. Never take an unmarked local
     // socket for proof that the person, rather than an agent, made the request.
-    let from = Caller::Unknown.marked(req.chat.clone());
+    use std::net::SocketAddr::V4;
+    let scope = lock(&shared.registry).scope().to_owned();
+    let backend = shared.config.backend.clone().bound(&scope);
+    let from = match (write.local_addr(), write.peer_addr()) {
+        (Ok(V4(local)), Ok(V4(peer))) => backend.command_caller(local, peer).await,
+        _ => Caller::Unknown,
+    }
+    .marked(req.chat.clone());
     if matches!(req.op.as_str(), "open" | "command") {
-        tell(&mut write, plain(&shared, &req, &from, proven)).await;
+        tell(&mut write, plain(&shared, &req, &from, proven, &scope)).await;
         return;
     }
     let reference = req.link.trim().rsplit('/').next().unwrap_or_default();
@@ -289,13 +308,14 @@ async fn handle(
         .await;
         return;
     };
-    let (link, rights, command) = match connect(&shared, bot, token, from.clone()) {
-        Ok(link) => link,
-        Err(error) => {
-            tell(&mut write, error).await;
-            return;
-        }
-    };
+    let (link, rights, command) =
+        match connect(&shared, bot, token, from.clone(), req.op == "call", &scope) {
+            Ok(link) => link,
+            Err(error) => {
+                tell(&mut write, error).await;
+                return;
+            }
+        };
     match req.op.as_str() {
         "rights" => {
             tell(&mut write,json!({"ok":true,"full":rights.full && !rights.read_only,"read":rights.read_only,"v":bot::TOOLS_VERSION})).await;

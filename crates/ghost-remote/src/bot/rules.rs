@@ -108,6 +108,9 @@ pub const RULES: &[Rule] = &[
     rule("inbox", Needs::Reading, "Looked at what needs somebody"),
     rule("chats", Needs::Reading, "Looked at the list of chats"),
     rule("projects", Needs::Reading, "Looked at the projects"),
+    rule("find", Needs::Reading, "Searched chats or code"),
+    rule("queue", Needs::Chats, "Checked the queue"),
+    starts("ask", Needs::Chats, "Asked about a chat"),
     rule("read", Needs::Reading, "Read a chat"),
     rule("wait", Needs::Reading, "Waited for a chat"),
     starts("send", Needs::Chats, "Sent a message"),
@@ -232,6 +235,7 @@ mod tests {
         assert_eq!(
             once,
             [
+                "ask",
                 "send",
                 "task",
                 "new_project",

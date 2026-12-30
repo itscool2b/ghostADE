@@ -34,6 +34,7 @@ pub async fn send(
         attachments,
         annotations: Vec::new(),
         mentions: Vec::new(),
+        issues: Vec::new(),
     };
     chats
         .composer_send_by(chat_id, input, Some(sender.clone()))
@@ -179,3 +180,162 @@ impl Books for WorkspaceBooks {
 
 #[cfg(test)]
 mod tests;
+
+/// Executes a control for one verified sender. History, prompts and private side conversations
+/// remain local. Chat ids and operation permissions are checked again in the link's fence.
+pub async fn control(
+    chats: &SessionManager,
+    chat: &str,
+    operation: ghost_remote::bot::control::Operation,
+    sender: &PromptSender,
+) -> Result<String, SessionError> {
+    use ghost_protocol::composer::SteeringState;
+    use ghost_protocol::side_chat::{SideAsk, SideChoice};
+    use ghost_remote::bot::control::{Change, Operation};
+    let say = match operation {
+        Operation::Ask {
+            question,
+            agent,
+            model,
+            thinking,
+        } => {
+            let choice = agent.map(|agent_id| SideChoice {
+                agent_id,
+                model,
+                effort: thinking,
+                speed: None,
+            });
+            let answer = chats
+                .ask_about_once(SideAsk {
+                    about: chat.into(),
+                    question,
+                    choice,
+                    ..Default::default()
+                })
+                .await?;
+            return Ok(format!("{}: {}", answer.agent_id, answer.text));
+        }
+        Operation::Steer { turn, text } => {
+            let input = ComposerInput {
+                text,
+                attachments: Vec::new(),
+                mentions: Vec::new(),
+                annotations: Vec::new(),
+            };
+            let ack = chats
+                .composer_steer_by(chat, turn, input, Some(sender.clone()))
+                .await?;
+            match ack.state {
+                SteeringState::Pending => "Steering sent. The agent has yet to confirm it.",
+                SteeringState::Accepted => "The agent accepted the instruction in the running turn.",
+                SteeringState::Rejected => return Err(SessionError::Organization(ack.detail.unwrap_or_else(||"This turn declined the instruction. Check the queue before sending again.".into()))),
+                SteeringState::Unconfirmed => "Delivery was not confirmed. Read the chat before trying again.",
+            }
+        }
+        Operation::Pin(pin) => {
+            chats.chat_pin(chat, pin).await?;
+            if pin {
+                "Pinned the chat."
+            } else {
+                "Unpinned the chat."
+            }
+        }
+        Operation::Snooze(Some(0)) => {
+            chats.chat_wake(chat).await?;
+            "Brought the chat back."
+        }
+        Operation::Snooze(minutes) => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            let now = i64::try_from(now).unwrap_or(i64::MAX);
+            chats
+                .chat_snooze(
+                    chat,
+                    minutes.map(|n| now.saturating_add(i64::from(n) * 60_000)),
+                )
+                .await?;
+            "Set the chat aside."
+        }
+        Operation::ForceStop => {
+            chats.force_stop(chat).await?;
+            "Stopped the agent."
+        }
+        Operation::Queue(change) => {
+            let queue = chats.queue(chat).await?;
+            let mine = |prompt: &ghost_protocol::session::QueuedPrompt| {
+                prompt.sender.as_ref().is_some_and(|s| s.id == sender.id)
+            };
+            match &change {
+                Change::List => {}
+                Change::Hold | Change::Resume if queue.iter().all(mine) => {}
+                Change::Move(id, _) | Change::Edit(id, _) | Change::Remove(id)
+                    if queue.iter().any(|p| p.prompt_id == *id && mine(p)) => {}
+                _ => {
+                    return Err(SessionError::Organization(
+                        "This bot can change only its own waiting messages.".into(),
+                    ));
+                }
+            }
+            let queue = match change {
+                Change::List => queue,
+                Change::Edit(id, text) => chats.edit_queued(chat, &id, text).await?,
+                Change::Move(id, index) => chats.move_queued(chat, &id, index).await?,
+                Change::Remove(id) => {
+                    chats.cancel_queued(chat, &id).await?;
+                    chats.queue(chat).await?
+                }
+                Change::Hold => chats.hold_queue(chat).await?,
+                Change::Resume => {
+                    chats.resume_queue(chat).await?;
+                    chats.queue(chat).await?
+                }
+            };
+            if queue.is_empty() {
+                return Ok("No messages waiting.".into());
+            }
+            return Ok(queue
+                .iter()
+                .enumerate()
+                .take(40)
+                .map(|(at, p)| {
+                    format!(
+                        "{}. {}{}{}: {}",
+                        at + 1,
+                        p.prompt_id,
+                        if p.held { " held" } else { "" },
+                        if mine(p) { " yours" } else { "" },
+                        p.preview
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"));
+        }
+    };
+    Ok(say.into())
+}
+
+pub async fn find_code(
+    chats: &SessionManager,
+    project: &str,
+    query: &str,
+) -> Result<String, SessionError> {
+    let found = chats.find_code(project, query, |_| true).await?;
+    let mut lines = found
+        .lines
+        .iter()
+        .take(40)
+        .map(|line| {
+            let folder = line
+                .folder
+                .as_ref()
+                .map_or_else(String::new, |folder| format!("{folder}/"));
+            format!("{folder}{}:{} {}", line.path, line.line, line.text)
+        })
+        .collect::<Vec<_>>();
+    if found.more || !found.whole || found.lines.len() > 40 || !found.left_out.is_empty() {
+        lines.push("Partial results. Narrow the query for more.".to_owned());
+    }
+    Ok(lines.join("\n"))
+}

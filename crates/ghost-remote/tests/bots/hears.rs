@@ -305,6 +305,7 @@ async fn it_holds_over_a_restart() {
     app.moves(&third, |room| {
         let turn_id = room.turn_id();
         room.adds(GhostEvent::TurnEnded {
+            speed: None,
             turn_id,
             stop_reason: StopReason::Interrupted,
             usage: None,

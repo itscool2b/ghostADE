@@ -40,7 +40,7 @@ mod loose;
 mod signin;
 
 /// What Ghost for iPhone is offered, by name.
-const APP_FEATURES: [&str; 15] = [
+const APP_FEATURES: [&str; 16] = [
     "pickers",
     "inbox",
     "search",
@@ -199,6 +199,7 @@ fn turns(from: u32, (began, over): (u32, bool), words: &str) -> Vec<HistoryItem>
                 first + 2,
                 turn,
                 GhostEvent::TurnEnded {
+                    speed: None,
                     turn_id,
                     stop_reason: ghost_protocol::StopReason::EndTurn,
                     usage: None,
@@ -4004,7 +4005,7 @@ async fn a_links_rights_are_checked_on_the_computer() {
         serde_json::from_str(relay.next().await.strip_prefix('l').expect("links")).expect("json");
     assert_eq!(
         listed,
-        json!([{ "id": reader.0, "hash": crypto::hash(&reader.1), "full": false, "read": true, "v": 6 }]),
+        json!([{ "id": reader.0, "hash": crypto::hash(&reader.1), "full": false, "read": true, "v": 7 }]),
         "a read-only link is listed as one, and never as full"
     );
     let plain = address(
@@ -4224,8 +4225,8 @@ async fn full_control_is_a_links_own_level_and_the_computer_enforces_it() {
     assert_eq!(
         listed,
         json!([
-            { "id": chats.0, "hash": crypto::hash(&chats.1), "full": false, "v": 6 },
-            { "id": full.0, "hash": crypto::hash(&full.1), "full": true, "v": 6 },
+            { "id": chats.0, "hash": crypto::hash(&chats.1), "full": false, "v": 7 },
+            { "id": full.0, "hash": crypto::hash(&full.1), "full": true, "v": 7 },
         ])
     );
     let status = rig.service.status();
@@ -4421,7 +4422,7 @@ async fn a_linked_bot_calls_tools_with_its_token() {
         listed,
         format!(
             "l{}",
-            json!([{ "id": bot, "hash": crypto::hash(token), "full": false, "v": 6 }])
+            json!([{ "id": bot, "hash": crypto::hash(token), "full": false, "v": 7 }])
         )
     );
     assert!(
@@ -5095,7 +5096,8 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
             "chat_accounts_v1",
             "message_ids_v1",
             "bot_asks_v1",
-            "web_push_v1","speed_v1"
+            "web_push_v1",
+            "speed_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
@@ -5160,7 +5162,8 @@ async fn a_browser_is_offered_what_it_was_whatever_it_says() {
             "chat_accounts_v1",
             "message_ids_v1",
             "bot_asks_v1",
-            "web_push_v1","speed_v1"
+            "web_push_v1",
+            "speed_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
