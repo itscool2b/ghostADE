@@ -54,3 +54,14 @@
 .new-chat-card .chat-slash {
   max-height: 32vh;
 }
+
+.prompt-field-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-8);
+}
+.prompt-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

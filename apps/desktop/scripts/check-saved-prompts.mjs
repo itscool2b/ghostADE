@@ -24,7 +24,7 @@ for (const [engine, launcher] of checkEngines()) {
         ["new-plain", "new-chat-message"],
         ["settled", "composer-input"],
       ]) {
-        await page.goto(url + "/?preview=" + mode + "&speed=two&appearance=" + colorScheme);
+        await page.goto(`${url}/?preview=${mode}&speed=two&appearance=${colorScheme}`);
         const input = page.getByTestId(field).first();
         const selected = () =>
           input.evaluate((node) => node.value.slice(node.selectionStart, node.selectionEnd));
@@ -43,7 +43,7 @@ for (const [engine, launcher] of checkEngines()) {
         await page.getByTestId("slash-menu").getByText("Saved prompt").waitFor();
         await input.press("Enter");
         await page.waitForFunction(
-          (id) => document.querySelector('[data-testid="' + id + '"]').value.startsWith("Read"),
+          (id) => document.querySelector(`[data-testid="${id}"]`).value.startsWith("Read"),
           field,
         );
         assert.equal(await selected(), "{file}");
@@ -61,7 +61,7 @@ for (const [engine, launcher] of checkEngines()) {
         await page.locator(".chat-add-popover").getByText("Saved prompts", { exact: true }).click();
         await button("Insert Review").click();
         await page.waitForFunction(
-          (id) => document.querySelector('[data-testid="' + id + '"]').value.startsWith("Read"),
+          (id) => document.querySelector(`[data-testid="${id}"]`).value.startsWith("Read"),
           field,
         );
         assert.equal(await selected(), "{file}");
@@ -77,13 +77,13 @@ for (const [engine, launcher] of checkEngines()) {
             .first()
             .click();
           await page.waitForFunction(
-            (id) => document.querySelector('[data-testid="' + id + '"]').value.startsWith("Read"),
+            (id) => document.querySelector(`[data-testid="${id}"]`).value.startsWith("Read"),
             field,
           );
           assert.equal(await selected(), "{file}");
         }
       }
-      await page.goto(url + "/?preview=settings&page=chats&appearance=" + colorScheme);
+      await page.goto(`${url}/?preview=settings&page=chats&appearance=${colorScheme}`);
       await button("Add Review my changes").click();
       await button("Options for Review my changes").click();
       await page.getByText("Delete", { exact: true }).last().click();
@@ -92,7 +92,7 @@ for (const [engine, launcher] of checkEngines()) {
       assert.deepEqual(errors, []);
       await page.close();
     }
-    console.log(engine + ": saved prompts, blanks, both composers, palette and undo in both looks");
+    console.log(`${engine}: saved prompts, blanks, both composers, palette and undo in both looks`);
   } finally {
     await browser.close();
   }
