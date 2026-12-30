@@ -497,6 +497,19 @@ export const SURFACES = [
     query: `${REMOTE}&account=plus`,
     steps: then(tab("Automations"), press("New automation")),
   },
+  // Over the chats, where it is opened from: the sidebar's button says what Ghost switched off, and
+  // so does the bell.
+  { name: "automations-sidebar", query: "preview=automations&window" },
+  {
+    name: "automations-over-chats",
+    query: "preview=automations&window",
+    steps: (page) => page.getByTestId("automations-button").click(),
+  },
+  {
+    name: "automations-notice",
+    query: "preview=automations&window",
+    steps: (page) => page.getByTestId("notifications-bell").click(),
+  },
   { name: "automations-remote", query: "preview=automations&remote=on", tall: true },
   { name: "automations-empty", query: "preview=automations&case=empty", tall: true },
   { name: "automations-error", query: "preview=automations&case=error" },

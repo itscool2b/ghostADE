@@ -48,6 +48,7 @@ import {
 } from "../../lib/projectMemory";
 import type { ProjectTab } from "../../lib/projectTabs";
 import { remoteApi } from "../../lib/remote";
+import { type SchedulesStore, type SchedulesView, switchedOff } from "../../lib/schedules";
 import { type SetupApi, setupApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
@@ -89,6 +90,8 @@ import { readViewAhead } from "./viewAhead";
 import { WorkspaceRemovalDialog } from "./WorkspaceRemovalDialog";
 
 const noSubscribe = () => () => {};
+const NO_SCHEDULES: SchedulesView = { list: null, error: null };
+const noSchedules = () => NO_SCHEDULES;
 
 /**
  * Leaving the start screen for New chat, the start screen's ghost flies up into New chat's own: the
@@ -240,7 +243,9 @@ export function ChatsScreen({
   onAgents,
   dashboardOpen = false,
   onDashboard,
+  automationsOpen = false,
   onAutomations,
+  schedules,
   onSettings,
   onRemote,
   onAppearance,
@@ -268,12 +273,15 @@ export function ChatsScreen({
   readonly onRecoveryDismissed: () => void;
   readonly onDiagnostics: () => void;
   readonly onAgents?: () => void;
-  /** Opens the Dashboard: every chat by what it needs, and what its agent runs. */
   /** The Dashboard is open over the chats: its button in the sidebar shows it. */
   readonly dashboardOpen?: boolean;
+  /** Opens the Dashboard: every chat by what it needs, and what its agent runs. */
   readonly onDashboard?: () => void;
-  /** Opens Settings on the automations. */
-  readonly onAutomations?: () => void;
+  readonly automationsOpen?: boolean;
+  /** Opens Automations on the project that is open, or straight on the dialog that makes one. */
+  readonly onAutomations?: (projectId: string | null, making?: boolean) => void;
+  /** What starts by itself at a time: the sidebar marks and the bell says what Ghost switched off. */
+  readonly schedules?: SchedulesStore;
   readonly onSettings?: () => void;
   /** Opens Settings on Remote access: its light at the sidebar's foot, and the palette. */
   readonly onRemote?: () => void;
@@ -349,6 +357,12 @@ export function ChatsScreen({
   const legalPublished = usePublishedLegal(false);
   const [, setLegalAccepted] = useState(0);
   const legal = legalNotice(undefined, legalPublished);
+  const { list: scheduled } = useSyncExternalStore(
+    schedules?.subscribe ?? noSubscribe,
+    schedules?.getSnapshot ?? noSchedules,
+    schedules?.getSnapshot ?? noSchedules,
+  );
+  const stoppedSchedules = switchedOff(scheduled);
   // Startup notices put away for this run.
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(new Set());
   // The chat in the pane, and the one on its way there.
@@ -549,6 +563,9 @@ export function ChatsScreen({
   );
   const selectedProject =
     organization.data?.projects.find((project) => project.id === selectedEntry?.project_id) ?? null;
+  /** The project of the open chat, or of the chat being written: what opens over them opens on it. */
+  const openProjectId =
+    selectedProject?.id ?? (selected === null ? draft.context?.projectId : null) ?? null;
   const projectCoordinator = [...members.values()].find(
     (entry) => entry.role === "coordinator" && entry.project_id === selectedProject?.id,
   );
@@ -737,19 +754,12 @@ export function ChatsScreen({
               : undefined
           }
           onProjectRemove={workspace ? (project) => setRemoving(project) : undefined}
-          onCustomize={
-            onCustomize
-              ? () =>
-                  onCustomize(
-                    selectedProject?.id ??
-                      (selected === null ? draft.context?.projectId : null) ??
-                      null,
-                  )
-              : undefined
-          }
+          onCustomize={onCustomize ? () => onCustomize(openProjectId) : undefined}
           dashboardOpen={dashboardOpen}
           onDashboard={onDashboard}
-          onAutomations={onAutomations}
+          automationsOpen={automationsOpen}
+          automationsStopped={stoppedSchedules.length}
+          onAutomations={onAutomations ? () => onAutomations(openProjectId) : undefined}
           onChatOptions={workspace ? (chat) => setChatOptions(chat.id) : undefined}
           onFactory={
             coordination && workspace
@@ -780,6 +790,14 @@ export function ChatsScreen({
                 notices: info.notices.filter((notice) => !dismissedNotices.has(notice)),
                 onDismissNotice: (notice) =>
                   setDismissedNotices((current) => toggled(current, notice, true)),
+                schedules: stoppedSchedules.map((schedule) => ({
+                  id: schedule.id,
+                  name: schedule.name,
+                  text: schedule.stopped?.text ?? "",
+                  onOpen: onAutomations ? () => onAutomations(openProjectId) : undefined,
+                  onDismiss: () =>
+                    void schedules?.change(() => schedules.api.seen(schedule.id)).catch(() => {}),
+                })),
                 memoryEdits: memoryBanners,
                 updates: updateItems(agentUpdates, {
                   working: (agentId) => workingChats(snapshot.chats, agentId),
@@ -926,6 +944,22 @@ export function ChatsScreen({
                     title: "Open remote access",
                     detail: "Your phone, bots and automations on this computer",
                     run: onRemote,
+                  },
+                ]
+              : []),
+            ...(onAutomations
+              ? [
+                  {
+                    id: "automations",
+                    title: "Open automations",
+                    detail: "Schedules, and what a webhook starts",
+                    run: () => onAutomations(openProjectId),
+                  },
+                  {
+                    id: "new-automation",
+                    title: "New automation",
+                    detail: "Have an agent start at a time, or when something is sent",
+                    run: () => onAutomations(openProjectId, true),
                   },
                 ]
               : []),

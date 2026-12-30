@@ -6,13 +6,24 @@
  * `?case=`: the schedules (dev/schedulesFixture.ts), and `no-project`, `no-agent` (the demo alone)
  * or `detecting`. `?remote=on`, `?plan=`: remote access (dev/remoteFixture.ts). `?account=`: the
  * account (dev/accountFixture.ts). `?late`: the answers come as late as the app's.
+ *
+ * `&window`: the real chats instead of the empty pane, as App.tsx has them: the sidebar's button
+ * with its dot, the bell and the palette lead to the page.
  */
 import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AgentEntry, ProjectFolder, ProjectSummary, WorkspaceSnapshot } from "../bindings";
+import type {
+  AgentEntry,
+  AppInfo,
+  ChatSummary,
+  ProjectFolder,
+  ProjectSummary,
+  WorkspaceSnapshot,
+} from "../bindings";
 import { AutomationsPage } from "../components/automations/AutomationsPage";
-import type { AppStore } from "../lib/chat/appStore";
-import { FakeTransport } from "../lib/chat/testing";
+import { ChatsScreen } from "../components/chat/ChatsScreen";
+import { AppStore } from "../lib/chat/appStore";
+import { chatSummary, FakeTransport } from "../lib/chat/testing";
 import type { RoleCatalog } from "../lib/roles";
 import { SchedulesStore } from "../lib/schedules";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
@@ -60,6 +71,22 @@ const project = (
   ...change,
 });
 const long = kind === "long";
+const chat = (id: string, title: string, change: Partial<ChatSummary>): ChatSummary =>
+  chatSummary(`chat-${id}`, {
+    title,
+    agent_id: "claude",
+    agent_name: "Claude Code",
+    folder: "C:/code/web",
+    status: "stopped",
+    updated_at: Date.now() - 2 * 3_600_000,
+    ...change,
+  });
+/** What the schedules started, and one chat of the person's own. */
+const chats = [
+  chat("flaky", "Look for flaky tests", { status: "running", needs_attention: true }),
+  chat("triage", "Morning triage", {}),
+  chat("own", "Why is the build slow?", { updated_at: Date.now() - 26 * 3_600_000 }),
+];
 const snapshot: WorkspaceSnapshot = {
   projects:
     kind === "no-project"
@@ -94,7 +121,16 @@ const snapshot: WorkspaceSnapshot = {
           ),
           project("project-notes", "notes", [folder("folder-notes", "project-notes", "notes")]),
         ],
-  chats: [],
+  chats:
+    kind === "no-project"
+      ? []
+      : chats.map((one) => ({
+          chat: one,
+          project_id: "project-web",
+          folder_id: "folder-web",
+          pinned: false,
+          archived: false,
+        })),
 };
 const fail = async (): Promise<never> => {
   throw new Error("The fixture does not change this.");
@@ -152,19 +188,46 @@ const catalog: RoleCatalog = {
     id === "codex" ? ["default", "low", "medium", "high"].map((level) => choice(level)) : [],
 };
 
+const info: AppInfo = {
+  app_version: "0.32.0",
+  tauri_version: "2.12.5",
+  os: search.get("os") ?? "windows",
+  os_version: "11",
+  arch: "x86_64",
+  data_dir: "C:/fixture/ghost",
+  device: null,
+  profile: { id: "local", kind: "local", display_name: "Local", created_at: 1 },
+  profile_switching: false,
+  db: null,
+  glass: "none",
+  launch: { type: "normal" },
+  notices: [],
+  recovery_notice: null,
+  fatal: null,
+  media: true,
+  media_notice: null,
+};
+
 /** What the page reads, made once: what `window` holds of it is what the page has. */
 function fixtures() {
   const workspace = new WorkspaceStore(late(workspaceApi));
   void workspace.refresh();
-  const state = { agents: kind === "detecting" ? null : agents, chats: [] };
-  const app = {
-    subscribe: () => () => {},
-    getSnapshot: () => state,
-  } as unknown as AppStore;
+  const transport = new FakeTransport({
+    pickFolder: async () => "C:/code/new",
+    chatsList: async () => structuredClone(snapshot.chats.map((entry) => entry.chat)),
+    agentsList:
+      kind === "detecting"
+        ? () => new Promise<AgentEntry[]>(() => {})
+        : async () => structuredClone(agents),
+    agentsRefresh: async () => structuredClone(agents),
+    send: fail,
+    chatCreate: fail,
+    start: fail,
+  });
   return {
-    app,
+    app: new AppStore(transport),
     workspace,
-    transport: new FakeTransport({ pickFolder: async () => "C:/code/new" }),
+    transport,
     store: new SchedulesStore(late(schedulesFixture()), [1000]),
     remote: late(remoteFixture()),
     account: late(accountFixture(), SITE_MS),
@@ -173,13 +236,56 @@ function fixtures() {
   };
 }
 
-function Preview({ world }: { readonly world: ReturnType<typeof fixtures> }) {
+type World = ReturnType<typeof fixtures>;
+
+/** The checks read what the page asked to open. */
+const opened = (what: string) => {
+  document.body.dataset.opened = what;
+};
+
+/** The chats with the page over them, opened as App.tsx opens it. */
+function OverChats({ world }: { readonly world: World }) {
+  const { app, transport, workspace, setup, store } = world;
+  const [page, setPage] = useState<{
+    readonly projectId: string | null;
+    readonly making: boolean;
+  } | null>(null);
+  return (
+    <>
+      <ChatsScreen
+        app={app}
+        transport={transport}
+        workspace={workspace}
+        info={info}
+        setup={setup}
+        schedules={store}
+        automationsOpen={page !== null}
+        onAutomations={(projectId, making = false) => setPage({ projectId, making })}
+        onDashboard={() => {}}
+        onCustomize={() => {}}
+        onSettings={() => {}}
+        onDiagnostics={() => {}}
+        onRecoveryDismissed={() => {}}
+      />
+      {page ? (
+        <AutomationsPage
+          {...world}
+          os={info.os}
+          projectId={page.projectId}
+          making={page.making}
+          onOpenChat={(id) => opened(`chat:${id}`)}
+          onRemote={() => opened("remote")}
+          onAgents={() => opened("agents")}
+          onClose={() => setPage(null)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Preview({ world }: { readonly world: World }) {
   const [open, setOpen] = useState(!search.has("closed"));
   const button = useRef<HTMLButtonElement>(null);
-  const opened = (what: string) => {
-    // The checks read what the page asked to open.
-    document.body.dataset.opened = what;
-  };
   return (
     <div className="pane-shell g-root">
       <main
@@ -205,7 +311,7 @@ function Preview({ world }: { readonly world: ReturnType<typeof fixtures> }) {
       {open ? (
         <AutomationsPage
           {...world}
-          os={search.get("os") ?? "windows"}
+          os={info.os}
           projectId={search.get("project")}
           making={search.has("new")}
           onOpenChat={(id) => opened(`chat:${id}`)}
@@ -224,7 +330,7 @@ export function mountAutomationsPreview(container: HTMLElement): void {
   const world = fixtures();
   createRoot(container).render(
     <StrictMode>
-      <Preview world={world} />
+      {search.has("window") ? <OverChats world={world} /> : <Preview world={world} />}
     </StrictMode>,
   );
 }

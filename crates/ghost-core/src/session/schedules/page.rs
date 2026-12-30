@@ -511,9 +511,10 @@ impl SessionManager {
         Ok(())
     }
 
-    /// The person has seen which schedules Ghost switched off.
-    pub async fn schedules_seen(&self) -> Result<(), SessionError> {
-        self.schedule_store(Command::Seen).await.map(|_| ())
+    /// The person has seen that Ghost switched schedules off: the one `id` names, or every one.
+    pub async fn schedules_seen(&self, id: Option<&str>) -> Result<(), SessionError> {
+        let id = id.map(str::to_owned);
+        self.schedule_store(Command::Seen { id }).await.map(|_| ())
     }
 }
 

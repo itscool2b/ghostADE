@@ -287,8 +287,8 @@ export const commands = {
 	/**  Starts a run now. Answers the chat it works in. */
 	scheduleRun: (id: string) => typedError<string, AppError>(__TAURI_INVOKE("schedule_run", { id })),
 	scheduleDelete: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("schedule_delete", { id })),
-	/**  The person has seen which schedules Ghost switched off. */
-	schedulesSeen: () => typedError<null, AppError>(__TAURI_INVOKE("schedules_seen")),
+	/**  The person has seen that Ghost switched schedules off: the one `id` names, or every one. */
+	schedulesSeen: (id: string | null) => typedError<null, AppError>(__TAURI_INVOKE("schedules_seen", { id })),
 	readProjectMemory: (projectId: string) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("read_project_memory", { projectId })),
 	saveProjectMemory: (input: SaveProjectMemory) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("save_project_memory", { input })),
 	proposeProjectMemory: (input: ProposeProjectMemory) => typedError<MemoryProposal, AppError>(__TAURI_INVOKE("propose_project_memory", { input })),

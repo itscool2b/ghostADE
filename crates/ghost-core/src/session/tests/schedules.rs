@@ -820,7 +820,7 @@ async fn three_failures_switch_a_schedule_off_and_ghost_says_so_once() {
         ("Triage", &*text)
     );
     assert_eq!(said[0].chat_id, row.last.expect("a run").chat_id);
-    stage.manager().schedules_seen().await.expect("seen");
+    stage.manager().schedules_seen(None).await.expect("seen");
     assert!(!stage.read(&id).await.stopped.expect("stopped").unseen);
     // The person switches it on again: it starts with its next time, not with what it missed.
     stage

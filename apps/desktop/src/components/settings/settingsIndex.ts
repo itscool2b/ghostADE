@@ -350,9 +350,14 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     page: "remote",
     title: "New automation",
-    words: "automation webhook hook trigger ci github alert issue remote",
+    words: "automation webhook hook trigger ci github alert issue remote schedule timer cron daily",
   },
-  { page: "remote", title: "Automations", words: "automation webhook address remove renew remote" },
+  {
+    page: "remote",
+    title: "Automations",
+    words:
+      "automation webhook address remove renew remote schedule scheduled recurring every morning",
+  },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },
   {

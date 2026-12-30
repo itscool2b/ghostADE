@@ -175,7 +175,7 @@ const EVERY = (): Schedule[] => [
     stopped: {
       why: "failed",
       at: Date.now() - 3 * HOUR,
-      text: "Its last three runs failed. The last one said: The benchmarks need a GPU, and none was found.",
+      text: "Its last 3 runs failed. The last one: The benchmarks need a GPU, and none was found.",
       unseen: true,
     },
   }),
@@ -336,10 +336,12 @@ export function schedulesFixture(): SchedulesApi {
       schedules = schedules.filter((one) => one.id !== id);
       changed();
     },
-    seen: async () => {
-      calls.push("seen");
+    seen: async (id) => {
+      calls.push(id === undefined ? "seen" : `seen:${id}`);
       schedules = schedules.map((one) =>
-        one.stopped ? { ...one, stopped: { ...one.stopped, unseen: false } } : one,
+        one.stopped && (id === undefined || id === one.id)
+          ? { ...one, stopped: { ...one.stopped, unseen: false } }
+          : one,
       );
       changed();
     },

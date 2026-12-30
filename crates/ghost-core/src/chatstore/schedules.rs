@@ -189,8 +189,10 @@ pub(crate) enum Command {
     Delete {
         id: String,
     },
-    /// The person has seen why schedules were switched off.
-    Seen,
+    /// The person has seen that Ghost switched one off, or every one it did (no `id`).
+    Seen {
+        id: Option<String>,
+    },
     /// A run begins. `as_read` is the schedule's `updated_at` when it was found due: one changed or
     /// switched off since does not start. None when the person asked for it.
     Begin {
@@ -320,10 +322,11 @@ pub(crate) fn execute_tracked(conn: &Connection, command: Command) -> rusqlite::
             conn.execute("DELETE FROM schedules WHERE id=?1", [&id])?;
             Ok(changed(Reply::Done))
         }
-        Command::Seen => {
+        Command::Seen { id } => {
             let seen = conn.execute(
-                "UPDATE schedules SET stopped_seen=1 WHERE stopped_seen=0",
-                [],
+                "UPDATE schedules SET stopped_seen=1 \
+                 WHERE stopped_seen=0 AND (?1 IS NULL OR id=?1)",
+                [&id],
             )?;
             Ok((Reply::Done, (seen > 0).then(SchedulesChanged::default)))
         }

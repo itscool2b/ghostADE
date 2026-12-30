@@ -43,8 +43,8 @@ export interface SchedulesApi {
   /** Starts a run now. Answers the chat it works in. */
   readonly run: (id: string) => Promise<string>;
   readonly remove: (id: string) => Promise<void>;
-  /** The person has seen which ones Ghost switched off. */
-  readonly seen: () => Promise<void>;
+  /** The person has seen that Ghost switched one off, or every one it did (no `id`). */
+  readonly seen: (id?: string) => Promise<void>;
   /** Calls back whenever a schedule, or how one of its runs stands, changed. */
   readonly subscribe: (changed: () => void) => () => void;
 }
@@ -61,8 +61,8 @@ export const schedulesApi: SchedulesApi = {
   remove: async (id) => {
     await settle(commands.scheduleDelete(id));
   },
-  seen: async () => {
-    await settle(commands.schedulesSeen());
+  seen: async (id) => {
+    await settle(commands.schedulesSeen(id ?? null));
   },
   subscribe: (changed) => {
     if (!inTauri()) return () => {};

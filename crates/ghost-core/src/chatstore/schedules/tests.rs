@@ -419,7 +419,7 @@ fn three_failures_in_a_row_switch_a_schedule_off_and_that_is_said_once() {
         panic!("begun")
     };
     assert_eq!(place.told(place.end(&run, Ending::Failed, hour(7))), None);
-    place.go(Command::Seen);
+    place.go(Command::Seen { id: None });
     assert!(!place.read(&id, hour(7)).stopped.expect("stopped").unseen);
     // On again, it has three tries again.
     place.enable(&id, true, hour(8));
@@ -428,6 +428,38 @@ fn three_failures_in_a_row_switch_a_schedule_off_and_that_is_said_once() {
     assert_eq!(fail(hour(9)), None);
     assert_eq!(fail(hour(10)), None);
     assert!(fail(hour(11)).is_some());
+}
+
+#[test]
+fn what_ghost_switched_off_is_seen_one_by_one_or_all_at_once() {
+    let place = place();
+    let [one, other, third] = [0, 1, 2].map(|_| place.schedule(place.draft()));
+    for id in [&one, &other, &third] {
+        place.go(Command::Stop {
+            id: id.clone(),
+            why: ScheduleStopReason::Agent,
+            text: "Gone.".into(),
+            now: START + MINUTE,
+        });
+    }
+    let unseen = || {
+        [&one, &other, &third].map(|id| {
+            let stopped = place.read(id, START + MINUTE).stopped;
+            stopped.expect("stopped").unseen
+        })
+    };
+    assert_eq!(unseen(), [true, true, true]);
+    place.go(Command::Seen {
+        id: Some(other.clone()),
+    });
+    assert_eq!(unseen(), [true, false, true]);
+    // Seen twice, nothing changed: nobody has to read the list again.
+    let again = Command::Seen {
+        id: Some(other.clone()),
+    };
+    assert_eq!(execute_tracked(place.conn(), again).unwrap().1, None);
+    place.go(Command::Seen { id: None });
+    assert_eq!(unseen(), [false, false, false]);
 }
 
 #[test]

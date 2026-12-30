@@ -32,7 +32,7 @@ pub(crate) fn forward_changes(app: &tauri::AppHandle) {
             if let Some(stopped) = &changed.stopped {
                 crate::native_shell::tell(
                     &app,
-                    &format!("Ghost switched off \"{}\"", stopped.name),
+                    &format!("Ghost switched off “{}”", stopped.name),
                     &stopped.text,
                     stopped.chat_id.as_deref(),
                 );
@@ -112,9 +112,12 @@ pub async fn schedule_delete(state: State<'_, AppState>, id: String) -> Result<(
     Ok(state.sessions()?.schedule_delete(&id).await?)
 }
 
-/// The person has seen which schedules Ghost switched off.
+/// The person has seen that Ghost switched schedules off: the one `id` names, or every one.
 #[tauri::command]
 #[specta::specta]
-pub async fn schedules_seen(state: State<'_, AppState>) -> Result<(), AppError> {
-    Ok(state.sessions()?.schedules_seen().await?)
+pub async fn schedules_seen(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> Result<(), AppError> {
+    Ok(state.sessions()?.schedules_seen(id.as_deref()).await?)
 }
