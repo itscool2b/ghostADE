@@ -2096,6 +2096,8 @@ dependencies = [
  "hostname",
  "image",
  "libc",
+ "nix",
+ "objc2-core-foundation",
  "quick-xml",
  "regex",
  "reqwest",
