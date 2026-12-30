@@ -341,7 +341,10 @@ async fn a_turn_that_was_stopped_or_failed_is_not_checked() {
     rig.manager.send(&chat, "ask".into()).await.expect("send");
     let (turn, _) = asked(&rig, &handle, 3).await;
     ends(&handle, &turn, StopReason::EndTurn);
-    eventually("the turn is looked at", || seen(&rig).1 == 1).await;
+    eventually("all three turns are inspected for command changes", || {
+        seen(&rig).1 == 3
+    })
+    .await;
     assert!(
         rig.manager
             .chat_checks(&chat)

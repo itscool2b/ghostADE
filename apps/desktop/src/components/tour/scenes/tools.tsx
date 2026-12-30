@@ -607,7 +607,7 @@ export const TOOLS: Readonly<Record<string, Scene>> = {
   "open-beside": {
     moments: [
       { name: "left", ms: 950, hand: null },
-      { name: "right", ms: 2200, hand: null },
+      { name: "right", ms: 2850, hand: null },
     ],
     still: "right",
     draw: ({ since }) => (

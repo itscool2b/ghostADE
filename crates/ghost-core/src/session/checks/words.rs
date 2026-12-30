@@ -100,12 +100,14 @@ fn quoted(command: &str) -> String {
 
 /// Why the checks wait for the person. Files changed that can decide what the commands run; what
 /// they mean nobody reads, so it says no more than it knows. `sure`: that much is known.
-pub(super) fn asks(results: &[CheckResult], by_turn: bool, sure: bool) -> String {
+pub(super) fn asks(results: &[CheckResult], by_turn: bool, sure: bool, exact: bool) -> String {
     let runs = match results {
         [one] => format!("what {} runs", quoted(&one.command)),
         _ => "what the checks run".to_owned(),
     };
     match (sure, by_turn) {
+        (true, true) if exact => format!("This turn changed {runs}."),
+        (true, false) if exact => format!("W{} has changed.", &runs[1..]),
         (true, true) => format!("This turn may have changed {runs}."),
         (true, false) => format!("W{} may have changed.", &runs[1..]),
         (false, true) => format!("Ghost cannot tell whether this turn changed {runs}."),
@@ -491,7 +493,7 @@ mod tests {
                     ..result("Tests", CheckState::Stopped, None)
                 })
                 .collect();
-            let note = asks(&results, by_turn, sure);
+            let note = asks(&results, by_turn, sure, false);
             assert_eq!(note, format!("{wanted}."));
             let mut run = run(CheckState::Stopped, results);
             run.reason = Some(CheckStop::Command);
@@ -509,7 +511,7 @@ mod tests {
             command: "x".repeat(500),
             ..result("Tests", CheckState::Stopped, None)
         };
-        assert!(asks(&[long], true, true).len() < 120);
+        assert!(asks(&[long], true, true, false).len() < 120);
     }
 
     #[test]
