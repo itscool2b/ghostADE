@@ -272,6 +272,7 @@ export function ChatsScreen({
   onComputers,
   onCustomize,
   onInstructions,
+  onRulesFromChats,
   active = true,
   workspace,
   openChatRequest,
@@ -318,6 +319,8 @@ export function ChatsScreen({
   readonly onCustomize?: (projectId: string | null) => void;
   /** Opens Settings' Instructions on a scope: global, a project folder, or a chat's folder. */
   readonly onInstructions?: (target: InstructionsTarget, chatLabel?: string) => void;
+  /** Opens them at the rules Ghost proposes from the person's own messages. */
+  readonly onRulesFromChats?: () => void;
   readonly active?: boolean;
   readonly workspace?: WorkspaceStore;
   readonly openChatRequest?: { id: string };
@@ -1178,6 +1181,16 @@ export function ChatsScreen({
                         },
                       ]
                     : []),
+                ]
+              : []),
+            ...(onRulesFromChats
+              ? [
+                  {
+                    id: "rules-from-chats",
+                    title: "Rules from your chats",
+                    detail: "What you keep telling agents, as rules for your instructions",
+                    run: onRulesFromChats,
+                  },
                 ]
               : []),
             {

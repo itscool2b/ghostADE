@@ -297,6 +297,11 @@ pub(crate) enum Request {
         command: super::extensions::Command,
         reply: oneshot::Sender<Result<super::extensions::Reply, StoreError>>,
     },
+    SideSave { save: Box<super::side_chat::Save>, reply: oneshot::Sender<Result<(),StoreError>> },
+    Rules {
+        command: super::rules::Command,
+        reply: oneshot::Sender<Result<super::rules::Reply, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -756,6 +761,8 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::ChatImport { command, .. }) => command.bytes(),
         Work::Request(Request::Computers { command, .. }) => command.bytes(),
         Work::Request(Request::Extensions { command, .. }) => command.bytes(),
+        Work::Request(Request::SideSave { .. }) => "side_save",
+        Work::Request(Request::Rules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -1051,6 +1058,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Schedules { .. }) => "schedules",
         Work::Request(Request::Computers { .. }) => "computers",
         Work::Request(Request::Extensions { .. }) => "extensions",
+        Work::Request(Request::Rules { .. }) => "rules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -2003,6 +2011,25 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::extensions::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::SideSave { save, reply } => {
+                let device = self.device_id.clone();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::side_chat::save(conn, &device, now_millis(), *save))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Rules { command, reply } => {
+                let device = self.device_id.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::rules::execute(conn, &device, now, command))
                 };
                 let _ = reply.send(result);
             }

@@ -12,7 +12,7 @@ no key for any agent** and reaches no real model, so it costs nothing and cannot
 | Agent | Installed from | What is watched | Contract |
 |---|---|---|---|
 | Grok Build | `@xai-official/grok@latest` (npm) | What its ACP server advertises (`initialize` only: its model cannot be replaced, so no turn runs) | `.github/harness/contract-grok.json` |
-| Pi | `@earendil-works/pi-coding-agent@latest` (npm, without install scripts, as Ghost installs it) | The RPC commands Ghost sends, a text turn and a turn that writes a file, against the scripted model; that Ghost's session extension registers; and Ghost's approvals and Plan mode in that Pi | `.github/harness/contract-pi.json`, and the facts in `pi-control.mjs` |
+| Pi | `@earendil-works/pi-coding-agent@latest` (npm, without install scripts, as Ghost installs it) | The RPC commands Ghost sends, a text turn and a turn that writes a file, against the scripted model; that Ghost's session extension registers; Ghost's approvals and Plan mode in that Pi; and that as the asker of a side chat it reads and changes nothing | `.github/harness/contract-pi.json`, and the facts in `pi-control.mjs` |
 | Oh My Pi | `@oh-my-pi/pi-coding-agent@latest` (npm, with Bun, which runs it) | What its ACP server advertises, a text turn, a turn that writes a file and one that is stopped, a form of each kind its `ask` tool makes with the answers Ghost gives, and a plan refined and then approved, all against the scripted model | `.github/harness/contract-omp.json` |
 
 ## Pi: two whole turns for nothing
@@ -38,9 +38,11 @@ The same run then starts the newest Pi again with Ghost's control extension
 (`crates/ghost-drivers/src/pi/ghost-control.ts`, [pi.md](pi.md)) and plays Ghost's part with
 `pi-control.mjs`: it refuses, allows and dismisses a write under Ask, writes on Full auto without
 a question, checks that a command without the session's secret changes nothing, and walks Plan
-mode (no write tool, the plan reaches Ghost, approval brings the write tool back). Each of its
-facts prints as `ok` or `gone`; a `gone` fact makes the run drift and joins the contract's lines
-in the issue. By hand:
+mode (no write tool, the plan reaches Ghost, approval brings the write tool back). Then it starts
+Pi as the asker of a side chat ([side-chat.md](side-chat.md)), with a small stand-in for Ghost's
+reading server, has the model call tools that write, and looks whether the folder is as it was. Each
+of its facts prints as `ok` or `gone`; a `gone` fact makes the run drift and joins the contract's
+lines in the issue. By hand:
 
 ```sh
 node .github/scripts/pi-control.mjs --entry <path to pi's dist/bundle/cli.js>   --extension crates/ghost-drivers/src/pi/ghost-control.ts

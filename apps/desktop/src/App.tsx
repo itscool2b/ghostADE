@@ -458,6 +458,9 @@ export function App({
                 chatLabel,
               });
             }}
+            onRulesFromChats={() =>
+              openSettings("instructions", { setting: "Rules from your chats" })
+            }
           />
         </Kept>
         {view === "settings" ? (

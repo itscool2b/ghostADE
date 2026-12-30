@@ -317,6 +317,20 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	/**  The section as it stands for what the page is open on. */
+	rulesView: (target: InstructionsTarget) => typedError<RulesView, AppError>(__TAURI_INVOKE("rules_view", { target })),
+	/**
+	 *  Looks for what the person keeps repeating. Only their press calls this. It answers once the
+	 *  look runs.
+	 */
+	rulesLook: (target: InstructionsTarget) => typedError<null, AppError>(__TAURI_INVOKE("rules_look", { target })),
+	rulesStop: () => typedError<null, AppError>(__TAURI_INVOKE("rules_stop")),
+	/**  Who reads the messages from now on. */
+	rulesChoose: (choice: RulesChoice) => typedError<null, AppError>(__TAURI_INVOKE("rules_choose", { choice })),
+	/**  The person's answer to one proposal, or what they change about it. */
+	rulesChange: (id: string, change: RuleChange) => typedError<null, AppError>(__TAURI_INVOKE("rules_change", { id, change })),
+	/**  Forgets every look, every proposal and every answer. The instruction files stay as they are. */
+	rulesForget: () => typedError<null, AppError>(__TAURI_INVOKE("rules_forget")),
 	/**
 	 *  Starts a scripted mock-agent turn and streams its frames over `channel` (one `EventBatch` at
 	 *  most every 16 ms, each under 8 KiB). Returns the session id the frames carry, for
@@ -3768,6 +3782,14 @@ export type InstructionsAction = "create" | "replace" | "remove" | "rename" |
 /**  Not written; listed because its role changes (a copy stops being managed). */
 "keep";
 
+/**  One rule the person takes over. */
+export type InstructionsAddedRule = {
+	/**  The proposal it was, for the host to answer once it stands in the files. */
+	id: string,
+	/**  One line, as the person left it. */
+	text: string,
+};
+
 export type InstructionsAgent = {
 	id: string,
 	name: string,
@@ -3837,7 +3859,12 @@ export type InstructionsChange =
 /**  Take a hand-edited copy's text into the source and the other copies. */
 { type: "adopt"; file: string } | 
 /**  Rename a file spelled with other letter case to the agents' spelling. */
-{ type: "rename"; file: string };
+{ type: "rename"; file: string } | 
+/**
+ *  Add rules the person took from their chats, a line each, where every installed agent that
+ *  reads something here reads them.
+ */
+{ type: "add_rules"; rules: InstructionsAddedRule[] };
 
 /**  Where a switch to Universal takes the shared text from. */
 export type InstructionsContent = 
@@ -5622,6 +5649,149 @@ export type RouteSource =
 "auto" | 
 /**  Nothing else applied: the coordinator's own agent. */
 "fallback";
+
+/**  What the person changes about a proposal. */
+export type RuleChange = { type: "words"; rule: string } | 
+/**  None: everywhere. */
+{ type: "place"; folder_id: string | null } | { type: "chosen"; chosen: boolean } | 
+/**  No: it goes, and the same is not proposed again. Taking it back brings it back. */
+{ type: "refused"; refused: boolean };
+
+/**  One of the person's own messages that a rule comes from. */
+export type RuleMessage = {
+	chat_id: string,
+	/**  The chat's title; empty for one that has none. */
+	chat: string,
+	/**  The project's name. */
+	project: string,
+	at: number,
+	/**  What they wrote, cut when it is long. What looks like a key is taken out. */
+	text: string,
+};
+
+/**  A rule that waits for the person's answer. */
+export type RuleProposal = {
+	id: string,
+	/**  One sentence, as it would stand in the file. */
+	rule: string,
+	/**
+	 *  Added with the next press. Never set by itself for a rule that widens what agents may do or
+	 *  that says the opposite of another.
+	 */
+	chosen: boolean,
+	/**
+	 *  The project folder whose files it goes into. None: the person's own files, for every
+	 *  project.
+	 */
+	folder_id: string | null,
+	/**  The folders its messages come from, the one with most first. */
+	folders: string[],
+	/**  In how many chats the person said it. */
+	chats: number,
+	/**  The messages that say it, newest first. */
+	messages: RuleMessage[],
+	/**  Other proposals that say the opposite. At most one of them is ever chosen. */
+	opposes: string[],
+	/**  The line of the person's own instructions that says the opposite. */
+	against: string | null,
+	widens: RuleWidens | null,
+};
+
+/**  Why a rule wants a second look: with it agents may do more than now. */
+export type RuleWidens = 
+/**  They stop asking the person first. */
+"asking" | 
+/**  They skip a test, a check or a review. */
+"checks" | 
+/**  They do what cannot be taken back, or what protects something is switched off. */
+"harm" | 
+/**  The agent that read the messages says so; how is for the person to see. */
+"more";
+
+/**  An agent that can be held to reading a text and answering, without tools, files or the web. */
+export type RulesAgent = {
+	agent: string,
+	name: string,
+	/**  Who the messages go to: the agent's maker, or whoever the person set it up with. */
+	maker: string,
+	/**  Installed on this computer. */
+	ready: boolean,
+	/**  Its models, when Ghost knows them. */
+	models: RulesModel[],
+	/**  The one of them Ghost takes unless the person chooses: the smallest. */
+	light: string | null,
+};
+
+/**  What went to an agent, and to which. */
+export type RulesAsked = {
+	/**  The agent's name. */
+	agent: string,
+	/**  The model's name; empty when the agent chooses. */
+	model: string,
+	/**  How many of the person's messages. */
+	messages: number,
+	/**  From how many chats. */
+	chats: number,
+};
+
+/**  The section changed: read it again. */
+export type RulesChanged = {
+	/**  Rises with every change. */
+	revision: number,
+};
+
+/**  Who reads the messages. */
+export type RulesChoice = {
+	agent: string,
+	/**  None: the smallest model Ghost knows the agent has. */
+	model: string | null,
+};
+
+/**  The last look that ended. */
+export type RulesLook = {
+	at: number,
+	/**  The project whose chats were read. None: all of them. */
+	project_id: string | null,
+	/**  How many messages the person wrote in that time. */
+	read: number,
+	/**  What of it was sent, and to whom. None: too little was new to ask anybody. */
+	asked: RulesAsked | null,
+	/**  How many rules it proposed. */
+	found: number,
+};
+
+/**  A look under way. */
+export type RulesLooking = {
+	started_at: number,
+	/**  The project whose chats are read. None: all of them. */
+	project_id: string | null,
+	/**  Who was asked, once somebody was: until then Ghost reads on this computer. */
+	asked: RulesAsked | null,
+};
+
+/**  One model an agent can read the messages on. */
+export type RulesModel = {
+	value: string,
+	name: string,
+};
+
+/**  The section as it stands. */
+export type RulesView = {
+	/**  The agents that can read the messages, the ones that are here first. */
+	agents: RulesAgent[],
+	/**  The one that does. None: none of them is installed. */
+	choice: RulesChoice | null,
+	looking: RulesLooking | null,
+	/**  Why the last look came to nothing. */
+	failed: string | null,
+	/**  The last look at the chats the page shows, all of them or a project's. */
+	last: RulesLook | null,
+	/**  The next look reads what the person wrote after this. None: the last thirty days. */
+	since: number | null,
+	proposals: RuleProposal[],
+	/**  How many the person said No to. They are kept so that they are not proposed again. */
+	refused: number,
+};
 
 /**  How much of a damaged database made it into the database that replaced it. */
 export type Salvage = 

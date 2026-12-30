@@ -319,6 +319,58 @@ const customize: Scene = {
   ),
 };
 
+/** What you keep saying becomes a rule, and it goes into the file once you add it. */
+const rulesFromChats: Scene = {
+  moments: [
+    { name: "said", ms: 1200, hand: null },
+    ...press("look", 700),
+    { name: "found", ms: 1500 },
+    ...press("add", 600),
+    { name: "added", ms: 2600, hand: null },
+  ],
+  still: "found",
+  draw: ({ since }) => (
+    <Sheet at={[28, 8, 304, 190]}>
+      <span className="scene-head">
+        <strong>Rules from your chats</strong>
+        <In on={!since("found")} from="here">
+          <span className="g-button g-button-outline g-button-28" data-hand="look">
+            Look for rules
+          </span>
+        </In>
+      </span>
+      <span className="scene-stack scene-rules">
+        <In on={!since("found")} from="above" leaves className="scene-rules-said">
+          <Said>tests?</Said>
+          <Said>The tests first, please</Said>
+          <Said>Did you run the tests?</Said>
+        </In>
+        <In on={since("found") && !since("added")} className="g-card">
+          <span className="scene-rule">
+            <span className="settings-check">
+              <input type="checkbox" checked readOnly />
+              <span>
+                Run the tests before you finish
+                <span className="scene-quiet">You said this in 5 chats</span>
+              </span>
+            </span>
+            <span className="g-button g-button-primary g-button-28" data-hand="add">
+              Add 1 rule
+            </span>
+          </span>
+        </In>
+        <In on={since("added")} from="right" className="g-card">
+          <span className="scene-rule">
+            <span className="scene-quiet">AGENTS.md</span>
+            <span className="scene-mono">## Rules from chats</span>
+            <span className="scene-mono">- Run the tests before you finish</span>
+          </span>
+        </In>
+      </span>
+    </Sheet>
+  ),
+};
+
 const LANES = ["To do", "Doing", "Done"];
 
 /** A task goes across the board, and a worker takes the next one. A lane makes room before one comes. */
@@ -503,6 +555,7 @@ export const AGENTS: Readonly<Record<string, Scene>> = {
   "review-plans": reviewPlans,
   "chat-more": chatMore,
   customize,
+  "rules-from-chats": rulesFromChats,
   "software-factory": softwareFactory,
   assistants,
   "phone-page": phonePage,

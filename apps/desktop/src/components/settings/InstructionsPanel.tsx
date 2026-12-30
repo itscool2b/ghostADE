@@ -40,6 +40,7 @@ import { NotesDrawing } from "../art/Drawings";
 import { Modal } from "../chat/Modal";
 import { useWhole } from "../whole";
 import { type ReviewChoice, ReviewDialog } from "./InstructionsReview";
+import { RulesFromChats } from "./RulesFromChats";
 import { Empty, Fold, Notice, Row, Section, State, Switch } from "./SettingsRow";
 import "./instructions.css";
 import { Select } from "../Select";
@@ -77,6 +78,7 @@ export function InstructionsPanel({
   initialTarget = GLOBAL,
   folders = [],
   chatLabel,
+  onAgents,
   openOnLoad,
 }: {
   readonly api?: InstructionsApi;
@@ -86,6 +88,8 @@ export function InstructionsPanel({
   readonly folders?: readonly InstructionsFolder[];
   /** The open chat, when the page was opened for one (its worktree). */
   readonly chatLabel?: string;
+  /** Opens the Agents page, where that is offered. */
+  readonly onAgents?: () => void;
   /**
    * Development previews only: start the switch to one file, or review a seeded edit of the
    * first file, once the snapshot arrives. Nothing is applied without Apply.
@@ -572,6 +576,15 @@ export function InstructionsPanel({
               </Fold>
             ) : null}
           </Section>
+
+          <RulesFromChats
+            api={api}
+            target={asked}
+            folders={folders}
+            held={dirty}
+            onAdded={() => void load(true)}
+            onAgents={onAgents}
+          />
 
           <Section title="Agents" id="instructions-agents" inert={switching}>
             <ul className="g-card settings-group instructions-agents">

@@ -18,6 +18,7 @@ import { FakeMobile } from "./mobileFixture";
 import { nativeTerminal, pluginFixture } from "./pluginLibraryPreview";
 import { oneProfile } from "./profilesFixture";
 import { createProjectMemoryFixture } from "./projectMemoryPreview";
+import { rulesOfAddress } from "./rulesFixture";
 import { createSetupFixture } from "./setupFixture";
 
 const unsupported = async (): Promise<never> => {
@@ -65,7 +66,7 @@ export function createCustomizeFixture() {
     createChat: unsupported,
   });
   const services: CustomizeServices & { readonly setup: SetupApi } = {
-    instructions: createInstructionsFixture("universal").api,
+    instructions: createInstructionsFixture("universal", rulesOfAddress()).api,
     setup: createSetupFixture(),
     memory: createProjectMemoryFixture().api,
     browser: createBrowserSettingsFixture().store,

@@ -249,6 +249,17 @@ impl Service {
         let _ = self.control.send(Control::Sweep(later));
     }
 
+    /// The chats linked bots began in the open workspace and the reviews of their work: as many as
+    /// are kept.
+    pub fn bots_chats(&self) -> Vec<String> {
+        lock(&self.shared.registry)
+            .tasks_here()
+            .into_iter()
+            .filter(|task| task.by.is_bot())
+            .flat_map(|task| std::iter::once(task.builder).chain(task.reviewer))
+            .collect()
+    }
+
     pub fn status(&self) -> RemoteStatus {
         let mut registry = lock(&self.shared.registry);
         let connected = lock(&self.shared.connected);

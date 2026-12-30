@@ -14,6 +14,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+pub(crate) mod asker;
 mod elicitation;
 mod failures;
 mod identity;
@@ -28,7 +29,7 @@ impl AgentSpawner for Quiet {
         self.0.spawn(spec, ProtocolLog::disabled())
     }
 }
-pub(super) fn setup() -> SessionSetup {
+pub(crate) fn setup() -> SessionSetup {
     SessionSetup {
         mcp_servers: Vec::new(),
         attachment_dir: None,
@@ -68,6 +69,7 @@ pub(super) fn setup() -> SessionSetup {
 pub(super) struct Harness {
     pub(super) tx: mpsc::UnboundedSender<DriverCommand>,
     pub(super) events: EventReceiver,
+    pub(super) spawner: Arc<FakeSpawner>,
     pub(super) end: FakeAgentEnd,
     pub(super) run: tokio::task::JoinHandle<DriverExit>,
 }
@@ -82,7 +84,7 @@ impl Harness {
         let run = tokio::spawn(Box::new(ClaudeDriver::new()).run(DriverContext {
             commands,
             events,
-            spawner: Arc::new(Quiet(spawner)),
+            spawner: Arc::new(Quiet(Arc::clone(&spawner))),
             setup,
         }));
         let end = timeout(Duration::from_secs(2), ends.recv())
@@ -92,6 +94,7 @@ impl Harness {
         Self {
             tx,
             events: rx,
+            spawner,
             end,
             run,
         }

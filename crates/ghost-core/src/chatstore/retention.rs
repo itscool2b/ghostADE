@@ -177,6 +177,7 @@ pub(crate) fn apply(
                   SELECT sha256 FROM composer_attachments WHERE chat_id=?1",
         [chat],
     )?;
+    conn.execute("DELETE FROM side_chats WHERE about_chat_id=?1", [chat])?;
     // Only what is small. The messages, the turns and the search index are found by the tombstone.
     for table in [
         "composer_attachments",
@@ -189,6 +190,7 @@ pub(crate) fn apply(
         "chat_goes_on",
         "chat_until_green",
         "side_chats",
+        "rule_sources",
         "chat_continuations",
         "check_runs",
         "extension_cards",

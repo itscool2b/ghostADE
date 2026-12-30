@@ -109,6 +109,17 @@ const PLACES = [
     [[".remote-item", ".remote-item .g-card-name > span", "whole"]],
   ],
   [
+    "/?preview=instructions&rules=eight",
+    (page) => page.getByText("You said this in 5 chats", { exact: true }).click(),
+    [
+      [".rules-rule", ".rules-rule > .settings-check > span", "whole"],
+      [".rules-rule", ".rules-warns > .g-state", "whole"],
+      [".rules-why", ".rules-place", "dots"],
+      [".rules-rule", ".rules-messages p", "whole"],
+      [".rules-rule", ".rules-messages span", "whole"],
+    ],
+  ],
+  [
     "/scripts/fixtures/diagnostics.html?view=error",
     null,
     [[".error-well", ".data-path code", "whole"]],

@@ -16,6 +16,9 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "tests/asker.rs"]
+pub(crate) mod asker;
+
 struct Quiet(Arc<FakeSpawner>);
 impl AgentSpawner for Quiet {
     fn spawn(&self, spec: SpawnSpec) -> BoxFuture<'static, Result<SpawnedProcess, SpawnError>> {
@@ -64,6 +67,7 @@ struct Harness {
     events: EventReceiver,
     end: FakeAgentEnd,
     run: tokio::task::JoinHandle<DriverExit>,
+    spawner: Arc<FakeSpawner>,
 }
 impl Harness {
     async fn start() -> Self {
@@ -76,7 +80,7 @@ impl Harness {
         let run = tokio::spawn(Box::new(PiDriver::new()).run(DriverContext {
             commands,
             events,
-            spawner: Arc::new(Quiet(spawner)),
+            spawner: Arc::new(Quiet(Arc::clone(&spawner))),
             setup,
         }));
         let end = timeout(Duration::from_secs(2), ends.recv())
@@ -88,6 +92,7 @@ impl Harness {
             events: rx,
             end,
             run,
+            spawner,
         }
     }
     async fn wire(&mut self) -> Value {

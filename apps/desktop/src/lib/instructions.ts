@@ -9,6 +9,7 @@ import {
   type InstructionsSnapshot,
   type InstructionsTarget,
 } from "../bindings";
+import { type RulesApi, rulesApi } from "./chatRules";
 import { settle, toCommandError } from "./ipc";
 
 /** Thin native transport. Rust resolves every folder; the page sends a target, a key and text. */
@@ -19,6 +20,8 @@ export interface InstructionsApi {
   apply(id: string): Promise<InstructionsApplyResult>;
   includeInWorktrees(target: InstructionsTarget, path: string): Promise<void>;
   commit(target: InstructionsTarget, path: string): Promise<string>;
+  /** "Rules from your chats", which end in these files. */
+  readonly rules: RulesApi;
 }
 
 export const instructionsApi: InstructionsApi = {
@@ -36,6 +39,7 @@ export const instructionsApi: InstructionsApi = {
     await settle(commands.instructionsIncludeInWorktrees(target, path));
   },
   commit: (target, path) => settle(commands.instructionsCommit(target, path)),
+  rules: rulesApi,
 };
 
 export const GLOBAL: InstructionsTarget = { type: "global" };

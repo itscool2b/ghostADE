@@ -24,6 +24,7 @@ mod queue_changes;
 mod retention;
 mod rewind;
 mod schedules;
+mod rules;
 mod speed;
 mod steering;
 mod stop_many;

@@ -38,9 +38,11 @@ pub mod pulls;
 pub mod remote;
 pub mod repository_publication;
 pub mod schedules;
+pub mod rules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod side_chat;
 pub mod speed;
 pub mod start;
 pub mod tasks;
@@ -2221,6 +2223,11 @@ mod tests {
             factory::RouteSource::ALL,
             factory::RouteSource::Fallback,
             factory::RouteSource::as_str,
+        );
+        check_lenient(
+            rules::RuleWidens::ALL,
+            rules::RuleWidens::More,
+            rules::RuleWidens::as_str,
         );
         check_lenient(ToolKind::ALL, ToolKind::Other, ToolKind::as_str);
         check_lenient(ToolStatus::ALL, ToolStatus::Pending, ToolStatus::as_str);

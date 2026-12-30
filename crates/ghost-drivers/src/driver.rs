@@ -140,6 +140,14 @@ pub struct NativeStartOptions {
     /// Some keep a sign-in only for the connection it was made on: it is asked for again, once.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in: Option<String>,
+    /// The agent reads and changes nothing: the start of a side chat (`asker`). A connection that
+    /// cannot hold its agent to that refuses the start.
+    #[serde(skip_serializing_if = "is_false")]
+    pub read_only: bool,
+    /// An asker that does not read either: it has no tool, no server and no other folder, and
+    /// answers from what it is told ([`crate::asker`]). Only together with `read_only`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub no_tools: bool,
 }
 
 fn is_false(value: &bool) -> bool {

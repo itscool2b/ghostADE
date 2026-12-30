@@ -11,6 +11,7 @@ mod imports;
 mod manifest;
 mod model;
 mod plan;
+mod rules;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -257,6 +258,19 @@ pub enum Change {
     Adopt { file: String },
     /// Rename a file spelled with other letter case to the agents' spelling.
     Rename { file: String },
+    /// Add rules the person took from their chats, a line each, where every installed agent that
+    /// reads something here reads them.
+    AddRules { rules: Vec<AddedRule> },
+}
+
+/// One rule the person takes over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename = "InstructionsAddedRule")]
+pub struct AddedRule {
+    /// The proposal it was, for the host to answer once it stands in the files.
+    pub id: String,
+    /// One line, as the person left it.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

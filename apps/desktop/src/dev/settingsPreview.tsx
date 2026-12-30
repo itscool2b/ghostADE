@@ -26,7 +26,7 @@ import type { UpdatesApi } from "../lib/updates";
 import { accountFixture } from "./accountFixture";
 import { computersFixture } from "./computersFixture";
 import { createCustomizeFixture } from "./customizePreview";
-import { LATE, late, SITE_MS } from "./late";
+import { LATE, late, lateInstructions, SITE_MS } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { speechFixture } from "./speechFixture";
@@ -491,7 +491,7 @@ function customizeFixture() {
     workspace,
     services: {
       ...services,
-      instructions: instructions && late(instructions),
+      instructions: instructions && lateInstructions(instructions),
       memory: memory && late(memory),
       plugins: plugins && { ...plugins, api: plugins.api && late(plugins.api) },
     },

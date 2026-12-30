@@ -33,7 +33,7 @@ mod conversation;
 mod coordinator;
 mod editors;
 mod extensions;
-mod file_open;
+pub(crate) mod file_open;
 mod folder_guards;
 mod folder_locks;
 mod folder_resolution;
@@ -57,8 +57,10 @@ mod repository_publication;
 mod retention;
 mod schedules;
 mod room;
+mod rules;
 mod search;
 pub(crate) mod snooze;
+mod side_chat;
 mod spawner;
 mod stopping;
 mod terminal_import;
@@ -76,6 +78,7 @@ mod worktree_setup;
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use computers::{MAX_COMPUTERS, SavedComputer, computer_name, one_line};
 pub use config_library::LibraryRoots;
+pub(crate) use coordinator::EVENT_PREFIX;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
 pub use room::Cleared;
@@ -317,16 +320,19 @@ pub(crate) struct Knobs {
     pub(crate) busy_settle: Duration,
     /// A minute of a check's time limit.
     pub(crate) check_minute: Duration,
+    /// How long an agent has to answer what the person keeps repeating, its start included.
+    pub(crate) rules_answer: Duration,
 }
 
 impl Knobs {
     /// The actor outbox holds 4 MiB; the chat list waits 1 s for folder checks; an agent counts as
-    /// busy for 15 s after its last activity.
+    /// busy for 15 s after its last activity, and has 5 minutes to read the person's messages.
     pub(crate) const STANDARD: Knobs = Knobs {
         outbox_bytes: 4 * 1024 * 1024,
         folder_check_wait: Duration::from_secs(1),
         busy_settle: Duration::from_secs(15),
         check_minute: Duration::from_secs(60),
+        rules_answer: Duration::from_secs(5 * 60),
     };
 }
 
@@ -452,6 +458,9 @@ pub(crate) struct Shared {
     schedules: schedules::Schedules,
     /// Older chats coming in from the agents' own records.
     pub(crate) chat_import: import::Import,
+    /// "Rules from your chats": the look that runs, if one does.
+    pub(crate) rules: rules::Looks,
+    side: side_chat::Questions,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -670,6 +679,8 @@ impl SessionManager {
                     ahead: std::sync::atomic::AtomicI64::new(0),
                     schedules: schedules::Schedules::default(),
                     chat_import: import::Import::default(),
+                    rules: rules::Looks::default(),
+                    side: side_chat::Questions::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),
@@ -1875,6 +1886,8 @@ impl SessionManager {
     /// Whether any chat has a live agent (starting, running, or stopping).
     pub fn has_live_sessions(&self) -> bool {
         self.shared().live.count() > 0
+            || self.shared().rules.runs()
+            || self.shared().side.runs()
             || lock(&self.inner.actors)
                 .values()
                 .any(|entry| !entry.book.is_empty())
@@ -1901,6 +1914,9 @@ impl SessionManager {
         self.shared()
             .plugin_refresh
             .send_modify(|state| state.generation += 1);
+        // Nobody loses anything by a look that ends: the next one reads the same messages.
+        self.shared().rules.stop();
+        self.shared().side.stop_all();
         let mailboxes: Vec<mpsc::UnboundedSender<ChatMsg>> = lock(&self.inner.actors)
             .values()
             .map(|entry| entry.mailbox.clone())
@@ -1934,8 +1950,8 @@ impl SessionManager {
             );
             self.kill_all_now();
         }
-        // How far the checks came is saved before the store closes; it never holds a quit up long.
-        self.shared().checks.all_ended(Duration::from_secs(2)).await;
+        let left = deadline.saturating_sub(started.elapsed());
+        tokio::join!(self.shared().checks.all_ended(left.min(Duration::from_secs(2))), self.shared().rules.finish(left), self.shared().side.finish(left));
         // The agents' model lists learned since the last save, before the store closes.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),
@@ -1996,6 +2012,8 @@ impl SessionManager {
         for book in books {
             book.kill_all();
         }
+        self.shared().rules.kill();
+        self.shared().side.kill();
     }
 
     /// Tests: from now on, checks of `folder` for the chat list take `delay`; returns their count.
