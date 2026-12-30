@@ -136,7 +136,7 @@ type OutsideFactory = fn(
 ) -> Outside;
 
 #[cfg(test)]
-async fn activate(
+pub(crate) async fn activate(
     state: &AppState,
     selected: Profile,
     outside: OutsideFactory,
@@ -365,7 +365,7 @@ async fn activate_one(
     info.profile_switching = false;
     Ok(info)
 }
-async fn discard(runtime: &ChatRuntime) {
+pub(crate) async fn discard(runtime: &ChatRuntime) {
     runtime.manager.shutdown_all(Duration::from_secs(2)).await;
     runtime.store.shutdown(Duration::from_secs(5)).await;
 }

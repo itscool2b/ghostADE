@@ -2416,6 +2416,17 @@ mod tests {
             .add_bot(
                 "Full",
                 crate::bot::Rights {
+                    approve: true,
+                    full_access: true,
+                    ..crate::bot::Rights::FULL
+                },
+                1,
+            )
+            .expect("bot");
+        let asks = registry
+            .add_bot(
+                "Asks",
+                crate::bot::Rights {
                     full_access: true,
                     ..crate::bot::Rights::FULL
                 },
@@ -2448,9 +2459,15 @@ mod tests {
         assert_eq!(
             registry.bot_rights(&full.id),
             crate::bot::Rights {
+                approve: true,
                 full_access: true,
                 ..crate::bot::Rights::FULL
             }
+        );
+        assert_eq!(
+            registry.bot_rights(&asks.id),
+            crate::bot::Rights::FULL,
+            "a chat that never asks is approved in advance, so full access needs approving too"
         );
         assert!(
             registry.bot_rights("nobody").read_only,

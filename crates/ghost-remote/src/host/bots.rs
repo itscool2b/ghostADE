@@ -19,7 +19,7 @@ use std::{
 use ghost_protocol::remote::RemoteBotLog;
 use tokio::sync::{Notify, watch};
 
-use super::{Service, Shared, Stage, Told, lock, now, tell_later};
+use super::{ChatNow, Service, Shared, Stage, Told, lock, now, tell_later};
 use crate::{
     backend::{Asked, Backend, BackendError, BoxFuture, LocalDay},
     books::{Act as Noted, Books},
@@ -523,7 +523,13 @@ async fn tell_missed(shared: &Arc<Shared>, backend: &Arc<dyn Backend>) {
             let Some(entry) = overview.chats.iter().find(|entry| entry.chat.id == chat) else {
                 continue;
             };
-            let stage = Stage::of(entry.chat.status, entry.chat.needs_attention);
+            let stage = ChatNow::of(
+                backend,
+                &chat,
+                entry.chat.status,
+                entry.chat.needs_attention,
+            )
+            .work;
             let event = match stage {
                 // Told when it is done, as of any chat the link follows.
                 Stage::Busy => continue,

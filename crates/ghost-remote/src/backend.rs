@@ -451,6 +451,14 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<(), BackendError>> {
         self.permission(chat_id, request_id, None)
     }
+    /// Whether all that waits for the person in `chat_id` is what bots asked them
+    /// ([`Backend::ask_person`]), and nothing its agent asks. Its agent works on beside such a
+    /// request, which may wait for days, so nobody who waits for the agent waits for that. The
+    /// watch tells of a change of this as it tells of a chat that starts to ask. A backend that
+    /// shows no such requests has none.
+    fn only_bots_ask(&self, _chat_id: &str) -> bool {
+        false
+    }
     /// Leaves a line in `chat_id` for whoever reads it: what came of a bot's act. A backend that
     /// cannot leaves none.
     fn note_in_chat(&self, _chat_id: &str, _line: String) {}

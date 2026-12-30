@@ -194,7 +194,7 @@ pub struct RemoteBotRights {
     pub ship_unasked: bool,
     pub approve: bool,
     pub forms: bool,
-    /// Only with `full`.
+    /// Only with `full` and `approve`.
     pub full_access: bool,
     /// None: all projects, new ones too.
     pub projects: Option<Vec<String>>,

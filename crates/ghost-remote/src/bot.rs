@@ -76,7 +76,8 @@ pub struct Rights {
     /// what they do, unless the link's owner chose so. It also sets an access level other than
     /// `ask`, which approves on the person's behalf.
     pub approve: bool,
-    /// May set a chat's access to full access (`full_auto`).
+    /// May set a chat's access to full access (`full_auto`). Only with `full` and `approve`: a chat
+    /// that never asks is approved in advance.
     pub full_access: bool,
     /// May commit, push and open pull requests.
     pub ship: bool,
@@ -120,7 +121,7 @@ impl Rights {
     }
 
     /// The parts that only mean something together, made to fit: a read-only link has no more
-    /// than reading, and full access is a choice only full control has.
+    /// than reading, and full access is a choice only full control has, where it may approve too.
     pub fn coherent(self) -> Self {
         if self.read_only {
             return Self {
@@ -129,7 +130,7 @@ impl Rights {
             };
         }
         Self {
-            full_access: self.full_access && self.full,
+            full_access: self.full_access && self.full && self.approve,
             ship_unasked: self.ship_unasked && self.ship,
             ..self
         }
@@ -951,7 +952,7 @@ async fn wait(
     let deadline = tokio::time::Instant::now() + timeout;
     let timed_out = loop {
         let overview = backend.overview().await?;
-        if render::settled(find(&overview, chat_id)?) {
+        if render::settled(find(&overview, chat_id)?, backend.only_bots_ask(chat_id)) {
             break false;
         }
         match tokio::time::timeout_at(deadline, changes.changed()).await {

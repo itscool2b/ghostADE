@@ -1186,7 +1186,7 @@ async fn waited(
     let mut unmoved = acted.then(|| tokio::time::Instant::now() + MOVE_GRACE.min(timeout));
     let timed_out = loop {
         let overview = backend.overview().await?;
-        if render::settled(find(&overview, chat_id)?) {
+        if render::settled(find(&overview, chat_id)?, backend.only_bots_ask(chat_id)) {
             let Some(until) = unmoved.filter(|until| tokio::time::Instant::now() < *until) else {
                 break false;
             };

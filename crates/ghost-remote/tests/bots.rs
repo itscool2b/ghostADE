@@ -93,6 +93,10 @@ struct Room {
     /// Messages that wait for its end, each with the link that sent it.
     waiting: Vec<(Option<String>, String)>,
     turns: usize,
+    /// Its agent itself waits for an answer.
+    agent_asks: bool,
+    /// How many requests of bots wait for the person here.
+    bots_ask: usize,
 }
 
 impl Room {
@@ -152,6 +156,11 @@ impl Room {
         self.turn = None;
         self.entry.chat.status = SessionStatus::Ready;
         self.entry.chat.updated_at = now();
+    }
+
+    /// Whether something here waits for the person now.
+    fn attention(&mut self) {
+        self.entry.chat.needs_attention = self.agent_asks || self.bots_ask > 0;
     }
 
     /// Asks to run a command (`r1`) and which color is meant (`q1`).
@@ -219,6 +228,8 @@ fn room(id: &str, title: &str, home: (&str, &str), access: &str) -> Room {
         turn: None,
         waiting: Vec::new(),
         turns: 0,
+        agent_asks: false,
+        bots_ask: 0,
     };
     room.begins(None, &format!("{title}, please"));
     room.ends(Some(&format!("{title}: done")));
@@ -273,7 +284,10 @@ impl World {
             let mut room = room(id, &format!("{HIDDEN} {id}"), ("p2", "f2"), "full_auto");
             room.asks();
             match id {
-                "c2" => room.entry.chat.needs_attention = true,
+                "c2" => {
+                    room.agent_asks = true;
+                    room.attention();
+                }
                 "c3" => room.begins(None, HIDDEN),
                 "a2" => room.entry.archived = true,
                 _ => {}
@@ -347,7 +361,7 @@ impl App {
 
     /// The steps that changed something.
     fn did(&self) -> Vec<String> {
-        const READS: [&str; 14] = [
+        const READS: [&str; 15] = [
             "history",
             "facts",
             "options",
@@ -362,6 +376,7 @@ impl App {
             "branch",
             "branch_diff",
             "known_pull",
+            "only_bots",
         ];
         self.reached()
             .into_iter()
@@ -438,6 +453,14 @@ impl App {
         self.moves(id, |room| room.ends(Some(said)));
     }
 
+    /// The chat's own agent asks something, or has its answer.
+    fn agent_asks(&self, id: &str, asks: bool) {
+        self.moves(id, |room| {
+            room.agent_asks = asks;
+            room.attention();
+        });
+    }
+
     fn makes(&self, folder: &str, title: &str) -> Result<WorkspaceChat, BackendError> {
         let mut world = lock(&self.world);
         let home = world
@@ -480,7 +503,8 @@ impl App {
                 },
                 by,
             });
-            room.entry.chat.needs_attention = false;
+            room.bots_ask -= 1;
+            room.attention();
         });
         let _ = answer.send(allows);
         Ok(())
@@ -497,7 +521,8 @@ impl App {
                 decision: PermissionDecision::Cancelled,
                 by: ResolvedBy::Agent,
             });
-            room.entry.chat.needs_attention = false;
+            room.bots_ask -= 1;
+            room.attention();
         });
         Ok(())
     }
@@ -736,10 +761,17 @@ impl Backend for App {
                     ],
                     truncated: None,
                 }));
-                room.entry.chat.needs_attention = true;
+                room.bots_ask += 1;
+                room.attention();
             });
             Ok(Asked { request_id, answer })
         })
+    }
+
+    fn only_bots_ask(&self, chat_id: &str) -> bool {
+        lock(&self.reached).push(format!("only_bots {chat_id}"));
+        self.room(chat_id, |room| !room.agent_asks && room.bots_ask > 0)
+            .unwrap_or(false)
     }
 
     fn note_in_chat(&self, chat_id: &str, line: String) {
@@ -2239,6 +2271,13 @@ async fn nothing_in_the_app_tells_a_hidden_chat_from_a_made_up_one() {
     assert!(app.search(HIDDEN).await.expect("search").is_empty());
     assert!(app.known_pull_request("c1").is_some());
     assert!(app.known_pull_request("c2").is_none());
+    for chat in ["c1", "c2"] {
+        rig.app.moves(chat, |room| {
+            (room.agent_asks, room.bots_ask) = (false, 1);
+            room.attention();
+        });
+    }
+    assert!(app.only_bots_ask("c1") && !app.only_bots_ask("c2"));
     // Not even that something moved.
     let moved = Arc::new(Mutex::new(Vec::new()));
     let saw = moved.clone();
@@ -3497,6 +3536,64 @@ async fn every_message_says_which_bot_sent_it() {
     let other = rig.bot("Muse", Rights::CHATS);
     let read = rig.done(&other, "read", json!({ "chat": "c1" })).await;
     assert!(read.contains("From Grok Bot"), "{read}");
+}
+
+/// What a bot asked the person may wait for days, and the chat's agent works on beside it.
+/// Whoever waits for the agent goes on waiting for it, and links are told when it is done and what
+/// it asks itself.
+#[tokio::test]
+async fn work_goes_on_beside_what_a_bot_asked_the_person() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Grok", Rights::FULL);
+    let send = || json!({ "chat": "c1", "text": "Go", "wait": 0 });
+    rig.done(&link, "send", send()).await;
+    let act = Shipping::new("push a commit");
+    rig.service.ask_first(&link.id, "c1", act).await;
+    assert_eq!(rig.app.waiting().len(), 1);
+    // The tools of now and the ones before them.
+    let waits = [
+        ("wait", json!({ "chat": "c1", "seconds": 20 })),
+        (
+            "wait_for_chat",
+            json!({ "chat_id": "c1", "timeout_seconds": 20 }),
+        ),
+    ];
+    for (index, (tool, args)) in waits.into_iter().enumerate() {
+        if index > 0 {
+            rig.done(&link, "send", send()).await;
+        }
+        let begun = tokio::time::Instant::now();
+        let work = async {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            rig.app.finishes("c1", "It is all done.");
+        };
+        let (read, ()) = tokio::join!(rig.done(&link, tool, args.clone()), work);
+        assert!(
+            begun.elapsed() >= Duration::from_millis(700),
+            "{tool}: {read}"
+        );
+        assert!(read.contains("It is all done."), "{tool}: {read}");
+        // What the agent asks itself is something to answer now.
+        rig.done(&link, "send", send()).await;
+        rig.app.agent_asks("c1", true);
+        let begun = tokio::time::Instant::now();
+        let read = rig.done(&link, tool, args).await;
+        assert!(begun.elapsed() < Duration::from_secs(10), "{tool}: {read}");
+        rig.app.agent_asks("c1", false);
+        rig.app.finishes("c1", "Done.");
+    }
+    // The same where nobody waits: the bot is told.
+    rig.hears(&link);
+    watched(&rig).await;
+    rig.done(&link, "send", send()).await;
+    rig.app.agent_asks("c1", true);
+    until("what the agent asks is told", || rig.told().len() == 1).await;
+    rig.app.agent_asks("c1", false);
+    rig.app.finishes("c1", "Done.");
+    until("the turn is told", || rig.told().len() == 2).await;
+    let told: Vec<CallbackEvent> = rig.told().into_iter().map(|told| told.0).collect();
+    assert_eq!(told, [CallbackEvent::Asking, CallbackEvent::Finished]);
+    assert_eq!(rig.app.waiting().len(), 1, "nobody answered the bot's");
 }
 
 /// A chat that rested, asked the person something for a bot and rests again has finished nothing.

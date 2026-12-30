@@ -290,9 +290,11 @@ pub fn status(chat: &ChatSummary) -> String {
     }
 }
 
-/// Whether a chat is between turns with nothing to answer: waiting for it would wait for nothing.
-pub fn settled(chat: &ChatSummary) -> bool {
-    chat.needs_attention
+/// Whether a chat is between turns, or its agent asks something: waiting for it would wait for
+/// nothing. `only_bots_ask` ([`crate::backend::Backend::only_bots_ask`]): what waits for the
+/// person there is what a bot asked them, beside which the agent works on.
+pub fn settled(chat: &ChatSummary, only_bots_ask: bool) -> bool {
+    (chat.needs_attention && !only_bots_ask)
         || !matches!(
             chat.status,
             SessionStatus::Running | SessionStatus::Starting | SessionStatus::Cancelling
@@ -2310,16 +2312,19 @@ mod tests {
 
     #[test]
     fn waiting_is_over_when_a_chat_stops_working_or_asks() {
-        assert!(!settled(&summary(SessionStatus::Running, false)));
-        assert!(!settled(&summary(SessionStatus::Starting, false)));
-        assert!(settled(&summary(SessionStatus::Running, true)));
+        assert!(!settled(&summary(SessionStatus::Running, false), false));
+        assert!(!settled(&summary(SessionStatus::Starting, false), false));
+        assert!(settled(&summary(SessionStatus::Running, true), false));
+        // What a bot asked its person ends no wait for the agent.
+        assert!(!settled(&summary(SessionStatus::Running, true), true));
+        assert!(settled(&summary(SessionStatus::Ready, true), true));
         for status in [
             SessionStatus::Ready,
             SessionStatus::Stopped,
             SessionStatus::Failed,
             SessionStatus::AuthRequired,
         ] {
-            assert!(settled(&summary(status, false)));
+            assert!(settled(&summary(status, false), false));
         }
     }
 

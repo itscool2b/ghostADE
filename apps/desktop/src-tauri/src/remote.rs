@@ -189,29 +189,52 @@ fn on_white(picture: &image::DynamicImage) -> image::RgbImage {
     })
 }
 
-/// The hour on the computer's own clock, 0 to 23, for work bots leave for tonight.
+/// The day and the minute on the computer's own clock, for what a bot may start in a day and for
+/// work bots leave for tonight.
 #[allow(unsafe_code)] // Read-only clock queries; the contract is stated at each call.
-fn local_hour() -> Option<u8> {
+fn local_day() -> Option<ghost_remote::LocalDay> {
     #[cfg(windows)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
         let mut now: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
         unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
-        u8::try_from(now.wHour).ok().filter(|hour| *hour < 24)
-    }
+        [now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute].map(u32::from)
+    };
     #[cfg(unix)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: localtime_r is the reentrant form: it writes only the tm it is given.
         let now = unsafe { libc::time(std::ptr::null_mut()) };
         let mut parts: libc::tm = unsafe { std::mem::zeroed() };
         let read = unsafe { libc::localtime_r(&now, &mut parts) };
-        (!read.is_null())
-            .then(|| u8::try_from(parts.tm_hour).ok())
-            .flatten()
-            .filter(|hour| *hour < 24)
-    }
+        if read.is_null() {
+            return None;
+        }
+        // The calendar counts years from 1900 and months from none.
+        [
+            parts.tm_year.saturating_add(1900),
+            parts.tm_mon.saturating_add(1),
+            parts.tm_mday,
+            parts.tm_hour,
+            parts.tm_min,
+        ]
+        .map(|part| u32::try_from(part).unwrap_or(u32::MAX))
+    };
     #[cfg(not(any(windows, unix)))]
-    None
+    let [year, month, day, hour, minute] = [u32::MAX; 5];
+    let real = year <= 9999
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60;
+    real.then(|| ghost_remote::LocalDay {
+        date: year * 10_000 + month * 100 + day,
+        minute: u16::try_from(hour * 60 + minute).unwrap_or_default(),
+    })
+}
+
+/// The hour on the computer's own clock, 0 to 23.
+fn local_hour() -> Option<u8> {
+    local_day().and_then(|day| u8::try_from(day.minute / 60).ok())
 }
 
 /// `bytes` (a PNG or a JPEG) as a JPEG no larger than [`PICTURE_SIDE`] on its longer side.
@@ -281,7 +304,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         host_name,
         profile: open_profile(&state),
         backend: Arc::new(AppBackend {
-            app: app.clone(),
+            home: Home::Window(app.clone()),
             profile: String::new(),
         }),
         changed: Arc::new(move || {
@@ -749,12 +772,39 @@ pub fn remote_test_notification(
 /// command does, and takes it only while `profile` is the open profile, both read under one lock:
 /// a session accepted for one profile is never served another's chats, wherever a switch lands.
 /// The service binds a profile before every call; unbound (`profile` empty), nothing is served.
-struct AppBackend {
-    app: tauri::AppHandle,
+pub(crate) struct AppBackend {
+    home: Home,
     profile: String,
 }
 
-fn failed(error: AppError) -> BackendError {
+/// Where the app's state is: behind its window. A test has the state alone.
+#[derive(Clone)]
+enum Home {
+    Window(tauri::AppHandle),
+    #[cfg(test)]
+    Alone(Arc<AppState>),
+}
+
+impl Home {
+    fn state(&self) -> &AppState {
+        match self {
+            Home::Window(app) => app.state::<AppState>().inner(),
+            #[cfg(test)]
+            Home::Alone(state) => state,
+        }
+    }
+
+    /// The window itself, for what only it can show.
+    fn window(&self) -> Result<&tauri::AppHandle, BackendError> {
+        match self {
+            Home::Window(app) => Ok(app),
+            #[cfg(test)]
+            Home::Alone(_) => Err(BackendError::new("unavailable", "There is no window here.")),
+        }
+    }
+}
+
+pub(crate) fn failed(error: AppError) -> BackendError {
     // The same codes the window gets, in the same words.
     let code = match error.code {
         AppErrorCode::ChatNotFound => "not_found",
@@ -813,8 +863,17 @@ impl StatusSink for StatusAdapter {
 }
 
 impl AppBackend {
-    fn state(&self) -> State<'_, AppState> {
-        self.app.state::<AppState>()
+    /// The app's chats without its window; for tests.
+    #[cfg(test)]
+    pub(crate) fn alone(state: Arc<AppState>) -> Self {
+        Self {
+            home: Home::Alone(state),
+            profile: String::new(),
+        }
+    }
+
+    fn state(&self) -> &AppState {
+        self.home.state()
     }
 
     /// The bound profile's session manager, under a command lease.
@@ -845,7 +904,7 @@ impl AppBackend {
         if let Some(agent) = &project.default_agent {
             return Ok(agent.clone());
         }
-        if let Some(agent) = default_agent(&self.state()) {
+        if let Some(agent) = default_agent(self.state()) {
             return Ok(agent);
         }
         sessions
@@ -1026,13 +1085,13 @@ impl Backend for AppBackend {
     }
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         Arc::new(Self {
-            app: self.app.clone(),
+            home: self.home.clone(),
             profile: profile.to_owned(),
         })
     }
 
     fn look(&self) -> Option<ghost_remote::Look> {
-        look(&self.state())
+        look(self.state())
     }
 
     /// A full-control link's actions, each the call the window itself makes, under the same
@@ -1460,6 +1519,82 @@ impl Backend for AppBackend {
         })
     }
 
+    fn send_from<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        sender: &'a ghost_protocol::PromptSender,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::send(&sessions, chat_id, text, attachments, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn stop_sent_by<'a>(
+        &'a self,
+        senders: Vec<String>,
+        chats: Option<Vec<String>>,
+        count_only: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .stop_sent_by(senders, chats.as_deref(), count_only)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn ask_person<'a>(
+        &'a self,
+        chat_id: &'a str,
+        card: ghost_remote::PersonCard,
+    ) -> BoxFuture<'a, Result<ghost_remote::Asked, BackendError>> {
+        Box::pin(async move {
+            // The lease ends when the request shows: it may wait for days, and another workspace
+            // opens meanwhile.
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::ask(&sessions, chat_id, card)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .take_back_ask(chat_id, request_id)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn only_bots_ask(&self, chat_id: &str) -> bool {
+        self.state()
+            .chats_of(&self.profile)
+            .is_ok_and(|chats| chats.manager.only_bots_ask(chat_id))
+    }
+
+    fn note_in_chat(&self, chat_id: &str, line: String) {
+        if let Ok(chats) = self.state().chats_of(&self.profile) {
+            chats.manager.note_in_chat(chat_id, line);
+        }
+    }
+
+    fn books(&self) -> Option<Arc<dyn ghost_remote::Books>> {
+        let chats = self.state().chats_of(&self.profile).ok()?;
+        Some(crate::remote_bots::books(&chats.manager))
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;
@@ -1576,10 +1711,12 @@ impl Backend for AppBackend {
         })
     }
 
-    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
-    /// reported. A part that cannot be read is left out, never guessed.
     fn local_hour(&self) -> Option<u8> {
         local_hour()
+    }
+
+    fn local_day(&self) -> Option<ghost_remote::LocalDay> {
+        local_day()
     }
 
     /// The pull request open from the chat's branch, read with GitHub CLI as the person is
@@ -1611,11 +1748,10 @@ impl Backend for AppBackend {
         use base64::Engine as _;
         Box::pin(async move {
             drop(self.sessions().map_err(failed)?);
+            let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
-                }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || shrink(&taken))
@@ -1636,6 +1772,8 @@ impl Backend for AppBackend {
         })
     }
 
+    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
+    /// reported. A part that cannot be read is left out, never guessed.
     fn facts<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1714,11 +1852,10 @@ impl Backend for AppBackend {
         use base64::Engine as _;
         Box::pin(async move {
             drop(self.sessions().map_err(failed)?);
+            let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
-                }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || {
@@ -1999,11 +2136,38 @@ mod tests {
         assert_eq!(super::known_pull_request("never-read"), None);
     }
 
-    /// The clock's hour is one of the day's.
+    /// The computer's own day and hour: the universal ones, as far ahead or behind as a time zone
+    /// is.
     #[test]
-    fn the_computers_hour_is_read() {
+    fn the_computers_day_and_hour_are_read() {
         let hour = super::local_hour().expect("an hour");
         assert!(hour < 24);
+        let day = super::local_day().expect("a day");
+        assert!(day.minute < 24 * 60);
+        let (year, month, of_month) = (day.date / 10_000, day.date / 100 % 100, day.date % 100);
+        let leap = |year: u32| {
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+        };
+        let days = (1970..year)
+            .map(|year| if leap(year) { 366 } else { 365 })
+            .chain((1..month).map(|month| match month {
+                2 if leap(year) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            }))
+            .sum::<i64>()
+            + i64::from(of_month)
+            - 1;
+        let here = days * 24 * 60 + i64::from(day.minute);
+        let since = std::time::SystemTime::UNIX_EPOCH
+            .elapsed()
+            .expect("after 1970");
+        let ahead = here - i64::try_from(since.as_secs() / 60).expect("minutes");
+        // No place is further from universal time than this, and all are quarters of an hour from
+        // it, but for a minute that passed between the two looks.
+        assert!((-12 * 60 - 1..=14 * 60).contains(&ahead), "{ahead} minutes");
+        assert!((ahead + 1).rem_euclid(15) <= 1, "{ahead} minutes");
     }
 
     /// A bot is shown a JPEG whose longer side is at most 1600 pixels; a smaller picture keeps

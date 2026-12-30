@@ -702,6 +702,10 @@ impl Backend for Fence {
         })
     }
 
+    fn only_bots_ask(&self, chat_id: &str) -> bool {
+        self.has(chat_id) && self.inner.only_bots_ask(chat_id)
+    }
+
     fn known_pull_request(&self, chat_id: &str) -> Option<PullRequest> {
         self.has(chat_id)
             .then(|| self.inner.known_pull_request(chat_id))

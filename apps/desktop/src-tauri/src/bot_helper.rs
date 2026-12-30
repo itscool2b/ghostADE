@@ -25,6 +25,8 @@ const READ_INSTRUCTIONS: &str = "Ghost runs coding agents (Claude Code, Codex an
 
 /// The longest line read from the assistant, as the relay takes a request.
 const MAX_LINE: usize = 256 * 1024;
+/// How long the door may take to prove whose it is.
+const PROOF_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a call may take: a wait lasts up to 200 seconds.
 const CALL_TIMEOUT: Duration = Duration::from_secs(260);
 
@@ -201,13 +203,24 @@ fn rights(link: &LinkSource) -> Result<Link, String> {
     })
 }
 
+/// What an assistant is told while there is no door.
+fn away() -> String {
+    "Ghost is not running on this computer, or its remote access is off. Open Ghost and turn remote access on in Settings, then try again.".to_owned()
+}
+
 /// One request to the running Ghost's door, and its answer.
 fn door(request: Value) -> Result<Value, String> {
-    let away = || {
-        "Ghost is not running on this computer, or its remote access is off. Open Ghost and turn remote access on in Settings, then try again.".to_owned()
-    };
     let root = ghost_core::paths::DataRoot::resolve().map_err(|_| away())?;
-    let file = std::fs::read(root.root().join("door.json")).map_err(|_| away())?;
+    door_at(&root.root().join("door.json"), &request, PROOF_TIMEOUT)
+}
+
+/// The same at the door that `file` names, which has `proof` to say whose it is.
+pub(crate) fn door_at(
+    file: &std::path::Path,
+    request: &Value,
+    proof: Duration,
+) -> Result<Value, String> {
+    let file = std::fs::read(file).map_err(|_| away())?;
     let door = serde_json::from_slice::<Value>(&file).map_err(|_| away())?;
     let port = door
         .get("port")
@@ -220,21 +233,18 @@ fn door(request: Value) -> Result<Value, String> {
         .and_then(ghost_remote::crypto::decode::<32>)
         .ok_or_else(away)?;
     let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut stream =
+    let stream =
         TcpStream::connect_timeout(&address, Duration::from_secs(2)).map_err(|_| away())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_read_timeout(Some(proof));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let mut reader = BufReader::new(
-        stream
-            .try_clone()
-            .map_err(|_| away())?
-            .take(4 * 1024 * 1024),
-    );
+    // Read and written through one handle. On Windows a second one keeps the time limit it was
+    // made with, and every call that took longer than the proof may would end unanswered.
+    let mut reader = BufReader::new(Read::take(&stream, 4 * 1024 * 1024));
     // The door proves it is this run's Ghost before the token is sent: whatever else might hold the
     // port when Ghost is not running cannot.
     let challenge = ghost_remote::crypto::random::<16>().map_err(|_| away())?;
     let hello = json!({ "op": "hello", "challenge": ghost_remote::crypto::encode(&challenge) });
-    stream
+    (&stream)
         .write_all(format!("{hello}\n").as_bytes())
         .map_err(|_| away())?;
     let mut proof = String::new();
@@ -251,13 +261,13 @@ fn door(request: Value) -> Result<Value, String> {
     if !proven {
         return Err("Something other than Ghost answered at its door; nothing was sent. Open Ghost and try again.".into());
     }
-    let mut bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
+    let mut bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
     if bytes.len() > MAX_LINE {
         return Err("This call is larger than Ghost takes.".into());
     }
     bytes.push(b'\n');
     let _ = stream.set_read_timeout(Some(CALL_TIMEOUT));
-    stream.write_all(&bytes).map_err(|_| away())?;
+    (&stream).write_all(&bytes).map_err(|_| away())?;
     let mut line = String::new();
     reader
         .read_line(&mut line)
@@ -419,6 +429,44 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text.contains("GHOST_LINK"))
         );
+    }
+
+    /// A call may wait for minutes, though the door had only moments to say whose it is.
+    #[test]
+    fn a_call_may_take_longer_than_the_doors_proof() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("door.json");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let key = [9_u8; 32];
+        let door = json!({
+            "port": listener.local_addr().expect("a port").port(),
+            "key": ghost_remote::crypto::encode(&key),
+        });
+        std::fs::write(&file, door.to_string()).expect("written");
+        let proof = Duration::from_secs(2);
+        let ghost = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("a caller");
+            let mut lines = BufReader::new(&stream).lines();
+            let mut next = || -> Value {
+                let line = lines.next().expect("a line").expect("read");
+                serde_json::from_str(&line).expect("JSON")
+            };
+            let hello = next();
+            let challenge = hello["challenge"].as_str().expect("a challenge");
+            let challenge = ghost_remote::crypto::decode::<16>(challenge).expect("16 bytes");
+            let proven = ghost_remote::crypto::door_proof(&key, &challenge);
+            (&stream)
+                .write_all(format!("{}\n", json!({ "proof": proven })).as_bytes())
+                .expect("proven");
+            let asked = next();
+            std::thread::sleep(proof + Duration::from_secs(1));
+            (&stream)
+                .write_all(format!("{}\n", json!({ "text": asked["tool"] })).as_bytes())
+                .expect("answered");
+        });
+        let answer = door_at(&file, &json!({ "op": "call", "tool": "wait" }), proof);
+        assert_eq!(answer, Ok(json!({ "text": "wait" })));
+        ghost.join().expect("the door did its part");
     }
 
     /// What a bot is told first is what the relay tells it, word for word.

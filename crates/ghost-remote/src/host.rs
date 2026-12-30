@@ -594,12 +594,12 @@ impl Service {
     }
 }
 
-/// How a chat stands, as far as telling a bot goes.
+/// What a chat's agent does, as far as telling a bot goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     /// Its agent is working.
     Busy,
-    /// It waits for an answer or a permission.
+    /// It waits for an answer or a permission of its own.
     Asking,
     /// Its agent failed, or needs its owner to sign in.
     Failed,
@@ -608,9 +608,9 @@ enum Stage {
 }
 
 impl Stage {
-    fn of(status: ghost_protocol::SessionStatus, needs_attention: bool) -> Self {
+    fn of(status: ghost_protocol::SessionStatus, asks: bool) -> Self {
         use ghost_protocol::SessionStatus as S;
-        if needs_attention {
+        if asks {
             return Self::Asking;
         }
         match status {
@@ -621,12 +621,69 @@ impl Stage {
     }
 }
 
+/// How a chat stands, for who is told of it. The two differ while all that waits for the person
+/// there is what a bot asked them: links hear of the agent's work, which goes on beside it, and
+/// the person's phones of all that waits for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChatNow {
+    /// What its agent does. What a bot asked the person is no part of it.
+    work: Stage,
+    /// Something there waits for the person, whoever asked it.
+    asks: bool,
+}
+
+impl ChatNow {
+    fn of(
+        backend: &Arc<dyn Backend>,
+        chat_id: &str,
+        status: ghost_protocol::SessionStatus,
+        needs_attention: bool,
+    ) -> Self {
+        let agent_asks = needs_attention && !backend.only_bots_ask(chat_id);
+        Self {
+            work: Stage::of(status, agent_asks),
+            asks: needs_attention,
+        }
+    }
+
+    /// What links are told when a chat that stood as `before` stands like this: only a change
+    /// from working, or from asking, is news to them.
+    fn for_links(self, before: Option<Self>) -> Option<CallbackEvent> {
+        match (before?.work, self.work) {
+            (Stage::Busy, Stage::Asking) => Some(CallbackEvent::Asking),
+            (Stage::Busy | Stage::Asking, Stage::Rest) => Some(CallbackEvent::Finished),
+            (Stage::Busy | Stage::Asking, Stage::Failed) => Some(CallbackEvent::Failed),
+            _ => None,
+        }
+    }
+
+    /// What phones are told then, where links are told `links`. A phone has one notification for
+    /// a chat, and while anything there waits for the person it says what: when the chat starts to
+    /// ask (from anywhere), when its agent asks something beside what a bot asked, and when that
+    /// was answered and the bot's is left.
+    fn for_phones(
+        self,
+        before: Option<Self>,
+        links: Option<CallbackEvent>,
+    ) -> Option<CallbackEvent> {
+        if !self.asks {
+            return links;
+        }
+        let agent_asks = |chat: Self| chat.work == Stage::Asking;
+        before
+            .is_none_or(|before| !before.asks || agent_asks(before) != agent_asks(self))
+            .then_some(CallbackEvent::Asking)
+    }
+}
+
 /// Who hears of a change of a chat's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Told {
     /// The links that follow the chat, and the phones that chose to hear.
     Everyone,
-    /// The phones only: the change is none that links are told of.
+    /// The links only: the phones' notification says what waits for the person there.
+    Links,
+    /// The phones only: something waits for the person, which is no news to links.
     Phones,
     /// One link, which was paused when it happened. Everybody else heard of it then.
     Link(String),
@@ -1091,16 +1148,19 @@ async fn tell(shared: Arc<Shared>) {
         let backend = shared.config.backend.clone().bound(&scope);
         let (updates, mut received) = unbounded_channel::<ChatStatusUpdate>();
         let statuses: Statuses = Arc::new(move |update| updates.send(update.clone()).is_ok());
-        let mut stages: HashMap<String, Stage> = HashMap::new();
-        // Chats that asked while nothing ran in them (what a bot asked its person first).
+        let mut chats: HashMap<String, ChatNow> = HashMap::new();
+        // Chats whose agent asked while nothing ran in them.
         let mut asked_at_rest: HashSet<String> = HashSet::new();
         let watching = backend.watch(TELLER, statuses).is_ok();
         if let (true, Ok(overview)) = (watching, backend.overview().await) {
             for entry in &overview.chats {
-                stages.insert(
-                    entry.chat.id.clone(),
-                    Stage::of(entry.chat.status, entry.chat.needs_attention),
+                let stands = ChatNow::of(
+                    &backend,
+                    &entry.chat.id,
+                    entry.chat.status,
+                    entry.chat.needs_attention,
                 );
+                chats.insert(entry.chat.id.clone(), stands);
             }
         } else {
             backend.release(TELLER);
@@ -1125,26 +1185,34 @@ async fn tell(shared: Arc<Shared>) {
                             break;
                         }
                     }
-                    follow_activity(&shared, &backend, &stages);
+                    follow_activity(&shared, &backend, &chats);
                     continue;
                 }
             };
-            let stage = Stage::of(update.status, update.needs_attention);
-            let before = stages.insert(update.chat_id.clone(), stage);
-            follow_activity(&shared, &backend, &stages);
-            let rests_again = match (before, stage) {
+            let stands = ChatNow::of(
+                &backend,
+                &update.chat_id,
+                update.status,
+                update.needs_attention,
+            );
+            let before = chats.insert(update.chat_id.clone(), stands);
+            follow_activity(&shared, &backend, &chats);
+            let rests_again = match (before.map(|before| before.work), stands.work) {
                 (Some(Stage::Rest), Stage::Asking) => {
                     asked_at_rest.insert(update.chat_id.clone());
                     false
                 }
                 (_, Stage::Asking) => false,
                 // Nothing finished: it was answered, and rests as it did.
-                (_, stage) => asked_at_rest.remove(&update.chat_id) && stage == Stage::Rest,
+                (_, work) => asked_at_rest.remove(&update.chat_id) && work == Stage::Rest,
             };
-            // What a chat asked was answered and it works again, or rests as before: the phones
-            // it was sent to take it back.
-            if before == Some(Stage::Asking)
-                && (stage == Stage::Busy || rests_again)
+            let links = stands.for_links(before).filter(|_| !rests_again);
+            let phones = stands.for_phones(before, links);
+            // What waited there was answered and there is no other news of it: the phones it was
+            // sent to take it back.
+            if before.is_some_and(|before| before.asks)
+                && !stands.asks
+                && phones.is_none()
                 && notify::asked_anywhere(&shared, &update.chat_id)
             {
                 tokio::spawn(resolve_later(
@@ -1153,51 +1221,41 @@ async fn tell(shared: Arc<Shared>) {
                     update.chat_id.clone(),
                 ));
             }
-            if rests_again {
-                continue;
-            }
-            // A bot is told of a change from working, or from asking; a phone also of a chat
-            // that starts asking from anywhere else.
-            let bots = match (before, stage) {
-                (Some(Stage::Busy), Stage::Asking) => Some(CallbackEvent::Asking),
-                (Some(Stage::Busy | Stage::Asking), Stage::Rest) => Some(CallbackEvent::Finished),
-                (Some(Stage::Busy | Stage::Asking), Stage::Failed) => Some(CallbackEvent::Failed),
-                _ => None,
-            };
-            let event = match (before, stage) {
-                (before, Stage::Asking) if before != Some(Stage::Asking) => CallbackEvent::Asking,
-                _ => match bots {
-                    Some(event) => event,
-                    None => continue,
-                },
-            };
-            {
+            // Told to a link that follows the chat, a phone, or a task's work to review.
+            let (links, phones) = {
                 let registry = lock(&shared.registry);
-                // Told to a link that follows the chat, a phone, or a task's work to review.
-                let reviewing = event == CallbackEvent::Finished
+                let reviewing = links == Some(CallbackEvent::Finished)
                     && registry.task_of(&update.chat_id).is_some_and(|task| {
                         task.builder == update.chat_id
                             && task.review_agent.is_some()
                             && task.reviewer.is_none()
                     });
-                let linked = bots.is_some() && !registry.told_of(&update.chat_id).is_empty();
-                if !linked && !reviewing && !registry.any_push() {
-                    continue;
+                let push = registry.any_push();
+                let heard = reviewing || push || !registry.told_of(&update.chat_id).is_empty();
+                (links.filter(|_| heard), phones.filter(|_| push))
+            };
+            let later = |event, to| {
+                tokio::spawn(tell_later(
+                    shared.clone(),
+                    backend.clone(),
+                    update.chat_id.clone(),
+                    stands.work,
+                    event,
+                    to,
+                    now(),
+                ));
+            };
+            match (links, phones) {
+                (Some(event), Some(same)) if event == same => later(event, Told::Everyone),
+                (links, phones) => {
+                    if let Some(event) = links {
+                        later(event, Told::Links);
+                    }
+                    if let Some(event) = phones {
+                        later(event, Told::Phones);
+                    }
                 }
             }
-            tokio::spawn(tell_later(
-                shared.clone(),
-                backend.clone(),
-                update.chat_id,
-                stage,
-                event,
-                if bots.is_some() {
-                    Told::Everyone
-                } else {
-                    Told::Phones
-                },
-                now(),
-            ));
         }
         backend.release(TELLER);
     }
@@ -1208,15 +1266,12 @@ async fn tell(shared: Arc<Shared>) {
 fn follow_activity(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
-    stages: &HashMap<String, Stage>,
+    chats: &HashMap<String, ChatNow>,
 ) {
-    let asking = stages
+    let asking = chats.values().filter(|chat| chat.asks).count();
+    let working = chats
         .values()
-        .filter(|stage| **stage == Stage::Asking)
-        .count();
-    let working = stages
-        .values()
-        .filter(|stage| **stage == Stage::Busy)
+        .filter(|chat| !chat.asks && chat.work == Stage::Busy)
         .count();
     if notify::activity_due(shared, asking, working) {
         tokio::spawn(notify::activity(shared.clone(), backend.clone()));
@@ -1244,15 +1299,16 @@ async fn resolve_later(shared: Arc<Shared>, backend: Arc<dyn Backend>, chat_id: 
     notify::resolved(&shared, &about);
 }
 
-/// Tells the links that follow `chat_id` of `event`, a moment after it happened: unless the chat
-/// has moved on by then (a later change tells of that), and not a link whose bot has heard of
-/// this state from a call of its own meanwhile, that is paused (it is told when it goes on), or
-/// that does not see the chat. The phones that chose to hear of it are told too ([`notify`]).
+/// Tells the links that follow `chat_id` of `event`, a moment after it happened: unless its
+/// agent has moved on from `work` by then (a later change tells of that), and not a link whose
+/// bot has heard of this state from a call of its own meanwhile, that is paused (it is told when
+/// it goes on), or that does not see the chat. The phones that chose to hear of it are told too
+/// ([`notify`]), but not that work is done while something there waits for the person.
 async fn tell_later(
     shared: Arc<Shared>,
     backend: Arc<dyn Backend>,
     chat_id: String,
-    stage: Stage,
+    work: Stage,
     event: CallbackEvent,
     to: Told,
     settled_at: i64,
@@ -1264,7 +1320,19 @@ async fn tell_later(
     let Some(entry) = overview.chats.iter().find(|entry| entry.chat.id == chat_id) else {
         return;
     };
-    if Stage::of(entry.chat.status, entry.chat.needs_attention) != stage {
+    let stands = ChatNow::of(
+        &backend,
+        &chat_id,
+        entry.chat.status,
+        entry.chat.needs_attention,
+    );
+    let stays = if to == Told::Phones && event == CallbackEvent::Asking {
+        // Whoever asked it: something there still waits for the person.
+        stands.asks
+    } else {
+        stands.work == work
+    };
+    if !stays {
         return;
     }
     // A task's work is done: its review starts, and its bot (or its phone) is told once, when
@@ -1293,7 +1361,7 @@ async fn tell_later(
             .into_iter()
             .filter(|(bot, _, _, _)| match &to {
                 Told::Link(only) => only == bot,
-                Told::Everyone | Told::Phones => true,
+                Told::Everyone | Told::Links | Told::Phones => true,
             })
             .filter(|(bot, _, _, _)| {
                 heard
@@ -1305,7 +1373,9 @@ async fn tell_later(
             .collect()
     };
     let told = bots::listening(&shared, &backend, &chat_id, told, |(bot, _, _, _)| bot).await;
-    let phones = !matches!(to, Told::Link(_)) && lock(&shared.registry).any_push();
+    let phones = matches!(to, Told::Everyone | Told::Phones)
+        && (event == CallbackEvent::Asking || !stands.asks)
+        && lock(&shared.registry).any_push();
     if told.is_empty() && !phones {
         return;
     }
@@ -2634,7 +2704,7 @@ mod tests {
 
     use ghost_protocol::{EventBatch, GhostEvent};
 
-    use super::{MERGED_FRAME, Out, merge};
+    use super::{CallbackEvent, ChatNow, MERGED_FRAME, Out, Stage, merge};
 
     fn frame(cid: &str, chat: &str, seq_start: u32, texts: &[&str], backlog: usize) -> Out {
         Out::Frame {
@@ -2727,6 +2797,54 @@ mod tests {
                 "drop b",
             ]
         );
+    }
+
+    /// Who is told what when a chat that stood one way stands another. Where no bot asked the
+    /// person anything, links and phones hear what they always did. Where one did, links hear of
+    /// the agent as if it had not, and a phone's notification says what waits for the person until
+    /// nothing does.
+    #[test]
+    fn links_hear_of_the_agent_and_phones_of_what_waits() {
+        use Stage::{Asking, Busy, Failed, Rest};
+        const WORK: [Stage; 4] = [Busy, Asking, Failed, Rest];
+        let stands = |work, bots: bool| ChatNow {
+            work,
+            asks: bots || work == Asking,
+        };
+        for before in WORK {
+            for now in WORK {
+                let links = match (before, now) {
+                    (Busy, Asking) => Some(CallbackEvent::Asking),
+                    (Busy | Asking, Rest) => Some(CallbackEvent::Finished),
+                    (Busy | Asking, Failed) => Some(CallbackEvent::Failed),
+                    _ => None,
+                };
+                for (was_asked, is_asked) in
+                    [(false, false), (false, true), (true, true), (true, false)]
+                {
+                    let (from, to) = (stands(before, was_asked), stands(now, is_asked));
+                    let case = format!("{from:?} to {to:?}");
+                    assert_eq!(to.for_links(Some(from)), links, "{case}");
+                    let asks = Some(CallbackEvent::Asking);
+                    let phones = match (was_asked, is_asked) {
+                        (false, false) | (true, false) if now != Asking => links,
+                        // The first thing that waits, or the agent's beside a bot's and back.
+                        (false, false) => asks.filter(|_| before != Asking),
+                        (true, false) => asks.filter(|_| before != Asking),
+                        (false, true) => asks.filter(|_| before != Asking || now != Asking),
+                        (true, true) => asks.filter(|_| (before == Asking) != (now == Asking)),
+                    };
+                    assert_eq!(to.for_phones(Some(from), links), phones, "{case}");
+                }
+            }
+        }
+        // A chat seen for the first time is news to nobody but a phone it asks something.
+        for work in WORK {
+            let new = stands(work, false);
+            assert_eq!(new.for_links(None), None);
+            let asks = (work == Asking).then_some(CallbackEvent::Asking);
+            assert_eq!(new.for_phones(None, None), asks);
+        }
     }
 
     #[test]
