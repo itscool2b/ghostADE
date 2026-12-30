@@ -942,7 +942,7 @@ async fn perform(
                 speed: options
                     .speed
                     .filter(|_| context.offered(wire::SPEED))
-                    .map(Into::into),
+                    .map(|opt| Box::new((*opt).into())),
                 // A browser's answer is as it was: it is offered no access level.
                 access: context.offered(wire::CONTROL).then(|| wire::AccessChoices {
                     access: choices(options.access),

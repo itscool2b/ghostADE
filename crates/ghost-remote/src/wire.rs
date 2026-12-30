@@ -718,7 +718,7 @@ pub struct Choices {
     pub thinking: Vec<Choice>,
     pub thinking_level: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub speed: Option<Speed>,
+    pub speed: Option<Box<Speed>>,
     /// Left out for a browser, so its answer is as it was.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub access: Option<AccessChoices>,

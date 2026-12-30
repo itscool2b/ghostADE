@@ -995,7 +995,7 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
             option.category == ConfigCategory::Speed
                 && !matches!(option.id.as_str(), "aura.access" | "aura.workflow")
                 && !matches!(&option.kind, ConfigKind::Select { choices, .. } if choices.len() < 2)
-        }).cloned(),
+        }).cloned().map(Box::new),
         access,
         access_mode: Some(access_word(lists.autonomy.requested).into()),
     }

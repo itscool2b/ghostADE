@@ -131,7 +131,7 @@ pub struct ChatOptions {
     pub thinking: Vec<Choice>,
     pub thinking_level: Option<String>,
     /// The only speed control an agent offers this chat.
-    pub speed: Option<ghost_protocol::session::ConfigOption>,
+    pub speed: Option<Box<ghost_protocol::session::ConfigOption>>,
     /// Access modes by the value `set_access` takes.
     pub access: Vec<Choice>,
     pub access_mode: Option<String>,
