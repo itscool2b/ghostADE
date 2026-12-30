@@ -737,6 +737,17 @@ impl Backend for App {
         })
     }
 
+    fn bot_uploads<'a>(
+        &'a self,
+        chat: &'a str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            self.step(format!("upload {chat}")).await;
+            assert_eq!(files, vec![("note.txt".to_owned(), b"Hello".to_vec())]);
+            Ok(vec!["incoming".into()])
+        })
+    }
     fn saved_prompt<'a>(
         &'a self,
         project: Option<&'a str>,
@@ -784,6 +795,9 @@ impl Backend for App {
         sender: &'a PromptSender,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
         Box::pin(async move {
+            if _attachments.iter().any(|id| id == "incoming") {
+                self.step(format!("attached {chat_id}")).await;
+            }
             self.step(format!("send {chat_id}")).await;
             if lock(&self.world).mute {
                 return Err(BackendError::new(

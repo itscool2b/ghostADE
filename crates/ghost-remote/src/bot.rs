@@ -26,6 +26,7 @@ pub mod resources;
 pub mod project;
 pub mod rules;
 mod ship;
+mod uploads;
 mod usage;
 pub(crate) mod within;
 

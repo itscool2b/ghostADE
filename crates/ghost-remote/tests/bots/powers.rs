@@ -166,3 +166,50 @@ async fn a_saved_prompt_stays_in_its_chosen_project_and_a_loose_task_needs_unres
     rig.done(&link, "task", loose).await;
     assert!(rig.app.did().contains(&"create loose".into()));
 }
+
+#[tokio::test]
+async fn files_are_inline_scoped_counted_and_never_silently_dropped() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::CHATS);
+    let file = json!({"name":"note.txt","type":"text/plain","base64":"SGVsbG8="});
+    let mut send = json!({"chat":"c1","text":"Review","wait":0,"files":[file.clone()]});
+    rig.set(
+        &link,
+        Rights {
+            read_only: true,
+            ..Rights::CHATS
+        },
+        None,
+        None,
+    );
+    rig.refused(&link, "send", send.clone()).await;
+    rig.set(&link, Rights::CHATS, Some(&["p1"]), Some(1));
+    send["chat"] = json!("c2");
+    rig.refused(&link, "send", send.clone()).await;
+    send["chat"] = json!("c1");
+    for (key, value) in [
+        ("name", "../bad"),
+        ("base64", "https://example.invalid"),
+        ("type", "image/png"),
+        ("url", "file:///secret"),
+    ] {
+        let mut bad = send.clone();
+        bad["files"][0][key] = json!(value);
+        rig.refused(&link, "send", bad).await;
+    }
+    let mut steer = send.clone();
+    steer["now"] = json!(true);
+    rig.refused(&link, "send", steer).await;
+    assert!(rig.app.did().is_empty());
+    send["once"] = json!("upload");
+    rig.done(&link, "send", send.clone()).await;
+    rig.done(&link, "send", send.clone()).await;
+    send["once"] = json!("again");
+    rig.refused(&link, "send", send).await;
+    assert_eq!(rig.app.sent().len(), 1);
+    assert_eq!(
+        rig.app.did().iter().filter(|s| *s == "upload c1").count(),
+        1
+    );
+    assert!(rig.app.reached().contains(&"attached c1".into()));
+}

@@ -12,7 +12,7 @@ use tokio::{
     net::tcp::{OwnedReadHalf, OwnedWriteHalf},
 };
 /// The most one request to the door may be: a call's arguments, as the relay takes them.
-const DOOR_REQUEST_BYTES: u64 = 256 * 1024;
+const DOOR_REQUEST_BYTES: u64 = ghost_door::client::UPLOAD_BYTES as u64;
 
 /// The door on this computer: Ghost's bot tools for an assistant that runs here too (Hermes,
 /// OpenClaw), through `ghost --ghost-bot-helper`, without the relay. It listens on loopback only, at a
@@ -78,11 +78,11 @@ async fn door_request(shared: Arc<Shared>, key: Arc<[u8; 32]>, stream: tokio::ne
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
-    let mut next = async || {
+    let mut next = async |limit: u64| {
         let mut line = String::new();
         match tokio::time::timeout(
             Duration::from_secs(10),
-            (&mut reader).take(DOOR_REQUEST_BYTES).read_line(&mut line),
+            (&mut reader).take(limit).read_line(&mut line),
         )
         .await
         {
@@ -91,7 +91,7 @@ async fn door_request(shared: Arc<Shared>, key: Arc<[u8; 32]>, stream: tokio::ne
         }
     };
     // First the challenge: the door proves it is this run's Ghost before anything secret is sent.
-    let Some(hello) = next().await else {
+    let Some(hello) = next(2048).await else {
         return;
     };
     let challenge = serde_json::from_str::<serde_json::Value>(&hello)
@@ -112,13 +112,17 @@ async fn door_request(shared: Arc<Shared>, key: Arc<[u8; 32]>, stream: tokio::ne
     {
         return;
     }
-    let Some(line) = next().await else {
+    let Some(line) = next(DOOR_REQUEST_BYTES).await else {
         return;
     };
     let Ok(request) = serde_json::from_str::<DoorRequest>(&line) else {
         let _ = tell(&mut write, refused("Ghost could not read that request.")).await;
         return;
     };
+    if !ghost_door::client::fits(line.len() - 1, &request.op, &request.tool, &request.args) {
+        let _ = tell(&mut write, refused("This request is too large.")).await;
+        return;
+    }
     let proven = request
         .proof
         .as_deref()

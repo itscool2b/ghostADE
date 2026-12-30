@@ -582,6 +582,33 @@ pub trait Backend: Send + Sync + 'static {
         })
     }
 
+    /// Inline files sent with a linked bot's message. A fence counts the start and checks
+    /// the destination before asking its inner computer to import any bytes.
+    fn send_files<'a>(
+        &'a self,
+        _chat: &'a str,
+        _text: String,
+        _files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This link cannot send files.",
+            ))
+        })
+    }
+    fn bot_uploads<'a>(
+        &'a self,
+        _chat: &'a str,
+        _files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot receive files.",
+            ))
+        })
+    }
     fn saved_prompt<'a>(
         &'a self,
         _project: Option<&'a str>,
