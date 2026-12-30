@@ -1,0 +1,22 @@
+{
+  "agent": "grok",
+  "recordedWith": "2.0.31",
+  "facts": [
+    "capability: _meta.x.ai/fs_notify",
+    "capability: _meta.x.ai/hooks.blockingEvents[]",
+    "capability: _meta.x.ai/hooks.decisions[]",
+    "capability: _meta.x.ai/hooks.stopSignals[]",
+    "capability: _meta.x.ai/session/turns/list",
+    "capability: auth",
+    "capability: loadSession",
+    "capability: mcpCapabilities.http",
+    "capability: mcpCapabilities.sse",
+    "capability: promptCapabilities.embeddedContext",
+    "capability: promptCapabilities.image",
+    "capability: sessionCapabilities.close",
+    "capability: sessionCapabilities.list",
+    "capability: sessionCapabilities.resume",
+    "protocol: 1",
+    "sign-in: grok.com (agent)"
+  ]
+}

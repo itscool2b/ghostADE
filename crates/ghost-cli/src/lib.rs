@@ -227,7 +227,7 @@ async fn run_headless(invocation: &Invocation, out: &Out) -> Result<Outcome, Cli
         Ok(headless) => headless,
         Err(CliError::Core(error @ CoreError::ProfileInUse { .. })) => {
             return Err(CliError::Message(format!(
-                "{error}\naura-cli refuses to share a profile; run it without --data-dir to use a temporary one."
+                "{error}\nghost-cli refuses to share a profile. Run it without --data-dir to use a temporary one."
             )));
         }
         Err(error) => return Err(error),

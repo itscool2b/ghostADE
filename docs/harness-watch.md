@@ -11,7 +11,8 @@ no key for any agent** and reaches no real model, so it costs nothing and cannot
 
 | Agent | Installed from | What is watched | Contract |
 |---|---|---|---|
-| Grok Build | `@xai-official/grok@latest` (npm) | What its ACP server advertises (`initialize` only: its model cannot be replaced, so no turn runs) | `.github/harness/contract-grok.json` |
+| Grok Build (npm) | `@xai-official/grok@latest` (npm) | What its ACP server advertises (`initialize` only: its model cannot be replaced, so no turn runs) | `.github/harness/contract-grok.json` |
+| Grok Build (unified) | [Latest Linux build](https://x.ai/cli/unified/latest), checked against its SHA-256 | The same ACP handshake, with no session | `.github/harness/contract-grok-unified.json` |
 | Pi | `@earendil-works/pi-coding-agent@latest` (npm, without install scripts, as Ghost installs it) | The RPC commands Ghost sends, a text turn and a turn that writes a file, against the scripted model; that Ghost's session extension registers; Ghost's approvals and Plan mode in that Pi; and that as the asker of a side chat it reads and changes nothing | `.github/harness/contract-pi.json`, and the facts in `pi-control.mjs` |
 | Oh My Pi | `@oh-my-pi/pi-coding-agent@latest` (npm, with Bun, which runs it) | What its ACP server advertises, a text turn, a turn that writes a file and one that is stopped, a form of each kind its `ask` tool makes with the answers Ghost gives, and a plan refined and then approved, all against the scripted model | `.github/harness/contract-omp.json` |
 
@@ -119,7 +120,15 @@ runs nothing from the agent, and treats what the watch left as text: it only eve
 a code block, cut to a limit, with control characters removed and every run of three or more
 tildes cut to two, so nothing in it can close the block.
 
-## Grok Build, as recorded on 1 December 2026 (1.0.97)
+## Grok Build 2
+
+The [unified installer](https://x.ai/cli/unified/install.sh) publishes its [current version](https://x.ai/cli/unified/latest) separately from [Windows](https://x.ai/cli/unified/latest-windows). A 2.x or later installation checks that feed. npm installs and 1.x stay on the npm channel. Ghost compares the first version in `grok --version`. A unified build may also print an older public version for compatibility.
+
+The installer can make `cursor-agent` an alias. When that command identifies itself as Grok or resolves to Grok's installed agent host, Ghost skips the alias and looks for a separate Cursor installation. An explicit Cursor choice never silently starts a different executable.
+
+On 30 December 2026, a clean Windows copy of 2.0.31, checked against the vendor checksum and publisher signature, answered `initialize` with ACP 1, image and embedded context support, HTTP and SSE for MCP, session load, list, resume and close, and Grok's browser sign-in. Compared with the 1.0.97 record it advertises listing turns and omits the two search overrides. This check involved no account, no session, no prompt and no update to an existing installation. Models, session options, sign-in and actual tools still need separate verification with an account.
+
+## Grok Build 1.0.97 on 1 December 2026
 
 There is no separate "Cursor CLI inside Grok": Grok Build is one program, `grok`, and since late
 November 2026 its installer also puts an `agent` command beside it (the name Cursor's CLI uses),

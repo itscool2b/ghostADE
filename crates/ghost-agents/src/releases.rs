@@ -81,6 +81,7 @@ pub struct ReleaseSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Selector {
     NpmTag,
+    GrokUnified,
     /// A repository's latest release, with what its tag says before the version.
     Github(&'static str),
     Homebrew,
@@ -109,6 +110,28 @@ impl ReleaseSource {
             });
         }
         let provider = crate::installation::provider_namespace(&installation.agent_id);
+        // The unified installer and npm publish different releases. The Windows channel can lag
+        // the Unix one, and a WSL installation follows Linux even when Ghost runs on Windows.
+        if provider == "grok"
+            && !matches!(
+                installation.channel,
+                InstallChannel::Npm { .. } | InstallChannel::Bundled { .. }
+            )
+            && crate::catalog::version_at_least(&installation.version, "2.0.0")
+        {
+            let file = if cfg!(windows)
+                && installation.host == ghost_protocol::agents::AgentHost::Native
+            {
+                "latest-windows"
+            } else {
+                "latest"
+            };
+            return Some(Self {
+                url: format!("https://x.ai/cli/unified/{file}"),
+                label: "Grok Build unified".into(),
+                selector: Selector::GrokUnified,
+            });
+        }
         match &installation.channel {
             InstallChannel::Homebrew { formula } if matches!(formula.as_str(), "claude-code" | "claude-code@latest" | "codex") => {
                 let cask = installation.resolved_path.as_deref()?.replace('\\', "/").to_ascii_lowercase().contains("/caskroom/");
@@ -119,7 +142,7 @@ impl ReleaseSource {
                 "claude" => Some(Self { url: "https://registry.npmjs.org/-/package/@anthropic-ai%2fclaude-code/dist-tags".into(), label: "npm latest".into(), selector: Selector::NpmTag }),
                 "codex" => Some(Self { url: "https://api.github.com/repos/openai/codex/releases/latest".into(), label: "GitHub stable release".into(), selector: Selector::Github("rust-v") }),
                 // The release a source names must be one this installation's updater installs.
-                // Grok's own updater and npm's `latest` both follow the stable channel; the ACP
+                // Grok 1.x and npm's `latest` both follow the stable channel; the ACP
                 // Registry lists the alpha, which neither installs, so Update could never clear
                 // "available" (owner, 10 November 2026).
                 "grok" => Some(Self { url: "https://registry.npmjs.org/-/package/@xai-official%2fgrok/dist-tags".into(), label: "npm latest".into(), selector: Selector::NpmTag }),
@@ -138,8 +161,14 @@ impl ReleaseSource {
         if bytes.len() > MAX_RESPONSE {
             return None;
         }
+        if self.selector == Selector::GrokUnified {
+            let raw = std::str::from_utf8(bytes).ok()?.trim();
+            return (raw.len() <= 64 && crate::catalog::parse_version(raw).as_deref() == Some(raw))
+                .then(|| raw.to_owned());
+        }
         let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
         let raw = match self.selector {
+            Selector::GrokUnified => return None,
             Selector::NpmTag => value["latest"].as_str()?,
             Selector::Github(before) => {
                 if value["prerelease"] != false || value["draft"] != false {
@@ -550,6 +579,33 @@ mod tests {
                 source.parse(br#"{"latest":"1.0.77","alpha":"1.0.80"}"#),
                 Some("1.0.77".into()),
                 "{agent}"
+            );
+        }
+        for agent in ["grok", "grok-stream"] {
+            let mut unified = installation(agent, InstallChannel::VendorStandalone);
+            unified.version = "2.0.31".into();
+            let source = ReleaseSource::for_installation(&unified).unwrap();
+            assert_eq!(source.selector, Selector::GrokUnified);
+            assert_eq!(source.url.ends_with("latest-windows"), cfg!(windows));
+            assert_eq!(source.parse(b"2.0.32\n"), Some("2.0.32".into()));
+            for bad in ["123", "grok 2.0.32", "2.0.32\n2.0.33", "2.0.32/../bad"] {
+                assert!(source.parse(bad.as_bytes()).is_none());
+            }
+            unified.host = AgentHost::Wsl {
+                distro: "Ubuntu".into(),
+            };
+            assert!(
+                ReleaseSource::for_installation(&unified)
+                    .unwrap()
+                    .url
+                    .ends_with("/latest")
+            );
+            unified.channel = InstallChannel::Npm {
+                package: "@xai-official/grok".into(),
+            };
+            assert_eq!(
+                ReleaseSource::for_installation(&unified).unwrap().selector,
+                Selector::NpmTag
             );
         }
         // GitHub's answer for one Codex release is larger than the old 256 KiB bound.
