@@ -671,9 +671,26 @@ export const commands = {
 	remoteCloseBotCard: () => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_close_bot_card")),
 	/**
 	 *  The person's answer to the program that asks (`RemoteBotAsk::id`), with what its link may do.
-	 *  Only this makes a link.
+	 *  Only this makes a link for a program that signs in. `replaces` is the id of an older link the
+	 *  new one takes the place of: it is removed once the new one is made.
 	 */
-	remoteAnswerBotAsk: (ask: string, approve: boolean, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_answer_bot_ask", { ask, approve, rights })),
+	remoteAnswerBotAsk: (ask: string, approve: boolean, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_answer_bot_ask", { ask, approve, rights, replaces })),
+	/**
+	 *  Makes a link for a bot on this computer, which reaches Ghost through its helper: its calls
+	 *  never leave the computer. The card then waits for its first call (`approved`, then `linked`).
+	 */
+	remoteLinkBotHere: (kind: string, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteBotHere, AppError>(__TAURI_INVOKE("remote_link_bot_here", { kind, rights, replaces })),
+	/**
+	 *  Makes a link for a bot that cannot sign in and returns its key, once. The card then waits for
+	 *  its first call.
+	 */
+	remoteMakeBotKey: (kind: string, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteBotKey, AppError>(__TAURI_INVOKE("remote_make_bot_key", { kind, rights, replaces })),
+	/**
+	 *  Opens a bot of Ghost's list, with `message` already in its box where it takes one. The address
+	 *  is made here from a table of our own: the window names a bot, never an address. Answers whether
+	 *  the message went along; the window puts it on the clipboard either way.
+	 */
+	remoteOpenBot: (kind: string, message: string) => typedError<boolean, AppError>(__TAURI_INVOKE("remote_open_bot", { kind, message })),
 	/**  Changes what a bot's link may do, from its next call on. Only the person does this, here. */
 	remoteSetBotRights: (id: string, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_set_bot_rights", { id, rights })),
 	/**
@@ -4527,8 +4544,9 @@ export type RemoteBot = {
 	/**  Its owner paused it: every call is refused, in words, until it goes on. */
 	paused?: boolean,
 	/**
-	 *  The bot of Ghost's list it was linked as (`grok-bot`, `muse`, ...). Empty for a link made
-	 *  before the card.
+	 *  The bot of Ghost's list it was linked as: `grok`, `muse`, `instinct`, `hermes`, `openclaw`,
+	 *  `poke`, `dots` or `claude` (`packages/ui/src/graphite/bots.ts`). Empty for any other, and
+	 *  for a link made before the card.
 	 */
 	kind?: string,
 	/**  Who signed in, for a link made with the card. */
@@ -4616,6 +4634,27 @@ export type RemoteBotClient = {
 	site: string,
 	/**  The program's identity is published at that address, and it matched. */
 	proven: boolean,
+};
+
+/**
+ *  A link for a bot on this computer: what the command that adds Ghost's helper to it needs. The
+ *  file holds the link's key; the command, and the message that carries it, hold only its path.
+ */
+export type RemoteBotHere = {
+	bot: string,
+	/**  This program, which is the helper too (`--ghost-bot-helper --link-file <file>`). */
+	program: string,
+	file: string,
+};
+
+/**  A link for a bot that cannot sign in. Its key is returned once and kept nowhere. */
+export type RemoteBotKey = {
+	bot: string,
+	/**  `https://onghost.dev/mcp`, which takes the key as `Authorization: Bearer <key>`. */
+	address: string,
+	key: string,
+	/**  One address with the key in it, for a program that takes nothing else. */
+	url: string,
 };
 
 /**  A new bot link, shown once: the MCP address a bot connects to. It carries the bot's token. */
