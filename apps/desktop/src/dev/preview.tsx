@@ -163,7 +163,7 @@ const AGENT: AgentEntry = {
 /** A Claude session as its driver reports it, with its own file checkpointing on. */
 const NATIVE_REWIND_CAPABILITIES: Capabilities = {
   images: true,
-  steer: false,
+  steer: true,
   interrupt: true,
   resume: true,
   fork: true,
@@ -1576,9 +1576,10 @@ function Preview() {
     let choices = lists(1, {
       agent_updated: new URLSearchParams(location.search).has("agent-updated"),
       // A plan comes from Claude Code, which takes a plan back as the person edited it;
-      // `&edits=none` is an agent that does not.
+      // `&edits=none` is an agent that does not. The queue asks what Send now does to its turn.
       capabilities:
         nativeRewind ||
+        queued ||
         (mode === "plan" && new URLSearchParams(location.search).get("edits") !== "none")
           ? NATIVE_REWIND_CAPABILITIES
           : null,
@@ -1818,15 +1819,33 @@ function Preview() {
           currentStatus = "stopped";
           publish([ev.session(header())]);
         },
-        // Send now and Send: the message goes, and the next one waits behind its turn.
+        // Send now and Send: the message goes into the turn that runs, or starts one, and the next
+        // one waits behind that turn.
         sendNow: async (_chatId, promptId) => {
           queueCalls.push(`sendNow:${promptId}`);
-          queue = queue.filter((row) => row.prompt_id !== promptId);
+          const row = queue.find((item) => item.prompt_id === promptId);
+          const into = currentStatus === "running" && wait?.reason === "working";
+          queue = queue.filter((item) => item !== row);
           currentStatus = "running";
-          wait = queue.some((row) => !row.held)
+          wait = queue.some((item) => !item.held)
             ? { reason: "working" }
             : { reason: "held", after: "restart" };
-          publish([ev.lifecycle(promptId, "started"), ev.session(header())]);
+          const message_id = `now-${promptId}`;
+          publish([
+            ...(into
+              ? [
+                  ev.lifecycle(promptId, "cancelled"),
+                  {
+                    type: "steering_status" as const,
+                    message_id,
+                    state: "accepted" as const,
+                    detail: null,
+                  },
+                  ev.user(message_id, row?.preview ?? ""),
+                ]
+              : [ev.lifecycle(promptId, "started")]),
+            ev.session(header()),
+          ]);
           return queue;
         },
         // Discard: the message leaves the queue; the next one goes unless it is held too.

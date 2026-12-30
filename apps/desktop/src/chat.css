@@ -3477,7 +3477,6 @@ ul.chat-user-memory-changed {
  */
 .chat-queue-reason {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: var(--g-space-8);
   min-width: 0;
@@ -3503,6 +3502,26 @@ ul.chat-user-memory-changed {
 }
 
 .chat-queue-count {
+  color: var(--g-fg-3);
+}
+
+/*
+ * What the button beside it does to the turn that runs: it stops nothing, or it ends the turn and
+ * what the agent runs in the background. It is read before the press, so it is never cut.
+ */
+.chat-queue-said {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Two lines, with the room over and under them that one has in a row. */
+.chat-queue-said:has(> .chat-queue-does) {
+  padding-block: var(--g-space-6) var(--g-space-4);
+}
+
+.chat-queue-does {
+  display: block;
+  padding-left: calc(var(--g-space-6) + var(--g-space-8));
   color: var(--g-fg-3);
 }
 
@@ -3553,6 +3572,17 @@ ul.chat-user-memory-changed {
 
 .chat-queue li .g-button-icon {
   color: var(--g-fg-3);
+}
+
+/* What went wrong with a message takes a line of its own under it, and is never cut. */
+.chat-queue li[data-failed] {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.chat-queue li > .chat-queue-error {
+  flex: 1 0 100%;
+  padding-bottom: var(--g-space-6);
 }
 
 /*

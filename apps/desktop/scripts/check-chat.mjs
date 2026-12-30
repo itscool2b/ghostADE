@@ -4217,13 +4217,22 @@ async function inspect(engine, launcher) {
         (rows) => document.querySelectorAll('[data-testid="queued-prompt"]').length === rows,
         rows,
       );
-    // Send now moves the next message on; the one behind it now waits for that turn.
+    // Send now puts the next message into the running turn; the one behind it still waits for that
+    // turn's end.
     await page.goto(`${url}/?preview=queue-working`);
     await page.getByTestId("queue-send-now").click();
     await page.getByTestId("queued-prompt").first().waitFor();
     assert.deepEqual(await calls(), ["sendNow:queued-1"]);
     await left(1);
     assert.match((await page.getByTestId("queue-reason").textContent()) ?? "", /1 queued/);
+    await page.locator('[data-steering-state="accepted"]').waitFor();
+    assert.equal(
+      await page
+        .getByText("Also add the changelog entry for the sidebar change", { exact: true })
+        .count(),
+      1,
+      `${engine}: a message sent now stands in the turn, once`,
+    );
     // Held after a restart: a later held message goes on its own with its row's Send; the head's
     // Send it now sends the first; Discard drops it instead; Send all releases every held one.
     await page.goto(`${url}/?preview=queue-held`);

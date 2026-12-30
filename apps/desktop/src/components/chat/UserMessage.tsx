@@ -25,12 +25,14 @@ import "./project-event.css";
 
 export function UserMessage({
   item,
+  agentName = "The agent",
   onEdit,
   onRewind,
   settled = false,
   images,
 }: {
   readonly item: UserItem;
+  readonly agentName?: string;
   readonly onEdit?: () => void;
   /** Opens Changes against the files as they were before this message (ChangesPanel.tsx). */
   readonly onRewind?: () => void;
@@ -38,11 +40,13 @@ export function UserMessage({
   readonly images?: ChatImageContext;
 }) {
   const delivery = steeringState(item, settled);
+  // The agent has it, and is at a step that has to end first: a long command, say.
+  const waiting = delivery === "pending" && item.steering?.step === "waiting";
   const sent = sentPrompt(item.text, item.origin);
   const event = sent.kind === "event" ? sent.event : null;
   const { media, pending, failed, retry } = useMessageMedia(
     sent.kind === "continuation" || event ? undefined : images,
-    item.steering?.state,
+    waiting ? "waiting" : item.steering?.state,
   );
   const { prose, cards } = useMemo(() => presentMessage(item.text, media), [item.text, media]);
   const awaitingCards = pending && mayHaveAttachments(item.text);
@@ -61,16 +65,20 @@ export function UserMessage({
     return () => observer.disconnect();
   }, []);
   const receipt = delivery ? (
-    <div className="chat-steering-status" role="status" data-steering-state={delivery}>
+    <div
+      className="chat-steering-status"
+      role="status"
+      data-steering-state={waiting ? "waiting" : delivery}
+    >
       <span>
-        {
-          {
-            pending: "Sending to current turn…",
-            accepted: "Delivered to current turn",
-            rejected: "Not delivered",
-            unconfirmed: "Delivery unconfirmed",
-          }[delivery]
-        }
+        {waiting
+          ? `${agentName} reads this at its next step`
+          : {
+              pending: "Sending to current turn…",
+              accepted: "Delivered to current turn",
+              rejected: "Not delivered",
+              unconfirmed: "Delivery unconfirmed",
+            }[delivery]}
       </span>
       {item.steering?.detail ? <span>{item.steering.detail}</span> : null}
     </div>
