@@ -29,7 +29,7 @@ pub const CHAT_TOOLS: [&str; 9] = [
 /// The tools only a full-control link has.
 pub const FULL_TOOLS: [&str; 5] = ["set", "changes", "look", "memory", "new_project"];
 /// What `send` takes only from a full-control link: they choose how the agent runs.
-const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can create a full control link in Ghost: Settings, Remote access.";
+const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can turn on full control for it, on its page in Ghost: Settings, Remote access.";
 
 const PAGE: usize = 30;
 /// How long a call waits for the turn when the bot does not say: under the shortest time an
@@ -176,7 +176,10 @@ async fn look(backend: &Arc<dyn Backend>, args: Look) -> Result<Answer, Answer> 
     };
     let overview = backend.overview().await?;
     if !overview.chats.iter().any(|chat| chat.chat.id == args.chat) {
-        return Err(Answer::failed("No chat has this id. chats lists them."));
+        return Err(Answer::failed_for(
+            "not_found",
+            "No chat has this id. chats lists them.",
+        ));
     }
     let picture = backend.picture(&args.chat, of).await?;
     let what = match of {
@@ -201,10 +204,10 @@ fn access_level(access: &str, rights: Rights) -> Result<(), Answer> {
     // Any level that asks less than "ask" approves on the person's behalf: edits (auto_edit) or
     // everything (full_auto). So it takes the approve right, and full access its own besides.
     if access != "ask" && !rights.approve {
-        return Err(Answer::failed(NO_APPROVAL));
+        return Err(Answer::refused(NO_APPROVAL));
     }
     if access == "full_auto" && !rights.full_access {
-        return Err(Answer::failed(NO_FULL_ACCESS));
+        return Err(Answer::refused(NO_FULL_ACCESS));
     }
     Ok(())
 }
@@ -251,7 +254,9 @@ async fn run_tool(
         }
         "inbox" => {
             arguments::<Nothing>(args)?;
-            Ok(Answer::ok(inbox(backend, &later.queued()).await?))
+            Ok(Answer::ok(
+                inbox(backend, &later.queued(), later.outcomes()).await?,
+            ))
         }
         "projects" => {
             arguments::<Nothing>(args)?;
@@ -390,7 +395,7 @@ async fn send(
     message(&args.text)?;
     let chooses = args.model.is_some() || args.thinking.is_some() || args.access.is_some();
     if chooses && !rights.full {
-        return Err(Answer::failed(FULL_SEND));
+        return Err(Answer::refused(FULL_SEND));
     }
     if let Some(access) = &args.access {
         access_level(access, rights)?;
@@ -725,10 +730,13 @@ pub(crate) async fn start_task(
         crate::host::send_with(backend, &chat_id, brief, handover.images).await
     };
     sent.map_err(|error| {
-        Answer::failed(format!(
-            "Chat {chat_id} was made, but the task could not be sent to it: {}",
-            error.message
-        ))
+        Answer::failed_for(
+            error.code,
+            format!(
+                "Chat {chat_id} was made, but the task could not be sent to it: {}",
+                error.message
+            ),
+        )
     })?;
     let mut text = format!(
         "Started task {chat_id} in {} with {}",
@@ -814,19 +822,22 @@ async fn sent(
     ] {
         let Some(action) = action else { continue };
         if let Err(error) = backend.act(action).await {
-            return Err(Answer::failed(begun(format!(
-                "Its {what} could not be set, so the message was not sent: {} Call set with this chat for what it offers, then send again.",
-                error.message
-            ))));
+            return Err(Answer::failed_for(
+                error.code,
+                begun(format!(
+                    "Its {what} could not be set, so the message was not sent: {} Call set with this chat for what it offers, then send again.",
+                    error.message
+                )),
+            ));
         }
     }
     let ack = match backend.send(&chat_id, args.text).await {
         Ok(ack) => ack,
         Err(error) => {
-            return Err(Answer::failed(begun(format!(
-                "The message was not sent: {}",
-                error.message
-            ))));
+            return Err(Answer::failed_for(
+                error.code,
+                begun(format!("The message was not sent: {}", error.message)),
+            ));
         }
     };
     let seconds = args.wait.unwrap_or(WAIT_SENT).min(WAIT_MAX);
@@ -869,7 +880,7 @@ async fn answer(
         // owner let it answer gives one (the automated security review of #187 and #188 found
         // every word list could be dodged); any link may decline, with neither.
         (Some(_), None) | (None, Some(_)) if !rights.approve => {
-            return Err(Answer::failed(NO_APPROVAL));
+            return Err(Answer::refused(NO_APPROVAL));
         }
         (Some(option), None) => {
             backend
@@ -1078,7 +1089,7 @@ async fn set(backend: &Arc<dyn Backend>, args: Set, rights: Rights) -> Result<An
             Ok(outcome) => done.push(super::outcome(outcome)),
             Err(error) => {
                 done.push(format!("Stopped there: {}", error.message));
-                return Err(Answer::failed(done.join(" ")));
+                return Err(Answer::failed_for(error.code, done.join(" ")));
             }
         }
     }
@@ -1214,8 +1225,18 @@ async fn waited(
 async fn inbox(
     backend: &Arc<dyn Backend>,
     queued: &[crate::registry::Queued],
+    outcomes: Vec<(String, String)>,
 ) -> Result<String, Answer> {
     let overview = backend.overview().await?;
+    // Only of chats the link still sees: an archived one is not in the overview, and answers.
+    let mut told = Vec::new();
+    for (chat, outcome) in outcomes {
+        if overview.chats.iter().any(|entry| entry.chat.id == chat)
+            || backend.history(&chat, 0).await.is_ok()
+        {
+            told.push(outcome);
+        }
+    }
     let project = |id: &str| {
         overview
             .projects
@@ -1243,7 +1264,12 @@ async fn inbox(
         working,
         finished: done,
     } = render::sorted(&overview.chats, now);
-    if asking.is_empty() && working.is_empty() && done.is_empty() && queued.is_empty() {
+    if asking.is_empty()
+        && working.is_empty()
+        && done.is_empty()
+        && queued.is_empty()
+        && told.is_empty()
+    {
         return Ok(
             "Nothing needs you: no chat is asking, working or finished in the last day.".into(),
         );
@@ -1290,6 +1316,15 @@ async fn inbox(
                 "and {} more; chats lists them.\n",
                 done.len() - INBOX_DONE
             ));
+        }
+    }
+    if !told.is_empty() {
+        out.push_str(&format!(
+            "\nWhat you asked your person for in the last day ({}):\n",
+            told.len()
+        ));
+        for outcome in told {
+            out.push_str(&format!("{outcome}\n"));
         }
     }
     if !queued.is_empty() {

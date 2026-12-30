@@ -64,6 +64,7 @@ fn started(turn: &str) -> GhostEvent {
         turn_id: turn.into(),
         prompt_id: None,
         origin: None,
+        sender: None,
     }
 }
 

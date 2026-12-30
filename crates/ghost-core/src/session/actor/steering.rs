@@ -170,6 +170,7 @@ impl ChatActor {
                 message_id: message_id.clone(),
                 state: SteeringState::Pending,
                 detail: None,
+                sender: None,
             },
             Some(&turn_id),
         );
@@ -227,6 +228,7 @@ impl ChatActor {
                         message_id: attempt.message_id,
                         state: SteeringState::Rejected,
                         detail: Some("The message could not be saved and was not sent.".into()),
+                        sender: None,
                     },
                     Some(&attempt.turn_id),
                 );
@@ -308,6 +310,7 @@ impl ChatActor {
                         message_id: ack.message_id.clone(),
                         state: ack.state,
                         detail: ack.detail.clone(),
+                        sender: None,
                     },
                     Some(&attempt.turn_id),
                 );

@@ -2399,6 +2399,7 @@ impl ChatActor {
                 preview: Some(preview),
                 held: Some(held),
                 origin: ghost_origin(origin),
+                sender: None,
             },
             None,
         );
@@ -2485,6 +2486,7 @@ impl ChatActor {
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             None,
         );
@@ -2714,6 +2716,7 @@ impl ChatActor {
                 parts: row.parts.clone(),
                 created_at: row.created_at,
                 origin: ghost_origin(row.origin),
+                sender: None,
             })
     }
 
@@ -2774,6 +2777,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    sender: None,
                 })
             })
             .collect();
@@ -2876,6 +2880,7 @@ impl ChatActor {
                     preview: Some(preview),
                     held: Some(true),
                     origin: ghost_origin(prompt.origin),
+                    sender: None,
                 },
                 None,
             );
@@ -2920,6 +2925,7 @@ impl ChatActor {
                 preview: Some(cap_chars(prompt.text.clone(), PREVIEW_CHARS)),
                 held: None,
                 origin: ghost_origin(prompt.origin),
+                sender: None,
             },
             None,
         );
@@ -3137,6 +3143,7 @@ impl ChatActor {
                 prompt_id: Some(prompt.id.clone()),
                 // Only what Ghost sent names its origin: a typed message can never pass for one.
                 origin: Some(prompt.origin),
+                sender: None,
             },
             tagged.clone(),
         );
@@ -3154,6 +3161,7 @@ impl ChatActor {
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             tagged,
         );
@@ -3390,6 +3398,7 @@ impl ChatActor {
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag.clone(),
             );
@@ -3644,6 +3653,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(false),
                     origin: ghost_origin(row.origin),
+                    sender: None,
                 },
                 None,
             );
@@ -3891,6 +3901,7 @@ impl ChatActor {
                 preview: Some(CONTINUE_TEXT.into()),
                 held: Some(row.held),
                 origin: Some(PromptOrigin::Continuation),
+                sender: None,
             },
             None,
         );
@@ -3920,6 +3931,7 @@ impl ChatActor {
                 preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                 held: Some(row.held),
                 origin: ghost_origin(row.origin),
+                sender: None,
             },
             None,
         );
@@ -4898,6 +4910,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     prompt_id: Some(prompt_id.clone()),
                     // Typed in the agent's own terminal.
                     origin: Some(PromptOrigin::Person),
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: format!("{turn_id}.u"),
@@ -4909,6 +4922,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
             ];
             for event in events {
@@ -4945,6 +4959,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tagged,
             );
@@ -7023,6 +7038,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             tag,
         );
@@ -7076,6 +7092,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    sender: None,
                 },
                 None,
             );
@@ -7409,6 +7426,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -7490,6 +7508,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -7547,6 +7566,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -8742,6 +8762,7 @@ fn shown(row: &QueuedRow) -> QueuedPrompt {
         held: row.held,
         created_at: row.created_at,
         origin: ghost_origin(row.origin),
+        sender: None,
     }
 }
 

@@ -152,10 +152,11 @@ pub struct RemoteBot {
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default)]
     pub projects: Option<Vec<String>>,
-    /// How many chats it may start in a day.
+    /// How many chats and turns it may start in a day. None: no limit, as every link from before
+    /// December 2026 has.
     #[serde(default)]
     pub day_limit: Option<u32>,
-    /// How many it started in the last day.
+    /// How many it started since midnight on this computer's clock.
     #[serde(default)]
     pub started_today: u32,
     /// Its owner paused it: every call is refused, in words, until it goes on.
@@ -197,9 +198,15 @@ pub struct RemoteBotRights {
     pub full_access: bool,
     /// None: all projects, new ones too.
     pub projects: Option<Vec<String>>,
-    /// None: Ghost's own number.
+    /// How many chats and turns it may start in a day. None: Ghost's own number ([`DAY_LIMIT`]);
+    /// 0: no limit.
     pub day_limit: Option<u32>,
 }
+
+/// How many chats and turns a new bot link may start in a day unless its owner says otherwise.
+pub const DAY_LIMIT: u32 = 20;
+/// The most its owner can say, short of no limit at all.
+pub const DAY_LIMIT_MOST: u32 = 999;
 
 /// The card that links a bot. Its address names this computer for ten minutes and grants nothing:
 /// a link exists only once the person approved it here or on a paired device.
@@ -268,6 +275,13 @@ pub struct RemoteBotAct {
     pub ok: bool,
     /// Why it was refused or failed.
     pub detail: Option<String>,
+    /// How many times in a row it did the same: a bot that looks again and again is one line.
+    #[serde(default = "once")]
+    pub times: u32,
+}
+
+fn once() -> u32 {
+    1
 }
 
 /// A page of what a bot did, newest first.
