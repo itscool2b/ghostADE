@@ -2538,6 +2538,25 @@ async fn linked_call(
     reach: &command::Reach,
     call: &mut BotCall,
 ) -> (bot::Answer, Option<signals::Attending>) {
+    let owner = format!("{WATCHER}-bot:{}", call.rid);
+    let token_hash = crate::crypto::hash(&call.token);
+    let came = bots::Came {
+        from: call.from.clone(),
+        token: Some(token_hash.clone()),
+    };
+    let link = bots::fence_for(shared, backend, &scope, &call.bot, true, came);
+    let access = bot::once::Access {
+        token_hash,
+        profile: &scope,
+        caller: &call.from,
+        link: &link,
+        chat: call
+            .args
+            .get("chat")
+            .or_else(|| call.args.get("chat_id"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    };
     let entry = bot::once::enter(
         &shared.bots.numbers,
         backend.books(),
@@ -2545,6 +2564,7 @@ async fn linked_call(
         &call.tool,
         &mut call.args,
         now,
+        Some(&access),
     )
     .await;
     let ticket = match entry {
@@ -2552,12 +2572,6 @@ async fn linked_call(
         bot::once::Entry::First(ticket) => Some(ticket),
         bot::once::Entry::Free => None,
     };
-    let owner = format!("{WATCHER}-bot:{}", call.rid);
-    let came = bots::Came {
-        from: call.from.clone(),
-        token: None,
-    };
-    let link = bots::fence_for(shared, backend, &scope, &call.bot, true, came);
     let app: Arc<dyn Backend> = link.clone();
     let mut attending = signals::Attending::begin(shared, backend, &scope, call, &link);
     let later = LinkLater {
@@ -2565,7 +2579,7 @@ async fn linked_call(
         here: call.here,
         command: lock(&shared.registry).program_link(&call.bot),
         bot: call.bot.clone(),
-        scope,
+        scope: scope.clone(),
         asks: reach.asks,
         link: link.clone(),
         ticket: attending.ticket,
@@ -2579,7 +2593,9 @@ async fn linked_call(
         answer.text.push_str(&address);
     }
     if let Some(ticket) = ticket {
-        ticket.over(&answer, link.acted(), now());
+        ticket
+            .complete(&access, &mut answer, link.acted(), now())
+            .await;
     }
     attending.answered(&link, std::mem::take(&mut answer.heard).into_vec());
     (answer, Some(attending))
