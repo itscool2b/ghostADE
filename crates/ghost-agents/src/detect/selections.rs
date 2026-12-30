@@ -150,30 +150,40 @@ async fn inventory(live: &Arc<Live>, spec: &AgentSpec) -> Result<AgentInstallati
         });
     }
     let own_node = lock(&live.state).own_node.is_some();
-    let candidates = stream::iter(paths.into_iter().map(|candidate| {
-        let env = Arc::clone(&env);
-        async move {
-            let detected = probe::detect_at(
-                spec,
-                &env,
-                &live.registry,
-                &live.adapters_dir,
-                Some(&candidate.path),
-                own_node,
-            )
-            .await;
-            AgentInstallationCandidate {
-                selected: selected.is_some_and(|selected| same_path(selected, &candidate.path)),
-                path: candidate.path.display().to_string(),
-                source: candidate.source.into(),
-                availability: detected.availability,
-                installation: detected.installation,
+    let mut candidates: Vec<AgentInstallationCandidate> =
+        stream::iter(paths.into_iter().map(|candidate| {
+            let env = Arc::clone(&env);
+            async move {
+                let detected = probe::detect_at(
+                    spec,
+                    &env,
+                    &live.registry,
+                    &live.adapters_dir,
+                    Some(&candidate.path),
+                    own_node,
+                )
+                .await;
+                AgentInstallationCandidate {
+                    selected: selected.is_some_and(|selected| same_path(selected, &candidate.path)),
+                    path: candidate.path.display().to_string(),
+                    source: candidate.source.into(),
+                    availability: detected.availability,
+                    installation: detected.installation,
+                }
             }
+        }))
+        .buffered(4)
+        .collect()
+        .await;
+    if spec.id == "cursor" {
+        candidates.retain(|candidate| !probe::grok_alias(&candidate.availability));
+        if preferred.is_none()
+            && !candidates.iter().any(|candidate| candidate.selected)
+            && let Some(first) = candidates.first_mut()
+        {
+            first.selected = true;
         }
-    }))
-    .buffered(4)
-    .collect()
-    .await;
+    }
     Ok(AgentInstallations {
         agent_id: spec.id.into(),
         preferred_path: preferred.map(|p| p.display().to_string()),

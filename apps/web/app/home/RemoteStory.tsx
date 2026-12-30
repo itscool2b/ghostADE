@@ -22,7 +22,7 @@ const CHAPTERS: readonly Chapter[] = [
   {
     name: "assistant",
     title: "Assistant",
-    text: "Send tasks to Ghost from Grok Bot, Muse, Hermes or OpenClaw and get the results back.",
+    text: "Send tasks to Ghost from Grok Bot, Muse, Instinct, Hermes or OpenClaw and get the results back.",
     scene: <AssistantScreen />,
   },
 ];

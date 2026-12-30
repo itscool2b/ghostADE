@@ -146,7 +146,17 @@ pub async fn setup_apply(
     // The native window follows the look: its material, its menus, its ground and its title bar.
     let window = app.clone();
     let wear = move |look| crate::appearance::choose(&window, look);
-    let (snapshot, lease) = run(&state, Some((revision, action)), wear).await?;
+    // Reserve the keys before writing. A collision leaves both the old keys and the file intact.
+    let changing = if let SetupAction::QuickShortcut { shortcut } = &action {
+        Some(crate::quick::prepare(&app, shortcut.clone()).await?)
+    } else {
+        None
+    };
+    let saved = run(&state, Some((revision, action)), wear).await;
+    if let Some(change) = changing {
+        change.finish(saved.is_ok());
+    }
+    let (snapshot, lease) = saved?;
     // Settings' switches take effect at once: new chats, notifications, keep-awake, closing.
     lease.apply_current_preferences(|preferences| {
         crate::general_preferences::apply(&app, &preferences.general);

@@ -63,6 +63,7 @@ import { GamePanel } from "../game/GamePanel";
 import { Kept } from "../Kept";
 import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
+import { ChatChecks } from "../project/ProjectChecks";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentGone } from "./AgentGone";
@@ -147,6 +148,7 @@ export const ChatView = steady(function ChatView({
   roles = null,
   onSetRole,
   team,
+  groupStrip,
   coordinator,
   roleCatalog = generalApi,
   onOpenAgents,
@@ -188,6 +190,7 @@ export const ChatView = steady(function ChatView({
   /** This chat's Plan with and Build with (lib/roles.ts), as the workspace has them. */
   readonly roles?: ChatRoles | null;
   /** Saves one of them; none: the chat has no Plan and build part (New chat, a fixture). */
+  readonly groupStrip?: React.ReactNode;
   readonly team?: React.ReactNode;
   readonly coordinator?: boolean;
   readonly onSetRole?: (role: ChatRole, choice: RoleModel | null) => Promise<void>;
@@ -247,6 +250,7 @@ export const ChatView = steady(function ChatView({
     () => false,
   );
   const view = useRef<HTMLDivElement>(null);
+  const [checking, setChecking] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideDrafts] = useState<SideDrafts>(() => ({ drafts: new Map() }));
   const [changesOpen, setChangesOpen] = useState(false);
@@ -910,6 +914,16 @@ export const ChatView = steady(function ChatView({
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...(desktop
+        ? [
+            {
+              id: "chat-checks",
+              title: "Checks",
+              detail: "Run project checks or watch a pull request",
+              run: () => setChecking(true),
+            },
+          ]
+        : []),
       ...(sideUsable
         ? [
             {
@@ -1790,6 +1804,7 @@ export const ChatView = steady(function ChatView({
                   }
                 : undefined
             }
+            onChecks={inTauri() ? () => setChecking(true) : undefined}
             onExport={() => setDialog("export")}
             onDebug={() => setDialog("debug")}
             onSetAside={onSetAside}
@@ -1858,6 +1873,7 @@ export const ChatView = steady(function ChatView({
           />
           <div className="chat-work-area">
             <div className="chat-conversation" data-rehearsed={rehearsed ? "" : undefined}>
+              {groupStrip}
               {rehearsed ? <TerminalRehearsal chat={state.chat} /> : null}
               {setup && setup.state !== "succeeded" ? (
                 <section className="chat-banner" aria-label="Setup status">
@@ -2475,6 +2491,9 @@ export const ChatView = steady(function ChatView({
               }
               onClose={() => setAskSwitch(null)}
             />
+          ) : null}
+          {checking ? (
+            <ChatChecks key={chatId} chat={chatId} onClose={() => setChecking(false)} />
           ) : null}
           {continuation && transport.conversation ? (
             <ConversationDialog

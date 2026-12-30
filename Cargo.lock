@@ -2267,6 +2267,7 @@ dependencies = [
  "windows-version",
  "winreg",
  "wry",
+ "x11rb",
  "xn",
  "zbus-secret-service-keyring-store",
  "zeroize",

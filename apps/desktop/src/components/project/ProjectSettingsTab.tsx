@@ -1,3 +1,4 @@
+import {ProjectChecks} from "./ProjectChecks";
 import { FolderOpen, Plus } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type {
@@ -336,6 +337,7 @@ export function ProjectSettingsTab({
           />
         </Section>
       ) : null}
+      {!project.loose && folders.length ? <ProjectChecks key={project.id} project={project}/> : null}
       <Section title="Removal">
         <Card testId="project-settings-removal">
           <Row

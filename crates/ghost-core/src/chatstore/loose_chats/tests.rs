@@ -260,6 +260,7 @@ fn nothing_that_lists_finds_or_fills_projects_hands_out_a_hidden_one() {
         (
             "a chat by its folder",
             OrganizationCommand::CreateChat {
+                repos: None,
                 id: "x1".into(),
                 folder_id: hidden_folder.clone(),
                 agent_id: "claude".into(),

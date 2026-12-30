@@ -370,6 +370,16 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	reposCreate: (request: ProjectChatCreate, start: StartChoices | null, folders: string[]) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("repos_create", { request, start, folders })),
+	repoFolders: (chat: string) => typedError<RepoFolders, AppError>(__TAURI_INVOKE("repo_folders", { chat })),
+	repoSelect: (chat: string, folders: string[]) => typedError<RepoFolders, AppError>(__TAURI_INVOKE("repo_select", { chat, folders })),
+	repoInspect: (chat: string, folder: string) => typedError<GitWorkspace, AppError>(__TAURI_INVOKE("repo_inspect", { chat, folder })),
+	repoCommitPreview: (chat: string, folder: string, input: CommitInput) => typedError<CommitPreview, AppError>(__TAURI_INVOKE("repo_commit_preview", { chat, folder, input })),
+	repoCommitApply: (chat: string, folder: string, token: string) => typedError<CommitResult, AppError>(__TAURI_INVOKE("repo_commit_apply", { chat, folder, token })),
+	repoPushPreview: (chat: string, folder: string) => typedError<PushPreview, AppError>(__TAURI_INVOKE("repo_push_preview", { chat, folder })),
+	repoPushApply: (chat: string, folder: string, token: string) => typedError<PushResult, AppError>(__TAURI_INVOKE("repo_push_apply", { chat, folder, token })),
+	severalCreate: (task: SeveralTask) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_create", { task })),
+	severalAction: (group: string, action: SeveralAction) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_action", { group, action })),
 	sideChats: (about: string) => typedError<SideChats, AppError>(__TAURI_INVOKE("side_chats", { about })),
 	sideHistory: (about: string, id: string) => typedError<SideExchange[], AppError>(__TAURI_INVOKE("side_history", { about, id })),
 	sideModels: (agentId: string) => typedError<SideAsker, AppError>(__TAURI_INVOKE("side_models", { agentId })),
@@ -1065,6 +1075,13 @@ export const commands = {
 	 *  writing the chat or starting any native process.
 	 */
 	chatCreateOnHost: (agentId: string, agentHost: AgentHost, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create_on_host", { agentId, agentHost, folder })),
+	quickReady: () => typedError<null, AppError>(__TAURI_INVOKE("quick_ready")),
+	quickShow: () => typedError<null, AppError>(__TAURI_INVOKE("quick_show")),
+	quickHide: () => typedError<null, AppError>(__TAURI_INVOKE("quick_hide")),
+	quickOpen: () => typedError<null, AppError>(__TAURI_INVOKE("quick_open")),
+	quickSubmit: (request: QuickRequest) => typedError<null, AppError>(__TAURI_INVOKE("quick_submit", { request })),
+	quickCapture: () => typedError<string, AppError>(__TAURI_INVOKE("quick_capture")),
+	quickStatus: () => __TAURI_INVOKE<string | null>("quick_status"),
 	savedPrompts: (command: PromptCommand) => typedError<SavedPrompt[], AppError>(__TAURI_INVOKE("saved_prompts", { command })),
 	savedPromptExport: (id: string) => typedError<string | null, AppError>(__TAURI_INVOKE("saved_prompt_export", { id })),
 	/**
@@ -3810,6 +3827,8 @@ export type GeneralPreferences = {
 	 *  faster one costs more, so only the person puts it here (docs/speed.md).
 	 */
 	default_speed: string | null,
+	/**  The system-wide quick window shortcut in this profile. No keys are taken until enabled. */
+	quick_shortcut: string | null,
 	default_autonomy: Autonomy,
 	/**
 	 *  The person chose `default_autonomy` themselves. Until they do, a chat without a folder may
@@ -5682,6 +5701,14 @@ export type QueuedPrompt = {
 	sender?: PromptSender | null,
 };
 
+export type QuickRequest = {
+	agent_id: string,
+	folder_id: string | null,
+	choices: StartChoices,
+	text: string,
+	attachments: string[],
+};
+
 /**  An automation, as Settings lists it. Its address is shown once, when it is made or renewed. */
 export type RemoteAutomation = {
 	id: string,
@@ -6096,6 +6123,14 @@ export type RemovedWorkspace = {
 	removed_at: number,
 	/**  A folder in a removed project is restored after its project is restored. */
 	restore_unavailable: string | null,
+};
+
+/**  Device-local choices for a single chat. The first folder stays its primary folder. */
+export type RepoFolders = {
+	primary: ProjectFolder,
+	choices: ProjectFolder[],
+	selected: string[],
+	explicit: boolean,
 };
 
 export type RepositoryPublicationDraft = {
@@ -6746,7 +6781,7 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
  *  Changing the model clears the default thinking level and speed, which were chosen for the
  *  old one.
  */
-{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | 
+{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "quick_shortcut"; shortcut: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | 
 /**
  *  Where chats without a folder keep their files from now on; `None` returns to the folder in
  *  the person's home. Folders made before stay where they are.
@@ -6829,6 +6864,34 @@ export type SetupSnapshot = {
 };
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
+
+export type SeveralAction = { type: "send"; text: string } | { type: "compare" } | { type: "keep"; chat_id: string } | { type: "keep_all" } | { type: "undo" };
+
+export type SeveralAgent = {
+	agent_id: string,
+	start?: StartChoices,
+};
+
+export type SeveralComparison = {
+	changes: ChangesSnapshot | null,
+	checks: string[],
+	answer: string | null,
+};
+
+export type SeveralReport = {
+	group_id: string,
+	chats: ChatSummary[],
+	refused: { [key in string]: string },
+	comparison: { [key in string]: SeveralComparison },
+};
+
+export type SeveralTask = {
+	folder_id: string | null,
+	start_branch: string | null,
+	agents: SeveralAgent[],
+	text: string,
+	attachments?: string[],
+};
 
 /**  What it came to. */
 export type Shrunk = {

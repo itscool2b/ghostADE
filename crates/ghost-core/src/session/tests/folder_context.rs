@@ -241,3 +241,158 @@ async fn isolated_folder_context_excludes_the_original_checkout_and_keeps_other_
     assert!(!scope.active);
     rig.manager.shutdown_all(Duration::from_secs(2)).await;
 }
+
+#[tokio::test]
+async fn repo_scope_is_per_chat_rejects_overlaps_and_limits_git_to_selected_folders() {
+    use super::worktree_guards::enable_worktree_fixture;
+    let mut rig = rig(
+        vec![
+            ScriptedDriver::new(vec![
+                ready_step("scoped"),
+                Step::Expect(CommandMatch::Shutdown),
+                Step::Exit(DriverExit::Closed),
+            ])
+            .0,
+        ],
+        WriterConfig::STANDARD,
+        Knobs::STANDARD,
+    );
+    let main = rig.folder.clone();
+    let other = rig._dir.path().join("service");
+    let third = rig._dir.path().join("docs");
+    let nested = other.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(&third).unwrap();
+    rig.folder = other.clone();
+    enable_worktree_fixture(&mut rig).await;
+    for (key, value) in [
+        ("user.name", "Fixture"),
+        ("user.email", "fixture@localhost"),
+        ("commit.gpgSign", "false"),
+    ] {
+        super::project_tools::fixture_git(&other, &["config", key, value]).await;
+    }
+    rig.folder = main.clone();
+    enable_worktree_fixture(&mut rig).await;
+    let project = rig
+        .manager
+        .project_create(ProjectCreate {
+            project: ProjectInput {
+                name: "Folders".into(),
+                color: None,
+                default_agent: None,
+                default_model: None,
+            },
+            folder: main.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let first = project.folders[0].id.clone();
+    let second = rig
+        .manager
+        .project_add_folder(&project.id, &other.to_string_lossy())
+        .await
+        .unwrap()
+        .id;
+    let third = rig
+        .manager
+        .project_add_folder(&project.id, &third.to_string_lossy())
+        .await
+        .unwrap()
+        .id;
+    let nested = rig
+        .manager
+        .project_add_folder(&project.id, &nested.to_string_lossy())
+        .await
+        .unwrap()
+        .id;
+    let request = ProjectChatCreate {
+        folder_id: first.clone(),
+        agent_id: "mock".into(),
+        allow_busy_folder: false,
+    };
+    for invalid in [
+        vec![first],
+        vec![second.clone(), second.clone()],
+        vec![second.clone(), nested],
+        vec!["missing".into()],
+    ] {
+        assert!(
+            rig.manager
+                .repos_create(request.clone(), Default::default(), invalid)
+                .await
+                .is_err()
+        );
+    }
+    let chat = rig
+        .manager
+        .repos_create(request, Default::default(), vec![second.clone()])
+        .await
+        .unwrap()
+        .chat;
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let folders = rig.manager.repo_folders(&chat.id).await.unwrap();
+    assert!(folders.explicit);
+    assert_eq!(folders.selected, std::slice::from_ref(&second));
+    assert!(rig.manager.repo_inspect(&chat.id, &third).await.is_err());
+    std::fs::write(other.join("task.txt"), "Implement endpoint.\n").unwrap();
+    let snapshot = rig.manager.repo_inspect(&chat.id, &second).await.unwrap();
+    assert_eq!(snapshot.files.len(), 1);
+    let preview = rig
+        .manager
+        .repo_commit_preview(
+            &chat.id,
+            &second,
+            ghost_protocol::git::CommitInput {
+                paths: vec!["task.txt".into()],
+                message: "Implement endpoint".into(),
+            },
+        )
+        .await
+        .unwrap();
+    rig.manager.repo_select(&chat.id, vec![]).await.unwrap();
+    assert!(
+        rig.manager
+            .repo_commit_apply(chat.id.clone(), second.clone(), preview.token)
+            .await
+            .is_err()
+    );
+    assert!(rig.manager.repo_inspect(&chat.id, &second).await.is_err());
+    rig.manager
+        .repo_select(&chat.id, vec![second.clone(), third])
+        .await
+        .unwrap();
+    let preview = rig
+        .manager
+        .repo_commit_preview(
+            &chat.id,
+            &second,
+            ghost_protocol::git::CommitInput {
+                paths: vec!["task.txt".into()],
+                message: "Implement endpoint".into(),
+            },
+        )
+        .await
+        .unwrap();
+    rig.manager
+        .repo_commit_apply(chat.id.clone(), second.clone(), preview.token)
+        .await
+        .unwrap();
+    assert!(
+        rig.manager
+            .repo_inspect(&chat.id, &second)
+            .await
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    assert!(
+        rig.manager
+            .git_workspace(&chat.id)
+            .await
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    rig.manager.shutdown_all(Duration::from_secs(2)).await;
+}

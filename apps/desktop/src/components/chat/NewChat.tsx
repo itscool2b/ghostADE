@@ -56,12 +56,15 @@ import {
   useDictation,
 } from "./Dictation";
 import { FolderBusy } from "./FolderBusy";
+import { FolderLine } from "./FolderLine";
 import { NewChatControls } from "./NewChatControls";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
 import { needsRecovery, WorktreeRecoveryList, worktreesToReview } from "./WorktreeRecoveryList";
 import "./new-chat.css";
+import type { SeveralReport } from "../../bindings";
 import { Select, type SelectChoice } from "../Select";
+import { AnotherAgent, type OtherAgent } from "./AnotherAgent";
 import { folderChoices } from "./folderChoices";
 
 const noSubscribe = () => () => {};
@@ -226,6 +229,7 @@ export function NewChat({
   draft,
   onRefreshAgents,
   onCreated,
+  onSeveral,
   workspace,
   profile = "local",
   worktreeApi = worktreeChatApi,
@@ -240,6 +244,7 @@ export function NewChat({
   readonly draft: NewChatDraft;
   readonly onRefreshAgents: () => void;
   /** The chat is made. This page stays as it was sent until the promise settles. */
+  readonly onSeveral?: (report: SeveralReport) => void;
   readonly onCreated: (chat: ChatSummary) => void | Promise<void>;
   readonly workspace?: WorkspaceStore;
   /** Whose last place New chat opens on. */
@@ -595,7 +600,19 @@ export function NewChat({
   }, [folderChoice, workspace, knownFolder, reviewAgent]);
   // Leaving New chat drops every review on its way.
   useEffect(() => () => folderChoice.target(null, null), [folderChoice]);
+  const [repoChoice, setRepoChoice] = useState<{ primary: string; ids: string[] } | null>(null);
+  const [others, setOthers] = useState<OtherAgent[]>([]);
+  const grouped = others.length > 0;
+  const eligible = available.filter((agent) => agent.availability.state === "ready");
+  const nextAgent =
+    eligible.find(
+      (agent) => agent.id !== state.agentId && !others.some((item) => item.agent_id === agent.id),
+    ) ?? eligible[0];
   const worktreeMode = worktree.kind === "git" && worktree.options.mode === "worktree";
+  const groupReady =
+    !!workspace?.api.several &&
+    !terminalMode &&
+    (loose || (!!knownFolder && worktreeMode && !worktree.options.fromRemote));
   const choiceState = (agent: AgentEntry): ChoiceState =>
     agent.availability.state === "checking"
       ? "detecting"
@@ -627,6 +644,10 @@ export function NewChat({
   // Nothing waits for the retained list: Rust marks worktree folders in the workspace, and says
   // whether a picked folder is one.
   const canCreate =
+    (!grouped ||
+      (groupReady &&
+        hasMessage &&
+        others.every((item) => eligible.some((agent) => agent.id === item.agent_id)))) &&
     selected !== null &&
     !pickPending &&
     !joining &&
@@ -646,6 +667,21 @@ export function NewChat({
   const selectedProject = projects.find((project) =>
     project.folders.some((folder) => folder.id === knownFolder),
   );
+  const repoIds =
+    repoChoice?.primary === knownFolder
+      ? repoChoice.ids
+      : (selectedProject?.folders
+          .filter((folder) => folder.id !== knownFolder && folder.path && !folder.worktree_of)
+          .slice(0, 32)
+          .map((folder) => folder.id) ?? []);
+  const canScope =
+    !!workspace?.api.repos &&
+    !!knownFolder &&
+    !!selectedProject &&
+    !worktreeMode &&
+    !terminalMode &&
+    !grouped &&
+    !loose;
   /** What the line over the box adds to "New chat": the project it starts in. */
   const startsIn = loose ? null : (selectedProject?.name ?? draft.context?.projectName ?? null);
   const reported = useRef<SessionLists | null>(null);
@@ -757,6 +793,45 @@ export function NewChat({
         submitted.current = true;
         setSubmitting(true);
         setCreateError(null);
+        const several = workspace.api.several;
+        if (grouped && several && agentId) {
+          const attachments = context.attachments.map((file) => file.id);
+          const text = sendingText.current;
+          void workspace
+            .perform(() =>
+              several.create({
+                folder_id: loose ? null : knownFolder,
+                start_branch: loose ? null : worktree.options.startBranch,
+                agents: [
+                  { agent_id: agentId, start: start ?? {} },
+                  ...others.map(({ agent_id, start }) => ({ agent_id, start })),
+                ],
+                text,
+                attachments,
+              }),
+            )
+            .then(async (outcome) => {
+              if (!outcome.ok) {
+                setCreateError(outcome.error);
+                return;
+              }
+              const report = outcome.value;
+              onSeveral?.(report);
+              const first = report.chats[0];
+              if (first) {
+                lastPlace.set(profile, loose ? LOOSE : knownFolder);
+                setSent(context);
+                context.consume({ text: "", attachments, mentions: [] });
+                await onCreated(first);
+                setSent(null);
+              }
+            })
+            .finally(() => {
+              submitted.current = false;
+              setSubmitting(false);
+            });
+          return;
+        }
         void workspace
           .perform(async () => {
             if (loose && agentId && workspace.api.createLoose) {
@@ -801,14 +876,17 @@ export function NewChat({
             const checked = await workspace.api.preview(destination);
             setPreview(checked);
             if (checked.busy_chats.length > 0 && !allowBusy) return null;
-            const entry = await workspace.api.createChat(
-              {
-                folder_id: destination,
-                agent_id: agentId,
-                allow_busy_folder: allowBusy,
-              },
-              start,
-            );
+            const request = {
+              folder_id: destination,
+              agent_id: agentId,
+              allow_busy_folder: allowBusy,
+            };
+            const entry =
+              canScope &&
+              workspace.api.repos &&
+              (repoChoice?.primary === knownFolder || repoIds.length)
+                ? await workspace.api.repos.create(request, start, repoIds)
+                : await workspace.api.createChat(request, start);
             return { type: "local" as const, entry, place: destination };
           })
           .then(async (outcome) => {
@@ -1003,6 +1081,30 @@ export function NewChat({
                         );
                       })}
                   </fieldset>
+                  {workspace?.api.several && !terminalMode && others.length < 2 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="g-button g-button-ghost g-button-28"
+                        disabled={!groupReady || starting || !nextAgent}
+                        onClick={(event) => {
+                          if (!nextAgent) return;
+                          setOthers((items) => [
+                            ...items,
+                            { agent_id: nextAgent.id, start: {}, key: crypto.randomUUID() },
+                          ]);
+                          closePopover(event.currentTarget);
+                        }}
+                      >
+                        Add another agent
+                      </button>
+                      {!groupReady ? (
+                        <p className="chat-picker-empty">
+                          Choose No folder or a Git worktree from a local branch.
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
                   {!available.some((agent) =>
                     agent.name.toLowerCase().includes(agentQuery.toLowerCase()),
                   ) ? (
@@ -1040,6 +1142,30 @@ export function NewChat({
             </button>
           </div>
         </Kept>
+        {others.map((other) => (
+          <AnotherAgent
+            key={other.key}
+            draft={draft}
+            agents={eligible}
+            folder={knownFolder || null}
+            loose={loose}
+            other={other}
+            onChange={(value) =>
+              setOthers((items) => items.map((item) => (item.key === value.key ? value : item)))
+            }
+            onRemove={() => setOthers((items) => items.filter((item) => item.key !== other.key))}
+          />
+        ))}
+        {grouped ? (
+          <p className="several-note">
+            {!groupReady
+              ? "Choose No folder or a Git worktree from a local branch."
+              : loose
+                ? "Each agent gets its own empty folder."
+                : "Each agent gets its own worktree. Setup commands are skipped."}{" "}
+            Each run is billed separately.
+          </p>
+        ) : null}
         {dictation?.open ? <DictationBar dictation={dictation} /> : null}
       </div>
       {/*
@@ -1073,20 +1199,24 @@ export function NewChat({
             }
           />
           {loose ? (
-            <span className="new-chat-where-mode">Ghost makes an empty one for this chat</span>
+            <span className="new-chat-where-mode">
+              {grouped ? null : "Ghost makes an empty one for this chat"}
+            </span>
           ) : chosenFolder && (worktree.kind === "none" || worktree.kind === "plain") ? (
             <span className="new-chat-where-mode">Starts in this folder</span>
           ) : null}
         </div>
-        <WorktreeChip
-          view={worktree}
-          busyChats={preview?.busy_chats.length ?? 0}
-          onStopBusy={stopBusy}
-          openRef={openChip}
-          onPropose={(change, field) => folderChoice.propose(change, field)}
-          onClearError={() => folderChoice.clearError()}
-        />
-        {terminalOffered ? (
+        {grouped && groupReady ? null : (
+          <WorktreeChip
+            view={worktree}
+            busyChats={preview?.busy_chats.length ?? 0}
+            onStopBusy={stopBusy}
+            openRef={openChip}
+            onPropose={(change, field) => folderChoice.propose(change, field)}
+            onClearError={() => folderChoice.clearError()}
+          />
+        )}
+        {terminalOffered && !grouped ? (
           <span className="new-chat-interface" data-testid="new-chat-interface">
             <fieldset className="g-segmented new-chat-interface-choice" aria-label="Open in">
               {(["chat", "terminal"] as const).map((choice) => (
@@ -1256,6 +1386,19 @@ export function NewChat({
         </button>
       </div>
       <div className="new-chat-below">
+        {canScope && selectedProject && workspace ? (
+          <FolderLine
+            key={knownFolder}
+            project={selectedProject.id}
+            primary={knownFolder}
+            folders={selectedProject.folders}
+            selected={repoIds}
+            change={(ids) => setRepoChoice({ primary: knownFolder, ids })}
+            workspace={workspace}
+            agentName={selected?.id === "claude" ? null : (selected?.name ?? null)}
+            disabled={starting}
+          />
+        ) : null}
         {!terminalMode && context.error ? (
           <div className="ui-error new-chat-error" role="alert">
             {context.error}

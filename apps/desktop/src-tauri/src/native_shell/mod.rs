@@ -126,7 +126,7 @@ impl NativeShell {
         }
     }
 
-    fn open_chat(&self, app: &tauri::AppHandle, chat: &str) {
+    pub(crate) fn open_chat(&self, app: &tauri::AppHandle, chat: &str) {
         // IDs originate in our own notification payload, never a path or an executable command.
         if chat.is_empty() || chat.len() > 256 || chat.chars().any(char::is_control) {
             return;

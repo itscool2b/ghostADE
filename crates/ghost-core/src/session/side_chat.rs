@@ -512,6 +512,22 @@ impl SessionManager {
                 _ => {}
             }
         }
+        if let Ok(runs) = self.chat_checks(about).await {
+            let checks = runs
+                .iter()
+                .filter(|r| r.turn_id.as_deref() == Some(&turn.turn_id))
+                .flat_map(|run| run.results.iter())
+                .map(|result| {
+                    format!(
+                        "{}: {:?}, exit {:?}",
+                        result.name, result.state, result.exit_code
+                    )
+                })
+                .collect::<Vec<_>>();
+            if !checks.is_empty() {
+                facts.checks = Some(checks.join("\n"));
+            }
+        }
         if let Ok(snapshot) = self.chat_changes(about, Some(turn.turn_id.clone())).await
             && let Some(checkpoint) = snapshot.checkpoint
         {

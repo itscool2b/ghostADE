@@ -13,6 +13,7 @@ export function NewChatControls({
   loose,
   terminal,
   reported,
+  compact = false,
   children,
 }: {
   readonly agent: AgentEntry | null;
@@ -21,6 +22,7 @@ export function NewChatControls({
   readonly folderId: string | null;
   readonly loose: boolean;
   readonly terminal: boolean;
+  readonly compact?: boolean;
   readonly reported?: RefObject<SessionLists | null>;
   readonly children: ReactNode;
 }) {
@@ -41,6 +43,7 @@ export function NewChatControls({
   }, [reported, lists]);
   return (
     <Pickers
+      compact={compact}
       lists={lists}
       agentControl={children}
       autonomy={lists?.autonomy.requested ?? "ask"}

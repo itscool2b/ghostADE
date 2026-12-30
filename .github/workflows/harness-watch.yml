@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        agent: [grok, pi, omp]
+        agent: [grok, grok-unified, pi, omp]
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:

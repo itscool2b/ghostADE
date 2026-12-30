@@ -500,11 +500,11 @@ test("the features page offers the complete tour without JavaScript", async () =
   }
 });
 
-test("the home page answers ten questions and offers every installer", async () => {
+test("the home page answers fourteen questions and offers every installer", async () => {
   const home = await pageHtml("");
   assert.match(home, /<section class="wrap faq" id="faq"/);
   assert.equal(count(home, '<div class="faq-group"'), 3);
-  assert.equal(home.match(/<details [^>]*class="faq-item"/g)?.length, 10);
+  assert.equal(home.match(/<details [^>]*class="faq-item"/g)?.length, 14);
   assert.match(home, /Can I use my own subscription\?/);
   assert.ok(home.includes(FREE_FOR_NOW));
   const privacy = home.split('<div class="faq-group" id="trust">')[1]?.split("</section>")[0] ?? "";

@@ -447,9 +447,11 @@ async fn a_worker_s_checks_wait_for_the_person_and_its_coordinator_is_told() {
         .iter()
         .find(|text| text.contains("Checks wait for the person"))
         .unwrap_or_else(|| panic!("the coordinator hears of it: {heard:#?}"));
+    // The coordinator and worker shared this folder. We know the script changed,
+    // but the saved baseline cannot attribute the edit to either turn.
     assert!(
         told.contains(
-            "Ghost did not run the project's own checks on the work of worker \"login\". This turn changed what `sh ci.sh` runs, so the checks wait for the person."
+            "Ghost did not run the project's own checks on the work of worker \"login\". What `sh ci.sh` runs has changed, so the checks wait for the person."
         ),
         "{told}"
     );

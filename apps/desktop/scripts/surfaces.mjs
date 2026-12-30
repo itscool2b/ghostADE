@@ -15,6 +15,9 @@ const press = (name) => async (page) => {
   await page.getByRole("dialog").first().waitFor();
 };
 
+const inDialog = (name) => (page) =>
+  page.getByRole("dialog").last().getByRole("button", { name, exact: true }).click();
+
 /** One step after another. */
 const then =
   (...steps) =>
@@ -453,7 +456,9 @@ const MORE_AGENTS = [
   {
     name: "agents-adding",
     query: "adds=slow",
-    steps: offered("goose", inDialog("Add"), (page) => page.getByText("24.2 MB of").waitFor()),
+    steps: offered("goose", inDialog("Add"), (page) =>
+      page.getByRole("dialog").locator('progress[value="0.5"]').waitFor(),
+    ),
   },
   {
     name: "agents-adding-row",
@@ -466,7 +471,9 @@ const MORE_AGENTS = [
   {
     name: "agents-add-failed",
     query: "adds=fail",
-    steps: offered("goose", inDialog("Add"), (page) => page.getByRole("alert").waitFor()),
+    steps: offered("goose", inDialog("Add"), (page) =>
+      page.getByRole("dialog").getByRole("alert").waitFor(),
+    ),
   },
   { name: "agents-added", steps: offered("Gemini CLI", inDialog("Add"), appears("agent-answer")) },
   {
@@ -550,6 +557,24 @@ export const SURFACES = [
     tall: true,
   },
   {
+    name: "repos",
+    query: "preview=calm&chat=calm-empty&repos",
+    steps: async (page) => {
+      await page
+        .getByRole("button", { name: "New chat in storefront", exact: true })
+        .press("Enter");
+      await page.locator(".folder-line-menu > summary").click();
+    },
+  },
+  {
+    name: "several",
+    query: "preview=calm&chat=calm-long&several",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Compare", exact: true }).click();
+      await page.getByText("Passed · 3 checks").first().waitFor();
+    },
+  },
+  {
     name: "beside",
     query: "preview=calm&chat=calm-empty",
     steps: async (page) => {
@@ -613,6 +638,15 @@ export const SURFACES = [
         .getByText("Save as a prompt", { exact: true })
         .click();
       await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Review");
+    },
+  },
+  { name: "quick", query: "preview=quick&speed=two" },
+  {
+    name: "quick-screen",
+    query: "preview=quick&speed=two",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Take a picture of the screen" }).click();
+      await page.getByRole("button", { name: "Crop screen" }).waitFor();
     },
   },
   { name: "new-speed", query: "preview=new-plain&speed=two" },

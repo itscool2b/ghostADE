@@ -87,3 +87,13 @@ terminal tests, and the start point's in `new_chat_tests.rs` (a bare `origin` ne
 folder). `check-setup-recovery.mjs`, also called by the settings acceptance checker,
 exercises the normal composer, setup terminal, failure/retry, restart and chatless recovery with
 in-memory fixtures. It starts no agent, modifies no repository and opens no real folder.
+
+## Select folders for one local chat
+
+For a project in Local mode, **Add a folder** in New chat lets you include or remove project folders for this chat. The first folder is the working directory. Adding a new folder to the project also makes it available to other project chats. Existing chats that never made a choice still follow the project's folder list.
+
+Under the open chat's **Folders shared with agent**, choose the folders for the next session. Running sessions keep their current folders. Native Claude Code receives the supported additional directories. Other drivers receive the primary directory only. The list is working context, not an operating system sandbox.
+
+Ghost resolves the selected project folder IDs on this computer, checks that the folders are distinct, and refuses overlapping paths. The Git workspace selector is available after making a choice. Review changed paths, commit and push in each repository separately. Git checks every preview against the chosen repository again before applying it. A failure in one repository leaves commits made in others in place.
+
+The turn checkpoint, undo, checks and managed worktree controls belong to the first repository. The other repositories show current Git status in Changes. A managed worktree cannot be added as another chat's folder.

@@ -76,7 +76,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "New chat opens a blank message you can send right away. To work on files you have, choose their project or folder under it.",
+    body: "New chat opens a blank message you can send right away. Choose your project below the message. In Local mode, Add a folder shares other project folders with a supported agent.",
     try: { ask: "Press New chat." },
   },
   {
@@ -85,7 +85,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "left",
     title: "Choose an agent",
-    body: "Pick the coding agent that should take the task. You can add more in Settings under Agents.",
+    body: "Pick the agent for this task. Choose Add another agent to compare up to three results in separate worktrees or empty folders.",
     try: { ask: "Open the list of agents.", next: "Pick one, or press [Esc] to keep yours." },
   },
   {
@@ -391,6 +391,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Settings",
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
+  },
+  {
+    id: "quick",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Start a chat from anywhere",
+    body: "Turn on Quick window in Settings under General. Use its shortcut in any app to write, dictate or attach a picture of the screen. Enter sends the message.",
   },
   {
     id: "computers",

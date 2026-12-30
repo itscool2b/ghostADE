@@ -849,7 +849,7 @@ async function still({ open, base, name }) {
   assert.equal(await page.locator(".hero-actions a:visible").count(), 2);
   assert.equal(await page.locator(".hero-actions .btn-primary").getAttribute("href"), "/#download");
   assert.equal(await page.locator(".hero-actions .btn-quiet").getAttribute("href"), "/#tour");
-  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.equal(await page.locator("#faq summary:visible").count(), 14);
   assert.deepEqual(await page.locator("#faq h3").allTextContents(), [
     "Getting started",
     "Working with agents",
@@ -2017,7 +2017,7 @@ async function scriptless({ open, base }) {
   await page.emulateMedia({ colorScheme: "light" });
   await homeAppearance(page, LIGHT);
   assert.equal(await page.locator(".footer-top").getAttribute("href"), "#main");
-  assert.equal(await page.locator("#faq summary:visible").count(), 10);
+  assert.equal(await page.locator("#faq summary:visible").count(), 14);
   assert.equal(await page.locator("details.faq-item[open]").count(), 1);
   await opened(page);
   await checkOpening(page);

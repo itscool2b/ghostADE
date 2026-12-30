@@ -112,7 +112,7 @@ scenario against the newest Hermes each day on GitHub's machines, on a scripted 
 ### Checks
 
 CI runs only when deliberately dispatched for an integration checkpoint or final verification. The
-active matrix is Windows and macOS. Routine commits and pushes do not trigger CI. To run focused
+active matrix covers Windows, macOS and Linux. Routine commits and pushes do not trigger CI. To run focused
 checks locally, from the repository root:
 
 ```sh

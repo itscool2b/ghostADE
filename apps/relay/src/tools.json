@@ -66,9 +66,7 @@
           "description": "Longer excerpts."
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -106,10 +104,7 @@
         },
         "when": {
           "type": "string",
-          "enum": [
-            "now",
-            "tonight"
-          ],
+          "enum": ["now", "tonight"],
           "since": 6,
           "description": "tonight: queue it to start between 1 and 6 in the morning on the computer's clock, on capacity the person is not using; three a night, one at a time."
         },
@@ -171,11 +166,7 @@
         },
         "access": {
           "type": "string",
-          "enum": [
-            "ask",
-            "auto_edit",
-            "full_auto"
-          ],
+          "enum": ["ask", "auto_edit", "full_auto"],
           "description": "What the agent may do without asking: nothing, edit files, or everything.",
           "full": true
         },
@@ -189,9 +180,7 @@
           "description": "Retry key for this call, kept a day."
         }
       },
-      "required": [
-        "text"
-      ],
+      "required": ["text"],
       "additionalProperties": false
     },
     "annotations": {
@@ -215,9 +204,7 @@
           "description": "Default 45."
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -251,10 +238,7 @@
           "maximum": 200
         }
       },
-      "required": [
-        "chat",
-        "request"
-      ],
+      "required": ["chat", "request"],
       "additionalProperties": false
     },
     "annotations": {
@@ -313,10 +297,7 @@
           "description": "Retry key for this call, kept a day."
         }
       },
-      "required": [
-        "chat",
-        "question"
-      ],
+      "required": ["chat", "question"],
       "additionalProperties": false
     },
     "annotations": {
@@ -336,14 +317,7 @@
         },
         "action": {
           "type": "string",
-          "enum": [
-            "list",
-            "hold",
-            "resume",
-            "edit",
-            "move",
-            "remove"
-          ]
+          "enum": ["list", "hold", "resume", "edit", "move", "remove"]
         },
         "id": {
           "type": "string"
@@ -356,9 +330,7 @@
           "minimum": 1
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -380,9 +352,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "query"
-      ],
+      "required": ["query"],
       "additionalProperties": false
     },
     "annotations": {
@@ -408,11 +378,7 @@
         },
         "access": {
           "type": "string",
-          "enum": [
-            "ask",
-            "auto_edit",
-            "full_auto"
-          ]
+          "enum": ["ask", "auto_edit", "full_auto"]
         },
         "title": {
           "type": "string",
@@ -442,9 +408,7 @@
           "description": "Minutes aside. 0 brings it back."
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -466,9 +430,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -488,15 +450,10 @@
         },
         "of": {
           "type": "string",
-          "enum": [
-            "browser",
-            "device"
-          ]
+          "enum": ["browser", "device"]
         }
       },
-      "required": [
-        "chat"
-      ],
+      "required": ["chat"],
       "additionalProperties": false
     },
     "annotations": {
@@ -518,9 +475,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "project"
-      ],
+      "required": ["project"],
       "additionalProperties": false
     },
     "annotations": {
@@ -543,9 +498,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "path"
-      ],
+      "required": ["path"],
       "additionalProperties": false
     },
     "annotations": {
@@ -569,21 +522,13 @@
         },
         "action": {
           "type": "string",
-          "enum": [
-            "undo",
-            "rewind",
-            "fork"
-          ]
+          "enum": ["undo", "rewind", "fork"]
         },
         "confirm": {
           "type": "boolean"
         }
       },
-      "required": [
-        "chat",
-        "turn",
-        "action"
-      ],
+      "required": ["chat", "turn", "action"],
       "additionalProperties": false
     },
     "annotations": {
@@ -604,12 +549,7 @@
         },
         "action": {
           "type": "string",
-          "enum": [
-            "commit",
-            "push",
-            "pull_request",
-            "until_green"
-          ]
+          "enum": ["commit", "push", "pull_request", "until_green"]
         },
         "message": {
           "type": "string"
@@ -630,10 +570,7 @@
           "type": "boolean"
         }
       },
-      "required": [
-        "chat",
-        "action"
-      ],
+      "required": ["chat", "action"],
       "additionalProperties": false
     },
     "annotations": {

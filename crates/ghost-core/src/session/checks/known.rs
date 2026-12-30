@@ -668,7 +668,9 @@ impl SessionManager {
             {
                 let found = self.checks_found(&here.folder).await;
                 let known = self.checks_known(&found, &here.spot()).await;
-                let turn = here.place.turn.clone().unwrap_or_default();
+                let Some(turn) = here.place.turn.clone() else {
+                    continue;
+                };
                 self.checks_write_known(&here, &turn, known, true).await;
             }
         }
@@ -820,7 +822,10 @@ impl SessionManager {
             if let (Stood::Manifest(old), Stood::Manifest(new)) = (&before, &after) {
                 let mut scripts = BTreeSet::new();
                 let specific = commands.iter().all(|command| {
-                    let mut words = command.split_whitespace().skip_while(|word| *word != "npm");
+                    let mut words = command
+                        .split(|c: char| c.is_whitespace() || ";&|()".contains(c))
+                        .filter(|word| !word.is_empty())
+                        .skip_while(|word| *word != "npm");
                     if words.next().is_none() {
                         return false;
                     }

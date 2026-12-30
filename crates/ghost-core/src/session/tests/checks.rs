@@ -67,6 +67,7 @@ async fn plain_bench(drivers: Vec<ScriptedDriver>, knobs: Knobs, git: bool) -> R
     // named in a command intentionally triggers review if a turn changes it.
     RIG_ENV.with(|extra| {
         *extra.borrow_mut() = real;
+        extra.borrow_mut().push(("CHECK_GATE".into(), "go".into()));
         extra
             .borrow_mut()
             .push(("CHECK_INPUT".into(), "state".into()));
@@ -209,7 +210,8 @@ fn write_state(rig: &Rig, code: &str) {
 const STATE: &str = "echo looked at it; exit $(cat \"$CHECK_INPUT\")";
 
 /// The same, once the test says `go`.
-const GATE: &str = "while [ ! -f go ]; do sleep 0.05; done; exit $(cat \"$CHECK_INPUT\")";
+const GATE: &str =
+    "while [ ! -f \"$CHECK_GATE\" ]; do sleep 0.05; done; exit $(cat \"$CHECK_INPUT\")";
 
 /// The chat's runs once there are `count` of them and none goes on.
 async fn runs(rig: &Rig, chat: &str, count: usize) -> Vec<CheckRun> {
@@ -339,7 +341,10 @@ async fn a_turn_that_was_stopped_or_failed_is_not_checked() {
     rig.manager.send(&chat, "ask".into()).await.expect("send");
     let (turn, _) = asked(&rig, &handle, 3).await;
     ends(&handle, &turn, StopReason::EndTurn);
-    eventually("the turn is looked at", || seen(&rig).1 == 1).await;
+    eventually("all three turns are inspected for command changes", || {
+        seen(&rig).1 == 3
+    })
+    .await;
     assert!(
         rig.manager
             .chat_checks(&chat)

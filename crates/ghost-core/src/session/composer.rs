@@ -140,11 +140,22 @@ impl SessionManager {
         Ok(meta)
     }
 
-    fn staged_attachment(&self, id: &str) -> Result<StagedAttachment, SessionError> {
+    pub(super) fn staged_attachment(&self, id: &str) -> Result<StagedAttachment, SessionError> {
         lock(&self.shared().staged_attachments)
             .get(id)
             .cloned()
             .ok_or_else(|| invalid("This attachment expired. Attach the original file again."))
+    }
+
+    pub(super) async fn copy_staged(
+        &self,
+        chat_id: &str,
+        id: &str,
+    ) -> Result<ComposerAttachment, SessionError> {
+        self.composer_folder(chat_id).await?;
+        let file = self.staged_attachment(id)?;
+        self.composer_store(chat_id, file.name, file.mime, file.bytes)
+            .await
     }
 
     /// A null chat discards this selection. On a failed save, keep it available for retry.

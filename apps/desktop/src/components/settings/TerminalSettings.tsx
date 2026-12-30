@@ -1,3 +1,4 @@
+import {CommandSettings} from "./LocalTools";
 import { Terminal } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { TERMINAL_SIZES, terminalFonts } from "../../lib/terminalFont";
@@ -65,11 +66,12 @@ export function TerminalSettings({ prefs }: { readonly prefs: Preferences }) {
         </Row>
       }
       always={
+        <><CommandSettings />
         <Section title="Text" note="Your own terminals and terminal chats, on this device.">
           <Card>
             <TerminalFontRows />
           </Card>
-        </Section>
+        </Section></>
       }
     />
   );
