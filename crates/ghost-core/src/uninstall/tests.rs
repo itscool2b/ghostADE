@@ -459,6 +459,11 @@ fn the_profiles_a_cleanup_removes_name_what_they_keep_in_secure_storage() {
         &used.join("profiles/local/project-env.json"),
         r#"{"version":1,"key":"d"}"#,
     );
+    // The key for Linear is in secure storage under a name of its own.
+    write(
+        &earlier.join("profiles/second/linear.json"),
+        r#"{"version":1,"key":"0123456789abcdef","workspace":"Acme","person":"Ana","address":"acme"}"#,
+    );
     write(&used.join("profiles/broken/agent-accounts.json"), "{");
     let spare = |id: &str| {
         format!(
@@ -475,7 +480,7 @@ fn the_profiles_a_cleanup_removes_name_what_they_keep_in_secure_storage() {
     );
     assert_eq!(
         secret_ids(&targets.data_roots),
-        ["a", "b", "c", "e", "project-env-key:d"]
+        ["a", "b", "c", "e", "linear-0123456789abcdef", "project-env-key:d"]
     );
     assert_eq!(secret_ids(&Targets::data_folder(chosen).data_roots), ["e"]);
 }

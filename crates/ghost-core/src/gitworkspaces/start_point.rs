@@ -82,7 +82,7 @@ pub(super) enum Fetch {
     Refused(String),
 }
 
-/// Recent fetches by repository (common directory), remote and branch.
+/// Recent fetches by repository (common directory), remote and what was fetched into what.
 pub(super) type FetchTable = HashMap<(PathBuf, String, String), (Instant, Fetch)>;
 
 fn invalid(message: impl Into<String>) -> GitError {
@@ -253,15 +253,29 @@ impl GitWorkspaces {
     }
 
     /// Fetches `remote`'s `branch` into its remote-tracking reference, or reuses a recent outcome.
-    async fn fetch_branch(
+    pub(super) async fn fetch_branch(
         &self,
         git: &Git,
         source: &Inspection,
         remote: &str,
         branch: &str,
     ) -> Fetch {
-        let key = (source.common.clone(), remote.to_owned(), branch.to_owned());
-        {
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        self.fetch_once(git, source, remote, &refspec, false).await
+    }
+
+    /// Fetches what `refspec` names, or reuses a recent outcome of the same unless it has to be
+    /// asked `again`.
+    pub(super) async fn fetch_once(
+        &self,
+        git: &Git,
+        source: &Inspection,
+        remote: &str,
+        refspec: &str,
+        again: bool,
+    ) -> Fetch {
+        let key = (source.common.clone(), remote.to_owned(), refspec.to_owned());
+        if !again {
             let fetched = self
                 .fetched
                 .lock()
@@ -272,7 +286,7 @@ impl GitWorkspaces {
                 return outcome.clone();
             }
         }
-        let outcome = fetch(git, source, remote, branch).await;
+        let outcome = fetch(git, source, remote, refspec).await;
         let mut fetched = self
             .fetched
             .lock()
@@ -285,7 +299,7 @@ impl GitWorkspaces {
     }
 }
 
-pub(super) async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fetch {
+pub(super) async fn fetch(git: &Git, source: &Inspection, remote: &str, refspec: &str) -> Fetch {
     let root = &source.root;
     // Before Git reaches the remote, which runs any program the settings name.
     match repository_programs(git, root, REMOTE_PROGRAMS).await {
@@ -327,7 +341,7 @@ pub(super) async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: 
         "--no-recurse-submodules",
         "--",
         remote,
-        &format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}"),
+        refspec,
     ]));
     for attempt in 0..2 {
         let output = git

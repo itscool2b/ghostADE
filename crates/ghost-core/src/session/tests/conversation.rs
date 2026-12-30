@@ -570,10 +570,8 @@ async fn a_photo_from_the_phone_reaches_the_agent_as_a_jpeg() {
         .composer_send(
             &chat.id,
             ghost_protocol::composer::ComposerInput {
-                text: String::new(),
                 attachments: vec![attachment.id],
-                annotations: Vec::new(),
-                mentions: vec![],
+                ..Default::default()
             },
         )
         .await
@@ -631,8 +629,7 @@ async fn fork_copies_only_selected_image_metadata_and_missing_metadata_rolls_bac
             ghost_protocol::composer::ComposerInput {
                 text: "look at this image".into(),
                 attachments: vec![attachment.id],
-                annotations: Vec::new(),
-                mentions: vec![],
+                ..Default::default()
             },
         )
         .await

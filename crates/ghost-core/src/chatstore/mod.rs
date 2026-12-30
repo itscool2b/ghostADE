@@ -42,6 +42,7 @@ pub(crate) mod folder_resolution;
 pub(crate) mod goes_on;
 pub(crate) mod history;
 pub(crate) mod image_refs;
+pub(crate) mod issues;
 pub(crate) mod line_edits;
 pub(crate) mod marks;
 pub(crate) mod memory;
@@ -192,6 +193,22 @@ impl ChatStore {
         let (writes, bytes) = (!command.read_only(), command.bytes());
         let (reply, answer) = oneshot::channel();
         self.call(writes, bytes, Request::GoesOn { command, reply }, answer)
+            .await
+    }
+
+    /// Marks a chat with the issue it was started from, unless it has one. Whether it does now.
+    pub(crate) async fn mark_issue(
+        &self,
+        chat_id: &str,
+        issue: ghost_protocol::workspace::IssueRef,
+    ) -> Result<bool, StoreError> {
+        let command = issues::Command {
+            chat_id: chat_id.into(),
+            issue,
+        };
+        let bytes = command.bytes();
+        let (reply, answer) = oneshot::channel();
+        self.write(bytes, Request::Issue { command, reply }, answer)
             .await
     }
 
@@ -1663,9 +1680,8 @@ mod tests {
         let chat = new_chat(&fixture.store).await;
         let input = ghost_protocol::composer::ComposerInput {
             text: "Unsent work".into(),
-            attachments: Vec::new(),
-            annotations: Vec::new(),
             mentions: vec!["src/main.rs".into()],
+            ..Default::default()
         };
         fixture
             .store

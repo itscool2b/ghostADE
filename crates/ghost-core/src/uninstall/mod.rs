@@ -318,6 +318,8 @@ pub fn secret_ids(data_roots: &[PathBuf]) -> Vec<String> {
         .flat_map(|entry| {
             let mut ids = crate::agent_accounts::AgentAccountsStore::stored_ids(&entry.path());
             ids.extend(crate::project_env::ProjectEnv::stored_id(&entry.path()));
+            // So is the person's key for Linear.
+            ids.extend(crate::pulls::Pulls::stored_id(&entry.path()));
             ids
         })
         .collect();

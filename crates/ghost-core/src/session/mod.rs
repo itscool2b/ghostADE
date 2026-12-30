@@ -47,12 +47,14 @@ mod plugin_library;
 mod policy;
 mod project_env;
 mod project_tools;
+mod pulls;
 mod repository_publication;
 mod retention;
 mod search;
 mod spawner;
 mod stopping;
 mod terminal_import;
+pub(crate) use terminal_import::rfc3339_millis;
 #[cfg(test)]
 mod tests;
 mod until_green;
@@ -358,6 +360,10 @@ pub(crate) struct Shared {
     pub(crate) agent_accounts: Mutex<Option<Arc<crate::agent_accounts::AgentAccountsStore>>>,
     /// The key of the profile's project variables. `None` (tests, the CLI): projects keep none.
     pub(crate) project_env: Mutex<Option<Arc<crate::project_env::ProjectEnv>>>,
+    /// Pull requests and issues (docs/pull-requests.md). `None` (tests, the CLI): there are none.
+    pulls: Mutex<Option<Arc<crate::pulls::Pulls>>>,
+    /// Which repository and branch folders are on, read for that page.
+    places: Mutex<pulls::Places>,
     /// What each agent account last reported about its usage limits.
     pub(crate) agent_usage: crate::agent_usage::UsageBook,
     /// Agents edit project memory directly through their memory grants. Every grant reads this on
@@ -589,6 +595,8 @@ impl SessionManager {
                     worktree_instruction_copies: AtomicBool::new(true),
                     agent_accounts: Mutex::new(None),
                     project_env: Mutex::new(None),
+                    pulls: Mutex::new(None),
+                    places: Mutex::new(pulls::Places::default()),
                     agent_usage: crate::agent_usage::UsageBook::default(),
                     agent_memory_writes: Arc::new(AtomicBool::new(true)),
                     browser_tools: Arc::new(AtomicBool::new(true)),
@@ -1733,6 +1741,9 @@ impl SessionManager {
         // Commands agents run end with Ghost, with everything they started.
         if let Some(terminals) = self.shared().agent_terminals() {
             terminals.stop_all();
+        }
+        if let Some(pulls) = lock(&self.shared().pulls).take() {
+            pulls.close();
         }
         self.shared()
             .plugin_refresh

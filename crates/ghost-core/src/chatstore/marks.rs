@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 /// One row through primary keys, so a list may ask for each of its chats.
 pub(crate) fn read(conn: &Connection, chat_id: &str) -> rusqlite::Result<ChatMarks> {
     let mut statement = conn.prepare_cached(
-        "SELECT p.loose, s.about_chat_id, z.set_at, z.until, g.group_id, i.source, i.key, i.title, i.url \
+        "SELECT p.loose, s.about_chat_id, z.set_at, z.until, g.group_id, i.source, i.key, i.title, i.url, i.pull \
          FROM chats c JOIN projects p ON p.id = c.project_id \
          LEFT JOIN side_chats s ON s.chat_id = c.id \
          LEFT JOIN chat_snoozes z ON z.chat_id = c.id \
@@ -31,6 +31,7 @@ pub(crate) fn read(conn: &Connection, chat_id: &str) -> rusqlite::Result<ChatMar
                         key: row.get(6)?,
                         title: row.get(7)?,
                         url: row.get(8)?,
+                        pull: row.get(9)?,
                     }),
                     None => None,
                 },
@@ -95,6 +96,7 @@ mod tests {
                     key: "o/r#1".into(),
                     title: "A title".into(),
                     url: "https://example.com".into(),
+                    pull: false,
                 }),
             }
         );

@@ -93,6 +93,10 @@ const dictate =
       await page.getByRole("button", { name, exact: true }).evaluate((node) => node.click());
   };
 
+/** The fixture's GitHub has answered for the page of pull requests, or for its issues. */
+const heard = (page) => page.getByTestId("pull-row").first().waitFor();
+const heardIssues = (page) => page.getByTestId("issue-row").first().waitFor();
+
 const SETTINGS_PAGES = [
   "general",
   "appearance",
@@ -662,6 +666,54 @@ export const SURFACES = [
   { name: "dashboard-empty", query: "preview=dashboard&case=empty" },
   { name: "dashboard-busy", query: "preview=dashboard&case=busy" },
   { name: "dashboard-live", query: "preview=dashboard&case=live" },
+  // Pull requests and issues: every group, why there is none, what strangers write, and Linear.
+  { name: "pulls", query: "preview=pulls", steps: heard },
+  {
+    name: "pulls-done",
+    query: "preview=pulls",
+    steps: then(heard, (page) => page.getByText("merged or closed in the last").click()),
+    tall: true,
+  },
+  ...["empty", "waiting", "no_program", "signed_out", "no_repository", "rate_limited"].map(
+    (kind) => ({ name: `pulls-${kind}`, query: `preview=pulls&case=${kind}` }),
+  ),
+  ...["kept", "partly", "hostile"].map((kind) => ({
+    name: `pulls-${kind}`,
+    query: `preview=pulls&case=${kind}`,
+    steps: heard,
+  })),
+  {
+    name: "pulls-refused",
+    query: "preview=pulls",
+    steps: then(heard, async (page) => {
+      const row = page.getByTestId("pull-row").nth(1);
+      await row.getByTestId("work-start-chat").click();
+      await page.getByTestId("work-failed").waitFor();
+    }),
+  },
+  { name: "issues", query: "preview=pulls&tab=issues", steps: heardIssues },
+  { name: "issues-linear", query: "preview=pulls&tab=issues&linear=more", steps: heardIssues },
+  { name: "issues-refused", query: "preview=pulls&tab=issues&linear=refused", steps: heardIssues },
+  { name: "issues-hostile", query: "preview=pulls&tab=issues&case=hostile", steps: heardIssues },
+  { name: "issues-offline", query: "preview=pulls&tab=issues&case=offline&linear=on" },
+  {
+    name: "issues-key",
+    query: "preview=pulls&tab=issues",
+    steps: then(heardIssues, async (page) => {
+      await page.getByTestId("linear-add-key").click();
+      await page.getByTestId("linear-key").fill("wrong");
+      await page.getByTestId("linear-key-save").click();
+      await page.getByTestId("linear-key-error").waitFor();
+    }),
+  },
+  ...["issues", "issues-hostile"].map((name) => ({
+    name: `${name}-reader`,
+    query: `preview=pulls&tab=issues${name === "issues" ? "" : "&case=hostile"}`,
+    steps: then(heardIssues, async (page) => {
+      await page.getByTestId("issue-row").first().locator(".pulls-title").click();
+      await page.getByTestId("issue-text").waitFor();
+    }),
+  })),
   { name: "project-bare", query: "preview=project&case=bare&tab=settings" },
   { name: "project-kept", query: "preview=project&kept" },
   { name: "factory-none", query: "preview=factory&case=none" },

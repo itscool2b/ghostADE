@@ -106,6 +106,7 @@ fn protected(conn: &Connection, chat: &str, deleting: bool) -> rusqlite::Result<
                 && input.attachments.is_empty()
                 && input.mentions.is_empty()
                 && input.annotations.is_empty()
+                && input.issues.is_empty()
         })
     }))
 }

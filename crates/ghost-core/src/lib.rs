@@ -54,6 +54,7 @@ pub mod owner;
 pub mod paths;
 pub mod profile;
 pub mod project_env;
+pub mod pulls;
 pub mod session;
 pub mod store;
 pub mod terminal;

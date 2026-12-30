@@ -12,9 +12,14 @@ use super::closing::{Of, Unfinished, WorkKind};
 use super::workspace::{bounded, checked_folder, missing, usable};
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
-use crate::gitworkspaces::{NewChatPlan, NewChatRequest};
+use crate::gitworkspaces::{
+    NewChatPlan, NewChatRequest, PullChatPlan, PullChatRequest, PullFrom, same_folder,
+};
 
 pub(super) struct Prepared {
+    /// What it was reviewed for: an issue or a pull request, or an ordinary new chat. It is made
+    /// for that and for nothing else.
+    begins: Option<String>,
     chat_id: String,
     folder_id: String,
     source: PathBuf,
@@ -23,6 +28,28 @@ pub(super) struct Prepared {
     bring_changes: bool,
     setup: Option<WorktreeSetupInput>,
     expires: Instant,
+}
+
+/// What a new worktree chat begins with, beyond what its form says.
+pub(super) enum Begin {
+    Form,
+    Issue {
+        /// Which one ([`Prepared::begins`]).
+        which: String,
+        /// The words of its branch's name, when the person gave neither a name nor a title.
+        words: String,
+    },
+    /// A pull request, found in `repository` by any of its names.
+    Pull {
+        which: String,
+        number: u32,
+        repository: Vec<crate::pulls::shape::Repository>,
+        /// Its own branch, when the chat may work on it.
+        branch: Option<String>,
+        base: String,
+        /// The commit GitHub says it stands at.
+        head: String,
+    },
 }
 
 fn invalid(message: impl Into<String>) -> SessionError {
@@ -42,6 +69,14 @@ impl SessionManager {
     pub async fn worktree_chat_preview(
         &self,
         input: WorktreeChatInput,
+    ) -> Result<WorktreeChatPreview, SessionError> {
+        self.review_worktree_chat(input, Begin::Form).await
+    }
+
+    pub(super) async fn review_worktree_chat(
+        &self,
+        input: WorktreeChatInput,
+        begin: Begin,
     ) -> Result<WorktreeChatPreview, SessionError> {
         bounded(&input.agent_id, "Agent ID", 128)?;
         if self.deps().detector.agent(&input.agent_id).is_none() {
@@ -75,19 +110,78 @@ impl SessionManager {
             ));
         }
         let chat_id = crate::ids::new_id();
-        let outcome = self
-            .worktrees()?
-            .new_chat_preview(NewChatRequest {
-                chat_id: &chat_id,
-                folder: &source,
-                start_branch: present(&input.start_branch),
-                branch: present(&input.branch),
-                title,
-                bring_changes: input.bring_changes,
-                from_remote: input.from_remote,
-            })
-            .await
-            .map_err(|error| invalid(error.to_string()))?;
+        let outcome = match &begin {
+            Begin::Form | Begin::Issue { .. } => {
+                self.worktrees()?
+                    .new_chat_preview(NewChatRequest {
+                        chat_id: &chat_id,
+                        folder: &source,
+                        start_branch: present(&input.start_branch),
+                        branch: present(&input.branch),
+                        title: title.or(match &begin {
+                            Begin::Issue { words, .. } => Some(words),
+                            _ => None,
+                        }),
+                        bring_changes: input.bring_changes,
+                        from_remote: input.from_remote,
+                    })
+                    .await
+            }
+            Begin::Pull {
+                number,
+                repository,
+                branch,
+                base,
+                head,
+                ..
+            } => {
+                let reviewed = self
+                    .worktrees()?
+                    .pull_chat_preview(PullChatRequest {
+                        chat_id: &chat_id,
+                        folder: &source,
+                        number: *number,
+                        repository,
+                        head,
+                        from: match branch {
+                            Some(branch) => PullFrom::Branch(branch),
+                            None => PullFrom::Base(base),
+                        },
+                    })
+                    .await;
+                match reviewed {
+                    Ok(PullChatPlan::Worktree(plan)) => Ok(NewChatPlan::Worktree(plan)),
+                    Ok(PullChatPlan::Taken {
+                        branch,
+                        path: taken,
+                        whole,
+                    }) => {
+                        if !same_folder(&taken, &source) {
+                            return Err(self.taken(&branch, &taken).await);
+                        }
+                        let behind = if whole {
+                            ""
+                        } else {
+                            " GitHub has commits that this folder does not have yet."
+                        };
+                        return Ok(WorktreeChatPreview::InFolder {
+                            folder: path,
+                            message: format!(
+                                "{branch} is checked out in the project's own folder, so the chat works there.{behind}"
+                            ),
+                            chip: WorktreeChatChip {
+                                mode: ChatFolderMode::Direct,
+                                starting_branch: Some(branch.clone()),
+                                branch: Some(branch),
+                                label: format!("Direct in {}", preview.folder.display_name),
+                            },
+                        });
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+        }
+        .map_err(|error| invalid(error.to_string()))?;
         let mut plan = match outcome {
             NewChatPlan::Direct(message) => {
                 return Ok(WorktreeChatPreview::NotGitRepository {
@@ -150,6 +244,10 @@ impl SessionManager {
         prepared.insert(
             plan.token.clone(),
             Prepared {
+                begins: match begin {
+                    Begin::Form => None,
+                    Begin::Issue { which, .. } | Begin::Pull { which, .. } => Some(which),
+                },
                 chat_id,
                 folder_id: input.folder_id,
                 source,
@@ -172,7 +270,7 @@ impl SessionManager {
         &self,
         token: &str,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, true).await
+        self.apply_worktree_chat_owned(token, None, true).await
     }
 
     /// [`worktree_chat_apply`](Self::worktree_chat_apply) without starting the agent: a project's
@@ -181,12 +279,14 @@ impl SessionManager {
         &self,
         token: &str,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, false).await
+        self.apply_worktree_chat_owned(token, None, false).await
     }
 
-    async fn apply_worktree_chat_owned(
+    /// `begins`: what the chat is to begin with, as it was when the plan was reviewed.
+    pub(super) async fn apply_worktree_chat_owned(
         &self,
         token: &str,
+        begins: Option<String>,
         start: bool,
     ) -> Result<WorktreeChatResult, SessionError> {
         let manager = self.clone();
@@ -194,7 +294,7 @@ impl SessionManager {
         // A dropped IPC reply does not interrupt the owned Git command or the rollback journal.
         self.deps()
             .rt
-            .spawn(async move { manager.apply_worktree_chat(&token, start).await })
+            .spawn(async move { manager.apply_worktree_chat(&token, begins, start).await })
             .await
             .map_err(|_| {
                 invalid(
@@ -206,6 +306,7 @@ impl SessionManager {
     async fn apply_worktree_chat(
         &self,
         token: &str,
+        begins: Option<String>,
         start: bool,
     ) -> Result<WorktreeChatResult, SessionError> {
         // Before the review is used up: refused, it stays usable.
@@ -215,12 +316,24 @@ impl SessionManager {
                 "Wait for saving to resume before creating a chat.".into(),
             ));
         }
-        let prepared = lock(&self.shared().worktree_chats)
-            .remove(token)
-            .filter(|prepared| prepared.expires > Instant::now())
-            .ok_or_else(|| {
-                invalid("This worktree chat preview expired or was already used. Review it again.")
-            })?;
+        let prepared = {
+            let mut waiting = lock(&self.shared().worktree_chats);
+            // Where a chat works was decided for what it begins with, a pull request that is only
+            // to be read above all. Whoever asks for another chat with it is refused.
+            if waiting
+                .get(token)
+                .is_some_and(|prepared| prepared.begins != begins)
+            {
+                return Err(invalid(
+                    "This new chat was reviewed for something else. Review it again.",
+                ));
+            }
+            waiting.remove(token)
+        }
+        .filter(|prepared| prepared.expires > Instant::now())
+        .ok_or_else(|| {
+            invalid("This worktree chat preview expired or was already used. Review it again.")
+        })?;
         if self.deps().detector.agent(&prepared.agent_id).is_none() {
             return Err(SessionError::UnknownAgent(prepared.agent_id));
         }

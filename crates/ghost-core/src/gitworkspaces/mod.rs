@@ -20,6 +20,12 @@ pub(crate) use records::unchanged_since_review;
 #[cfg(test)]
 mod new_chat_tests;
 mod publication;
+mod pull_chat;
+#[cfg(test)]
+mod pull_chat_tests;
+#[cfg(test)]
+pub(crate) use pull_chat::pull_reference;
+pub(crate) use pull_chat::{PullChatPlan, PullChatRequest, PullFrom, same_folder};
 mod pull_request;
 
 pub use branch_diff::{BranchChanges, BranchDiff, BranchFile};
@@ -85,6 +91,9 @@ pub struct GitWorkspaces {
     /// Tests: what answers for GitHub.
     #[cfg(test)]
     github: std::sync::Mutex<Option<Arc<dyn github::GitHub>>>,
+    /// What was here before of the branches that chats on pull requests were given, by worktree,
+    /// for when such a chat cannot be saved.
+    onto: std::sync::Mutex<Vec<(String, pull_chat::Onto)>>,
 }
 
 impl GitWorkspaces {
@@ -113,6 +122,7 @@ impl GitWorkspaces {
             fetched: std::sync::Mutex::new(HashMap::new()),
             #[cfg(test)]
             github: std::sync::Mutex::new(None),
+            onto: std::sync::Mutex::new(Vec::new()),
         })
     }
 

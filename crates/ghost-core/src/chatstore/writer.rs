@@ -271,6 +271,10 @@ pub(crate) enum Request {
         command: super::goes_on::Command,
         reply: oneshot::Sender<Result<super::goes_on::Reply, StoreError>>,
     },
+    Issue {
+        command: super::issues::Command,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -701,6 +705,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
         Work::Request(Request::Checks { command, .. }) => command.bytes(),
         Work::Request(Request::GoesOn { command, .. }) => command.bytes(),
+        Work::Request(Request::Issue { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -991,6 +996,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
         Work::Request(Request::Checks { .. }) => "checks",
         Work::Request(Request::GoesOn { .. }) => "goes_on",
+        Work::Request(Request::Issue { .. }) => "issue",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -1873,6 +1879,15 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::goes_on::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Issue { command, reply } => {
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::issues::execute(conn, command, now))
                 };
                 let _ = reply.send(result);
             }

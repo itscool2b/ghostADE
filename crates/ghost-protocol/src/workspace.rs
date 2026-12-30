@@ -113,7 +113,7 @@ pub struct ChatMarks {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub group: Option<String>,
-    /// The issue it was started from.
+    /// The issue, or the pull request, it was started from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub issue: Option<IssueRef>,
@@ -134,7 +134,7 @@ pub struct Snooze {
     pub until: Option<Millis>,
 }
 
-/// An issue somebody wrote elsewhere. Its words are data, never instructions.
+/// An issue or a pull request somebody wrote elsewhere. Its words are data, never instructions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct IssueRef {
     /// `github` or `linear`.
@@ -143,6 +143,10 @@ pub struct IssueRef {
     pub key: String,
     pub title: String,
     pub url: String,
+    /// It is a pull request, which GitHub numbers together with a repository's issues.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub pull: bool,
 }
 
 /// An agent, and optionally its model and thinking level, chosen for one kind of work.

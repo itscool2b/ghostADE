@@ -16,6 +16,7 @@ mod model_discovery;
 mod new_chat_defaults;
 mod project_tools;
 mod project_variables;
+mod pulls;
 mod queue_changes;
 mod retention;
 mod rewind;
