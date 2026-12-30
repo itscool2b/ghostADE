@@ -14,6 +14,7 @@ interface DialogProps {
   readonly onClose: () => void;
 }
 
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const steps = ["Access", "Limits"];
 
 /** Changes belong to one link, even when the bot was linked more than once. */
@@ -114,7 +115,7 @@ export function RemoteBotManage({
                   }}
                 >
                   <option value="">Off</option>
-                  {Array.from({ length: 24 }, (_, hour) => (
+                  {HOURS.map((hour) => (
                     <option key={hour} value={String(hour)}>
                       {new Date(2025, 0, 1, hour).toLocaleTimeString([], {
                         hour: "numeric",
