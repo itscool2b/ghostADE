@@ -159,7 +159,6 @@ const speed: Scene = {
   ),
 };
 
-
 /** The agent is at work; what is written now goes into its turn, and the work goes on. */
 const composer: Scene = {
   moments: [

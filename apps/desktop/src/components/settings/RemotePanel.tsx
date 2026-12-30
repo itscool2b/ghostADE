@@ -32,11 +32,11 @@ import {
   accountApi,
   FREE_FOR_NOW,
   freeForNow,
-  noRoom,
   NOBODY,
+  noRoom,
 } from "../../lib/account";
-import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import { atStart, calledLink } from "../../lib/botCard";
+import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import {
   ago,
   levelName,
@@ -47,12 +47,12 @@ import {
   remoteApi,
 } from "../../lib/remote";
 import { DevicesDrawing, RemoteDrawing } from "../art/Drawings";
+import { AddressCard } from "../automations/AddressCard";
 import { useWhole } from "../whole";
 import { RemoteAccount } from "./RemoteAccount";
 import { AutomationDialog } from "./RemoteAutomation";
 import { LinkBot, type LinkStart } from "./RemoteBotCard";
 import { LinkMark, RemoteBotPicks } from "./RemoteBotPicks";
-import { AddressCard } from "../automations/AddressCard";
 import { CallbackDialog } from "./RemoteCallback";
 import { RemoteComputers } from "./RemoteComputers";
 import { PairingDialog } from "./RemotePairing";

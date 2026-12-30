@@ -487,7 +487,9 @@ export function Select({
             </span>
           ))}
         </span>
-        <span className="ui-select-value">{many ? many.says : face ?? (chosen ? words(chosen) : "")}</span>
+        <span className="ui-select-value">
+          {many ? many.says : (face ?? (chosen ? words(chosen) : ""))}
+        </span>
         <ChevronDown className="ui-select-chevron" size={14} aria-hidden="true" />
       </button>
       {open && portalTarget
