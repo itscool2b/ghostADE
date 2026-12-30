@@ -1201,7 +1201,66 @@
   window.addEventListener("popstate", moved);
   window.addEventListener("hashchange", moved);
 
+  // A bot receives only a picture of its project's Run page. Keep the last URL
+  // check in the same JS task as the action, even while the page is navigating.
+  const linked = ({ href, action, value, x, y, side }) => {
+    if (
+      location.href !== href ||
+      location.protocol !== "http:" ||
+      location.hostname !== "localhost" ||
+      !location.port ||
+      location.username ||
+      location.password ||
+      document.querySelector("iframe,frame,embed,object,input[type=password],input[type=file]")
+    )
+      return false;
+    const sensitive = (element) =>
+      /password|passkey|one-time-code|cc-|credit-card|secret|token/i.test(
+        [element.autocomplete, element.name, element.id].join(" "),
+      );
+    if (Array.from(document.querySelectorAll("input,textarea")).some(sensitive)) return false;
+    if (action === "check") return true;
+    if (action === "scroll") return scroll(null, x, y).ok;
+    // Coordinates are pixels of the possibly downscaled picture.
+    const ratio = Math.min(window.devicePixelRatio || 1, side / Math.max(innerWidth, innerHeight));
+    const element =
+      action === "click" ? document.elementFromPoint(x / ratio, y / ratio) : document.activeElement;
+    if (!element || sensitive(element)) return false;
+    const destination = (link) => {
+      const url = new URL(link, document.baseURI);
+      return url.origin === location.origin && !url.username && !url.password;
+    };
+    const link = element.closest("a,area");
+    const form = element.form || element.closest("form");
+    if (
+      (link &&
+        (link.download ||
+          link.hasAttribute("download") ||
+          link.target ||
+          !destination(link.href))) ||
+      (form && (form.target || !destination(form.action))) ||
+      element.closest("[formaction],[formtarget]") ||
+      document.querySelector("base[target]")
+    )
+      return false;
+    switch (action) {
+      case "press":
+        return press(value, []).ok;
+      case "type":
+        return (
+          (element.isContentEditable ||
+            element.matches("textarea,input:not([readonly]):not([disabled])")) &&
+          Boolean(type(refFor(element), value, false).ok)
+        );
+      case "click":
+        return Boolean(click(refFor(element)).ok);
+      default:
+        return false;
+    }
+  };
+
   const api = Object.freeze({
+    linked,
     version: 1,
     snapshot,
     locate,

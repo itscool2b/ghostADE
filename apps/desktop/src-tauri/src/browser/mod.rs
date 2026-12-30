@@ -12,6 +12,7 @@
 
 mod address;
 pub mod agent;
+pub(crate) mod bot;
 mod checks;
 pub mod commands;
 pub(crate) mod door;

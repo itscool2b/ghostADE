@@ -2671,6 +2671,59 @@ impl Manager {
         })
     }
 
+    /// Check the kind and borrow the live device in the same critical section.
+    /// A concurrent switch to a phone cannot redirect a waiting bot action.
+    fn bot_device(&self, chat_id: &str) -> Result<Arc<Live>, Error> {
+        self.check()?;
+        let mut state = lock(&self.inner.state);
+        let held = state
+            .chats
+            .get_mut(chat_id)
+            .ok_or_else(|| Error::Refused("This chat has no device.".into()))?;
+        if held.kind == DeviceKind::Phone || !held.agent_allowed {
+            return Err(Error::Refused(
+                "A linked bot can use only Ghost's own emulators and simulators.".into(),
+            ));
+        }
+        let live = held
+            .live
+            .clone()
+            .ok_or_else(|| Error::Refused("This chat's device is not running.".into()))?;
+        held.used = Instant::now();
+        Ok(live)
+    }
+
+    pub async fn bot_picture(&self, chat_id: &str) -> Result<Vec<u8>, Error> {
+        self.bot_device(chat_id)?.screenshot().await
+    }
+
+    pub async fn bot_type(&self, chat_id: &str, text: &str) -> Result<(), Error> {
+        self.bot_device(chat_id)?
+            .type_text(text, false, false)
+            .await
+    }
+
+    /// The coordinates refer to the downscaled picture sent to the bot.
+    pub async fn bot_tap(
+        &self,
+        chat_id: &str,
+        x: i32,
+        y: i32,
+        long_side: u32,
+    ) -> Result<(), Error> {
+        let live = self.bot_device(chat_id)?;
+        let (width, height) = live.screen();
+        let factor = f64::from(width.max(height)) / f64::from(long_side.max(1));
+        let pixel = |point: i32| (f64::from(point) * factor.max(1.0)).round() as i32;
+        let (x, y) = (pixel(x), pixel(y));
+        if x < 0 || y < 0 || x as u32 >= width || y as u32 >= height {
+            return Err(Error::Refused(
+                "That point is outside this device's picture.".into(),
+            ));
+        }
+        live.tap(x, y, Duration::from_millis(60)).await
+    }
+
     /// The chat's device for its agent: only when the person allowed it.
     pub(crate) fn live_for_agent(&self, chat_id: &str) -> Result<Arc<Live>, Error> {
         self.check()?;
@@ -3388,6 +3441,14 @@ pub(crate) mod tests {
         );
         manager.allow_agent("chat", true);
         assert!(!manager.agent_refused("chat"));
+        // Even a phone granted to the chat's agent is never a link's.
+        for reason in [
+            manager.bot_picture("chat").await.unwrap_err(),
+            manager.bot_tap("chat", 1, 2, 1600).await.unwrap_err(),
+            manager.bot_type("chat", "example").await.unwrap_err(),
+        ] {
+            assert!(reason.to_string().contains("Ghost's own emulators"));
+        }
         // Allowed now, but its screen is not open: a different, honest reason.
         assert_eq!(
             manager.live_for_agent("chat").err().unwrap().to_string(),

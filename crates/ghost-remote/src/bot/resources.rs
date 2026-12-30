@@ -27,7 +27,22 @@ pub enum Notes {
     },
 }
 
+pub enum Page {
+    Open(String),
+    Click(i32, i32),
+    Type(String),
+    Press(String),
+    Scroll(i32, i32),
+}
+
+pub enum Device {
+    Tap(i32, i32),
+    Type(String),
+}
+
 pub enum Resource {
+    Page(Page),
+    Device(Device),
     Run(Run),
     Move { project: String, folder: String },
     Notes(Notes),

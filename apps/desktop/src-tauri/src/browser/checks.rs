@@ -51,7 +51,7 @@ impl Tab {
         }
     }
 
-    fn ready_url(&self) -> Option<&str> {
+    pub(super) fn ready_url(&self) -> Option<&str> {
         if !self.live
             || self.loading
             || !self.landed
