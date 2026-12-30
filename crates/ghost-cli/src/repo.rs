@@ -197,6 +197,7 @@ fn npm_adapters() -> Vec<(&'static str, &'static str, &'static str)> {
             Recipe::Binary { .. }
             | Recipe::QualifiedBinary { .. }
             | Recipe::NativeBinary { .. }
+            | Recipe::Added
             | Recipe::Builtin => None,
         })
         .collect()

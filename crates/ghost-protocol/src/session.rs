@@ -393,6 +393,10 @@ pub struct ErrorInfo {
 pub struct AuthPrompt {
     pub message: String,
     pub commands: Vec<AuthCommand>,
+    /// For an agent the person added: the ways it lets them sign in. Ghost's own agents sign in
+    /// the way Ghost knows, and say none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub methods: Vec<crate::added::AgentSignIn>,
 }
 
 /// A sign-in command the user runs in a terminal with their own binary.
@@ -438,6 +442,10 @@ pub struct AgentEntry {
     /// `None` until one is asked for.
     #[serde(default)]
     pub update: Option<crate::agents::AgentUpdateState>,
+    /// Present for an agent the person added themselves (docs/more-agents.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub added: Option<crate::added::AddedAgent>,
 }
 
 /// An agent's connections and the device's Connection setting for it.
@@ -677,6 +685,7 @@ mod tests {
                     detail: None,
                 }),
                 auth: Some(AuthPrompt {
+                    methods: Vec::new(),
                     message: "Hermes needs you to sign in.".into(),
                     commands: vec![AuthCommand {
                         label: "Sign in".into(),
@@ -781,6 +790,7 @@ mod tests {
             connections: None,
             terminal: false,
             update: None,
+            added: None,
         };
         assert_eq!(round_trip(&entry), entry);
         let claude = AgentEntry {

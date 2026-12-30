@@ -128,7 +128,7 @@ pub(in crate::session) fn protocol(spec: &AgentSpec) -> &'static [&'static str] 
         Recipe::Binary { args, .. }
         | Recipe::QualifiedBinary { args, .. }
         | Recipe::NativeBinary { args, .. } => args,
-        Recipe::NpmAdapter { .. } | Recipe::Builtin => &[],
+        Recipe::NpmAdapter { .. } | Recipe::Builtin | Recipe::Added => &[],
     }
 }
 

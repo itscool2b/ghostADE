@@ -374,6 +374,46 @@ export const commands = {
 	agentsRefresh: () => __TAURI_INVOKE<AgentEntry[]>("agents_refresh"),
 	agentInstallations: (agentId: string) => typedError<AgentInstallations, AppError>(__TAURI_INVOKE("agent_installations", { agentId })),
 	agentSelectInstallation: (agentId: string, path: string | null) => typedError<AgentInstallations, AppError>(__TAURI_INVOKE("agent_select_installation", { agentId, path })),
+	/**  The public list. The copy Ghost keeps answers at once; `refresh` waits for a new one. */
+	moreAgents: (refresh: boolean) => typedError<MoreAgents, AppError>(__TAURI_INVOKE("more_agents", { refresh })),
+	/**  How much an agent of the list is to download, when its server says so. */
+	moreAgentSize: (agentId: string) => typedError<number | null, AppError>(__TAURI_INVOKE("more_agent_size", { agentId })),
+	/**  The agents being added or updated now, and those that ended in a failure not read yet. */
+	agentsBeingAdded: () => typedError<AddingAgent[], AppError>(__TAURI_INVOKE("agents_being_added")),
+	/**
+	 *  Installs the `version` of an agent that the person read about, or updates to it. `false`: they
+	 *  stopped it.
+	 */
+	agentAdd: (agentId: string, version: string) => typedError<boolean, AppError>(__TAURI_INVOKE("agent_add", { agentId, version })),
+	/**  Stops an agent being added, or puts away what its failure said. */
+	agentAddStop: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_add_stop", { agentId })),
+	/**  Removes an added agent and its program. Its chats stay. */
+	agentRemove: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_remove", { agentId })),
+	/**  Starts a command of the person's own once and says what it answered. Keeps nothing. */
+	ownAgentTry: (input: OwnAgentInput) => typedError<AgentAnswer, AppError>(__TAURI_INVOKE("own_agent_try", { input })),
+	/**  Ends the try under way. */
+	ownAgentTryStop: () => typedError<null, AppError>(__TAURI_INVOKE("own_agent_try_stop")),
+	/**  Adds a command of the person's own, or changes one. Answers its id. */
+	ownAgentSave: (input: OwnAgentInput) => typedError<string, AppError>(__TAURI_INVOKE("own_agent_save", { input })),
+	/**  What an added agent is started with. A secret comes without its value. */
+	agentVariables: (agentId: string) => typedError<AgentVariable[], AppError>(__TAURI_INVOKE("agent_variables", { agentId })),
+	agentSetVariables: (agentId: string, variables: AgentVariableInput[]) => typedError<null, AppError>(__TAURI_INVOKE("agent_set_variables", { agentId, variables })),
+	/**  Asks an added agent once more what it is and offers. */
+	agentCheck: (agentId: string) => typedError<AgentAnswer, AppError>(__TAURI_INVOKE("agent_check", { agentId })),
+	/**
+	 *  Lets an added agent sign the person in by itself, usually in their browser, by the `method` it
+	 *  offers. Answers when that is over.
+	 */
+	agentSignIn: (agentId: string, method: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_sign_in", { agentId, method })),
+	/**  Ends the sign-in or the check under way for an added agent. */
+	agentSignInStop: (agentId: string) => typedError<null, AppError>(__TAURI_INVOKE("agent_sign_in_stop", { agentId })),
+	/**
+	 *  The sign-in an added agent offers for a terminal, by its `method`. The page names the agent and
+	 *  the method only: what runs is what the agent itself says now.
+	 */
+	agentSignInTerminal: (terminalId: string, agentId: string, method: string, rows: number, cols: number) => typedError<string, AppError>(__TAURI_INVOKE("agent_sign_in_terminal", { terminalId, agentId, method, rows, cols })),
+	/**  Lets bots and Software Factory start an added agent, or ends that. */
+	agentSetUnattended: (agentId: string, allowed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("agent_set_unattended", { agentId, allowed })),
 	agentAccounts: (agentId: string) => typedError<AgentAccounts, AppError>(__TAURI_INVOKE("agent_accounts", { agentId })),
 	/**  What each of the agent's accounts last reported about its usage limits. */
 	agentUsage: (agentId: string) => typedError<AgentUsage, AppError>(__TAURI_INVOKE("agent_usage", { agentId })),
@@ -1134,6 +1174,43 @@ export type ActivityBucket = {
 	turns: number,
 };
 
+/**  How far an agent being added is, or why it was not added. */
+export type AddStep = 
+/**  Its file is on its way. */
+{ step: "downloading"; received: number; total: number | null } | 
+/**  npm, uv or Ghost is putting it in its folder; none of them says how far it is. */
+{ step: "installing" } | 
+/**  Ghost starts it once and asks what it can do. */
+{ step: "checking" } | { step: "failed"; message: string };
+
+/**  What an added agent is, beside what every agent's entry says. */
+export type AddedAgent = {
+	origin: AgentOrigin,
+	maker: string | null,
+	license: string | null,
+	website: string | null,
+	mark: MarkImage | null,
+	/**  What its folder holds, in bytes. `None` for a command of the person's own. */
+	size: number | null,
+	/**  The command and its arguments as the person wrote them. `None` for one of the list. */
+	command: OwnCommand | null,
+	/**  The names of the variables it starts with. Their values are asked for one agent at a time. */
+	variables: string[],
+	/**  What it said when Ghost last asked it. `None`: it has not answered yet. */
+	answer: AgentAnswer | null,
+	/**  Why it gave no answer when Ghost last asked it. */
+	trouble: string | null,
+	/**  Bots and Software Factory may start it on their own. Off until the person allows it. */
+	unattended: boolean,
+};
+
+/**  One agent being added. */
+export type AddingAgent = {
+	id: string,
+	name: string,
+	step: AddStep,
+};
+
 /**
  *  A sign-in added in Ghost, beside the agent's own. Device-local: its token stays in this
  *  computer's secure storage and never becomes chat metadata.
@@ -1157,6 +1234,19 @@ export type AgentAccounts = {
 	active: string | null,
 	/**  Why accounts cannot be added for this agent here, when they cannot. */
 	unavailable: string | null,
+};
+
+/**  What an agent says about itself when it is asked: its ACP `initialize`, in plain parts. */
+export type AgentAnswer = {
+	name: string | null,
+	version: string | null,
+	/**  It takes pictures. */
+	images: boolean,
+	/**  It can go on with a saved chat. */
+	resumes: boolean,
+	/**  The ways it lets a person sign in, in its own order. */
+	sign_in: AgentSignIn[],
+	at: number,
 };
 
 /**  The vendor's own local authentication check. This does not promise a successful paid request. */
@@ -1224,6 +1314,8 @@ export type AgentEntry = {
 	 *  `None` until one is asked for.
 	 */
 	update?: AgentUpdateState | null,
+	/**  Present for an agent the person added themselves (docs/more-agents.md). */
+	added?: AddedAgent | null,
 };
 
 /**  Where the user's agent runs. Unknown future hosts must never fall back to a local launch. */
@@ -1296,6 +1388,17 @@ export type AgentMemoryEdit = {
 	deleted?: boolean,
 };
 
+/**  Where an added agent's program comes from. */
+export type AgentOrigin = 
+/**  A package of npm's registry at exactly this version. */
+{ type: "npm"; package: string; version: string } | 
+/**  A package of Python's index at exactly this version, installed with the person's uv. */
+{ type: "python"; package: string; version: string } | 
+/**  A file from this address's host, which matches the checksum the list names. */
+{ type: "download"; host: string } | 
+/**  A command of the person's own. Ghost installed nothing. */
+{ type: "command" };
+
 /**  One agent's section of the Plugin library. */
 export type AgentPlugins = {
 	/**  The provider namespace (`claude`, `codex`, `pi`, `opencode`), not a launch dialect. */
@@ -1318,6 +1421,14 @@ export type AgentPlugins = {
 export type AgentProcesses = {
 	pid: number,
 	processes: ProcessRow[],
+};
+
+/**  One way an agent lets a person sign in. */
+export type AgentSignIn = {
+	id: string,
+	name: string,
+	description: string | null,
+	kind: SignInKind,
 };
 
 /**  One read of a command's output, from `from`. */
@@ -1391,6 +1502,24 @@ export type AgentUpdateState =
 export type AgentUsage = {
 	agent_id: string,
 	accounts: AccountUsage[],
+};
+
+/**  A variable an added agent starts with. */
+export type AgentVariable = {
+	name: string,
+	secret: boolean,
+	/**  The value of a plain variable. `None` for a secret, whose value never comes back out. */
+	value: string | null,
+	/**  Sealed under a key this computer no longer has: give its value again. */
+	unreadable: boolean,
+};
+
+/**  A variable to set. Its value never reaches a log: `Debug` leaves it out. */
+export type AgentVariableInput = {
+	name: string,
+	/**  `None` keeps the value it has. */
+	value: string | null,
+	secret: boolean,
 };
 
 /**  A command failure, serialized as `{ code, message }`, and `blockers` for `folder_busy`. */
@@ -1572,6 +1701,11 @@ export type AuthCommand = {
 export type AuthPrompt = {
 	message: string,
 	commands: AuthCommand[],
+	/**
+	 *  For an agent the person added: the ways it lets them sign in. Ghost's own agents sign in
+	 *  the way Ghost knows, and say none.
+	 */
+	methods?: AgentSignIn[],
 };
 
 /**  Which permission requests the session answers on the user's behalf. */
@@ -4173,6 +4307,14 @@ export type ManagedWorktree = {
 	port?: number | null,
 };
 
+/**  A mark somebody else drew. The window draws it as an image and never puts it in the page. */
+export type MarkImage = {
+	/**  The image's own address (`data:`). */
+	address: string,
+	/**  It has one colour or none of its own, so its shape can take the look's ink. */
+	plain: boolean,
+};
+
 /**  An MCP server's state, in the few words every agent's states come to. */
 export type McpLoadState = "connected" | "starting" | "needs_sign_in" | "failed" | "off" | "unknown";
 
@@ -4285,6 +4427,16 @@ export type MobileToolCheck = {
 	error: boolean,
 };
 
+/**  The public list, as the Agents page shows it. */
+export type MoreAgents = {
+	/**  By name. Agents Ghost drives itself are left out. */
+	agents: OfferedAgent[],
+	/**  When Ghost last read the list; `None` while it holds no copy. */
+	read_at: number | null,
+	/**  Why this is an older copy, or why there is none. */
+	notice: string | null,
+};
+
 export type MotionPreference = 
 /**  Full motion still honors the operating system's reduced-motion setting. */
 "full" | "reduced" | "off";
@@ -4303,6 +4455,31 @@ export type NativeRewind = {
 
 export type NoticeLevel = "info" | "warning" | "error";
 
+/**  Whether an agent of the list can be added here. */
+export type Offer = { state: "open" } | 
+/**  It stands among the person's agents. */
+{ state: "added" } | 
+/**  It cannot be added on this computer, and why. */
+{ state: "closed"; reason: string };
+
+/**  One agent of the public list. */
+export type OfferedAgent = {
+	id: string,
+	name: string,
+	description: string,
+	version: string,
+	/**  Who made it, by name. */
+	maker: string | null,
+	license: string | null,
+	license_url: string | null,
+	website: string | null,
+	repository: string | null,
+	/**  Once Ghost holds a copy it can draw. */
+	mark: MarkImage | null,
+	origin: AgentOrigin,
+	offer: Offer,
+};
+
 /**  What [`Store::open`] had to do. Paths are strings so the UI can show them as they are. */
 export type OpenOutcome = 
 /**  No database existed; a new one was created at the current schema. */
@@ -4318,6 +4495,23 @@ export type OpenOutcome =
  *  UI can't miss it: whatever the copy lacks is only in the quarantined file.
  */
 { type: "recovered_from_corruption"; quarantined: string; salvage: Salvage };
+
+/**  An agent of the person's own, to add or to change. */
+export type OwnAgentInput = {
+	/**  The one to change; `None` adds one. */
+	id: string | null,
+	name: string,
+	command: OwnCommand,
+	variables: AgentVariableInput[],
+};
+
+/**  A command of the person's own. */
+export type OwnCommand = {
+	/**  A program's name, or the path of one. */
+	program: string,
+	/**  Its arguments as one line, written as they would be in a terminal. */
+	arguments: string,
+};
 
 export type PauseReason = "disk_full" | "busy";
 
@@ -5862,6 +6056,17 @@ export type SetupSnapshot = {
 };
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
+
+/**  Who does what for a sign-in. */
+export type SignInKind = 
+/**  The agent signs in itself when it is asked to, usually by opening the browser. */
+{ type: "agent" } | 
+/**  Its own command in a terminal. */
+{ type: "terminal" } | 
+/**  It reads these variables: the person gives their values. */
+{ type: "variables"; names: string[] } | 
+/**  A way this version of Ghost does not know. */
+{ type: "unknown" };
 
 export type SlashCommand = {
 	name: string,

@@ -115,11 +115,12 @@ fn data_folder(root: &Path) {
         "update-restart.json",
         "agents/agents.json",
         "agents/agents.lock",
-        "agents/empty/.keep",
-        "agents/installed/one/1.0.0/one.exe",
-        "agents/leftover/1-2-3/one.exe",
-        "agents/marks/one.svg",
+        "agents/variables.json",
         "agents/registry.json",
+        "agents/marks/one.svg",
+        "agents/installed/one/1.0.0/node_modules/one/index.js",
+        "agents/leftover/one-0.9.0/index.js",
+        "agents/empty/.keep",
         "devices/android/avd/one.ini",
         "devices/ios/simulators.json",
         "game/chats.json",
@@ -400,8 +401,12 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
     let m = machine();
     let folder = m.home.join("chosen");
     data_folder(&folder);
+    // What a write of Ghost's left behind when the computer went off.
+    write(&folder.join("agents/.agents.json.tmp-1a2b"), "{");
+    write(&folder.join("agents/variables.json.corrupt-1"), "{");
     let theirs = [
         "agents/reviewer.md",
+        "agents/agents.json.bak",
         "devices/printer.txt",
         "game/level-1.map",
         "links/bookmarks.html",
@@ -421,6 +426,7 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
         assert!(folder.join(file).exists(), "{file}");
     }
     for gone in [
+        "agents/.agents.json.tmp-1a2b",
         "agents/agents.json",
         "agents/agents.lock",
         "agents/empty",
@@ -428,6 +434,8 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
         "agents/leftover",
         "agents/marks",
         "agents/registry.json",
+        "agents/variables.json",
+        "agents/variables.json.corrupt-1",
         "devices/android",
         "devices/ios",
         "game/chats.json",
@@ -483,6 +491,27 @@ fn the_profiles_a_cleanup_removes_name_what_they_keep_in_secure_storage() {
         ["a", "b", "c", "e", "linear-0123456789abcdef", "project-env-key:d"]
     );
     assert_eq!(secret_ids(&Targets::data_folder(chosen).data_roots), ["e"]);
+}
+
+/// The variables of added agents are sealed for the whole computer, not for a profile.
+#[test]
+fn the_key_of_the_added_agents_variables_is_named_for_every_data_folder() {
+    let m = machine();
+    let chosen = m.home.join("chosen");
+    let targets = Targets::machine(Os::Windows, &m.dirs, Some(chosen.clone()));
+    assert!(agents_key_ids(&targets.data_roots).is_empty());
+    write(
+        &targets.data_roots[0].join("agents/variables.json"),
+        r#"{"version":1,"key":"here"}"#,
+    );
+    write(
+        &chosen.join("agents/variables.json"),
+        r#"{"version":1,"key":"there"}"#,
+    );
+    assert_eq!(
+        agents_key_ids(&targets.data_roots),
+        ["project-env-key:here", "project-env-key:there"]
+    );
 }
 
 #[tokio::test]

@@ -562,8 +562,8 @@ impl SessionManager {
     fn name_route(&self, route: &mut RouteChoice, agents: &[ghost_protocol::session::AgentEntry]) {
         if let Some(agent) = agents.iter().find(|agent| agent.id == route.agent) {
             route.agent_name = agent.name.clone();
-        } else if let Some(spec) = ghost_agents::get(&route.agent) {
-            route.agent_name = spec.name.to_owned();
+        } else if let Some(name) = ghost_agents::name_of(&route.agent) {
+            route.agent_name = name;
         }
         if let Some(model) = &route.model
             && let Some(choice) = self
@@ -948,6 +948,7 @@ impl SessionManager {
                     .windows(&entry.id, active.as_deref())
                     .unwrap_or_default();
                 Candidate {
+                    by_rule_only: entry.added.is_some_and(|added| !added.unattended),
                     agent: entry.id,
                     name: entry.name,
                     tools: reaches,
@@ -1444,10 +1445,11 @@ impl SessionManager {
         let allowed: Vec<String> = candidates
             .into_iter()
             .filter(|candidate| {
-                !preferences
-                    .excluded_agents
-                    .iter()
-                    .any(|agent| router::same_agent(agent, &candidate.agent))
+                !candidate.by_rule_only
+                    && !preferences
+                        .excluded_agents
+                        .iter()
+                        .any(|agent| router::same_agent(agent, &candidate.agent))
             })
             .map(|candidate| {
                 let models: Vec<String> = candidate

@@ -13,6 +13,7 @@ pub const PROTOCOL_VERSION: u64 = 1;
 /// ACP method names.
 pub mod methods {
     pub const INITIALIZE: &str = "initialize";
+    pub const AUTHENTICATE: &str = "authenticate";
     pub const SESSION_NEW: &str = "session/new";
     pub const SESSION_LOAD: &str = "session/load";
     pub const SESSION_RESUME: &str = "session/resume";
@@ -42,6 +43,11 @@ pub fn initialize(version: &str) -> Value {
         },
         "clientInfo": {"name": "ghost", "title": "Ghost ADE", "version": version},
     })
+}
+
+/// `authenticate`, for a method the agent handles itself. A terminal method is never sent here.
+pub fn authenticate(method_id: &str) -> Value {
+    json!({"methodId": method_id})
 }
 
 pub fn new_session(cwd: &str) -> Value {
@@ -112,6 +118,7 @@ mod tests {
             initialize("0.1.0").to_string(),
             r#"{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,"session":{"notices":{},"configOptions":{"boolean":{}}},"auth":{"terminal":true},"_meta":{"terminal_output":true}},"clientInfo":{"name":"ghost","title":"Ghost ADE","version":"0.1.0"}}"#
         );
+        assert_eq!(authenticate("m").to_string(), r#"{"methodId":"m"}"#);
         assert_eq!(
             new_session("/w").to_string(),
             r#"{"cwd":"/w","mcpServers":[]}"#

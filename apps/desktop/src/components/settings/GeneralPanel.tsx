@@ -24,13 +24,18 @@ import { AppearanceModes } from "./AppearanceModes";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
 
-/** One line under Autonomy for the level chosen. */
-export function autonomyDetail(autonomy: Autonomy): string {
+/** Whether the person has added an agent Ghost does not know itself (docs/more-agents.md). */
+const addsAgents = (agents: readonly AgentEntry[] | null) =>
+  agents?.some((agent) => agent.added != null) ?? false;
+
+/** One line under Autonomy for the level chosen. An agent the person added starts at Ask. */
+export function autonomyDetail(autonomy: Autonomy, added = false): string {
+  const all = added ? " An agent you added starts at Ask." : "";
   switch (autonomy) {
     case "full_auto":
-      return "Agents work without asking, within their own rules.";
+      return `Agents work without asking, within their own rules.${all}`;
     case "auto_edit":
-      return "Each agent applies it within its own rules and asks for the rest.";
+      return `Each agent applies it within its own rules and asks for the rest.${all}`;
     case "ask":
       return "Agents check with you before they act.";
   }
@@ -239,7 +244,10 @@ export function GeneralPage({
               ) : null}
             </Row>
           ) : null}
-          <Row title="Autonomy" detail={autonomyDetail(general.default_autonomy)}>
+          <Row
+            title="Autonomy"
+            detail={autonomyDetail(general.default_autonomy, addsAgents(agents))}
+          >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>
               {[...AUTONOMIES].reverse().map((value) => (

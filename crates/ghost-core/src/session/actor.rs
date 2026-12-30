@@ -300,6 +300,9 @@ pub(crate) enum ChatMsg {
     ProjectEnvChanged {
         env: crate::project_env::ChatEnv,
     },
+    /// What the chat's agent, one the person added, starts with changed: its command, its
+    /// variables or its sign-in. It starts again before the next message.
+    AgentChanged,
     /// The agent terminal asks whether its agent may run a command or type into one
     /// (docs/agent-terminal.md): answered at once from the chat's access, as the agent's own
     /// requests are, or by the person on a card. `true` runs it.
@@ -438,7 +441,8 @@ impl ChatMsg {
             | ChatMsg::DropOwner { .. }
             | ChatMsg::SetupChanged(_)
             | ChatMsg::TerminalEnded { .. }
-            | ChatMsg::ProjectEnvChanged { .. } => {}
+            | ChatMsg::ProjectEnvChanged { .. }
+            | ChatMsg::AgentChanged => {}
             ChatMsg::TerminalApproval { reply, .. } => drop(reply.send(Err(error))),
             #[cfg(test)]
             ChatMsg::Panic => {}
@@ -1180,9 +1184,16 @@ impl ChatActor {
         }
         let spec = chat_connection(&shared.deps.detector, &chat, agent_session.as_ref());
         let defaults = lock(&shared.new_chat_defaults).clone();
-        let autonomy = agent_session
-            .as_ref()
-            .map_or(defaults.autonomy, |session| session.autonomy);
+        let autonomy = agent_session.as_ref().map_or_else(
+            || {
+                super::added_agents::first_access(
+                    &shared.deps.detector,
+                    &chat.agent_id,
+                    defaults.autonomy,
+                )
+            },
+            |session| session.autonomy,
+        );
         let initial_model = initial_model.or_else(|| defaults.model_for(&chat.agent_id));
         let initial_effort = defaults
             .effort_for(&chat.agent_id, initial_model.as_deref())
@@ -1895,6 +1906,7 @@ impl ChatActor {
                 drop(reply.send(result));
             }
             ChatMsg::ProjectEnvChanged { env } => self.on_project_env(env),
+            ChatMsg::AgentChanged => self.env_stale |= self.driver.is_some(),
             ChatMsg::TerminalApproval {
                 title,
                 input,
@@ -2245,7 +2257,8 @@ impl ChatActor {
             self.replay_check = load.replay_check.filter(|_| !self.continuation.as_ref().is_some_and(|value| value.force_fresh || value.native_start.fork));
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
             let defaults = lock(&self.shared.new_chat_defaults).clone();
-            self.autonomy = self.agent_session.as_ref().map_or(defaults.autonomy, |session| session.autonomy);
+            let first = super::added_agents::first_access(&self.shared.deps.detector, &self.chat.agent_id, defaults.autonomy);
+            self.autonomy = self.agent_session.as_ref().map_or(first, |session| session.autonomy);
             let initial_model = load.initial_model.or_else(|| defaults.model_for(&self.chat.agent_id));
             let initial_effort = defaults.effort_for(&self.chat.agent_id, initial_model.as_deref()).map(|value| (effort_option_id(self.catalog().as_ref()), value));
             self.desired = initial_options(self.agent_session.as_ref(), initial_model, initial_effort);
@@ -3689,7 +3702,9 @@ impl ChatActor {
         let name = self
             .spec
             .as_ref()
-            .map_or_else(|| self.chat.agent_id.clone(), |spec| spec.name.to_owned());
+            .map(|spec| spec.name.to_owned())
+            .or_else(|| ghost_agents::name_of(&self.chat.agent_id))
+            .unwrap_or_else(|| self.chat.agent_id.clone());
         ghost_agents::hosts::display_name(&name, &self.chat.agent_host)
     }
 
@@ -3961,6 +3976,12 @@ impl ChatActor {
         let connection = match saved {
             Some(id) => match detector.spec(&id) {
                 Some(spec) => StartConnection::Saved(Box::new(spec)),
+                // An agent the person removed has no other connection to start fresh on.
+                None if detector.agent(&self.chat.agent_id).is_none() => {
+                    let reason = super::added_agents::not_here(&self.chat.agent_id);
+                    self.start_failed(ErrorKind::AgentUnavailable, reason, None, false);
+                    return Ok(());
+                }
                 None => {
                     let reason = format!(
                         "This chat's saved session ran through a connection this version of Ghost does not have ({id}). Start a fresh session to continue."
@@ -3977,7 +3998,7 @@ impl ChatActor {
             StartConnection::Saved(spec) => Some((**spec).clone()),
             StartConnection::New { agent } => detector.agent(agent),
         }) else {
-            let reason = SessionError::UnknownAgent(self.chat.agent_id.clone()).to_string();
+            let reason = super::added_agents::not_here(&self.chat.agent_id);
             self.start_failed(ErrorKind::AgentUnavailable, reason, None, false);
             return Ok(());
         };
@@ -4046,6 +4067,7 @@ impl ChatActor {
             self.shared.agent_accounts(),
             self.chosen_account.clone(),
             self.shared.project_env(),
+            self.shared.added.keys(),
             self.shared
                 .game_tools
                 .load(Ordering::Acquire)
@@ -4874,6 +4896,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         );
         self.agent_status = None;
         let mut native_start = native_start(spec.kind, self.continuation.as_ref());
+        native_start.sign_in = self.shared.deps.detector.signed_in_with(spec.id);
         let resume = if let Some(source) = self
             .continuation
             .as_ref()
@@ -6297,6 +6320,12 @@ The person continues this conversation here, in your terminal. Reply only that y
                         "{} refused the {name} account's token. Tokens last a year and can be revoked. Continue on another account, or remove {name} and add it again.",
                         self.agent_label()
                     );
+                    prompt.commands.clear();
+                }
+                // An added agent is called what the person knows it as, and its card offers the
+                // ways it names itself: its command line may hold a key of the person's.
+                if self.shared.deps.detector.is_added(&self.chat.agent_id) {
+                    prompt.message = format!("{} needs you to sign in.", self.agent_label());
                     prompt.commands.clear();
                 }
                 self.auth = Some(prompt);
@@ -9011,6 +9040,7 @@ async fn prepare(
     accounts: Option<Arc<crate::agent_accounts::AgentAccountsStore>>,
     chosen_account: Option<crate::agent_accounts::ChatAccount>,
     project_env: Option<Arc<crate::project_env::ProjectEnv>>,
+    agent_env: Option<Arc<crate::project_env::ProjectEnv>>,
     games: Option<Arc<dyn crate::game_service::GameBridge>>,
     brought: Option<String>,
     progress: mpsc::UnboundedSender<String>,
@@ -9121,6 +9151,14 @@ async fn prepare(
         message,
         folder: None,
     })?;
+    let (launch, applied_env) =
+        super::added_agents::with_variables(&detector, agent_env, &spec, launch, applied_env)
+            .await
+            .map_err(|message| StartFailure {
+                kind: ErrorKind::AgentUnavailable,
+                message,
+                folder: None,
+            })?;
     let account = start_account(accounts, &spec, chosen_account, &progress).await?;
     let (env, launch) = with_account(env, launch, account.as_ref());
     let own_mcp = super::launch_mcp::prepare_launch(

@@ -70,6 +70,7 @@ import {
   storageStatus,
 } from "../ipc";
 import { type MobileStore, mobileStore } from "../mobile";
+import { type MoreAgentsApi, moreAgentsApi } from "../moreAgents";
 import { type ProjectToolsApi, projectToolsApi } from "../projectTools";
 import { type SearchTransport, searchApi } from "../search";
 import { type TerminalTransport, updateTerminalTransport } from "../terminal";
@@ -96,6 +97,8 @@ export interface Transport {
   readonly agentTerminals?: AgentTerminalApi;
   /** Added agent accounts, for continuing a chat past a usage limit on another one. */
   readonly accounts?: AgentAccountsApi;
+  /** Agents the person adds themselves. Absent: none can be added, and none is offered. */
+  readonly moreAgents?: MoreAgentsApi;
   /** A chat's file names, checked against its folder and opened in the person's editor. */
   readonly files?: FileLinkApi;
   /** Run in a worktree chat: the folder setup's Run command, with the worktree's ports. */
@@ -196,6 +199,7 @@ export const tauriTransport: Transport = {
   agentTerminals: tauriAgentTerminalApi,
   setup: worktreeSetupApi,
   accounts: agentAccountsApi,
+  moreAgents: moreAgentsApi,
   agentMaintenance,
   agentAuthStatus,
   agentUpdate,

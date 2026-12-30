@@ -9,6 +9,7 @@ import type {
 } from "../../bindings";
 import { authSignedIn } from "../agentAuth";
 import { errorMessage } from "../errors";
+import { teachMarks } from "../moreAgents";
 import { keep, keepEach } from "../same";
 import type { NewChatContext } from "./newChatContext";
 import type { Transport } from "./transport";
@@ -404,6 +405,7 @@ export class AppStore {
   }
 
   #set(state: AppSnapshot): void {
+    if (state.agents && state.agents !== this.#state.agents) teachMarks(state.agents);
     this.#state = state;
     for (const listener of [...this.#listeners]) listener();
   }

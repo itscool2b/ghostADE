@@ -12,7 +12,8 @@
 //! 4. The coordinator's own agent, on its default model.
 //!
 //! Only agents Ghost's project tools reach are offered, and the Demo agent only when nothing else
-//! is ready. The same inputs always give the same route.
+//! is ready. An agent the person added works here only where their rule names it, until they let it
+//! work without them (docs/more-agents.md). The same inputs always give the same route.
 use std::collections::BTreeMap;
 
 use ghost_agents::profiles::{self, Profile};
@@ -47,6 +48,8 @@ pub(crate) struct Candidate {
     pub efforts: BTreeMap<String, Vec<ConfigChoice>>,
     /// The usage windows of the account a new chat on it starts on, when it reported any.
     pub windows: Vec<LimitWindow>,
+    /// The person added it and has not let it work without them: only their rule may name it.
+    pub by_rule_only: bool,
 }
 
 /// What is being routed.
@@ -276,13 +279,15 @@ pub(crate) fn route(ask: &Ask<'_>, candidates: &[Candidate]) -> Result<RouteChoi
             .iter()
             .any(|agent| same_agent(agent, &candidate.agent))
     };
+    let free = || {
+        candidates
+            .iter()
+            .filter(|candidate| !candidate.by_rule_only)
+    };
     // The Demo agent runs no model: it is offered only when nothing else is ready.
-    let real: Vec<&Candidate> = candidates
-        .iter()
-        .filter(|candidate| candidate.agent != DEMO)
-        .collect();
+    let real: Vec<&Candidate> = free().filter(|candidate| candidate.agent != DEMO).collect();
     let pool: Vec<&Candidate> = if real.is_empty() {
-        candidates.iter().collect()
+        free().collect()
     } else {
         real
     };
@@ -315,8 +320,8 @@ pub(crate) fn route(ask: &Ask<'_>, candidates: &[Candidate]) -> Result<RouteChoi
                 before = format!(
                     "Your rule for {} names {}, which is not ready here. ",
                     kind_words(kind),
-                    ghost_agents::get(ghost_agents::agent_of(&rule.agent))
-                        .map_or(rule.agent.as_str(), |spec| spec.name)
+                    ghost_agents::name_of(ghost_agents::agent_of(&rule.agent))
+                        .unwrap_or_else(|| rule.agent.clone())
                 );
             }
         }
@@ -531,13 +536,15 @@ pub(crate) fn route(ask: &Ask<'_>, candidates: &[Candidate]) -> Result<RouteChoi
     // 4. The coordinator's own agent, else the first ready one.
     let last = ask
         .fallback
-        .and_then(|fallback| {
-            candidates
-                .iter()
-                .find(|candidate| same_agent(&candidate.agent, fallback))
-        })
+        .and_then(|fallback| free().find(|candidate| same_agent(&candidate.agent, fallback)))
         .or_else(|| pool.first().copied())
-        .ok_or_else(|| "No agent is ready on this computer.".to_owned())?;
+        .ok_or_else(|| match candidates {
+            [] => "No agent is ready on this computer.".to_owned(),
+            added => format!(
+                "{} is ready, but may not work here on its own. The person can allow that on the Agents page, or name it in a rule.",
+                added[0].name
+            ),
+        })?;
     Ok(choice(
         kind,
         last,

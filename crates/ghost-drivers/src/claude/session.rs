@@ -97,6 +97,7 @@ fn auth_error() -> DriverError {
 }
 fn auth_prompt(program: &std::path::Path) -> AuthPrompt {
     AuthPrompt {
+        methods: Vec::new(),
         message: auth_error().message,
         commands: vec![AuthCommand {
             label: "Sign in to Claude Code".into(),

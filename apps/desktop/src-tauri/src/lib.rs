@@ -17,6 +17,7 @@
 //! closes, and everything else ends; then the app exits with the code it was asked for.
 //! `RunEvent::Exit` is the synchronous last resort ([`quit::at_exit`]).
 
+pub mod added_agent_commands;
 pub mod agent_account_commands;
 pub mod agent_installation_commands;
 pub mod agent_terminal;

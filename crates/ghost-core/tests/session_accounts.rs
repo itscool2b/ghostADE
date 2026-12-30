@@ -685,6 +685,7 @@ async fn a_refused_account_token_names_the_account_and_offers_no_vendor_sign_in(
         Step::Expect(CommandMatch::Prompt),
         Step::Emit(DriverEvent::AuthRequired(
             ghost_protocol::session::AuthPrompt {
+                methods: Vec::new(),
                 message: "Claude Code needs you to sign in again.".into(),
                 commands: vec![ghost_protocol::session::AuthCommand {
                     label: "Sign in to Claude Code".into(),

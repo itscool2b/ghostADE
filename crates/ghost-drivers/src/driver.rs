@@ -128,6 +128,10 @@ pub struct NativeStartOptions {
     /// Whoever starts the agent tells the person when `resume` cannot go on, and what is done.
     #[serde(skip_serializing_if = "is_false")]
     pub caller_tells: bool,
+    /// The way the person last signed in to an agent they added, by the agent's own id for it.
+    /// Some keep a sign-in only for the connection it was made on: it is asked for again, once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {

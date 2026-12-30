@@ -287,7 +287,8 @@ fn secrets_note(count: usize) -> String {
 /// project variables, a bot link's id for its call-back key, and the computer's own for its
 /// sign-in to a Ghost account.
 fn secrets(roots: &[PathBuf]) -> Vec<TokenEntry> {
-    let profiles = uninstall::secret_ids(roots);
+    let mut profiles = uninstall::secret_ids(roots);
+    profiles.extend(uninstall::agents_key_ids(roots));
     let links = remote_bot_ids(roots);
     profiles
         .iter()

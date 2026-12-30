@@ -168,18 +168,11 @@ type IsOurs = fn(&str) -> bool;
 /// Ghost's own entries in it. Such a folder goes whole when nothing else is in it; else only
 /// Ghost's entries do.
 const COMMON_FOLDERS: &[(&str, IsOurs)] = &[
-    // Agents a person added to Ghost, and their programs.
     ("agents", |name| {
-        matches!(
-            name,
-            "agents.json"
-                | "agents.lock"
-                | "empty"
-                | "installed"
-                | "leftover"
-                | "marks"
-                | "registry.json"
-        )
+        ghost_agents::added::ENTRIES
+            .iter()
+            .chain([&crate::project_env::AGENTS_KEY_FILE])
+            .any(|known| is_named(name, known))
     }),
     ("devices", |name| matches!(name, "android" | "ios")),
     ("game", |name| {
@@ -339,6 +332,15 @@ fn opens_ghost(path: &Path) -> bool {
                 .map(str::trim)
                 .any(|line| line.starts_with("Exec=\"") && line.ends_with("\" --background"))
         })
+}
+
+/// The keys in secure storage that open the variables of the agents added in `data_roots`, by
+/// id. Read before anything is removed.
+pub fn agents_key_ids(data_roots: &[PathBuf]) -> Vec<String> {
+    data_roots
+        .iter()
+        .filter_map(|root| crate::project_env::ProjectEnv::stored_agents_id(&root.join("agents")))
+        .collect()
 }
 
 /// The entries Ghost made in `root`, by [`DATA_ENTRIES`] and [`COMMON_FOLDERS`].

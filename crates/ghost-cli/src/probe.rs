@@ -738,6 +738,7 @@ impl Probe<'_> {
             Recipe::Binary { .. }
             | Recipe::QualifiedBinary { .. }
             | Recipe::NativeBinary { .. }
+            | Recipe::Added
             | Recipe::Builtin => self
                 .report
                 .pass(step, "nothing ran the hostile chat folder's fake adapters"),
@@ -1991,6 +1992,7 @@ pub fn adapter_folder(headless: &Headless, spec: &AgentSpec) -> Option<PathBuf> 
         Recipe::Binary { .. }
         | Recipe::QualifiedBinary { .. }
         | Recipe::NativeBinary { .. }
+        | Recipe::Added
         | Recipe::Builtin => None,
     }
 }
