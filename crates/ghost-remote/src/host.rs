@@ -1320,7 +1320,11 @@ async fn tell(shared: Arc<Shared>) {
                     update.chat_id.clone(),
                 ));
             }
-            let stage = if stands.asks {Stage::Asking} else {stands.work};
+            let stage = if stands.asks {
+                Stage::Asking
+            } else {
+                stands.work
+            };
             let (any_push, listened_to) = {
                 let registry = lock(&shared.registry);
                 (

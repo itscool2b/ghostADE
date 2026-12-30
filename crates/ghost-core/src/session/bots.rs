@@ -197,6 +197,17 @@ impl fmt::Debug for BotBooks {
 }
 
 impl BotBooks {
+    /// Bring the bot's inbox up to date in the same workspace as its activity log.
+    pub async fn signals(
+        &self,
+        command: ghost_protocol::signals::Command,
+    ) -> Result<ghost_protocol::signals::Reply, SessionError> {
+        self.store
+            .signals(command)
+            .await
+            .map_err(|error| storage_error(&error))
+    }
+
     async fn read(&self, command: Command) -> Result<Reply, SessionError> {
         self.store
             .bots(command)

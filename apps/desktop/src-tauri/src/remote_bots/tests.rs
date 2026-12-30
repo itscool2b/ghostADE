@@ -93,7 +93,7 @@ impl Rig {
             profile: state.profile().expect("a workspace").id,
             backend: Arc::new(crate::remote::AppBackend::alone(state.clone())),
             changed: Arc::new(|| {}),
-            deliver: Arc::new(|_| {}),
+            deliver: Arc::new(|_| Box::pin(async { ghost_remote::Sent::delivered() })),
         };
         let service = Service::start(config, &rt).expect("the service");
         service.set_enabled(true).expect("on");

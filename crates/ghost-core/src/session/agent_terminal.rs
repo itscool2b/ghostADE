@@ -592,10 +592,8 @@ mod tests {
             }],
         );
         let rt = tokio::runtime::Handle::current();
-        let spawner = ghost_process::Spawner::new(
-            ghost_process::LeftoverRegistry::disabled(),
-            rt.clone(),
-        );
+        let spawner =
+            ghost_process::Spawner::new(ghost_process::LeftoverRegistry::disabled(), rt.clone());
         let folder = tempfile::tempdir().expect("a folder");
         let terminal = AgentTerminals::new(spawner, rt)
             .start(StartSpec {

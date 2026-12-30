@@ -37,8 +37,18 @@ impl GitWorkspaces {
                 Ok(None)
             };
         }
-        let all = names(&git, folder, &["--cached", "--others", "--exclude-standard"]).await?;
-        let ignored = names(&git, folder, &["--cached", "--ignored", "--exclude-standard"]).await?;
+        let all = names(
+            &git,
+            folder,
+            &["--cached", "--others", "--exclude-standard"],
+        )
+        .await?;
+        let ignored = names(
+            &git,
+            folder,
+            &["--cached", "--ignored", "--exclude-standard"],
+        )
+        .await?;
         if !ignored.whole {
             return Err(GitError::Message(NOT_LISTED.into()));
         }

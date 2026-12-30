@@ -15,7 +15,9 @@ pub(crate) enum Command {
     Chats(String),
     /// What text from these projects must not show (from each there is, when none are named): their
     /// secrets, and those of every other project that has one of their folders too.
-    Secrets { projects: Option<Vec<String>> },
+    Secrets {
+        projects: Option<Vec<String>>,
+    },
     /// Adds or replaces variables: all of them, or none when one would break a limit.
     Set {
         project_id: String,

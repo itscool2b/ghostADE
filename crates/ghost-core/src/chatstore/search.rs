@@ -125,7 +125,10 @@ pub(crate) fn execute_outside(
     most: usize,
     until: Instant,
 ) -> rusqlite::Result<FoundOutside> {
-    let terms: Vec<String> = terms(query).iter().map(|term| term.to_lowercase()).collect();
+    let terms: Vec<String> = terms(query)
+        .iter()
+        .map(|term| term.to_lowercase())
+        .collect();
     let mut found = FoundOutside {
         whole: true,
         ..FoundOutside::default()
@@ -134,7 +137,8 @@ pub(crate) fn execute_outside(
         return Ok(found);
     }
     let projects = serde_json::json!(maskers.keys().collect::<Vec<_>>()).to_string();
-    let hidden = |project: &str, text: &str| maskers.get(project).and_then(|known| known.cut_out(text));
+    let hidden =
+        |project: &str, text: &str| maskers.get(project).and_then(|known| known.cut_out(text));
     let titled = |project: &str, title: String| {
         let title = maskers
             .get(project)
@@ -150,7 +154,8 @@ pub(crate) fn execute_outside(
     )?;
     let mut rows = titles.query([&projects])?;
     while let Some(row) = rows.next()? {
-        let (title, name, project): (String, String, String) = (row.get(1)?, row.get(2)?, row.get(4)?);
+        let (title, name, project): (String, String, String) =
+            (row.get(1)?, row.get(2)?, row.get(4)?);
         let line = hidden(&project, &title).unwrap_or_else(|| title.clone());
         if first_of(&format!("{line} {name}"), &terms).is_none() {
             continue;
@@ -273,11 +278,7 @@ enum Around {
     Elsewhere,
 }
 
-fn around_words(
-    text: &str,
-    terms: &[String],
-    hidden: impl Fn(&str) -> Option<String>,
-) -> Around {
+fn around_words(text: &str, terms: &[String], hidden: impl Fn(&str) -> Option<String>) -> Around {
     // The index keeps the beginning of a very long message: a secret it was cut in is not known
     // as one, so its last line does not count.
     let limit = super::compact::CompactLimits::STANDARD.fts_bytes;
@@ -579,7 +580,10 @@ mod tests {
             )
             .expect("title");
         for length in 1..=value.len() {
-            for query in [value[..length].to_owned(), format!("token {}", &value[..length])] {
+            for query in [
+                value[..length].to_owned(),
+                format!("token {}", &value[..length]),
+            ] {
                 let found = outside(&db, &query, &project);
                 // What is found by a letter that begins another word shows no part of the secret.
                 for hit in &found.chats {

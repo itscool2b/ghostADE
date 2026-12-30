@@ -370,7 +370,9 @@ pub(super) fn find(
         .canonicalize()
         .map_err(|_| invalid("The folder is not there right now."))?;
     if kept_from_bots(&root) {
-        return Err(invalid("The folder is a private place, so it is not searched."));
+        return Err(invalid(
+            "The folder is a private place, so it is not searched.",
+        ));
     }
     let until = Instant::now() + LONGEST;
     let Listing { mut files, whole } = listing.unwrap_or_else(|| walk(&root, until));

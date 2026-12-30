@@ -21,7 +21,12 @@ fn write(folder: &Path, path: &str, text: &str) {
 
 fn git(folder: &Path, args: &[&str]) {
     let done = std::process::Command::new("git")
-        .args(["-c", "user.name=Fixture", "-c", "user.email=fixture@localhost"])
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@localhost",
+        ])
         .args(["-c", "commit.gpgSign=false"])
         .args(args)
         .current_dir(folder)
@@ -122,7 +127,11 @@ async fn code_is_found_by_every_word_on_a_line_whatever_its_case() {
         "fn low() {}\n  let Retry = the_timeout; // Tide\nfn retry() {}\n",
     );
     write(&rig.folder, "build/tide.js", "retry timeout\n");
-    write(&rig.folder, "notes/tide list.md", "Timeout, then retry\r\nÄnderung\n");
+    write(
+        &rig.folder,
+        "notes/tide list.md",
+        "Timeout, then retry\r\nÄnderung\n",
+    );
     let all = find(&rig, &project, "timeout retry").await;
     assert_eq!(
         found(&all),
@@ -151,7 +160,10 @@ async fn code_is_found_by_every_word_on_a_line_whatever_its_case() {
         let refused = rig.manager.find_code(&project.id, wrong, |_| true).await;
         assert!(refused.is_err(), "{wrong}");
     }
-    let nowhere = rig.manager.find_code("no-such-project", "x", |_| true).await;
+    let nowhere = rig
+        .manager
+        .find_code("no-such-project", "x", |_| true)
+        .await;
     assert!(nowhere.is_err());
 }
 
@@ -176,7 +188,10 @@ async fn files_of_keys_and_what_git_ignores_are_never_read_out() {
     ] {
         write(&rig.folder, private, "harbor\n");
     }
-    git(&rig.folder, &["add", "--force", ".envrc", "keys/harbor.pem"]);
+    git(
+        &rig.folder,
+        &["add", "--force", ".envrc", "keys/harbor.pem"],
+    );
     git(&rig.folder, &["commit", "-m", "kept by mistake"]);
     write(
         &rig.folder,
@@ -186,7 +201,11 @@ async fn files_of_keys_and_what_git_ignores_are_never_read_out() {
     let all = find(&rig, &project, "harbor").await;
     assert_eq!(
         found(&all),
-        [("src/client.ts", 1, "const harbor = \"[secret HARBOR_KEY]\";")]
+        [(
+            "src/client.ts",
+            1,
+            "const harbor = \"[secret HARBOR_KEY]\";"
+        )]
     );
 }
 
@@ -259,7 +278,11 @@ async fn the_lines_of_a_key_are_hidden_one_by_one() {
     let body = ["Quiet1Harbor2Lantern3Tide4", "Second5Line6Of7The8Key9"];
     let key = [&edge("BEGIN"), body[0], body[1], "Short9End", &edge("END")].join("\n");
     keep_secret(&rig, &project, "DEPLOY_KEY", &key).await;
-    write(&rig.folder, "deploy/key.txt", &format!("before\n{key}\nafter\n"));
+    write(
+        &rig.folder,
+        "deploy/key.txt",
+        &format!("before\n{key}\nafter\n"),
+    );
     write(
         &rig.folder,
         "src/deploy.ts",
@@ -384,7 +407,10 @@ async fn without_every_secret_nothing_is_shown() {
             .find_code(&project.id, "anchor", |_| true)
             .await
             .expect_err("a secret that cannot be read");
-        assert!(refused.to_string().contains("could not be read"), "{refused}");
+        assert!(
+            refused.to_string().contains("could not be read"),
+            "{refused}"
+        );
         assert!(!refused.to_string().contains("KEY"), "{refused}");
         assert!(rig.manager.chat_masker(&chat.chat.id).await.is_err());
         assert!(rig.manager.project_masker(&project.id).await.is_err());
@@ -438,7 +464,10 @@ async fn a_folder_that_may_not_be_read_is_not_searched() {
         .await
         .expect("a search");
     assert_eq!(found(&one), [("a.txt", 1, "anchor")]);
-    let none = rig.manager.find_code(&project.id, "anchor", |_| false).await;
+    let none = rig
+        .manager
+        .find_code(&project.id, "anchor", |_| false)
+        .await;
     assert!(none.is_err());
     std::fs::remove_dir_all(&second).expect("the second folder goes");
     let left = find(&rig, &project, "anchor").await;

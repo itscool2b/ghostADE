@@ -277,7 +277,7 @@ async fn restart(rig: &mut Rig) {
             changed: Arc::new(move || {
                 changes.fetch_add(1, Ordering::Relaxed);
             }),
-            deliver: Arc::new(|_| {}),
+            deliver: Arc::new(|_| Box::pin(async { ghost_remote::Sent::delivered() })),
         },
         &tokio::runtime::Handle::current(),
     )
@@ -791,9 +791,7 @@ async fn a_paired_device_answers_with_the_usual_rights() {
     // It hears that the question is gone; the page that never asked hears nothing of it at all.
     let over = desk.event(&mut phone).await;
     assert_eq!(over, json!({ "ev": "bot_ask" }));
-    let quiet = desk
-        .request(&mut other, json!({ "op": "overview" }))
-        .await;
+    let quiet = desk.request(&mut other, json!({ "op": "overview" })).await;
     assert_eq!(quiet["ok"], true);
     assert!(other.events.is_empty(), "{:?}", other.events);
 

@@ -1290,7 +1290,11 @@ mod tests {
             .map(String::as_str)
             .join("\n");
         let hidden = "[secret KEY]";
-        for value in [key.clone(), key.replace('\n', "\r\n"), key.replace('\n', "\\n")] {
+        for value in [
+            key.clone(),
+            key.replace('\n', "\r\n"),
+            key.replace('\n', "\\n"),
+        ] {
             let masker = Masker::new(&chat_env(&[("KEY", true, &value)]));
             let mask = |text: &str| masker.mask(text).unwrap_or_else(|| text.to_owned());
             // Whole, however its lines end.
@@ -1333,7 +1337,11 @@ mod tests {
             .step_by(2)
             .flat_map(str::split_whitespace)
             .collect();
-        assert_eq!(words, ["a", "KEY", "b", "c", "d"], "a secret's name is not text");
+        assert_eq!(
+            words,
+            ["a", "KEY", "b", "c", "d"],
+            "a secret's name is not text"
+        );
         assert_eq!(masker.cut_out("nothing here"), None);
     }
 

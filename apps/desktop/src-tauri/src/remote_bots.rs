@@ -82,6 +82,19 @@ pub fn books(chats: &SessionManager) -> Arc<dyn Books> {
 
 struct WorkspaceBooks(BotBooks);
 
+pub fn postbox(chats: &SessionManager) -> Arc<dyn ghost_remote::Postbox> {
+    Arc::new(WorkspaceBooks(chats.bot_books(KEPT)))
+}
+
+impl ghost_remote::Postbox for WorkspaceBooks {
+    fn run(
+        &self,
+        command: ghost_protocol::signals::Command,
+    ) -> BoxFuture<'_, Result<ghost_protocol::signals::Reply, BackendError>> {
+        Box::pin(async move { self.0.signals(command).await.map_err(failed) })
+    }
+}
+
 fn failed(error: SessionError) -> BackendError {
     crate::remote::failed(error.into())
 }

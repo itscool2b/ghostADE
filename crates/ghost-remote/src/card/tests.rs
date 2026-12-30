@@ -1128,6 +1128,7 @@ fn the_link_it_replaces_goes() {
     let code = rig.card("grok");
     let ask = rig.ask(Some(&code));
     let hook = crate::registry::Hook {
+        made_by: None,
         project: "p1".into(),
         instruction: "Do it".into(),
         starts: Vec::new(),

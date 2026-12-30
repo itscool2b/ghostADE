@@ -143,7 +143,10 @@ async fn a_bot_that_is_away_gets_it_all_once_when_it_is_back() {
     let shown = rig.status().bots[0].clone();
     assert_eq!(shown.hears.waiting, 1);
     let last = shown.callback.expect("one").last.expect("tried");
-    assert_eq!((last.ok, last.detail.as_str()), (false, "Nothing answered."));
+    assert_eq!(
+        (last.ok, last.detail.as_str()),
+        (false, "Nothing answered.")
+    );
 
     // More happens. The address answers again, and gets all of it at once.
     rig.address(None);
@@ -159,7 +162,9 @@ async fn a_bot_that_is_away_gets_it_all_once_when_it_is_back() {
     });
     rig.asks(&third, "q7", "Which color?");
     rig.waiting(&link, 3).await;
-    rig.service.post_later(Duration::from_millis(at + 2 * MINUTE)).await;
+    rig.service
+        .post_later(Duration::from_millis(at + 2 * MINUTE))
+        .await;
     let sent = rig.sent_to_it();
     let all = sent.last().expect("sent");
     assert_eq!(all.event, CallbackEvent::Several);
@@ -191,7 +196,9 @@ async fn a_bot_that_is_away_gets_it_all_once_when_it_is_back() {
     assert!(rig.waits(&link).await.is_empty());
     assert_eq!(rig.taken(&link).await, ["told", "told", "told"]);
     rig.service.catch_up().await;
-    rig.service.post_later(Duration::from_secs(9 * 24 * 60 * 60)).await;
+    rig.service
+        .post_later(Duration::from_secs(9 * 24 * 60 * 60))
+        .await;
     assert_eq!(rig.sent_to_it().len(), count);
     let inbox = rig.done(&link, "inbox", json!({})).await;
     assert!(!inbox.contains("New since you last looked"), "{inbox}");
@@ -209,7 +216,10 @@ async fn what_a_bot_read_itself_is_not_told_to_it() {
             ("read", json!({ "chat": chat })),
             ("wait", json!({ "chat": chat, "seconds": 1 })),
             ("read_chat", json!({ "chat_id": chat })),
-            ("wait_for_chat", json!({ "chat_id": chat, "timeout_seconds": 1 })),
+            (
+                "wait_for_chat",
+                json!({ "chat_id": chat, "timeout_seconds": 1 }),
+            ),
         ]
     };
     for index in 0..reads("").len() {
@@ -310,13 +320,25 @@ async fn it_holds_over_a_restart() {
     let mut heard = Vec::new();
     until("both were told", || {
         heard = rig.sent_to_it();
-        heard.iter().map(|sent| sent.parts.len().max(1)).sum::<usize>() >= 2
+        heard
+            .iter()
+            .map(|sent| sent.parts.len().max(1))
+            .sum::<usize>()
+            >= 2
     })
     .await;
     tokio::time::sleep(LOOKED_AT).await;
-    let words: String = rig.sent_to_it().iter().map(|sent| sent.text.clone()).collect();
+    let words: String = rig
+        .sent_to_it()
+        .iter()
+        .map(|sent| sent.text.clone())
+        .collect();
     assert_eq!(words.matches("Not told yet.").count(), 1, "{words}");
-    assert_eq!(words.matches(&format!("chat {third}")).count(), 1, "{words}");
+    assert_eq!(
+        words.matches(&format!("chat {third}")).count(),
+        1,
+        "{words}"
+    );
     assert!(!words.contains("Told already."), "{words}");
     assert!(rig.waits(&link).await.is_empty());
 
@@ -324,7 +346,11 @@ async fn it_holds_over_a_restart() {
     let rig = rig.again().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     rig.service.catch_up().await;
-    let after: String = rig.sent_to_it().iter().map(|sent| sent.text.clone()).collect();
+    let after: String = rig
+        .sent_to_it()
+        .iter()
+        .map(|sent| sent.text.clone())
+        .collect();
     assert_eq!(after, words);
 }
 
@@ -351,14 +377,20 @@ async fn a_bot_that_goes_on_hears_in_one_line_what_it_missed() {
     rig.asks(&chats[2], "q7", "Which color?");
     rig.waiting(&link, 3).await;
     // Neither its next try nor what is new reaches it.
-    rig.service.post_later(Duration::from_secs(7 * 60 * 60)).await;
+    rig.service
+        .post_later(Duration::from_secs(7 * 60 * 60))
+        .await;
     let rig = rig.again().await;
     rig.service.catch_up().await;
-    rig.service.post_later(Duration::from_secs(20 * 60 * 60)).await;
+    rig.service
+        .post_later(Duration::from_secs(20 * 60 * 60))
+        .await;
     assert!(rig.sent_to_it().is_empty(), "{:?}", rig.sent_to_it());
     assert_eq!(rig.status().bots[0].hears.waiting, 3, "its page says so");
 
-    rig.service.pause_bots(Some(&link.id), false).expect("saved");
+    rig.service
+        .pause_bots(Some(&link.id), false)
+        .expect("saved");
     let told = rig.heard(1).await;
     assert_eq!(told[0].event, CallbackEvent::Several);
     assert_eq!(
@@ -402,20 +434,32 @@ async fn a_bot_nobody_can_wake_finds_what_it_missed_in_a_pause_when_it_looks() {
 #[tokio::test]
 async fn a_link_that_is_removed_leaves_nothing_behind() {
     let rig = Rig::new().await;
-    let (link, other) = (rig.bot("Grok", Rights::CHATS), rig.bot("Muse", Rights::CHATS));
+    let (link, other) = (
+        rig.bot("Grok", Rights::CHATS),
+        rig.bot("Muse", Rights::CHATS),
+    );
     rig.hears(&link);
     rig.address(Some(Sent::failed("Nothing answered.")));
     let chat = rig.begun(&link).await;
-    rig.done(&other, "send", json!({ "chat": chat, "text": "And", "wait": 0 }))
-        .await;
+    rig.done(
+        &other,
+        "send",
+        json!({ "chat": chat, "text": "And", "wait": 0 }),
+    )
+    .await;
     rig.app.finishes(&chat, "Done.");
     rig.heard(1).await;
     rig.waiting(&other, 1).await;
     rig.service.remove_bot(&link.id).expect("removed");
     rig.waiting(&link, 0).await;
-    assert!(rig.taken(&link).await.is_empty(), "not even as something told");
+    assert!(
+        rig.taken(&link).await.is_empty(),
+        "not even as something told"
+    );
     rig.address(None);
-    rig.service.post_later(Duration::from_secs(7 * 60 * 60)).await;
+    rig.service
+        .post_later(Duration::from_secs(7 * 60 * 60))
+        .await;
     assert_eq!(rig.sent_to_it().len(), 1);
     assert_eq!(rig.waits(&other).await.len(), 1, "another's box is its own");
 }
@@ -451,7 +495,10 @@ async fn thousands_of_things_are_told_as_what_they_come_to() {
         rig.waiting(&link, 200).await;
         rig.done(&link, "inbox", json!({})).await
     };
-    assert!(inbox.starts_with("New since you last looked (200):\n"), "{inbox}");
+    assert!(
+        inbox.starts_with("New since you last looked (200):\n"),
+        "{inbox}"
+    );
     assert!(
         inbox.contains("- Before that: chats finished 3,"),
         "the oldest are only counted: {}",

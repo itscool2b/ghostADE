@@ -179,7 +179,6 @@ fn step<T>(shared: &Shared, by: Option<&str>, change: impl FnOnce(&mut Desk<'_>)
 /// What this run keeps of a link that ended goes with it.
 fn forgotten(shared: &Shared, link: &Bot) {
     lock(&shared.told).remove(&link.id);
-    lock(&shared.heard).retain(|(bot, _), _| *bot != link.id);
     lock(&shared.card.gone).push(Gone::of(link));
 }
 

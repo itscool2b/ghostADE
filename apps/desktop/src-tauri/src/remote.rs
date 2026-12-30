@@ -310,32 +310,17 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         changed: Arc::new(move || {
             if let Some(service) = notify.try_state::<Service>() {
                 crate::native_shell::keep_reachable(&notify, service.wants_awake());
+                crate::remote_card::forget_ended(&notify, &service);
                 let _ = notify.emit(REMOTE_CHANGED, service.status());
             }
         }),
-        // A chat a bot acted on finished or asks: its link's address is told, off this thread.
-        deliver: {
-            let app = app.clone();
-            let runtime = runtime.clone();
-            Arc::new(move |delivery| {
-                let app = app.clone();
-                runtime.spawn(async move {
-                    let bot = delivery.bot_id.clone();
-                    let told = crate::remote_callback::send(delivery).await;
-                    if !told.ok {
-                        // Why, never where: the address and the key stay out of the log.
-                        tracing::warn!(detail = %told.detail, "a bot's call-back was not delivered");
-                    }
-                    if let Some(service) = app.try_state::<Service>() {
-                        service.note_told(&bot, told.ok, told.detail);
-                    }
-                });
-            })
-        },
+        // The service records success and retries failed deliveries from the workspace's inbox.
+        deliver: Arc::new(|delivery| Box::pin(crate::remote_callback::deliver(delivery))),
     };
     match Service::start(config, runtime) {
         Ok(service) => {
             crate::native_shell::keep_reachable(app, service.wants_awake());
+            crate::remote_card::forget_ended(app, &service);
             app.manage(service);
             // A link that expires unused changes nothing else, so the hold is looked at again
             // now and then.
@@ -1588,6 +1573,11 @@ impl Backend for AppBackend {
         if let Ok(chats) = self.state().chats_of(&self.profile) {
             chats.manager.note_in_chat(chat_id, line);
         }
+    }
+
+    fn postbox(&self) -> Result<Option<Arc<dyn ghost_remote::Postbox>>, BackendError> {
+        let sessions = self.sessions().map_err(failed)?;
+        Ok(Some(crate::remote_bots::postbox(&sessions)))
     }
 
     fn books(&self) -> Option<Arc<dyn ghost_remote::Books>> {
