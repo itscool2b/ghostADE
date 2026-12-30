@@ -2076,3 +2076,169 @@ test("a room that starts again, as after it slept, keeps its limits and the rela
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("MCP task handles follow one turn for one link, with one-use scoped forms and no card scripts from chat data", async () => {
+  const key = id(32);
+  const computer = idOf(key);
+  const desk = await host(computer, key);
+  const bots = [
+    { id: id(8), token: id(32) },
+    { id: id(8), token: id(32) },
+  ];
+  const announce = () => {
+    desk.send("l" + JSON.stringify(bots.map(({ id, token }) => ({ id, hash: hash(token), v: 7 }))));
+    return desk.quiet(120);
+  };
+  await announce();
+  const version = "2026-07-28";
+  const extensions = { "io.modelcontextprotocol/tasks": {}, "io.modelcontextprotocol/ui": {} };
+  const call = async (
+    method,
+    params = {},
+    bot = bots[0],
+    caps = { extensions, elicitation: { form: {} } },
+  ) => {
+    const name = params.taskId ?? params.name ?? params.uri;
+    const response = await mcp(
+      computer,
+      bot.id + "." + bot.token,
+      {
+        jsonrpc: "2.0",
+        id: 7,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": version,
+            "io.modelcontextprotocol/clientCapabilities": caps,
+          },
+        },
+      },
+      {
+        headers: {
+          "Mcp-Method": method,
+          "Mcp-Protocol-Version": version,
+          ...(name ? { "Mcp-Name": name } : {}),
+        },
+      },
+    );
+    return response.json();
+  };
+  const answer = async (tool, text, chat = "c1") => {
+    const message = JSON.parse((await desk.message()).slice(1));
+    assert.equal(message.tool, tool);
+    desk.send(
+      "b" +
+        JSON.stringify({
+          rid: message.rid,
+          chat,
+          text: typeof text === "string" ? text : JSON.stringify(text),
+          error: false,
+        }),
+    );
+    return message.args;
+  };
+  const start = { name: "task", arguments: { goal: "Test" } };
+  const task = call("tools/call", start);
+  await answer("task", "Started a new task");
+  const view = {
+    chat: "c1",
+    turn: "turn1",
+    status: "working",
+    title: "</script><script>alert(1)</script>",
+    agent: "Demo",
+    last: "Progress",
+  };
+  assert.deepEqual(await answer("read", view), { chat: "c1", snapshot: true });
+  const { result } = await task;
+  assert.equal(result.resultType, "task");
+  const handle = { taskId: result.taskId };
+  assert.equal((await call("tasks/get", handle, bots[1])).error.code, -32602);
+  assert.equal((await call("tasks/get", handle, bots[0], {})).error.code, -32021);
+  const waiting = {
+    ...view,
+    waiting: true,
+    form: {
+      request: "rq",
+      field: "text",
+      message: "Continue?",
+      options: [{ const: "yes", title: "Yes" }],
+    },
+  };
+  const poll = call("tasks/get", handle);
+  await answer("read", waiting);
+  const asking = (await poll).result;
+  assert.equal(asking.status, "input_required");
+  const code = Object.keys(asking.inputRequests)[0];
+  assert.equal(asking.inputRequests[code].params.message, "Continue?");
+  const inputResponses = { [code]: { action: "accept", content: { choice: "yes" } } };
+  const update = call("tasks/update", { ...handle, inputResponses });
+  assert.deepEqual(await answer("answer", "Answered."), {
+    chat: "c1",
+    request: "rq",
+    text: "yes",
+    in_form: true,
+    wait: 0,
+  });
+  assert.equal((await update).result.resultType, "complete");
+  await call("tasks/update", { ...handle, inputResponses });
+  await desk.quiet(60);
+  const cancel = call("tasks/cancel", handle);
+  await answer("read", view);
+  assert.deepEqual(await answer("stop", "Stopping."), { chat: "c1" });
+  assert.equal((await cancel).result.resultType, "complete");
+  const old = call("tasks/cancel", handle);
+  await answer("read", { ...view, turn: "next" });
+  assert.equal((await old).result.resultType, "complete");
+  await desk.quiet(60);
+  const read = { name: "read", arguments: { chat: "c1" } };
+  const question = call("tools/call", read);
+  await answer("read", "Chat");
+  await answer("read", waiting);
+  const form = (await question).result;
+  assert.equal(form.resultType, "input_required");
+  const response = {
+    ...read,
+    requestState: form.requestState,
+    inputResponses: { [form.requestState]: { action: "decline" } },
+  };
+  assert.equal((await call("tools/call", response, bots[1])).error.code, -32602);
+  assert.equal(
+    (await call("tools/call", { ...response, arguments: { chat: "c2" } })).error.code,
+    -32602,
+  );
+  assert.equal(
+    (await call("tools/call", { ...response, requestState: "forged" })).error.code,
+    -32602,
+  );
+  const decline = call("tools/call", response);
+  assert.deepEqual(await answer("answer", "Declined."), {
+    chat: "c1",
+    request: "rq",
+    in_form: true,
+    wait: 0,
+  });
+  assert.equal((await decline).result.resultType, "complete");
+  assert.equal((await call("tools/call", response)).error.code, -32602);
+  const readCard = call("tools/call", read);
+  await answer("read", "Chat");
+  await answer("read", view);
+  assert.equal((await readCard).result._meta.ghost.title, view.title);
+  const tools = (await call("tools/list")).result.tools;
+  const uri = tools.find((tool) => tool.name === "read")._meta.ui.resourceUri;
+  assert.equal(uri, "ui://ghost/chat");
+  const [card] = (await call("resources/read", { uri })).result.contents;
+  assert.equal(card.mimeType, "text/html;profile=mcp-app");
+  assert.ok(Buffer.byteLength(card.text) < 60 * 1024);
+  assert.doesNotMatch(card.text, /innerHTML|fetch\(|XMLHttpRequest|alert\(1\)/);
+  assert.equal((await call("resources/read", { uri }, bots[0], {})).error.code, -32602);
+  const end = call("tasks/get", handle);
+  await answer("read", { ...view, status: "completed", last: "Complete." });
+  assert.equal((await end).result.result.content[0].text, "Complete.");
+  const first = bots.shift();
+  await announce();
+  bots.unshift(first);
+  await announce();
+  assert.equal((await call("tasks/get", handle)).error.code, -32602);
+  desk.close();
+});

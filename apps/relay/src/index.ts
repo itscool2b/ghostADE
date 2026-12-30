@@ -39,6 +39,7 @@ import {
 } from "./common";
 import { type Keys, type Turned, timesOf } from "./grants";
 import { inspect, EARLIER as MCP_VERSIONS, respond } from "./mcp";
+import { forgetHandles } from "./mcp-state";
 import { isSignIn, signIn } from "./oauth";
 import {
   Account,
@@ -256,6 +257,31 @@ function isUpgrade(request: Request): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/.well-known/poppy.json" && request.method === "GET" && env.SIGNINS) {
+      const origin = new URL(env.APP_ORIGIN);
+      return json(
+        200,
+        {
+          protocol_version: "1.0",
+          organization: {
+            name: "Ghost ADE",
+            domain: origin.hostname,
+            logo_uri: origin.origin + "/icon-192.png",
+          },
+          auth: { disabled: true },
+          apis: [
+            {
+              type: "mcp",
+              url: origin.origin + "/mcp",
+              description:
+                "Link a coding agent to your computer. Use MCP OAuth to sign in and approve in Ghost.",
+            },
+          ],
+          "onghost.dev/skill": origin.origin + "/skill.md",
+        },
+        CORS,
+      );
+    }
     if (url.pathname === "/.well-known/mcp-registry-auth") {
       const proof = env.MCP_REGISTRY_AUTH?.trim();
       if (!proof || request.method !== "GET") return notFound();
@@ -367,6 +393,7 @@ type Attachment =
 type ClientAttachment = Extract<Attachment, { role: "client" }>;
 
 interface BotReply {
+  readonly chat?: string;
   readonly text: string;
   readonly error: boolean;
   /** A picture that goes with the text (`look`). */
@@ -1234,12 +1261,19 @@ export class Room extends DurableObject<Env> {
     if (kind === "s") return this.#slots(socket, body);
     if (kind === "q" && this.env.SIGNINS && (await this.#signIn.frame(socket, body))) return;
     if (kind === "b") {
-      const reply = body as { rid?: unknown; text?: unknown; error?: unknown; image?: unknown };
+      const reply = body as {
+        rid?: unknown;
+        text?: unknown;
+        error?: unknown;
+        image?: unknown;
+        chat?: unknown;
+      };
       if (typeof reply.rid !== "string") return;
       this.#calls.get(reply.rid)?.({
         text: typeof reply.text === "string" ? reply.text : "",
         error: reply.error === true,
         image: picture(reply.image),
+        chat: typeof reply.chat === "string" ? reply.chat : undefined,
       });
       return;
     }
@@ -1366,6 +1400,7 @@ export class Room extends DurableObject<Env> {
         }
       }
     await this.ctx.storage.put({ bots, full, current, latest, read, ship, hooks, versions });
+    await forgetHandles(this.ctx.storage, bots);
   }
 
   override async webSocketClose(socket: WebSocket, code: number, reason: string) {
@@ -1484,18 +1519,26 @@ export class Room extends DurableObject<Env> {
     const serves = await this.#serves(`b:${id}`);
     const replies: unknown[] = [];
     for (const message of messages) {
-      const handle = (events?: Record<string, unknown>) =>
+      const handle = (name?: string, args?: Record<string, unknown>) =>
         this.#rpc(
-          events
-            ? { ...message, method: "tools/call", params: { name: "inbox", arguments: { events } } }
-            : message,
+          name ? { ...message, method: "tools/call", params: { name, arguments: args } } : message,
           id,
           token,
           tools,
           instructions,
           refusal ?? (serves.ok ? null : serves.text),
+          !!modern,
         );
-      const reply = modern ? await respond(modern, instructions, version, handle) : await handle();
+      const reply = modern
+        ? await respond(
+            modern,
+            instructions,
+            version,
+            { storage: this.ctx.storage, bot: id, run: handle },
+            tools.map((entry) => entry.name),
+            this.env.APP_ORIGIN,
+          )
+        : await handle();
       if (reply !== null) replies.push(reply);
     }
     // Notifications and responses get no body.
@@ -1511,6 +1554,7 @@ export class Room extends DurableObject<Env> {
     instructions: string,
     /** Why this link's calls are not done: its computer holds no place, or is signed out. */
     paused: string | null = null,
+    modern = false,
   ): Promise<unknown> {
     if (message === null || typeof message !== "object" || message.jsonrpc !== "2.0")
       return rpcError(null, -32600, "Invalid request");
@@ -1568,6 +1612,7 @@ export class Room extends DurableObject<Env> {
               ]
             : [{ type: "text", text: reply.text }],
           isError: reply.error,
+          ...(modern && reply.chat ? { ghostChat: reply.chat } : {}),
         });
       }
       default:

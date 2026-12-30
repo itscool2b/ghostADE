@@ -107,7 +107,7 @@ const LOGO = (() => {
 /** Where the relay serves the page's letters (`src/oauth.ts`). */
 export const FACE = "/mcp/timeless-sans.woff2";
 
-const look = (name: "light" | "dark") => {
+export const look = (name: "light" | "dark") => {
   const color = name === "light" ? GRAPHITE_LIGHT_COLORS : GRAPHITE_COLORS;
   return [
     `--bg:${color.window};--ink:${color["fg-1"]};--soft:${color["fg-2"]};--faint:${color["fg-3"]}`,
