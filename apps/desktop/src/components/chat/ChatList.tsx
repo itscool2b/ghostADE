@@ -729,7 +729,13 @@ export const ChatList = steady(function ChatList({
         <ul className="chat-rail" aria-label="Chats at work">
           {railed.map((chat) => (
             <li key={chat.id}>
-              <RailChat chat={chat} selected={chat.id === selected} onSelect={onSelect} />
+              <RailChat
+                chat={chat}
+                selected={chat.id === selected}
+                onSelect={onSelect}
+                onBeside={onBeside}
+                second={chat.id === second}
+              />
             </li>
           ))}
           {onComputer
@@ -837,7 +843,8 @@ export const ChatList = steady(function ChatList({
           </h2>
           {sectionFolded ? null : (
             <>
-              {chats !== null && all.length === 0 && (view !== "chats" || projects.length === 0) ? (
+              {chats !== null &&
+              (view === "chats" ? !query && projects.length === 0 : all.length === 0) ? (
                 view !== "chats" ? (
                   <p className="chat-sidebar-empty">No {section.toLowerCase()} chats.</p>
                 ) : (
@@ -954,12 +961,16 @@ export const ChatList = steady(function ChatList({
  * and how it stands.
  */
 function RailChat({
+  second,
+  onBeside,
   chat,
   selected,
   onSelect,
 }: {
   readonly chat: ChatSummary;
   readonly selected: boolean;
+  readonly second: boolean;
+  readonly onBeside?: (id: string) => void;
   readonly onSelect: (chatId: string) => void;
 }) {
   const folder = folderStateLabel(chat.folder_state);
@@ -975,11 +986,21 @@ function RailChat({
       type="button"
       className="chat-rail-chat"
       aria-current={selected}
+      data-second={second ? "" : undefined}
       aria-label={`${title}, ${chat.agent_name}, ${state}`}
       data-tip={title}
       data-testid="rail-chat"
       data-test-chat-id={chat.id}
-      onClick={() => onSelect(chat.id)}
+      onClick={(event) => {
+        if ((event.ctrlKey || event.metaKey) && onBeside) onBeside(chat.id);
+        else onSelect(chat.id);
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1 && onBeside) {
+          event.preventDefault();
+          onBeside(chat.id);
+        }
+      }}
     >
       <span className="chat-rail-mark" aria-hidden="true">
         <AgentMark agent={chat.agent_id} size={16} />

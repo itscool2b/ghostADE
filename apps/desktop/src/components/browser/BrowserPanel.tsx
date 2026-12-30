@@ -1270,7 +1270,7 @@ export function PaneDivider({
   const current = bound(share);
   const describe = (value: number) => {
     const browser = Math.round(value * 100);
-    if (pair) return "Right chat " + browser + "%, left chat " + (100 - browser) + "%";
+    if (pair) return `Right chat ${browser}%, left chat ${100 - browser}%`;
     return `Browser ${browser}%, chat ${100 - browser}%`;
   };
   useLayoutEffect(() => {

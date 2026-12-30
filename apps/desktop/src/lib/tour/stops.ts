@@ -218,6 +218,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     try: { ask: "Press Terminal.", next: "Press Chat to come back." },
   },
   {
+    id: "open-beside",
+    target: "chat-more",
+    topic: "tools",
+    place: "chat",
+    side: "below",
+    title: "Two chats side by side",
+    body: "Choose Open beside to see a second conversation. Click a chat to type there, or drag the divider to give it more room.",
+  },
+  {
     id: "side-chat",
     topic: "tools",
     place: "chat",

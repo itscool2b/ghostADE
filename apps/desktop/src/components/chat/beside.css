@@ -48,7 +48,7 @@
   color: var(--g-fg-2);
 }
 
-.chat-row[data-second]::before {
+:is(.chat-row, .chat-rail-chat)[data-second]::before {
   background-color: var(--g-chosen);
   opacity: 1;
   transform: none;
@@ -69,5 +69,7 @@
 }
 
 @media (forced-colors: active) {
- .chat-row[data-second]::before {outline: 1px solid CanvasText;}
+  :is(.chat-row, .chat-rail-chat)[data-second]::before {
+    outline: 1px solid CanvasText;
+  }
 }

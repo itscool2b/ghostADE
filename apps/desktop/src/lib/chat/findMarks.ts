@@ -19,16 +19,32 @@ export function findMarks(scroller: HTMLElement): FindMarks {
     : drawn(scroller.querySelector<HTMLElement>(".chat-virtual") ?? scroller);
 }
 
+/** The highlight registry belongs to the window. Clearing a find bar only removes its ranges. */
+const owners = new WeakMap<
+  HighlightRegistry,
+  Map<symbol, { all: readonly Range[]; shown: Range | null }>
+>();
 function highlighted(registry: HighlightRegistry): FindMarks {
+  const owner = Symbol();
+  const entries =
+    owners.get(registry) ?? new Map<symbol, { all: readonly Range[]; shown: Range | null }>();
+  owners.set(registry, entries);
+  const paint = () => {
+    const visible = [...entries.values()];
+    const all = visible.flatMap((entry) => entry.all);
+    const selected = visible.flatMap((entry) => (entry.shown ? [entry.shown] : []));
+    if (all.length) registry.set("chat-find", new Highlight(...all));
+    else registry.delete("chat-find");
+    if (selected.length) registry.set("chat-find-current", new Highlight(...selected));
+    else registry.delete("chat-find-current");
+  };
   return {
     paint: (all, shown) => {
-      registry.set("chat-find", new Highlight(...all));
-      if (shown) registry.set("chat-find-current", new Highlight(shown));
-      else registry.delete("chat-find-current");
+      entries.set(owner, { all, shown });
+      paint();
     },
     clear: () => {
-      registry.delete("chat-find");
-      registry.delete("chat-find-current");
+      if (entries.delete(owner)) paint();
     },
     follow: () => () => {},
   };

@@ -140,8 +140,7 @@ export function useComposerContext(
           return;
         }
         const target = dropTarget.current;
-        if (!target || !target.getClientRects().length || document.querySelector("dialog[open]"))
-          return;
+        if (!target?.getClientRects().length || document.querySelector("dialog[open]")) return;
         // Native drops reach the whole window. A file over a private question belongs to neither draft.
         const scale = window.devicePixelRatio || 1;
         const under = document.elementFromPoint(

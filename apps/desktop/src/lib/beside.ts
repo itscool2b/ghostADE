@@ -5,7 +5,7 @@ export interface Beside {
   focus: "left" | "right";
   share: number;
 }
-const key = (profile: string) => "ghost.beside." + profile;
+const key = (profile: string) => `ghost.beside.${profile}`;
 const initial: Beside = { left: null, right: null, focus: "left", share: 0.5 };
 
 export function parseBeside(value: string | null): Beside {

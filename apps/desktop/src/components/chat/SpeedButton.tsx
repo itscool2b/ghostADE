@@ -146,7 +146,11 @@ export function SpeedButton({
     if (!keys || !presses) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isSpeedKey(event)) return;
-      if (document.querySelector("dialog[open]") || root.current?.closest("[hidden]")) return;
+      if (
+        document.querySelector("dialog[open]") ||
+        root.current?.closest('[hidden], [data-focused="false"]')
+      )
+        return;
       event.preventDefault();
       if (!event.repeat) press.current?.();
     };

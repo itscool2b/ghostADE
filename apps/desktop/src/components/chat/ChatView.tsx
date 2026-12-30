@@ -1623,7 +1623,9 @@ export const ChatView = steady(function ChatView({
         className="chat-view"
         data-position={frame?.side}
         data-focused={frame?.focused}
-        {...(frame ? {role:"region","aria-label":frame.side==="left"?"Left chat":"Right chat"}:{})}
+        {...(frame
+          ? { role: "region", "aria-label": frame.side === "left" ? "Left chat" : "Right chat" }
+          : {})}
         onPointerDownCapture={frame && !frame.focused ? frame.focus : undefined}
         onFocusCapture={frame && !frame.focused ? frame.focus : undefined}
         data-testid="chat-view"
@@ -1738,7 +1740,9 @@ export const ChatView = steady(function ChatView({
           className="chat-view"
           data-position={frame?.side}
           data-focused={frame?.focused}
-          {...(frame ? {role:"region","aria-label":frame.side==="left"?"Left chat":"Right chat"}:{})}
+          {...(frame
+            ? { role: "region", "aria-label": frame.side === "left" ? "Left chat" : "Right chat" }
+            : {})}
           onPointerDownCapture={frame && !frame.focused ? frame.focus : undefined}
           onFocusCapture={frame && !frame.focused ? frame.focus : undefined}
           data-testid="chat-view"
