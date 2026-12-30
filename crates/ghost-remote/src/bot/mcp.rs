@@ -2,7 +2,7 @@
 //! A card never parses text from an agent to find a chat, a request or an action.
 use super::{Answer, Rights, find};
 use crate::{
-    backend::{Action, Backend, Outcome},
+    backend::Backend,
     render::{self, Waiting},
 };
 use ghost_protocol::{
@@ -57,10 +57,7 @@ async fn may_show(backend: &Arc<dyn Backend>, chat: &str, rights: Rights) -> boo
         && rights.approve
         && !rights.read_only
         && !rights.full_access
-        && matches!(
-            backend.act(Action::Options { chat_id: chat.to_owned() }).await,
-            Ok(Outcome::Options(options)) if matches!(options.access_mode.as_deref(), Some("ask" | "auto_edit"))
-        )
+        && backend.bot_form_allowed(chat).await
 }
 
 /// No free text, credentials, URL requests or permanent permission grants. A request that

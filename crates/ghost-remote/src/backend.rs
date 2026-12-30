@@ -356,6 +356,11 @@ pub enum Publication {
 }
 
 pub trait Backend: Send + Sync + 'static {
+    /// Only the live link fence can permit a choice in the linked app.
+    fn bot_form_allowed<'a>(&'a self, _chat: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
     /// Separate from Action. No bot, even with full control, can ask for these.
     fn chat_accounts<'a>(
         &'a self,

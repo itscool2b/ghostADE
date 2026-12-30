@@ -14,7 +14,7 @@ async function productNavigation(page) {
   const menus = bar.locator(".nav-group");
   assert.deepEqual(await menus.locator("summary").allTextContents(), ["Product", "Resources"]);
   for (const [i, routes] of [
-    ["/#subscriptions", "/#agents", "/#factory", "/#remote", "/#trust", "/#faq"],
+    ["/#subscriptions", "/#agents", "/#factory", "/#remote", "/bots", "/#trust", "/#faq"],
     ["/#features", "/#sign-ins", "/#download", "/#before-you-install", "/#installers"],
   ].entries()) {
     const menu = menus.nth(i);
