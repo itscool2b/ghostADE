@@ -1,3 +1,4 @@
+import Foundation
 public import GhostWire
 
 // A prompt Ghost itself sent to a chat (`projectEvent.ts`): a Software Factory event (the task that
@@ -16,8 +17,10 @@ public struct ProjectEvent: Sendable, Hashable, Codable {
     public var title: String
     /// Everything the agent was sent after the title.
     public var body: String
+    public var origin: PromptOrigin?
 
-    public init(title: String, body: String) {
+    public init(title: String, body: String, origin: PromptOrigin? = nil) {
+        self.origin = origin
         self.title = title
         self.body = body
     }
@@ -41,6 +44,28 @@ public func projectEvent(_ sent: String) -> ProjectEvent? {
     return ProjectEvent(title: String(units: title), body: String(units: body))
 }
 
+private let sentTitles: [PromptOrigin: String] = [
+    .project: "Software Factory", .check: "A check failed",
+    .pullRequest: "The pull request needs work", .schedule: "On schedule",
+]
+
+func ghostSteer(_ id: String) -> PromptOrigin {
+    let fields = id.split(separator: ".", maxSplits: 2, omittingEmptySubsequences: false)
+    guard fields.count == 3, let origin = PromptOrigin(rawValue: String(fields[1])),
+        sentTitles[origin] != nil else { return .project }
+    return origin
+}
+
+private func scheduleName(_ text: String) -> String? {
+    let prefix = "\n\nGhost sent this by itself, on the schedule \""
+    let suffix = "\". The person may not be there: "
+    let parts = text.components(separatedBy: prefix)
+    guard parts.count > 1, let last = parts.last, !last.contains("\n") else { return nil }
+    let split = last.components(separatedBy: suffix)
+    guard split.count == 2, !split[0].isEmpty, !split[1].isEmpty else { return nil }
+    return split[0]
+}
+
 /// How a sent prompt reads in a chat.
 public enum SentPrompt: Sendable, Hashable {
     case event(ProjectEvent)
@@ -56,7 +81,10 @@ public func sentPrompt(_ text: String, origin: PromptOrigin?) -> SentPrompt {
     if origin == .person { return .person }
     if let event = projectEvent(text) { return .event(event) }
     // Ghost's own without the marker: still not the person's words.
-    if origin == .project { return .event(ProjectEvent(title: "Software Factory", body: text)) }
+    if let origin, var title = sentTitles[origin] {
+        if origin == .schedule, let name = scheduleName(text) { title += ": \(name)" }
+        return .event(ProjectEvent(title: title, body: text, origin: origin == .project ? nil : origin))
+    }
     return .person
 }
 
@@ -64,7 +92,7 @@ public func sentPrompt(_ text: String, origin: PromptOrigin?) -> SentPrompt {
 /// continuation after a usage limit), or nil for the person's own, listed by what they wrote.
 public func queuedWords(_ preview: String, origin: PromptOrigin?) -> String? {
     if origin == .continuation { return "Carry on after the usage limit" }
-    guard origin == .project else { return nil }
+    guard origin == .project else { return origin.flatMap { sentTitles[$0] } }
     guard let event = projectEvent(preview) else { return "Software Factory" }
     return "Software Factory: \(event.title)"
 }

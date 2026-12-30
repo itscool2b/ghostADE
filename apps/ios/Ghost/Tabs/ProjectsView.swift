@@ -54,7 +54,10 @@ struct ProjectsView: View {
         func latest(_ project: ProjectSummary) -> Int64 {
             computer.chats.filter { $0.projectId == project.id }.map(\.chat.updatedAt).max() ?? project.updatedAt
         }
-        return overview.projects.sorted { latest($0) > latest($1) }
+        return overview.projects.sorted {
+            if ($0.loose == true) != ($1.loose == true) { return $0.loose == true }
+            return latest($0) > latest($1)
+        }
     }
 }
 

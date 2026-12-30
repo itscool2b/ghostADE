@@ -85,6 +85,13 @@ public struct RemoteOp: Sendable, Hashable {
     public static func setModel(_ chatId: String, model: String) -> RemoteOp {
         RemoteOp("set_model", ["chat_id": .string(chatId), "model": .string(model)], feature: "pickers")
     }
+    public static func setSpeed(_ chatId: String, speed: String) -> RemoteOp {
+        RemoteOp("set_speed", ["chat_id": .string(chatId), "speed": .string(speed)], feature: "speed_v1")
+    }
+    public static let botAsk = RemoteOp("bot_ask", feature: "bot_asks_v1")
+    public static func answerBotAsk(_ ask: String, approve: Bool) -> RemoteOp {
+        RemoteOp("answer_bot_ask", ["ask": .string(ask), "approve": .bool(approve)], feature: "bot_asks_v1")
+    }
     public static func setThinking(_ chatId: String, level: String) -> RemoteOp {
         RemoteOp("set_thinking", ["chat_id": .string(chatId), "level": .string(level)], feature: "pickers")
     }
@@ -287,26 +294,56 @@ public struct ChatPhoto: Decodable, Sendable {
     }
 }
 
+/// A provider's actual choices, including its availability and price note.
+public struct SpeedOptions: Codable, Hashable, Sendable {
+    public let choices: [Choice]
+    public let current: String
+    public let note: String?
+    public let unavailable: String?
+    public let faster: [String]
+}
+
+/// The identity presented during sign-in. The client chooses its own name.
+public struct BotQuestion: Codable, Sendable, Hashable, Identifiable {
+    public struct Client: Codable, Sendable, Hashable {
+        public let name: String
+        public let site: String
+        public let proven: Bool
+    }
+    public let id: String
+    public let number: String
+    public let client: Client
+}
+
+/// The computer sends an empty object to withdraw a question.
+public struct BotAsking: Decodable, Sendable {
+    public let ask: BotQuestion?
+    public let kind: String?
+    public let renews: String?
+}
+
 /// A chat's models, thinking levels and access modes, and what it is set to.
 public struct Choices: Codable, Hashable, Sendable {
     public var models: [Choice]
     public var model: String?
     public var thinking: [Choice]
     public var thinkingLevel: String?
+    public var speed: SpeedOptions?
     public var access: [Choice]?
     public var accessMode: String?
     enum CodingKeys: String, CodingKey {
-        case models, model, thinking, access
+        case models, model, thinking, access, speed
         case thinkingLevel = "thinking_level", accessMode = "access_mode"
     }
     public init(
         models: [Choice], model: String?, thinking: [Choice], thinkingLevel: String?,
-        access: [Choice]? = nil, accessMode: String? = nil
+        access: [Choice]? = nil, accessMode: String? = nil, speed: SpeedOptions? = nil
     ) {
         self.models = models
         self.model = model
         self.thinking = thinking
         self.thinkingLevel = thinkingLevel
+        self.speed = speed
         self.access = access
         self.accessMode = accessMode
     }
@@ -444,6 +481,7 @@ public enum HostMessage: Sendable {
     /// The answer to request `re`: its data as JSON, or a refusal.
     case reply(re: UInt32, result: Result<Data, RemoteRefusal>)
     case ready(Ready)
+    case botAsk(BotAsking)
     case chat(ChatStatusUpdate)
     case frame(EventBatch)
     /// The app fell behind on a chat's live events: open it again.
@@ -482,6 +520,7 @@ public enum HostMessage: Sendable {
             return .reply(re: re, result: .failure(refusal))
         }
         switch head.ev {
+        case "bot_ask": return .botAsk(try decoder.decode(BotAsking.self, from: bytes))
         case "ready": return .ready(try decoder.decode(Ready.self, from: bytes))
         case "chat": return .chat(try decoder.decode(UpdatePart.self, from: bytes).update)
         case "frame": return .frame(try decoder.decode(BatchPart.self, from: bytes).batch)

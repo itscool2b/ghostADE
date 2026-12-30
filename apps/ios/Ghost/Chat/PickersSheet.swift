@@ -31,6 +31,7 @@ struct PickersSheet: View {
     private var changingAccount: Bool { account != nil && account != accounts?.current }
     /// An access level that loosens what the agent may do, waiting for the person's yes.
     @State private var loosening: Choice?
+    @State private var faster: Choice?
 
     var body: some View {
         NavigationStack {
@@ -56,7 +57,16 @@ struct PickersSheet: View {
                             }
                             .disabled(changingAccount || changingAgent)
                         }
-                        if choices.models.isEmpty, choices.thinking.isEmpty {
+                        if computer.features.contains("speed_v1"), let speed = choices.speed, !speed.choices.isEmpty {
+                            Picker("Speed", selection: binding(speed.current, set: chooseSpeed)) {
+                                ForEach(speed.choices) { Text($0.name).tag($0.value) }
+                            }
+                            .disabled(changingAccount || changingAgent || speed.unavailable != nil)
+                            if let words = speed.unavailable ?? speed.note {
+                                Text(words).ghostFont(.meta).foregroundStyle(style.fg3)
+                            }
+                        }
+                        if choices.models.isEmpty, choices.thinking.isEmpty, choices.speed == nil {
                             Text("\(chat.agentName) offers no choice of model here. It may list them once it has started.")
                                 .ghostFont(.meta)
                                 .foregroundStyle(style.fg3)
@@ -154,6 +164,17 @@ struct PickersSheet: View {
                 else { read += 1; accounts = nil; account = nil; choices = nil; busy = false }
             }
             .sensoryFeedback(.selection, trigger: said)
+            .confirmationDialog(
+                "Use \(faster?.name ?? "Fast") speed?",
+                isPresented: Binding(get: { faster != nil }, set: { if !$0 { faster = nil } }),
+                titleVisibility: .visible
+            ) {
+                if let choice = faster {
+                    Button("Use \(choice.name)") { setSpeed(choice.value) }
+                }
+            } message: {
+                Text(choices?.speed?.note ?? "This may cost more or use more of your plan.")
+            }
             .confirmationDialog(
                 loosening.map { Self.question($0.value, agent: chat.agentName) } ?? "",
                 isPresented: Binding(get: { loosening != nil }, set: { if !$0 { loosening = nil } }),
@@ -270,6 +291,7 @@ struct PickersSheet: View {
     private enum Setting: String {
         case model = "Model"
         case thinking = "Thinking"
+        case speed = "Speed"
         case access = "Access"
         case account = "Account"
     }
@@ -297,6 +319,7 @@ struct PickersSheet: View {
             let options: [Choice]?
             switch kind {
             case .model: (current, options) = (choices?.model, choices?.models)
+            case .speed: (current, options) = (choices?.speed?.current, choices?.speed?.choices)
             case .thinking: (current, options) = (choices?.thinkingLevel, choices?.thinking)
             case .access: (current, options) = (choices?.accessMode, choices?.access)
             case .account: (current, options) = (accounts?.current, accounts?.accounts)
@@ -316,6 +339,19 @@ struct PickersSheet: View {
 
     private func setModel(_ value: String) {
         change(.setModel(chat.id, model: value), kind: .model, to: value)
+    }
+
+    private func chooseSpeed(_ value: String) {
+        guard let speed = choices?.speed, value != speed.current else { return }
+        if speed.faster.contains(value) {
+            faster = speed.choices.first { $0.value == value }
+        } else {
+            setSpeed(value)
+        }
+    }
+
+    private func setSpeed(_ value: String) {
+        change(.setSpeed(chat.id, speed: value), kind: .speed, to: value)
     }
 
     private func setThinking(_ value: String) {
