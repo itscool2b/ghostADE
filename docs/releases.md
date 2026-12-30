@@ -411,7 +411,10 @@ version to each archive. The release tool verifies both signatures with the trus
 
 The download page and the two server hashes in `apps/web/public/server-release.txt` are
 published together. The [installer](../apps/web/public/install.sh) accepts only the native
-archive whose bytes match both that list and GitHub's SHA256SUMS. See the
+archive whose bytes match both that list and GitHub's SHA256SUMS. The installed server's
+`ghost serve update` also checks the detached signature, the signed version and the candidate's
+reported version before replacing the executable. The public updater key is embedded at build
+time. An optional daily check never restarts the service. See the
 [server guide](server.md) for installation, pairing, updates and removal.
 
 ## The release tool

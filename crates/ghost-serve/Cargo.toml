@@ -22,7 +22,13 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["net"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1.5", features = ["process","fs"] }
+rustix = { version = "1.1.5", features = ["process", "fs"] }
+base64 = "0.22.1"
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+minisign-verify = "=0.3.0"
+semver = "1"
+sha2.workspace = true
+tar = { version = "0.4.46", default-features = false }
 
 # The published server is static on both Linux architectures. Build TLS for musl
 # instead of linking the runner's glibc OpenSSL shared libraries.

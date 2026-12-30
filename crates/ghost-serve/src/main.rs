@@ -1,11 +1,15 @@
 //! Installed as ghost on a Linux server. The desktop executable stays independent.
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod update;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "ghost serve                         Run until stopped
-ghost serve --install               Write the systemd user unit
+ghost serve --install [--auto-update]   Write the systemd user unit
+ghost serve update                  Verify and install for the next restart
+ghost serve --auto-update           Run and check daily for signed updates
 ghost serve --uninstall             Remove the stopped unit
 ghost serve status                  List paired devices and linked bots
 ghost serve add <folder>            Register a project for new chats

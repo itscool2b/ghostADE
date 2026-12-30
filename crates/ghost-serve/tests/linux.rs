@@ -24,6 +24,37 @@ fn invoke(home: &Path) -> Command {
     cmd
 }
 
+#[test]
+fn updates_require_an_installed_copy_and_a_local_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let refused = invoke(h).arg("update").output().unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("installer"));
+    let unit = h.join(".config/systemd/user/ghost.service");
+    let mut enable = invoke(h);
+    enable.args(["--install", "--auto-update"]);
+    if geteuid().is_root() {
+        assert!(!enable.output().unwrap().status.success());
+        return;
+    }
+    assert!(enable.output().unwrap().status.success());
+    assert!(
+        fs::read_to_string(&unit)
+            .unwrap()
+            .contains("serve --auto-update")
+    );
+    assert!(
+        invoke(h)
+            .arg("--uninstall")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(!unit.exists());
+}
+
 struct Server(Child);
 
 impl Drop for Server {

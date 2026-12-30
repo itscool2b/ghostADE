@@ -22,8 +22,7 @@ The installer selects an archive for your system. It checks the archive against 
 published by the site from the signature-verified release and against GitHub's checksum list.
 It checks that the archive contains one program with the requested version before putting it
 in `~/.local/lib/ghost-serve/ghost` and linking `~/.local/bin/ghost`. A different existing
-command is left alone. Run the installer again to update the program and restart the service
-when you are ready. You can also download an archive and its detached signature from the
+command is left alone. The installed program can [check for a signed update](#update-an-installed-server). You can also download an archive and its detached signature from the
 [release](https://github.com/itscool2b/ghostADE/releases/latest).
 
 ## Start from source
@@ -101,16 +100,24 @@ the profile and executable in place.
 
 ## Update an installed server
 
-When the current jobs finish, use the same Linux account to run the installer again.
-It fetches the latest published release for your architecture. The release workflow
-verifies the archive signature before publishing. The installer compares the file against
-the site and GitHub checksums over HTTPS, then checks the program version. If any check
-fails, it leaves the installed executable in place.
+From the Linux account that installed Ghost, run the following commands.
 
 ```sh
-sh ghost-install.sh
-~/.local/bin/ghost serve --version
+ghost serve update
+ghost serve --version
 ```
+
+Ghost checks for a newer stable version for this computer. It compares the archive to the
+checksums on the Ghost website and GitHub, verifies the signature and version with the
+public key built into the installed program, and checks the new program's version. A failed
+check leaves the current installation in place. Only the executable under
+`~/.local/lib/ghost-serve` can be replaced. This command is local to the server owner.
+
+Updates are manual by default. To check one minute after startup and then daily, run
+`ghost serve --auto-update` in the foreground or use `ghost serve --install --auto-update`
+when creating the user unit. To change that choice on an existing service, stop the service,
+remove the generated unit with `ghost serve --uninstall` and repeat the [setup](#run-as-a-user-service)
+with or without the flag. Your profile stays in place.
 
 The current process keeps running its previous version until you restart it. For the
 user service, run the following commands once the installer succeeds.
@@ -129,4 +136,4 @@ bot links stay in place. Reconnect any local MCP clients to load the updated hel
 New chats start in Ask mode. Only projects added by the server owner can be chosen remotely.
 A chat without a project uses a private folder. The server runs stored schedules. The desktop's
 browser, device previews, provider-account switching, settings pages and bot callback delivery
-are unavailable. To update a build from source, rebuild it. The service does not update itself automatically.
+are unavailable. To update a build from source, rebuild it.

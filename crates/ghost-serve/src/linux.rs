@@ -47,7 +47,21 @@ pub async fn run(mut words: Vec<String>) -> Result<()> {
         ghost_host::bot_helper::run(Some(data));
         return Ok(());
     }
-    if words.len() == 1 && matches!(words[0].as_str(), "--install" | "--uninstall") {
+    if words == ["update"] {
+        if let Some(version) = crate::update::install(&home).await? {
+            println!("Installed Ghost {version}. Restart the server when its work is done.");
+        } else {
+            println!("Ghost {} is up to date.", VERSION.trim());
+        }
+        return Ok(());
+    }
+    let auto = words == ["--auto-update"] || words == ["--install", "--auto-update"];
+    if auto && geteuid().is_root() {
+        return Err("Updates require a regular Linux user.");
+    }
+    if (words.len() == 1 && matches!(words[0].as_str(), "--install" | "--uninstall"))
+        || words == ["--install", "--auto-update"]
+    {
         if geteuid().is_root() {
             return Err("Install the user service as your ordinary Linux user.");
         }
@@ -61,6 +75,7 @@ pub async fn run(mut words: Vec<String>) -> Result<()> {
             &path,
             exe.to_str().ok_or("Use a UTF-8 path to the executable.")?,
             remove,
+            auto,
         )?;
         if remove {
             println!(
@@ -73,8 +88,8 @@ pub async fn run(mut words: Vec<String>) -> Result<()> {
         }
         return Ok(());
     }
-    if words.is_empty() {
-        return serve(&data).await;
+    if words.is_empty() || auto {
+        return serve(&data, auto.then_some(&home)).await;
     }
     let socket = data.join("control.sock");
     let request = if words == ["sign-in"] {
@@ -200,7 +215,7 @@ async fn request(host: &Host, mut connection: UnixStream) -> Result<()> {
         .map_err(|_| LOCAL)
 }
 
-async fn serve(data: &Path) -> Result<()> {
+async fn serve(data: &Path, updates: Option<&Path>) -> Result<()> {
     let mut term = signal(SignalKind::terminate()).map_err(|_| LOCAL)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| LOCAL)?;
     let session = Headless::start(HeadlessConfig {
@@ -230,7 +245,15 @@ async fn serve(data: &Path) -> Result<()> {
             host.service.set_enabled(true).map_err(|_|"Could not enable remote access.")?;
             eprintln!("Ghost server is running. Use ghost serve status in another terminal.");
             eprintln!("The remote registry stays in your private server folder. Sign-in uses Secret Service when available and a private file otherwise.");
+            // Ending the server also drops the update check. It never restarts a busy server.
+            let checks = async {
+                if let Some(home) = updates {
+                    crate::update::periodic(home).await;
+                }
+                std::future::pending::<()>().await
+            };
             tokio::select!{
+                _=checks=>unreachable!(),
                 _=term.recv()=>Ok(()),
                 _=interrupt.recv()=>Ok(()),
                 result=listen(&host,&listener)=>result,
