@@ -957,7 +957,7 @@ fn work_is_full_until(h: &Harness, work: &str, resets_at: Millis) {
     h.manager.persist_agent_usage(&book);
 }
 
-/// "Use another account, then wait": with an account that has room the chat moves at once, and
+/// "Another account, then wait": with an account that has room the chat moves at once, and
 /// nothing is left waiting.
 #[tokio::test(start_paused = true)]
 async fn another_account_with_room_goes_before_waiting() {
@@ -1014,7 +1014,7 @@ async fn the_first_account_with_room_again_is_the_one() {
     );
 }
 
-/// "Use another account, then ask me", what the earlier switch did: with every account full the
+/// "Another account, then ask", what the earlier switch did: with every account full the
 /// chat waits for the person.
 #[tokio::test(start_paused = true)]
 async fn another_account_alone_does_not_wait() {

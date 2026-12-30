@@ -378,6 +378,11 @@ export const SURFACES = [
     steps: (page) => page.locator('summary[aria-label^="Account"]').first().click(),
   },
   { name: "queue-limited", query: "preview=queue-limited&agents=lineup" },
+  // What a limit can come to in its card (src/dev/limitFixture.ts), and the clock in the sidebar.
+  ...["alone", "days", "later", "unknown", "planned", "over", "going", "failed"].map((kind) => ({
+    name: `queue-limited-${kind}`,
+    query: `preview=queue-limited&agents=lineup&limit=${kind}`,
+  })),
   { name: "remote-signed-out", query: `${REMOTE}&account=out`, tall: true },
   { name: "remote-free", query: `${REMOTE}&account=free`, tall: true },
   { name: "remote-plus", query: `${REMOTE}&account=plus`, tall: true },

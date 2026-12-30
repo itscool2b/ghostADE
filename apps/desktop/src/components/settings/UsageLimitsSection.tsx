@@ -13,30 +13,28 @@ export const AFTER_LIMIT = [
   {
     value: "ask",
     label: "Ask me",
-    detail: "The chat waits for you. Its card says when the limit resets and what you can do.",
+    detail: "The chat waits for you.",
     another_account: false,
     wait: false,
   },
   {
     value: "wait",
     label: "Wait and go on",
-    detail: "The chat goes on by itself once the limit resets, and says so.",
+    detail: "It goes on by itself once the limit resets.",
     another_account: false,
     wait: true,
   },
   {
     value: "account-ask",
-    label: "Use another account, then ask me",
-    detail:
-      "The chat goes on on the account with the most room. If none has any, it waits for you.",
+    label: "Another account, then ask",
+    detail: "It moves to the account with the most room, or waits for you.",
     another_account: true,
     wait: false,
   },
   {
     value: "account-wait",
-    label: "Use another account, then wait",
-    detail:
-      "The chat goes on on the account with the most room. If none has any, it goes on once one does.",
+    label: "Another account, then wait",
+    detail: "It moves to the account with the most room, or goes on after the reset.",
     another_account: true,
     wait: true,
   },

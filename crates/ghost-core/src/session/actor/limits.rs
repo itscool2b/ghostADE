@@ -185,7 +185,7 @@ impl ChatActor {
         }
     }
 
-    /// When the first other account has room again, with "Use another account" on.
+    /// When the first other account has room again, with "Another account" chosen.
     fn other_account_at(&self) -> Option<Millis> {
         if !self.may_change_account() {
             return None;
@@ -769,7 +769,7 @@ impl ChatActor {
         limit
     }
 
-    /// With "Use another account" on (Settings > Agents), a usage limit moves the chat to the
+    /// With "Another account" chosen (Settings > Agents), a usage limit moves the chat to the
     /// account with the most room, as the person would, and says so in a quiet line. With no
     /// account that has room, or a limit of the chat's model alone, the chat stays where it is.
     pub(super) fn continue_by_itself(&mut self) {
