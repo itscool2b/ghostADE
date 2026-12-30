@@ -305,6 +305,8 @@ A build made with `GHOST_UPDATER_CHANNEL=staging` reads
 `releases/download/staging/latest.json` and accepts packages only from `staging-v…` releases; a
 stable build accepts only `v…` ones. Nothing publishes to staging today.
 
+Publish also checks the Windows x64 upgrade on a fresh Windows runner with read-only access. It verifies both installers' timestamped publisher signatures, installs the previous public release and applies the signed candidate with the updater's flags. It checks the program, Start menu, uninstall entry and preserved profile data. This exercises the installation step. Downloading an update from a running app is a separate check.
+
 ## Package managers
 
 Homebrew, Scoop and winget install the files of the GitHub release. `Publish` writes what each of

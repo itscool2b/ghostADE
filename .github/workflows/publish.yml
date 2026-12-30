@@ -274,6 +274,33 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  # Install the signed candidate over the last public release only on a disposable machine.
+  # There is no signing identity or write token on this runner.
+  windows-upgrade:
+    name: update from the last Windows x64 release
+    needs: [plan, bundle]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - name: Get the signed Windows x64 installer
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publish-x86_64-pc-windows-msvc-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+      - name: Check both installers and upgrade a profile
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          $expected = "*_$($env:BUILD_VERSION)_x64-setup.exe"
+          $found = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/candidate" -File -Recurse -Filter $expected)
+          if ($found.Count -ne 1) { throw "Expected one $expected" }
+          ./.github/scripts/test-update-from-release.ps1 -Installer $found[0].FullName -Repository $env:GITHUB_REPOSITORY -RequireSigned
+
   server:
     name: server (${{ matrix.arch }})
     needs: plan
@@ -403,7 +430,7 @@ jobs:
 
   publish:
     name: verify and publish
-    needs: [plan, bundle, server, macos]
+    needs: [plan, bundle, server, macos, windows-upgrade]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:

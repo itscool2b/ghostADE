@@ -240,6 +240,19 @@ test("the Linux packages are installed on a fresh Linux before anybody gets them
   assert.match(read(".cargo/config.toml"), /-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF/u);
 });
 
+test("Publish checks the signed Windows upgrade away from the signing runner", () => {
+  const workflow = read(".github/workflows/publish.yml");
+  const job = workflow.split("\n  windows-upgrade:\n")[1].split("\n  server:\n")[0];
+  assert.ok(job.includes("needs: [plan, bundle]"));
+  assert.ok(job.includes("contents: read"));
+  assert.match(job, /publish-x86_64-pc-windows-msvc-\$\{\{ github\.sha \}\}/u);
+  assert.match(job, /test-update-from-release\.ps1 .* -RequireSigned/u);
+  assert.doesNotMatch(job, /secrets\.|id-token|contents: write/u);
+  const script = read(".github/scripts/test-update-from-release.ps1");
+  const signature = script.indexOf("Get-AuthenticodeSignature");
+  assert.ok(signature > 0 && signature < script.indexOf("Start-Process"));
+});
+
 test("Publish tests, signs and uploads both standalone server architectures", () => {
   const publish = read(".github/workflows/publish.yml");
   const [server, rest] = publish.split("\n  server:\n")[1].split("\n  macos:\n");
@@ -256,7 +269,7 @@ test("Publish tests, signs and uploads both standalone server architectures", ()
     build > 0 && pack > build && test > pack && secrets > test && sign > secrets && upload > sign,
   );
   assert.ok(server.includes("path: target/server/ghost-serve_*.tar.gz*"));
-  assert.ok(rest.includes("needs: [plan, bundle, server, macos]"));
+  assert.ok(rest.includes("needs: [plan, bundle, server, macos, windows-upgrade]"));
   assert.ok(rest.includes("apps/web/public/server-release.txt"));
   assert.match(rest, /ghost-release -- verify.*?gh release create/su);
 });
@@ -278,7 +291,7 @@ test("only the main Mac release job can request Apple credentials and attest not
   const verify = mac.indexOf("bash .github/scripts/verify-macos.sh");
   assert.ok(compile > 0 && credential > compile && bundle > credential);
   assert.ok(verify > bundle && mac.indexOf("*upload") > verify);
-  assert.match(after, /needs: \[plan, bundle, server, macos\]/u);
+  assert.match(after, /needs: \[plan, bundle, server, macos, windows-upgrade\]/u);
   assert.match(after, /RELEASE_MACOS_NOTARIZED: "true"/u);
 });
 
