@@ -19,6 +19,7 @@ mod mcp;
 pub(crate) mod once;
 mod place;
 pub mod preview;
+pub mod resources;
 pub mod rules;
 mod ship;
 pub(crate) mod within;

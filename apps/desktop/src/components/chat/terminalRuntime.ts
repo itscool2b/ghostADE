@@ -77,28 +77,50 @@ function xtermRuntime(
   let disposed = false;
   let wantsFocus = false;
 
-  const open = async () => {
+  const open = async (background = false) => {
     const modules = await loadXterm("shell");
     if (disposed) return;
     // xterm measures its cells as it opens; a tab that left the page meanwhile opens on its next
     // attach instead.
-    if (!host.isConnected) {
+    if (!host.isConnected && !background) {
       opening = null;
       return;
     }
-    const opened = createXterm(modules, host, {
-      inputLabel: `${label} input`,
-      keys: (event) => shellKeys(event, () => opened.term.hasSelection()),
-      variant: "shell",
-    });
-    view = opened;
-    opened.follow();
-    connection = connect(opened);
-    if (wantsFocus && host.isConnected) opened.term.focus();
-    wantsFocus = false;
+    // A Run requested for another chat uses xterm's initial size. The panel fits it
+    // to the real tab when the person opens the chat.
+    const temporary = !host.isConnected;
+    if (temporary) {
+      host.hidden = true;
+      document.body.append(host);
+    }
+    try {
+      const opened = createXterm(modules, host, {
+        inputLabel: `${label} input`,
+        keys: (event) => shellKeys(event, () => opened.term.hasSelection()),
+        variant: "shell",
+      });
+      view = opened;
+      opened.follow();
+      connection = connect(opened);
+      if (wantsFocus && host.isConnected) opened.term.focus();
+      wantsFocus = false;
+    } finally {
+      if (temporary) {
+        host.remove();
+        host.hidden = false;
+      }
+    }
   };
 
   return {
+    async startDetached() {
+      if (disposed) return;
+      if (opening) await opening;
+      if (!disposed && !opening) {
+        opening = open(true);
+        await opening;
+      }
+    },
     attach(container) {
       if (disposed) return;
       if (host.parentElement !== container) container.appendChild(host);

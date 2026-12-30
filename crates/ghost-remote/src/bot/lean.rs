@@ -341,6 +341,10 @@ async fn run_tool(
         "queue" => super::control::queue(backend, args).await,
         "history" => super::history::run(backend, args, rights).await,
         "ship" => super::ship::run(backend, args, rights, later).await,
+        "run" => super::resources::run(backend, args).await,
+        "set" if args.get("folder").is_some() || args.get("project").is_some() => {
+            super::resources::move_to(backend, args).await
+        }
         "set" => set(backend, arguments(args)?, rights).await,
         "look" => look(backend, arguments(args)?).await,
         "changes" => {
@@ -376,6 +380,13 @@ async fn run_tool(
                     }
                 }
             }
+        }
+        "memory"
+            if ["note", "list", "description", "revision"]
+                .iter()
+                .any(|key| args.get(key).is_some()) =>
+        {
+            super::resources::notes(backend, args).await
         }
         "memory" => {
             let args: Memory = arguments(args)?;

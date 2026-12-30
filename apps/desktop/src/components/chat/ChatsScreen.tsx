@@ -28,6 +28,7 @@ import {
   updateNotices,
   workingChats,
 } from "../../lib/agentUpdates";
+import { followRunRequests } from "../../lib/botRun";
 import { MADE_MS } from "../../lib/chat/ahead";
 import { type AppSnapshot, type AppStore, NewChatDraft } from "../../lib/chat/appStore";
 import {
@@ -703,6 +704,10 @@ export function ChatsScreen({
   // A fresh New chat selects the default agent once detection says it can run here; a choice the
   // person made (the dock, a click) is never replaced.
   const profileId = info.profile?.id ?? "local";
+  useEffect(() => {
+    if (!terminals || !transport.run || !inTauri()) return;
+    return followRunRequests(terminals, transport.run, profileId);
+  }, [terminals, transport.run, profileId]);
   const preselected = useRef(new WeakSet<NewChatDraft>());
   const recentAgent = snapshot.chats?.[0]?.agent_id ?? null;
   const listsRead = snapshot.chats !== null || snapshot.chatsError !== null;
