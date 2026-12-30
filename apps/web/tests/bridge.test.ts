@@ -199,7 +199,10 @@ test("every way a connection stands has a word", () => {
   assert.equal(link({ phase: { name: "away" }, held: "paused" }), "paused");
   assert.equal(link({ phase: READY, held: null, ...chats([]) }), "ready");
   for (const why of ["incomplete", "spent", "version", "elsewhere", "removed", "refused"])
-    assert.equal(link({ phase: { name: "ended", reason: "words", why }, host: null }), `ended ${why}`);
+    assert.equal(
+      link({ phase: { name: "ended", reason: "words", why }, host: null }),
+      `ended ${why}`,
+    );
   assert.equal(said.at(-1)?.host, null);
   assert.equal(link({ phase: { name: "empty" } }), "empty");
 });

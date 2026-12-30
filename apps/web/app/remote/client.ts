@@ -96,7 +96,14 @@ export interface Overview {
 }
 
 /** Why a pairing is over, in a word: for Ghost's window, which says it in its own (bridge.ts). */
-export type Why = "incomplete" | "spent" | "version" | "elsewhere" | "removed" | "refused" | "other";
+export type Why =
+  | "incomplete"
+  | "spent"
+  | "version"
+  | "elsewhere"
+  | "removed"
+  | "refused"
+  | "other";
 
 export type Phase =
   /** Nothing is paired and no pairing link was opened. */
@@ -646,10 +653,7 @@ export class RemoteClient {
     const credential = this.#credential;
     if (reason === "busy") return;
     if (reason === "version") {
-      this.#end(
-        "version",
-        "This page and the Ghost on that computer do not match. Update Ghost.",
-      );
+      this.#end("version", "This page and the Ghost on that computer do not match. Update Ghost.");
       return;
     }
     if (credential?.kind === "device" && reason === "elsewhere") {

@@ -370,7 +370,10 @@ function Themed({
   const inside = state.chat !== null || state.opening !== null;
   // In Ghost's own window the page wears that window's look, whatever its computer has on.
   const around = useSyncExternalStore(onWindowLook, windowLook, () => null);
-  useLook(around ? { appearance: around } : wornLook(state), inside ? `chat ${state.phase.name}` : state.phase.name);
+  useLook(
+    around ? { appearance: around } : wornLook(state),
+    inside ? `chat ${state.phase.name}` : state.phase.name,
+  );
   return children;
 }
 
@@ -637,6 +640,7 @@ function ListScreen({
     return () => clearInterval(timer);
   }, []);
   const overview = state.overview;
+  const name = state.host?.name || overview?.host_name || "Your computer";
   const matches = useMemo(() => {
     if (!overview) return [];
     const names = new Map(overview.projects.map((project) => [project.id, project.name]));
@@ -696,23 +700,19 @@ function ListScreen({
   };
   return (
     <div className="remote-screen remote-list-screen" data-back={cameBack ? "" : undefined}>
-      <header className="remote-bar">
-        {/* In Ghost's window the way to the site and what a browser does with its pairings are not
-            this page's to offer: the window has both. */}
-        {inGhost() ? (
-          <span className="remote-mark">
-            <LinkGhost state={state} />
-          </span>
-        ) : (
+      {/* In Ghost's window that window heads the page, with the computer's name, how it stands, and
+          what becomes of its pairing. */}
+      {inGhost() ? (
+        <h1 className="sr-only">{name}</h1>
+      ) : (
+        <header className="remote-bar">
           <a className="remote-mark" href="/" aria-label="Ghost">
             <LinkGhost state={state} />
           </a>
-        )}
-        <div className="remote-bar-title">
-          <h1>{state.host?.name || overview?.host_name || "Your computer"}</h1>
-          <LinkState state={state} />
-        </div>
-        {inGhost() ? null : (
+          <div className="remote-bar-title">
+            <h1>{name}</h1>
+            <LinkState state={state} />
+          </div>
           <button
             type="button"
             className="remote-icon"
@@ -722,8 +722,8 @@ function ListScreen({
           >
             <Dots />
           </button>
-        )}
-      </header>
+        </header>
+      )}
       {menu ? <HostMenu client={client} state={state} onClose={() => setMenu(false)} /> : null}
       <div className="remote-list">
         {overview && overview.chats.length > 5 && (

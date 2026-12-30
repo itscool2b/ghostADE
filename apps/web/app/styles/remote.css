@@ -41,8 +41,11 @@ html:has(.remote) {
   color-scheme: var(--g-color-scheme);
 }
 
-/* The chat sits on the pane's layer, a step off the window, as on the desktop. */
-html:has(.remote-chat-screen) {
+/*
+ * The chat sits on the pane's layer, a step off the window, as on the desktop. In the window of a
+ * Ghost on another computer (bridge.ts) the whole page is what such a pane holds.
+ */
+html:is(:has(.remote-chat-screen), [data-around="ghost"]) {
   --remote-ground: var(--g-glass-layer);
 }
 
@@ -560,8 +563,8 @@ body:has(.remote) {
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--g-window) 1%, transparent),
-    var(--g-window) 40%
+    color-mix(in srgb, var(--remote-ground) 1%, transparent),
+    var(--remote-ground) 40%
   );
   pointer-events: none;
 }
@@ -574,7 +577,7 @@ body:has(.remote) {
 
 /* It stands over the list, so it is solid while it cannot act as well. */
 .remote .remote-new:disabled {
-  background-color: color-mix(in srgb, var(--g-fg-1) 10%, var(--g-window));
+  background-color: color-mix(in srgb, var(--g-fg-1) 10%, var(--remote-ground));
 }
 
 /* Search is a grey fill at rest and a field with its hairline once it is typed in, as on a computer. */
