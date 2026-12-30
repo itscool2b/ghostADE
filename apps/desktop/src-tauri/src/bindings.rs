@@ -53,6 +53,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<ghost_protocol::memory::ProjectMemoryChanged>()
         // The payload of `auracode-coordinator-changed` (coordinator_commands::COORDINATOR_CHANGED).
         .typ::<ghost_protocol::coordinator::CoordinatorChanged>()
+        // The payload of `ghost-rules-changed` (rules::RULES_CHANGED).
+        .typ::<ghost_protocol::rules::RulesChanged>()
         // The payload of `auracode-remote-changed` (remote::REMOTE_CHANGED).
         .typ::<ghost_protocol::remote::RemoteStatus>()
         // The payload of `ghost-account-changed` (ghost_account::ACCOUNT_CHANGED).
@@ -177,6 +179,12 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::instructions_commands::instructions_apply,
             crate::instructions_commands::instructions_include_in_worktrees,
             crate::instructions_commands::instructions_commit,
+            crate::rules::rules_view,
+            crate::rules::rules_look,
+            crate::rules::rules_stop,
+            crate::rules::rules_choose,
+            crate::rules::rules_change,
+            crate::rules::rules_forget,
             commands::start_demo_stream,
             commands::cancel_demo_stream,
             commands::window_ready,
