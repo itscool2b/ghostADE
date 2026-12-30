@@ -1456,13 +1456,29 @@ impl Backend for AppBackend {
                         .chat_changes(&chat_id, None)
                         .await
                         .map_err(|error| failed(error.into()))?;
+                    let masker = if self.links {
+                        Some(
+                            sessions
+                                .chat_masker(&chat_id)
+                                .await
+                                .map_err(|error| failed(error.into()))?,
+                        )
+                    } else {
+                        None
+                    };
+                    let show = |text: &str| {
+                        masker
+                            .as_ref()
+                            .and_then(|m| m.mask_for_reader(text))
+                            .unwrap_or_else(|| text.to_owned())
+                    };
                     Ok(Outcome::Changes {
                         files: changes
                             .files
                             .iter()
-                            .map(|file| (file.path.clone(), change_word(file.kind).to_owned()))
+                            .map(|file| (show(&file.path), change_word(file.kind).to_owned()))
                             .collect(),
-                        unavailable: changes.unavailable_reason,
+                        unavailable: changes.unavailable_reason.as_deref().map(show),
                     })
                 }
                 Action::Diff { chat_id, path } => {
@@ -1481,10 +1497,20 @@ impl Backend for AppBackend {
                             "The last turn did not change that file. List the changes for its files.",
                         ));
                     }
-                    let diff = sessions
-                        .chat_change_diff(&chat_id, &checkpoint.id, &path)
-                        .await
-                        .map_err(|error| failed(error.into()))?;
+                    let diff = if self.links {
+                        let masker = sessions
+                            .chat_masker(&chat_id)
+                            .await
+                            .map_err(|error| failed(error.into()))?;
+                        sessions
+                            .chat_change_diff_for_reader(&chat_id, &checkpoint.id, &path, &masker)
+                            .await
+                    } else {
+                        sessions
+                            .chat_change_diff(&chat_id, &checkpoint.id, &path)
+                            .await
+                    }
+                    .map_err(|error| failed(error.into()))?;
                     Ok(Outcome::Diff {
                         before: diff.before,
                         after: diff.after,
@@ -1493,10 +1519,12 @@ impl Backend for AppBackend {
                     })
                 }
                 Action::ReadMemory { project_id } => {
-                    let memory = sessions
-                        .read_project_memory(&project_id)
-                        .await
-                        .map_err(|error| failed(error.into()))?;
+                    let memory = if self.links {
+                        sessions.bot_read_project_memory(&project_id).await
+                    } else {
+                        sessions.read_project_memory(&project_id).await
+                    }
+                    .map_err(|error| failed(error.into()))?;
                     Ok(Outcome::Memory {
                         markdown: memory.markdown,
                         revision: memory.revision,

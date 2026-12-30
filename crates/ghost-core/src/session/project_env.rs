@@ -570,6 +570,7 @@ impl SessionManager {
             .ok_or_else(|| SessionError::Organization("This project is no longer here.".into()))?;
         hiding
             .masker
+            .filter(|masker| !masker.is_blind())
             .ok_or_else(|| SessionError::AgentUnavailable(NOT_SAFE.into()))
     }
 
@@ -596,7 +597,11 @@ impl SessionManager {
         let given = self
             .ask(chat_id, |reply| ChatMsg::Bots(BotMsg::Masker { reply }))
             .await?;
-        Ok(now.keeping(&given))
+        let merged = now.keeping(&given);
+        if merged.is_blind() {
+            return Err(SessionError::AgentUnavailable(NOT_SAFE.into()));
+        }
+        Ok(merged)
     }
 
     /// A chat's variables for one command of the agent terminal: read at each command, so it

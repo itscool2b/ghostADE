@@ -95,6 +95,39 @@ impl SessionManager {
             .map_err(checkpoint_error)
     }
 
+    /// Reading changed files for another agent uses the same checkpoint and path checks
+    /// as the window, but redacts project values before shortening either side.
+    pub async fn chat_change_diff_for_reader(
+        &self,
+        chat_id: &str,
+        checkpoint_id: &str,
+        path: &str,
+        masker: &crate::project_env::Masker,
+    ) -> Result<ChangeDiff, SessionError> {
+        if masker.is_blind() {
+            return Err(SessionError::Organization(
+                "Could not hide project secrets.".into(),
+            ));
+        }
+        let (chat, _) = self
+            .deps()
+            .store
+            .checkpoint_context(chat_id, None)
+            .await
+            .map_err(|error| storage_error(&error))?;
+        self.checkpoint_service()?
+            .diff_masked(
+                chat_id,
+                folder_id(&chat)?,
+                &chat.folder,
+                checkpoint_id,
+                path,
+                Some(masker),
+            )
+            .await
+            .map_err(checkpoint_error)
+    }
+
     pub async fn checkpoint_revert_preview(
         &self,
         chat_id: &str,

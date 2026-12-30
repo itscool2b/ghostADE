@@ -325,3 +325,127 @@ async fn cancelling_pre_dispatch_snapshot_keeps_live_generations_memory_tools() 
     rig.manager.force_stop(&chat.id).await.unwrap();
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
+
+#[tokio::test]
+async fn bot_memory_masks_short_secrets_and_refuses_to_overwrite_them() {
+    use crate::project_env::{MemoryVault, ProjectEnv};
+    use ghost_protocol::{memory::SaveMemoryNote, project_env::ProjectEnvInput};
+
+    let (driver, _) = ScriptedDriver::new(vec![ready_step("memory-reader"), Step::Hang]);
+    let rig = rig(vec![driver], WriterConfig::STANDARD, Knobs::STANDARD);
+    let manager = &rig.manager;
+    let chat = manager.create_chat("mock", &rig.folder).await.unwrap();
+    status(&rig, &chat.id, SessionStatus::Ready).await;
+    let project = project_for(&rig, &chat.id).await;
+    let vault: Arc<dyn crate::agent_accounts::TokenVault> = Arc::new(MemoryVault::default());
+    manager.set_project_env_keys(Some(Arc::new(ProjectEnv::open(
+        &rig.profile.dir,
+        Ok(vault),
+    ))));
+    manager
+        .set_project_env(
+            &project,
+            vec![ProjectEnvInput {
+                name: "PRIVATE_WORD".into(),
+                value: "orchid".into(),
+                secret: true,
+            }],
+        )
+        .await
+        .unwrap();
+    let brief = manager
+        .save_project_memory(SaveProjectMemory {
+            project_id: project.clone(),
+            expected_revision: None,
+            markdown: "Use orchid".into(),
+            reason: "Initial brief".into(),
+        })
+        .await
+        .unwrap();
+    let note = manager
+        .save_memory_note(SaveMemoryNote {
+            project_id: project.clone(),
+            expected_revision: None,
+            name: "orchid".into(),
+            description: "Use orchid".into(),
+            markdown: "Read orchid".into(),
+            reason: "Initial note".into(),
+        })
+        .await
+        .unwrap();
+    let visible = manager.bot_read_project_memory(&project).await.unwrap();
+    assert_eq!(visible.markdown, "Use <SECRET>");
+    assert_eq!(visible.notes[0].name, "<SECRET>");
+    assert_eq!(visible.notes[0].description, "Use <SECRET>");
+    let read = manager
+        .bot_read_memory_note(&project, &note.name)
+        .await
+        .unwrap();
+    assert_eq!(read.markdown, "Read <SECRET>");
+    assert_eq!(read.revision, note.revision);
+    assert_eq!(visible.revision, brief.revision);
+    for replacement in ["Use <SECRET>", "Plain replacement"] {
+        assert!(
+            manager
+                .bot_save_project_memory(SaveProjectMemory {
+                    project_id: project.clone(),
+                    expected_revision: visible.revision.clone(),
+                    markdown: replacement.into(),
+                    reason: "Bot edit".into(),
+                })
+                .await
+                .is_err()
+        );
+        assert!(
+            manager
+                .bot_save_memory_note(SaveMemoryNote {
+                    project_id: project.clone(),
+                    expected_revision: Some(read.revision.clone()),
+                    name: note.name.clone(),
+                    description: "Edited".into(),
+                    markdown: replacement.into(),
+                    reason: "Bot edit".into(),
+                })
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(
+        manager
+            .read_project_memory(&project)
+            .await
+            .unwrap()
+            .markdown,
+        brief.markdown
+    );
+    assert_eq!(
+        manager
+            .read_memory_note(&project, &note.name)
+            .await
+            .unwrap(),
+        note
+    );
+    let mut safe = SaveMemoryNote {
+        project_id: project.clone(),
+        expected_revision: None,
+        name: "testing".into(),
+        description: "Testing guidance".into(),
+        markdown: "Run tests".into(),
+        reason: "Bot edit".into(),
+    };
+    let created = manager.bot_save_memory_note(safe.clone()).await.unwrap();
+    safe.expected_revision = Some(created.revision);
+    safe.markdown = "Run all tests".into();
+    manager.bot_save_memory_note(safe.clone()).await.unwrap();
+    safe.markdown = "Changed again".into();
+    assert!(manager.bot_save_memory_note(safe).await.is_err());
+    manager.set_project_env_keys(None);
+    assert!(manager.bot_read_project_memory(&project).await.is_err());
+    assert!(
+        manager
+            .bot_read_memory_note(&project, "testing")
+            .await
+            .is_err()
+    );
+    manager.shutdown_all(Duration::from_secs(5)).await;
+}

@@ -367,14 +367,9 @@ impl SessionManager {
             .map_err(|e| storage_error(&e))?;
         // The log redactor alone ignores shorter values. Project masking covers them and
         // shared folders, and refuses unreadable values before a reader receives anything.
-        let masker = self
-            .chat_masker(&ask.about)
-            .await
-            .ok()
-            .filter(|masker| !masker.is_blind())
-            .ok_or_else(|| {
-                refuse("Ghost couldn't hide this project's saved secrets. Nothing was sent.")
-            })?;
+        let masker = self.chat_masker(&ask.about).await.map_err(|_| {
+            refuse("Ghost couldn't hide this project's saved secrets. Nothing was sent.")
+        })?;
         let clean = |text: &str| {
             let masked = masker.mask_for_reader(text);
             self.deps()
@@ -531,11 +526,6 @@ impl SessionManager {
         turn: &ToldTurn,
         masker: &crate::project_env::Masker,
     ) -> Facts {
-        let safe = |text: Option<String>| {
-            let text = text.unwrap_or_default();
-            let masked = masker.mask_for_reader(&text);
-            clip(masked.as_deref().unwrap_or(&text), 4096)
-        };
         let mut facts = Facts {
             agent: self.agent_name(&turn.agent_id),
             said: turn.answer().unwrap_or_default().into(),
@@ -588,14 +578,14 @@ impl SessionManager {
                     break;
                 }
                 if let Ok(diff) = self
-                    .chat_change_diff(about, &checkpoint.id, &file.path)
+                    .chat_change_diff_for_reader(about, &checkpoint.id, &file.path, masker)
                     .await
                 {
                     facts.diff.push_str(&format!(
                         "{}\nBefore:\n{}\nAfter:\n{}\n",
                         file.path,
-                        safe(diff.before),
-                        safe(diff.after)
+                        clip(&diff.before.unwrap_or_default(), 4096),
+                        clip(&diff.after.unwrap_or_default(), 4096)
                     ));
                 }
             }

@@ -5,7 +5,53 @@ use ghost_protocol::memory::*;
 fn failed(error: impl std::fmt::Display) -> SessionError {
     SessionError::OptionInvalid(error.to_string())
 }
+fn hide(masker: &crate::project_env::Masker, text: &mut String) {
+    if let Some(safe) = masker.mask_for_reader(text) {
+        *text = safe;
+    }
+}
+
+/// A model only sees placeholders for protected values. It cannot safely change or
+/// replace a document containing them. The owner can still edit the original locally.
+fn may_replace(masker: &crate::project_env::Masker, text: &[&str]) -> Result<(), SessionError> {
+    if text
+        .iter()
+        .any(|s| s.contains("<SECRET>") || masker.mask_for_reader(s).is_some())
+    {
+        return Err(failed(
+            "This memory contains protected text. Edit it in Ghost.",
+        ));
+    }
+    Ok(())
+}
 impl SessionManager {
+    pub async fn bot_read_project_memory(
+        &self,
+        project: &str,
+    ) -> Result<ProjectMemory, SessionError> {
+        let mut memory = self.read_project_memory(project).await?;
+        let masker = self.project_masker(project).await?;
+        hide(&masker, &mut memory.markdown);
+        for note in &mut memory.notes {
+            hide(&masker, &mut note.name);
+            hide(&masker, &mut note.description);
+        }
+        Ok(memory)
+    }
+
+    pub async fn bot_read_memory_note(
+        &self,
+        project: &str,
+        name: &str,
+    ) -> Result<MemoryNote, SessionError> {
+        let mut note = self.read_memory_note(project, name).await?;
+        let masker = self.project_masker(project).await?;
+        hide(&masker, &mut note.name);
+        hide(&masker, &mut note.description);
+        hide(&masker, &mut note.markdown);
+        Ok(note)
+    }
+
     pub async fn read_project_memory(
         &self,
         project_id: &str,
@@ -186,6 +232,19 @@ impl SessionManager {
         &self,
         input: SaveMemoryNote,
     ) -> Result<MemoryNote, SessionError> {
+        let masker = self.project_masker(&input.project_id).await?;
+        may_replace(&masker, &[&input.name, &input.description, &input.markdown])?;
+        if input.expected_revision.is_some() {
+            let current = self
+                .read_memory_note(&input.project_id, &input.name)
+                .await?;
+            may_replace(
+                &masker,
+                &[&current.name, &current.description, &current.markdown],
+            )?;
+        }
+        // Keep the caller's original expected_revision. The writer will reject any
+        // change since that revision, including one between this read and the save.
         if !self.agent_memory_writes() {
             return Err(failed(
                 "The owner has turned off edits to project memory. Tell them what you would have saved.",
@@ -249,6 +308,12 @@ impl SessionManager {
         &self,
         input: SaveProjectMemory,
     ) -> Result<ProjectMemory, SessionError> {
+        let current = self.read_project_memory(&input.project_id).await?;
+        let masker = self.project_masker(&input.project_id).await?;
+        may_replace(&masker, &[&current.markdown, &input.markdown])?;
+        if !self.agent_memory_writes() {
+            return Err(failed("The owner turned off edits to project memory."));
+        }
         match self
             .deps()
             .store
