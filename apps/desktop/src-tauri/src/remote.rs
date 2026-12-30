@@ -1630,6 +1630,35 @@ impl Backend for AppBackend {
         })
     }
 
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: ghost_remote::bot::control::Operation,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sender = sender
+                .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::control(&sessions, chat, op, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::find_code(&sessions, project, query)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
     fn send_from<'a>(
         &'a self,
         chat_id: &'a str,

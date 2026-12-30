@@ -508,6 +508,40 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BoxFuture<'_, crate::bot::Caller> {
         Box::pin(async { crate::bot::Caller::Unknown })
     }
+    /// A linked bot's command. Only its fence supplies a sender, never a tool argument.
+    fn bot_control<'a>(
+        &'a self,
+        _chat: &'a str,
+        _op: crate::bot::control::Operation,
+        _sender: Option<&'a PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot perform that chat operation.",
+            ))
+        })
+    }
+    fn find_code<'a>(
+        &'a self,
+        _project: &'a str,
+        _query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot search code.",
+            ))
+        })
+    }
+    fn stop_own(&self) -> BoxFuture<'_, Result<Vec<String>, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "Stopping work requires a bot link.",
+            ))
+        })
+    }
     fn command_open(&self, _folder: Option<String>) -> Result<(), BackendError> {
         Err(BackendError::new(
             "unavailable",
