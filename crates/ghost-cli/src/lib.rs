@@ -225,12 +225,12 @@ async fn run_headless(invocation: &Invocation, out: &Out) -> Result<Outcome, Cli
     .await;
     let headless = match started {
         Ok(headless) => headless,
-        Err(CliError::Core(error @ CoreError::ProfileInUse { .. })) => {
+        Err(error @ CoreError::ProfileInUse { .. }) => {
             return Err(CliError::Message(format!(
                 "{error}\nghost-cli refuses to share a profile. Run it without --data-dir to use a temporary one."
             )));
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     if let Some(notice) = headless::sweep_notice(&headless.sweep) {
         out.line(notice);

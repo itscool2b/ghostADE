@@ -11,7 +11,6 @@ mod setup {
     use std::path::Path;
     use std::process::Command;
 
-    use ghost_cli::CliError;
     use ghost_cli::agents;
     use ghost_cli::headless::{EnvChoice, Headless, HeadlessConfig, Roots};
     use ghost_cli::out::Out;
@@ -124,7 +123,7 @@ mod setup {
         .await
         .expect_err("refused");
         assert!(
-            matches!(&refused, CliError::Core(CoreError::ProfileInUse { .. })),
+            matches!(&refused, CoreError::ProfileInUse { .. }),
             "{refused:?}"
         );
         assert!(
