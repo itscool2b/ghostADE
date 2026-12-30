@@ -6,7 +6,10 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "brief": { "type": "boolean", "description": "Daily summary of followed chats." }
+        "brief": {
+          "type": "boolean",
+          "description": "Daily summary of followed chats."
+        }
       },
       "additionalProperties": false
     },
@@ -54,18 +57,15 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "The chat's id."
+          "type": "string"
         },
         "turns": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 10,
-          "description": "How many of the latest turns. Default 1."
+          "maximum": 10
         },
         "full": {
-          "type": "boolean",
-          "description": "Longer excerpts."
+          "type": "boolean"
         }
       },
       "required": ["chat"],
@@ -78,13 +78,13 @@
   {
     "name": "task",
     "since": 4,
-    "description": "Hand off a whole goal. Ghost uses a new branch when possible, then reviews. Without any project it creates an empty folder.",
+    "description": "Start work on a branch or in an empty folder. Use a goal or saved prompt.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "goal": {
           "type": "string",
-          "description": "What to do, as you would tell a colleague: the outcome wanted, and anything the person said that matters."
+          "description": "The requested outcome."
         },
         "project": {
           "type": "string",
@@ -95,30 +95,40 @@
           "description": "An agent id from projects. Without one: the project's usual agent."
         },
         "review": {
-          "type": "boolean",
-          "description": "A second agent reviews the work when it is done. Default true."
+          "type": "boolean"
         },
         "wait": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 200,
-          "description": "Seconds to wait for the work. Default 0: Ghost tells you."
+          "maximum": 200
         },
         "when": {
           "type": "string",
           "enum": ["now", "tonight"],
           "since": 6,
-          "description": "tonight: queue it to start between 1 and 6 in the morning on the computer's clock, on capacity the person is not using; three a night, one at a time."
+          "description": "Tonight runs between 1 and 6 am on this computer."
         },
         "cancel": {
           "type": "string",
-          "since": 6,
-          "description": "A queued task's id (q...): take it off the queue. No goal needed."
+          "since": 6
         },
         "once": {
           "type": "string",
           "maxLength": 64,
-          "description": "Retry key for this call, kept a day."
+          "description": "Stable retry id, valid for one day."
+        },
+        "no_folder": {
+          "type": "boolean"
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Saved prompt name. Fill blanks with values."
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -130,21 +140,18 @@
   },
   {
     "name": "send",
-    "description": "Send text to chat, or start in folder. Agents can edit files and run commands. Call wait if unfinished.",
+    "description": "Message a chat or start one in folder. now steers. Attach base64 files up to 1 MiB total.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "An existing chat's id."
+          "type": "string"
         },
         "folder": {
-          "type": "string",
-          "description": "Instead of chat: a folder id from projects, to start a new chat there."
+          "type": "string"
         },
         "agent": {
-          "type": "string",
-          "description": "With folder: an agent id. Default: the project's agent."
+          "type": "string"
         },
         "text": {
           "type": "string",
@@ -153,33 +160,47 @@
         "wait": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 200,
-          "description": "Seconds to wait for the result, within your own tool timeout. Default 45; 0 returns at once."
+          "maximum": 200
         },
         "model": {
           "type": "string",
-          "description": "A model value from set, for this chat from now on.",
           "full": true
         },
         "thinking": {
           "type": "string",
-          "description": "A thinking level from set.",
           "full": true
         },
         "access": {
           "type": "string",
           "enum": ["ask", "auto_edit", "full_auto"],
-          "description": "What the agent may do without asking: nothing, edit files, or everything.",
           "full": true
         },
         "now": {
           "type": "boolean",
-          "description": "Steer a running turn without stopping it."
+          "description": "Steer mid-turn without stopping."
         },
         "once": {
           "type": "string",
-          "maxLength": 64,
-          "description": "Retry key for this call, kept a day."
+          "maxLength": 64
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "base64": {
+                "type": "string"
+              }
+            },
+            "required": ["name", "type", "base64"],
+            "additionalProperties": false
+          }
         }
       },
       "required": ["text"],
@@ -192,7 +213,7 @@
   },
   {
     "name": "wait",
-    "description": "Wait until a chat's agent finishes its turn or asks for something, then return the result. If the turn is not done in time, call it again.",
+    "description": "Wait for a turn or question.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -202,8 +223,7 @@
         "seconds": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 200,
-          "description": "Default 45."
+          "maximum": 200
         }
       },
       "required": ["chat"],
@@ -215,7 +235,7 @@
   },
   {
     "name": "answer",
-    "description": "Reply to a request. Use option for permission, text for a question or an assistant code, neither to decline.",
+    "description": "Use option for permission, text for questions. Neither declines.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -223,16 +243,13 @@
           "type": "string"
         },
         "request": {
-          "type": "string",
-          "description": "The request's id."
+          "type": "string"
         },
         "option": {
-          "type": "string",
-          "description": "One of the request's option ids."
+          "type": "string"
         },
         "text": {
-          "type": "string",
-          "description": "The answer in words, or a choice word for word. Several questions: one line each."
+          "type": "string"
         },
         "wait": {
           "type": "integer",
@@ -274,7 +291,7 @@
   {
     "name": "ask",
     "since": 7,
-    "description": "Ask about this chat in isolation. No tools or edits. Give agent to choose model or thinking.",
+    "description": "Ask about a chat without changing it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -295,8 +312,7 @@
         },
         "once": {
           "type": "string",
-          "maxLength": 64,
-          "description": "Retry key for this call, kept a day."
+          "maxLength": 64
         }
       },
       "required": ["chat", "question"],
@@ -387,9 +403,123 @@
     }
   },
   {
+    "name": "usage",
+    "since": 7,
+    "full": false,
+    "description": "Account limits for this chat's agent.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "usage",
+    "since": 7,
+    "full": true,
+    "description": "Agent limits. Switch using the account id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "switch": {
+          "type": "string"
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "checks",
+    "since": 7,
+    "full": false,
+    "description": "Check results.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "checks",
+    "since": 7,
+    "full": true,
+    "description": "View or start project checks. Use fix with a failed run.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["list", "run", "fix"]
+        },
+        "run": {
+          "type": "string"
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "plan",
+    "since": 7,
+    "description": "Read or answer a plan.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["read", "changes", "decline", "accept"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
     "name": "set",
     "full": true,
-    "description": "Change a chat. With only chat, list the models, thinking levels and access levels it offers.",
+    "description": "Change chat options. Give project and folder together to move it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -418,20 +548,23 @@
           "type": "boolean"
         },
         "start": {
-          "type": "boolean",
-          "description": "Start a stopped chat's agent."
+          "type": "boolean"
         },
         "pinned": {
           "type": "boolean"
         },
         "speed": {
-          "type": "string",
-          "description": "A listed speed. Faster modes can cost extra."
+          "type": "string"
         },
         "snooze": {
           "type": "integer",
-          "minimum": 0,
-          "description": "Minutes aside. 0 brings it back."
+          "minimum": 0
+        },
+        "project": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -467,7 +600,7 @@
     "name": "look",
     "full": true,
     "since": 5,
-    "description": "A picture of what a chat's browser tab (with of device, its emulator) shows now: the work as the person would see it.",
+    "description": "View a chat browser or emulator. Open only a relative path on its Run server.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -477,6 +610,19 @@
         "of": {
           "type": "string",
           "enum": ["browser", "device"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["open", "click", "type", "press", "scroll", "tap"]
+        },
+        "value": {
+          "type": "string"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
         }
       },
       "required": ["chat"],
@@ -489,7 +635,7 @@
   {
     "name": "memory",
     "full": true,
-    "description": "Read a project's memory, the notes each of its chats starts with. With markdown, replace all of it (4 KiB at most).",
+    "description": "Read or update project memory. For a new note use revision new.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -498,6 +644,18 @@
           "description": "A project id from projects."
         },
         "markdown": {
+          "type": "string"
+        },
+        "list": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "revision": {
           "type": "string"
         }
       },
@@ -517,8 +675,7 @@
       "type": "object",
       "properties": {
         "path": {
-          "type": "string",
-          "description": "The folder's full path."
+          "type": "string"
         },
         "name": {
           "type": "string"
@@ -555,6 +712,106 @@
         }
       },
       "required": ["chat", "turn", "action"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "run",
+    "since": 7,
+    "full": true,
+    "description": "Manage a project's saved Run command.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["status", "start", "stop"]
+        }
+      },
+      "required": ["chat"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "factory",
+    "since": 7,
+    "full": true,
+    "description": "Work with the project's Software Factory.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["board", "goal", "pause", "resume"]
+        },
+        "goal": {
+          "type": "string"
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["project", "action"],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "automation",
+    "since": 7,
+    "full": true,
+    "description": "Manage scheduled project work. Use minutes or local HH:MM.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["list", "make", "pause", "run"]
+        },
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 10080
+        },
+        "time": {
+          "type": "string"
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": ["project", "action"],
       "additionalProperties": false
     },
     "annotations": {

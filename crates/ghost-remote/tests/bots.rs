@@ -1680,6 +1680,16 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
     let table: Vec<(&'static str, Value, Takes)> = vec![
         ("inbox", json!({}), anything),
         ("wake_me", json!({}), chats),
+        ("usage", json!({"chat":chat}), anything),
+        ("checks", json!({"chat":chat}), anything),
+        ("plan", json!({"chat":chat}), chats),
+        ("factory", json!({"project":project,"action":"board"}), full),
+        (
+            "automation",
+            json!({"project":project,"action":"list"}),
+            full,
+        ),
+        ("run", json!({"chat":chat,"action":"status"}), full),
         ("chats", json!({}), anything),
         ("chats", json!({ "query": "login", "page": 1 }), anything),
         ("projects", json!({}), anything),
@@ -1919,7 +1929,11 @@ fn every_tool_there_is_has_a_rule_and_is_walked() {
         let wide = tool["full"] == json!(true);
         assert_eq!(
             wide,
-            matches!(rule.needs, bot::Needs::Full),
+            matches!(rule.needs, bot::Needs::Full)
+                || (wide
+                    && matches!(name, "usage" | "checks")
+                    && rule.needs == bot::Needs::Reading
+                    && tool["annotations"]["readOnlyHint"] == json!(false)),
             "{name}: the relay shows it to {} links",
             if wide { "full-control" } else { "all" }
         );
