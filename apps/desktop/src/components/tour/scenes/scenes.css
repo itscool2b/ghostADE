@@ -473,6 +473,10 @@
   white-space: nowrap;
 }
 
+.scene-working .scene-turned > span {
+  justify-self: start;
+}
+
 /* A chip in the message box: a picture, a file, an element from a page. */
 .scene-chip {
   display: inline-flex;
@@ -679,30 +683,7 @@
   margin-top: var(--g-space-4);
 }
 
-/* What waits for the agent, on the tray behind the box. */
-.scene-tray {
-  padding: var(--g-space-6) var(--g-space-12);
-  border-radius: var(--g-radius-14) var(--g-radius-14) 0 0;
-  background-color: var(--ui-tray-fill);
-}
-
-.scene-tray > .scene-quiet {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-6);
-}
-
-.scene-tray-row {
-  display: flex;
-  align-items: center;
-  gap: var(--g-space-8);
-  margin-top: var(--g-space-4);
-}
-
-.scene-tray-row > svg {
-  color: var(--g-fg-3);
-}
-
+/* A word on a button of the message box. */
 .scene-word {
   display: inline-flex;
   align-items: center;
