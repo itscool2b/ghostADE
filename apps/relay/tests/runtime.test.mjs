@@ -992,15 +992,104 @@ test("serves a bot's MCP calls through the desktop", async () => {
   );
 });
 
+test("modern discovery validates protocol headers before any call, and serves only the bundled skill", async () => {
+  const hostKey = id(32);
+  const hostId = idOf(hostKey);
+  const desk = await host(hostId, hostKey);
+  const bot = id(8);
+  const token = id(32);
+  desk.send(`l${JSON.stringify([{ id: bot, hash: hash(token), v: 7, read: true }])}`);
+  await desk.quiet(100);
+  const version = "2026-07-28";
+  const request = (method, params = {}, headers = {}, requested = version) =>
+    mcp(
+      hostId,
+      `${bot}.${token}`,
+      {
+        id: 7,
+        jsonrpc: "2.0",
+        method,
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": requested,
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+          ...params,
+        },
+      },
+      { headers: { "Mcp-Method": method, "Mcp-Protocol-Version": requested, ...headers } },
+    );
+  const call = async (...args) => (await request(...args)).json();
+  for (const [method, params, headers] of [
+    ["tools/list", {}, { "Mcp-Method": "tools/call" }],
+    ["tools/call", { name: "read" }, {}],
+    ["tools/call", { name: "read" }, { "Mcp-Name": "send" }],
+    ["tools/call", { name: "read" }, { "Mcp-Name": "=?base64?broken?=" }],
+    ["resources/read", { uri: "x" }, { "Mcp-Name": "y" }],
+    ["server/discover", {}, { "Mcp-Protocol-Version": "2025-11-25" }],
+  ]) {
+    const response = await request(method, params, headers);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, -32020);
+  }
+  const newer = await call("server/discover", {}, {}, "2099-01-01");
+  assert.equal(newer.error.code, -32022);
+  assert.equal(newer.error.data.supported[0], version);
+  assert.equal(
+    (await call("tools/list", { _meta: { "io.modelcontextprotocol/protocolVersion": version } }))
+      .error.code,
+    -32602,
+  );
+  const { result: hello } = await call("server/discover");
+  assert.equal(hello.resultType, "complete");
+  assert.equal(hello.cacheScope, "private");
+  assert.equal(hello.supportedVersions[0], version);
+  assert.equal(hello._meta["io.modelcontextprotocol/serverInfo"].name, "ghost");
+  const { result: tools } = await call("tools/list");
+  assert.equal(tools.ttlMs, 0);
+  assert.equal(
+    tools.tools.some((tool) => tool.name === "ship"),
+    false,
+  );
+  assert.equal(
+    (await call("tools/call", { name: "ship" }, { "Mcp-Name": "ship" })).error.code,
+    -32602,
+  );
+  const {
+    result: {
+      skills: [skill],
+    },
+  } = await call("skills/list");
+  const { uri } = skill;
+  assert.deepEqual((await call("skills/get", { uri })).result.skill, skill);
+  const name = `=?base64?${Buffer.from(uri).toString("base64")}?=`;
+  const {
+    result: {
+      contents: [resource],
+    },
+  } = await call("resources/read", { uri }, { "Mcp-Name": name });
+  assert.equal(
+    `sha256:${createHash("sha256").update(resource.text).digest("hex")}`,
+    skill.resources[0].digest,
+  );
+  assert.equal(Buffer.byteLength(resource.text), skill.resources[0].size);
+  assert.equal(
+    (await call("resources/read", { uri: "file:///other" }, { "Mcp-Name": "file:///other" })).error
+      .code,
+    -32602,
+  );
+  assert.equal((await call("unknown")).error.code, -32601);
+  desk.close();
+});
+
 test("lists the current tools to a bot whose computer answers them", async () => {
   const hostKey = id(32);
   const hostId = idOf(hostKey);
-  const [chats, wide, older, odd, newer, newest, reader, four] = [0, 1, 2, 3, 4, 5, 6, 7].map(
-    () => ({
+  const [chats, wide, older, odd, newer, newest, reader, four, seven, elevated, scoped, readonly] =
+    Array.from({ length: 12 }).map(() => ({
       id: id(8),
       token: id(32),
-    }),
-  );
+    }));
   const desk = await host(hostId, hostKey);
   desk.send(
     `l${JSON.stringify([
@@ -1013,6 +1102,10 @@ test("lists the current tools to a bot whose computer answers them", async () =>
       { id: newer.id, hash: hash(newer.token), full: false, v: 3 },
       { id: newest.id, hash: hash(newest.token), full: true, v: 6 },
       { id: four.id, hash: hash(four.token), full: true, v: 4 },
+      { id: seven.id, hash: hash(seven.token), full: false, v: 7 },
+      { id: elevated.id, hash: hash(elevated.token), full: true, ship: true, v: 7 },
+      { id: scoped.id, hash: hash(scoped.token), full: true, v: 7 },
+      { id: readonly.id, hash: hash(readonly.token), full: true, ship: true, read: true, v: 7 },
       // A read-only link: shown what reads, even if it also claims full control.
       { id: reader.id, hash: hash(reader.token), full: true, read: true, v: 3 },
     ])}`,
@@ -1110,6 +1203,50 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     (await ask(newer, { method: "initialize", params: {} })).result.instructions,
     /inbox says what needs you/,
   );
+  const ordinary = await tools(seven);
+  const complete = await tools(elevated);
+  const fullOnly = await tools(scoped);
+  const readOnly = await tools(readonly);
+  const names = (items) => items.map((item) => item.name);
+  assert.deepEqual(names(ordinary), [
+    "inbox",
+    "chats",
+    "projects",
+    "read",
+    "task",
+    "send",
+    "wait",
+    "answer",
+    "stop",
+    "ask",
+    "queue",
+    "find",
+  ]);
+  assert.deepEqual(names(fullOnly), [
+    ...names(ordinary),
+    "set",
+    "changes",
+    "look",
+    "memory",
+    "new_project",
+    "history",
+  ]);
+  assert.deepEqual(names(complete), [...names(fullOnly), "ship"]);
+  assert.deepEqual(names(readOnly), ["inbox", "chats", "projects", "read", "wait", "find"]);
+  assert.ok(JSON.stringify({ tools: ordinary }).length <= 6500);
+  assert.ok(JSON.stringify({ tools: complete }).length <= 14000);
+  for (const tool of complete) {
+    for (const item of [tool, ...Object.values(tool.inputSchema.properties)]) {
+      for (const mark of ["since", "full", "ship"]) assert.ok(!(mark in item), tool.name);
+    }
+  }
+  for (const link of [seven, scoped, readonly]) {
+    const result = await ask(link, {
+      method: "tools/call",
+      params: { name: "ship", arguments: {} },
+    });
+    assert.equal(result.error.code, -32602);
+  }
   const reading = await tools(reader);
   assert.deepEqual(
     reading.map((tool) => tool.name),

@@ -99,6 +99,30 @@ pub fn run() {
         let Some(id) = message.get("id").cloned() else {
             continue;
         };
+        if ghost_door::mcp::modern(&message) {
+            let (link, write) = (Arc::clone(&link), write.clone());
+            std::thread::spawn(move || {
+                let Ok((level, ship)) = rights(&link) else {
+                    write(
+                        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Ghost could not verify this link."}}),
+                    );
+                    return;
+                };
+                let instructions = if level.read {
+                    READ_INSTRUCTIONS
+                } else {
+                    INSTRUCTIONS
+                };
+                write(ghost_door::mcp::answer(
+                    &message,
+                    level,
+                    ship,
+                    instructions,
+                    |name, args| call(&link, name, args),
+                ));
+            });
+            continue;
+        }
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         match message.get("method").and_then(Value::as_str) {
             Some("initialize") => {

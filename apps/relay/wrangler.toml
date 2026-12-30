@@ -26,6 +26,11 @@ preview_urls = false
 
 # The letters the sign-in page is set in, bundled as bytes.
 [[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
+[[rules]]
 type = "Data"
 globs = ["**/*.woff2"]
 fallthrough = true
@@ -102,6 +107,7 @@ routes = [
   # Where bots sign in, and the two addresses that say how.
   { pattern = "onghost.dev/mcp*", zone_name = "onghost.dev" },
   { pattern = "onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "onghost.dev/.well-known/mcp-registry-auth", zone_name = "onghost.dev" },
   { pattern = "onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
   { pattern = "o7.codes/api/remote/*", zone_name = "o7.codes" },
   { pattern = "auracode.si/api/remote/*", zone_name = "auracode.si" },
@@ -178,6 +184,7 @@ routes = [
   { pattern = "preview.onghost.dev/api/remote/*", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/mcp*", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "preview.onghost.dev/.well-known/mcp-registry-auth", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
 ]
 

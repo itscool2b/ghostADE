@@ -5,7 +5,9 @@ const folder = new URL("../build/", import.meta.url);
 
 /** The modules `pnpm run worker:build` made, for Miniflare. */
 export async function built(entry) {
-  const letters = (await readdir(folder)).filter((name) => name.endsWith(".woff2"));
+  const assets = (await readdir(folder)).filter(
+    (name) => name.endsWith(".woff2") || name.endsWith("-skill.md"),
+  );
   return [
     ...(entry ? [{ type: "ESModule", path: "entry.js", contents: entry }] : []),
     {
@@ -14,10 +16,13 @@ export async function built(entry) {
       contents: await readFile(new URL("index.js", folder), "utf8"),
     },
     ...(await Promise.all(
-      letters.map(async (name) => ({
-        type: "Data",
+      assets.map(async (name) => ({
+        type: name.endsWith("-skill.md") ? "Text" : "Data",
         path: name,
-        contents: await readFile(new URL(name, folder)),
+        contents: await readFile(
+          new URL(name, folder),
+          name.endsWith("-skill.md") ? "utf8" : undefined,
+        ),
       })),
     )),
   ];

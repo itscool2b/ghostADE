@@ -38,6 +38,7 @@ import {
   sha256,
 } from "./common";
 import { type Keys, type Turned, timesOf } from "./grants";
+import { inspect, EARLIER as MCP_VERSIONS, respond } from "./mcp";
 import { isSignIn, signIn } from "./oauth";
 import {
   Account,
@@ -71,6 +72,7 @@ export { Account, SignIn };
 
 export interface Env extends PlanEnv, WebPushEnv {
   readonly ROOMS: DurableObjectNamespace<Room>;
+  readonly MCP_REGISTRY_AUTH?: string;
   /** What signs notifications (`Apns`): one object for Apple, one for browsers (webpush.ts). */
   readonly APNS?: DurableObjectNamespace<Apns>;
   /** Sign-ins under way, by their address (`src/signin.ts`). Unset: no bot can sign in. */
@@ -198,7 +200,6 @@ const STALE_TOKEN = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
 /** Apple's answers, with a 400, that the phone's address is no good: the desktop forgets it. */
 const GONE_ADDRESS = new Set(["BadDeviceToken", "DeviceTokenNotForTopic"]);
 
-const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /** How long ago `ms` was, in words a bot can pass on. */
 function ago(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -227,7 +228,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers":
-    "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id",
+    "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -255,6 +256,16 @@ function isUpgrade(request: Request): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/.well-known/mcp-registry-auth") {
+      const proof = env.MCP_REGISTRY_AUTH?.trim();
+      if (!proof || request.method !== "GET") return notFound();
+      return new Response(proof, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     if (env.SIGNINS && isSignIn(url.pathname)) return signIn(request, env, url);
     if (!url.pathname.startsWith(PREFIX)) return notFound();
     const [kind, hostId] = url.pathname.slice(PREFIX.length).split("/");
@@ -1460,6 +1471,8 @@ export class Room extends DurableObject<Env> {
     } catch {
       return json(400, rpcError(null, -32700, "Parse error"), CORS);
     }
+    const modern = inspect(request.headers, body);
+    if (modern?.error) return json(400, modern.error, CORS);
     const batch = Array.isArray(body);
     const messages = (batch ? body : [body]) as RpcMessage[];
     if (messages.length === 0 || messages.length > 16)
@@ -1471,14 +1484,16 @@ export class Room extends DurableObject<Env> {
     const serves = await this.#serves(`b:${id}`);
     const replies: unknown[] = [];
     for (const message of messages) {
-      const reply = await this.#rpc(
-        message,
-        id,
-        token,
-        tools,
-        instructions,
-        refusal ?? (serves.ok ? null : serves.text),
-      );
+      const handle = () =>
+        this.#rpc(
+          message,
+          id,
+          token,
+          tools,
+          instructions,
+          refusal ?? (serves.ok ? null : serves.text),
+        );
+      const reply = modern ? await respond(modern, instructions, handle) : await handle();
       if (reply !== null) replies.push(reply);
     }
     // Notifications and responses get no body.
