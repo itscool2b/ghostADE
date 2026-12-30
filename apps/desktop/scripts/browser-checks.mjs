@@ -129,6 +129,7 @@ export const CHECKS = [
   site("site-looks", "browser.mjs", { half: ["looks"], built: true, mac: true }),
   site("site-moves", "browser.mjs", { half: ["moves"], built: true, mac: true }),
   site("paired-page", "remote-ui.mjs"),
+  site("installed-page", "remote-app.mjs", { built: true }),
 ];
 
 /** What a machine spends on an engine before its first check in it: the download and its libraries. */
