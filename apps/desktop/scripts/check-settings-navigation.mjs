@@ -110,7 +110,10 @@ export async function checkSettingsNavigation(page, url) {
   }
   // The shortcut field appears once Quick window is on. Its match should still reach the switch.
   await search.fill("quick window shortcut");
-  await results.getByRole("button", { name: /Shortcut/ }).first().click();
+  await results
+    .getByRole("button", { name: /Shortcut/ })
+    .first()
+    .click();
   await page.waitForFunction(
     () => document.activeElement?.getAttribute("aria-label") === "Quick window",
   );

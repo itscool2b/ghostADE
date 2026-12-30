@@ -16,7 +16,16 @@
  */
 
 import { keep } from "./kept.ts";
-import { countAsking, type News, newsFrom, newsOf, type Told, tagOf, wordsOf } from "./news.ts";
+import {
+  countAsking,
+  type News,
+  newsFrom,
+  newsOf,
+  notifications,
+  type Told,
+  tagOf,
+  wordsOf,
+} from "./news.ts";
 import { countHosts } from "./storage.ts";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -122,7 +131,7 @@ async function arrived(sent: News | null): Promise<void> {
     return;
   }
   const tag = tagOf(sent);
-  const [standing] = await self.registration.getNotifications({ tag });
+  const [standing] = await notifications(self.registration, tag);
   const before = standing ? newsFrom(standing.data) : null;
   // One that was overtaken on its way changes nothing: what stands is said again, without a sound.
   const late = before !== null && before.at > sent.at;
@@ -147,7 +156,7 @@ async function arrived(sent: News | null): Promise<void> {
 
 /** Takes away the word that something was answered, unless there is newer news of that chat. */
 async function gone(tag: string, id: string): Promise<void> {
-  for (const shown of await self.registration.getNotifications({ tag }))
+  for (const shown of await notifications(self.registration, tag))
     if (newsFrom(shown.data)?.id === id) shown.close();
 }
 

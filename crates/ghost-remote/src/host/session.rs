@@ -16,6 +16,7 @@ fn refusal(reason: Refusal) -> String {
 }
 
 pub(super) fn bot_answer(
+    chat: Option<&str>,
     rid: &str,
     text: &str,
     error: bool,
@@ -24,6 +25,7 @@ pub(super) fn bot_answer(
     format!(
         "b{}",
         serde_json::to_string(&BotAnswer {
+            chat,
             rid,
             text,
             error,
