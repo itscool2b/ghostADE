@@ -125,7 +125,7 @@ export function Popover({
       if (!meant) return;
       if (document.querySelector("dialog[open]")) return;
       const element = root.current;
-      if (!element || element.closest("[hidden]")) return;
+      if (!element || element.closest('[hidden], [data-focused="false"]')) return;
       event.preventDefault();
       if (element.open && !closing(element)) {
         closeDetails(element);

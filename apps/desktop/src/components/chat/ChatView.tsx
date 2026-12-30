@@ -68,6 +68,7 @@ import { AccountPicker } from "./AccountPicker";
 import { AgentGone } from "./AgentGone";
 import { AgentPill } from "./AgentPill";
 import { BackgroundTasks } from "./BackgroundTasks";
+import type { Frame } from "./Beside";
 import { CanvasBridge, CanvasPane } from "./CanvasPane";
 import { ChangesPanel, type RewindRequest } from "./ChangesPanel";
 import { ChatAuthCard } from "./ChatAuthCard";
@@ -138,6 +139,8 @@ export const ChatView = steady(function ChatView({
   agents,
   onOpenChat,
   active = true,
+  frame,
+  onBeside,
   onCommands,
   terminals = null,
   onManageAccounts,
@@ -174,6 +177,8 @@ export const ChatView = steady(function ChatView({
   readonly agents: readonly AgentEntry[] | null;
   readonly onOpenChat?: (id: string) => void;
   readonly active?: boolean;
+  readonly frame?: Frame;
+  readonly onBeside?: () => void;
   /** The chat's own actions, for the command palette: the header menu's items by name. */
   readonly onCommands?: (commands: readonly PaletteCommand[]) => void;
   /** The chat screen's docked terminals; they outlive this view, so shells survive a chat switch. */
@@ -573,14 +578,14 @@ export const ChatView = steady(function ChatView({
   sideToggle.current = sideUsable ? toggleSide : null;
   const browserUsable =
     browserStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
-  const browserOpen = browserUsable && placement.open;
+  const browserOpen = browserUsable && placement.open && frame?.focused !== false;
   browserToggle.current = browserUsable
     ? () => setBrowserOpen(!browserPanels.of(chatId).open)
     : null;
   // The Device pane: Chat view only, while the Mobile plugin is on.
   const deviceUsable =
     mobileStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
-  const deviceOpen = deviceUsable && devicePanels.open(chatId);
+  const deviceOpen = deviceUsable && devicePanels.open(chatId) && frame?.focused !== false;
   deviceToggle.current = deviceUsable ? () => setDeviceOpen(!devicePanels.open(chatId)) : null;
   // The Game pane: Chat view only, while the Game plugin is on. Its button is in the header of
   // chats that have a game (the folder holds one, one of its games runs, or the person turned
@@ -588,7 +593,7 @@ export const ChatView = steady(function ChatView({
   // most chats are not games.
   const gameUsable =
     gameStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
-  const gameOpen = gameUsable && gamePanels.open(chatId);
+  const gameOpen = gameUsable && gamePanels.open(chatId) && frame?.focused !== false;
   const gameOffered = gameUsable && (gameOpen || gameStore?.offered(chatId) === true);
   gameToggle.current = gameUsable ? () => setGameOpen(!gamePanels.open(chatId)) : null;
   // The one pane the side holds, as it is drawn below.
@@ -905,6 +910,16 @@ export const ChatView = steady(function ChatView({
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...(sideUsable
+        ? [
+            {
+              id: "chat-side",
+              title: sideOpen ? "Hide side chat" : "Side chat",
+              detail: "Ask about this chat without changing anything",
+              run: toggleSide,
+            },
+          ]
+        : []),
       ...(speedName
         ? [
             {
@@ -913,7 +928,7 @@ export const ChatView = steady(function ChatView({
               detail: "Choose how fast this model answers",
               run: () =>
                 requestAnimationFrame(() => {
-                  const menu = document.querySelector<HTMLElement>(
+                  const menu = view.current?.querySelector<HTMLElement>(
                     ".chat-composer .chat-model-popover > summary",
                   );
                   menu?.focus();
@@ -923,16 +938,6 @@ export const ChatView = steady(function ChatView({
                     ?.querySelector<HTMLElement>('.chat-picker-speed [aria-pressed="true"]')
                     ?.focus();
                 }),
-            },
-          ]
-        : []),
-      ...(sideUsable
-        ? [
-            {
-              id: "chat-side",
-              title: sideOpen ? "Hide side chat" : "Side chat",
-              detail: "Ask about this chat without changing anything",
-              run: toggleSide,
             },
           ]
         : []),
@@ -1617,6 +1622,13 @@ export const ChatView = steady(function ChatView({
     return (
       <div
         className="chat-view"
+        data-position={frame?.side}
+        data-focused={frame?.focused}
+        {...(frame
+          ? { role: "region", "aria-label": frame.side === "left" ? "Left chat" : "Right chat" }
+          : {})}
+        onPointerDownCapture={frame && !frame.focused ? frame.focus : undefined}
+        onFocusCapture={frame && !frame.focused ? frame.focus : undefined}
         data-testid="chat-view"
         data-test-chat-id={chatId}
         data-test-phase={state.phase}
@@ -1727,6 +1739,13 @@ export const ChatView = steady(function ChatView({
         <div
           ref={view}
           className="chat-view"
+          data-position={frame?.side}
+          data-focused={frame?.focused}
+          {...(frame
+            ? { role: "region", "aria-label": frame.side === "left" ? "Left chat" : "Right chat" }
+            : {})}
+          onPointerDownCapture={frame && !frame.focused ? frame.focus : undefined}
+          onFocusCapture={frame && !frame.focused ? frame.focus : undefined}
           data-testid="chat-view"
           data-test-chat-id={chatId}
           data-test-phase={state.phase}
@@ -1738,6 +1757,8 @@ export const ChatView = steady(function ChatView({
         >
           <PaneRoom within={view} order={`${pane} ${terminalOpen} ${terminalAsks}`} />
           <Header
+            closeBeside={frame?.close}
+            onBeside={onBeside}
             state={state}
             listed={listed}
             project={project}
@@ -2318,7 +2339,7 @@ export const ChatView = steady(function ChatView({
                 />
               ) : null}
             </div>
-            {sideOpen && sideUsable && transport.side ? (
+            {frame && !frame.focused ? null : sideOpen && sideUsable && transport.side ? (
               <SideChatPanel
                 key={chatId}
                 api={transport.side}

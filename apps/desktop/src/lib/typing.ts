@@ -30,7 +30,8 @@ const waiting = (): HTMLTextAreaElement | null => document.querySelector(AHEAD);
 
 /** The keyboard on where typing goes in the open chat, if it is there. */
 export function focusTyping(): void {
-  document.querySelector<HTMLElement>(TYPING)?.focus({ preventScroll: true });
+  const frame = document.querySelector<HTMLElement>('.chat-view[data-focused="true"]');
+  (frame ?? document).querySelector<HTMLElement>(TYPING)?.focus({ preventScroll: true });
 }
 
 /**

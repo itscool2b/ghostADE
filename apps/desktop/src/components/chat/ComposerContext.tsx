@@ -140,15 +140,18 @@ export function useComposerContext(
           return;
         }
         const target = dropTarget.current;
-        if (!target || !target.getClientRects().length || document.querySelector("dialog[open]"))
-          return;
+        if (!target?.getClientRects().length || document.querySelector("dialog[open]")) return;
         // Native drops reach the whole window. A file over a private question belongs to neither draft.
         const scale = window.devicePixelRatio || 1;
         const under = document.elementFromPoint(
           payload.position.x / scale,
           payload.position.y / scale,
         );
-        if (under?.closest(".side-chat-panel")) {
+        if (
+          under?.closest(".side-chat-panel") ||
+          (target.closest(".chat-main[data-beside]") &&
+            under?.closest(".chat-view") !== target.closest(".chat-view"))
+        ) {
           setDragging(false);
           return;
         }

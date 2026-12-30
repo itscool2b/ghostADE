@@ -686,7 +686,7 @@ export const BrowserPanel = steady(function BrowserPanel({
       data-narrow={narrow ? "" : undefined}
     >
       {!full ? (
-        <BrowserDivider share={placement.share} save={(share) => onPlacement({ share })} />
+        <PaneDivider share={placement.share} save={(share) => onPlacement({ share })} />
       ) : null}
       <MakeRoom list={strip} order={tabs.map((entry) => entry.id).join()} />
       <div ref={strip} className="browser-tabs-row">
@@ -1247,10 +1247,12 @@ function TabButton({
 /** The panel's parent uses display: contents. Measure the grid that owns both columns.
  * Preview width directly on that grid so a drag doesn't write storage or rerender the
  * conversation at pointer frequency. Save the final share once. */
-function BrowserDivider({
+export function PaneDivider({
+  pair = false,
   share,
   save,
 }: {
+  readonly pair?: boolean;
   readonly share: number;
   readonly save: (value: number) => void;
 }) {
@@ -1268,10 +1270,11 @@ function BrowserDivider({
   const current = bound(share);
   const describe = (value: number) => {
     const browser = Math.round(value * 100);
+    if (pair) return `Right chat ${browser}%, left chat ${100 - browser}%`;
     return `Browser ${browser}%, chat ${100 - browser}%`;
   };
   useLayoutEffect(() => {
-    const grid = handle.current?.closest<HTMLElement>(".chat-view");
+    const grid = handle.current?.closest<HTMLElement>(pair ? ".chat-main" : ".chat-view");
     if (!grid) return;
     const measure = () => {
       const styles = getComputedStyle(grid);
@@ -1291,7 +1294,7 @@ function BrowserDivider({
       grid.style.removeProperty("--browser-drag-share");
       drag.current = null;
     };
-  }, []);
+  }, [pair]);
   const finish = (id: number, commit: boolean) => {
     const gesture = drag.current;
     if (!gesture || gesture.id !== id) return;
@@ -1309,9 +1312,9 @@ function BrowserDivider({
     <hr
       ref={handle}
       className="browser-resizer"
-      data-tour="browser-divider"
+      data-tour={pair ? "beside" : "browser-divider"}
       tabIndex={0}
-      aria-label="Resize the browser"
+      aria-label={pair ? "Resize chats" : "Resize the browser"}
       title="Drag to resize. Double-click to split evenly."
       aria-orientation="vertical"
       aria-valuemin={Math.round(range.min * 100)}
@@ -1344,7 +1347,7 @@ function BrowserDivider({
       }}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0 || drag.current) return;
-        const grid = event.currentTarget.closest<HTMLElement>(".chat-view");
+        const grid = event.currentTarget.closest<HTMLElement>(pair ? ".chat-main" : ".chat-view");
         if (!grid) return;
         const width =
           grid.getBoundingClientRect().width - Number.parseFloat(getComputedStyle(grid).columnGap);
