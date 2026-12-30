@@ -328,9 +328,10 @@ export function mountAutomationsPreview(container: HTMLElement): void {
   // The app's own frame (App.tsx): the inset pane fills the window and the page opens over it.
   container.style.height = "100vh";
   const world = fixtures();
+  const chats = search.has("window");
+  // The chats start what the window reads of agents and chats; the empty pane has none that would.
+  if (!chats) world.app.start();
   createRoot(container).render(
-    <StrictMode>
-      {search.has("window") ? <OverChats world={world} /> : <Preview world={world} />}
-    </StrictMode>,
+    <StrictMode>{chats ? <OverChats world={world} /> : <Preview world={world} />}</StrictMode>,
   );
 }
