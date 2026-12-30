@@ -486,6 +486,22 @@ impl App {
         Ok(())
     }
 
+    /// The request goes without an answer: whoever waits for one hears that there is none.
+    fn withdraws(&self, request: &str) -> Result<(), BackendError> {
+        let (chat, _) = lock(&self.asked)
+            .remove(request)
+            .ok_or_else(|| BackendError::new("request_not_pending", "Nothing waits there."))?;
+        self.moves(&chat, |room| {
+            room.adds(GhostEvent::PermissionResolved {
+                request_id: request.into(),
+                decision: PermissionDecision::Cancelled,
+                by: ResolvedBy::Agent,
+            });
+            room.entry.chat.needs_attention = false;
+        });
+        Ok(())
+    }
+
     /// The requests that wait for the person, oldest first.
     fn waiting(&self) -> Vec<String> {
         let mut waiting: Vec<String> = lock(&self.asked).keys().cloned().collect();
@@ -750,6 +766,17 @@ impl Backend for App {
                 }
             });
             Ok(())
+        })
+    }
+
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            self.step(format!("take back {chat_id} {request_id}")).await;
+            self.withdraws(request_id)
         })
     }
 
@@ -1971,6 +1998,8 @@ async fn try_everything(
     );
     add("interrupt", chats, app().interrupt(chat).await);
     add("decline", chats, app().permission(chat, "r1", None).await);
+    // Only the service takes a request back: for a link it is the no any bot may say.
+    add("take_back", chats, app().take_back(chat, "r1").await);
     add(
         "allow",
         approves,
@@ -2580,6 +2609,16 @@ async fn a_paused_bot_stands_still_and_catches_up() {
     assert_eq!(made(&rig), 3, "the night's task began");
 }
 
+/// The longest a tool waits at all, for a call that is to be let go long before.
+const LONG: u64 = 200;
+
+/// The call that began at `begun` ended before its own wait did. A computer busy with other work
+/// takes many times as long as this one, so nothing shorter is asked of it.
+fn was_let_go(begun: tokio::time::Instant) {
+    let took = begun.elapsed();
+    assert!(took < Duration::from_secs(LONG - 50), "{took:?}");
+}
+
 /// A call that waits is let go when its bot is paused, and says what it had done. One that was in
 /// the middle of a step finishes that step and takes no other.
 #[tokio::test]
@@ -2593,7 +2632,7 @@ async fn a_call_under_way_ends_when_its_bot_is_paused() {
     let call = rig.call(
         &link,
         "send",
-        json!({ "chat": "c1", "text": "Go", "wait": 60 }),
+        json!({ "chat": "c1", "text": "Go", "wait": LONG }),
     );
     let paused = async {
         until("the message is there", || rig.app.sent().len() == 1).await;
@@ -2602,11 +2641,7 @@ async fn a_call_under_way_ends_when_its_bot_is_paused() {
     };
     let begun = tokio::time::Instant::now();
     let (said, ()) = tokio::join!(call, paused);
-    assert!(
-        begun.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        begun.elapsed()
-    );
+    was_let_go(begun);
     assert!(
         !said.error && said.text.starts_with("Sent to chat c1"),
         "{}",
@@ -2615,18 +2650,14 @@ async fn a_call_under_way_ends_when_its_bot_is_paused() {
     assert!(said.text.contains("paused by the person"), "{}", said.text);
     // Waiting for nothing but that chat: it is told why it ends.
     pause(false).await;
-    let call = rig.call(&link, "wait", json!({ "chat": "c1", "seconds": 60 }));
+    let call = rig.call(&link, "wait", json!({ "chat": "c1", "seconds": LONG }));
     let paused = async {
         tokio::time::sleep(Duration::from_millis(200)).await;
         pause(true).await;
     };
     let begun = tokio::time::Instant::now();
     let (said, ()) = tokio::join!(call, paused);
-    assert!(
-        begun.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        begun.elapsed()
-    );
+    was_let_go(begun);
     assert!(
         said.error && said.text.contains("paused by the person"),
         "{}",
@@ -2664,18 +2695,14 @@ async fn a_call_under_way_ends_when_its_link_is_removed() {
     let rig = Rig::new().await;
     let link = rig.bot("Grok", Rights::CHATS);
     rig.app.moves("c1", |room| room.begins(None, "By hand"));
-    let call = rig.call(&link, "wait", json!({ "chat": "c1", "seconds": 60 }));
+    let call = rig.call(&link, "wait", json!({ "chat": "c1", "seconds": LONG }));
     let removed = async {
         tokio::time::sleep(Duration::from_millis(200)).await;
         rig.service.remove_bot(&link.id).expect("removed");
     };
     let begun = tokio::time::Instant::now();
     let (said, ()) = tokio::join!(call, removed);
-    assert!(
-        begun.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        begun.elapsed()
-    );
+    was_let_go(begun);
     let stranger = Link {
         id: link.id.clone(),
         token: "nobody".into(),

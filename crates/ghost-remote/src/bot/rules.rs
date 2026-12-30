@@ -5,6 +5,26 @@
 //! then asks for (an approval, full access, a project the link does not see, one start more than
 //! its day has) is checked again where the call reaches the app ([`super::fence`]), so a tool that
 //! does more than its line says is stopped there.
+//!
+//! # A new tool
+//!
+//! - Its right: a line in [`RULES`], `rule("name", Needs::Full, "Did this")`, and a line in
+//!   `kinds()` of `tests/bots.rs` that says who may call it, which fails until it is there.
+//! - Its line in the log: the last words of that line. Where the arguments decide what was done, an
+//!   arm in [`super::log::sentence`]: Ghost's words only, never the bot's. Every call is written
+//!   down after it ran. `Answer::about(chat, acted)` names its chat; `Answer::failed_for(code, text)`
+//!   gives the reason that [`super::log::reason`] has words for.
+//! - The day's limit: nothing. The `backend` a tool gets is the link's fence, which counts `send`,
+//!   `send_input`, `send_from`, `create` and `create_task_chat`, and gives an unused start back. A
+//!   new way to start work counts there the same way: `Start::count`, then `spent`.
+//! - Asked twice, done once: `starts(..)` instead of `rule(..)`. The call may then carry `once`,
+//!   which is taken out before the tool sees its arguments; the list of tools tells the bot so.
+//! - Chosen projects, a pause, a right taken away in the middle of a call: nothing. The fence asks
+//!   again at every step. A new [`crate::backend::Action`] does not compile until `fence.rs` says
+//!   what it needs; a new method of [`crate::backend::Backend`] is refused until `fence.rs` passes
+//!   it on.
+//! - What leaves the computer: `later.ask_first(chat, act)` with a [`super::preview::Act`]. The
+//!   person sees exactly what would happen, and only their yes runs it.
 
 use super::Rights;
 
