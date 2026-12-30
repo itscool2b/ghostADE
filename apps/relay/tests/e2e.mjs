@@ -650,6 +650,7 @@ async function botFlow(address) {
       "ask",
       "queue",
       "find",
+      "wake_me",
     ],
   );
   assert.deepEqual(
