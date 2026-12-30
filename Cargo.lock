@@ -2216,6 +2216,7 @@ dependencies = [
  "cpal",
  "dlopen2",
  "ghost-agents",
+ "ghost-command",
  "ghost-config",
  "ghost-core",
  "ghost-devices",

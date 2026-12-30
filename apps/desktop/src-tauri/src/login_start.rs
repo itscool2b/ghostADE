@@ -171,7 +171,7 @@ fn unavailable(state: &AppState) -> Option<String> {
 
 /// The program a start at sign-in runs: this one, or on Linux the AppImage it came from (the
 /// program itself is inside the image, at a place that changes every run).
-fn program() -> std::io::Result<PathBuf> {
+pub(crate) fn program() -> std::io::Result<PathBuf> {
     #[cfg(target_os = "linux")]
     if let Some(image) = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)

@@ -136,6 +136,12 @@ the window quit Ghost, as described below. The same page's defaults for new chat
 (agent, model, autonomy) reach the session manager the same way; full auto remains the default and
 each agent's own restrictions still apply.
 
+## Terminal and folder requests
+
+The [terminal command](command.md) has a console executable on Windows. On macOS and Linux the application handles command words before launching Tauri. A bare invocation and desktop switches, including the MCP helpers and cleanup, keep their normal behavior.
+
+A folder request can arrive from an authenticated local client, a first start or a second start with `--open-folder`. The shell checks that the directory exists and keeps the pending request scoped to the current profile until the main window is ready. Only a wake signal goes to the main webview. The receiving page looks up the profile's project or offers a new project for confirmation. No folder request by itself starts a chat or adds a project.
+
 ## Notifications and navigation
 
 Background attention requests, completed turns and failures produce generic notifications without

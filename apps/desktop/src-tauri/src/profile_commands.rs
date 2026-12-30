@@ -120,6 +120,7 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
         if let Some(clones) = app.try_state::<Arc<ghost_core::cloning::Clones>>() {
             clones.cancel_all();
         }
+        crate::cli::clear(&app);
         crate::quick::profile_changed(&app);
         crate::native_shell::profile_changed(&app);
         crate::remote::profile_changed(&app);

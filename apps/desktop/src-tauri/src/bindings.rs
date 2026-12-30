@@ -210,6 +210,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::checks_commands::weigh_chats,
             crate::checks_commands::shrink_chats,
             crate::checks_commands::stop_shrinking,
+            crate::cli::terminal_take_folder,
             crate::checks_commands::terminal_link,
             crate::checks_commands::set_terminal_link,
             crate::checks_commands::terminal_agents,

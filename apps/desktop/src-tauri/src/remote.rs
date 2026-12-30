@@ -1116,27 +1116,13 @@ impl Backend for AppBackend {
     }
 
     fn command_open(&self, folder: Option<String>) -> Result<(), BackendError> {
-        use tauri::Emitter;
         let _lease = self.sessions().map_err(failed)?;
         let app = self.home.window()?;
-        if let Some(path) = &folder {
-            let folder = std::path::Path::new(path);
-            if !folder.is_absolute() || !folder.is_dir() {
-                return Err(BackendError::new(
-                    "invalid",
-                    "Choose an existing folder on this computer.",
-                ));
-            }
+        if let Some(folder) = folder {
+            crate::cli::offer(app, &self.profile, folder)
+                .map_err(|e| BackendError::new("invalid", e))?;
         }
         crate::window::show_and_focus(app).map_err(failed)?;
-        if let Some(folder) = folder {
-            app.emit_to(
-                crate::window::MAIN_WINDOW,
-                "ghost-command-open",
-                (&self.profile, folder),
-            )
-            .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
-        }
         Ok(())
     }
 

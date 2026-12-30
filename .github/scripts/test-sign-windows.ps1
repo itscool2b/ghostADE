@@ -22,10 +22,11 @@ function Import-Module { param($Name, $RequiredVersion)
 }
 $fake.inspections = @()
 $fake.package = 'signed'
+$fake.command = 'signed'
 function 7z.exe {
-    if ($args.Count -ne 6 -or $args[0] -ne 'e' -or $args[1] -ne '-tNSIS' -or
+    if ($args.Count -ne 7 -or $args[0] -ne 'x' -or $args[1] -ne '-tNSIS' -or
         $args[2] -ne '-aou' -or $args[3] -notlike '-o*' -or
-        $args[4] -ne (Get-Item -LiteralPath $setup).FullName -or $args[5] -ne 'ghost.exe') {
+        $args[4] -ne (Get-Item -LiteralPath $setup).FullName -or $args[5] -ne 'ghost.exe' -or $args[6] -ne 'bin\ghost.exe') {
         throw 'Wrong NSIS extraction command'
     }
     $folder = $args[3].Substring(2)
@@ -33,6 +34,8 @@ function 7z.exe {
     $global:LASTEXITCODE = 0
     if ($fake.package -eq 'missing') { return }
     [IO.File]::WriteAllText((Join-Path $folder 'ghost.exe'), $fake.package)
+    $null = [IO.Directory]::CreateDirectory((Join-Path $folder 'bin'))
+    [IO.File]::WriteAllText((Join-Path $folder 'bin\ghost.exe'), $fake.command)
 }
 function Invoke-ArtifactSigning {
     param($Files, $TimestampRfc3161, $FileDigest, $TimestampDigest, $CodeSigningAccountName, $CertificateProfileName)
@@ -86,6 +89,9 @@ try {
     $fake.package = 'unsigned'
     Assert-GhostRejected { & $hook -VerifyBundle } 'NotSigned'
     $fake.package = 'signed'
+    $fake.command = 'unsigned'
+    Assert-GhostRejected { & $hook -VerifyBundle } 'NotSigned'
+    $fake.command = 'signed'
     if ($fake.signed -ne 2) { throw 'Unexpected signing call count' }
     $fake.stamp = $false
     Assert-GhostRejected { & $hook -VerifyBundle } 'timestamped'
@@ -99,6 +105,11 @@ try {
 } finally {
     foreach ($folder in $fake.inspections) {
         [IO.File]::Delete((Join-Path $folder 'ghost.exe'))
+        $bin = Join-Path $folder 'bin'
+        if ([IO.Directory]::Exists($bin)) {
+            [IO.File]::Delete((Join-Path $bin 'ghost.exe'))
+            [IO.Directory]::Delete($bin)
+        }
         [IO.Directory]::Delete($folder)
     }
     foreach ($path in @($app, $setup, "$setup.sig", $testUninstaller, "$testUninstaller.exe", $outside, $otherTemp)) {
