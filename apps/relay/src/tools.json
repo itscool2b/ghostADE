@@ -480,6 +480,10 @@
         },
         "run": {
           "type": "string"
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["chat"],
@@ -629,7 +633,8 @@
       "additionalProperties": false
     },
     "annotations": {
-      "readOnlyHint": true
+      "readOnlyHint": false,
+      "destructiveHint": true
     }
   },
   {
@@ -733,6 +738,10 @@
         "action": {
           "type": "string",
           "enum": ["status", "start", "stop"]
+        },
+        "once": {
+          "type": "string",
+          "maxLength": 64
         }
       },
       "required": ["chat"],

@@ -1004,6 +1004,16 @@ impl SessionManager {
     /// "Fix it": a failure goes back to the agent once, now, because the person asked. What the
     /// checks say after it stays with the person.
     pub async fn fix_checks(&self, chat_id: &str, run_id: &str) -> Result<CheckRun, SessionError> {
+        self.fix_checks_by(chat_id, run_id, None).await
+    }
+
+    /// Fix from a bot link keeps the sender on the turn and every ordinary check of the run.
+    pub async fn fix_checks_by(
+        &self,
+        chat_id: &str,
+        run_id: &str,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<CheckRun, SessionError> {
         let _one = self.checks().sending.lock().await;
         let Reply::Run(newest) = self
             .checks_store(Command::Newest(chat_id.to_owned()))
@@ -1026,7 +1036,10 @@ impl SessionManager {
             return Err(refused("The agent has this already."));
         }
         let text = self.checks_prompt(&row, true).await;
-        let ack = self.send_from(chat_id, text, PromptOrigin::Check).await?;
+        let ack = match sender {
+            Some(sender) => self.send_by(chat_id, text, sender).await?,
+            None => self.send_from(chat_id, text, PromptOrigin::Check).await?,
+        };
         row.sent_prompt = Some(ack.prompt_id);
         row.run.sent = true;
         row.run.needs = false;

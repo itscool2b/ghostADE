@@ -9,6 +9,16 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
+    Usage {
+        switch: Option<String>,
+    },
+    CheckResults,
+    RunChecks {
+        again: Option<String>,
+    },
+    FixChecks {
+        run: String,
+    },
     Steer {
         turn: String,
         text: String,

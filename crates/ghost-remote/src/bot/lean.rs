@@ -337,6 +337,8 @@ async fn run_tool(
         "task" => task(backend, owner, arguments(args)?, later, rights).await,
         "stop" => super::control::stop(backend, args).await,
         "ask" => super::control::ask(backend, args).await,
+        "usage" => super::usage::call(backend, args).await,
+        "checks" => super::checks::call(backend, args, rights).await,
         "find" => super::control::find(backend, args).await,
         "queue" => super::control::queue(backend, args).await,
         "history" => super::history::run(backend, args, rights).await,

@@ -3,6 +3,8 @@
 //! (`docs/remote-sessions.md`, "What a bot may do"). The service decides what a bot may do before
 //! any of this is reached; the chats' manager does it.
 
+mod checks;
+mod usage;
 use std::sync::Arc;
 
 use ghost_core::session::{
@@ -189,6 +191,20 @@ pub async fn control(
     use ghost_protocol::side_chat::{SideAsk, SideChoice};
     use ghost_remote::bot::control::{Change, Operation};
     let say = match operation {
+        Operation::Usage { switch } => return usage::usage(chats, chat, switch).await,
+        Operation::CheckResults => return checks::results(chats, chat).await,
+        Operation::RunChecks { again } => {
+            let run = chats
+                .run_chat_checks(chat, again.as_deref(), ghost_core::session::CheckAsker::Bot)
+                .await?;
+            return Ok(checks::summary(&run));
+        }
+        Operation::FixChecks { run } => {
+            let run = chats
+                .fix_checks_by(chat, &run, Some(sender.clone()))
+                .await?;
+            return Ok(checks::summary(&run));
+        }
         Operation::Ask {
             question,
             agent,

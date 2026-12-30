@@ -3955,3 +3955,5 @@ async fn through_a_relay_the_same_rules_hold() {
 
 #[path = "bots/hears.rs"]
 mod hears;
+#[path = "bots/powers.rs"]
+mod powers;
