@@ -113,6 +113,13 @@ fn data_folder(root: &Path) {
         "whats-new.json",
         "counted.json",
         "update-restart.json",
+        "agents/agents.json",
+        "agents/agents.lock",
+        "agents/empty/.keep",
+        "agents/installed/one/1.0.0/one.exe",
+        "agents/leftover/1-2-3/one.exe",
+        "agents/marks/one.svg",
+        "agents/registry.json",
         "devices/android/avd/one.ini",
         "devices/ios/simulators.json",
         "game/chats.json",
@@ -363,6 +370,7 @@ fn a_data_folder_from_the_environment_loses_only_what_auracode_made_in_it() {
         "whats-new.json",
         "counted.json",
         "update-restart.json",
+        "agents",
         "devices",
         "game",
         "links",
@@ -393,6 +401,7 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
     let folder = m.home.join("chosen");
     data_folder(&folder);
     let theirs = [
+        "agents/reviewer.md",
         "devices/printer.txt",
         "game/level-1.map",
         "links/bookmarks.html",
@@ -412,6 +421,13 @@ fn a_folder_with_a_name_anybody_may_use_keeps_what_is_not_ghosts() {
         assert!(folder.join(file).exists(), "{file}");
     }
     for gone in [
+        "agents/agents.json",
+        "agents/agents.lock",
+        "agents/empty",
+        "agents/installed",
+        "agents/leftover",
+        "agents/marks",
+        "agents/registry.json",
         "devices/android",
         "devices/ios",
         "game/chats.json",

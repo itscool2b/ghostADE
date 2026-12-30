@@ -167,6 +167,19 @@ type IsOurs = fn(&str) -> bool;
 /// Ghost's own entries in it. Such a folder goes whole when nothing else is in it; else only
 /// Ghost's entries do.
 const COMMON_FOLDERS: &[(&str, IsOurs)] = &[
+    // Agents a person added to Ghost, and their programs.
+    ("agents", |name| {
+        matches!(
+            name,
+            "agents.json"
+                | "agents.lock"
+                | "empty"
+                | "installed"
+                | "leftover"
+                | "marks"
+                | "registry.json"
+        )
+    }),
     ("devices", |name| matches!(name, "android" | "ios")),
     ("game", |name| {
         matches!(
