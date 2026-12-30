@@ -623,6 +623,7 @@ pub(crate) async fn queue_task(
             failed_at: None,
             by: crate::registry::By::Bot,
             access,
+            here: false,
         })
         .map_err(Answer::failed)?;
     Ok((id, project.name.clone()))
@@ -766,6 +767,7 @@ pub(crate) async fn start_task(
             created_at: 0,
             by: crate::registry::By::Bot,
             access: handover.access.map(str::to_owned),
+            here: false,
         },
     })
 }

@@ -41,7 +41,7 @@ async function openRow(page, name) {
   return row;
 }
 
-/** The three things that make a connection, each on its own tab. */
+/** The three things that can be made here, each on its own tab. */
 const MAKERS = [
   ["Devices", "Pair a device"],
   ["Bots", "Link a bot"],
@@ -746,11 +746,11 @@ export async function checkRemote(browser, url, out, engine) {
     await bot.getByRole("button", { name: "Done" }).click();
     await bot.waitFor({ state: "detached" });
     // Where the site has no accounts, as above, the page says nothing of one. It says remote
-    // access is free for now, and when and past how many connections that ends.
+    // access is free for now, when and past how many computers that ends, and what never counts.
     assert.equal(await page.getByRole("heading", { name: "Ghost account" }).count(), 0);
     assert.equal(
       await page.getByTestId("remote-free-for-now").textContent(),
-      "Remote access is free for now. From late January or early February 2027, more than 2 connections at once will need a paid plan.",
+      "Remote access is free for now. From late January or early February 2027, more than 2 computers at once will need a paid plan. Phones and bots never count.",
     );
     for (const [name, maker] of MAKERS) {
       await lists.show(name);
@@ -764,20 +764,21 @@ export async function checkRemote(browser, url, out, engine) {
 
 /**
  * The Ghost account on the Remote access page (docs/accounts.md). The page shows what the site
- * and the relay said: who is signed in, the plan, which connections are paused. It makes no new
- * connection where the relay would only pause it.
+ * and the relay said: who is signed in, the plan, and whether it has room for this computer. How
+ * much is paired or linked never counts, and a bot on this computer needs neither.
  */
 async function checkAccount(page, url, out, name) {
   const at = (query) => page.goto(`${url}/?preview=settings&page=remote&remote=on&${query}`);
   const made = () => page.evaluate(() => window.accountFixture.calls());
   const lists = listsOf(page);
-  // Each list's one action, on its own tab; the check ends where the page opens, on Devices.
+  // Each list's one action, on its own tab; the check ends where the page opens, on Devices. A bot
+  // can always be linked: one on this computer needs no account and no place in a plan.
   const able = async (enabled) => {
     for (const [name, maker] of MAKERS) {
       await lists.show(name);
       assert.equal(
         await page.getByRole("button", { name: maker, exact: true }).isEnabled(),
-        enabled,
+        enabled || name === "Bots",
         maker,
       );
     }
@@ -792,9 +793,11 @@ async function checkAccount(page, url, out, name) {
       return Boolean(account.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
-  // A relay that counts, and nobody signed in: nothing new can be made, and the page says why.
+  // A relay that counts, and nobody signed in: it takes no such computer, nothing that reaches this
+  // one from outside can be made, and each tab says why.
   await at("account=out&plan=unsigned");
   await page.getByRole("heading", { level: 2, name: "Ghost account" }).waitFor();
+  await page.getByText("Remote access needs a Ghost account now. Sign in to use it.").waitFor();
   // With accounts on and the paywall passed, the plan is what counts: the line about later is gone.
   assert.equal(await page.getByTestId("remote-free-for-now").count(), 0);
   // Signed out, the account leads the page: it comes before the switches.
@@ -804,8 +807,12 @@ async function checkAccount(page, url, out, name) {
       exact: false,
     })
     .waitFor();
-  await page.getByTestId("remote-blocked").getByText("Sign in to your Ghost account").waitFor();
+  const blocked = page.getByTestId("remote-blocked");
+  await blocked.getByText("Sign in to your Ghost account to pair a device.").waitFor();
   await able(false);
+  await lists.show("Bots");
+  await blocked.getByText("A bot on this computer needs no account.").waitFor();
+  await lists.show("Devices");
   // What is already paired stays listed, and can still be removed.
   await openRow(page, "iPhone (Safari)");
   assert.equal(
@@ -839,10 +846,11 @@ async function checkAccount(page, url, out, name) {
     "verify person@example.com",
   ]);
 
-  // Signed in with room: the plan and what is in use, and everything can be made.
+  // Signed in with room: the plan and how much of it is taken, and everything can be made.
   await at("account=free&plan=room");
-  await card.getByText("Free · 1 of 2 connections in use").waitFor();
-  assert.equal(await page.getByTestId("remote-blocked").count(), 0);
+  await card.getByText("Free · 1 of 2 computers").waitFor();
+  await page.getByText("Your plan counts computers. Phones and bots never count.").waitFor();
+  assert.equal(await blocked.count(), 0);
   // Signed in, what reaches this computer comes first and the account follows it.
   assert.equal(await accountLeads(), false, "the account follows the lists when signed in");
   await able(true);
@@ -857,7 +865,11 @@ async function checkAccount(page, url, out, name) {
   // of Stripe's opens. The one filled answer is the monthly one.
   await page.getByTestId("account-upgrade").click();
   const plus = page.getByRole("dialog", { name: "Ghost Plus" });
-  await plus.getByText("25 connections at once, where a free account has 2.").waitFor();
+  await plus
+    .getByText(
+      "25 computers at once, where a free account has 2. Phones and bots never count. Ghost itself stays free.",
+    )
+    .waitFor();
   await plus.getByText("$5 a month, or $48 a year.", { exact: false }).waitFor();
   await plus.getByText("renews until you cancel", { exact: false }).waitFor();
   await settled(page);
@@ -876,25 +888,57 @@ async function checkAccount(page, url, out, name) {
   assert.equal((await made()).at(-1), "portal");
   await page.screenshot({ path: resolve(out, `${name}-remote-account-plus.png`) });
 
-  // A full plan: nothing new is made, and the page says what would make room.
-  await at("account=free&plan=full");
-  await page
-    .getByTestId("remote-blocked")
-    .getByText("All 2 connections of your plan are in use. Remove one, or upgrade to add another.")
-    .waitFor();
-  await able(false);
+  // The last place is this computer's: everything is served and everything can be made, since what
+  // hangs on a computer never counts.
+  await at("account=free&plan=taken");
+  await card.getByText("Free · 2 of 2 computers").waitFor();
+  await page.getByText("On. This computer can be reached by the devices and bots below.").waitFor();
+  assert.equal(await blocked.count(), 0);
+  const pausedChips = page.locator(".settings-row .g-chip", { hasText: "Paused" });
+  assert.equal(await pausedChips.count(), 0);
+  await able(true);
 
-  // Over the limit: the relay's word, shown on the row it paused. Nothing was deleted.
+  // No place for this computer: the page says so in one sentence, says that it cannot be reached,
+  // and what reaches it from outside is paused and still listed.
+  await at("account=free&plan=full");
+  await blocked
+    .getByText(
+      "Your plan has room for 2 computers. Sign out on one of them, or get Ghost Plus. Until then, what reaches this computer from outside is paused, not deleted.",
+    )
+    .waitFor();
+  await page
+    .getByText("Not reachable right now: your plan has no room for this computer.")
+    .waitFor();
+  await card.getByText("Free · 2 of 2 computers").waitFor();
+  assert.equal(await pausedChips.count(), 2);
+  assert.equal(await page.getByTestId("remote-paused").count(), 0, "said once");
+  await able(false);
+  await settled(page);
+  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations, []);
+  await page.screenshot({ path: resolve(out, `${name}-remote-account-full.png`) });
+
+  // The account could not be asked: that is no word on the plan, and nothing to pay for.
+  await at("account=free&plan=unchecked");
+  await blocked.getByText("Ghost could not check your plan just now. It asks again").waitFor();
+  assert.equal(await blocked.getByText("Ghost Plus").count(), 0);
+  await card.getByText("Free · 2 computers at once").waitFor();
+
+  // A relay from before computers were counted: its word, shown on the row it paused.
   await at("account=free&plan=over");
   const phone = page.locator(".settings-row", { hasText: "iPhone (Safari)" });
   await phone.getByText("Paused", { exact: true }).waitFor();
   await page.getByTestId("remote-paused").getByText("Nothing was deleted").waitFor();
-  assert.equal(await page.locator(".settings-row .g-chip", { hasText: "Paused" }).count(), 1);
+  assert.equal(await pausedChips.count(), 1);
+  assert.equal(await blocked.count(), 0);
+  await able(true);
   await page.screenshot({ path: resolve(out, `${name}-remote-account-over.png`) });
 
   // What the site says is in the way is shown as it said it.
   await at("account=full&plan=room");
-  await page.getByTestId("account-problem").getByText("already signed in on 5 computers").waitFor();
+  await page
+    .getByTestId("account-problem")
+    .getByText("signed in on 25 computers already")
+    .waitFor();
   await at("account=late&plan=room");
   await card.getByText("A payment failed. Ghost Plus stays until", { exact: false }).waitFor();
 
@@ -912,11 +956,12 @@ async function checkAccount(page, url, out, name) {
   await gone.waitFor({ state: "detached" });
   await page.getByTestId("account-sign-in").waitFor();
 
-  // Before the paywall: remote access is free for everyone, the card says only what is in use,
-  // and the page keeps its line about later.
+  // Before the paywall: remote access is free for everyone, the card says only how many computers
+  // there are, and the page keeps its line about later, which says what never counts.
   await at("account=free&plan=room&paywall=later");
-  await card.getByText("Free · 1 connection in use").waitFor();
+  await card.getByText("Free for now · 1 computer").waitFor();
   await page.getByTestId("remote-free-for-now").waitFor();
+  assert.equal(await page.getByText("Your plan counts computers.").count(), 0, "said once");
   await able(true);
   // With no payments set up on the site there is nothing to buy or manage.
   await at("account=free&plan=room&paywall=later&billing=off");
@@ -932,4 +977,19 @@ async function checkAccount(page, url, out, name) {
   await page.getByTestId("account-sign-out").click();
   await page.getByTestId("account-sign-in").waitFor();
   assert.equal((await made()).at(-1), "signOut");
+
+  // With nobody signed in and remote access off, a bot is linked all the same: one on this computer
+  // needs neither, and linking it turns nothing on.
+  await page.goto(`${url}/?preview=settings&page=remote&account=out`);
+  await lists.show("Bots");
+  await page.getByRole("button", { name: "Link a bot", exact: true }).click();
+  const bot = page.getByRole("dialog", { name: "Link a bot" });
+  for (let step = 0; step < 2; step += 1)
+    await bot.getByRole("button", { name: "Next", exact: true }).click();
+  await bot.getByRole("button", { name: "Create link" }).click();
+  await bot.getByRole("textbox", { name: "Bot address" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.remoteFixture.calls()), [
+    "create-bot:Grok Bot",
+  ]);
+  assert.equal(await page.getByTestId("remote-enabled").isChecked(), false);
 }

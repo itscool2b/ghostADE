@@ -5,38 +5,51 @@ import type { RemoteApi } from "../lib/remote";
  * Remote access for development previews: nothing connects anywhere. `?remote=on` starts with it
  * on, a paired phone's browser, Ghost for iPhone with notifications on and a linked bot;
  * `window.remoteFixture` plays the other side (a device opening the pairing link, the relay going
- * away or not sending notifications). `?plan=` makes its relay one that counts connections
- * against a Ghost account (docs/accounts.md): `room` with a place free, `full` with none, `over`
- * with the plan full and the first device paused, `unsigned` before anyone signed in.
+ * away or not sending notifications). `?plan=` makes its relay one that counts the computers of a
+ * Ghost account (docs/accounts.md): `room` with this one and a place free, `taken` with this one in
+ * the last place, `full` with no place for this one, `unchecked` when it could not ask the account,
+ * `unsigned` with nobody signed in, which its relay turns away, and `over` for a relay from before
+ * computers were counted, with the first device over its count.
  */
 export function remoteFixture(): RemoteApi {
   const on = new URLSearchParams(location.search).get("remote") === "on";
   const counted = new URLSearchParams(location.search).get("plan");
-  const settled = (used: number, paused: string[]): RemotePlan => ({
+  const served: RemotePlan = {
     required: false,
     signed_in: true,
     settled: true,
     name: "free",
     limit: 2,
-    used,
-    paused,
+    computers: 1,
+    no_room: false,
+    paused: [],
     pairing_paused: false,
-  });
-  const plan: RemotePlan | null =
-    counted === "room"
-      ? settled(1, [])
-      : counted === "full"
-        ? settled(2, [])
-        : counted === "over"
-          ? settled(2, ["device-phone"])
-          : counted === "unsigned"
-            ? { ...settled(0, []), signed_in: false, settled: false }
-            : null;
+  };
+  // The relay serves nothing on a computer that has no place.
+  const everything = ["device-phone", "device-app", "bot-grok", "auto-ci"];
+  const plans: Readonly<Record<string, RemotePlan>> = {
+    room: served,
+    taken: { ...served, computers: 2 },
+    full: { ...served, computers: 2, no_room: true, paused: everything },
+    unchecked: { ...served, computers: null, no_room: true, paused: everything },
+    over: { ...served, computers: null, paused: ["device-phone"] },
+    unsigned: { ...served, required: true, computers: null, signed_in: false, settled: false },
+  };
+  const plan = plans[counted ?? ""] ?? null;
+  // The relay takes no computer that nobody is signed in on, and then nothing is connected to it.
+  const reached = on && plan?.required !== true;
   const calls: string[] = [];
   const listeners = new Set<(status: RemoteStatus) => void>();
   let status: RemoteStatus = {
     enabled: on,
-    link: on ? { state: "online" } : { state: "off" },
+    link: reached
+      ? { state: "online" }
+      : on
+        ? {
+            state: "offline",
+            reason: "Remote access needs a Ghost account now. Sign in to use it.",
+          }
+        : { state: "off" },
     host_name: "Studio PC",
     devices: on
       ? [
@@ -50,13 +63,14 @@ export function remoteFixture(): RemoteApi {
             app_version: null,
           },
           // The iPhone app, under a name its person chose: its kind, not its name, says phone.
-          // It turned notifications on, and the last one went five minutes ago.
+          // It turned notifications on, and the last one went five minutes ago. It is not
+          // connected to a computer that the relay does not serve.
           {
             id: "device-app",
             name: "Travel",
             created_at: Date.now() - 86_400_000,
-            last_seen_at: Date.now(),
-            connected: true,
+            last_seen_at: Date.now() - (reached && !plan?.no_room ? 0 : 60_000 * 4),
+            connected: reached && plan?.no_room !== true,
             kind: "ios",
             app_version: "1.0",
             notifications: true,
@@ -65,7 +79,7 @@ export function remoteFixture(): RemoteApi {
         ]
       : [],
     // The relay sends notifications.
-    notifications: on,
+    notifications: reached,
     bots: on
       ? [
           {

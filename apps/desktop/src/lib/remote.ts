@@ -163,9 +163,22 @@ export const remoteApi: RemoteApi = {
   },
 };
 
+/**
+ * Why nothing outside reaches this computer though it is connected to the relay, in a few words,
+ * or nothing while it is served. What can be done about it is `noRoom`'s to say (lib/account.ts).
+ */
+function turnedAway({ link, plan }: RemoteStatus): string | null {
+  if (link.state !== "online" || plan?.settled !== true || !plan.no_room) return null;
+  return plan.computers === null
+    ? "Ghost could not check your plan"
+    : "your plan has no room for this computer";
+}
+
 /** The connection in a few words, for the row under the switch. */
 export function linkLabel(status: RemoteStatus): string {
   if (!status.enabled) return "Off. Nothing on this computer can be reached from outside.";
+  const away = turnedAway(status);
+  if (away) return `Not reachable right now: ${away}.`;
   switch (status.link.state) {
     case "online":
       return "On. This computer can be reached by the devices and bots below.";
@@ -180,7 +193,7 @@ export function linkLabel(status: RemoteStatus): string {
 /** The connection as a dot's colour: green when reachable, amber while it tries, off when off. */
 export function linkTone(status: RemoteStatus): "green" | "amber" | "off" {
   if (!status.enabled) return "off";
-  return status.link.state === "online" ? "green" : "amber";
+  return status.link.state === "online" && !turnedAway(status) ? "green" : "amber";
 }
 
 /**
@@ -191,6 +204,8 @@ export function lightWords(status: RemoteStatus): string {
   if (!status.enabled) return "Remote access is off";
   if (status.link.state === "offline") return "Remote access: not reachable, trying again";
   if (status.link.state !== "online") return "Remote access: connecting";
+  const away = turnedAway(status);
+  if (away) return `Remote access: not reachable, ${away}`;
   const connected = status.devices.filter((device) => device.connected);
   const [only] = connected;
   if (only === undefined) return "Remote access is on";

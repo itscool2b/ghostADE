@@ -170,6 +170,24 @@ fn private_host(host: &url::Host<&str>) -> bool {
     }
 }
 
+/// Whether an address is on this computer itself: a loopback number, or a name every resolver
+/// keeps here (RFC 6761). The only addresses told anything while remote access is off. Narrower
+/// than the ones `http` may be used for: a private network is outside this computer.
+pub fn on_this_computer(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    match parsed.host() {
+        Some(url::Host::Ipv4(v4)) => v4.is_loopback(),
+        Some(url::Host::Ipv6(v6)) => v6.is_loopback(),
+        Some(url::Host::Domain(name)) => {
+            let name = name.to_ascii_lowercase();
+            name == "localhost" || name.ends_with(".localhost")
+        }
+        None => false,
+    }
+}
+
 /// The address as Settings may show it again: its scheme, host and port as the parser reads
 /// them, never its path or query, which for some assistants are themselves the secret.
 pub fn shown(url: &str) -> String {
@@ -797,6 +815,40 @@ mod tests {
         assert!(lines[0].ends_with("is waiting for an answer."), "{told}");
         assert!(lines[lines.len() - 1].starts_with("Call read with this chat"));
         lines[1..lines.len() - 1].to_vec()
+    }
+
+    /// With remote access off only this computer is told anything, and a private network is not
+    /// this computer, however it is written.
+    #[test]
+    fn only_a_loopback_address_is_on_this_computer() {
+        for here in [
+            "http://127.0.0.1:8644/webhooks/ghost",
+            "https://127.8.9.10/hook",
+            "http://0x7f.1/hook",
+            "http://[::1]:18789/hooks/agent",
+            "http://localhost:18789/hooks/agent",
+            "http://LOCALHOST/hook",
+            "http://hermes.localhost:8644/hook",
+        ] {
+            assert!(on_this_computer(here), "{here}");
+        }
+        for elsewhere in [
+            "https://assistant.example/hook",
+            "http://192.168.1.4:8644/hook",
+            "http://10.0.0.7/hook",
+            "http://100.64.0.3:18789/hooks/agent",
+            "http://169.254.1.1/hook",
+            "http://0.0.0.0:8644/hook",
+            "http://[fd00::1]/hook",
+            "http://studio.local:8644/hook",
+            "http://studio.tailnet.ts.net/hook",
+            "https://localhost.example/hook",
+            "https://127.0.0.1.example/hook",
+            "https://assistant.example/?at=localhost",
+            "not an address",
+        ] {
+            assert!(!on_this_computer(elsewhere), "{elsewhere}");
+        }
     }
 
     /// The assistant is told the command itself where the agent's title only says what it is for:

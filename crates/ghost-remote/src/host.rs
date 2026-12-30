@@ -14,7 +14,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use futures::{SinkExt, StreamExt};
+use futures::{SinkExt, StreamExt, stream::SplitSink};
 use ghost_protocol::{
     EventBatch,
     remote::{
@@ -91,6 +91,13 @@ const LATER_CHECK: Duration = Duration::from_secs(60);
 /// How often tasks' pull requests are looked at, and how many in one look.
 const PR_CHECK: Duration = Duration::from_secs(5 * 60);
 const PR_AT_ONCE: usize = 10;
+/// How often a computer its account has no place for asks for one again by itself.
+const ASK_EVERY: Duration = Duration::from_secs(5 * 60);
+/// How long giving the computer's place back may take, when remote access is turned off or the
+/// person signs out.
+const LEFT_WITHIN: Duration = Duration::from_secs(2);
+/// The most computers taken off the account that one list names, as many as the relay reads.
+const FREE_AT_ONCE: usize = 8;
 
 pub struct Config {
     /// `remote.json` in the data folder.
@@ -120,6 +127,8 @@ enum Control {
     /// The entitlement or the pairing link changed: a relay that counts hears of it. Nothing
     /// else is looked at, so what a browser is told keeps its order.
     Plan,
+    /// The account had no place for this computer: it is asked for one again.
+    Ask,
     /// Sweep now, as if this much later than now (tests: staged photos and waiting
     /// notifications expiring).
     Sweep(Duration),
@@ -349,7 +358,60 @@ impl Service {
         self.listed();
     }
 
-    /// Tells a relay that counts of a change to what it counts, and Settings.
+    /// Nobody is signed in here any more: no entitlement is shown from now on, and the
+    /// computer's place in the account goes back to it. True once it has: another computer may
+    /// have the place, and this one is none of the account's. False when that is not known (not
+    /// connected, or to a relay that gives no places): the place may still be this computer's,
+    /// until somebody takes it off the account.
+    pub async fn sign_out(&self) -> bool {
+        self.set_entitlement(None);
+        let until = Instant::now() + LEFT_WITHIN;
+        loop {
+            {
+                let plan = lock(&self.shared.plan);
+                if plan.held == Some(false) {
+                    return true;
+                }
+                if !plan.counted || plan.places == Some(false) || Instant::now() >= until {
+                    return false;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The computer the website calls `tag` was taken off the account: its place is free. The
+    /// relay is told with the next list, or when this computer next connects.
+    pub fn free_place(&self, tag: &str) {
+        {
+            let mut plan = lock(&self.shared.plan);
+            if !plan.free.iter().any(|known| known == tag) {
+                plan.free.push(tag.to_owned());
+            }
+        }
+        self.listed();
+    }
+
+    /// The computers that hold the account's places while it has none for this one, by the names
+    /// the website knows them by. Empty while this one has its place.
+    pub fn holders(&self) -> Vec<String> {
+        lock(&self.shared.plan)
+            .report
+            .as_ref()
+            .filter(|report| report.refused())
+            .map(|report| report.others.clone())
+            .unwrap_or_default()
+    }
+
+    /// Asks the account for a place again, when it had none for this computer. The service does
+    /// so by itself every few minutes; this is for a person who looks.
+    pub fn ask_again(&self) {
+        if lock(&self.shared.plan).refused() {
+            let _ = self.control.send(Control::Ask);
+        }
+    }
+
+    /// Tells a relay that counts of a change to what it is shown, and Settings.
     fn listed(&self) {
         let _ = self.control.send(Control::Plan);
         (self.shared.config.changed)();
@@ -739,11 +801,14 @@ async fn trigger(
 struct LinkLater {
     shared: Arc<Shared>,
     bot: String,
+    /// The call came through the door on this computer.
+    here: bool,
 }
 
 impl bot::Later for LinkLater {
     fn queue(&self, mut item: crate::registry::Queued) -> Result<(), String> {
         item.bot = self.bot.clone();
+        item.here = self.here;
         item.created_at = now();
         lock(&self.shared.registry)
             .queue(item)
@@ -807,11 +872,11 @@ async fn tonight(shared: Arc<Shared>) {
     }
 }
 
-/// Starts the next task left for tonight, when it is night on the computer's clock, remote
-/// access is on, the night's budget allows, and the night's last task and its review no longer
-/// work. A bot's task may approve no more than its link; the person's is set to the access they
-/// chose. One that cannot start stays listed a day with why, and its bot is told if it has a
-/// call back.
+/// Starts the next task left for tonight, when it is night on the computer's clock, the night's
+/// budget allows, and the night's last task and its review no longer work. With remote access off,
+/// only one a bot on this computer left. A bot's task may approve no more than its link; the
+/// person's is set to the access they chose. One that cannot start stays listed a day with why,
+/// and its bot is told if it has a call back.
 async fn later_tick(shared: &Arc<Shared>) {
     let backend = shared.config.backend.clone();
     let Some(hour) = backend.local_hour() else {
@@ -823,10 +888,7 @@ async fn later_tick(shared: &Arc<Shared>) {
     let at = now();
     let (next, scope, running) = {
         let mut registry = lock(&shared.registry);
-        if !registry.enabled()
-            || registry.scope().is_empty()
-            || registry.started_tonight(at) >= bot::NIGHT_BUDGET
-        {
+        if registry.scope().is_empty() || registry.started_tonight(at) >= bot::NIGHT_BUDGET {
             return;
         }
         let Some(next) = registry.next_queued(at) else {
@@ -877,6 +939,7 @@ async fn later_tick(shared: &Arc<Shared>) {
             let mut task = started.task;
             task.bot = next.bot.clone();
             task.by = next.by;
+            task.here = next.here;
             task.created_at = at;
             let mut registry = lock(&shared.registry);
             registry.add_task(task);
@@ -944,7 +1007,7 @@ async fn pulls(shared: Arc<Shared>) {
 async fn pr_tick(shared: &Arc<Shared>) {
     let (watched, scope) = {
         let registry = lock(&shared.registry);
-        if !registry.enabled() || registry.scope().is_empty() {
+        if registry.scope().is_empty() {
             return;
         }
         (registry.watched_tasks(now()), registry.scope().to_owned())
@@ -1028,12 +1091,14 @@ async fn pr_tick(shared: &Arc<Shared>) {
     }
 }
 
+/// Watches the open workspace's chats while anything is told of them or a task waits for its
+/// review. With remote access off that is what a bot on this computer asked for, and what is told
+/// at an address on this computer.
 async fn tell(shared: Arc<Shared>) {
     while !shared.closing.load(Ordering::Relaxed) {
         let scope = {
             let registry = lock(&shared.registry);
-            (registry.enabled()
-                && (registry.any_callback() || registry.reviews_pending() || registry.any_push())
+            ((registry.any_callback() || registry.reviews_pending() || registry.any_push())
                 && !registry.scope().is_empty())
             .then(|| registry.scope().to_owned())
         };
@@ -1071,7 +1136,6 @@ async fn tell(shared: Arc<Shared>) {
                     {
                         let registry = lock(&shared.registry);
                         if shared.closing.load(Ordering::Relaxed)
-                            || !registry.enabled()
                             || !(registry.any_callback()
                                 || registry.reviews_pending()
                                 || registry.any_push())
@@ -1122,6 +1186,7 @@ async fn tell(shared: Arc<Shared>) {
                         task.builder == update.chat_id
                             && task.review_agent.is_some()
                             && task.reviewer.is_none()
+                            && registry.goes_on(task.here)
                     });
                 let linked = bots.is_some() && !registry.told_of(&update.chat_id).is_empty();
                 if !linked && !reviewing && !registry.any_push() {
@@ -1143,12 +1208,16 @@ async fn tell(shared: Arc<Shared>) {
 }
 
 /// Keeps the open workspace's Live Activities in step with how its chats stand: reads and sends
-/// one, beside the watch, when [`notify::activity_due`] says so.
+/// one, beside the watch, when [`notify::activity_due`] says so. With remote access off the watch
+/// is there for a bot on this computer, and no phone hears of anything.
 fn follow_activity(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
     stages: &HashMap<String, Stage>,
 ) {
+    if !lock(&shared.registry).enabled() {
+        return;
+    }
     let asking = stages
         .values()
         .filter(|stage| **stage == Stage::Asking)
@@ -1215,6 +1284,7 @@ async fn tell_later(
             && task.builder == chat_id
             && task.review_agent.is_some()
             && task.reviewer.is_none()
+            && lock(&shared.registry).goes_on(task.here)
     }) {
         match start_review(&shared, &backend, task).await {
             Ok(()) => return,
@@ -1556,12 +1626,7 @@ async fn run(shared: Arc<Shared>, mut control: UnboundedReceiver<Control>) {
                 set_link(&shared, RemoteLink::Online);
                 let ended = serve(&shared, socket, entitlement, &mut control).await;
                 lock(&shared.connected).clear();
-                {
-                    // What a relay said holds for its socket only.
-                    let mut plan = lock(&shared.plan);
-                    plan.counted = false;
-                    plan.report = None;
-                }
+                lock(&shared.plan).disconnected();
                 match ended {
                     Ended::Shutdown => return,
                     Ended::Disabled => continue,
@@ -1597,7 +1662,7 @@ fn set_link(shared: &Shared, link: RemoteLink) {
 }
 
 /// What Settings shows of the plan: nothing where no relay counts or asks, otherwise what the
-/// relay said, with the paused connections by the ids their rows have.
+/// relay said, with what it does not serve by the ids their rows have.
 fn plan_status(shared: &Shared, registry: &mut Registry) -> Option<RemotePlan> {
     let plan = lock(&shared.plan);
     if !plan.counted && !plan.required {
@@ -1636,7 +1701,8 @@ fn plan_status(shared: &Shared, registry: &mut Registry) -> Option<RemotePlan> {
         settled: true,
         name: report.plan.clone(),
         limit: report.limit,
-        used: report.used,
+        computers: report.computers,
+        no_room: report.refused(),
         paused,
         pairing_paused,
     })
@@ -1677,6 +1743,8 @@ async fn serve(
         shown,
         listed: None,
         listing: 0,
+        asked: std::time::Instant::now(),
+        freeing: Vec::new(),
         accepting: Vec::new(),
     };
     let mut ping = tokio::time::interval(PING_EVERY);
@@ -1747,6 +1815,10 @@ async fn serve(
                     state.plan();
                     None
                 }
+                Some(Control::Ask) => {
+                    state.ask();
+                    None
+                }
                 Some(Control::Sweep(later)) => {
                     state.sweep_at(std::time::Instant::now() + later);
                     None
@@ -1775,8 +1847,29 @@ async fn serve(
         closed(shared, &*backend, &cid, connection);
     }
     backend.release(WATCHER);
+    if matches!(ended, Ended::Disabled) {
+        give_back(shared, &mut sink).await;
+    }
     let _ = sink.close().await;
     ended
+}
+
+/// Remote access was turned off: the computer's place goes back to its account, so another
+/// computer may have it at once. An app that quits says nothing, since it will be back.
+async fn give_back(shared: &Shared, sink: &mut SplitSink<relay::Socket, Message>) {
+    {
+        let plan = lock(&shared.plan);
+        if !plan.counted || plan.places == Some(false) {
+            return;
+        }
+    }
+    let leave = Message::text(crate::plan::leave_frame(crate::plan::Leave::Off));
+    if matches!(
+        tokio::time::timeout(LEFT_WITHIN, sink.send(leave)).await,
+        Ok(Ok(()))
+    ) {
+        lock(&shared.plan).held = Some(false);
+    }
 }
 
 /// The connection a session belongs to, as a relay that counts names it: its device, or the
@@ -1844,10 +1937,14 @@ struct Serving {
     /// The entitlement this socket's relay was last shown: in the request that opened it, or
     /// in an `e` since.
     shown: Option<String>,
-    /// The list of connections as this socket's relay last heard it (`s`), once it has.
+    /// What this computer has, as this socket's relay last heard it (`s`), once it has.
     listed: Option<String>,
     /// Lists sent that the relay has not answered yet.
     listing: usize,
+    /// When the last list was sent: with it, the account is asked for a place.
+    asked: std::time::Instant,
+    /// The computers taken off the account that a list named which is not answered yet.
+    freeing: Vec<String>,
     /// Sockets accepted for a connection the relay has not been told of yet: each is named to
     /// the relay once it answered every list sent so far, never before.
     accepting: Vec<String>,
@@ -1935,21 +2032,29 @@ impl Serving {
             FromRelay::Features(body) => {
                 let waited = notify::features(&self.shared, body);
                 self.outbox.extend(waited);
-                // It counts connections: it is shown this computer's list from here on.
+                // It counts computers: it is shown what this one has from here on.
                 lock(&self.shared.plan).counted = crate::plan::relay_counts(body);
                 self.plan();
                 (self.shared.config.changed)();
             }
             FromRelay::Pushed(body) => notify::answered(&self.shared, body),
-            // How the list fared. Sockets that waited for it are named to the relay now.
+            // How this computer fares. Sockets that waited for the answer are named to the relay
+            // now, and it knows which computers were taken off the account.
             FromRelay::Plan(body) => {
-                if let Some(read) = crate::plan::report(body) {
-                    lock(&self.shared.plan).report = read.ok();
+                if let Some(answer) = crate::plan::report(body) {
+                    lock(&self.shared.plan).hears(answer);
                     (self.shared.config.changed)();
                 }
                 self.listing = self.listing.saturating_sub(1);
                 if self.listing == 0 {
                     self.outbox.append(&mut self.accepting);
+                    if !self.freeing.is_empty() {
+                        let freed = std::mem::take(&mut self.freeing);
+                        lock(&self.shared.plan)
+                            .free
+                            .retain(|tag| !freed.contains(tag));
+                        self.plan();
+                    }
                 }
             }
             FromRelay::Message { cid, payload } => {
@@ -2068,11 +2173,13 @@ async fn answer_call(shared: &Arc<Shared>, call: BotCall, automations: bool) -> 
         let later = LinkLater {
             shared: shared.clone(),
             bot: call.bot.clone(),
+            here: call.here,
         };
         let answer = bot::call(&backend, &owner, &call.tool, &call.args, rights, &later).await;
         if let Some(task) = &answer.task {
             let mut task = (**task).clone();
             task.bot = call.bot.clone();
+            task.here = call.here;
             task.created_at = now();
             lock(&shared.registry).add_task(task);
         }
@@ -2101,8 +2208,12 @@ const DOOR_REQUEST_BYTES: u64 = 256 * 1024;
 /// removed when the service closes), with a key new each run. A connection is first challenged:
 /// the door proves it holds the key ([`crypto::door_proof`]) before the helper sends a token, so
 /// whatever else holds the port when Ghost is not running learns nothing. Then one request: a bot
-/// link's address and a tool call, checked and answered exactly as the relay's are, while remote
-/// access is on. An automation's address is not taken here.
+/// link's address and a tool call, checked and answered exactly as the relay's are. An
+/// automation's address is not taken here.
+///
+/// It needs no relay and no account, and answers with remote access off too: only a program of
+/// this person's own account on this computer gets this far, and nothing of it leaves the computer.
+/// Turning remote access off ends what is reached from outside, which this is not.
 async fn door(shared: Arc<Shared>) {
     let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await else {
         return;
@@ -2201,11 +2312,6 @@ async fn door_answer(shared: &Arc<Shared>, line: &str) -> serde_json::Value {
     let Ok(request) = serde_json::from_str::<DoorRequest>(line) else {
         return refused("Ghost could not read that request.");
     };
-    if !lock(&shared.registry).enabled() {
-        return refused(
-            "Remote access is off in Ghost. Its owner can turn it on in Settings, Remote access.",
-        );
-    }
     let reference = request.link.trim().rsplit('/').next().unwrap_or_default();
     let Some((bot, token)) = reference.split_once('.') else {
         return refused(
@@ -2240,6 +2346,7 @@ async fn door_answer(shared: &Arc<Shared>, line: &str) -> serde_json::Value {
                 token: token.to_owned(),
                 tool: request.tool,
                 args: request.args,
+                here: true,
             };
             let answer = answer_call(shared, call, false).await;
             serde_json::json!({
@@ -2371,22 +2478,44 @@ impl Serving {
         None
     }
 
-    /// Shows a relay that counts the newest entitlement and this computer's list, when either
-    /// is not what it last heard. Nothing is sent to a relay that does not count, or while
-    /// nobody is signed in: the relay has nothing to count against then.
+    /// Shows a relay that counts the newest entitlement and what this computer has, when either
+    /// is not what it last heard, and names the computers taken off the account. Once nobody is
+    /// signed in any more, it gives the computer's place back instead. Nothing is sent to a relay
+    /// that does not count.
     fn plan(&mut self) {
         self.plan_with(None);
     }
 
+    /// Asks the account for a place again, with the list the relay knows already.
+    fn ask(&mut self) {
+        self.listed = None;
+        self.plan();
+    }
+
     fn plan_with(&mut self, was: Option<(&str, &str)>) {
-        let entitlement = {
+        let (entitlement, places, free) = {
             let plan = lock(&self.shared.plan);
             if !plan.counted {
                 return;
             }
-            plan.entitlement.clone()
+            let free: Vec<String> = plan
+                .free
+                .iter()
+                .filter(|tag| !self.freeing.contains(tag))
+                .take(FREE_AT_ONCE)
+                .cloned()
+                .collect();
+            (plan.entitlement.clone(), plan.places, free)
         };
         let Some(entitlement) = entitlement else {
+            // One from before computers were counted has no place to give back, and would tell
+            // the phones that they are over the plan: it hears nothing, as before.
+            if places != Some(false) && self.shown.take().is_some() {
+                self.outbox
+                    .push(crate::plan::leave_frame(crate::plan::Leave::SignedOut));
+                self.listed = None;
+                self.listing += 1;
+            }
             return;
         };
         if self.shown.as_deref() != Some(entitlement.as_str()) {
@@ -2394,11 +2523,15 @@ impl Serving {
             self.shown = Some(entitlement);
         }
         let slots = crate::plan::slots(&mut lock(&self.shared.registry), now());
-        let frame = crate::plan::slots_frame(&slots, None);
-        if was.is_some() || self.listed.as_deref() != Some(frame.as_str()) {
-            self.outbox.push(crate::plan::slots_frame(&slots, was));
+        let frame = crate::plan::slots_frame(&slots, None, &[]);
+        if was.is_some() || !free.is_empty() || self.listed.as_deref() != Some(frame.as_str()) {
+            self.outbox
+                .push(crate::plan::slots_frame(&slots, was, &free));
+            self.freeing.extend(free);
             self.listed = Some(frame);
             self.listing += 1;
+            self.asked = std::time::Instant::now();
+            lock(&self.shared.plan).asks();
         }
     }
 
@@ -2472,15 +2605,19 @@ impl Serving {
         }
     }
 
-    /// Ends connections that never proved they hold a key, and drops staged photos nothing
-    /// touched for ten minutes.
+    /// Ends connections that never proved they hold a key, drops staged photos nothing touched
+    /// for ten minutes, and asks for a place again when the account had none a few minutes ago.
     fn sweep(&mut self) {
         self.sweep_at(std::time::Instant::now());
     }
 
-    /// [`Serving::sweep`], with photos and notifications aged as of `now`.
+    /// [`Serving::sweep`], with photos, notifications and the last question aged as of `now`.
     fn sweep_at(&mut self, now: std::time::Instant) {
         notify::sweep(&self.shared, now);
+        let refused = lock(&self.shared.plan).refused();
+        if refused && now.saturating_duration_since(self.asked) >= ASK_EVERY {
+            self.ask();
+        }
         for session in self
             .connections
             .values()

@@ -152,10 +152,10 @@ export const MODES = [
   "settings&page=remote&setting=Bots",
   "settings&page=remote&setting=Automations",
   // The Ghost account on it: leading the page signed out, then following the lists, and what
-  // the page says of a plan that is over its limit.
+  // the page says on a computer the plan has no room for.
   "settings&page=remote&remote=on&account=out&plan=unsigned",
   "settings&page=remote&remote=on&account=plus&plan=room",
-  "settings&page=remote&remote=on&account=free&plan=over",
+  "settings&page=remote&remote=on&account=free&plan=full",
   "settings&page=privacy",
   "setup",
   "agents",

@@ -3109,43 +3109,40 @@ async fn things_sent_at_once_to_an_automation_cannot_pass_its_limit_together() {
     assert_eq!((started, held), (3, 2));
 }
 
-/// The door on this computer answers a bot link as the relay's calls are answered: its rights
-/// for the listing, its calls under its level, and nothing for a wrong token, an automation's
-/// address or while remote access is off. It writes its port beside remote.json, on loopback.
-#[tokio::test]
-async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-    let rig = rig().await;
-    let _relay = online(&rig).await;
-    let chats = rig
-        .service
-        .create_bot("Hermes", ghost_remote::bot::Rights::CHATS)
-        .expect("bot");
-    let hook = rig
-        .service
-        .create_automation("CI", "p1", "Fix it.")
-        .expect("automation");
-    let file = rig.path.with_file_name("door.json");
-    let mut door = None;
-    for _ in 0..100 {
-        if let Ok(bytes) = std::fs::read(&file) {
-            door = serde_json::from_slice::<Value>(&bytes).ok();
-            break;
+/// The door on this computer, as `ghost --ghost-bot-helper` uses it.
+struct Door {
+    port: u16,
+    key: [u8; 32],
+}
+
+impl Door {
+    async fn of(rig: &Rig) -> Self {
+        let file = rig.path.with_file_name("door.json");
+        let mut door = None;
+        for _ in 0..100 {
+            if let Ok(bytes) = std::fs::read(&file) {
+                door = serde_json::from_slice::<Value>(&bytes).ok();
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let door = door.expect("door.json");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&file).expect("file").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "door.json is the account's own");
+        }
+        Self {
+            port: u16::try_from(door["port"].as_u64().expect("port")).expect("a port"),
+            key: ghost_remote::crypto::decode::<32>(door["key"].as_str().expect("key"))
+                .expect("a key"),
+        }
     }
-    let door = door.expect("door.json");
-    let port = door["port"].as_u64().expect("port");
-    let key =
-        ghost_remote::crypto::decode::<32>(door["key"].as_str().expect("key")).expect("a key");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&file).expect("file").permissions().mode();
-        assert_eq!(mode & 0o777, 0o600, "door.json is the account's own");
-    }
-    let ask = async |request: Value| -> Value {
-        let stream = tokio::net::TcpStream::connect(("127.0.0.1", port as u16))
+
+    async fn ask(&self, request: Value) -> Value {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let stream = tokio::net::TcpStream::connect(("127.0.0.1", self.port))
             .await
             .expect("door");
         let (read, mut write) = stream.into_split();
@@ -3166,7 +3163,7 @@ async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
         read.read_line(&mut proof).await.expect("proof");
         let proof: Value = serde_json::from_str(&proof).expect("json");
         assert!(ghost_remote::crypto::door_proven(
-            &key,
+            &self.key,
             &challenge,
             proof["proof"].as_str().expect("proof")
         ));
@@ -3182,7 +3179,33 @@ async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
         let mut line = String::new();
         read.read_line(&mut line).await.expect("answer");
         serde_json::from_str(&line).expect("json")
-    };
+    }
+
+    /// One tool call of the link at `url`.
+    async fn call(&self, url: &str, tool: &str, args: Value) -> Value {
+        self.ask(json!({ "link": url, "op": "call", "tool": tool, "args": args }))
+            .await
+    }
+}
+
+/// The door on this computer answers a bot link as the relay's calls are answered: its rights
+/// for the listing, its calls under its level, and nothing for a wrong token or an automation's
+/// address. It answers while remote access is off too, since nothing of it comes from outside. It
+/// writes its port beside remote.json, on loopback.
+#[tokio::test]
+async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
+    let rig = rig().await;
+    let _relay = online(&rig).await;
+    let chats = rig
+        .service
+        .create_bot("Hermes", ghost_remote::bot::Rights::CHATS)
+        .expect("bot");
+    let hook = rig
+        .service
+        .create_automation("CI", "p1", "Fix it.")
+        .expect("automation");
+    let door = Door::of(&rig).await;
+    let ask = async |request: Value| door.ask(request).await;
 
     let rights = ask(json!({ "link": chats.url, "op": "rights" })).await;
     assert_eq!(rights["ok"], true, "{rights}");
@@ -3218,13 +3241,17 @@ async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
 
     rig.service.set_enabled(false).expect("off");
     let off = ask(json!({ "link": chats.url, "op": "call", "tool": "chats", "args": {} })).await;
-    assert_eq!(off["error"], true);
-    assert!(
-        off["text"]
-            .as_str()
-            .expect("text")
-            .starts_with("Remote access is off in Ghost.")
-    );
+    assert_eq!(off["error"], false, "{off}");
+    assert_eq!(off["text"], listed["text"]);
+    let off = ask(json!({ "link": chats.url, "op": "rights" })).await;
+    assert_eq!(off, rights);
+    // What it refuses with remote access on, it refuses with it off.
+    let refused = ask(json!({ "link": wrong, "op": "call", "tool": "chats", "args": {} })).await;
+    assert_eq!(refused["error"], true);
+    let refused =
+        ask(json!({ "link": hook.url, "op": "call", "tool": "trigger", "args": { "text": "x" } }))
+            .await;
+    assert_eq!(refused["text"], automation["text"]);
     let used = rig
         .service
         .status()
@@ -3233,7 +3260,253 @@ async fn the_door_on_this_computer_answers_a_link_as_the_relay_does() {
         .find(|bot| bot.name == "Hermes")
         .expect("listed")
         .calls;
-    assert_eq!(used, 2, "the listing is not a call; the two calls are");
+    assert_eq!(used, 3, "the listing is not a call; the three calls are");
+}
+
+/// The address `id.token` of a link Settings showed once.
+fn reference(url: &str) -> (String, String) {
+    url.rsplit_once('/')
+        .and_then(|(_, reference)| reference.split_once('.'))
+        .map(|(id, token)| (id.to_owned(), token.to_owned()))
+        .expect("id.token")
+}
+
+/// Waits until `ready` says so, for five seconds.
+async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    for _ in 0..100 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never: {what}");
+}
+
+/// Names `address` as where the link `bot` is told.
+fn told_at(rig: &Rig, bot: &str, address: &str) {
+    let place = ghost_remote::Callback {
+        kind: ghost_remote::CallbackKind::Webhook,
+        url: address.into(),
+        channel: None,
+        to: None,
+    };
+    assert!(matches!(
+        rig.service.set_bot_callback(bot, Some(place)),
+        Ok(true)
+    ));
+}
+
+/// A bot on this computer needs no account, no relay and no remote access: with all of them
+/// missing it hands Ghost a task, a second agent reviews it, and the bot is told at its own
+/// address on this computer. Nobody connects to anything outside, and a link that is told
+/// outside hears nothing.
+#[tokio::test]
+async fn a_bot_on_this_computer_works_with_remote_access_off_and_nobody_signed_in() {
+    let rig = rig().await;
+    rig.app.keeps.store(true, Ordering::Relaxed);
+    rig.app.second_agent.store(true, Ordering::Relaxed);
+    let made = rig.service.create_bot("Hermes", APPROVING).expect("bot");
+    let (bot, _) = reference(&made.url);
+    let door = Door::of(&rig).await;
+    let status = rig.service.status();
+    assert_eq!(
+        (status.enabled, status.link, status.plan),
+        (false, RemoteLink::Off, None)
+    );
+
+    told_at(&rig, &bot, "http://127.0.0.1:8644/webhooks/ghost");
+    until("its chats are watched", || {
+        rig.app
+            .statuses
+            .lock()
+            .expect("statuses")
+            .contains_key("auracode-remote-callbacks")
+    })
+    .await;
+    let started = door
+        .call(&made.url, "task", json!({ "goal": "Fix the login form" }))
+        .await;
+    assert_eq!(started["error"], false, "{started}");
+    let told = || rig.told.lock().expect("told").clone();
+    rig.app.made_becomes("c2", SessionStatus::Running);
+    rig.app.made_becomes("c2", SessionStatus::Ready);
+    until("the review starts", || {
+        rig.app.sent.lock().expect("sent").len() == 2
+    })
+    .await;
+    assert!(told().is_empty(), "{:?}", told());
+    rig.app.made_becomes("c3", SessionStatus::Running);
+    rig.app.made_becomes("c3", SessionStatus::Ready);
+    until("its bot is told", || !told().is_empty()).await;
+    assert_eq!(told().len(), 1, "{:?}", told());
+    assert_eq!(told()[0].chat_id, "c3");
+
+    // The same bot, told outside this computer: nothing is said while remote access is off.
+    told_at(&rig, &bot, "https://assistant.example/hook");
+    tokio::time::sleep(Duration::from_millis(5200)).await;
+    rig.app.made_becomes("c2", SessionStatus::Running);
+    rig.app.made_becomes("c2", SessionStatus::Ready);
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+    assert_eq!(told().len(), 1, "{:?}", told());
+
+    // All the while nothing was connected to.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), rig.listener.accept())
+            .await
+            .is_err(),
+        "something connected to the relay"
+    );
+}
+
+/// The door does not ask what the relay thinks: it answers while an account is required and
+/// nobody is signed in, while the account has no room for this computer, and while the relay
+/// cannot be reached.
+#[tokio::test]
+async fn a_bot_on_this_computer_does_not_care_how_the_relay_stands() {
+    use tokio_tungstenite::tungstenite::{handshake::server::ErrorResponse, http::StatusCode};
+    let rig = rig().await;
+    let made = rig.service.create_bot("Hermes", APPROVING).expect("bot");
+    let door = Door::of(&rig).await;
+    let works = async |when: &str| {
+        let answer = door.call(&made.url, "chats", json!({})).await;
+        assert_eq!(answer["error"], false, "{when}: {answer}");
+    };
+    rig.service.set_enabled(true).expect("on");
+    let (stream, _) = tokio::time::timeout(Duration::from_secs(10), rig.listener.accept())
+        .await
+        .expect("the desktop connects")
+        .expect("accept");
+    let refused = tokio_tungstenite::accept_hdr_async(stream, |_: &Request, _: Response| {
+        let mut answer = ErrorResponse::new(None);
+        *answer.status_mut() = StatusCode::UPGRADE_REQUIRED;
+        Err(answer)
+    })
+    .await;
+    assert!(refused.is_err());
+    plan_when(&rig, |plan| plan.required && !plan.signed_in).await;
+    works("no account").await;
+
+    rig.service
+        .set_entitlement(Some("v1.first.signature".into()));
+    let mut relay = Relay::accept(&rig.listener).await;
+    if relay.plan.is_empty() {
+        // A try that began before signing in.
+        drop(relay);
+        relay = Relay::accept(&rig.listener).await;
+    }
+    relay.next().await;
+    relay.send(r#"f{"plan":1}"#).await;
+    relay.next().await;
+    let slot = format!("b:{}", reference(&made.url).0);
+    relay.send(fared(2, 2, false, &[&slot])).await;
+    plan_when(&rig, |plan| plan.no_room).await;
+    works("no room").await;
+
+    drop(relay);
+    drop(rig.listener);
+    until("the relay is gone", || {
+        matches!(rig.service.status().link, RemoteLink::Offline { .. })
+    })
+    .await;
+    works("no relay").await;
+}
+
+/// With remote access off, only what was asked for on this computer goes on: at night its queue,
+/// and its pull requests. What came from outside, though it is older, waits until remote access
+/// is on again, and no phone hears of anything meanwhile.
+#[tokio::test]
+async fn what_came_from_outside_waits_while_remote_access_is_off() {
+    let rig = rig().await;
+    rig.app.keeps.store(true, Ordering::Relaxed);
+    let mut relay = online(&rig).await;
+    let (_, _) = notified_phone(
+        &rig,
+        &mut relay,
+        "aaaaaaaaaaaaaaaa",
+        &"a1".repeat(32),
+        json!({}),
+    )
+    .await;
+    let made = rig.service.create_bot("Hermes", APPROVING).expect("bot");
+    relay.next().await;
+    let (bot, token) = reference(&made.url);
+    told_at(&rig, &bot, "http://127.0.0.1:8644/webhooks/ghost");
+    let door = Door::of(&rig).await;
+    let mut outside = async |rid: &str, args: Value| {
+        relay
+            .send(format!(
+                "b{}",
+                json!({ "rid": rid, "bot": bot, "token": token, "tool": "task", "args": args })
+            ))
+            .await;
+        let answer: Value =
+            serde_json::from_str(relay.next().await.strip_prefix('b').expect("answer"))
+                .expect("json");
+        assert_eq!(answer["error"], false, "{answer}");
+    };
+    // One of each at work, and one of each for tonight. From outside first.
+    outside("r1", json!({ "goal": "Outside now", "review": false })).await;
+    outside(
+        "r2",
+        json!({ "goal": "Outside tonight", "when": "tonight" }),
+    )
+    .await;
+    for args in [
+        json!({ "goal": "Here now", "review": false }),
+        json!({ "goal": "Here tonight", "when": "tonight" }),
+    ] {
+        let answer = door.call(&made.url, "task", args).await;
+        assert_eq!(answer["error"], false, "{answer}");
+    }
+    let looked = |what: &str| {
+        rig.app
+            .answered
+            .lock()
+            .expect("answered")
+            .iter()
+            .filter(|line| line.starts_with(what))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let worktrees = ["worktree Outside now", "worktree Here now"];
+    assert_eq!(looked("worktree "), worktrees);
+    *rig.app.pr.lock().expect("pr") = Some(ghost_remote::PullRequest {
+        number: 12,
+        url: "https://github.com/o/app/pull/12".into(),
+        state: "open".into(),
+        checks: ghost_remote::PrChecks::Failed(vec!["test".into()]),
+        notes: vec![],
+    });
+    *rig.app.hour.lock().expect("hour") = Some(2);
+
+    rig.service.set_enabled(false).expect("off");
+    rig.service.pr_tick().await;
+    assert_eq!(looked("pull request "), ["pull request c3"]);
+    rig.service.later_tick().await;
+    assert_eq!(
+        looked("worktree "),
+        [worktrees[0], worktrees[1], "worktree Here tonight"]
+    );
+    rig.app.made_becomes("c4", SessionStatus::Running);
+    rig.app.made_becomes("c4", SessionStatus::Ready);
+    rig.service.later_tick().await;
+    assert_eq!(looked("worktree ").len(), 3, "the one from outside waits");
+    // The phone chose to hear of every chat, and the bot's own chat just finished.
+    tokio::time::sleep(Duration::from_millis(2600)).await;
+
+    rig.service.set_enabled(true).expect("on");
+    let mut relay = Relay::accept(&rig.listener).await;
+    relay.send(r#"f{"push":1}"#).await;
+    assert!(
+        pushes_for(&mut relay, Duration::from_millis(600))
+            .await
+            .is_empty(),
+        "a phone was told of what happened while remote access was off"
+    );
+    rig.service.later_tick().await;
+    assert_eq!(looked("worktree ")[3..], ["worktree Outside tonight"]);
+    rig.service.pr_tick().await;
+    assert!(looked("pull request ").contains(&"pull request c2".to_owned()));
 }
 
 /// A task an automation started is reviewed in a chat held to asking first, as its own chat is:
@@ -7659,8 +7932,26 @@ async fn a_request_that_ended_with_its_turn_is_taken_back_from_a_phone_told_of_i
     );
 }
 
-/// What a relay that counts answers a list with.
-fn fared(limit: u32, used: u32, allowed: &[&str], over: &[&str]) -> String {
+/// What a relay that counts computers answers a list with: the account has room for `limit`,
+/// `computers` hold a place, and this one is one of them (`here`) or is served nothing.
+fn fared(limit: u32, computers: u32, here: bool, listed: &[&str]) -> String {
+    let (allowed, over) = if here {
+        (listed, &[][..])
+    } else {
+        (&[][..], listed)
+    };
+    format!(
+        "s{}",
+        json!({
+            "plan": "free", "exp": 1, "limit": limit, "here": here, "computers": computers,
+            "allowed": allowed, "over": over, "others": [], "stale": false,
+            "used": if here { computers.min(limit - 1) } else { limit },
+        })
+    )
+}
+
+/// What a relay from before computers were counted answers: it counts what is on them.
+fn fared_before(limit: u32, used: u32, allowed: &[&str], over: &[&str]) -> String {
     format!(
         "s{}",
         json!({
@@ -7668,6 +7959,20 @@ fn fared(limit: u32, used: u32, allowed: &[&str], over: &[&str]) -> String {
             "allowed": allowed, "over": over, "others": [], "stale": false,
         })
     )
+}
+
+/// What a relay answers a computer that shows it no entitlement.
+const NO_ENTITLEMENT: &str = r#"s{"error":"no_entitlement"}"#;
+
+/// A computer that is signed in and online at a relay that counts, which has not answered its
+/// first list yet.
+async fn counted(rig: &Rig) -> Relay {
+    rig.service
+        .set_entitlement(Some("v1.first.signature".into()));
+    let mut relay = online(rig).await;
+    relay.send(r#"f{"plan":1}"#).await;
+    assert_eq!(relay.next().await, r#"s{"slots":[]}"#);
+    relay
 }
 
 /// The plan as Settings is shown it, once `ready` says it is what is waited for.
@@ -7709,10 +8014,10 @@ async fn a_relay_that_does_not_count_hears_nothing_of_plans() {
     assert_eq!(rig.service.status().plan, None);
 }
 
-/// A relay that counts is shown this computer's connections in the order they are kept, a
-/// pairing link before anything can open it, and each accepted socket by the connection it
-/// belongs to. A link that becomes a device is the same connection under its new name, and its
-/// socket is named only once the relay answered for the list that holds it.
+/// A relay that counts is shown everything on this computer, a pairing link before anything can
+/// open it, and each accepted socket by what it belongs to. A link that becomes a device is the
+/// same thing under its new name, and its socket is named only once the relay answered for the
+/// list that holds it. Nothing on the list counts: Settings says how many computers there are.
 #[tokio::test]
 async fn a_relay_that_counts_is_shown_the_list_and_names_every_socket() {
     let rig = rig().await;
@@ -7725,20 +8030,25 @@ async fn a_relay_that_counts_is_shown_the_list_and_names_every_socket() {
     // Until the relay answers, Settings knows only that someone is signed in.
     let waiting = plan_when(&rig, |_| true).await;
     assert!(waiting.signed_in && !waiting.settled && !waiting.required);
-    relay.send(fared(3, 0, &[], &[])).await;
+    relay.send(fared(2, 1, true, &[])).await;
     let plan = plan_when(&rig, |plan| plan.settled).await;
-    assert_eq!((plan.name.as_str(), plan.limit, plan.used), ("free", 3, 0));
-    assert!(plan.paused.is_empty() && !plan.pairing_paused);
+    assert_eq!(
+        (plan.name.as_str(), plan.limit, plan.computers),
+        ("free", 2, Some(1))
+    );
+    assert!(plan.paused.is_empty() && !plan.pairing_paused && !plan.no_room);
 
     // A pairing link is on the list as soon as it exists.
     let (_, pairing, key) = link(&rig.service.pair().expect("pairing").url);
     let slot = format!("p:{pairing}");
     assert_eq!(relay.next().await, format!(r#"s{{"slots":["{slot}"]}}"#));
-    // With no place for it, Settings says so.
-    relay.send(fared(3, 3, &[], &[&slot])).await;
-    assert!(plan_when(&rig, |plan| plan.pairing_paused).await.settled);
-    relay.send(fared(3, 1, &[&slot], &[])).await;
-    plan_when(&rig, |plan| plan.settled && !plan.pairing_paused).await;
+    // With no room for the computer it would open nothing, and Settings says so.
+    relay.send(fared(2, 2, false, &[&slot])).await;
+    let refused = plan_when(&rig, |plan| plan.pairing_paused).await;
+    assert!(refused.settled && refused.no_room);
+    assert_eq!((refused.limit, refused.computers), (2, Some(2)));
+    relay.send(fared(2, 2, true, &[&slot])).await;
+    plan_when(&rig, |plan| !plan.no_room && !plan.pairing_paused).await;
 
     // The link is opened and becomes a device: the list first, under the device's name.
     let cid = "aaaaaaaaaaaaaaaa";
@@ -7759,7 +8069,7 @@ async fn a_relay_that_counts_is_shown_the_list_and_names_every_socket() {
     );
     // The socket is not named before the relay answered for that list.
     relay.silent().await;
-    relay.send(fared(3, 1, &[&named], &[])).await;
+    relay.send(fared(2, 1, true, &[&named])).await;
     assert_eq!(relay.next().await, format!("a{cid} {named}"));
 
     // The same device again, on another socket: named at once, as the list already holds it.
@@ -7769,11 +8079,27 @@ async fn a_relay_that_counts_is_shown_the_list_and_names_every_socket() {
     assert_eq!(relay.next().await, format!("a{other} {named}"));
     assert_eq!(tab.reply(&mut relay, asked).await["ok"], true);
 
-    // Over the limit is the relay's word, shown by the row it is about.
-    relay.send(fared(3, 4, &[], &[&named])).await;
+    // The computer has no place any more: everything on it is paused, by the relay's word.
+    relay.send(fared(2, 2, false, &[&named])).await;
     let over = plan_when(&rig, |plan| !plan.paused.is_empty()).await;
+    assert!(over.no_room);
     assert_eq!(over.paused, vec![device.clone()]);
-    assert_eq!((over.limit, over.used), (3, 4));
+    // The relay could not ask the account: there is no number, and it is no word on the plan.
+    relay
+        .send(format!(
+            "s{}",
+            json!({ "plan": "free", "exp": 1, "limit": 2, "here": false, "allowed": [], "over": [named], "others": [], "stale": false, "used": 2 })
+        ))
+        .await;
+    plan_when(&rig, |plan| plan.no_room && plan.computers.is_none()).await;
+    // A relay from before computers were counted names what is over its own count. Settings
+    // marks those rows and says nothing of computers.
+    relay.send(fared_before(3, 4, &[], &[&named])).await;
+    let older = plan_when(&rig, |plan| !plan.no_room).await;
+    assert_eq!(older.paused, vec![device.clone()]);
+    assert_eq!((older.settled, older.computers), (true, None));
+    relay.send(fared(2, 1, true, &[&named])).await;
+    plan_when(&rig, |plan| plan.paused.is_empty()).await;
 
     // A newer entitlement goes to the relay as it is, and the unchanged list is not sent again.
     rig.service
@@ -7792,15 +8118,230 @@ async fn a_relay_that_counts_is_shown_the_list_and_names_every_socket() {
     }
 
     // A relay that holds no entitlement for this computer says so, and nothing is claimed.
-    relay.send(r#"s{"error":"no_entitlement"}"#).await;
+    relay.send(NO_ENTITLEMENT).await;
     let unknown = plan_when(&rig, |plan| !plan.settled).await;
     assert!(unknown.signed_in && unknown.paused.is_empty());
-    // Signed out, nothing more is sent, and Settings says nobody is signed in.
+    // Signed out, it says once that the computer gives its place back, and nothing after that.
+    // Settings says nobody is signed in.
     rig.service.set_entitlement(None);
+    assert_eq!(relay.next().await, r#"s{"leave":"signed_out"}"#);
     rig.service.pair().expect("pairing");
     relay.silent().await;
     let signed_out = plan_when(&rig, |plan| !plan.signed_in).await;
     assert!(!signed_out.settled && !signed_out.required);
+    // Signed in again, it shows what it has, and asks for a place.
+    rig.service
+        .set_entitlement(Some("v1.third.signature".into()));
+    assert_eq!(relay.next().await, "ev1.third.signature");
+    assert!(relay.next().await.starts_with(r#"s{"slots":["p:"#));
+}
+
+/// Signing out gives the computer's place back, and waits until the relay has it: only then may
+/// the website take the computer off its list. It says no where nobody can say so: to a relay
+/// from before computers were counted, which hears nothing of it, and with no relay at all.
+#[tokio::test]
+async fn signing_out_gives_the_place_back_and_says_whether_it_went() {
+    let rig = rig().await;
+    assert!(!rig.service.sign_out().await, "nobody ever said");
+    let mut relay = counted(&rig).await;
+    relay.send(fared(2, 1, true, &[])).await;
+    plan_when(&rig, |plan| plan.settled).await;
+    let service = rig.service.clone();
+    let left = tokio::spawn(async move { service.sign_out().await });
+    assert_eq!(relay.next().await, r#"s{"leave":"signed_out"}"#);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!left.is_finished(), "the relay did not answer yet");
+    relay.send(NO_ENTITLEMENT).await;
+    assert!(left.await.expect("answered"));
+    // Known to hold none, it needs nobody to say so again.
+    drop(relay);
+    until("the relay is gone", || {
+        !matches!(rig.service.status().link, RemoteLink::Online)
+    })
+    .await;
+    assert!(rig.service.sign_out().await);
+
+    // Signed in again, at a relay that counts what is on the computers: it hears nothing.
+    rig.service
+        .set_entitlement(Some("v1.second.signature".into()));
+    let mut relay = Relay::accept(&rig.listener).await;
+    if relay.plan.is_empty() {
+        drop(relay);
+        relay = Relay::accept(&rig.listener).await;
+    }
+    relay.next().await;
+    relay.send(r#"f{"plan":1}"#).await;
+    relay.next().await;
+    relay.send(fared_before(3, 0, &[], &[])).await;
+    plan_when(&rig, |plan| plan.settled).await;
+    let since = tokio::time::Instant::now();
+    assert!(!rig.service.sign_out().await);
+    assert!(
+        since.elapsed() < Duration::from_millis(1500),
+        "there is nothing to wait for"
+    );
+    relay.silent().await;
+}
+
+/// Signing out while the relay says nothing is over after a moment, and not known to have worked.
+#[tokio::test]
+async fn signing_out_does_not_wait_for_ever() {
+    let rig = rig().await;
+    let mut relay = counted(&rig).await;
+    // It has not even said how the first list fared: the place is given back all the same.
+    let service = rig.service.clone();
+    let left = tokio::spawn(async move { service.sign_out().await });
+    assert_eq!(relay.next().await, r#"s{"leave":"signed_out"}"#);
+    let left = tokio::time::timeout(Duration::from_secs(4), left)
+        .await
+        .expect("it ends")
+        .expect("answered");
+    assert!(!left);
+}
+
+/// Turning remote access off gives the computer's place back on its way out. An app that quits
+/// keeps it, since it will be back, and a relay from before computers were counted hears nothing.
+#[tokio::test]
+async fn turning_remote_access_off_gives_the_place_back() {
+    let last_words = async |relay: &mut Relay| -> Vec<String> {
+        let mut heard = Vec::new();
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), relay.socket.next())
+                .await
+                .expect("the socket ends")
+            {
+                Some(Ok(Message::Text(text))) if text.as_str() == "ping" => {}
+                Some(Ok(Message::Text(text))) => heard.push(text.as_str().to_owned()),
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return heard,
+                Some(Ok(_)) => {}
+            }
+        }
+    };
+    for (what, answer, end, expected) in [
+        (
+            "off",
+            Some(fared(2, 1, true, &[])),
+            false,
+            vec![r#"s{"leave":"off"}"#],
+        ),
+        (
+            // The relay had no time to answer: it gave a place all the same.
+            "off at once",
+            None,
+            false,
+            vec![r#"s{"leave":"off"}"#],
+        ),
+        (
+            "off, at an older relay",
+            Some(fared_before(3, 0, &[], &[])),
+            false,
+            vec![],
+        ),
+        ("quit", Some(fared(2, 1, true, &[])), true, vec![]),
+    ] {
+        let rig = rig().await;
+        let mut relay = counted(&rig).await;
+        if let Some(answer) = answer {
+            relay.send(answer).await;
+            plan_when(&rig, |plan| plan.settled).await;
+        }
+        if end {
+            rig.service.shutdown();
+        } else {
+            rig.service.set_enabled(false).expect("off");
+        }
+        assert_eq!(last_words(&mut relay).await, expected, "{what}");
+        // What was given back is known to be, so signing out has nothing to wait for.
+        assert_eq!(
+            rig.service.sign_out().await,
+            !expected.is_empty(),
+            "{what}: the place"
+        );
+    }
+}
+
+/// A computer its account has no room for asks again by itself every five minutes, and at once
+/// when a person looks. One that has its place does neither.
+#[tokio::test]
+async fn a_computer_without_a_place_asks_again() {
+    let rig = rig().await;
+    let mut relay = counted(&rig).await;
+    relay.send(fared(2, 1, true, &[])).await;
+    plan_when(&rig, |plan| plan.settled).await;
+    rig.service.sweep_later(Duration::from_secs(3600));
+    rig.service.ask_again();
+    relay.silent().await;
+
+    relay.send(fared(2, 2, false, &[])).await;
+    plan_when(&rig, |plan| plan.no_room).await;
+    rig.service.sweep_later(Duration::from_secs(4 * 60));
+    relay.silent().await;
+    rig.service.sweep_later(Duration::from_secs(5 * 60 + 1));
+    assert_eq!(relay.next().await, r#"s{"slots":[]}"#);
+    relay.send(fared(2, 2, false, &[])).await;
+    rig.service.ask_again();
+    assert_eq!(relay.next().await, r#"s{"slots":[]}"#);
+    // Meanwhile Settings goes on saying what was said last.
+    assert!(rig.service.status().plan.expect("plan").no_room);
+    relay.send(fared(2, 2, true, &[])).await;
+    plan_when(&rig, |plan| !plan.no_room).await;
+    rig.service.ask_again();
+    relay.silent().await;
+}
+
+/// While the account has no place for this computer, who holds them is known: the app holds that
+/// against the account's own list, and gives back what somebody took off it.
+#[tokio::test]
+async fn who_holds_the_places_is_known_while_there_is_none_for_this_computer() {
+    let rig = rig().await;
+    let mut relay = counted(&rig).await;
+    let held = |here| {
+        fared(2, 2, here, &[]).replace(
+            r#""others":[]"#,
+            r#""others":[{"rid":"aaaaaaaaaaaaaaaaaaaaaa","at":1}]"#,
+        )
+    };
+    assert!(rig.service.holders().is_empty(), "nobody said yet");
+    relay.send(held(false)).await;
+    plan_when(&rig, |plan| plan.no_room).await;
+    assert_eq!(rig.service.holders(), ["aaaaaaaaaaaaaaaaaaaaaa"]);
+    // With a place of its own, this computer has no business with the others'.
+    relay.send(held(true)).await;
+    plan_when(&rig, |plan| plan.settled && !plan.no_room).await;
+    assert!(rig.service.holders().is_empty());
+}
+
+/// A computer taken off the account is named to the relay, so its place is free at once: on this
+/// socket, or on the next one when this one ended before the relay answered. Once it answered,
+/// nobody names it again.
+#[tokio::test]
+async fn a_computer_taken_off_the_account_is_named_until_the_relay_heard() {
+    let rig = rig().await;
+    let gone = "aaaaaaaaaaaaaaaaaaaaaa";
+    let named = format!(r#"s{{"slots":[],"free":["{gone}"]}}"#);
+    let mut relay = counted(&rig).await;
+    relay.send(fared(2, 2, true, &[])).await;
+    plan_when(&rig, |plan| plan.settled).await;
+    rig.service.free_place(gone);
+    assert_eq!(relay.next().await, named);
+    // Not answered yet: it is not said twice on this socket.
+    rig.service.free_place(gone);
+    relay.silent().await;
+    drop(relay);
+
+    let mut relay = Relay::accept(&rig.listener).await;
+    relay.next().await;
+    relay.send(r#"f{"plan":1}"#).await;
+    assert_eq!(relay.next().await, named);
+    relay.send(fared(2, 1, true, &[])).await;
+    plan_when(&rig, |plan| plan.computers == Some(1)).await;
+    relay.silent().await;
+    drop(relay);
+
+    let mut relay = Relay::accept(&rig.listener).await;
+    relay.next().await;
+    relay.send(r#"f{"plan":1}"#).await;
+    assert_eq!(relay.next().await, r#"s{"slots":[]}"#);
 }
 
 /// A relay that takes no computer without an account says so when the socket is asked for
