@@ -102,7 +102,7 @@ pub fn run() {
         let params = message.get("params").cloned().unwrap_or(Value::Null);
         match message.get("method").and_then(Value::as_str) {
             Some("initialize") => {
-                let read = rights(&link).is_ok_and(|link| link.read);
+                let read = rights(&link).is_ok_and(|(level, _)| level.read);
                 write(json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -120,7 +120,7 @@ pub fn run() {
             Some("ping") => write(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
             Some("tools/list") => {
                 let tools = match rights(&link) {
-                    Ok(level) => ghost_door::tools::listed(level),
+                    Ok((level, ship)) => ghost_door::tools::listed_for(level, ship),
                     Err(_) => Vec::new(),
                 };
                 write(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } }));
@@ -173,7 +173,7 @@ fn call(link: &LinkSource, name: &str, args: Value) -> Value {
 }
 
 /// What the door answers about a link.
-fn rights(link: &LinkSource) -> Result<Level, String> {
+fn rights(link: &LinkSource) -> Result<(Level, bool), String> {
     let reply = door(json!({ "link": link.address()?, "op": "rights" }))?;
     if reply.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(reply
@@ -182,15 +182,18 @@ fn rights(link: &LinkSource) -> Result<Level, String> {
             .unwrap_or("Ghost refused this link.")
             .to_owned());
     }
-    Ok(Level {
-        full: reply.get("full").and_then(Value::as_bool).unwrap_or(false),
-        read: reply.get("read").and_then(Value::as_bool).unwrap_or(false),
-        version: reply
-            .get("v")
-            .and_then(Value::as_u64)
-            .and_then(|version| u32::try_from(version).ok())
-            .unwrap_or(2),
-    })
+    Ok((
+        Level {
+            full: reply.get("full").and_then(Value::as_bool).unwrap_or(false),
+            read: reply.get("read").and_then(Value::as_bool).unwrap_or(false),
+            version: reply
+                .get("v")
+                .and_then(Value::as_u64)
+                .and_then(|version| u32::try_from(version).ok())
+                .unwrap_or(2),
+        },
+        reply.get("ship").and_then(Value::as_bool).unwrap_or(false),
+    ))
 }
 
 /// What an assistant is told while there is no door.

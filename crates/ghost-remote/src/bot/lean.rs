@@ -30,7 +30,7 @@ pub const CHAT_TOOLS: [&str; 12] = [
     "task",
 ];
 /// The tools only a full-control link has.
-pub const FULL_TOOLS: [&str; 5] = ["set", "changes", "look", "memory", "new_project"];
+pub const FULL_TOOLS: [&str; 6] = ["history", "set", "changes", "look", "memory", "new_project"];
 /// What `send` takes only from a full-control link: they choose how the agent runs.
 const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can turn on full control for it, on its page in Ghost: Settings, Remote access.";
 
@@ -292,6 +292,8 @@ async fn run_tool(
         "ask" => super::control::ask(backend, args).await,
         "find" => super::control::find(backend, args).await,
         "queue" => super::control::queue(backend, args).await,
+        "history" => super::history::run(backend, args, rights).await,
+        "ship" => super::ship::run(backend, args, rights, later).await,
         "set" => set(backend, arguments(args)?, rights).await,
         "look" => look(backend, arguments(args)?).await,
         "changes" => {

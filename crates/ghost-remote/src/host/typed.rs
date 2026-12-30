@@ -23,11 +23,14 @@ use crate::{
 
 /// The list a link with `rights` has, as the command types it.
 pub(super) fn tools(rights: Rights) -> Vec<Value> {
-    let mut tools = ghost_door::tools::listed(ghost_door::tools::Level {
-        full: rights.full && !rights.read_only,
-        read: rights.read_only,
-        version: bot::TOOLS_VERSION,
-    });
+    let mut tools = ghost_door::tools::listed_for(
+        ghost_door::tools::Level {
+            full: rights.full && !rights.read_only,
+            read: rights.read_only,
+            version: bot::TOOLS_VERSION,
+        },
+        rights.ship,
+    );
     for tool in &mut tools {
         match tool["name"].as_str() {
             Some("task") => {
