@@ -40,6 +40,13 @@ pub async fn run(mut words: Vec<String>) -> Result<()> {
         .ok_or(PRIVATE)?;
     let data = home.join(".local/share/ghost-serve");
     private(&data)?;
+    if words
+        .first()
+        .is_some_and(|word| word == "--ghost-bot-helper")
+    {
+        ghost_host::bot_helper::run(Some(data));
+        return Ok(());
+    }
     if words.len() == 1 && matches!(words[0].as_str(), "--install" | "--uninstall") {
         if geteuid().is_root() {
             return Err("Install the user service as your ordinary Linux user.");
