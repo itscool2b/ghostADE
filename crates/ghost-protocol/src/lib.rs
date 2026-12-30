@@ -30,6 +30,7 @@ pub mod memory;
 pub mod plugins;
 pub mod project_env;
 pub mod project_tools;
+pub mod pulls;
 pub mod remote;
 pub mod repository_publication;
 pub mod search;

@@ -44,6 +44,11 @@ use ghost_protocol::git::GitWorkspace;
 
 pub type Result<T> = std::result::Result<T, GitError>;
 
+/// Whether a branch may be called this wherever Ghost passes a branch's name on to Git.
+pub(crate) fn branch_name(name: &str) -> bool {
+    publish::validate_branch(name).is_ok()
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("{0}")]

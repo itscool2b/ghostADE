@@ -50,6 +50,7 @@ mod search;
 mod spawner;
 mod stopping;
 mod terminal_import;
+pub(crate) use terminal_import::rfc3339_millis;
 #[cfg(test)]
 mod tests;
 mod workspace;

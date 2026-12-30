@@ -1616,9 +1616,8 @@ mod tests {
         let chat = new_chat(&fixture.store).await;
         let input = ghost_protocol::composer::ComposerInput {
             text: "Unsent work".into(),
-            attachments: Vec::new(),
-            annotations: Vec::new(),
             mentions: vec!["src/main.rs".into()],
+            ..Default::default()
         };
         fixture
             .store
