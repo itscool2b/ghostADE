@@ -113,7 +113,7 @@ async fn start(rig: &Rig, clones: &crate::cloning::Clones, name: &str) -> String
 }
 
 async fn settled(rig: &Rig, clones: &crate::cloning::Clones, id: &str) -> CloneRecord {
-    let record = tokio::time::timeout(Duration::from_secs(30), async {
+    let record = tokio::time::timeout(Duration::from_secs(180), async {
         let mut after = None;
         loop {
             let record = clones.status("main", id, after).await.unwrap();

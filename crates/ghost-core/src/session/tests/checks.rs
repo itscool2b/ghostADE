@@ -484,7 +484,11 @@ async fn a_failure_goes_back_as_often_as_the_project_lets_it_and_no_more() {
     ends(&handle, &turn, StopReason::EndTurn);
     let all = runs(&rig, &chat, 5).await;
     assert_eq!(all[4].state, CheckState::Passed);
-    assert!(rig.manager.checks_standing().is_empty());
+    // The writer commits before the completion event updates the attention list.
+    eventually("the completed check leaves the attention list", || {
+        rig.manager.checks_standing().is_empty()
+    })
+    .await;
     assert_eq!(handle.commands().len(), 5, "what passes is not sent");
     close(&rig).await;
 }
