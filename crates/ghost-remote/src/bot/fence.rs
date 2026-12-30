@@ -776,7 +776,11 @@ impl Backend for Fence {
                     Needs::Full
                 }
                 Op::Pin(_) | Op::Snooze(_) => Needs::Full,
-                Op::Queue(_) | Op::Steer { .. } | Op::Ask { .. } | Op::ForceStop => Needs::Chats,
+                Op::PlanNote { .. }
+                | Op::Queue(_)
+                | Op::Steer { .. }
+                | Op::Ask { .. }
+                | Op::ForceStop => Needs::Chats,
             };
             let stands = self.enter_to(chat, needs).await?;
             if let Some(within) = &stands.within
@@ -814,7 +818,15 @@ impl Backend for Fence {
             if matches!(op, Op::Steer { .. } | Op::FixChecks { .. }) {
                 self.begin(chat).await;
             }
-            self.enter_to(chat, needs).await?;
+            let current = self.enter_to(chat, needs).await?;
+            if let Op::PlanNote { request, .. } = &op {
+                if request.starts_with(ghost_protocol::BOT_REQUEST) {
+                    return Err(refused(THE_PERSONS));
+                }
+                // A revision note can only accompany a reject-once decision. The
+                // manager validates both the request and option when applying it.
+                Within::may_answer(current.within.as_ref(), chat)?;
+            }
             let result = self.inner.bot_control(chat, op, Some(&self.sender)).await?;
             if let Some(start) = start {
                 start.spent();

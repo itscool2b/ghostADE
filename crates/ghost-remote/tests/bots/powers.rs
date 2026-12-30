@@ -53,3 +53,89 @@ async fn usage_and_checks_only_change_things_on_full_links_in_visible_projects()
         rig.done(&link, tool, args).await;
     }
 }
+
+#[tokio::test]
+async fn only_a_visible_pending_plan_may_be_answered_once_and_never_on_the_bots_own_say_so() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::CHATS);
+    rig.set(&link, Rights::CHATS, Some(&["p1"]), None);
+    let read = json!({"chat":"c1"});
+    let accept = json!({"chat":"c1","action":"accept","request":"r1"});
+    let changes = json!({"chat":"c1","action":"changes","text":"Add unit tests.","request":"r1"});
+    // This chat begins with an ordinary permission request and question.
+    assert_eq!(
+        rig.done(&link, "plan", read.clone()).await,
+        "No current plan in this chat."
+    );
+    rig.refused(&link, "plan", accept.clone()).await;
+    let propose = |id: &str, plan: &str| {
+        rig.app.moves("c1", |room| {
+            room.history.clear();
+            room.adds(GhostEvent::PermissionRequested(PermissionRequest {
+                request_id: id.into(),
+                tool_call_id: None,
+                title: "Private title".into(),
+                kind: Some(ghost_protocol::ToolKind::SwitchMode),
+                raw_input: Some(json!({"plan":plan,"other":"Private input"})),
+                content: vec![],
+                locations: vec![],
+                truncated: None,
+                options: vec![
+                    PermissionOption {
+                        option_id: "allow".into(),
+                        kind: PermissionOptionKind::AllowOnce,
+                        label: "Private option".into(),
+                    },
+                    PermissionOption {
+                        option_id: "reject".into(),
+                        kind: PermissionOptionKind::RejectOnce,
+                        label: "Reject".into(),
+                    },
+                ],
+            }));
+        })
+    };
+    propose("r1", "Test it");
+    let plan = rig.done(&link, "plan", read.clone()).await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&plan).unwrap(),
+        json!({"plan":"Test it","request":"r1","truncated":false})
+    );
+    rig.refused(&link, "plan", accept.clone()).await;
+    assert!(rig.app.did().is_empty());
+    rig.done(&link, "plan", changes.clone()).await;
+    rig.done(
+        &link,
+        "plan",
+        json!({"chat":"c1","action":"decline","request":"r1"}),
+    )
+    .await;
+    rig.set(
+        &link,
+        Rights {
+            approve: true,
+            ..Rights::CHATS
+        },
+        Some(&["p1"]),
+        None,
+    );
+    rig.refused(
+        &link,
+        "plan",
+        json!({"chat":"c1","action":"accept","request":"old"}),
+    )
+    .await;
+    rig.refused(&link, "plan", json!({"chat":"c2"})).await;
+    rig.done(&link, "plan", accept.clone()).await;
+    rig.done(&link, "plan", changes).await;
+    assert!(rig.app.did().contains(&"permission c1 r1 allow".into()));
+    propose(&format!("{BOT_REQUEST}0"), "Test it");
+    assert_eq!(
+        rig.done(&link, "plan", read.clone()).await,
+        "No current plan in this chat."
+    );
+    propose("r1", &"💡".repeat(5_000));
+    let cut = rig.done(&link, "plan", read).await;
+    assert!(serde_json::from_str::<Value>(&cut).unwrap()["request"].is_null());
+    rig.refused(&link, "plan", accept).await;
+}

@@ -192,6 +192,14 @@ pub async fn control(
     use ghost_remote::bot::control::{Change, Operation};
     let say = match operation {
         Operation::Usage { switch } => return usage::usage(chats, chat, switch).await,
+        Operation::PlanNote {
+            request,
+            option,
+            note,
+        } => {
+            chats.decline_plan(chat, &request, &option, &note).await?;
+            return Ok("Asked for changes to this plan.".into());
+        }
         Operation::CheckResults => return checks::results(chats, chat).await,
         Operation::RunChecks { again } => {
             let run = chats
