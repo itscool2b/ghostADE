@@ -1007,6 +1007,27 @@ impl bot::Later for LinkLater {
         bots::outcomes(&self.shared, &self.bot)
     }
 
+    fn daily_brief(&self) -> BoxFuture<'_, Result<bot::Answer, BackendError>> {
+        Box::pin(async move {
+            let link = lock(&self.shared.registry)
+                .listener(&self.bot, now())
+                .filter(|link| !link.paused && !link.expired)
+                .ok_or_else(|| BackendError::new("gone", "This link is no longer active."))?;
+            let mut answer = bot::Answer::ok(
+                crate::brief::build(self.link.as_ref(), &link, now())
+                    .await?
+                    .unwrap_or_else(|| "No news in the chats this bot follows.".into()),
+            );
+            answer.heard = self
+                .missed()
+                .await
+                .into_iter()
+                .filter(|item| crate::signals::kind(&item.signal) == Some(CallbackEvent::Brief))
+                .flat_map(|item| item.ids)
+                .collect();
+            Ok(answer)
+        })
+    }
     fn wake(&self, request: bot::Wake) -> BoxFuture<'_, bot::Answer> {
         Box::pin(wake::wake(self, request))
     }

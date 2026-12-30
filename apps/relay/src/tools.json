@@ -5,7 +5,9 @@
     "description": "New results, missed events, pending requests and tasks.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "brief": { "type": "boolean", "description": "Daily summary of followed chats." }
+      },
       "additionalProperties": false
     },
     "annotations": {
@@ -369,9 +371,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": [
-            "grok"
-          ]
+          "enum": ["grok"]
         },
         "url": {
           "type": "string"

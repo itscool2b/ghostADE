@@ -91,6 +91,7 @@ impl Default for State {
 /// How one link's letters go.
 #[derive(Default)]
 struct Mail {
+    brief_date: Option<u32>,
     /// The signals of the letter that is on its way.
     flying: Vec<i64>,
     /// How many letters in a row its address did not take, and until when it is left alone.
@@ -812,12 +813,54 @@ impl Round<'_> {
         Ok(waiting)
     }
 
+    /// Store the fact of the brief only. Rebuild its words with the current project
+    /// permissions at delivery so a removed project cannot leak through retries.
+    async fn daily(&self, link: &Listener) -> Result<(), BackendError> {
+        let Some(day) = self.shared.config.backend.local_day() else {
+            return Ok(());
+        };
+        if !crate::brief::scheduled(day, link.brief_hour)
+            || link.paused
+            || link.expired
+            || link.following.is_empty()
+            || lock(&self.shared.signals.mail)
+                .get(&link.id)
+                .is_some_and(|mail| mail.brief_date == Some(day.date))
+        {
+            return Ok(());
+        }
+        let at = self.clock.at;
+        let fence = bots::fence(self.shared, self.backend, self.scope, &link.id, false);
+        if crate::brief::build(fence.as_ref(), link, at)
+            .await?
+            .is_some()
+        {
+            let signal = NewSignal {
+                bot: link.id.clone(),
+                event: CallbackEvent::Brief.word().into(),
+                mark: format!("brief:{}", day.date),
+                at,
+                next_at: Some(at),
+                title: "Daily brief".into(),
+                line: "The daily brief is ready. Call inbox with brief set to true.".into(),
+                words: "Call inbox with brief set to true to read the daily brief.".into(),
+                ..NewSignal::default()
+            };
+            arrived(self.shared, self.boxes.put(vec![signal], Vec::new()).await?);
+        }
+        lock(&self.shared.signals.mail)
+            .entry(link.id.clone())
+            .or_default()
+            .brief_date = Some(day.date);
+        Ok(())
+    }
     async fn letter(
         &self,
         link: &Listener,
         enabled: bool,
         counted: &mut bool,
     ) -> Result<Next, BackendError> {
+        self.daily(link).await?;
         let mut waiting = self.waiting(&link.id).await?;
         // What it missed while it was paused becomes one line first (`go_on`).
         let misses = lock(&self.shared.registry).has_missed(&link.id);
@@ -928,7 +971,25 @@ async fn pick(
     at: i64,
 ) -> Result<Vec<Item>, BackendError> {
     let stands = stands(fence, link, &mut waiting).await?;
-    let picked = signals::pick(waiting, |chat| stands.get(chat).copied(), |_| true);
+    let mut picked = signals::pick(waiting, |chat| stands.get(chat).copied(), |_| true);
+    if let Some(index) = picked
+        .tell
+        .iter()
+        .position(|item| signals::kind(&item.signal) == Some(CallbackEvent::Brief))
+    {
+        let brief = if link.brief_hour.is_some() {
+            crate::brief::build(fence.as_ref(), link, at).await?
+        } else {
+            None
+        };
+        if let Some(words) = brief {
+            let item = &mut picked.tell[index];
+            item.signal.words.clone_from(&words);
+            item.signal.line = words;
+        } else {
+            picked.over.extend(picked.tell.remove(index).ids);
+        }
+    }
     boxes.take(&link.id, picked.over, at, "over").await?;
     Ok(picked.tell)
 }

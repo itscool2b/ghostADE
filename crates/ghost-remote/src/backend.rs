@@ -710,6 +710,10 @@ pub trait Backend: Send + Sync + 'static {
     fn known_pull_request(&self, _chat_id: &str) -> Option<PullRequest> {
         None
     }
+    /// Last known usage by account number, without account labels or identifiers.
+    fn brief_usage(&self, _chat_id: &str, _agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        Vec::new()
+    }
     /// The hour on the computer's own clock (0 to 23), for the night's queue. A backend that
     /// cannot say starts nothing at night.
     fn local_hour(&self) -> Option<u8> {

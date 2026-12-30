@@ -547,6 +547,11 @@ pub trait Later: std::marker::Send + Sync {
     fn outcomes(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+    fn daily_brief(
+        &self,
+    ) -> crate::backend::BoxFuture<'_, Result<Answer, crate::backend::BackendError>> {
+        Box::pin(async { Ok(Answer::failed("Daily briefs need a bot link.")) })
+    }
     fn wake(&self, _request: Wake) -> crate::backend::BoxFuture<'_, Answer> {
         Box::pin(async { Answer::failed("Settings on the computer manage callbacks.") })
     }

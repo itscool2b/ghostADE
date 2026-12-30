@@ -274,8 +274,12 @@ async fn run_tool(
             #[serde(deny_unknown_fields)]
             struct Inbox {
                 events: Option<super::Poll>,
+                brief: Option<bool>,
             }
             let input: Inbox = arguments(args)?;
+            if input.brief == Some(true) {
+                return Ok(later.daily_brief().await?);
+            }
             if let Some(page) = input.events {
                 return Ok(later.poll(page).await?);
             }

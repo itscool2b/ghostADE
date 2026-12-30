@@ -11,6 +11,7 @@ mod acp;
 pub mod backend;
 pub mod books;
 pub mod bot;
+mod brief;
 pub mod callback;
 pub mod card;
 pub mod command;
