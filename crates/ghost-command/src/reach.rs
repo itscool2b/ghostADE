@@ -114,9 +114,10 @@ impl Place {
         let file = match &self.link {
             Some(file) => file.clone(),
             None => {
+                let request = self.sign(json!({ "op": "command" }));
                 let answer = door
                     .knock()
-                    .and_then(|talk| talk.ask_plainly(json!({ "op": "command" }), QUESTION))
+                    .and_then(|talk| talk.ask_plainly(request, QUESTION))
                     .map_err(Miss::Away)?;
                 if answer["ok"] != true {
                     return Err(match answer["why"].as_str() {

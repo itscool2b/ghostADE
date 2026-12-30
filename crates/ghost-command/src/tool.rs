@@ -7,6 +7,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::picture::Out;
 use crate::words::{Wrong, shorten};
 
 /// One of the running Ghost's tools.
@@ -166,12 +167,13 @@ pub struct Line {
     /// The argument to be read from standard input (`-`).
     pub input: Option<String>,
     /// Where a picture in the answer goes (`--out`).
-    pub out: Option<String>,
+    pub out: Option<Out>,
 }
 
 /// Reads a word's line as its tool's arguments.
 pub fn read(tool: &Tool, rest: &[String]) -> Result<Line, Wrong> {
     let mut line = Line::default();
+    let mut force = false;
     let mut said: Vec<String> = Vec::new();
     let mut rest = rest.iter();
     while let Some(word) = rest.next() {
@@ -203,11 +205,17 @@ pub fn read(tool: &Tool, rest: &[String]) -> Result<Line, Wrong> {
                 continue;
             }
             "out" if tool.argument("out").is_none() => {
-                line.out = Some(
-                    value
+                line.out = Some(Out {
+                    file: value
                         .or_else(|| rest.next().cloned())
+                        .filter(|file| !file.is_empty())
                         .ok_or_else(|| Wrong::new("Say which file after --out."))?,
-                );
+                    force: false,
+                });
+                continue;
+            }
+            "force" if tool.argument("force").is_none() => {
+                force = true;
                 continue;
             }
             // How long to wait is this program's own: it asks again until the work is done.
@@ -255,6 +263,12 @@ pub fn read(tool: &Tool, rest: &[String]) -> Result<Line, Wrong> {
         put(tool, &mut line, argument, value)?;
     }
     place(tool, &mut line, said)?;
+    if force {
+        match &mut line.out {
+            Some(out) => out.force = true,
+            None => return Err(unknown(tool, "--force")),
+        }
+    }
     // Nothing is required of a task, because one can also be taken off tonight's list; still, one
     // without a word is a slip.
     if tool.name == "task" && line.arguments.is_empty() && line.input.is_none() {
@@ -610,6 +624,9 @@ mod tests {
             ("task", &["x", "-p", "web"], "two dashes"),
             ("send", &["c1", "x", "--now"], "already running"),
             ("send", &["-", "-"], "Only one part"),
+            ("look", &["c1", "--force"], "does not take --force"),
+            ("look", &["c1", "--out"], "Say which file"),
+            ("look", &["c1", "--out="], "Say which file"),
             ("chats", &["x", "--wait"], "does not take --wait"),
             ("task", &["x", "--wait=long"], "number of seconds"),
         ] {
@@ -635,7 +652,15 @@ mod tests {
             Some(Wait::Seconds(30))
         );
         let read = line("look", &["c1", "--out", "page.jpg"]).expect("read");
-        assert_eq!(read.out.as_deref(), Some("page.jpg"));
+        let to = |file: &str, force: bool| {
+            Some(Out {
+                file: file.into(),
+                force,
+            })
+        };
+        assert_eq!(read.out, to("page.jpg", false));
+        let read = line("look", &["c1", "--force", "--out=page.jpg"]).expect("read");
+        assert_eq!(read.out, to("page.jpg", true));
         // Waiting takes no value of its own, so the words after it stay words.
         let read = line("task", &["--wait", "fix it"]).expect("read");
         assert_eq!(Value::Object(read.arguments), json!({ "goal": "fix it" }));

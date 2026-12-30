@@ -17,6 +17,7 @@
 pub mod acp;
 pub mod folder;
 pub mod help;
+pub mod picture;
 pub mod reach;
 pub mod say;
 pub mod start;
@@ -298,6 +299,10 @@ fn call(ghost: &Reached, tool: &Tool, mut line: Line, say: &mut Say) -> Result<i
             json!(round(left(limit), say.watched).max(1)),
         );
     }
+    // A file that may not be written is said before anything is asked.
+    if let Some(out) = &line.out {
+        out.file()?;
+    }
     let chat = line.arguments.get("chat").cloned();
     if waits || line.wait.is_some() {
         say.progress("Waiting. Ctrl+C stops waiting, not the work.");
@@ -326,7 +331,13 @@ fn call(ghost: &Reached, tool: &Tool, mut line: Line, say: &mut Say) -> Result<i
         )?;
     }
     say.settle();
-    let picture = answer["image"]["data"].as_str().map(str::to_owned);
+    // With --json the picture is in the answer; a file the person named is written all the same.
+    let saved = match picture::of(&answer).transpose()? {
+        Some((bytes, ending)) if !line.json || line.out.is_some() => {
+            Some(picture::save(&bytes, ending, line.out.as_ref())?)
+        }
+        _ => None,
+    };
     if line.json {
         say.json(&answer);
     } else if answer["error"] == true {
@@ -338,12 +349,18 @@ fn call(ghost: &Reached, tool: &Tool, mut line: Line, say: &mut Say) -> Result<i
         ));
     } else {
         say.answer(&text_of(&answer));
-        if let Some(picture) = picture {
-            say.answer(&keep(&picture, line.out.as_deref(), chat.as_ref())?);
+        if let Some(file) = &saved {
+            say.answer(&format!("The picture: {}", file.display()));
         }
     }
     if answer["error"] == true {
         return Ok(exit::FAILED);
+    }
+    if let (Some(out), None) = (&line.out, &saved) {
+        return Err(Trouble::Failed(format!(
+            "The answer holds no picture, so nothing was written to {}.",
+            out.file
+        )));
     }
     // Only who waited is told by the exit code how the work ended.
     Ok(match answer["state"].as_str() {
@@ -384,28 +401,4 @@ fn so_far(answer: &Value) -> String {
         .next()
         .unwrap_or(line)
         .to_owned()
-}
-
-/// Puts a picture in the answer into a file, and says where.
-fn keep(picture: &str, out: Option<&str>, chat: Option<&Value>) -> Result<String, Trouble> {
-    let bytes = ghost_door::proof::decode_picture(picture)
-        .ok_or_else(|| Trouble::Failed("The picture could not be read.".into()))?;
-    let file = match out {
-        Some(out) => std::path::PathBuf::from(folder::absolute(out.as_ref())?),
-        None => {
-            // A chat's id names the file only when it can name one.
-            let name = chat
-                .and_then(Value::as_str)
-                .filter(|id| ghost_door::link::word(id))
-                .unwrap_or("chat");
-            std::env::temp_dir().join(format!("ghost-{name}.jpg"))
-        }
-    };
-    std::fs::write(&file, bytes).map_err(|error| {
-        Trouble::Failed(format!(
-            "The picture could not be saved to {}: {error}",
-            file.display()
-        ))
-    })?;
-    Ok(format!("The picture: {}", file.display()))
 }

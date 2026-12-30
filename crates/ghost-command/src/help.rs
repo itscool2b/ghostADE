@@ -105,6 +105,16 @@ pub fn word(tool: &Tool) -> String {
             },
         ));
     }
+    if tool.name == "look" {
+        rows.push((
+            "--out <file>".into(),
+            "Where the picture goes. Without it: a new file that only you can read.".into(),
+        ));
+        rows.push((
+            "--force".into(),
+            "Replace the file named with --out when it is there.".into(),
+        ));
+    }
     rows.push((
         "--json".into(),
         "The answer as Ghost gives it, on one line.".into(),
@@ -128,6 +138,7 @@ fn about(tool: &Tool) -> String {
         "send" => "Sends a chat a message. The agent works on it at once, or when its turn ends.",
         "answer" => "Answers what a chat's agent asks: one of the choices it gives, or your own words. The ghost command may do this only when you allow it in Ghost.",
         "stop" => "Stops the turn a chat's agent is working on. The chat stays.",
+        "look" => "Takes a picture of what a chat's browser tab or device shows, and puts it in a file.",
         _ => return tool.description.clone(),
     }
     .to_owned()

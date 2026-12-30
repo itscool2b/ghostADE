@@ -1,25 +1,50 @@
 //! What the command writes. Its answers go to standard output and nothing else does; what a person
 //! reads along the way goes to standard error, so `ghost read c1 > notes.md` holds the answer only.
 //!
-//! What agents, pages and repositories wrote is in those answers. A terminal acts on some of the
-//! characters it is sent (it moves, hides text, writes to the clipboard), so none of them gets
-//! through ([`clean`]).
+//! What agents, pages and repositories wrote is in those answers, in the names of chats and projects,
+//! and in what goes wrong. A terminal acts on some of the characters it is sent (it moves, hides
+//! text, writes to the clipboard), so none of them gets through: left out of words ([`clean`]), and
+//! written as JSON's own escapes in JSON ([`written`]), where they still mean the same to a program.
+//! Whatever this program writes to a terminal goes through one of the two.
 
 use std::io::Write;
 
 /// `text` without the characters a terminal acts on. Line breaks and tabs stay.
 pub fn clean(text: &str) -> String {
-    text.chars()
-        .filter(|letter| matches!(letter, '\n' | '\t') || !(letter.is_control() || turns(*letter)))
-        .collect()
+    text.chars().filter(|letter| !acts(*letter)).collect()
 }
 
-/// Whether a character turns the direction of what follows, which shows a command as another.
-fn turns(letter: char) -> bool {
-    matches!(
+/// JSON, as this program writes it: every character a terminal acts on as an escape. A JSON reader
+/// gets the same text, and a terminal that shows the line does nothing with it. `serde_json` escapes
+/// only what JSON itself forbids, which ends below U+0020.
+pub fn written(json: &str) -> std::borrow::Cow<'_, str> {
+    if !json.contains(acts) {
+        return json.into();
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for letter in json.chars() {
+        // Such a character can only stand inside a string: JSON has none of its own.
+        if acts(letter) {
+            for unit in letter.encode_utf16(&mut [0; 2]) {
+                out.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            out.push(letter);
+        }
+    }
+    out.into()
+}
+
+/// Whether a terminal acts on a character: it is a control character, or it turns the direction of
+/// what follows, which shows a command as another. DEL and the second set of control characters are
+/// of the first kind as well: U+009B begins a command as ESC and `[` do, and U+009D one that can
+/// write to the clipboard.
+fn acts(letter: char) -> bool {
+    let turns = matches!(
         letter,
         '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' | '\u{061c}'
-    )
+    );
+    turns || (letter.is_control() && !matches!(letter, '\n' | '\t'))
 }
 
 /// The two ends of the command, and whether they show colour.
@@ -53,7 +78,7 @@ impl Say<'_> {
 
     /// An answer as Ghost gave it (`--json`), on one line.
     pub fn json(&mut self, answer: &serde_json::Value) {
-        let _ = writeln!(self.out, "{answer}");
+        let _ = writeln!(self.out, "{}", written(&answer.to_string()));
         let _ = self.out.flush();
     }
 
@@ -122,6 +147,42 @@ mod tests {
         assert!(!out.contains('\x1b') && !err.contains('\x1b'));
         let (_, err) = said(false, true, |say| say.progress("far\x1b[2Jaway\nmore"));
         assert_eq!(err, "\r\x1b[Kfar[2Jaway", "only this program's own");
+    }
+
+    /// Every character that is left out of words is an escape in JSON, and means the same there.
+    #[test]
+    fn json_shows_a_terminal_nothing_to_act_on_and_means_the_same() {
+        let hostile: String = [
+            '\u{7f}', '\u{9b}', '\u{9d}', '\u{202e}', '\u{2066}', '\u{1b}', '\u{200f}', '\u{61c}',
+        ]
+        .into_iter()
+        .flat_map(|letter| ['a', letter])
+        .collect();
+        let answer = serde_json::json!({
+            "text": format!("line one\n\tline two {hostile}"),
+            hostile.clone(): [hostile.clone(), "plain: é, 漢, 👻"],
+        });
+        let (out, _) = said(true, true, |say| say.json(&answer));
+        let line = out.strip_suffix('\n').expect("one line");
+        assert!(!line.contains(acts), "{line:?}");
+        assert!(!line.contains('\n') && !line.contains('\t'), "{line:?}");
+        for escape in [
+            "\\u007f", "\\u009b", "\\u009d", "\\u202e", "\\u2066", "\\u200f", "\\u061c",
+        ] {
+            assert!(line.contains(escape), "{escape} in {line}");
+        }
+        assert!(line.contains("é, 漢, 👻"), "what nothing acts on stays");
+        let read: serde_json::Value = serde_json::from_str(line).expect("JSON");
+        assert_eq!(read, answer);
+        // What is left out of words and what is escaped are one rule.
+        for letter in (0..=0x10ffff).filter_map(char::from_u32) {
+            let kept = clean(&letter.to_string()).chars().next() == Some(letter);
+            assert_eq!(kept, !acts(letter), "{letter:?}");
+        }
+        assert!(matches!(
+            written(r#"{"text":"plain"}"#),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     #[test]

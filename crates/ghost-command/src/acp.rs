@@ -7,6 +7,10 @@
 //! days while Ghost comes and goes: a Ghost that closed, or was replaced by its update, is found
 //! again at the next line, introduced once more, and whatever was still being asked of the one
 //! that is gone is answered with why.
+//!
+//! What goes wrong is said to the program, and on standard error for its log or for whoever started
+//! this in a terminal: without the characters a terminal acts on, as everything else
+//! ([`crate::say`]).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -18,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::exit;
 use crate::reach::{Place, Trouble, text_of};
+use crate::say::{clean, written};
 use crate::words::Acp;
 
 pub const HELP: &str = "ghost acp [--agent <id>] [--model <model>] [--project <name>]
@@ -52,6 +57,7 @@ pub fn run(place: &Place, how: &Acp) -> i32 {
         how,
         &mut BufReader::new(std::io::stdin()),
         Box::new(std::io::stdout()),
+        &mut std::io::stderr(),
     )
 }
 
@@ -79,7 +85,7 @@ impl Shared {
 
 impl State {
     fn write(&mut self, line: &str) {
-        let _ = self.out.write_all(line.as_bytes());
+        let _ = self.out.write_all(written(line).as_bytes());
         let _ = self.out.write_all(b"\n");
         let _ = self.out.flush();
     }
@@ -105,7 +111,13 @@ impl State {
 }
 
 /// Carries lines both ways until the program has nothing more to say.
-fn carry(place: &Place, how: &Acp, input: &mut dyn BufRead, out: Box<dyn Write + Send>) -> i32 {
+fn carry(
+    place: &Place,
+    how: &Acp,
+    input: &mut dyn BufRead,
+    out: Box<dyn Write + Send>,
+    err: &mut dyn Write,
+) -> i32 {
     let shared = Arc::new(Shared {
         state: Mutex::new(State {
             out,
@@ -150,11 +162,11 @@ fn carry(place: &Place, how: &Acp, input: &mut dyn BufRead, out: Box<dyn Write +
                 continue;
             }
             let again = introduction.as_ref().filter(|_| !introduces);
-            match connect(place, how, again, &shared) {
+            match connect(place, how, again, &shared, err) {
                 Ok(()) => reached = true,
                 Err(why) => {
                     // The program shows its person what an answer says; its log has it as well.
-                    eprintln!("{why}");
+                    aside(err, &why);
                     if let Some(id) = &id {
                         shared.lock().refuse(id, INTERNAL_ERROR, &why);
                     }
@@ -185,6 +197,12 @@ fn carry(place: &Place, how: &Acp, input: &mut dyn BufRead, out: Box<dyn Write +
     if reached { exit::DONE } else { exit::AWAY }
 }
 
+/// Something for the log of the program that started this.
+fn aside(err: &mut dyn Write, text: &str) {
+    let _ = writeln!(err, "{}", clean(text).trim_end());
+    let _ = err.flush();
+}
+
 const CLOSED: &str =
     "Ghost closed while this ran. The chat is kept: open it again with session/load.";
 
@@ -202,11 +220,12 @@ fn connect(
     how: &Acp,
     again: Option<&Value>,
     shared: &Arc<Shared>,
+    err: &mut dyn Write,
 ) -> Result<(), String> {
     let words = |trouble: Trouble| match trouble {
         Trouble::Wrong(text) | Trouble::Failed(text) | Trouble::Away(text) => text,
     };
-    let ghost = place.reach(|text| eprintln!("{text}")).map_err(words)?;
+    let ghost = place.reach(|text| aside(err, text)).map_err(words)?;
     let request = ghost.request(json!({
         "op": "acp",
         "agent": how.agent,
