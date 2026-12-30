@@ -794,14 +794,13 @@ describe("what is missing before an address can be made", () => {
     expect(has(0, 1, 0)).toBe("1 bot");
   });
 
-  it("is a place in the plan, unless the new link takes the place of one", () => {
+  it("needs room for the computer only when the bot reaches it through the relay", () => {
     const on = { enabled: true, plan: full };
     expect(missingFirst(given(on), signedIn, "muse")).toBe("room");
     expect(missingFirst(given(on), signedIn, "")).toBe("room");
     expect(missingFirst(given(on), signedIn, "grok")).toBe("room");
-    expect(missingFirst(given(on), signedIn, "grok", true)).toBeNull();
-    expect(missingFirst(given(on), signedIn, "hermes", true)).toBe("room");
-    expect(missingFirst(given(on), signedIn, "hermes", false, true)).toBeNull();
+    expect(missingFirst(given(on), signedIn, "hermes")).toBe("room");
+    expect(missingFirst(given(on), signedIn, "hermes", true)).toBeNull();
     expect(
       missingFirst(given({ ...on, plan: { ...full, settled: false } }), signedIn, "muse"),
     ).toBeNull();

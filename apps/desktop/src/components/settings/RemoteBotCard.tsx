@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { type AccountApi, accountApi } from "../../lib/account";
+import { type AccountApi, accountApi, noRoom } from "../../lib/account";
 import {
   atStart,
   type BotChoice,
@@ -106,7 +106,14 @@ const PAIRED: ReadonlySet<Shown> = new Set<Shown>([
 ]);
 
 /** Where it is still asked where the bot runs. */
-const WHERE: ReadonlySet<Shown> = new Set<Shown>(["send", "ended", "failed", "account"]);
+const WHERE: ReadonlySet<Shown> = new Set<Shown>([
+  "send",
+  "ended",
+  "failed",
+  "account",
+  "remote-access",
+  "room",
+]);
 
 function titleOf({ view, name, after, older }: BotCard): string {
   switch (view) {
@@ -214,16 +221,11 @@ function TurnOn({ card }: { readonly card: BotCard }) {
   );
 }
 
-/** Every connection of the plan is taken, and the relay would let no other in. */
+/** Only this computer needs a place on the plan. A local bot can still be linked. */
 function NoRoom({ card, onRemote }: { readonly card: BotCard; readonly onRemote?: () => void }) {
-  const limit = card.status?.plan?.limit ?? 0;
   return (
     <>
-      <p className="bot-says">
-        {limit === 1 ? "The one connection" : `All ${limit} connections`} of your plan{" "}
-        {limit === 1 ? "is" : "are"} in use. Remove one{card.plus ? "" : ", or upgrade,"} to link
-        another.
-      </p>
+      <p className="bot-says">{noRoom(card.status?.plan)}</p>
       <div className="g-dialog-actions">
         <button
           className="g-button g-button-primary"

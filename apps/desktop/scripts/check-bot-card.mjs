@@ -836,16 +836,25 @@ async function missing(browser, url, _out, engine) {
   assert.deepEqual(await on.calls(), ["enabled:true", "open-card:muse"]);
   await on.close();
 
-  // The plan is full: another link needs a place. One that replaces its own does not.
+  // Only a computer counts. Replacing a bot cannot give this computer a place.
   on = await tab(browser, url, engine, { remote: true, query: "account=full&plan=full" });
   await on.link("muse");
-  await on.says("All 2 connections of your plan are in use.");
+  await on.says("Your plan has room for 2 computers. Sign out on one of them, or get Ghost Plus.");
   assert.deepEqual(await on.calls(), []);
   await on.bot("no-room").click();
   await on.link("grok");
-  await on.bot("message").waitFor();
-  assert.deepEqual(await on.calls(), ["open-card:grok"]);
+  await on.bot("no-room").waitFor();
+  assert.deepEqual(await on.calls(), []);
   await on.close();
+
+  // All places taken, including this computer. Both a new and an existing bot can link.
+  for (const kind of ["muse", "grok"]) {
+    on = await tab(browser, url, engine, { remote: true, query: "account=full&plan=taken" });
+    await on.link(kind);
+    await on.bot("message").waitFor();
+    assert.deepEqual(await on.calls(), [`open-card:${kind}`]);
+    await on.close();
+  }
 }
 
 /** How a card ends that nothing came of, and what is left behind when it is closed. */

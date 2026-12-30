@@ -322,7 +322,6 @@ export function useBotCard({
           mine,
           link,
           here: way === "here",
-          replace,
           now,
         });
   const view = ((): Shown => {
@@ -693,7 +692,6 @@ export function useBotCard({
     now,
     program,
     bot,
-    plus: who?.plan === "plus",
     signedIn: setWho,
     rights,
     setRights,
