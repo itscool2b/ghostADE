@@ -301,7 +301,7 @@ impl ChatActor {
             && !self.organizing
             && !self.mcp_pending
             && !self.rewind_pending
-            && !self.steering_pending
+            && !self.steering_pending()
             && self.git_reservation.is_none()
             && self.checkpointing.is_none()
             && self.native_identity_pending.is_none()

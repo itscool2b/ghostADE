@@ -96,6 +96,9 @@ pub enum GhostEvent {
         message_id: String,
         state: composer::SteeringState,
         detail: Option<String>,
+        /// Absent where `state` says it all, and from older producers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<composer::SteeringStep>,
     },
     MessageDelta {
         message_id: String,
@@ -156,6 +159,10 @@ pub enum GhostEvent {
         /// Who sent the prompt, sent with `Queued` when Ghost did ([`PromptOrigin`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<PromptOrigin>,
+        /// Where a prompt that comes back into the queue stands in it (0 goes next), sent with
+        /// `Queued`. Absent: it joins at the end, or keeps the place it has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<u32>,
     },
     Notice {
         level: NoticeLevel,
@@ -1027,6 +1034,9 @@ pub enum HoldCause {
     WorkspaceRemoved,
     /// The agent reached its usage limit. Another account, or the reset, continues the chat.
     UsageLimit,
+    /// It was sent into a running turn and the agent did not say whether it read it, so Ghost does
+    /// not send it a second time by itself.
+    Unconfirmed,
 }
 
 /// Where a chat's agent is in its life.
@@ -1541,6 +1551,45 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn steering_and_a_returning_prompt_say_more_only_where_there_is_more_to_say() {
+        let status = |step| GhostEvent::SteeringStatus {
+            message_id: "steer".into(),
+            state: composer::SteeringState::Pending,
+            detail: None,
+            step,
+        };
+        // A row and a phone from before read what they always read.
+        assert_eq!(
+            serde_json::to_value(status(None)).unwrap(),
+            json!({"type": "steering_status", "message_id": "steer", "state": "pending", "detail": null})
+        );
+        let waiting = serde_json::to_value(status(Some(composer::SteeringStep::Waiting))).unwrap();
+        assert_eq!(waiting["step"], "waiting");
+        let mut later = waiting;
+        later["step"] = json!("a step of a later version");
+        assert_eq!(
+            serde_json::from_value::<GhostEvent>(later).unwrap(),
+            status(Some(composer::SteeringStep::FALLBACK))
+        );
+        let queued = |place| GhostEvent::PromptLifecycle {
+            prompt_id: "p".into(),
+            state: PromptState::Queued,
+            preview: None,
+            held: Some(false),
+            origin: None,
+            place,
+        };
+        assert!(
+            serde_json::to_value(queued(None))
+                .unwrap()
+                .get("place")
+                .is_none()
+        );
+        assert_eq!(serde_json::to_value(queued(Some(0))).unwrap()["place"], 0);
+        assert_eq!(round_trip(&queued(Some(3))), queued(Some(3)));
+    }
+
     fn round_trip(event: &GhostEvent) -> GhostEvent {
         let text = serde_json::to_string(event).expect("serialize");
         serde_json::from_str(&text).expect("deserialize")
@@ -1593,6 +1642,13 @@ mod tests {
                 message_id: "steer".into(),
                 state: composer::SteeringState::Accepted,
                 detail: None,
+                step: None,
+            },
+            GhostEvent::SteeringStatus {
+                message_id: "steer".into(),
+                state: composer::SteeringState::Rejected,
+                detail: Some("The turn ended first.".into()),
+                step: Some(composer::SteeringStep::Moved),
             },
             GhostEvent::TurnStarted {
                 turn_id: "t".into(),
@@ -1858,6 +1914,7 @@ mod tests {
                 preview: Some("Fix the build".into()),
                 held: Some(false),
                 origin: Some(PromptOrigin::Continuation),
+                place: Some(0),
             },
             GhostEvent::Notice {
                 level: NoticeLevel::Error,

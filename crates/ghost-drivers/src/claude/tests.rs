@@ -19,6 +19,7 @@ mod failures;
 mod identity;
 mod results;
 mod rewind;
+mod steer;
 
 struct Quiet(Arc<FakeSpawner>);
 impl AgentSpawner for Quiet {

@@ -432,6 +432,7 @@ fn recover_steering(
                 message_id,
                 state,
                 detail,
+                step: None,
             },
             now,
         );

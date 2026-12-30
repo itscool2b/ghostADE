@@ -8,93 +8,12 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ghost_drivers::driver::{DriverError, DriverEvent, DriverExit, LoggedCommand};
-use ghost_drivers::testing::{CommandMatch, ScriptHandle, ScriptedDriver, Step};
+use ghost_drivers::driver::{DriverError, DriverEvent, DriverExit};
+use ghost_drivers::testing::{CommandMatch, ScriptedDriver, Step};
 use ghost_protocol::{
-    Capabilities, ErrorKind, GhostEvent, HoldCause, NoticeLevel, PromptPart, QueueWait,
-    SessionStatus, StopReason, UsageInfo,
+    ErrorKind, GhostEvent, HoldCause, NoticeLevel, QueueWait, SessionStatus, StopReason, UsageInfo,
 };
 use support::*;
-
-use helpers::*;
-
-/// What these tests share; test code, so failing loudly with `expect` is right here.
-#[cfg(test)]
-mod helpers {
-    use super::*;
-
-    /// Ready with interrupt support, as every real driver reports it.
-    pub fn ready_interruptible(native: &str) -> DriverEvent {
-        let mut info = ready_info(native);
-        info.capabilities = Capabilities {
-            interrupt: true,
-            ..Capabilities::default()
-        };
-        DriverEvent::Ready(info)
-    }
-
-    pub fn ended(turn_id: &str, stop_reason: StopReason) -> DriverEvent {
-        DriverEvent::TurnEnded {
-            turn_id: turn_id.to_owned(),
-            stop_reason,
-            usage: None,
-            error: None,
-        }
-    }
-
-    /// What a view that joins now is told about the queue's wait.
-    pub async fn wait_now(h: &Harness, chat: &str) -> Option<QueueWait> {
-        let attach = h
-            .manager
-            .attach(chat, Sink::new("wait-probe"))
-            .await
-            .expect("attach");
-        h.manager.detach(&attach.subscription_id);
-        attach.snapshot.session.queue_wait
-    }
-
-    /// Waits until a live frame says the queue's wait is `wanted`.
-    pub async fn live_wait(sink: &Arc<Sink>, wanted: Option<QueueWait>) {
-        let what = format!("a live header saying the queue waits for {wanted:?}");
-        sink.wait_for(
-            &what,
-            |event| matches!(event, GhostEvent::SessionUpdated(info) if info.queue_wait == wanted),
-        )
-        .await;
-    }
-
-    /// The words of every prompt the driver received, in order.
-    pub fn prompts(handle: &ScriptHandle) -> Vec<String> {
-        handle
-            .commands()
-            .into_iter()
-            .filter_map(|command| match command {
-                LoggedCommand::Prompt { parts, .. } => match parts.as_slice() {
-                    [PromptPart::Text { text }] => Some(text.clone()),
-                    other => panic!("one text part, got {other:?}"),
-                },
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// A chat whose driver has reported `Ready` (with `ready`), attached to a recording view.
-    pub async fn ready_chat(
-        h: &Harness,
-        handle: &ScriptHandle,
-        ready: DriverEvent,
-    ) -> (String, Arc<Sink>) {
-        let chat = h.chat().await;
-        handle.emit(ready);
-        h.status(&chat.id, SessionStatus::Ready).await;
-        let sink = Sink::new("main");
-        h.manager
-            .attach(&chat.id, sink.clone())
-            .await
-            .expect("attach");
-        (chat.id, sink)
-    }
-}
 
 /// A prompt sent while the agent starts says "Starting", not just "queued", and goes once the
 /// agent is ready.

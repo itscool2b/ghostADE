@@ -628,6 +628,7 @@ fn in_turn(event: DriverEvent, turn_id: String) -> DriverEvent {
         | DriverEvent::NativeSessionId(_)
         | DriverEvent::PermissionWithdrawn { .. }
         | DriverEvent::UiWithdrawn { .. }
+        | DriverEvent::Steered { .. }
         | DriverEvent::Commands(_)
         | DriverEvent::Loaded(_)
         | DriverEvent::Options(_)

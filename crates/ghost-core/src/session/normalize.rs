@@ -315,10 +315,12 @@ impl Normalizer {
                 message_id,
                 state,
                 detail,
+                step,
             } => GhostEvent::SteeringStatus {
                 message_id,
                 state,
                 detail: detail.map(|detail| cap_escaped(detail, MESSAGE_BYTES)),
+                step,
             },
             GhostEvent::UsageUpdated(mut usage) => {
                 if let Some(cost) = &mut usage.cost {

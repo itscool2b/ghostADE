@@ -42,6 +42,11 @@
 //!     zero, since stopping it ends that work and what the agent would have done when it finished.
 //!     It says how many of them are plain shell commands: an agent with nothing left but those (a
 //!     server it started) does not work, and is no reason to keep Ghost open.
+//! 11. A `Steer` answered with [`SteerResult::Waiting`] is settled with exactly one
+//!     [`DriverEvent::Steered`], soon after the end of the turn it was sent into at the latest and
+//!     before `RunState { idle: true }`, unless `run` ends first (then the actor settles it
+//!     itself). The actor may read that event before the answer. [`SteerFate::Opens`] opens a turn
+//!     no `Prompt` asked for: from there rules 2, 3 and 8 hold for it as for a prompt's.
 //!
 //! Error text crosses raw: a driver holds no session redactor, so it puts stderr tails and the
 //! agent's error text into [`DriverError`] and [`DriverExit::Crashed`] unredacted, and never writes
@@ -247,9 +252,32 @@ pub struct FileRewindResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum SteerResult {
+    /// The turn has it, and nothing more is said about it.
     Accepted,
-    Rejected { message: String },
-    Unconfirmed { message: String },
+    /// The agent has it and has not read it yet: one [`DriverEvent::Steered`] says what became
+    /// of it (rule 11).
+    Waiting,
+    Rejected {
+        message: String,
+    },
+    Unconfirmed {
+        message: String,
+    },
+}
+
+/// What became of a message that was answered [`SteerResult::Waiting`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "fate", rename_all = "snake_case")]
+pub enum SteerFate {
+    /// The agent read it in this turn: the one it was sent into, or one that opened since.
+    Read { turn_id: String },
+    /// Its turn ended before the agent read it, and the agent answers it in a turn of its own,
+    /// which opens here.
+    Opens { turn_id: String },
+    /// The agent gave it back unread and will not answer it: it can be sent again.
+    Unread,
+    /// Nobody can say whether the agent read it: it must not be sent again by itself.
+    Unknown,
 }
 
 /// What the session actor asks of a driver.
@@ -267,7 +295,8 @@ pub enum DriverCommand {
         turn: TurnRef,
         parts: Vec<PromptPart>,
     },
-    /// Explicit user input for exactly this running turn. Never queue it for a later turn.
+    /// Explicit user input for exactly this running turn. A driver never queues it for a later
+    /// one; an agent that does so itself is one that answers `Waiting` (rule 11).
     Steer {
         turn_id: String,
         message_id: String,
@@ -366,6 +395,12 @@ pub enum DriverEvent {
     },
     UiWithdrawn {
         request_id: String,
+    },
+    /// What became of a message the agent had not read when it was answered (rule 11).
+    Steered {
+        message_id: String,
+        #[serde(flatten)]
+        fate: SteerFate,
     },
     /// The full reduced list.
     Commands(Vec<SlashCommand>),
