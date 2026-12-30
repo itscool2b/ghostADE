@@ -213,3 +213,148 @@ async fn files_are_inline_scoped_counted_and_never_silently_dropped() {
     );
     assert!(rig.app.reached().contains(&"attached c1".into()));
 }
+
+#[tokio::test]
+async fn a_number_stays_spent_when_the_caller_grants_or_destination_change() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::FULL);
+    rig.set(&link, Rights::FULL, None, None);
+    let ask = json!({"chat":"c1","question":"confidential","once":"ask"});
+    let first = rig.done(&link, "ask", ask.clone()).await;
+    assert!(first.contains("confidential"), "{first}");
+    assert_eq!(first, rig.done(&link, "ask", ask.clone()).await);
+    let marked = rig
+        .ask(json!({
+            "link":format!("{}.{}",link.id,link.token),"op":"call",
+            "chat":"c3","tool":"ask","args":ask.clone(),
+        }))
+        .await;
+    assert_eq!(marked["error"], true, "{marked}");
+    assert!(!marked["text"].as_str().unwrap().contains("confidential"));
+    rig.set(&link, Rights::CHATS, None, None);
+    assert!(
+        !rig.refused(&link, "ask", ask.clone())
+            .await
+            .contains("confidential")
+    );
+    rig.set(&link, Rights::FULL, Some(&["p2"]), None);
+    assert!(
+        !rig.refused(&link, "ask", ask.clone())
+            .await
+            .contains("confidential")
+    );
+    rig.set(&link, Rights::FULL, None, None);
+    let rig = rig.again().await;
+    assert_eq!(first, rig.done(&link, "ask", ask.clone()).await);
+    rig.app.moves("c1", |room| {
+        room.entry.project_id = "p2".to_owned();
+        room.entry.folder_id = Some("f2".to_owned());
+    });
+    assert!(
+        !rig.refused(&link, "ask", ask)
+            .await
+            .contains("confidential")
+    );
+    assert_eq!(rig.started_today(&link), 1);
+    // A new chat is not in the original arguments. Its home also binds its answer.
+    let send = json!({"folder":"f1","text":"test","wait":0,"once":"new"});
+    rig.done(&link, "send", send.clone()).await;
+    let id = rig.app.sent().last().unwrap().0.clone();
+    rig.app.moves(&id, |room| {
+        room.entry.project_id = "p2".to_owned();
+        room.entry.folder_id = Some("f2".to_owned());
+    });
+    assert!(!rig.refused(&link, "send", send).await.contains(&id));
+    assert_eq!(rig.app.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn checks_reads_take_no_number_and_retrying_an_action_still_needs_full_control() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::FULL);
+    let run = json!({"chat":"c1","action":"run","once":"check"});
+    rig.refused(
+        &link,
+        "checks",
+        json!({"chat":"c1","action":"list","once":"read"}),
+    )
+    .await;
+    rig.done(&link, "checks", run.clone()).await;
+    rig.done(&link, "checks", run.clone()).await;
+    rig.set(&link, Rights::CHATS, None, None);
+    assert!(
+        rig.refused(&link, "checks", run)
+            .await
+            .contains("full control")
+    );
+    assert_eq!(
+        rig.app
+            .did()
+            .iter()
+            .filter(|step| *step == "control c1")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_retry_cannot_take_an_answer_out_of_a_project_it_lost() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Muse", Rights::CHATS);
+    let held = rig.app.hold("control c1");
+    let ask = || {
+        rig.call(
+            &link,
+            "ask",
+            json!({"chat":"c1","question":"confidential","once":"wait"}),
+        )
+    };
+    let lose = async {
+        held.arrived.notified().await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        rig.set(&link, Rights::CHATS, Some(&["p2"]), None);
+        held.go.notify_one();
+    };
+    let (first, second, ()) = tokio::join!(ask(), ask(), lose);
+    for response in [first, second] {
+        assert!(
+            response.error && !response.text.contains("confidential"),
+            "{response:?}"
+        );
+    }
+    assert_eq!(
+        rig.app
+            .did()
+            .iter()
+            .filter(|step| *step == "control c1")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn renewing_a_link_does_not_reissue_an_old_answer_or_start_it_again() {
+    let rig = Rig::new().await;
+    let mut link = rig.bot("Muse", Rights::CHATS);
+    let ask = json!({"chat":"c1","question":"confidential","once":"ask"});
+    rig.done(&link, "ask", ask.clone()).await;
+    let renewed = rig
+        .service
+        .renew_bot(&link.id)
+        .expect("renewed")
+        .expect("link");
+    link.token = renewed.url.rsplit_once('.').unwrap().1.to_owned();
+    assert!(
+        !rig.refused(&link, "ask", ask)
+            .await
+            .contains("confidential")
+    );
+    assert_eq!(
+        rig.app
+            .did()
+            .iter()
+            .filter(|step| *step == "control c1")
+            .count(),
+        1
+    );
+}

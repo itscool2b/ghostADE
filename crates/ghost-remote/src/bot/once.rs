@@ -22,6 +22,97 @@ use crate::{
     crypto,
 };
 
+/// The authority for a call. A number stays reserved to its bot even if the caller, rights
+/// or project changes. Only the original caller with that same scope gets the answer.
+pub(crate) struct Access<'a> {
+    pub profile: &'a str,
+    pub token_hash: String,
+    pub caller: &'a super::Caller,
+    pub link: &'a super::fence::Fence,
+    pub chat: Option<String>,
+}
+
+impl Access<'_> {
+    async fn stamp(&self, result: Option<&str>) -> Result<String, Answer> {
+        use crate::backend::Backend;
+        let mut homes = Vec::new();
+        let caller_chat = match self.caller {
+            super::Caller::Chat(id) => Some(id.as_str()),
+            _ => None,
+        };
+        let ids = [caller_chat, self.chat.as_deref(), result];
+        if ids.iter().any(Option::is_some) {
+            // A fresh overview, not a home cached before a move or a long-running call.
+            let mut entries = self.link.overview().await?.chats;
+            if ids
+                .iter()
+                .flatten()
+                .any(|id| !entries.iter().any(|c| c.chat.id == *id))
+            {
+                entries.extend(self.link.archived().await?);
+            }
+            for id in ids.into_iter().flatten() {
+                let Some(home) = entries.iter().find(|c| c.chat.id == id) else {
+                    return Err(unavailable());
+                };
+                homes.push((
+                    id.to_owned(),
+                    home.project_id.clone(),
+                    home.folder_id.clone(),
+                    home.marks.loose,
+                ));
+            }
+        }
+        let mut stands = self.link.stands()?;
+        if let Some(projects) = &mut stands.projects {
+            projects.sort_unstable();
+        }
+        // Store only a digest with the answer. The workspace journal otherwise needs no
+        // caller identity, project list or bot settings.
+        Ok(crypto::hash(
+            &serde_json::json!([
+                self.profile,
+                self.token_hash,
+                format!("{:?}", self.caller),
+                stands.rights,
+                stands.projects,
+                stands.within.map(|within| (within.chat, within.held)),
+                homes
+            ])
+            .to_string(),
+        ))
+    }
+}
+
+fn unavailable() -> Answer {
+    Answer::failed_for(
+        "refused",
+        "This call's answer is unavailable in the current scope. Nothing was repeated.",
+    )
+}
+
+async fn replay(access: Option<&Access<'_>>, mut first: FirstAnswer, numbered: bool) -> Answer {
+    if let Some(access) = access {
+        // Recheck after waiting for a running call or the journal. Entries without a scope
+        // from previous versions cannot safely be read and still must not run twice.
+        let Some((stamp, text)) = first.text.split_once('\n') else {
+            return unavailable();
+        };
+        let Ok(current) = access.stamp(first.chat.as_deref()).await else {
+            return unavailable();
+        };
+        if stamp != current {
+            return unavailable();
+        }
+        first.text = text.to_owned();
+    }
+    if numbered {
+        repeat(first)
+    } else {
+        again(&first)
+    }
+}
+
 /// The argument that carries the number.
 pub(crate) const ONCE: &str = "once";
 /// How long the same task without a number is taken for the same one.
@@ -60,6 +151,7 @@ pub(crate) struct Numbers {
 
 /// A call that goes ahead. Whoever asks the same meanwhile waits for it.
 pub(crate) struct Ticket {
+    initial: Option<String>,
     over: watch::Sender<Option<Over>>,
     /// The number it carries; none for a task without one.
     number: Option<Carried>,
@@ -73,6 +165,40 @@ struct Carried {
 }
 
 impl Ticket {
+    /// Bind a newly created chat as well as any chat the caller named. A grant lost while
+    /// the first call ran leaves a receipt for any action, without a readable answer.
+    pub(crate) async fn complete(
+        self,
+        access: &Access<'_>,
+        answer: &mut Answer,
+        did: bool,
+        at: i64,
+    ) {
+        let keep = did || !answer.error;
+        let stamp = access.stamp(answer.chat.as_deref()).await;
+        let unchanged = access
+            .stamp(None)
+            .await
+            .is_ok_and(|current| self.initial.as_ref() == Some(&current));
+        let stored = if let Ok(stamp) = stamp
+            && unchanged
+        {
+            Answer {
+                error: answer.error,
+                chat: answer.chat.clone(),
+                ..Answer::ok(format!("{stamp}\n{}", answer.text))
+            }
+        } else {
+            // The original call can also finish after its grant changed. Preserve internal
+            // task tracking, but neither its chat nor its reply goes to this caller.
+            let task = answer.task.take();
+            *answer = unavailable();
+            answer.task = task;
+            unavailable()
+        };
+        self.over(&stored, keep, at);
+    }
+
     /// The call is over. `did`: it sent or started something, whatever its answer says. A call
     /// that failed before it did anything may be tried again with the same number.
     pub(crate) fn over(self, answer: &Answer, did: bool, at: i64) {
@@ -170,11 +296,14 @@ fn plain(value: &Value) -> String {
 
 /// The same task in the same words: its goal without how it is spaced, and where it goes.
 fn same_task(args: &Value) -> Option<String> {
-    let goal = args.get("goal")?.as_str()?;
-    if args.get("cancel").is_some_and(|value| !value.is_null()) {
+    if args.get("cancel").is_some_and(|v| !v.is_null()) {
         return None;
     }
-    let words: Vec<&str> = goal.split_whitespace().collect();
+    let goal = args.get("goal").and_then(Value::as_str);
+    let prompt = args.get("prompt").and_then(Value::as_str);
+    if goal.is_none() && prompt.is_none() {
+        return None;
+    }
     let part = |key: &str| {
         args.get(key)
             .and_then(Value::as_str)
@@ -182,13 +311,21 @@ fn same_task(args: &Value) -> Option<String> {
             .trim()
             .to_lowercase()
     };
-    Some(crypto::hash(&format!(
-        "{}\n{}\n{}\n{}",
-        words.join(" "),
-        part("project"),
-        part("agent"),
-        part("when")
-    )))
+    // A wait changes only how long the caller listens. Destinations, blank values and
+    // execution choices change the work itself.
+    Some(crypto::hash(&plain(&serde_json::json!({
+        "goal":goal.map(|g|g.split_whitespace().collect::<Vec<_>>().join(" ")),
+        "prompt":part("prompt"),
+        "values":args.get("values"),
+        "no_folder":args.get("no_folder").and_then(Value::as_bool).unwrap_or(false),
+        "project":part("project"),
+        "folder":args.get("folder"),
+        "agent":part("agent"),
+        "when":part("when"),
+        "model":args.get("model"),
+        "access":args.get("access"),
+        "review":args.get("review"),
+    }))))
 }
 
 /// Finds out whether `bot` asked for this before, and takes the number out of `args`.
@@ -199,9 +336,32 @@ pub(crate) async fn enter(
     tool: &str,
     args: &mut Value,
     now: impl Fn() -> i64,
+    access: Option<&Access<'_>>,
 ) -> Entry {
     if !rules::of(tool).is_some_and(|rule| rule.once) {
         return Entry::Free;
+    }
+    // Checks have distinct read and control schemas. Never let a retry skip the
+    // stronger grant and never create a journal entry for an ordinary read.
+    if tool == "checks" {
+        if !matches!(args["action"].as_str(), Some("run" | "fix")) {
+            return if args.get(ONCE).is_some() {
+                Entry::Before(Answer::failed(
+                    "Only running or fixing checks accepts once.",
+                ))
+            } else {
+                Entry::Free
+            };
+        }
+        if let Some(access) = access {
+            let rights = match access.link.stands() {
+                Ok(s) => s.rights,
+                Err(error) => return Entry::Before(error.into()),
+            };
+            if !rules::Needs::Full.met_by(rights) {
+                return Entry::Before(Answer::refused(rules::Needs::Full.refusal(rights)));
+            }
+        }
     }
     let number = match number(args) {
         Ok(number) => number,
@@ -216,6 +376,21 @@ pub(crate) async fn enter(
             Some(same) => (format!("w:{same}"), same),
             None => return Entry::Free,
         },
+    };
+    // Keep the lookup key unchanged: changing scope must never cause a second start.
+    // A different caller cannot even wait on the original caller's answer.
+    let initial = if let Some(access) = access {
+        match access.stamp(None).await {
+            Ok(hash) => Some(hash),
+            Err(error) => return Entry::Before(error),
+        }
+    } else {
+        None
+    };
+    let asks = if let Some(hash) = &initial {
+        crypto::hash(&format!("v2:{hash}:{asks}"))
+    } else {
+        asks
     };
     let key = (bot.to_owned(), key);
     let ticket = loop {
@@ -235,6 +410,7 @@ pub(crate) async fn enter(
                         },
                     );
                     break Ticket {
+                        initial,
                         over,
                         number: number.as_ref().map(|number| Carried {
                             books: books.clone(),
@@ -252,12 +428,14 @@ pub(crate) async fn enter(
             Err(_) => None,
         };
         match over.and_then(|over| over.first) {
-            Some(first) if number.is_some() => return Entry::Before(repeat(first)),
-            Some(first) => return Entry::Before(again(&first)),
+            Some(first) => return Entry::Before(replay(access, first, number.is_some()).await),
             // Nothing came of it: whoever is quickest of those that waited goes ahead.
             None => {
                 let mut turns = numbers.turns.lock().unwrap_or_else(PoisonError::into_inner);
-                if turns.get(&key).is_some_and(Turn::ended) {
+                if turns
+                    .get(&key)
+                    .is_some_and(|turn| turn.ended() && turn.over.same_channel(&running))
+                {
                     turns.remove(&key);
                 }
             }
@@ -275,10 +453,10 @@ pub(crate) async fn enter(
         })
         .await;
     let before = match known {
-        // Books that cannot be read must not keep a bot from working: what is running and what
-        // ended a moment ago is known here all the same.
-        Ok(Known::New) | Err(_) => return Entry::First(ticket),
-        Ok(Known::Answered(first)) => repeat(first),
+        Ok(Known::New) => return Entry::First(ticket),
+        // With a journal but no answer from it, the operation may already have run.
+        Err(_) => unavailable(),
+        Ok(Known::Answered(first)) => replay(access, first, true).await,
         Ok(Known::Taken) => taken(),
         Ok(Known::Begun) => Answer::failed_for(
             "again",
@@ -308,7 +486,7 @@ fn forget(turns: &mut HashMap<(String, String), Turn>, books: bool, now: i64) {
             ONCE_KEPT_MS
         };
         match &*turn.over.borrow() {
-            Some(over) => now.saturating_sub(over.at) <= kept,
+            Some(over) => over.first.is_some() && now.saturating_sub(over.at) <= kept,
             // Still running, unless whoever ran it went away without a word.
             None => turn.over.has_changed().is_ok(),
         }
@@ -339,7 +517,7 @@ mod tests {
     }
 
     async fn first(numbers: &Arc<Numbers>, tool: &str, mut args: Value, at: i64) -> Entry {
-        enter(numbers, None, "b1", tool, &mut args, move || at).await
+        enter(numbers, None, "b1", tool, &mut args, move || at, None).await
     }
 
     fn text(entry: Entry) -> String {
@@ -370,7 +548,7 @@ mod tests {
         // Another link's number is its own.
         let mut theirs = send.clone();
         assert!(matches!(
-            enter(&numbers, None, "b2", "send", &mut theirs, || 20).await,
+            enter(&numbers, None, "b2", "send", &mut theirs, || 20, None).await,
             Entry::First(_)
         ));
         assert_eq!(theirs, json!({"chat": "c1", "text": "go"}));
@@ -480,6 +658,29 @@ mod tests {
             first(&numbers, "read", json!({"chat": "c1", "once": 1}), 0).await,
             Entry::Free
         ));
+    }
+
+    #[test]
+
+    fn saved_words_blanks_and_destination_are_part_of_the_task() {
+        let first = same_task(&json!({"prompt":"Review","values":{"part":"login"}}));
+        assert!(first.is_some());
+        assert_eq!(
+            first,
+            same_task(&json!({"prompt":"Review","values":{"part":"login"},"wait":5}))
+        );
+        for other in [
+            json!({"prompt":"Review","values":{"part":"signup"}}),
+            json!({"prompt":"Test","values":{"part":"login"}}),
+            json!({"prompt":"Review","values":{"part":"login"},"no_folder":true}),
+            json!({"prompt":"Review","values":{"part":"login"},"folder":"other"}),
+        ] {
+            assert_ne!(first, same_task(&other));
+        }
+        assert_ne!(
+            same_task(&json!({"goal":"test"})),
+            same_task(&json!({"goal":"test","no_folder":true}))
+        );
     }
 
     #[test]

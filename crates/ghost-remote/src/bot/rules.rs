@@ -248,9 +248,11 @@ mod tests {
         assert_eq!(
             once,
             [
+                "checks",
                 "ask",
                 "send",
                 "task",
+                "run",
                 "factory",
                 "automation",
                 "new_project",
@@ -262,7 +264,7 @@ mod tests {
         assert!(
             RULES
                 .iter()
-                .all(|rule| !(rule.once && rule.needs == Needs::Reading))
+                .all(|rule| !rule.once || rule.needs != Needs::Reading || rule.tool == "checks")
         );
     }
 }
