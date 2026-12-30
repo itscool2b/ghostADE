@@ -68,7 +68,12 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
     case "default_effort":
       return { ...preferences, general: { ...general, default_effort: action.effort } };
     case "default_autonomy":
-      return { ...preferences, general: { ...general, default_autonomy: action.value } };
+      return {
+        ...preferences,
+        general: { ...general, default_autonomy: action.value, default_autonomy_chosen: true },
+      };
+    case "loose_chats_folder":
+      return { ...preferences, general: { ...general, loose_chats_folder: action.folder } };
     case "auto_archive_days":
       return { ...preferences, general: { ...general, auto_archive_days: action.days } };
     case "auto_delete_days":
