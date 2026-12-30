@@ -829,12 +829,12 @@
       ]),
     ),
     selector: selectorOf(element),
-    // biome-ignore lint/performance/useDomNodeTextContent: the text as shown on the page
     text:
       element.closest("input, textarea, [contenteditable]") ||
       element.querySelector("textarea, [contenteditable]")
         ? ""
-        : clean(element.innerText ?? element.textContent ?? "", 200),
+        : // biome-ignore lint/performance/useDomNodeTextContent: the text as shown on the page
+          clean(element.innerText ?? element.textContent ?? "", 200),
     rect: box(element),
     styles: (() => {
       const style = getStyle(element);
@@ -1216,7 +1216,7 @@
       return false;
     const sensitive = (element) =>
       /password|passkey|one-time-code|cc-|credit-card|secret|token/i.test(
-        [element.autocomplete, element.name, element.id].join(" "),
+        [element.getAttribute("autocomplete"), element.getAttribute("name"), element.id].join(" "),
       );
     if (Array.from(document.querySelectorAll("input,textarea")).some(sensitive)) return false;
     if (action === "check") return true;

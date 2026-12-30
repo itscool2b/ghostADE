@@ -44,6 +44,86 @@ async function until(fn, label, ms = 5000) {
   }
 }
 
+/** The script running on a chat's own Run page, without a real server or device. */
+export async function checkBotPage(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 1000, height: 660 },
+    deviceScaleFactor: 2,
+  });
+  const href = "http://localhost:28999/page";
+  try {
+    await page.route("**/*", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `
+      <style>body{height:3000px}</style>
+      <input id=search aria-label=Search>
+      <button onclick="this.textContent='Done'">Start</button>
+      <a href="https://elsewhere.test/">Leave</a>
+      <form action="https://elsewhere.test/"><input id=out></form>
+    `,
+      }),
+    );
+    await page.goto(href);
+    await page.addScriptTag({
+      path: fileURLToPath(new URL("../src-tauri/src/browser/page.js", import.meta.url)),
+    });
+    const act = (action, args = {}) =>
+      page.evaluate((request) => window.__auraBrowser.linked(request), {
+        action,
+        href,
+        side: 1600,
+        ...args,
+      });
+    const click = (selector) =>
+      page
+        .locator(selector)
+        .evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const scale = Math.min(devicePixelRatio, 1600 / Math.max(innerWidth, innerHeight));
+          return {
+            x: Math.round((box.left + box.width / 2) * scale),
+            y: Math.round((box.top + box.height / 2) * scale),
+          };
+        })
+        .then((point) => act("click", point));
+    assert.equal(await act("check"), true);
+    assert.equal(await click("#search"), true);
+    assert.equal(await act("type", { value: "first" }), true);
+    assert.equal(await page.locator("#search").inputValue(), "first");
+    assert.equal(await act("type", { value: "changed", href: `${href}/different` }), false);
+    assert.equal(await page.locator("#search").inputValue(), "first");
+    await page.evaluate(() =>
+      document.addEventListener("keydown", (event) => {
+        window.heard = event.key;
+      }),
+    );
+    assert.equal(await act("press", { value: "Escape" }), true);
+    assert.equal(await page.evaluate(() => window.heard), "Escape");
+    assert.equal(await click("button"), true);
+    assert.equal(await page.locator("button").textContent(), "Done");
+    assert.equal(await click("a"), false);
+    assert.equal(await click("#out"), false);
+    assert.equal(await act("scroll", { x: 0, y: 170 }), true);
+    await page.waitForFunction(() => scrollY > 0);
+    for (const unsafe of [
+      "<input type=password>",
+      "<input type=file>",
+      "<iframe></iframe>",
+      "<input autocomplete=one-time-code>",
+    ]) {
+      await page.evaluate((html) => {
+        document.body.innerHTML = html;
+      }, unsafe);
+      assert.equal(await act("check"), false, unsafe);
+      assert.equal(await act("press", { value: "Enter" }), false, unsafe);
+    }
+    assert.equal(page.url(), href);
+  } finally {
+    await page.close();
+  }
+}
+
 // Exercise the script used by the native picker as well as the simulated panel.
 async function checkPicker(browser) {
   const page = await browser.newPage();
@@ -720,6 +800,7 @@ async function checkStillPane(browser, url, engine) {
 export async function checkBrowser(browser, url, out, engine) {
   await checkStillPane(browser, url, engine);
   await checkPicker(browser);
+  await checkBotPage(browser);
   await checkPickerKeys(browser);
   await checkAnnotateMode(browser, url);
   await checkAnnotateKeys(browser, url, engine);
