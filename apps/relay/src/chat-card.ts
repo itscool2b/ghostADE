@@ -43,7 +43,7 @@ input{flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
 @media(prefers-reduced-motion:reduce){*{transition:none}}
 </style></head><body><main>
 <header><h1 id="title">Chat in Ghost</h1><p id="state" role="status">Waiting for the chat…</p></header>
-<div id="last"></div><img hidden id="picture" alt="Work shown in Ghost">
+<div id="last"></div><p id="work"></p><img hidden id="picture" alt="Work shown in Ghost">
 <div hidden id="steer"><input id="words" aria-label="Steer this turn" placeholder="Steer this turn" maxlength="4000" required><button id="send">Send</button></div>
 <footer><button hidden id="stop">Stop</button><button hidden id="refresh">Refresh</button><button hidden id="open">Open in Ghost</button></footer>
 <p id="notice" role="status"></p></main>
@@ -66,8 +66,12 @@ function show(result) {
   el("title").textContent=view.title||"Untitled chat";
   el("state").textContent=[view.agent,view.waiting?"Needs you":({working:"Working",completed:"Finished",cancelled:"Stopped",failed:"Failed"})[view.status]].filter(Boolean).join(" · ");
   el("last").textContent=view.last||"";
+  const files=Number.isSafeInteger(view.files)&&view.files>0?view.files+(view.files===1?" file changed":" files changed"):"";
+  const checks=({passed:"passed",failed:"failed",waiting:"waiting",running:"running",timed_out:"timed out",stopped:"stopped"})[view.checks];
+  el("work").textContent=[files,checks?"Last checks "+checks:""].filter(Boolean).join(" · ");
   const picture=result.content?.find?.(part=>part.type==="image"&&["image/png","image/jpeg"].includes(part.mimeType));
   if(picture){el("picture").src="data:"+picture.mimeType+";base64,"+picture.data;el("picture").hidden=false}
+  else {el("picture").hidden=true;el("picture").removeAttribute("src")}
   const busy=view.status==="working";
   el("stop").hidden=!(busy&&view.stop);
   el("steer").hidden=!(busy&&view.steer);

@@ -2317,8 +2317,15 @@ test("MCP task handles follow one turn for one link, with one-use scoped forms a
   assert.equal((await call("tools/call", response)).error.code, -32602);
   const readCard = call("tools/call", read);
   await answer("read", "Chat");
-  await answer("read", view);
-  assert.equal((await readCard).result._meta.ghost.title, view.title);
+  assert.deepEqual(await answer("read", { ...view, files: 2, checks: "passed" }), {
+    chat: "c1",
+    snapshot: true,
+    card: true,
+  });
+  const rendered = (await readCard).result._meta.ghost;
+  assert.equal(rendered.title, view.title);
+  assert.equal(rendered.files, 2);
+  assert.equal(rendered.checks, "passed");
   const tools = (await call("tools/list")).result.tools;
   const uri = tools.find((tool) => tool.name === "read")._meta.ui.resourceUri;
   assert.equal(uri, "ui://ghost/chat");

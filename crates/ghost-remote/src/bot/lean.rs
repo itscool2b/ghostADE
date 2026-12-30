@@ -76,6 +76,8 @@ struct Nothing {}
 struct Read {
     #[serde(default)]
     snapshot: bool,
+    #[serde(default)]
+    card: bool,
     chat: String,
     turns: Option<u8>,
     full: Option<bool>,
@@ -282,7 +284,7 @@ async fn run_tool(
         "read" => {
             let args: Read = arguments(args)?;
             if args.snapshot {
-                return super::mcp::snapshot(backend, &args.chat, rights).await;
+                return super::mcp::snapshot(backend, &args.chat, rights, args.card).await;
             }
             let turns = usize::from(args.turns.unwrap_or(1).clamp(1, 10));
             let limits = if args.full == Some(true) {

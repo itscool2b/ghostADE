@@ -15,6 +15,7 @@ pub(super) async fn snapshot(
     backend: &Arc<dyn Backend>,
     chat: &str,
     rights: Rights,
+    card: bool,
 ) -> Result<Answer, Answer> {
     let overview = backend.overview().await?;
     let row = find(&overview, chat)?;
@@ -38,13 +39,60 @@ pub(super) async fn snapshot(
     } else {
         None
     };
-    let snapshot = json!({
+    let mut snapshot = json!({
         "chat": chat, "title": render::title(row), "agent": row.agent_name,
         "status": state, "updated": row.updated_at, "turn": turn(items),
         "waiting": row.needs_attention, "form": question,
         "last": last.and_then(|turn| turn.said.last()).map(|text| render::cut(text, 1800)),
     });
+    if card {
+        // Count only completed edits with a reported file. No paths or command output
+        // enter the presentation metadata. A check may belong to an earlier turn.
+        if let Some(last) = last {
+            snapshot["files"] = json!(edited(&last.calls));
+        }
+        if let Ok(checks) = backend
+            .bot_control(chat, super::control::Operation::CheckResults, None)
+            .await
+        {
+            snapshot["checks"] = json!(check_state(&checks));
+        }
+    }
     Ok(Answer::ok(snapshot.to_string()))
+}
+
+fn edited(calls: &[ghost_protocol::ToolCall]) -> usize {
+    use ghost_protocol::{ToolContent, ToolKind, ToolStatus};
+    let mut paths = std::collections::HashSet::new();
+    for call in calls
+        .iter()
+        .filter(|call| call.status == ToolStatus::Completed)
+    {
+        if matches!(
+            call.kind,
+            ToolKind::Edit | ToolKind::Delete | ToolKind::Move
+        ) {
+            paths.extend(call.locations.iter().map(|where_| where_.path.as_str()));
+        }
+        for item in &call.content {
+            if let ToolContent::Diff { path, .. } = item {
+                paths.insert(path.as_str());
+            }
+        }
+    }
+    paths.remove("");
+    paths.len()
+}
+
+/// Only the state in the host's fixed check summary. Unknown formats carry no claim.
+fn check_state(summary: &str) -> Option<&str> {
+    let (_, info) = summary.lines().next()?.split_once(": ")?;
+    let (state, _) = info.split_once(", ")?;
+    matches!(
+        state,
+        "running" | "waiting" | "passed" | "failed" | "timed_out" | "stopped"
+    )
+    .then_some(state)
 }
 
 fn turn(items: &[HistoryItem]) -> Option<&str> {
@@ -148,6 +196,54 @@ pub(super) async fn verify(
 mod tests {
     use super::*;
     use ghost_protocol::UiRequest;
+
+    #[test]
+    fn a_card_has_the_latest_check_state_without_an_id_or_output() {
+        assert_eq!(
+            check_state("id: passed, 3 checks\nold: failed, 1 checks"),
+            Some("passed")
+        );
+        assert_eq!(check_state("No check results for this chat."), None);
+        assert_eq!(check_state("id: unknown, output"), None);
+    }
+
+    #[test]
+    fn a_card_counts_distinct_completed_file_changes_only() {
+        use ghost_protocol::{ToolCall, ToolContent, ToolKind, ToolLocation, ToolStatus};
+        let call = |kind, status, path: &str| ToolCall {
+            kind,
+            status,
+            locations: vec![ToolLocation {
+                path: path.to_owned(),
+                line: None,
+            }],
+            tool_call_id: "call".into(),
+            title: "Not a file".into(),
+            raw_input: None,
+            tool_name: None,
+            content: vec![],
+            truncated: None,
+        };
+        let mut write = call(ToolKind::Edit, ToolStatus::Completed, "first");
+        for path in ["first", "second", ""] {
+            write.content.push(ToolContent::Diff {
+                path: path.into(),
+                old_text: None,
+                new_text: "private".into(),
+                truncated: None,
+            });
+        }
+        assert_eq!(
+            edited(&[
+                write,
+                call(ToolKind::Delete, ToolStatus::Completed, "third"),
+                call(ToolKind::Read, ToolStatus::Completed, "not edited"),
+                call(ToolKind::Move, ToolStatus::Failed, "failed"),
+                call(ToolKind::Edit, ToolStatus::Completed, "first"),
+            ]),
+            3
+        );
+    }
 
     fn question(prompt: UiPrompt) -> Waiting {
         Waiting::Question(UiRequest {

@@ -224,7 +224,7 @@ export async function respond(
         !(mayAsk || mayTask || (apps && cardTools.includes(name)))
       )
         return complete(id, answer);
-      const view = await snapshot(tool, chat);
+      const view = await snapshot(tool, chat, apps && !mayTask);
       if (!view) return complete(id, answer);
       if (mayTask) {
         const task = await createTask(state, view);

@@ -98,11 +98,15 @@ type Snapshot = {
   title: string;
   agent: string;
   last: string;
+  files?: number;
+  checks?: string;
   waiting: boolean;
   form?: Dict;
 };
-export async function snapshot(run: Run, chat: string): Promise<Snapshot | null> {
-  const reply = resultOf(await run("read", { chat, snapshot: true }));
+export async function snapshot(run: Run, chat: string, card = false): Promise<Snapshot | null> {
+  const reply = resultOf(
+    await run("read", { chat, snapshot: true, ...(card ? { card: true } : {}) }),
+  );
   if (reply?.isError) return null;
   try {
     const data: unknown = JSON.parse(firstText(reply));
@@ -119,6 +123,15 @@ export async function snapshot(run: Run, chat: string): Promise<Snapshot | null>
       turn: identifier(data.turn) ? data.turn : undefined,
       title: typeof data.title === "string" ? data.title : "",
       agent: typeof data.agent === "string" ? data.agent : "",
+      files:
+        typeof data.files === "number" && Number.isSafeInteger(data.files) && data.files > 0
+          ? data.files
+          : undefined,
+      checks:
+        typeof data.checks === "string" &&
+        /^(passed|failed|running|stopped|waiting|timed_out)$/.test(data.checks)
+          ? data.checks
+          : undefined,
       last: typeof data.last === "string" ? data.last : "",
       waiting: data.waiting === true,
       form: record(data.form) ? data.form : undefined,

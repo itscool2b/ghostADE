@@ -105,6 +105,8 @@ export async function chatCard(url, engine, launcher, shots) {
                     ghost: {
                       ...data,
                       status: "working",
+                      files: 2,
+                      checks: "running",
                       last: "The form now checks the email address. I’m running the login tests.",
                     },
                   },
@@ -117,6 +119,7 @@ export async function chatCard(url, engine, launcher, shots) {
         );
         await card.locator('html[data-theme="' + theme + '"]').waitFor();
         await card.getByRole("button", { name: "Stop" }).waitFor();
+        await card.getByText("2 files changed · Last checks running").waitFor();
         assert.ok(
           await card.locator("html").evaluate((root) => root.scrollWidth <= root.clientWidth),
         );
