@@ -133,6 +133,11 @@ struct ProjectView: View {
                 .listRowSeparator(.hidden)
             }
             if let computer {
+                if computer.offersPhoneWork, let project, !showArchived {
+                    ScheduleButton(computer: computer, project: project, open: open)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(style.line)
+                }
                 let chats = showArchived ? archived : computer.chats.filter { $0.projectId == projectId }
                 ForEach(chats) { chat in
                     Button {

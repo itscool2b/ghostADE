@@ -85,6 +85,10 @@ final class AppModel {
     }
 
     private func pairedDemo(_ mock: MockComputer) async {
+        if ProcessInfo.processInfo.arguments.contains("-GhostMockControls") {
+            await mock.askToLinkBot()
+            await mock.planContinuation("c4", at: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000)
+        }
         // Fixed in the demo, so `scripts/push.mjs` can seal a notification for it.
         let device = await mock.addDevice(id: MockComputer.demoDeviceId, key: MockComputer.demoDeviceKey)
         let credential = DeviceCredential(hostId: mock.hostId, deviceId: device.id, key: device.key)

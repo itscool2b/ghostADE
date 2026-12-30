@@ -271,6 +271,7 @@ final class ComputerStore: Identifiable {
         }
         guard current.chats[at].chat.updatedAt <= update.updatedAt else { return }
         current.chats[at].chat.status = update.status
+        current.chats[at].chat.goesOnAt = update.goesOnAt
         current.chats[at].chat.needsAttention = update.needsAttention
         if let title = update.title { current.chats[at].chat.title = title }
         current.chats[at].chat.updatedAt = update.updatedAt
@@ -313,6 +314,7 @@ final class ComputerStore: Identifiable {
         overview?.agents.first { $0.id == id }?.name ?? id
     }
 
+    var offersPhoneWork: Bool { features.contains("phone_work_v1") }
     var offersPickers: Bool { features.contains("pickers") }
     var offersControl: Bool { features.contains("control") }
     var offersReview: Bool { features.contains("review") }
