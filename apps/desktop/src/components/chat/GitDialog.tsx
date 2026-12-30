@@ -1,5 +1,5 @@
 import { GitBranch, RefreshCw } from "lucide-react";
-import { type RefCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   CommitPreview,
   CommitResult,
@@ -8,10 +8,12 @@ import type {
   GitWorkspace,
   IsolationPreview,
   ManagedWorktree,
+  ProjectFolder,
   PullRequestPreview,
   PullRequestResult,
   PushPreview,
   PushResult,
+  RepoFolders,
   WorktreeActionPreview,
   WorktreeActionResult,
   WorktreeDestination,
@@ -22,12 +24,20 @@ import type {
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
 import { busyFolder, type FolderBusyApi } from "../../lib/folderBusy";
-import { type GitWorkspaceApi, sameFolder, withoutVerbatimPrefix } from "../../lib/gitWorkspace";
+import {
+  type GitWorkspaceApi,
+  gitWorkspaceApi,
+  sameFolder,
+  withoutVerbatimPrefix,
+} from "../../lib/gitWorkspace";
 import { bringIntoView } from "../../lib/hooks";
+import { inTauri } from "../../lib/ipc";
 import { Last } from "../../lib/last";
 import type { ProjectToolsApi } from "../../lib/projectTools";
+import { inRepo, repoApi, selectedRepos } from "../../lib/repos";
 import type { WorktreeSetupApi } from "../../lib/worktreeSetup";
 import { RowMenu } from "../RowMenu";
+import { Select } from "../Select";
 import { FolderBusy } from "./FolderBusy";
 import { MergeConflicts } from "./MergeConflicts";
 import { Modal } from "./Modal";
@@ -157,7 +167,47 @@ const lastRead = new Last<{
   readonly worktrees: ManagedWorktree[];
 }>(8);
 
-export function GitDialog({
+export function GitDialog(props: React.ComponentProps<typeof RepositoryDialog>) {
+  const { chatId, api } = props;
+  const [scope, setScope] = useState<RepoFolders | null>(null);
+  const [selected, setSelected] = useState("");
+  useEffect(() => {
+    if (!inTauri() || api !== gitWorkspaceApi) return;
+    let active = true;
+    void repoApi.read(chatId).then(
+      (value) => {
+        if (active) setScope(value);
+      },
+      () => {
+        if (active) setScope(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, chatId]);
+  const extras = scope ? selectedRepos(scope) : [];
+  const folder = extras.find((item) => item.id === selected);
+  const scoped = useMemo(() => (folder ? inRepo(api, folder.id) : api), [api, folder]);
+  return (
+    <RepositoryDialog
+      {...props}
+      key={folder?.id ?? chatId}
+      api={scoped}
+      allowIsolation={extras.length ? false : props.allowIsolation}
+      additional={!!folder}
+      repositories={extras.length && scope ? [scope.primary, ...extras] : []}
+      selection={folder?.id ?? scope?.primary.id}
+      select={setSelected}
+    />
+  );
+}
+
+function RepositoryDialog({
+  additional = false,
+  repositories = [],
+  selection,
+  select,
   chatId,
   title,
   api,
@@ -172,6 +222,10 @@ export function GitDialog({
   projectTools,
   folderBusy,
 }: {
+  readonly additional?: boolean;
+  readonly repositories?: ProjectFolder[];
+  readonly selection?: string;
+  readonly select?: (id: string) => void;
   readonly chatId: string;
   readonly title: string;
   readonly api: GitWorkspaceApi;
@@ -509,6 +563,26 @@ export function GitDialog({
             Reading repository state…
           </p>
         ) : null}
+        {repositories.length > 1 && select ? (
+          <label className="ui-field">
+            Repository
+            <Select
+              className="g-select"
+              value={selection ?? ""}
+              disabled={busy || !!preview || loading}
+              onChange={(event) => select(event.currentTarget.value)}
+            >
+              {repositories.map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.display_name}
+                </option>
+              ))}
+            </Select>
+            <span className="ui-muted">
+              Commit or push each repository separately. Switching clears an unfinished review.
+            </span>
+          </label>
+        ) : null}
         {workspace ? <Repository workspace={workspace} /> : null}
         {initialized ? (
           <p role="status" className="git-note">
@@ -770,7 +844,7 @@ export function GitDialog({
                 ) : null}
               </section>
             ) : null}
-            {!workspace && !loading ? (
+            {!workspace && !loading && !additional ? (
               <section className="git-section">
                 <h3>Initialize a repository</h3>
                 <p>

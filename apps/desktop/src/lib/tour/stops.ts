@@ -76,7 +76,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Start a chat",
-    body: "New chat opens a blank message you can send right away. To work on files you have, choose their project or folder under it.",
+    body: "New chat opens a blank message you can send right away. Choose your project below the message. In Local mode, Add a folder shares other project folders with a supported agent.",
     try: { ask: "Press New chat." },
   },
   {

@@ -335,3 +335,12 @@ pub struct ChatMove {
     pub folder_id: Option<String>,
     pub allow_busy_folder: bool,
 }
+
+/// Device-local choices for a single chat. The first folder stays its primary folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RepoFolders {
+    pub primary: ProjectFolder,
+    pub choices: Vec<ProjectFolder>,
+    pub selected: Vec<String>,
+    pub explicit: bool,
+}

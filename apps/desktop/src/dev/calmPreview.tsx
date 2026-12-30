@@ -40,6 +40,7 @@ import {
 } from "../lib/chat/testing";
 import type { EventEntry } from "../lib/chat/transcript";
 import { type WorkspaceApi, WorkspaceStore } from "../lib/workspace";
+import { worktreeChatApi } from "../lib/worktreeChat";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { fixtureFolderMatches } from "./folderMatches";
 import { withPreviewContext } from "./previewContext";
@@ -89,6 +90,18 @@ const project: ProjectSummary = {
   created_at: 1,
   updated_at: 1,
 };
+const repos = new URLSearchParams(location.search).has("repos");
+if (repos) {
+  const primary = project.folders[0];
+  if (primary)
+    for (const name of ["service", "long-folder-name-for-the-shopping-website-design-system"])
+      project.folders.push({
+        ...primary,
+        id: name,
+        display_name: name,
+        path: ["C:/Projects", name].join("/"),
+      });
+}
 const claude: AgentEntry = {
   id: "claude",
   name: "Claude Code",
@@ -446,6 +459,16 @@ function window_() {
     ),
   });
   const api: WorkspaceApi = {
+    ...(repos
+      ? {
+          repos: {
+            create: unavailable,
+            inspect: unavailable,
+            select: unavailable,
+            read: unavailable,
+          },
+        }
+      : {}),
     ...(several
       ? {
           createLoose: unavailable,
@@ -469,10 +492,23 @@ function window_() {
     setRole: unavailable,
     archive: unavailable,
     move: unavailable,
-    preview: unavailable,
+    preview: repos
+      ? async (id) => {
+          const folder = project.folders.find((f) => f.id === id);
+          if (!folder) return unavailable();
+          return { folder, busy_chats: [] };
+        }
+      : unavailable,
     folderMatches: fixtureFolderMatches(snapshot),
     createChat: unavailable,
   };
+  if (repos)
+    worktreeChatApi.preview = async () => ({
+      type: "not_git_repository",
+      folder: "C:/Projects/storefront",
+      message: "The chat works in this folder.",
+      chip: { mode: "direct", starting_branch: null, branch: null, label: "This folder" },
+    });
   worktreeRecoveryApi.list = async () => [];
   const tell = (core: Core) => {
     for (const { onUpdate } of base.statusChannels)

@@ -87,7 +87,32 @@ pub(crate) async fn resolve(
     };
     let primary = chat.folder.clone();
     let primary_id = chat.folder_id.clone();
-    let folders = project.folders.clone();
+    let selected = store
+        .repos_of(chat.id.clone())
+        .await
+        .map_err(|error| super::storage_error(&error))?;
+    let restricted = !selected.is_empty();
+    let folders = if restricted {
+        if selected.first() != primary_id.as_ref() {
+            result
+                .notices
+                .push("The primary folder changed. Choose the additional folders again.".into());
+            return Ok(result);
+        }
+        selected
+            .iter()
+            .skip(1)
+            .filter_map(|id| {
+                project
+                    .folders
+                    .iter()
+                    .find(|folder| &folder.id == id)
+                    .cloned()
+            })
+            .collect()
+    } else {
+        project.folders.clone()
+    };
     let isolated_source = if let Some(service) = &worktrees {
         service
             .list(&chat.id)
@@ -131,7 +156,9 @@ pub(crate) async fn resolve(
                 continue;
             }
             let Ok(path) = std::fs::canonicalize(path) else { continue };
-            if seen.insert(super::live::normalize_path(path.clone())) {
+            let normalized=super::live::normalize_path(path.clone());
+            if restricted && seen.iter().any(|other|other.starts_with(&normalized)||normalized.starts_with(other)){result.notices.push("An overlapping folder is no longer included.".into());continue;}
+            if seen.insert(normalized) {
                 result.additional.push(path.to_string_lossy().into_owned());
             }
         }

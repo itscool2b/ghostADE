@@ -57,6 +57,7 @@ mod private_files;
 mod project_env;
 mod project_tools;
 mod pulls;
+mod repos;
 mod repository_publication;
 mod retention;
 mod room;

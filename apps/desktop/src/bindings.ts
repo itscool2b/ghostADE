@@ -348,6 +348,14 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	reposCreate: (request: ProjectChatCreate, start: StartChoices | null, folders: string[]) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("repos_create", { request, start, folders })),
+	repoFolders: (chat: string) => typedError<RepoFolders, AppError>(__TAURI_INVOKE("repo_folders", { chat })),
+	repoSelect: (chat: string, folders: string[]) => typedError<RepoFolders, AppError>(__TAURI_INVOKE("repo_select", { chat, folders })),
+	repoInspect: (chat: string, folder: string) => typedError<GitWorkspace, AppError>(__TAURI_INVOKE("repo_inspect", { chat, folder })),
+	repoCommitPreview: (chat: string, folder: string, input: CommitInput) => typedError<CommitPreview, AppError>(__TAURI_INVOKE("repo_commit_preview", { chat, folder, input })),
+	repoCommitApply: (chat: string, folder: string, token: string) => typedError<CommitResult, AppError>(__TAURI_INVOKE("repo_commit_apply", { chat, folder, token })),
+	repoPushPreview: (chat: string, folder: string) => typedError<PushPreview, AppError>(__TAURI_INVOKE("repo_push_preview", { chat, folder })),
+	repoPushApply: (chat: string, folder: string, token: string) => typedError<PushResult, AppError>(__TAURI_INVOKE("repo_push_apply", { chat, folder, token })),
 	severalCreate: (task: SeveralTask) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_create", { task })),
 	severalAction: (group: string, action: SeveralAction) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_action", { group, action })),
 	sideChats: (about: string) => typedError<SideChats, AppError>(__TAURI_INVOKE("side_chats", { about })),
@@ -5858,6 +5866,14 @@ export type RemovedWorkspace = {
 	removed_at: number,
 	/**  A folder in a removed project is restored after its project is restored. */
 	restore_unavailable: string | null,
+};
+
+/**  Device-local choices for a single chat. The first folder stays its primary folder. */
+export type RepoFolders = {
+	primary: ProjectFolder,
+	choices: ProjectFolder[],
+	selected: string[],
+	explicit: boolean,
 };
 
 export type RepositoryPublicationDraft = {

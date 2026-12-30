@@ -56,6 +56,7 @@ import {
   useDictation,
 } from "./Dictation";
 import { FolderBusy } from "./FolderBusy";
+import { FolderLine } from "./FolderLine";
 import { NewChatControls } from "./NewChatControls";
 import { closePopover, Popover } from "./Popover";
 import { WorktreeChip, WorktreeNotes } from "./WorktreeChip";
@@ -599,6 +600,7 @@ export function NewChat({
   }, [folderChoice, workspace, knownFolder, reviewAgent]);
   // Leaving New chat drops every review on its way.
   useEffect(() => () => folderChoice.target(null, null), [folderChoice]);
+  const [repoChoice, setRepoChoice] = useState<{ primary: string; ids: string[] } | null>(null);
   const [others, setOthers] = useState<OtherAgent[]>([]);
   const grouped = others.length > 0;
   const eligible = available.filter((agent) => agent.availability.state === "ready");
@@ -665,6 +667,21 @@ export function NewChat({
   const selectedProject = projects.find((project) =>
     project.folders.some((folder) => folder.id === knownFolder),
   );
+  const repoIds =
+    repoChoice?.primary === knownFolder
+      ? repoChoice.ids
+      : (selectedProject?.folders
+          .filter((folder) => folder.id !== knownFolder && folder.path && !folder.worktree_of)
+          .slice(0, 32)
+          .map((folder) => folder.id) ?? []);
+  const canScope =
+    !!workspace?.api.repos &&
+    !!knownFolder &&
+    !!selectedProject &&
+    !worktreeMode &&
+    !terminalMode &&
+    !grouped &&
+    !loose;
   /** What the line over the box adds to "New chat": the project it starts in. */
   const startsIn = loose ? null : (selectedProject?.name ?? draft.context?.projectName ?? null);
   const reported = useRef<SessionLists | null>(null);
@@ -859,14 +876,17 @@ export function NewChat({
             const checked = await workspace.api.preview(destination);
             setPreview(checked);
             if (checked.busy_chats.length > 0 && !allowBusy) return null;
-            const entry = await workspace.api.createChat(
-              {
-                folder_id: destination,
-                agent_id: agentId,
-                allow_busy_folder: allowBusy,
-              },
-              start,
-            );
+            const request = {
+              folder_id: destination,
+              agent_id: agentId,
+              allow_busy_folder: allowBusy,
+            };
+            const entry =
+              canScope &&
+              workspace.api.repos &&
+              (repoChoice?.primary === knownFolder || repoIds.length)
+                ? await workspace.api.repos.create(request, start, repoIds)
+                : await workspace.api.createChat(request, start);
             return { type: "local" as const, entry, place: destination };
           })
           .then(async (outcome) => {
@@ -1366,6 +1386,19 @@ export function NewChat({
         </button>
       </div>
       <div className="new-chat-below">
+        {canScope && selectedProject && workspace ? (
+          <FolderLine
+            key={knownFolder}
+            project={selectedProject.id}
+            primary={knownFolder}
+            folders={selectedProject.folders}
+            selected={repoIds}
+            change={(ids) => setRepoChoice({ primary: knownFolder, ids })}
+            workspace={workspace}
+            agentName={selected?.id === "claude" ? null : (selected?.name ?? null)}
+            disabled={starting}
+          />
+        ) : null}
         {!terminalMode && context.error ? (
           <div className="ui-error new-chat-error" role="alert">
             {context.error}

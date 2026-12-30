@@ -550,6 +550,16 @@ export const SURFACES = [
     tall: true,
   },
   {
+    name: "repos",
+    query: "preview=calm&chat=calm-empty&repos",
+    steps: async (page) => {
+      await page
+        .getByRole("button", { name: "New chat in storefront", exact: true })
+        .press("Enter");
+      await page.locator(".folder-line-menu > summary").click();
+    },
+  },
+  {
     name: "several",
     query: "preview=calm&chat=calm-long&several",
     steps: async (page) => {

@@ -473,7 +473,8 @@ impl SessionManager {
         request: ProjectChatCreate,
         choices: StartChoices,
     ) -> Result<WorkspaceChat, SessionError> {
-        self.create_project_chat_begun(request, Some(choices)).await
+        self.create_project_chat_begun(request, Some(choices), None)
+            .await
     }
 
     /// [`chat_project_create`](Self::chat_project_create), starting the agent or not. A project's
@@ -484,7 +485,17 @@ impl SessionManager {
         request: ProjectChatCreate,
         start: bool,
     ) -> Result<WorkspaceChat, SessionError> {
-        self.create_project_chat_begun(request, start.then(StartChoices::default))
+        self.create_project_chat_begun(request, start.then(StartChoices::default), None)
+            .await
+    }
+
+    pub async fn repos_create(
+        &self,
+        request: ProjectChatCreate,
+        start: StartChoices,
+        folders: Vec<String>,
+    ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, Some(start), Some(folders))
             .await
     }
 
@@ -493,6 +504,7 @@ impl SessionManager {
         &self,
         request: ProjectChatCreate,
         start: Option<StartChoices>,
+        repos: Option<Vec<String>>,
     ) -> Result<WorkspaceChat, SessionError> {
         bounded(&request.agent_id, "Agent ID", 128)?;
         if let Some(choices) = &start {
@@ -503,13 +515,18 @@ impl SessionManager {
         }
         // Creates in one folder go one at a time, so a second cannot pass the busy check before
         // the first one's agent counts; other folders' creates go at once.
-        let read = (self.clone(), request.folder_id.clone());
+        let read = (self.clone(), request.folder_id.clone(), repos.clone());
         let (_organization, preview) = self
             .hold_folders(move || {
-                let (manager, folder_id) = read.clone();
+                let (manager, folder_id, selected) = read.clone();
                 Box::pin(async move {
                     let preview = manager.chat_create_preview(&folder_id).await?;
-                    Ok((vec![PathBuf::from(usable(&preview.folder)?)], preview))
+                    let paths = if let Some(ids) = selected {
+                        manager.review_repos(&folder_id, &ids, false).await?
+                    } else {
+                        vec![PathBuf::from(usable(&preview.folder)?)]
+                    };
+                    Ok((paths, preview))
                 })
             })
             .await?;
@@ -523,6 +540,11 @@ impl SessionManager {
         let chat_id = crate::ids::new_id();
         let organization = self
             .organization(OrganizationCommand::CreateChat {
+                repos: repos.map(|ids| {
+                    std::iter::once(request.folder_id.clone())
+                        .chain(ids)
+                        .collect()
+                }),
                 id: chat_id.clone(),
                 folder_id: request.folder_id,
                 agent_id: ghost_agents::agent_of(&request.agent_id).to_owned(),
