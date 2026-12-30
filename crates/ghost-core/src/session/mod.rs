@@ -1375,7 +1375,7 @@ impl SessionManager {
                 attachments,
                 ..Default::default()
             };
-            let (text,parts,_) = self.prepare_composer_input(chat_id, input).await?;
+            let (text, parts, _) = self.prepare_composer_input(chat_id, input).await?;
             (text, parts)
         };
         let speed = speed.map_or(PromptSpeed::Ordinary, PromptSpeed::Exactly);

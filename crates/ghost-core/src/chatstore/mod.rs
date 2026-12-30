@@ -66,7 +66,6 @@ pub(crate) mod schedules;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod side_chat;
-pub(crate) mod snooze;
 pub(crate) mod signals;
 pub(crate) mod snooze;
 pub(crate) mod steering;

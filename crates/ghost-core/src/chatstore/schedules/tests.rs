@@ -178,6 +178,7 @@ impl Place {
                 seq,
                 Some(&turn),
                 &GhostEvent::TurnStarted {
+                    sender: None,
                     turn_id: turn.clone(),
                     prompt_id: Some(prompt.into()),
                     origin: Some(origin),

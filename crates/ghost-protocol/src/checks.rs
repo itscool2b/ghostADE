@@ -275,6 +275,9 @@ pub struct CheckResult {
 /// The files that can decide what a project's checks run, and are others than the person knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CheckChanged {
+    /// Whether these inputs changed during the turn that requested this run.
+    #[serde(default)]
+    pub by_turn: bool,
     /// None when nobody can say which they are.
     pub parts: Vec<CheckPart>,
     /// So many more changed than are listed.

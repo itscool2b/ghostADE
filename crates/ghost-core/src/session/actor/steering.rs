@@ -264,7 +264,11 @@ impl ChatActor {
             &turn_id,
             &text,
             &parts,
-            if sender.is_some(){ PromptSpeed::Ordinary } else {speed::speed_by_origin(origin)},
+            if sender.is_some() {
+                PromptSpeed::Ordinary
+            } else {
+                speed::speed_by_origin(origin)
+            },
         ) {
             let _ = reply.send(Err(error));
             return;
@@ -276,7 +280,7 @@ impl ChatActor {
             parts,
             held: false,
             created_at: now_millis(),
-            speed: sender.as_ref().map(|_|PromptSpeed::Ordinary),
+            speed: sender.as_ref().map(|_| PromptSpeed::Ordinary),
             sender,
             origin,
         };
@@ -329,6 +333,7 @@ impl ChatActor {
         // that sent the prompt would wait for that turn.
         self.push(
             GhostEvent::PromptLifecycle {
+                sender: row.sender.clone(),
                 prompt_id: row.id.clone(),
                 state: PromptState::Cancelled,
                 preview: None,
@@ -625,6 +630,7 @@ impl ChatActor {
         }
         self.push(
             GhostEvent::SteeringStatus {
+                sender: None,
                 message_id: message_id.clone(),
                 state: SteeringState::Pending,
                 detail: None,
@@ -763,6 +769,7 @@ impl ChatActor {
         self.finish_steering(message.message_id.clone(), state, detail.clone(), taken);
         self.push(
             GhostEvent::SteeringStatus {
+                sender: None,
                 message_id: message.message_id.clone(),
                 state,
                 detail,
@@ -820,6 +827,7 @@ impl ChatActor {
         let seq = self.batcher.next_seq();
         self.push(
             GhostEvent::SteeringStatus {
+                sender: None,
                 message_id: message_id.clone(),
                 state: SteeringState::Accepted,
                 detail: None,
@@ -855,7 +863,9 @@ impl ChatActor {
             .is_some_and(|held| behind.contains(held));
         let mut timing = PromptTiming::new(self.prompt_accepted.get(&row.id).copied());
         timing.driver_enqueued = Some(Instant::now());
-        let prompt = Prompt {sender: row.sender, speed: row.speed, 
+        let prompt = Prompt {
+            sender: row.sender,
+            speed: row.speed,
             id: row.id,
             parts: row.parts,
             text: row.text,
@@ -879,6 +889,7 @@ impl ChatActor {
             .map_or(0, |last| last + 1);
         let (id, held, origin) = (row.id.clone(), row.held, ghost_origin(row.origin));
         let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
+        let sender = row.sender.clone();
         self.queue.insert(at, row);
         self.save_order(Some(&id));
         let place = self
@@ -887,6 +898,7 @@ impl ChatActor {
             .position(|waiting| waiting.prompt_id == id);
         self.push(
             GhostEvent::PromptLifecycle {
+                sender,
                 prompt_id: id,
                 state: PromptState::Queued,
                 preview: Some(preview),

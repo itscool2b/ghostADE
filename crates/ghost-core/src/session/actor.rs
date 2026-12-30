@@ -3425,6 +3425,7 @@ impl ChatActor {
         });
         let pace = self.pace_of(prompt.origin, prompt.speed.clone());
         self.turn = Some(OpenTurn {
+            sender: prompt.sender.clone(),
             pace,
             parts: prompt.parts.clone(),
             id: turn_id.to_owned(),
@@ -3445,6 +3446,7 @@ impl ChatActor {
         self.normalizer.begin_turn();
         self.push_normalized(
             GhostEvent::TurnStarted {
+                sender: prompt.sender.clone(),
                 turn_id: turn_id.to_owned(),
                 prompt_id: Some(prompt.id.clone()),
                 // Only what Ghost sent names its origin: a typed message can never pass for one.
@@ -3461,6 +3463,7 @@ impl ChatActor {
         );
         self.push_normalized(
             GhostEvent::PromptLifecycle {
+                sender: prompt.sender.clone(),
                 prompt_id: prompt.id.clone(),
                 state: PromptState::Started,
                 preview: None,

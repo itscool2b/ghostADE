@@ -70,7 +70,7 @@ async fn sent(handle: &ScriptHandle) -> (String, String) {
         handle.wait_for(CommandMatch::Prompt),
     );
     match next.await.expect("a prompt") {
-        LoggedCommand::Prompt { turn_id, parts } => match parts.into_iter().next() {
+        LoggedCommand::Prompt { turn_id, parts, .. } => match parts.into_iter().next() {
             Some(PromptPart::Text { text }) => (turn_id, text),
             other => panic!("{other:?}"),
         },

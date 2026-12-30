@@ -26,8 +26,6 @@ use super::*;
 use crate::chatstore::rows::hex;
 use crate::gitworkspaces::changed::{Files, Found};
 
-/// A folder may take this long to be looked through; nobody waits for it.
-
 /// Without Git a folder is looked through whole, up to so many entries. For a larger one nobody can
 /// say what changed.
 const MAX_ENTRIES: usize = 100_000;
@@ -427,7 +425,7 @@ pub(super) struct Unlike {
 
 impl Unlike {
     /// It as it is shown, with what `hide` finds in the texts hidden.
-    pub(super) fn shown(&self, hide: impl Fn(&str) -> String) -> CheckChanged {
+    pub(super) fn shown(&self, by_turn: bool, hide: impl Fn(&str) -> String) -> CheckChanged {
         let parts = self.parts.iter().take(SHOWN_PARTS).map(|part| {
             let shown = |text: &Option<String>| text.as_deref().map(|text| short(&hide(text)));
             let (was, mut now) = (shown(&part.was), shown(&part.now));
@@ -441,6 +439,7 @@ impl Unlike {
             }
         });
         CheckChanged {
+            by_turn,
             parts: parts.collect(),
             more: self.parts.len().saturating_sub(SHOWN_PARTS) as u32,
         }
@@ -545,7 +544,10 @@ impl SessionManager {
             .deps()
             .rt
             .spawn_blocking(move || Known::read(&found, &spot, &hide));
-        tokio::time::timeout(self.shared().knobs.check_read, read).await.ok()?.ok()?
+        tokio::time::timeout(self.shared().knobs.check_read, read)
+            .await
+            .ok()?
+            .ok()?
     }
 
     /// The chats whose agent is at work where the repository at `root` is, or left commands running

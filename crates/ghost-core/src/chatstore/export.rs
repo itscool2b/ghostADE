@@ -243,6 +243,7 @@ mod tests {
             text: "Mind the tests".into(),
         };
         let went = |step| GhostEvent::SteeringStatus {
+            sender: None,
             message_id: "aside".into(),
             state: SteeringState::Rejected,
             detail: Some("The agent answers this in a turn of its own.".into()),

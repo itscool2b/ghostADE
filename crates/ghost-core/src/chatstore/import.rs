@@ -166,7 +166,9 @@ fn turn(chat: &str, session: &str, ordinal: u32, said: Said, seq: &mut u32) -> T
     let mut push = |at: Millis, event: GhostEvent| {
         events.push(row(seq, Some(&id), at, &event));
     };
-    let lifecycle = |state| GhostEvent::PromptLifecycle {place: None, 
+    let lifecycle = |state| GhostEvent::PromptLifecycle {
+        sender: None,
+        place: None,
         prompt_id: prompt_id.clone(),
         state,
         preview: None,
@@ -176,6 +178,7 @@ fn turn(chat: &str, session: &str, ordinal: u32, said: Said, seq: &mut u32) -> T
     push(
         said.started_at,
         GhostEvent::TurnStarted {
+            sender: None,
             turn_id: id.clone(),
             prompt_id: Some(prompt_id.clone()),
             origin: Some(PromptOrigin::Person),
@@ -206,7 +209,8 @@ fn turn(chat: &str, session: &str, ordinal: u32, said: Said, seq: &mut u32) -> T
     }
     push(
         said.ended_at,
-        GhostEvent::TurnEnded {speed: None, 
+        GhostEvent::TurnEnded {
+            speed: None,
             turn_id: id.clone(),
             stop_reason: StopReason::EndTurn,
             usage: None,
