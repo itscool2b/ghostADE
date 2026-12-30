@@ -38,6 +38,16 @@ const groups: readonly Group[] = [
         answer: `${FREE_FOR_NOW} Create a free account in Settings under Remote access.`,
       },
       {
+        question: "Do I have to choose a folder first?",
+        answer:
+          "No. Start a chat and Ghost gives it a folder of its own. Move it into a project whenever you want.",
+      },
+      {
+        question: "Can I bring my old chats with me?",
+        answer:
+          "Open Settings, then Chats and Import chats. Choose which conversations to bring in from agents on this computer. Your originals stay where they are.",
+      },
+      {
         question: "Which systems are supported?",
         answer:
           "Windows 10 or newer on x64 and ARM64, macOS 13.3 or newer on Apple silicon and Intel, and x64 Linux (Ubuntu 22.04, Debian 12, Fedora 36 or newer).",
@@ -54,7 +64,17 @@ const groups: readonly Group[] = [
       {
         question: "Can my assistant use Ghost?",
         answer:
-          "Yes. Link Grok Bot, Muse, Hermes, OpenClaw or another MCP assistant in Settings under Remote access. In a Git project, Ghost gives the task a branch and can ask a second available agent to review it.",
+          "Yes. In Settings, open Remote access and choose Bots. Pick Grok Bot, Muse, Instinct, Hermes or OpenClaw and copy the instructions on the card. Choose the projects and actions it can use. You can pause or remove the link at any time.",
+      },
+      {
+        question: "Does Fast mode cost more?",
+        answer:
+          "It can. The agent and model determine the price. When a faster speed is available, open the model menu to check what changes before you switch.",
+      },
+      {
+        question: "Can I ask a question without steering the agent?",
+        answer:
+          "Open Side chat. It reads the conversation and answers with the model you choose. It can’t edit files. You decide whether to send anything back to the main chat.",
       },
       {
         question: "Can I work offline?",

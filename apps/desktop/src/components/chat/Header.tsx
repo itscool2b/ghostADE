@@ -74,6 +74,7 @@ function ChatHeader({
   onGit,
   onTools,
   terminal,
+  onChecks,
   onExport,
   onDebug,
   onSetAside,
@@ -143,6 +144,7 @@ function ChatHeader({
     readonly agent: string | null;
     readonly onToggle: () => void;
   };
+  readonly onChecks?: () => void;
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
   /** Asks until when the chat is set aside. */
@@ -574,6 +576,11 @@ function ChatHeader({
             </div>
           ) : null}
           <div className="chat-header-actions">
+            {onChecks ? (
+              <button type="button" className="g-menu-item" onClick={item(onChecks)}>
+                Checks
+              </button>
+            ) : null}
             {files && onExport ? (
               <button type="button" className="g-menu-item" onClick={item(onExport)}>
                 Export chat

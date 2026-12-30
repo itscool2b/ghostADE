@@ -7,9 +7,9 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test } from "node:test";
-import { built } from "./built.mjs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { Tokens, webKey, webPushOf } from "../src/webpush.ts";
+import { built } from "./built.mjs";
 
 const ORIGIN = "https://ghost.test";
 const BASE = `${ORIGIN}/api/remote/v1`;

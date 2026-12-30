@@ -257,6 +257,9 @@ pub(crate) fn make<C: Deref<Target = Connection>>(
         stop() || saved.any()
     };
     tell(Shrinking::Writing { bytes: 0, of });
+    if stop() {
+        return Err(NotShrunk::Stopped);
+    }
     watched(&conn, &look, || (means.copy)(&conn, &new.0)).map_err(|error| {
         if !stop() && saved.seen() {
             return NotShrunk::Changed;

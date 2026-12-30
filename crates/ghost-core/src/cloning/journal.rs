@@ -205,6 +205,8 @@ impl Journal {
             let mut file = self.directory.open_with(&temporary, &options)?;
             file.write_all(&body)?;
             file.sync_all()?;
+            // Windows must be able to rename the temporary file exclusively.
+            drop(file);
             if let Some(previous) = previous {
                 if bytes(&self.directory, &name)? != encode(previous)? {
                     return Err(CloneError::message(

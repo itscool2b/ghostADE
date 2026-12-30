@@ -386,8 +386,17 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     words:
       "paired phone browser remove unpair remote switch saved Claude accounts permissions test notifications",
   },
-  { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
-  { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },
+  {
+    page: "remote",
+    title: "Link a bot",
+    words: "grok bot muse instinct hermes openclaw poke dots claude mcp connector assistant remote",
+  },
+  {
+    page: "remote",
+    title: "Bots",
+    words:
+      "linked bot remove renew level full control remote daily limit activity permissions projects pause resume shipping approve read only",
+  },
   {
     page: "remote",
     title: "New automation",
@@ -408,6 +417,27 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "remote",
     title: "Computers",
     words: "another other machine server desktop laptop open remove paired sidebar remote",
+  },
+  {
+    page: "privacy",
+    title: "Chat storage",
+    words: "disk space database size measurements tools messages",
+  },
+  {
+    page: "privacy",
+    title: "Space from deleted chats",
+    words: "make room database file shrink compact",
+  },
+  { page: "privacy", title: "Agent logs", words: "clear logs delete diagnostic disk" },
+  {
+    page: "terminal",
+    title: "Use ghost in a terminal",
+    words: "command line cli shell path scripts acp",
+  },
+  {
+    page: "terminal",
+    title: "Agents in a chat may use it",
+    words: "agents command line terminal acp",
   },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },

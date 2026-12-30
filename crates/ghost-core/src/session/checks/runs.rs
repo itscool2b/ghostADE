@@ -771,10 +771,24 @@ impl SessionManager {
         if let Some(unlike) = &looked.unlike
             && begin.allows.as_ref() != Some(&unlike.sum)
         {
-            let by_turn = unlike.since.is_some() && unlike.since == begin.turn_id;
+            let by_turn = begin.cause == CheckCause::Turn
+                && unlike.since.is_some()
+                && unlike.since == begin.turn_id;
             row.sum = Some(unlike.sum.clone());
-            row.run.note = Some(words::asks(&row.run.results, by_turn, unlike.sure));
-            row.run.changed = Some(unlike.shown(by_turn, |text| self.checks_hidden(own, text)));
+            let changed = unlike.shown(by_turn, |text| self.checks_hidden(own, text));
+            let mut note = words::asks(&row.run.results, by_turn, unlike.sure);
+            if by_turn
+                && changed.more == 0
+                && !changed.parts.is_empty()
+                && changed
+                    .parts
+                    .iter()
+                    .all(|part| part.was.is_some() && part.now.is_some())
+            {
+                note = note.replacen("This turn may have changed", "This turn changed", 1);
+            }
+            row.run.note = Some(note);
+            row.run.changed = Some(changed);
             return Err(CheckStop::Command);
         }
         self.checks_know(looked).await;

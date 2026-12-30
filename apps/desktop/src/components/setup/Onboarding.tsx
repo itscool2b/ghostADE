@@ -745,7 +745,7 @@ export function Onboarding({
                           detail={
                             links.length
                               ? `${links.length} linked`
-                              : "Send tasks to this computer while you’re away."
+                              : "Pick a bot, choose its projects and set what it can do."
                           }
                           icon={<Bot size={18} />}
                           open={expanded === "bots"}

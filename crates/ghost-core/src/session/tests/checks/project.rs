@@ -204,7 +204,7 @@ async fn the_project_s_variables_reach_a_check_and_its_secrets_are_never_kept() 
         &project,
         check(
             "Tests",
-            "echo \"at $CHECK_PLACE with $CHECK_KEY\"; exit $(cat state)",
+            "echo \"at $CHECK_PLACE with $CHECK_KEY\"; exit $(cat \"$CHECK_INPUT\")",
         ),
     )
     .await;

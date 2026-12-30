@@ -915,7 +915,7 @@ impl AppBackend {
                 return Ok(agent.clone());
             }
         }
-        if let Some(agent) = default_agent(&self.state()).filter(|agent| sessions.has_agent(agent))
+        if let Some(agent) = default_agent(self.state()).filter(|agent| sessions.has_agent(agent))
         {
             return Ok(agent);
         }
@@ -1565,7 +1565,7 @@ impl Backend for AppBackend {
                 projects: seen(snapshot.projects),
                 chats: snapshot.chats,
                 agents,
-                default_agent: default_agent(&state),
+                default_agent: default_agent(state),
             })
         })
     }

@@ -32,6 +32,7 @@ pub mod catalog_refresh;
 pub mod changes_commands;
 pub mod chat_export;
 pub mod chat_import;
+pub mod checks_commands;
 pub mod clone_commands;
 pub mod commands;
 pub mod composer_commands;
@@ -323,6 +324,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     coordinator_commands::forward_changes(app.handle());
     pulls_commands::forward_changes(app.handle());
     schedule_commands::forward_changes(app.handle());
+    checks_commands::forward_changes(app.handle());
     chat_import::forward_changes(app.handle());
     rules::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());

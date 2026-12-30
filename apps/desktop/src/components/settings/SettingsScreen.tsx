@@ -72,6 +72,7 @@ import { ExperimentsPage } from "./ExperimentsPage";
 import { FactoryPage } from "./FactoryPage";
 import { AppearancePage, ChatsPage, GeneralPage } from "./GeneralPanel";
 import { type InstructionsFolder, InstructionsPanel } from "./InstructionsPanel";
+import { DiskSettings } from "./LocalTools";
 import { NoticesDialog } from "./NoticesDialog";
 import { ProfilePicker } from "./ProfilePicker";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
@@ -778,6 +779,7 @@ export function SettingsScreen({
           {pane(
             "privacy",
             <>
+              <DiskSettings />
               <Section title="Your data">
                 <Card>
                   <Row

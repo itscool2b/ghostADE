@@ -174,6 +174,8 @@ enum Stood {
     Unread,
     /// The hash of a file's bytes, however many and of whatever kind.
     File(String),
+    /// A short, redacted script that can be reviewed in the window.
+    Script(Text),
     /// The texts of a package.json or a composer.json that decide what a command runs.
     Manifest(BTreeMap<String, Text>),
     /// The hash of how a repository of its own stands.
@@ -225,7 +227,10 @@ impl Stood {
     fn of(path: &str, mut bytes: impl Read, hide: &Redactor) -> Stood {
         let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
         let (mut sum, mut whole) = (Sha256::new(), Vec::new());
-        let mut keeps = MANIFESTS.contains(&name.as_str());
+        let script = [".sh", ".bash", ".ps1", ".cmd", ".bat"]
+            .iter()
+            .any(|ext| name.ends_with(ext));
+        let mut keeps = script || MANIFESTS.contains(&name.as_str());
         let mut buffer = vec![0; 64 * 1024];
         loop {
             match bytes.read(&mut buffer) {
@@ -241,7 +246,21 @@ impl Stood {
                 Err(_) => return Stood::Unread,
             }
         }
-        match keeps.then(|| manifest(&whole, hide)).flatten() {
+        if script
+            && keeps
+            && !whole.contains(&0)
+            && let Ok(text) = std::str::from_utf8(&whole)
+        {
+            return Stood::Script(Text {
+                sum: hex(&sum.finalize()),
+                text: hide
+                    .redact_text(text.trim_end())
+                    .chars()
+                    .take(KEPT_CHARS)
+                    .collect(),
+            });
+        }
+        match (keeps && !script).then(|| manifest(&whole, hide)).flatten() {
             Some(texts) => Stood::Manifest(texts),
             None => Stood::File(hex(&sum.finalize())),
         }
@@ -271,7 +290,7 @@ impl Stood {
         match self {
             Stood::Manifest(texts) => Some(texts.clone()),
             Stood::Nothing => Some(BTreeMap::new()),
-            Stood::Unread | Stood::File(_) | Stood::Repository(_) => None,
+            Stood::Unread | Stood::File(_) | Stood::Script(_) | Stood::Repository(_) => None,
         }
     }
 }
@@ -450,6 +469,13 @@ impl Unlike {
 fn differences(path: &str, was: &Stood, now: &Stood) -> Vec<CheckPart> {
     let path = path.trim_start_matches(r"\\?\");
     let mut parts = Vec::new();
+    if let (Stood::Script(was), Stood::Script(now)) = (was, now) {
+        return vec![CheckPart {
+            what: path.to_owned(),
+            was: Some(was.text.clone()),
+            now: Some(now.text.clone()),
+        }];
+    }
     if let (Some(was), Some(now)) = (was.texts(), now.texts()) {
         for name in was.keys().chain(now.keys()).collect::<BTreeSet<_>>() {
             let (was, now) = (was.get(name), now.get(name));
@@ -605,6 +631,34 @@ impl SessionManager {
         found
     }
 
+    /// Record the first command at the folder the person selected, including
+    /// when they have not opened a chat. Keep approvals for other folders separate.
+    pub(super) async fn checks_first_command(
+        &self,
+        check: &ProjectCheck,
+    ) -> Result<(), SessionError> {
+        let folder = PathBuf::from(&check.folder);
+        let at = folder.clone();
+        let key = self
+            .on_disk(move || live::normalize_path(at))
+            .await
+            .ok_or_else(|| refused("The check's folder is unavailable."))?;
+        let spot = Spot {
+            folder,
+            commands: vec![check.command.clone()],
+        };
+        let found = self.checks_found(&spot.folder).await;
+        let known = self.checks_known(&found, &spot).await;
+        self.checks_store(Command::Knows {
+            folder: key.to_string_lossy().into_owned(),
+            known: known.and_then(|known| serde_json::to_string(&known).ok()),
+            turn: None,
+            over: false,
+        })
+        .await?;
+        Ok(())
+    }
+
     /// The person wrote a check down while agents work. How the folders of these stand now is how
     /// the person knows them: nobody looked as these turns began.
     pub(in crate::session) async fn checks_added(&self) {
@@ -614,7 +668,9 @@ impl SessionManager {
             {
                 let found = self.checks_found(&here.folder).await;
                 let known = self.checks_known(&found, &here.spot()).await;
-                let turn = here.place.turn.clone().unwrap_or_default();
+                let Some(turn) = here.place.turn.clone() else {
+                    continue;
+                };
                 self.checks_write_known(&here, &turn, known, true).await;
             }
         }
@@ -651,7 +707,7 @@ impl SessionManager {
             let Reply::Files(row) = self.checks_store(Command::Files(key.clone())).await? else {
                 return Err(unexpected());
             };
-            let Some(row) = row.filter(|row| row.turn.is_some()) else {
+            let Some(row) = row else {
                 continue;
             };
             let found = self.checks_found(&spot.folder).await;
@@ -759,7 +815,61 @@ impl SessionManager {
             }
             sum.update(path);
             sum.update(serde_json::to_vec(&after).ok()?);
-            parts.extend(differences(path, &before, &after));
+            let mut changed = differences(path, &before, &after);
+            // A named npm script also runs its lifecycle hooks. Only narrow the
+            // review when the requested script is unambiguous and delegates to
+            // no other script. Unknown commands still review the full manifest.
+            if let (Stood::Manifest(old), Stood::Manifest(new)) = (&before, &after) {
+                let mut scripts = BTreeSet::new();
+                let specific = commands.iter().all(|command| {
+                    let mut words = command
+                        .split(|c: char| c.is_whitespace() || ";&|()".contains(c))
+                        .filter(|word| !word.is_empty())
+                        .skip_while(|word| *word != "npm");
+                    if words.next().is_none() {
+                        return false;
+                    }
+                    let Some(script) = words.next().and_then(|word| {
+                        if word == "run" {
+                            words.next()
+                        } else {
+                            Some(word)
+                        }
+                    }) else {
+                        return false;
+                    };
+                    for name in [
+                        script.to_owned(),
+                        format!("pre{script}"),
+                        format!("post{script}"),
+                    ] {
+                        let key = format!("script {name}");
+                        if name == script && !new.contains_key(&key) {
+                            return false;
+                        }
+                        for map in [old, new] {
+                            if let Some(info) = map.get(&key)
+                                && (info.text.contains("npm")
+                                    || info.text.contains("yarn")
+                                    || info.text.contains("bun ")
+                                    || info.text.contains('$'))
+                            {
+                                return false;
+                            }
+                        }
+                        scripts.insert(key);
+                    }
+                    words.all(|word| !matches!(word, "npm" | "yarn" | "pnpm" | "bun"))
+                });
+                if specific {
+                    changed.retain(|part| {
+                        part.what
+                            .strip_prefix(&format!("{path}, script "))
+                            .is_none_or(|name| scripts.contains(&format!("script {name}")))
+                    });
+                }
+            }
+            parts.extend(changed);
         }
         Some(parts)
     }
