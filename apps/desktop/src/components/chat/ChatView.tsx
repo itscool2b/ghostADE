@@ -63,6 +63,7 @@ import { GamePanel } from "../game/GamePanel";
 import { Kept } from "../Kept";
 import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
+import { ChatChecks } from "../project/ProjectChecks";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentGone } from "./AgentGone";
@@ -247,6 +248,7 @@ export const ChatView = steady(function ChatView({
     () => false,
   );
   const view = useRef<HTMLDivElement>(null);
+  const [checking, setChecking] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideDrafts] = useState<SideDrafts>(() => ({ drafts: new Map() }));
   const [changesOpen, setChangesOpen] = useState(false);
@@ -910,6 +912,16 @@ export const ChatView = steady(function ChatView({
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...(desktop
+        ? [
+            {
+              id: "chat-checks",
+              title: "Checks",
+              detail: "Run project checks or watch a pull request",
+              run: () => setChecking(true),
+            },
+          ]
+        : []),
       ...(sideUsable
         ? [
             {
@@ -1790,6 +1802,7 @@ export const ChatView = steady(function ChatView({
                   }
                 : undefined
             }
+            onChecks={inTauri() ? () => setChecking(true) : undefined}
             onExport={() => setDialog("export")}
             onDebug={() => setDialog("debug")}
             onSetAside={onSetAside}
@@ -2475,6 +2488,9 @@ export const ChatView = steady(function ChatView({
               }
               onClose={() => setAskSwitch(null)}
             />
+          ) : null}
+          {checking ? (
+            <ChatChecks key={chatId} chat={chatId} onClose={() => setChecking(false)} />
           ) : null}
           {continuation && transport.conversation ? (
             <ConversationDialog

@@ -67,6 +67,7 @@ async fn plain_bench(drivers: Vec<ScriptedDriver>, knobs: Knobs, git: bool) -> R
     // named in a command intentionally triggers review if a turn changes it.
     RIG_ENV.with(|extra| {
         *extra.borrow_mut() = real;
+        extra.borrow_mut().push(("CHECK_GATE".into(), "go".into()));
         extra
             .borrow_mut()
             .push(("CHECK_INPUT".into(), "state".into()));
@@ -209,7 +210,8 @@ fn write_state(rig: &Rig, code: &str) {
 const STATE: &str = "echo looked at it; exit $(cat \"$CHECK_INPUT\")";
 
 /// The same, once the test says `go`.
-const GATE: &str = "while [ ! -f go ]; do sleep 0.05; done; exit $(cat \"$CHECK_INPUT\")";
+const GATE: &str =
+    "while [ ! -f \"$CHECK_GATE\" ]; do sleep 0.05; done; exit $(cat \"$CHECK_INPUT\")";
 
 /// The chat's runs once there are `count` of them and none goes on.
 async fn runs(rig: &Rig, chat: &str, count: usize) -> Vec<CheckRun> {
