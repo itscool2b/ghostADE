@@ -69,7 +69,7 @@ pub(super) struct State {
     /// Reviews that are being started, or could not be, by the chat whose work it is.
     reviews: Mutex<HashMap<String, Review>>,
     /// What went into a box, for whoever takes it on by a way of its own.
-    news: broadcast::Sender<Signal>,
+    pub(super) news: broadcast::Sender<Signal>,
 }
 
 impl Default for State {
@@ -141,7 +141,11 @@ enum Reviewing {
 }
 
 /// The boxes of the workspace `scope`, which `backend` is bound to.
-fn boxes(shared: &Shared, backend: &Arc<dyn Backend>, scope: &str) -> Result<Boxes, BackendError> {
+pub(super) fn boxes(
+    shared: &Shared,
+    backend: &Arc<dyn Backend>,
+    scope: &str,
+) -> Result<Boxes, BackendError> {
     Ok(Boxes::new(match backend.postbox()? {
         Some(postbox) => postbox,
         None => lock(&shared.signals.spare)
@@ -1594,10 +1598,14 @@ pub(super) async fn poll(
         .filter(|listener| !listener.paused && !listener.expired)
         .ok_or_else(|| BackendError::new("unavailable", "This link is no longer active."))?;
     let store = boxes(shared, &backend, scope)?;
-    let after = page
-        .cursor
-        .as_deref()
-        .unwrap_or("0")
+    // A new subscriber starts at the current position without taking any older messages.
+    let Some(cursor) = page.cursor else {
+        let id = store.cursor(bot).await?;
+        return Ok(crate::bot::Answer::ok(
+            json!({"events":[],"cursor":id.to_string(),"hasMore":false}).to_string(),
+        ));
+    };
+    let after = cursor
         .parse::<i64>()
         .ok()
         .filter(|id| *id >= 0)
@@ -1645,7 +1653,7 @@ pub(super) async fn poll(
         heard.push(signal.id);
         let id = signal.id.to_string();
         events.push(json!({
-            "eventId":id,"cursor":id,"name":"activity","timestamp":timestamp,
+            "eventId":id,"name":"activity","timestamp":timestamp,
             "data":{"kind":signal.event,"chat":chat,"summary":signal.line,
                 "url":chat.and_then(|id|super::chat_address(shared,id))}
         }));

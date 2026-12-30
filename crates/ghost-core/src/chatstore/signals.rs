@@ -75,6 +75,13 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
                 .collect::<rusqlite::Result<_>>()
                 .map(Reply::Signals)
         }
+        Command::Cursor { bot } => conn
+            .query_row(
+                "SELECT COALESCE(MAX(id), 0) FROM bot_signals WHERE bot=?1",
+                [&bot],
+                |row| row.get(0),
+            )
+            .map(Reply::Cursor),
         Command::Since { bot, after, most } => {
             let mut since = conn.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM bot_signals WHERE bot=?1 AND id>?2 ORDER BY id LIMIT ?3"

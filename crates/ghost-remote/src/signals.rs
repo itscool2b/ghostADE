@@ -673,6 +673,13 @@ impl Boxes {
         Ok(waiting)
     }
 
+    pub async fn cursor(&self, bot: &str) -> Result<i64, BackendError> {
+        match self.0.run(Command::Cursor { bot: bot.into() }).await? {
+            Reply::Cursor(id) => Ok(id),
+            _ => Err(odd()),
+        }
+    }
+
     pub async fn since(
         &self,
         bot: &str,
@@ -853,6 +860,13 @@ impl Kept {
                     .filter(|kept| kept.bot == bot && kept.taken.is_none())
                     .cloned()
                     .collect(),
+            ),
+            Command::Cursor { bot } => Reply::Cursor(
+                self.signals
+                    .iter()
+                    .rev()
+                    .find(|s| s.bot == bot)
+                    .map_or(0, |s| s.id),
             ),
             Command::Since { bot, after, most } => Reply::Signals(
                 self.signals

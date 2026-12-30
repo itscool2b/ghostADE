@@ -518,11 +518,19 @@ async fn activity_polls_are_scoped_and_can_replay_the_last_page() {
     watched(&rig).await;
     rig.app.finishes(&chat, "Done.");
     rig.waiting(&bot, 1).await;
+    let fresh: Value = serde_json::from_str(
+        &rig.done(&bot, "inbox", json!({"events":{"cursor":null}}))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(fresh["events"], json!([]));
     let first = json!({"events":{"cursor":"0","maxEvents":1}});
     let page: Value =
         serde_json::from_str(&rig.done(&bot, "inbox", first.clone()).await).expect("events");
     assert_eq!(page["events"][0]["data"]["chat"], chat);
     assert_eq!(page["events"][0]["data"]["kind"], "finished");
+    assert_eq!(fresh["cursor"], page["cursor"]);
+    assert!(page["events"][0].get("cursor").is_none());
     assert!(
         page["events"][0]["data"]["url"]
             .as_str()

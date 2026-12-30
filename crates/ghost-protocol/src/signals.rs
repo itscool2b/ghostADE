@@ -106,6 +106,10 @@ pub enum Command {
     Waiting {
         bot: String,
     },
+    /// Latest retained signal number for just this link.
+    Cursor {
+        bot: String,
+    },
     /// The first `most` signals of the link after number `after`, taken or not.
     Since {
         bot: String,
@@ -152,6 +156,7 @@ pub enum Reply {
     Known(Vec<Knows>),
     Chats(Vec<String>),
     Count(u32),
+    Cursor(i64),
 }
 
 impl Command {
@@ -161,6 +166,7 @@ impl Command {
             self,
             Self::Waiting { .. }
                 | Self::Since { .. }
+                | Self::Cursor { .. }
                 | Self::Known { .. }
                 | Self::Unseen { .. }
                 | Self::Count { .. }
