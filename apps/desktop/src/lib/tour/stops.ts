@@ -197,7 +197,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Link an assistant",
-    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw, Instinct or Muse. Choose what it may do, copy its instructions and approve the connection here.",
+    body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw, Instinct or Muse. Copy its instructions, approve the connection and choose what it can do. Set a daily brief on its access page.",
   },
   {
     id: "phone-page",

@@ -418,7 +418,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "remote",
     title: "Bots",
     words:
-      "linked bot remove renew level full control remote daily limit activity permissions projects pause resume shipping approve read only",
+      "linked bot remove renew level full control remote daily brief morning webhook call back daily limit activity permissions projects pause resume shipping approve read only",
   },
   {
     page: "remote",

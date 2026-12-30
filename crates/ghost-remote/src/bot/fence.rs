@@ -970,6 +970,12 @@ impl Backend for Fence {
             .flatten()
     }
 
+    fn brief_usage(&self, chat_id: &str, agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        if !self.has(chat_id) {
+            return Vec::new();
+        }
+        self.inner.brief_usage(chat_id, agent_id)
+    }
     fn local_hour(&self) -> Option<u8> {
         self.inner.local_hour()
     }

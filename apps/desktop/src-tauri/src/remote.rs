@@ -1925,6 +1925,25 @@ impl Backend for AppBackend {
         local_hour()
     }
 
+    fn brief_usage(&self, _chat_id: &str, agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        let Ok(sessions) = self.sessions() else {
+            return Vec::new();
+        };
+        sessions
+            .agent_usage(agent_id)
+            .accounts
+            .iter()
+            .take(8)
+            .map(|account| {
+                account
+                    .windows
+                    .iter()
+                    .take(4)
+                    .map(|window| (window.label.clone(), window.used_percent))
+                    .collect()
+            })
+            .collect()
+    }
     fn local_day(&self) -> Option<ghost_remote::LocalDay> {
         local_day()
     }
