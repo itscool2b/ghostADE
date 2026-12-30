@@ -403,6 +403,12 @@ fn a_prompt_is_read_for_the_words_the_person_typed() {
             None,
             Some("Use pnpm."),
         ),
+        (
+            "with the memory in the words' own part",
+            vec![text(&format!("Use pnpm.{memory}"))],
+            None,
+            Some("Use pnpm."),
+        ),
         ("a file alone", vec![text(""), text(&file)], None, None),
         ("a file alone, as it was", vec![text(&file)], None, None),
         ("a picture alone", vec![picture.clone()], None, None),

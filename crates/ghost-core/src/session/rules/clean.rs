@@ -304,6 +304,10 @@ mod tests {
             format!("set the api key to {word}"),
             format!("API_KEY = \"{word}\""),
             format!("postgres://admin:{word}@db.example.com/app"),
+            // Nothing says that these are keys but where they stand.
+            format!("postgres://{word}@db.example.com/app"),
+            format!("https://example.com/open?sig={word}&page=2"),
+            format!("https://example.com/open?page=2&code={word}#top"),
             format!(
                 "-----BEGIN {} KEY-----\nMIIE\n{word}\n-----END {} KEY-----",
                 "PRIVATE", "PRIVATE"

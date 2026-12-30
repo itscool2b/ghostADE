@@ -144,11 +144,22 @@ pub(crate) enum Command {
     Change {
         id: String,
         change: RuleChange,
+        words: NewWords,
     },
     /// They stand in the instruction files now.
     Added(Vec<String>),
     /// Every look, every proposal and every answer goes.
     Forget,
+}
+
+/// What new words for a proposal bring along.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct NewWords {
+    /// They say something else. What was said about the words it was proposed in goes, and so does
+    /// what they contradicted.
+    pub another: bool,
+    /// They let agents do more than the old ones, and nobody has chosen that yet.
+    pub unchosen: bool,
 }
 
 impl Command {
@@ -649,7 +660,9 @@ pub(crate) fn execute(
             found,
             more,
         } => keep(conn, &look, read_to, found, more)?,
-        Command::Change { id, change } => return self::change(conn, now, &id, change),
+        Command::Change { id, change, words } => {
+            return self::change(conn, now, &id, change, words);
+        }
         Command::Added(ids) => {
             for id in ids {
                 // The person took this one of two that say the opposite: the other is answered.
@@ -761,9 +774,15 @@ fn keep(
     Ok(())
 }
 
-fn drop_proposal(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+/// A proposal contradicts no other any more.
+fn part(conn: &Connection, id: &str) -> rusqlite::Result<()> {
     conn.prepare_cached("DELETE FROM rule_opposites WHERE proposal_id = ?1 OR other_id = ?1")?
         .execute([id])?;
+    Ok(())
+}
+
+fn drop_proposal(conn: &Connection, id: &str) -> rusqlite::Result<()> {
+    part(conn, id)?;
     conn.prepare_cached("DELETE FROM rule_sources WHERE proposal_id = ?1")?
         .execute([id])?;
     conn.prepare_cached("DELETE FROM rule_proposals WHERE id = ?1")?
@@ -791,7 +810,13 @@ fn add_sources(conn: &Connection, proposal: &str, sources: &[Source]) -> rusqlit
 
 const ANSWERED: &str = "This rule was answered already.";
 
-fn change(conn: &Connection, now: Millis, id: &str, change: RuleChange) -> rusqlite::Result<Reply> {
+fn change(
+    conn: &Connection,
+    now: Millis,
+    id: &str,
+    change: RuleChange,
+    words: NewWords,
+) -> rusqlite::Result<Reply> {
     let done = |changed: usize| {
         Ok(if changed == 1 {
             Reply::Done
@@ -800,13 +825,21 @@ fn change(conn: &Connection, now: Millis, id: &str, change: RuleChange) -> rusql
         })
     };
     match change {
-        RuleChange::Words { rule } => done(
-            conn.prepare_cached(
-                "UPDATE rule_proposals SET rule = ?2, updated_at = ?3 \
-                 WHERE id = ?1 AND state = 'open'",
-            )?
-            .execute(params![id, rule, now])?,
-        ),
+        RuleChange::Words { rule } => {
+            let changed = conn
+                .prepare_cached(
+                    "UPDATE rule_proposals SET rule = ?2, updated_at = ?3, \
+                     widens = CASE WHEN ?4 THEN NULL ELSE widens END, \
+                     against = CASE WHEN ?4 THEN NULL ELSE against END, \
+                     chosen = CASE WHEN ?5 THEN 0 ELSE chosen END \
+                     WHERE id = ?1 AND state = 'open'",
+                )?
+                .execute(params![id, rule, now, words.another, words.unchosen])?;
+            if changed == 1 && words.another {
+                part(conn, id)?;
+            }
+            done(changed)
+        }
         RuleChange::Place { folder_id } => {
             if let Some(folder) = &folder_id {
                 let here: bool = conn

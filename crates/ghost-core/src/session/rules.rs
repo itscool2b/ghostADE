@@ -42,7 +42,7 @@ use self::pick::Picked;
 use super::catalogs::UNNAMED_MODEL;
 use super::spawner::ProcessBook;
 use super::{SessionError, SessionManager, Shared, lock, storage_error};
-use crate::chatstore::rules::{Command, Kept, Reply, Scope, Whose};
+use crate::chatstore::rules::{Command, Kept, NewWords, Reply, Scope, Whose};
 use crate::ids::new_id;
 use crate::time::now_millis;
 
@@ -370,15 +370,24 @@ impl SessionManager {
 
     /// The person's answer to one proposal, or what they change about it.
     pub async fn rules_change(&self, id: &str, change: RuleChange) -> Result<(), SessionError> {
+        let mut words = NewWords::default();
         let change = match change {
-            RuleChange::Words { rule } => RuleChange::Words {
-                rule: answer::own_words(&rule).map_err(SessionError::Organization)?,
-            },
+            RuleChange::Words { rule } => {
+                let rule = answer::own_words(&rule).map_err(SessionError::Organization)?;
+                let shelf = self.deps().store.rules_shelf(None).await;
+                let shelf = shelf.map_err(|error| storage_error(&error))?;
+                // One that was answered meanwhile is refused below.
+                if let Some(kept) = shelf.open.iter().find(|kept| kept.id == id) {
+                    words = new_words(kept, &rule);
+                }
+                RuleChange::Words { rule }
+            }
             change => change,
         };
         self.rules_write(Command::Change {
             id: id.to_owned(),
             change,
+            words,
         })
         .await
     }
@@ -850,6 +859,21 @@ fn either<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+/// Why a proposal wants a second look: what its words say by Ghost's own lists, or what the agent
+/// said of them.
+fn widening(kept: &Kept) -> Option<RuleWidens> {
+    widens::widens(&kept.rule).or(kept.widens)
+}
+
+/// What the person's own words for a proposal change beside them.
+fn new_words(kept: &Kept, rule: &str) -> NewWords {
+    let proposed = words::Sense::of(&kept.proposed);
+    NewWords {
+        another: !words::Sense::of(rule).same(&proposed),
+        unchosen: widening(kept).is_none() && widens::widens(rule).is_some(),
+    }
+}
+
 /// A proposal as the page shows it.
 fn proposal(kept: Kept, clean: impl Fn(&str) -> String) -> RuleProposal {
     let mut times: Vec<(String, usize)> = Vec::new();
@@ -870,17 +894,9 @@ fn proposal(kept: Kept, clean: impl Fn(&str) -> String) -> RuleProposal {
         .map(|quote| quote.chat_id.as_str())
         .collect();
     let chats = u32::try_from(chats.len()).unwrap_or(u32::MAX);
-    // What was said about the words it was proposed in counts for those words. Of the person's own,
-    // only what Ghost can tell by itself.
-    let same = kept.rule == kept.proposed;
-    let sense = words::Sense::of(&kept.rule);
     RuleProposal {
-        widens: widens::widens(&kept.rule).or(kept
-            .widens
-            .filter(|widens| same || *widens == RuleWidens::More)),
-        against: kept
-            .against
-            .filter(|line| same || words::Sense::of(line).opposite(&sense)),
+        widens: widening(&kept),
+        against: kept.against,
         id: kept.id,
         rule: kept.rule,
         chosen: kept.chosen,
