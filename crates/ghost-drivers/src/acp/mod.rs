@@ -131,6 +131,9 @@ async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Some(refused) = crate::asker::refused(&setup) {
+        return refused;
+    }
     let mut outbox = Outbox::new(events);
     let mut held = VecDeque::new();
     outbox.push(DriverEvent::Status(DriverStatus::Spawning));

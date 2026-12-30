@@ -345,11 +345,15 @@ pub(super) fn launch(setup: &SessionSetup, native_id: &str) -> ghost_process::La
     } else {
         mode(setup.autonomy)
     };
-    launch.args.extend([
-        "--permission-mode".into(),
-        initial.into(),
-        "--allow-dangerously-skip-permissions".into(),
-    ]);
+    if setup.native_start.read_only {
+        super::asker::lock(&mut launch);
+    } else {
+        launch.args.extend([
+            "--permission-mode".into(),
+            initial.into(),
+            "--allow-dangerously-skip-permissions".into(),
+        ]);
+    }
     launch.args.push(
         match &setup.resume {
             Some(id) => format!("--resume={id}"),
@@ -552,6 +556,11 @@ impl Session {
     }
     fn options(&mut self) {
         let mut options = translate::options(&self.init, &self.model, self.effort.as_deref());
+        // An asker has a model and a thinking level. There is no access to choose.
+        if self.setup.native_start.read_only {
+            self.outbox.push_back(DriverEvent::Options(options));
+            return;
+        }
         options.push(crate::controls::select(
             crate::controls::ACCESS,
             "Access",
@@ -690,6 +699,28 @@ impl Session {
         if init && !self.native_identity(frame) {
             return;
         }
+        // An asker answers only once Claude has said that it holds the lock and nothing else.
+        if self.setup.native_start.read_only
+            && let Some(fault) = super::asker::fault(frame)
+        {
+            let failure = error(
+                ErrorKind::AgentError,
+                format!(
+                    "This Claude Code did not keep to reading ({fault}), so Ghost stopped it before it could answer. Update Claude Code, or choose another agent for this side chat."
+                ),
+            );
+            self.outbox.push_back(DriverEvent::Event {
+                turn: self.turn.clone(),
+                event: GhostEvent::Error {
+                    kind: failure.kind,
+                    message: failure.message.clone(),
+                    detail: None,
+                    recoverable: false,
+                },
+            });
+            self.failure = Some(failure);
+            return;
+        }
         // The first turn's init names what the session loaded; the initialize reply only its
         // subagents. A report goes out only when it changes.
         if init {
@@ -718,7 +749,7 @@ impl Session {
                 if native != "plan" {
                     self.execution_mode = native.into();
                 }
-                if self.ready {
+                if self.ready && !self.setup.native_start.read_only {
                     self.options();
                     self.outbox
                         .push_back(DriverEvent::Autonomy(autonomy(self.setup.autonomy, native)));
@@ -823,10 +854,13 @@ impl Session {
         self.ready = true;
         self.outbox
             .push_back(DriverEvent::RunState { idle: self.idle });
-        self.outbox.push_back(DriverEvent::Autonomy(autonomy(
-            self.setup.autonomy,
-            &self.mode,
-        )));
+        let asks_only = self.setup.native_start.read_only;
+        if !asks_only {
+            self.outbox.push_back(DriverEvent::Autonomy(autonomy(
+                self.setup.autonomy,
+                &self.mode,
+            )));
+        }
         self.options();
         self.outbox
             .push_back(DriverEvent::Commands(translate::reduce_commands(
@@ -839,19 +873,23 @@ impl Session {
             capabilities: Capabilities {
                 images: true,
                 interrupt: true,
-                resume: true,
-                fork: true,
+                resume: !asks_only,
+                fork: !asks_only,
                 rewind: self.setup.native_start.file_checkpointing,
                 set_model: true,
                 set_effort: true,
-                permissions: true,
+                permissions: !asks_only,
                 usage: true,
                 limits: true,
-                slash_commands: true,
+                slash_commands: !asks_only,
                 add_dirs: true,
-                plan_edits: true,
-                plan_notes: true,
-                autonomy_levels: vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask],
+                plan_edits: !asks_only,
+                plan_notes: !asks_only,
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else {
+                    vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+                },
                 ..Default::default()
             },
             resumed: if self.setup.resume.is_some() && !self.setup.native_start.fork {
@@ -1152,6 +1190,11 @@ impl Session {
                     return;
                 }
                 let request = match (&*option_id, &value) {
+                    (crate::controls::WORKFLOW | crate::controls::ACCESS, _)
+                        if self.setup.native_start.read_only =>
+                    {
+                        Err(error(ErrorKind::ProtocolError, crate::asker::READS_ONLY))
+                    }
                     ("model", ConfigValue::Choice { value: model }) => {
                         Ok(json!({"subtype":"set_model","model":model}))
                     }
@@ -1201,6 +1244,13 @@ impl Session {
                 reply,
             } => {
                 if reply.is_closed() {
+                    return;
+                }
+                if self.setup.native_start.read_only {
+                    let _ = reply.send(Err(error(
+                        ErrorKind::ProtocolError,
+                        crate::asker::READS_ONLY,
+                    )));
                     return;
                 }
                 let deadline = arrived + self.setup.timings.request;
@@ -1403,6 +1453,21 @@ impl Session {
         }
     }
     fn approval(&mut self, id: String, request: Value) {
+        // Nobody is asked for an asker: a request is refused here, before it could be shown.
+        if self.setup.native_start.read_only {
+            if self.sink.is_closed() {
+                return;
+            }
+            if request["subtype"] == "elicitation" {
+                self.response(&id, json!({"action":"cancel"}));
+            } else {
+                self.response(
+                    &id,
+                    json!({"behavior":"deny","message":crate::asker::READS_ONLY}),
+                );
+            }
+            return;
+        }
         if request["subtype"] == "elicitation" {
             self.elicitation(id, &request);
             return;
@@ -1682,6 +1747,12 @@ impl Session {
                             }
                         }
                     }
+                }
+                if self.setup.native_start.read_only {
+                    // The mode came with the launch. Nothing changes it, and nothing asks to.
+                    self.execution_mode = self.mode.clone();
+                    self.configure_effort();
+                    return;
                 }
                 let startup_mode = match self.startup_mode() {
                     Ok(mode) => mode,
@@ -2226,6 +2297,11 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if setup.native_start.read_only
+        && let Err(fault) = crate::asker::check(&setup)
+    {
+        return DriverExit::StartFailed(fault);
+    }
     let native_id = match native_session_id(&setup) {
         Ok(id) => id,
         Err(error) => return DriverExit::StartFailed(error),

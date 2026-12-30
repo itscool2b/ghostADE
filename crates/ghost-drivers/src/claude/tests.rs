@@ -14,6 +14,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+mod asker;
 mod elicitation;
 mod failures;
 mod identity;
@@ -26,7 +27,7 @@ impl AgentSpawner for Quiet {
         self.0.spawn(spec, ProtocolLog::disabled())
     }
 }
-pub(super) fn setup() -> SessionSetup {
+pub(crate) fn setup() -> SessionSetup {
     SessionSetup {
         mcp_servers: Vec::new(),
         attachment_dir: None,
@@ -260,6 +261,7 @@ async fn fork_uses_a_new_id_and_explicit_resume_at_and_checkpointing_options() {
             fork: true,
             resume_at: Some(message.into()),
             file_checkpointing: true,
+            read_only: false,
         };
         let mut h = Harness::start_with(settings.clone()).await;
         h.ready().await;
