@@ -86,6 +86,7 @@ fn protected(conn: &Connection, chat: &str, deleting: bool) -> rusqlite::Result<
          OR EXISTS(SELECT 1 FROM project_memory_proposals WHERE chat_id=?1 AND state='pending')
          OR EXISTS(SELECT 1 FROM chat_continuations WHERE chat_id=?1 AND deleted=0)
          OR EXISTS(SELECT 1 FROM chat_continuations WHERE source_chat_id=?1 AND (deleted=0 OR ?2))
+         OR (NOT ?2 AND EXISTS(SELECT 1 FROM schedules WHERE chat_id=?1 AND enabled=1))
          OR (?2 AND EXISTS(SELECT 1 FROM sync_turns WHERE chat_id=?1))",
         params![chat, deleting], |row| row.get(0),
     )?;

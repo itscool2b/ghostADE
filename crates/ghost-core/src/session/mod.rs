@@ -46,6 +46,7 @@ mod project_env;
 mod project_tools;
 mod repository_publication;
 mod retention;
+mod schedules;
 mod search;
 mod spawner;
 mod stopping;
@@ -380,6 +381,8 @@ pub(crate) struct Shared {
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// Work that starts by itself at a time.
+    schedules: schedules::Schedules,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -439,6 +442,7 @@ impl Shared {
         };
         lock(&self.chat_states).insert(chat_id.to_owned(), state);
         lock(&self.status_sinks).retain(|(_, sink)| sink.send(&update).is_ok());
+        self.schedules.chat_changed(chat_id);
     }
 
     /// A subscription ended (detached, replaced, its sink gone, or its attach failed).
@@ -577,6 +581,7 @@ impl SessionManager {
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
+                    schedules: schedules::Schedules::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),

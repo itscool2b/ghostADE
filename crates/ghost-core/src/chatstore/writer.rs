@@ -139,6 +139,9 @@ pub(crate) struct Shared {
     /// Each committed change to a project's coordination.
     pub(crate) coordinator_changes:
         tokio::sync::broadcast::Sender<ghost_protocol::coordinator::CoordinatorChanged>,
+    /// Each committed change to the schedules.
+    pub(crate) schedule_changes:
+        tokio::sync::broadcast::Sender<ghost_protocol::schedules::SchedulesChanged>,
     queue: Mutex<Queue>,
     wake: Condvar,
     pub(crate) count: Arc<Semaphore>,
@@ -262,6 +265,10 @@ pub(crate) enum Request {
     ProjectEnv {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
+    },
+    Schedules {
+        command: super::schedules::Command,
+        reply: oneshot::Sender<Result<super::schedules::Reply, StoreError>>,
     },
     ReadSetupAttempt {
         chat_id: String,
@@ -676,6 +683,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
+        Work::Request(Request::Schedules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -702,6 +710,7 @@ impl Shared {
             workspace_activity: Arc::default(),
             memory_changes: tokio::sync::broadcast::Sender::new(64),
             coordinator_changes: tokio::sync::broadcast::Sender::new(256),
+            schedule_changes: tokio::sync::broadcast::Sender::new(64),
             queue: Mutex::new(Queue {
                 items: VecDeque::new(),
                 saved: VecDeque::new(),
@@ -964,6 +973,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Memory { .. }) => "memory",
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
+        Work::Request(Request::Schedules { .. }) => "schedules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -1821,6 +1831,23 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::project_env::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Schedules { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::schedules::read(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    // Committed before it is announced, so an open page can re-read.
+                    self.write_tx(|conn| super::schedules::execute_tracked(conn, command))
+                        .map(|(reply, changed)| {
+                            if let Some(changed) = changed {
+                                let _ = self.shared.schedule_changes.send(changed);
+                            }
+                            reply
+                        })
                 };
                 let _ = reply.send(result);
             }

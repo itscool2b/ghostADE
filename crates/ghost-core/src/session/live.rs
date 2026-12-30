@@ -432,6 +432,16 @@ impl LiveAgents {
         Admission::Full(inner.occupancy())
     }
 
+    /// Whether a start would be let in now, at once or for the slot of an agent that idles. Asked
+    /// where one can wait instead of being refused; it takes nothing.
+    pub(crate) fn has_room(&self) -> bool {
+        let inner = self.lock();
+        !inner.closing
+            && (inner.slots.len() + inner.waiting.len() < self.max
+                || inner.evicting.len() > inner.waiting.len()
+                || inner.longest_idle().is_some())
+    }
+
     /// Whether `chat` waits for a slot.
     pub(crate) fn is_waiting(&self, chat: &str) -> bool {
         self.lock()

@@ -843,7 +843,7 @@ impl SessionManager {
     /// Sets a new chat's model or thinking level to a route's: from its agent's lists, or, when
     /// its agent has listed none on this computer yet (a new profile, an agent just installed),
     /// as the choice its first start asks for, unchecked, as a new chat's own defaults are.
-    async fn route_option(
+    pub(super) async fn route_option(
         &self,
         chat_id: &str,
         category: ConfigCategory,

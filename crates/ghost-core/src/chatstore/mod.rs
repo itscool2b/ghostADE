@@ -52,6 +52,7 @@ pub(crate) mod readers;
 pub(crate) mod recover;
 pub(crate) mod retention;
 pub(crate) mod rows;
+pub(crate) mod schedules;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod steering;
@@ -174,6 +175,29 @@ impl ChatStore {
         &self,
     ) -> tokio::sync::broadcast::Receiver<ghost_protocol::coordinator::CoordinatorChanged> {
         self.shared.coordinator_changes.subscribe()
+    }
+
+    /// Work that starts by itself at a time.
+    pub(crate) async fn schedules(
+        &self,
+        command: schedules::Command,
+    ) -> Result<schedules::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Schedules { command, reply }, answer)
+            .await
+    }
+
+    /// Every committed change to the schedules, from the page or the engine.
+    pub(crate) fn schedule_changes(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<ghost_protocol::schedules::SchedulesChanged> {
+        self.shared.schedule_changes.subscribe()
+    }
+
+    /// Has whoever shows the schedules read them again: a run's chat went on.
+    pub(crate) fn schedules_moved(&self) {
+        let _ = self.shared.schedule_changes.send(Default::default());
     }
 
     pub(crate) async fn setup_attempt(

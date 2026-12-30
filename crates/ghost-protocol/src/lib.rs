@@ -32,6 +32,7 @@ pub mod project_env;
 pub mod project_tools;
 pub mod remote;
 pub mod repository_publication;
+pub mod schedules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
@@ -1113,6 +1114,21 @@ pub enum Autonomy {
     FullAuto,
     AutoEdit,
     Ask,
+}
+
+impl Autonomy {
+    /// Whether an agent at `other` does nothing without asking that one at this level would ask
+    /// about.
+    pub const fn covers(self, other: Autonomy) -> bool {
+        const fn steps(level: Autonomy) -> u8 {
+            match level {
+                Autonomy::Ask => 0,
+                Autonomy::AutoEdit => 1,
+                Autonomy::FullAuto => 2,
+            }
+        }
+        steps(self) >= steps(other)
+    }
 }
 
 /// What the agent's dialect made of the requested autonomy. The session's permission policy reads

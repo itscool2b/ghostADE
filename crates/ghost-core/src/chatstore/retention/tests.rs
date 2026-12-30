@@ -150,6 +150,23 @@ fn retention_keeps_running_queued_pending_and_unsent_work() {
     assert_eq!(sweep(&db, DELETE, POLICY), 0);
 }
 
+/// It is only idle until the schedule's next time.
+#[test]
+fn retention_keeps_the_chat_a_schedule_goes_on_in() {
+    let db = TestDb::new();
+    let chat = db.chat("/weekly");
+    let conn = db.conn();
+    conn.execute(
+        "INSERT INTO schedules(id,name,message,agent,access,every_minutes,same_chat,chat_id,counted_from,created_at,updated_at) \
+         VALUES ('s','n','m','mock','ask',60,1,?1,1,1,1)",
+        [&chat],
+    )
+    .unwrap();
+    assert_eq!(sweep(&db, ARCHIVE, POLICY), 0);
+    conn.execute("UPDATE schedules SET enabled=0", []).unwrap();
+    assert_eq!(sweep(&db, ARCHIVE, POLICY), 1);
+}
+
 #[test]
 fn retention_releases_only_unshared_content_after_commit_and_scrubs_search() {
     let db = TestDb::new();
