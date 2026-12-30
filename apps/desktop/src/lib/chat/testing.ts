@@ -642,6 +642,7 @@ export class FakeTransport implements Transport {
   }[] = [];
   handlers: Partial<Transport>;
   /** Added agent accounts; absent unless a test gives some. */
+  readonly side?: Transport["side"];
   accounts?: AgentAccountsApi;
   /** Agents the person adds; absent unless a test gives some. */
   moreAgents?: MoreAgentsApi;
@@ -650,6 +651,7 @@ export class FakeTransport implements Transport {
 
   constructor(handlers: Partial<Transport> = {}) {
     this.handlers = handlers;
+    this.side = handlers.side;
     this.accounts = handlers.accounts;
     this.moreAgents = handlers.moreAgents;
     this.updateTerminal = handlers.updateTerminal;

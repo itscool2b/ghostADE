@@ -88,7 +88,7 @@ pub(super) fn read(answer: &str, known: &Known<'_>) -> Option<Rules> {
             None => entries.push(entry),
         }
     }
-    let standing: Vec<(Option<&str>, Vec<(&str, Sense)>)> = known
+    let standing: Vec<_> = known
         .standing
         .iter()
         .map(|standing| (standing.folder_id.as_deref(), says(&standing.text)))
@@ -427,7 +427,7 @@ fn arrange(entries: Vec<Entry>, lines: &[Line], room: usize) -> Vec<Found> {
     for group in &mut groups {
         group.sort_by_key(&weight);
     }
-    groups.sort_by_key(|group| group.first().map(&weight));
+    groups.sort_by_key(|group| group.first().map(weight));
     let mut kept: Vec<Entry> = Vec::new();
     for group in groups {
         if kept.len() + group.len() <= room {

@@ -37,6 +37,7 @@ pub(in crate::session) struct Reader<'a> {
     pub spec: &'a AgentSpec,
     /// The id of its model choice and the model. None: whatever it starts on.
     pub controls: Option<SideChoice>,
+    pub files: bool,
     pub model: Option<(String, String)>,
     pub folder: PathBuf,
     /// The look's own number, by which its processes are found.
@@ -65,6 +66,7 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
     let Reader {
         spec,
         controls,
+        files,
         model,
         folder,
         number,
@@ -94,7 +96,7 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
         deps.redactor.set_secrets(vec![account.token.clone()]);
     }
     let (env, launch) = with_account(deps.env.get().await, launch, account.as_ref());
-    let files = controls.is_some();
+
     let server = if files && matches!(spec.kind, DriverKind::Codex | DriverKind::Pi) {
         Some(
             crate::files_service::server(&[folder.to_string_lossy().into_owned()]).ok_or_else(

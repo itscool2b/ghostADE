@@ -1,0 +1,71 @@
+.side-chat-history {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  gap: var(--g-space-16);
+  padding: var(--g-space-16);
+  overflow-wrap: anywhere;
+  font-size: var(--g-text-ui);
+  color: var(--g-fg-2);
+}
+
+.side-chat-history > * {
+  flex: none;
+}
+
+.side-chat-starters {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--g-space-4);
+  margin: auto 0;
+}
+
+.side-chat-starters > p {
+  padding: var(--g-space-8);
+}
+
+.side-chat-exchange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--g-space-12);
+  min-width: 0;
+  color: var(--g-fg-1);
+}
+
+.side-chat-question {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: var(--g-space-8) var(--g-space-12);
+  border-radius: var(--g-radius-20);
+  background: var(--ui-paper);
+  white-space: pre-wrap;
+  color: var(--g-fg-1);
+}
+
+.side-chat-actions,
+.side-chat-lock {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-4);
+  color: var(--g-fg-2);
+}
+
+.side-chat-lock {
+  padding: var(--g-space-8) var(--g-space-4);
+  font-size: var(--g-text-meta);
+}
+
+.side-chat-footer {
+  padding: 0 var(--g-space-12) var(--g-space-12);
+}
+
+.side-chat-panel .chat-pickers-end {
+  margin-left: 0;
+}
+
+.side-chat-panel .chat-popover-panel {
+  max-width: 100%;
+}

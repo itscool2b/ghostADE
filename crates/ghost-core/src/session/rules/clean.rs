@@ -284,7 +284,7 @@ mod tests {
         let word = format!("Kobila{}", 77);
         let texts = [
             format!("my key is {key}, use it"),
-            format!("{key}"),
+            key.to_string(),
             format!("export KEY={key}"),
             format!("`{key}`"),
             format!("https://host/hook/{key}"),

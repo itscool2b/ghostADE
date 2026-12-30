@@ -398,7 +398,6 @@ fn there_is_room_for_eight_and_a_contradiction_comes_whole() {
     let found = ground.rules(json!(rules)).found;
     assert_eq!(found.len(), 7, "the pair does not fit, so neither comes");
     assert!(found.iter().all(|rule| rule.chosen));
-    let mut ground = ground;
     for at in 0..6 {
         ground = ground.waits(&format!("w{at}"), &format!("Rule number {at} waits."));
     }
