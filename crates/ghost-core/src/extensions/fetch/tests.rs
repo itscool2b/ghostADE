@@ -30,9 +30,13 @@ async fn server() -> Server {
         warnings: vec![],
         resolved_at_ms: 0,
     });
-    let git = Git::new(&env, LeftoverRegistry::disabled(), home.path().join("no hooks"))
-        .await
-        .expect("git");
+    let git = Git::new(
+        &env,
+        LeftoverRegistry::disabled(),
+        home.path().join("no hooks"),
+    )
+    .await
+    .expect("git");
     let server = Server {
         _home: home,
         work,
@@ -198,6 +202,49 @@ async fn one_folder_of_one_commit_is_fetched_and_nothing_stays() {
     }
 }
 
+/// The question for an update: nothing is fetched of what is installed, whatever commit it is at now.
+#[tokio::test]
+async fn only_what_is_newer_is_fetched_again() {
+    let server = server().await;
+    let first = server.commit(&[
+        ("README.md", "one"),
+        ("tell/ghost-extension.json", FILE),
+        ("tell/main.mjs", "one"),
+    ]);
+    server.git(&["tag", "-a", "-m", "the first", "v1"]);
+    let at = |reference: Option<&str>| Place::Known {
+        reference: reference.map(str::to_owned),
+        folder: "tell".into(),
+    };
+    let now = server.fetch(at(None)).await.expect("fetched");
+    assert_eq!(now.commit, first);
+    let installed = Installed {
+        commit: &now.commit,
+        tree: &now.tree,
+    };
+    let newer = async |reference: Option<&str>| {
+        newer(
+            &server.git,
+            &server.scratch,
+            &server.wanted(at(reference)),
+            installed,
+        )
+        .await
+        .expect("an answer")
+    };
+    for reference in [None, Some("main"), Some("v1")] {
+        assert_eq!(newer(reference).await, None, "{reference:?}");
+    }
+    server.commit(&[("README.md", "two")]);
+    assert_eq!(newer(None).await, None, "nothing of it changed");
+    let second = server.commit(&[("tell/main.mjs", "two")]);
+    let found = newer(None).await.expect("newer");
+    assert_eq!(found.commit, second);
+    assert_eq!(found, server.fetch(at(None)).await.unwrap());
+    assert_eq!(newer(Some("v1")).await, None, "a tag stays where it is");
+    assert!(whole_commit(&second) && !whole_commit("main") && !whole_commit(&second[1..]));
+}
+
 #[tokio::test]
 async fn a_server_that_sends_everything_at_once_works_too() {
     let server = server().await;
@@ -223,10 +270,7 @@ async fn what_is_not_there_is_said_plainly() {
     assert!(error.contains("one in examples/tell"), "{error}");
     server.commit(&[("examples/copy/ghost-extension.json", FILE)]);
     let error = server.fetch(whole()).await.expect_err("in two folders");
-    assert!(
-        error.contains("examples/copy and examples/tell"),
-        "{error}"
-    );
+    assert!(error.contains("examples/copy and examples/tell"), "{error}");
 
     let error = server
         .fetch(named(&["main", "examples", "gone"]))
@@ -307,7 +351,12 @@ fn addresses_of_github_are_read_however_they_are_pasted() {
     for (text, repository, ssh, after) in [
         ("owner/repo", "owner/repo", false, vec![]),
         ("https://github.com/owner/repo", "owner/repo", false, vec![]),
-        (" https://github.com/owner/repo/ ", "owner/repo", false, vec![]),
+        (
+            " https://github.com/owner/repo/ ",
+            "owner/repo",
+            false,
+            vec![],
+        ),
         (
             "HTTPS://GitHub.com/Owner/Repo.git",
             "Owner/Repo",
@@ -335,12 +384,7 @@ fn addresses_of_github_are_read_however_they_are_pasted() {
             false,
             vec!["main", "examples", "my tool"],
         ),
-        (
-            "owner/repo/tree/v1.2",
-            "owner/repo",
-            false,
-            vec!["v1.2"],
-        ),
+        ("owner/repo/tree/v1.2", "owner/repo", false, vec!["v1.2"]),
         (
             "https://github.com/owner/repo/blob/main/tell/ghost-extension.json",
             "owner/repo",

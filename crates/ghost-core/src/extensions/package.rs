@@ -5,7 +5,7 @@
 //! agent that may write there, and a repository by whoever owns it; what the person said yes to is
 //! the files they were shown. So those are kept, each by its hash, and compared before every start.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,10 @@ const LEFT_OUT: [&str; 6] = [
     "Thumbs.db",
     "desktop.ini",
 ];
+
+/// What folders of Ghost's own begin with while they are written, and on their way out.
+const NEW: &str = ".new-";
+const GONE: &str = ".gone-";
 
 /// One file, whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,12 +109,7 @@ impl Package {
             return Err(format!("There is no {} in this folder.", manifest::FILE));
         };
         let file = manifest::read(&content.bytes)?;
-        let runs = file
-            .commands
-            .iter()
-            .map(|command| &command.run)
-            .chain(file.events.iter().map(|event| &event.run));
-        for run in runs {
+        for run in manifest::runs(&file) {
             if let Some(path) = run.first().and_then(|program| manifest::inside(program))
                 && !self.files.contains_key(&path)
             {
@@ -140,9 +139,7 @@ impl Package {
     pub(crate) fn write(&self, dir: &Path) -> io::Result<()> {
         let parent = dir.parent().unwrap_or(dir);
         fsutil::create_private_dir_all(parent).map_err(io::Error::other)?;
-        let partial = tempfile::Builder::new()
-            .prefix(".new-")
-            .tempdir_in(parent)?;
+        let partial = tempfile::Builder::new().prefix(NEW).tempdir_in(parent)?;
         for (path, content) in &self.files {
             let target = partial.path().join(on_disk(path));
             if let Some(folder) = target.parent() {
@@ -158,7 +155,7 @@ impl Package {
             let mut file = options.open(&target)?;
             io::Write::write_all(&mut file, &content.bytes)?;
         }
-        remove(dir)?;
+        away(dir)?;
         let whole = partial.keep();
         move_folder(&whole, dir).inspect_err(|_| {
             let _ = remove(&whole);
@@ -217,7 +214,7 @@ pub(crate) fn listed(entries: &[Entry]) -> Vec<ExtensionEntry> {
 pub(crate) fn unchanged(dir: &Path, entries: &[Entry]) -> Result<(), String> {
     let changed = |what: &str| {
         format!(
-            "Its files are not the ones you added: {what}. Remove it and add it again if you know why."
+            "Its files are not the ones you added: {what}. Look at it again before you switch it on."
         )
     };
     let mut left: BTreeMap<&str, &Entry> = entries
@@ -273,9 +270,8 @@ fn same(path: &Path, entry: &Entry) -> bool {
 
 /// Reads an extension from a folder on this computer.
 pub(crate) fn read_folder(folder: &Path) -> Result<Package, String> {
-    let meta = fs::metadata(folder).map_err(|_| {
-        "This folder is not there, or Ghost is not allowed to read it.".to_owned()
-    })?;
+    let meta = fs::metadata(folder)
+        .map_err(|_| "This folder is not there, or Ghost is not allowed to read it.".to_owned())?;
     if !meta.is_dir() {
         return Err("Choose the folder that holds the extension, not a file.".into());
     }
@@ -345,9 +341,10 @@ fn walk(
             if walked > MAX_WALKED {
                 return Err(too_many());
             }
-            let name = entry.file_name().into_string().map_err(|_| {
-                "One of its files has a name that is not plain text.".to_owned()
-            })?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| "One of its files has a name that is not plain text.".to_owned())?;
             let kind = entry.file_type().map_err(|_| unread())?;
             names.push((name, kind));
         }
@@ -373,16 +370,14 @@ fn walk(
     Ok(())
 }
 
-/// Renames a folder that was just written. A virus scanner on Windows may still hold one of its files
-/// for a moment.
+/// Renames a folder. On Windows it may be held for a moment longer: by a virus scanner that looks at
+/// what was just written, or by a program that was just ended in it.
 fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
     let mut tries = 0;
     loop {
         match fs::rename(from, to) {
             Err(error)
-                if cfg!(windows)
-                    && error.kind() == io::ErrorKind::PermissionDenied
-                    && tries < 20 =>
+                if cfg!(windows) && error.kind() != io::ErrorKind::NotFound && tries < 60 =>
             {
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(50));
@@ -392,8 +387,54 @@ fn move_folder(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes a folder of Ghost's own, also one a crash left half made. Nothing to remove is fine.
-pub(crate) fn remove(dir: &Path) -> io::Result<()> {
+/// Takes a folder of Ghost's own out of the way at once, then deletes it. What of it cannot be
+/// deleted yet goes the next time ([`clear`]). Nothing to take away is fine.
+pub(crate) fn away(folder: &Path) -> io::Result<()> {
+    let aside = folder
+        .parent()
+        .unwrap_or(folder)
+        .join(format!("{GONE}{}", crate::ids::new_id()));
+    match move_folder(folder, &aside) {
+        Ok(()) => {
+            let _ = remove(&aside);
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Deletes what an earlier Ghost left in `dir`, the folder of all extensions: a fetch, an extension
+/// that is not `known` because it was removed while its files were in use, and in the folders of
+/// those that are, a version that was being written or was on its way out.
+pub(crate) fn clear(dir: &Path, known: &BTreeSet<String>) {
+    let below = |folder: &Path| {
+        let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+        let folders = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+        folders
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    for (name, folder) in below(dir) {
+        if !known.contains(&name) {
+            let _ = remove(&folder);
+            continue;
+        }
+        for (name, folder) in below(&folder) {
+            if name.starts_with(NEW) || name.starts_with(GONE) {
+                let _ = remove(&folder);
+            }
+        }
+    }
+}
+
+/// Deletes a folder. Nothing to delete is fine.
+fn remove(dir: &Path) -> io::Result<()> {
     match fs::remove_dir_all(dir) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         done => done,
@@ -502,7 +543,12 @@ mod tests {
         let package = read_folder(dir.path()).expect("reads");
         assert_eq!(
             package.paths(),
-            [".gitignore", "ghost-extension.json", "lib/a/b.mjs", "main.mjs"]
+            [
+                ".gitignore",
+                "ghost-extension.json",
+                "lib/a/b.mjs",
+                "main.mjs"
+            ]
         );
         assert_eq!(package.manifest().expect("the file").id, "tell");
     }
@@ -685,6 +731,43 @@ mod tests {
         remove(&dir).unwrap();
         unchanged(&dir, &entries).expect_err("the whole folder is gone");
         remove(&dir).expect("removing nothing is fine");
+    }
+
+    #[test]
+    fn what_was_left_half_done_goes_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let there = |path: &str| home.path().join(on_disk(path));
+        for path in [
+            ".fetch-abc/objects",
+            ".gone-1/main.mjs",
+            "tell/.new-2/main.mjs",
+            "tell/.gone-3/main.mjs",
+            "tell/0123456789abcdef/main.mjs",
+            "tell/data/kept.txt",
+            "removed/data/old.txt",
+        ] {
+            fs::create_dir_all(there(path).parent().unwrap()).unwrap();
+            fs::write(there(path), "x").unwrap();
+        }
+        let known = BTreeSet::from(["tell".to_owned(), "never-there".to_owned()]);
+        clear(home.path(), &known);
+        for gone in [
+            ".fetch-abc",
+            ".gone-1",
+            "tell/.new-2",
+            "tell/.gone-3",
+            "removed",
+        ] {
+            assert!(!there(gone).exists(), "{gone}");
+        }
+        for kept in ["tell/0123456789abcdef/main.mjs", "tell/data/kept.txt"] {
+            assert!(there(kept).is_file(), "{kept}");
+        }
+        away(&there("tell")).expect("away");
+        assert!(!there("tell").exists());
+        away(&there("tell")).expect("nothing there is fine");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+        clear(&there("no such folder"), &known);
     }
 
     #[cfg(unix)]

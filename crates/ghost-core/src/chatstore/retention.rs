@@ -172,6 +172,8 @@ pub(crate) fn apply(
         "chat_snoozes",
         "side_chats",
         "chat_continuations",
+        "extension_cards",
+        "extension_runs",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE chat_id=?1"), [chat])?;
     }

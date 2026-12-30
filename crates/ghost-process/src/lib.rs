@@ -64,6 +64,8 @@ pub use spawn::{
     SpawnError, SpawnSpec, SpawnedProcess, Spawner, run_helper, run_helper_input, spawn_command,
 };
 
+pub use stderr::strip_ansi;
+
 /// The longest stdout line an agent may write (Hermes' own limit is 50 MiB). A longer line is
 /// skipped, and only its top-level `id`, `method` and `type` reach the driver
 /// ([`StdoutItem::Oversized`]).

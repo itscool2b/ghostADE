@@ -11,10 +11,13 @@ use crate::Millis;
 
 /// What an extension may do through Ghost, in the terms of a bot's rights. Nothing here limits what
 /// its programs do by themselves: they are programs on this computer like any other.
+///
+/// The first three are steps: `chats` is `read` and more, `full` is `chats` and more. The others are
+/// added to `chats`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct ExtensionRights {
-    /// Reads chats, projects and usage. Every other right brings it.
+    /// Reads chats, projects and usage.
     pub read: bool,
     /// Starts and answers work, steers, stops and queues.
     pub chats: bool,
@@ -34,6 +37,37 @@ impl ExtensionRights {
     /// Whether nothing is allowed: such an extension has no way into Ghost at all.
     pub fn none(&self) -> bool {
         *self == ExtensionRights::default()
+    }
+
+    /// What asking for these means in full: with every right that one of them stands on.
+    pub fn whole(self) -> ExtensionRights {
+        let full = self.full || self.full_access;
+        let ship = self.ship || self.ship_unasked;
+        let chats = self.chats || full || ship || self.approve;
+        ExtensionRights {
+            read: self.read || chats,
+            chats,
+            full,
+            ship,
+            ..self
+        }
+    }
+
+    /// What is left of these when a right is only had together with what it stands on: never more
+    /// than was given.
+    pub fn standing(self) -> ExtensionRights {
+        let chats = self.chats && self.read;
+        let full = self.full && chats;
+        let ship = self.ship && chats;
+        ExtensionRights {
+            read: self.read,
+            chats,
+            full,
+            approve: self.approve && chats,
+            full_access: self.full_access && full,
+            ship,
+            ship_unasked: self.ship_unasked && ship,
+        }
     }
 
     /// What of `self` is also in `other`.
@@ -61,6 +95,17 @@ impl ExtensionRights {
             ship_unasked: self.ship_unasked && !other.ship_unasked,
         }
     }
+}
+
+/// What the person gave an extension: its rights, where they hold, and how much it may start.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct ExtensionGiven {
+    pub rights: ExtensionRights,
+    /// The projects it may see. None: all of them, new ones too.
+    pub projects: Option<Vec<String>>,
+    /// How many chats and turns it may start in a day. None: Ghost's own number; 0: no limit.
+    pub day_limit: Option<u32>,
 }
 
 /// Where one of an extension's commands is shown.
@@ -112,6 +157,18 @@ impl ExtensionTrigger {
             ExtensionTrigger::ChecksFailed => "checks_failed",
             ExtensionTrigger::Schedule => "schedule",
         }
+    }
+
+    pub fn of(word: &str) -> Option<ExtensionTrigger> {
+        [
+            ExtensionTrigger::ChatFinished,
+            ExtensionTrigger::ChatAsks,
+            ExtensionTrigger::ChatFailed,
+            ExtensionTrigger::ChecksFailed,
+            ExtensionTrigger::Schedule,
+        ]
+        .into_iter()
+        .find(|trigger| trigger.word() == word)
     }
 }
 
@@ -188,7 +245,7 @@ pub struct Extension {
     pub file: ExtensionFile,
     pub source: ExtensionSource,
     /// What the person gave it: never more than the file asks for.
-    pub rights: ExtensionRights,
+    pub given: ExtensionGiven,
     pub on: bool,
     /// Why Ghost switched it off by itself.
     pub stopped: Option<String>,
@@ -208,7 +265,7 @@ pub struct Extension {
 
 /// Every extension, and whether they are switched on at all.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct Extensions {
+pub struct ExtensionList {
     /// The experiment in Settings. While it is off this holds nothing else.
     pub on: bool,
     pub extensions: Vec<Extension>,
@@ -245,10 +302,18 @@ pub struct ExtensionPreview {
     pub source: ExtensionSource,
     pub files: Vec<ExtensionEntry>,
     pub missing: Vec<String>,
-    /// The rights the person gave the installed version, to begin with.
-    pub given: Option<ExtensionRights>,
+    /// What the person gave the installed version, to begin with.
+    pub given: Option<ExtensionGiven>,
     /// Set when an extension with this id is installed.
     pub change: Option<ExtensionChange>,
+}
+
+/// A newer version of an installed extension, where it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ExtensionUpdate {
+    pub id: String,
+    pub version: String,
+    pub commit: Option<String>,
 }
 
 /// How one start of a program went.
@@ -265,6 +330,33 @@ pub enum ExtensionOutcome {
     Stopped,
     /// It could not be started.
     NotStarted,
+}
+
+impl ExtensionOutcome {
+    /// The word it is kept by.
+    pub fn word(self) -> &'static str {
+        match self {
+            ExtensionOutcome::Running => "running",
+            ExtensionOutcome::Done => "done",
+            ExtensionOutcome::Failed => "failed",
+            ExtensionOutcome::TimedOut => "timed_out",
+            ExtensionOutcome::Stopped => "stopped",
+            ExtensionOutcome::NotStarted => "not_started",
+        }
+    }
+
+    pub fn of(word: &str) -> Option<ExtensionOutcome> {
+        [
+            ExtensionOutcome::Running,
+            ExtensionOutcome::Done,
+            ExtensionOutcome::Failed,
+            ExtensionOutcome::TimedOut,
+            ExtensionOutcome::Stopped,
+            ExtensionOutcome::NotStarted,
+        ]
+        .into_iter()
+        .find(|outcome| outcome.word() == word)
+    }
 }
 
 /// One line of an extension's own log.
@@ -352,6 +444,74 @@ mod tests {
             }
         );
         assert!(!asked.none() && ExtensionRights::default().none());
+    }
+
+    #[test]
+    fn a_right_stands_on_others_or_falls_with_them() {
+        let asked = ExtensionRights {
+            ship_unasked: true,
+            ..Default::default()
+        };
+        let whole = asked.whole();
+        assert_eq!(
+            whole,
+            ExtensionRights {
+                read: true,
+                chats: true,
+                ship: true,
+                ship_unasked: true,
+                ..Default::default()
+            }
+        );
+        assert_eq!(whole.standing(), whole);
+        assert_eq!(asked.standing(), ExtensionRights::default());
+        let all = ExtensionRights {
+            read: true,
+            chats: true,
+            full: true,
+            approve: true,
+            full_access: true,
+            ship: true,
+            ship_unasked: true,
+        };
+        assert_eq!((all.whole(), all.standing()), (all, all));
+        assert_eq!(
+            ExtensionRights { full: false, ..all }.standing(),
+            ExtensionRights {
+                full: false,
+                full_access: false,
+                ..all
+            }
+        );
+        assert!(ExtensionRights { read: false, ..all }.standing().none());
+        assert!(ExtensionRights::default().whole().none());
+    }
+
+    #[test]
+    fn what_is_kept_by_its_word_is_found_by_it_and_reads_as_the_window_reads_it() {
+        for word in [
+            "chat_finished",
+            "chat_asks",
+            "chat_failed",
+            "checks_failed",
+            "schedule",
+        ] {
+            let trigger = ExtensionTrigger::of(word).expect(word);
+            assert_eq!(serde_json::to_value(trigger).unwrap(), word);
+        }
+        for word in [
+            "running",
+            "done",
+            "failed",
+            "timed_out",
+            "stopped",
+            "not_started",
+        ] {
+            let outcome = ExtensionOutcome::of(word).expect(word);
+            assert_eq!(serde_json::to_value(outcome).unwrap(), word);
+        }
+        assert_eq!(ExtensionTrigger::of("else"), None);
+        assert_eq!(ExtensionOutcome::of("else"), None);
     }
 
     #[test]

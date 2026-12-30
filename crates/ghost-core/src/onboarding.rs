@@ -158,6 +158,11 @@ pub struct GeneralPreferences {
     /// routines. Off until the person turns it on in Settings > Experiments; off again stops the
     /// project tools at once and keeps what the projects hold.
     pub coordinated_projects: bool,
+    /// Extensions, an experiment (docs/extensions.md): small programs of the person's own that add
+    /// an entry to the palette or a chat's menu, or start when a chat finished. Off until the
+    /// person turns it on in Settings > Experiments; off again ends all of them at once and keeps
+    /// what was added.
+    pub extensions: bool,
     /// When an agent account reaches its usage limit, the chat continues on the account with the
     /// most room by itself (Settings > Agents). Off: the chat stops at the limit card and the
     /// person chooses. Off by default, since a second account may be a work account.
@@ -198,6 +203,7 @@ impl Default for GeneralPreferences {
             terminal_opens: true,
             automatic_updates: true,
             coordinated_projects: false,
+            extensions: false,
             continue_on_another_account: false,
             factory: FactoryPreferences::default(),
             speech_voice: None,
@@ -318,6 +324,10 @@ pub enum SetupAction {
     },
     /// Turns the coordinated projects experiment on or off.
     CoordinatedProjects {
+        enabled: bool,
+    },
+    /// Turns the extensions experiment on or off.
+    Extensions {
         enabled: bool,
     },
     /// Turns on or off continuing on another account when one reaches its usage limit.
@@ -620,6 +630,7 @@ impl OnboardingStore {
             SetupAction::CoordinatedProjects { enabled } => {
                 next.preferences.general.coordinated_projects = enabled;
             }
+            SetupAction::Extensions { enabled } => next.preferences.general.extensions = enabled,
             SetupAction::ContinueOnAnotherAccount { enabled } => {
                 next.preferences.general.continue_on_another_account = enabled;
             }
@@ -1748,6 +1759,7 @@ mod tests {
                 terminal_opens: true,
                 automatic_updates: true,
                 coordinated_projects: false,
+                extensions: false,
                 continue_on_another_account: false,
                 factory: FactoryPreferences::default(),
                 speech_voice: None,

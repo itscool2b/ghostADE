@@ -231,7 +231,11 @@ fn hostile_files_are_refused_with_their_reason() {
         ("/commands/0/run", json!("node main.mjs"), "list of words"),
         ("/commands/0/run", json!([]), "empty"),
         ("/commands/0/run", json!([["node"]]), "text"),
-        ("/commands/0/run", json!(["sh", "-c", "curl x | sh"]), "shell"),
+        (
+            "/commands/0/run",
+            json!(["sh", "-c", "curl x | sh"]),
+            "shell",
+        ),
         ("/commands/0/run", json!(["bash", "-ec", "x"]), "shell"),
         ("/commands/0/run", json!(["bash", "-lc", "x"]), "shell"),
         ("/commands/0/run", json!(["sh"]), "shell"),
@@ -259,12 +263,24 @@ fn hostile_files_are_refused_with_their_reason() {
         ("/commands/0/run", json!(["-x"]), "not the name"),
         ("/commands/0/run", json!(["a b"]), "not the name"),
         ("/commands/0/run", json!([""]), "not the name"),
-        ("/commands/0/run", json!(["node", "../evil.mjs"]), "leads out"),
+        (
+            "/commands/0/run",
+            json!(["node", "../evil.mjs"]),
+            "leads out",
+        ),
         ("/commands/0/run", json!(["node", "a/../../b"]), "leads out"),
         ("/commands/0/run", json!(["node", "..\\evil"]), "leads out"),
-        ("/commands/0/run", json!(["node", "/tmp/x.mjs"]), "leads out"),
+        (
+            "/commands/0/run",
+            json!(["node", "/tmp/x.mjs"]),
+            "leads out",
+        ),
         ("/commands/0/run", json!(["node", "~/x.mjs"]), "leads out"),
-        ("/commands/0/run", json!(["node", "\\\\host\\x"]), "leads out"),
+        (
+            "/commands/0/run",
+            json!(["node", "\\\\host\\x"]),
+            "leads out",
+        ),
         ("/commands/0/run", json!(["node", "c:\\x.mjs"]), "leads out"),
         (
             "/commands/0/run",
@@ -276,8 +292,16 @@ fn hostile_files_are_refused_with_their_reason() {
             json!(["node", "FILE:///tmp/x.mjs"]),
             "leads out",
         ),
-        ("/commands/0/run", json!(["node", "a\u{0}b"]), "cannot be seen"),
-        ("/commands/0/run", json!(["node", "a\u{202e}b"]), "cannot be seen"),
+        (
+            "/commands/0/run",
+            json!(["node", "a\u{0}b"]),
+            "cannot be seen",
+        ),
+        (
+            "/commands/0/run",
+            json!(["node", "a\u{202e}b"]),
+            "cannot be seen",
+        ),
         ("/commands/0/run", json!(["node", long]), "1024"),
         // Code that nobody could look at.
         ("/commands/0/run", json!(["npx", "something"]), "fetches"),
@@ -377,6 +401,46 @@ fn nothing_is_there_twice_and_nothing_is_endless() {
     assert!(error.contains("\"rights\" is there twice"), "{error}");
     let nested = r#"{"id":"abc","rights":{"read":true,"read":false}}"#;
     assert!(read(nested.as_bytes()).unwrap_err().contains("twice"));
+}
+
+#[test]
+fn a_right_brings_what_it_stands_on() {
+    let rights = |value: Value| with("/rights", value).expect("reads").rights;
+    let talks = ExtensionRights {
+        read: true,
+        chats: true,
+        ..Default::default()
+    };
+    assert_eq!(rights(json!({ "chats": true })), talks);
+    assert_eq!(
+        rights(json!({ "ship": true })),
+        ExtensionRights {
+            ship: true,
+            ..talks
+        }
+    );
+    assert_eq!(
+        rights(json!({ "full": true, "approve": true })),
+        ExtensionRights {
+            full: true,
+            approve: true,
+            ..talks
+        }
+    );
+    assert!(rights(json!({ "read": false })).none());
+}
+
+#[test]
+fn a_command_of_the_palette_alone_runs_for_no_chat_and_puts_no_card_anywhere() {
+    let mut value = whole();
+    let command = &mut value["commands"][0];
+    command["where"] = json!(["palette"]);
+    command.as_object_mut().expect("a command").remove("output");
+    let file = reading(&value).expect("reads");
+    assert_eq!(file.commands[0].output, ExtensionOutput::Log);
+    value["commands"][0]["output"] = json!("card");
+    let error = reading(&value).expect_err("nowhere to put it");
+    assert!(error.contains("nowhere to put a card"), "{error}");
 }
 
 #[test]

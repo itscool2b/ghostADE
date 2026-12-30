@@ -50,6 +50,9 @@ pub(crate) enum Origin {
     },
 }
 
+/// Where Git puts the files of a folder it fetched for a moment, in `scratch`.
+pub(crate) const SCRATCH: &str = ".fetch-";
+
 impl Origin {
     pub(crate) fn shown(&self) -> ExtensionSource {
         match self {
@@ -105,16 +108,20 @@ impl Address {
             return Err(format!("Paste the address of the repository, {example}"));
         }
         if text.len() > 1024 || text.chars().any(|c| c.is_whitespace() || c.is_control()) {
-            return Err(format!("This is not the address of a repository, {example}"));
+            return Err(format!(
+                "This is not the address of a repository, {example}"
+            ));
         }
         let lower = text.to_ascii_lowercase();
         for refused in ["http://", "git://", "file:", "ext::"] {
             if lower.starts_with(refused) {
-                return Err(format!("Use the https:// address of the repository, {example}"));
+                return Err(format!(
+                    "Use the https:// address of the repository, {example}"
+                ));
             }
         }
-        let (path, ssh) = if let Some(path) = strip(text, "git@github.com:")
-            .or_else(|| strip(text, "ssh://git@github.com/"))
+        let (path, ssh) = if let Some(path) =
+            strip(text, "git@github.com:").or_else(|| strip(text, "ssh://git@github.com/"))
         {
             (path, true)
         } else {
@@ -154,7 +161,9 @@ impl Address {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte));
         if !owner_like || !name_like {
-            return Err(format!("This is not the address of a repository, {example}"));
+            return Err(format!(
+                "This is not the address of a repository, {example}"
+            ));
         }
         let mut after = Vec::new();
         match parts.next() {
@@ -182,7 +191,9 @@ impl Address {
                     }
                 }
                 if after.is_empty() {
-                    return Err(format!("This is not the address of a repository, {example}"));
+                    return Err(format!(
+                        "This is not the address of a repository, {example}"
+                    ));
                 }
             }
             Some(_) => {
@@ -281,11 +292,39 @@ pub(crate) struct Fetched {
     pub(crate) tree: String,
 }
 
-/// The newest commit of what `wanted` follows and the folder's own name in it: enough to know
-/// whether anything changed.
+/// What is installed: enough to know whether a repository has anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Installed<'a> {
+    pub(crate) commit: &'a str,
+    pub(crate) tree: &'a str,
+}
+
+/// Fetches the files `wanted` names.
 pub(crate) async fn fetch(git: &Git, scratch: &Path, wanted: &Wanted) -> Result<Fetched, String> {
+    within_limits(git, scratch, wanted, None)
+        .await?
+        .ok_or_else(unread)
+}
+
+/// Fetches them when they are not the ones that are installed, and asks for as little as it takes
+/// to find that out.
+pub(crate) async fn newer(
+    git: &Git,
+    scratch: &Path,
+    wanted: &Wanted,
+    installed: Installed<'_>,
+) -> Result<Option<Fetched>, String> {
+    within_limits(git, scratch, wanted, Some(installed)).await
+}
+
+async fn within_limits(
+    git: &Git,
+    scratch: &Path,
+    wanted: &Wanted,
+    installed: Option<Installed<'_>>,
+) -> Result<Option<Fetched>, String> {
     let repository = tempfile::Builder::new()
-        .prefix(".fetch-")
+        .prefix(SCRATCH)
         .tempdir_in(scratch)
         .map_err(|_| "Ghost could not write to its own folder. Is the disk full?".to_owned())?;
     let steps = Steps {
@@ -293,7 +332,7 @@ pub(crate) async fn fetch(git: &Git, scratch: &Path, wanted: &Wanted) -> Result<
         dir: repository.path(),
         protocols: wanted.protocols,
     };
-    let work = steps.all(wanted);
+    let work = steps.all(wanted, installed);
     let watch = too_much(repository.path());
     let limit = tokio::time::sleep(FETCH);
     tokio::select! {
@@ -306,6 +345,16 @@ pub(crate) async fn fetch(git: &Git, scratch: &Path, wanted: &Wanted) -> Result<
     }
 }
 
+/// A branch, tag or commit of the repository.
+struct Named {
+    /// Its whole name, as a fetch takes it.
+    full: String,
+    /// How many parts of the address are its name.
+    parts: usize,
+    /// What it stands for, as the server says.
+    object: Option<String>,
+}
+
 struct Steps<'a> {
     git: &'a Git,
     dir: &'a Path,
@@ -313,7 +362,11 @@ struct Steps<'a> {
 }
 
 impl Steps<'_> {
-    async fn all(&self, wanted: &Wanted) -> Result<Fetched, String> {
+    async fn all(
+        &self,
+        wanted: &Wanted,
+        installed: Option<Installed<'_>>,
+    ) -> Result<Option<Fetched>, String> {
         self.run(args(&["init", "--bare", "--quiet", "--template="]), 4096)
             .await?;
         self.run(args(&["config", "remote.origin.url", &wanted.url]), 4096)
@@ -322,25 +375,38 @@ impl Steps<'_> {
         self.run(args(&["config", "remote.origin.promisor", "true"]), 4096)
             .await?;
         self.run(
-            args(&[
-                "config",
-                "remote.origin.partialclonefilter",
-                "blob:none",
-            ]),
+            args(&["config", "remote.origin.partialclonefilter", "blob:none"]),
             4096,
         )
         .await?;
         let (full, reference, folder) = match &wanted.place {
-            Place::Known { reference, folder } => match reference {
-                None => ("HEAD".to_owned(), None, folder.clone()),
-                Some(reference) => {
-                    let (full, _) = self.resolve(std::slice::from_ref(reference)).await?;
-                    (full, Some(reference.clone()), folder.clone())
+            Place::Known { reference, folder } => {
+                let named = match reference {
+                    Some(reference) => self.resolve(std::slice::from_ref(reference)).await?,
+                    None => Named {
+                        full: "HEAD".into(),
+                        parts: 0,
+                        // One question more, asked only where its answer can save the rest.
+                        object: match installed {
+                            Some(_) => self.asked(&["HEAD".into()]).await?.pop().map(|(_, at)| at),
+                            None => None,
+                        },
+                    },
+                };
+                if installed.is_some_and(|now| named.object.as_deref() == Some(now.commit)) {
+                    return Ok(None);
                 }
-            },
+                (named.full, reference.clone(), folder.clone())
+            }
             Place::Named(parts) => {
-                let (full, count) = self.resolve(parts).await?;
-                (full, Some(parts[..count].join("/")), parts[count..].join("/"))
+                let Named {
+                    full, parts: count, ..
+                } = self.resolve(parts).await?;
+                (
+                    full,
+                    Some(parts[..count].join("/")),
+                    parts[count..].join("/"),
+                )
             }
         };
         self.run(
@@ -375,6 +441,10 @@ impl Steps<'_> {
                 quoted(&folder)
             ));
         };
+        // Another commit, but none that touched this folder.
+        if installed.is_some_and(|now| now.commit == commit || now.tree == tree) {
+            return Ok(None);
+        }
         let listed = self
             .run(
                 args(&["ls-tree", "-r", "-z", "--full-tree", &tree]),
@@ -397,21 +467,24 @@ impl Steps<'_> {
             ));
         }
         let package = self.contents(&files).await?;
-        Ok(Fetched {
+        Ok(Some(Fetched {
             package,
             reference,
             folder,
             commit,
             tree,
-        })
+        }))
     }
 
-    /// The whole name of the branch, tag or commit that the first of `parts` name together, and how
-    /// many of them that takes.
-    async fn resolve(&self, parts: &[String]) -> Result<(String, usize), String> {
+    /// The branch, tag or commit that the first of `parts` name together.
+    async fn resolve(&self, parts: &[String]) -> Result<Named, String> {
         let first = &parts[0];
-        if matches!(first.len(), 40 | 64) && first.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Ok((first.clone(), 1));
+        if whole_commit(first) {
+            return Ok(Named {
+                full: first.clone(),
+                parts: 1,
+                object: Some(first.clone()),
+            });
         }
         let names: Vec<(String, usize)> = (1..=parts.len().min(BRANCH_PARTS))
             .rev()
@@ -423,18 +496,19 @@ impl Steps<'_> {
                 ]
             })
             .collect();
-        let mut ask = args(&["ls-remote", "--quiet", "origin"]);
-        ask.extend(names.iter().map(|(name, _)| OsString::from(name)));
-        let answer = self.run_within(ask, 256 * 1024, None, ASK).await?;
-        let answer = String::from_utf8_lossy(&answer);
-        let known: Vec<&str> = answer
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .map(|(_, name)| name.trim_end())
-            .collect();
+        let asked: Vec<String> = names.iter().map(|(name, _)| name.clone()).collect();
+        let mut known: std::collections::HashMap<String, String> =
+            self.asked(&asked).await?.into_iter().collect();
         names
             .into_iter()
-            .find(|(name, _)| known.contains(&name.as_str()))
+            .find_map(|(full, parts)| {
+                let object = known.remove(&full)?;
+                Some(Named {
+                    full,
+                    parts,
+                    object: Some(object),
+                })
+            })
             .ok_or_else(|| {
                 format!(
                     "This repository has no branch or tag called {}.",
@@ -443,22 +517,39 @@ impl Steps<'_> {
             })
     }
 
+    /// Which of these names the server knows, and what each stands for there.
+    async fn asked(&self, names: &[String]) -> Result<Vec<(String, String)>, String> {
+        let mut ask = args(&["ls-remote", "--quiet", "origin"]);
+        ask.extend(names.iter().map(OsString::from));
+        let answer = self.run_within(ask, 256 * 1024, None, ASK).await?;
+        Ok(String::from_utf8_lossy(&answer)
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(object, name)| (name.trim_end().to_owned(), object.trim().to_owned()))
+            .filter(|(name, _)| names.contains(name))
+            .collect())
+    }
+
     /// What `expression` names, or `None` when there is no such thing.
     async fn name(&self, expression: &str) -> Result<Option<String>, String> {
         let output = self
             .git
             .output_with(
                 self.dir,
-                args(&["rev-parse", "--verify", "--quiet", "--end-of-options", expression]),
+                args(&[
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    expression,
+                ]),
                 4096,
                 self.extra(None, ASK),
             )
             .await
             .map_err(|error| error.to_string())?;
         let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        let fine = matches!(name.len(), 40 | 64)
-            && name.bytes().all(|byte| byte.is_ascii_hexdigit());
-        Ok(fine.then_some(name))
+        Ok(whole_commit(&name).then_some(name))
     }
 
     /// Reads the files out of what was fetched, after asking the server for all of them at once.
@@ -501,8 +592,7 @@ impl Steps<'_> {
         let mut rest = bytes.as_slice();
         let mut package = Package::default();
         for file in files {
-            let (content, after) =
-                object(rest, &file.object).ok_or("Git's answer could not be read. Try again.")?;
+            let (content, after) = object(rest, &file.object).ok_or_else(unread)?;
             rest = after;
             package.add(
                 &file.path,
@@ -554,11 +644,20 @@ impl Steps<'_> {
     }
 }
 
+fn unread() -> String {
+    "Git's answer could not be read. Try again.".into()
+}
+
 fn too_large() -> String {
     format!(
         "Its files are more than {} MB together, or GitHub did not answer in time.",
         MAX_ALL / 1024 / 1024
     )
+}
+
+/// Whether `reference` is a commit itself, which never becomes another one.
+pub(crate) fn whole_commit(reference: &str) -> bool {
+    matches!(reference.len(), 40 | 64) && reference.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// Returns once the folder holds more than a fetch may.

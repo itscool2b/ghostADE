@@ -16,7 +16,9 @@ CREATE TABLE extensions (
   stopped      TEXT,
   added_at     INTEGER NOT NULL,
   updated_at   INTEGER NOT NULL,
-  last_used_at INTEGER
+  last_used_at INTEGER,
+  -- When its schedule last started it.
+  scheduled_at INTEGER
 );
 -- What its programs did: the newest hundred starts of each.
 CREATE TABLE extension_runs (

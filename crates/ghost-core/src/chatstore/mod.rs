@@ -36,6 +36,7 @@ pub(crate) mod composer;
 pub(crate) mod conversation;
 pub(crate) mod coordinator;
 mod export;
+pub(crate) mod extensions;
 pub(crate) mod files;
 pub(crate) mod folder_resolution;
 pub(crate) mod history;
@@ -164,6 +165,22 @@ impl ChatStore {
             writes,
             bytes,
             Request::ProjectEnv { command, reply },
+            answer,
+        )
+        .await
+    }
+
+    /// The extensions a person added, their log and their cards.
+    pub(crate) async fn extensions(
+        &self,
+        command: extensions::Command,
+    ) -> Result<extensions::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(
+            writes,
+            bytes,
+            Request::Extensions { command, reply },
             answer,
         )
         .await

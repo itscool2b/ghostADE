@@ -110,7 +110,9 @@ fn file(value: &Value) -> Result<ExtensionFile, String> {
                 .strip_prefix(">=")
                 .map(str::trim)
                 .filter(|oldest| numbers(oldest).is_some())
-                .ok_or("\"ghost\" has to say the oldest Ghost it works with, such as \">=0.32\".")?;
+                .ok_or(
+                    "\"ghost\" has to say the oldest Ghost it works with, such as \">=0.32\".",
+                )?;
             Some(oldest.to_owned())
         }
     };
@@ -156,11 +158,7 @@ fn file(value: &Value) -> Result<ExtensionFile, String> {
         id: id.to_owned(),
         name: line(top.text("name")?, "\"name\"", MAX_NAME)?,
         version: version.to_owned(),
-        description: line(
-            top.text("description")?,
-            "\"description\"",
-            MAX_DESCRIPTION,
-        )?,
+        description: line(top.text("description")?, "\"description\"", MAX_DESCRIPTION)?,
         author: line(top.text("author")?, "\"author\"", MAX_AUTHOR)?,
         homepage,
         ghost,
@@ -200,10 +198,17 @@ fn command(value: &Value, number: usize) -> Result<ExtensionCommand, String> {
             "{at}\"where\" has to say where it is shown: \"palette\", \"chat\" or both."
         ));
     }
+    let for_a_chat = places.contains(&ExtensionPlace::Chat);
     let output = match part.object.get("output") {
-        None => ExtensionOutput::Card,
+        None if for_a_chat => ExtensionOutput::Card,
+        None => ExtensionOutput::Log,
         Some(value) => match value.as_str() {
-            Some("card") => ExtensionOutput::Card,
+            Some("card") if for_a_chat => ExtensionOutput::Card,
+            Some("card") => {
+                return Err(format!(
+                    "{at}Only a command with \"chat\" in its \"where\" runs for a chat, so this one has nowhere to put a card. Use \"clipboard\" or \"log\"."
+                ));
+            }
             Some("clipboard") => ExtensionOutput::Clipboard,
             Some("log") => ExtensionOutput::Log,
             _ => {
@@ -323,7 +328,7 @@ fn rights(value: &Value) -> Result<ExtensionRights, String> {
     if rights.ship_unasked && !rights.ship {
         return Err("\"rights\": \"ship_unasked\" needs \"ship\" as well.".into());
     }
-    Ok(rights)
+    Ok(rights.whole())
 }
 
 /// One object of the file, whose fields are all known.
@@ -447,7 +452,9 @@ fn run(part: &Part) -> Result<Vec<String>, String> {
 /// a `/` in it.
 fn program_word(program: &str) -> Result<(), String> {
     if program.contains('\\') {
-        return Err("Write the path of the program with /, so that it works on every system.".into());
+        return Err(
+            "Write the path of the program with /, so that it works on every system.".into(),
+        );
     }
     if leads_out(program) {
         return Err(format!(
@@ -458,10 +465,7 @@ fn program_word(program: &str) -> Result<(), String> {
     if program.contains('/') {
         return match inside(program) {
             Some(_) => Ok(()),
-            None => Err(format!(
-                "\"{}\" is not the path of a file.",
-                shown(program)
-            )),
+            None => Err(format!("\"{}\" is not the path of a file.", shown(program))),
         };
     }
     let plain = !program.is_empty()
@@ -533,9 +537,9 @@ fn honest(program: &str, arguments: &[String]) -> Result<(), String> {
             let line = arguments.iter().any(|argument| {
                 argument == "--command"
                     || argument.starts_with("--command=")
-                    || argument.strip_prefix('-').is_some_and(|letters| {
-                        !letters.starts_with('-') && letters.contains('c')
-                    })
+                    || argument
+                        .strip_prefix('-')
+                        .is_some_and(|letters| !letters.starts_with('-') && letters.contains('c'))
             });
             if line || first.is_empty() {
                 return Err(shell_line());
@@ -618,10 +622,9 @@ pub(crate) fn reserved(name: &str) -> bool {
         stem.as_str(),
         "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
     ) || (stem.starts_with("com") || stem.starts_with("lpt"))
-        && stem
-            .chars()
-            .nth(3)
-            .is_some_and(|digit| digit.is_ascii_digit() || matches!(digit, '\u{b9}' | '\u{b2}' | '\u{b3}'))
+        && stem.chars().nth(3).is_some_and(|digit| {
+            digit.is_ascii_digit() || matches!(digit, '\u{b9}' | '\u{b2}' | '\u{b3}')
+        })
         && stem.chars().count() == 4
 }
 
@@ -708,6 +711,12 @@ fn numbers(text: &str) -> Option<[u32; 3]> {
         count += 1;
     }
     Some(read)
+}
+
+/// Every program the file starts, with its arguments.
+pub(crate) fn runs(file: &ExtensionFile) -> impl Iterator<Item = &Vec<String>> {
+    let commands = file.commands.iter().map(|command| &command.run);
+    commands.chain(file.events.iter().map(|event| &event.run))
 }
 
 /// Whether this Ghost is new enough for the file.

@@ -40,6 +40,7 @@ pub(crate) fn apply_to_manager(
     manager.set_terminal_tools(general.terminal);
     manager.set_factory_preferences(general.factory.clone());
     manager.set_coordination(general.coordinated_projects);
+    manager.set_extensions_on(general.extensions);
 }
 
 /// Initialize before publishing a runtime, so its first actor sees the saved profile policy.
