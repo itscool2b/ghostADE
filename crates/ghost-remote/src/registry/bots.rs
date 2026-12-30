@@ -133,7 +133,7 @@ fn narrower(before: &Bot, after: &Bot) -> bool {
 
 impl Registry {
     /// Where the open workspace's link `id` is in the file.
-    fn index_of(&self, id: &str) -> Option<usize> {
+    pub(super) fn index_of(&self, id: &str) -> Option<usize> {
         self.stored
             .bots
             .iter()
@@ -312,29 +312,6 @@ impl Registry {
         let extra = missed.len().saturating_sub(MAX_FOLLOWING);
         missed.drain(..extra);
         let _ = self.save();
-    }
-
-    /// What the open workspace's links missed while they were paused, for those that go on: each
-    /// link with its chats. It is told now, so it is not kept any longer.
-    pub fn take_missed(&mut self) -> Vec<(String, Vec<String>)> {
-        let going_on: Vec<String> = self
-            .bots()
-            .into_iter()
-            .filter(|bot| !bot.missed.is_empty())
-            .filter(|bot| matches!(self.standing(&bot.id), Standing::Open { .. }))
-            .map(|bot| bot.id.clone())
-            .collect();
-        let taken: Vec<(String, Vec<String>)> = self
-            .stored
-            .bots
-            .iter_mut()
-            .filter(|bot| going_on.contains(&bot.id))
-            .map(|bot| (bot.id.clone(), std::mem::take(&mut bot.missed)))
-            .collect();
-        if !taken.is_empty() {
-            let _ = self.save();
-        }
-        taken
     }
 
     /// The open workspace's links whose chats are still to be held to what the link may do now.
@@ -592,9 +569,9 @@ mod tests {
         // What it missed while the bot was paused waits for the bot, not for itself.
         registry.miss(&automation, "c1");
         registry.set_paused(Some(&id), true).unwrap();
-        assert!(registry.take_missed().is_empty());
+        assert!(registry.missed().is_empty());
         registry.set_paused(Some(&id), false).unwrap();
-        assert_eq!(registry.take_missed().len(), 1);
+        assert_eq!(registry.missed().len(), 1);
         // It goes with the bot; the person's own stays.
         let own = Hook {
             project: "p1".into(),
@@ -690,13 +667,15 @@ mod tests {
         for chat in ["c1", "c2", "c1", "c1"] {
             registry.miss(&id, chat);
         }
-        assert!(registry.take_missed().is_empty());
+        assert!(registry.missed().is_empty());
         registry.set_paused(Some(&id), false).unwrap();
+        let missed = registry.missed();
         assert_eq!(
-            registry.take_missed(),
+            missed,
             [(id.clone(), vec!["c2".to_owned(), "c1".to_owned()])]
         );
-        assert!(registry.take_missed().is_empty());
+        registry.told_missed(&id, &missed[0].1);
+        assert!(registry.missed().is_empty());
         for n in 0..MAX_FOLLOWING + 5 {
             registry.miss(&id, &format!("m{n}"));
         }

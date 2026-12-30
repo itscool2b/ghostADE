@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::crypto::{self, KEY_BYTES};
 
 mod bots;
+mod signals;
 pub use bots::{BotRights, Changed, Day, Standing};
+pub use signals::{Listener, Way};
 
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BOTS: usize = 16;
@@ -341,6 +343,13 @@ pub struct PrSeen {
     pub checks: String,
     /// How many reviews and comments it had.
     pub notes: usize,
+    /// How often it was news.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub times: u32,
+}
+
+fn is_zero(times: &u32) -> bool {
+    *times == 0
 }
 
 /// How long after a task starts its pull request is watched.
@@ -798,14 +807,14 @@ impl Registry {
     }
 
     /// The tasks whose pull request is watched: the open workspace's, younger than a week,
-    /// with a branch, started by a link that has a call-back or by a device whose notifications
-    /// tell it of its tasks, and not merged or closed. Each with what was last seen of it. A
-    /// paused link's wait: what changed meanwhile is news when it goes on.
+    /// with a branch, started by a bot or by a device whose notifications tell it of its tasks,
+    /// and not merged or closed. Each with what was last seen of it. A paused link's wait: what
+    /// changed meanwhile is news when it goes on.
     pub fn watched_tasks(&self, now: i64) -> Vec<(Task, Option<PrSeen>)> {
         let links: Vec<&Bot> = self
             .bots()
             .into_iter()
-            .filter(|bot| bot.callback.is_some() && !bot.paused && !expired(bot, now))
+            .filter(|bot| bot.hook.is_none() && !bot.paused && !expired(bot, now))
             .collect();
         let phones: Vec<&Device> = self
             .devices()
@@ -947,15 +956,6 @@ impl Registry {
             hook.last_error = Some(why.chars().take(300).collect());
         }
         let _ = self.save();
-    }
-
-    /// A link's name and call-back, when it has one.
-    pub fn callback_of(&self, bot: &str) -> Option<(String, crate::callback::Callback)> {
-        self.stored
-            .bots
-            .iter()
-            .find(|link| link.id == bot)
-            .and_then(|link| Some((link.name.clone(), link.callback.clone()?)))
     }
 
     /// Whether the person asked to keep the computer awake for remote access.
@@ -1537,38 +1537,6 @@ impl Registry {
         let extra = bot.following.len().saturating_sub(MAX_FOLLOWING);
         bot.following.drain(..extra);
         let _ = self.save();
-    }
-
-    /// The open workspace's bot links that are told about `chat`: each one's id, name, where,
-    /// and what it may do (the message says whether its bot may approve what is asked).
-    pub fn told_of(
-        &self,
-        chat: &str,
-    ) -> Vec<(
-        String,
-        String,
-        crate::callback::Callback,
-        crate::bot::Rights,
-    )> {
-        self.bots()
-            .into_iter()
-            .filter(|bot| bot.following.iter().any(|followed| followed == chat))
-            .filter_map(|bot| {
-                bot.callback.clone().map(|callback| {
-                    (
-                        bot.id.clone(),
-                        bot.name.clone(),
-                        callback,
-                        crate::bot::Rights::of(bot),
-                    )
-                })
-            })
-            .collect()
-    }
-
-    /// Whether any link of the open workspace is told anything.
-    pub fn any_callback(&self) -> bool {
-        self.bots().iter().any(|bot| bot.callback.is_some())
     }
 
     /// Keeps a task a bot link or a device of the open workspace started.
@@ -2928,17 +2896,21 @@ mod tests {
             (registry.bots()[0].calls, registry.bots()[0].failed),
             (2, 1)
         );
-        // A link is told only about chats it acted on, and only once it names where.
+        // A link is told only about chats it acted on, and sent it only once it names where.
         let place = crate::callback::Callback {
             kind: crate::callback::CallbackKind::Webhook,
             url: "https://example.com/hook".into(),
             channel: None,
             to: None,
         };
+        let hears = |registry: &Registry, chat: &str| -> Vec<(String, bool)> {
+            let listeners = registry.listeners(9);
+            let its = listeners.iter().filter(|link| link.follows(chat));
+            its.map(|link| (link.id.clone(), link.reached())).collect()
+        };
         registry.follow(&bot.id, "c1");
         registry.follow("another", "c1");
-        assert!(registry.told_of("c1").is_empty(), "no address yet");
-        assert!(!registry.any_callback());
+        assert_eq!(hears(&registry, "c1"), [(bot.id.clone(), false)]);
         assert!(matches!(
             registry.set_bot_callback("another", Some(place.clone())),
             Ok(false)
@@ -2947,27 +2919,20 @@ mod tests {
             registry.set_bot_callback(&bot.id, Some(place.clone())),
             Ok(true)
         ));
-        assert!(registry.any_callback());
-        assert_eq!(
-            registry.told_of("c1"),
-            [(
-                bot.id.clone(),
-                "Bot".to_owned(),
-                place,
-                crate::bot::Rights::CHATS
-            )]
-        );
-        assert!(registry.told_of("c2").is_empty(), "a chat it never touched");
+        assert_eq!(hears(&registry, "c1"), [(bot.id.clone(), true)]);
+        let way = registry.listener(&bot.id, 9).and_then(|link| link.way);
+        assert_eq!(way.map(|way| way.callback), Some(place));
+        assert!(hears(&registry, "c2").is_empty(), "a chat it never touched");
         for n in 0..MAX_FOLLOWING + 5 {
             registry.follow(&bot.id, &format!("x{n}"));
         }
         assert_eq!(registry.bots()[0].following.len(), MAX_FOLLOWING);
         assert!(
-            registry.told_of("c1").is_empty(),
+            hears(&registry, "c1").is_empty(),
             "the oldest are forgotten"
         );
         assert!(matches!(registry.set_bot_callback(&bot.id, None), Ok(true)));
-        assert!(!registry.any_callback());
+        assert_eq!(hears(&registry, "x9"), [(bot.id.clone(), false)]);
         for _ in 1..MAX_BOTS {
             registry
                 .add_bot("Grok", crate::bot::Rights::FULL, 7)

@@ -170,6 +170,16 @@ pub struct RemoteBot {
     /// Who signed in, for a link made with the card.
     #[serde(default)]
     pub client: Option<RemoteBotClient>,
+    /// What it hears by itself.
+    #[serde(default)]
+    pub hears: RemoteBotHears,
+}
+
+/// What a bot hears by itself, and how (docs/remote-sessions.md, "What a bot hears by itself").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotHears {
+    /// How much waits for it: it hears of it once it can be reached, or when it looks.
+    pub waiting: u32,
 }
 
 /// Who asked to be linked, as the sign-in saw it. A name is what the program calls itself; only a

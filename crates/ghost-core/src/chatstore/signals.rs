@@ -49,21 +49,21 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
             }
             for known in &knows {
                 conn.prepare_cached(
-                    "INSERT INTO bot_knows (bot, chat_id, seq, seen_at) \
+                    "INSERT INTO bot_knows (bot, chat_id, seq, seen) \
                      SELECT ?1, id, ?3, ?4 FROM chats WHERE id=?2 AND deleted=0 \
                      ON CONFLICT (bot, chat_id) DO UPDATE \
-                     SET seq=MAX(seq, excluded.seq), seen_at=excluded.seen_at",
+                     SET seq=MAX(seq, excluded.seq), seen=MAX(seen, excluded.seen)",
                 )?
-                .execute(params![known.bot, known.chat, known.seq, known.seen_at])?;
+                .execute(params![known.bot, known.chat, known.seq, known.seen])?;
             }
             Ok(Reply::Signals(new))
         }
         Command::Begin { knows } => {
             conn.prepare_cached(
-                "INSERT OR REPLACE INTO bot_knows (bot, chat_id, seq, seen_at) \
+                "INSERT OR REPLACE INTO bot_knows (bot, chat_id, seq, seen) \
                  SELECT ?1, id, ?3, ?4 FROM chats WHERE id=?2 AND deleted=0",
             )?
-            .execute(params![knows.bot, knows.chat, knows.seq, knows.seen_at])?;
+            .execute(params![knows.bot, knows.chat, knows.seq, knows.seen])?;
             Ok(Reply::Done)
         }
         Command::Waiting { bot } => {
@@ -118,7 +118,7 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
         }
         Command::Known { bot } => {
             let mut known = conn.prepare_cached(
-                "SELECT bot, chat_id, seq, seen_at FROM bot_knows WHERE bot=?1 ORDER BY chat_id",
+                "SELECT bot, chat_id, seq, seen FROM bot_knows WHERE bot=?1 ORDER BY chat_id",
             )?;
             known
                 .query_map([&bot], |row| {
@@ -126,11 +126,23 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
                         bot: row.get(0)?,
                         chat: row.get(1)?,
                         seq: row.get(2)?,
-                        seen_at: row.get(3)?,
+                        seen: row.get(3)?,
                     })
                 })?
                 .collect::<rusqlite::Result<_>>()
                 .map(Reply::Known)
+        }
+        Command::Unseen { bot } => {
+            // The newest row of a chat is one step through the index its rows are numbered by.
+            let mut unseen = conn.prepare_cached(
+                "SELECT chat_id FROM bot_knows WHERE bot=?1 AND seen < COALESCE( \
+                     (SELECT MAX(seq) FROM events WHERE events.chat_id=bot_knows.chat_id), -1) \
+                 ORDER BY chat_id",
+            )?;
+            unseen
+                .query_map([&bot], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()
+                .map(Reply::Chats)
         }
         Command::Count { chat, mark } => conn
             .prepare_cached(
@@ -162,7 +174,7 @@ pub(crate) fn execute(conn: &Connection, command: Command) -> rusqlite::Result<R
     }
 }
 
-/// One signal, unless its link has its mark already.
+/// One signal, unless its link has its mark already or knows the row it is about.
 fn put(conn: &Connection, one: &NewSignal) -> rusqlite::Result<Option<Signal>> {
     let counts = (!one.counts.is_empty())
         .then(|| serde_json::to_string::<BTreeMap<String, u32>>(&one.counts))
@@ -171,7 +183,9 @@ fn put(conn: &Connection, one: &NewSignal) -> rusqlite::Result<Option<Signal>> {
     let written = conn
         .prepare_cached(
             "INSERT INTO bot_signals (bot, mark, event, at, chat_id, seq, title, words, line, counts, next_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) ON CONFLICT (bot, mark) DO NOTHING",
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 \
+             WHERE NOT EXISTS (SELECT 1 FROM bot_knows WHERE bot=?1 AND chat_id=?5 AND seq>=?6) \
+             ON CONFLICT (bot, mark) DO NOTHING",
         )?
         .execute(params![
             one.bot,

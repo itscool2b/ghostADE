@@ -18,6 +18,7 @@ pub mod push;
 pub mod registry;
 pub mod relay;
 pub mod render;
+pub mod signals;
 pub mod wire;
 
 pub use backend::{
@@ -26,7 +27,8 @@ pub use backend::{
     PrNote, PreparedImage, PullRequest, Statuses, TaskChat,
 };
 pub use books::Books;
-pub use callback::{Callback, CallbackEvent, CallbackKind, Delivery};
+pub use callback::{Callback, CallbackEvent, CallbackKind, Delivery, Part, Sent};
 pub use host::{Config, Service};
 pub use registry::RegistryError;
+pub use signals::Postbox;
 pub use wire::{Look, Overview, RemoteAgent, THEME};

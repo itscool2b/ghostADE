@@ -61,13 +61,13 @@ CREATE TABLE bot_signals (
 );
 CREATE INDEX bot_signals_waiting ON bot_signals(bot, id) WHERE taken_at IS NULL;
 CREATE INDEX bot_signals_chat ON bot_signals(chat_id);
--- Up to which row of a chat's history a link knows how the chat stands. seen_at: the chat's own
--- last change when it was looked at.
+-- Up to which row of a chat's history a link knows how the chat stands. seen: the chat's newest row
+-- when it was looked at.
 CREATE TABLE bot_knows (
   bot     TEXT NOT NULL,
   chat_id TEXT NOT NULL REFERENCES chats(id),
   seq     INTEGER NOT NULL,
-  seen_at INTEGER NOT NULL,
+  seen    INTEGER NOT NULL,
   PRIMARY KEY (bot, chat_id)
 );
 CREATE INDEX bot_knows_chat ON bot_knows(chat_id);

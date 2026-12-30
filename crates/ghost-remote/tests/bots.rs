@@ -28,8 +28,8 @@ use ghost_protocol::{
 use ghost_remote::{
     Action, Asked, Backend, BackendError, Books, BoxFuture, BranchChanges, Callback, CallbackEvent,
     CallbackKind, ChatFacts, ChatOptions, Choice, Config, Delivery, Diff, Frames, ImagePreview,
-    LocalDay, Outcome, Overview, PersonCard, Picture, PictureOf, PrChecks, PullRequest,
-    RemoteAgent, Service, Statuses, TaskChat,
+    LocalDay, Outcome, Overview, PersonCard, Picture, PictureOf, Postbox, PrChecks, PullRequest,
+    RemoteAgent, Sent, Service, Statuses, TaskChat,
     books::{Act as Noted, FirstAnswer, Known, Numbered},
     bot::{
         self, Rights,
@@ -38,6 +38,7 @@ use ghost_remote::{
     },
     crypto,
     registry::BotRights,
+    signals::InMemory,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -309,6 +310,8 @@ struct App {
     held: Mutex<Option<Arc<Held>>>,
     numbered: AtomicUsize,
     ledger: Arc<Ledger>,
+    /// What waits for the links, which outlives a service as a database does.
+    boxes: Arc<InMemory>,
 }
 
 fn gone(what: &str) -> BackendError {
@@ -331,6 +334,7 @@ impl App {
             held: Mutex::default(),
             numbered: AtomicUsize::new(0),
             ledger: Arc::default(),
+            boxes: Arc::default(),
         })
     }
 
@@ -343,6 +347,14 @@ impl App {
 
     fn reached(&self) -> Vec<String> {
         lock(&self.reached).clone()
+    }
+
+    /// Every step but reading a chat's history, which the service does by itself to know what a bot
+    /// has to hear.
+    fn reached_but_looks(&self) -> Vec<String> {
+        let mut reached = self.reached();
+        reached.retain(|step| !step.starts_with("history "));
+        reached
     }
 
     /// The steps that changed something.
@@ -754,6 +766,10 @@ impl Backend for App {
 
     fn books(&self) -> Option<Arc<dyn Books>> {
         Some(self.ledger.clone())
+    }
+
+    fn postbox(&self) -> Result<Option<Arc<dyn Postbox>>, BackendError> {
+        Ok(Some(self.boxes.clone()))
     }
 
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
@@ -1228,12 +1244,27 @@ impl Books for Ledger {
 
 // The rig
 
+/// The address bots are woken at: what it was sent, and how it takes it.
+#[derive(Default)]
+struct Address {
+    sent: Mutex<Vec<Delivery>>,
+    /// How it answers from now on: nothing here, and it takes everything.
+    says: Mutex<Option<Sent>>,
+}
+
+impl Address {
+    fn took(&self, delivery: Delivery) -> Sent {
+        lock(&self.sent).push(delivery);
+        lock(&self.says).clone().unwrap_or_else(Sent::delivered)
+    }
+}
+
 struct Rig {
     folder: tempfile::TempDir,
     listener: TcpListener,
     service: Service,
     app: Arc<App>,
-    told: Arc<Mutex<Vec<Delivery>>>,
+    told: Arc<Address>,
     door: (u16, [u8; 32]),
 }
 
@@ -1262,7 +1293,7 @@ impl Rig {
     /// The service on what `folder` keeps, before `app`.
     async fn on(folder: tempfile::TempDir, app: Arc<App>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("listen");
-        let told = Arc::new(Mutex::new(Vec::new()));
+        let told = Arc::new(Address::default());
         let telling = told.clone();
         let service = Service::start(
             Config {
@@ -1276,7 +1307,10 @@ impl Rig {
                 profile: "local".into(),
                 backend: app.clone(),
                 changed: Arc::new(|| {}),
-                deliver: Arc::new(move |delivery| lock(&telling).push(delivery)),
+                deliver: Arc::new(move |delivery| {
+                    let sent = telling.took(delivery);
+                    Box::pin(async move { sent })
+                }),
             },
             &tokio::runtime::Handle::current(),
         )
@@ -1362,7 +1396,7 @@ impl Rig {
 
     /// What was told to anybody so far, as event, chat and words.
     fn told(&self) -> Vec<(CallbackEvent, String, String)> {
-        lock(&self.told)
+        lock(&self.told.sent)
             .iter()
             .map(|told| (told.event, told.chat_id.clone(), told.text.clone()))
             .collect()
@@ -1801,7 +1835,8 @@ async fn every_call_goes_through_exactly_when_its_rights_are_on() {
             }
             // What the table refuses reaches nothing at all.
             if !bot::allowed(kind.tool, rights) {
-                assert_eq!(rig.app.reached(), Vec::<String>::new(), "{index}: {what}");
+                let reached = rig.app.reached_but_looks();
+                assert_eq!(reached, Vec::<String>::new(), "{index}: {what}");
             }
         }
     }

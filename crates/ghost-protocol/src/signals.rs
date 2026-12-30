@@ -68,8 +68,8 @@ pub struct Knows {
     pub bot: String,
     pub chat: String,
     pub seq: i64,
-    /// The chat's own last change when it was looked at. The same again: nothing to look at.
-    pub seen_at: Millis,
+    /// The chat's newest row when it was looked at. Nothing after it: nothing to look at.
+    pub seen: i64,
 }
 
 /// What becomes of a signal that waits.
@@ -91,16 +91,21 @@ pub enum SignalChange {
 /// What the store of the boxes is asked. Each happens whole or not at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Puts signals in, each once: one whose mark its link has already is left out. What links know
-    /// of chats goes with it, and only ever grows. Answers what was new.
+    /// Puts signals in, each once: one whose mark its link has already is left out, and so is one
+    /// about a row its link knows. What links know of chats goes with it, after it, and only ever
+    /// grows. Answers what was new.
     Put {
         signals: Vec<NewSignal>,
         knows: Vec<Knows>,
     },
     /// What a link knows from here on, whatever it knew: it begins to follow a chat.
-    Begin { knows: Knows },
+    Begin {
+        knows: Knows,
+    },
     /// What the link has not taken, oldest first.
-    Waiting { bot: String },
+    Waiting {
+        bot: String,
+    },
     /// The first `most` signals of the link after number `after`, taken or not.
     Since {
         bot: String,
@@ -113,14 +118,31 @@ pub enum Command {
         changes: Vec<SignalChange>,
     },
     /// Puts `one` in the place of the link's signals `ids`.
-    Fold { ids: Vec<i64>, one: NewSignal },
+    Fold {
+        ids: Vec<i64>,
+        one: NewSignal,
+    },
     /// How far the link knows its chats.
-    Known { bot: String },
+    Known {
+        bot: String,
+    },
+    /// Of the chats the link knows, those with rows after the last they were looked at with.
+    Unseen {
+        bot: String,
+    },
     /// How many signals there are about a chat whose marks begin with `mark`, of any link.
-    Count { chat: String, mark: String },
-    Forget { bot: String },
+    Count {
+        chat: String,
+        mark: String,
+    },
+    Forget {
+        bot: String,
+    },
     /// Everything of links other than `bots` goes, and what was taken before `before`.
-    Tidy { bots: Vec<String>, before: i64 },
+    Tidy {
+        bots: Vec<String>,
+        before: i64,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -128,6 +150,7 @@ pub enum Reply {
     Done,
     Signals(Vec<Signal>),
     Known(Vec<Knows>),
+    Chats(Vec<String>),
     Count(u32),
 }
 
@@ -136,7 +159,11 @@ impl Command {
     pub fn read_only(&self) -> bool {
         matches!(
             self,
-            Self::Waiting { .. } | Self::Since { .. } | Self::Known { .. } | Self::Count { .. }
+            Self::Waiting { .. }
+                | Self::Since { .. }
+                | Self::Known { .. }
+                | Self::Unseen { .. }
+                | Self::Count { .. }
         )
     }
 
