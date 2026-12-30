@@ -261,7 +261,15 @@ async fn run_tool(
             )))
         }
         "inbox" => {
-            arguments::<Nothing>(args)?;
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Inbox {
+                events: Option<super::Poll>,
+            }
+            let input: Inbox = arguments(args)?;
+            if let Some(page) = input.events {
+                return Ok(later.poll(page).await?);
+            }
             inbox(backend, later).await
         }
         "projects" => {

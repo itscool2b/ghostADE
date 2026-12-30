@@ -1010,6 +1010,16 @@ impl bot::Later for LinkLater {
         ))
     }
 
+    fn poll(&self, page: bot::Poll) -> BoxFuture<'_, Result<bot::Answer, BackendError>> {
+        Box::pin(signals::poll(
+            &self.shared,
+            &self.scope,
+            &self.bot,
+            &self.link,
+            page,
+        ))
+    }
+
     fn woken(&self) -> bool {
         signals::woken(&self.shared, &self.bot)
     }
@@ -2526,7 +2536,7 @@ async fn linked_call(
     if let Some(ticket) = ticket {
         ticket.over(&answer, link.acted(), now());
     }
-    attending.answered(&link, std::mem::take(&mut answer.heard));
+    attending.answered(&link, std::mem::take(&mut answer.heard).into_vec());
     (answer, Some(attending))
 }
 

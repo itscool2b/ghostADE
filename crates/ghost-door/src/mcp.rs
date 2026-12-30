@@ -66,10 +66,14 @@ pub fn answer(
         return error(-32602, "Missing client capabilities");
     }
     let method = message["method"].as_str().unwrap_or_default();
+    let mut extensions = json!({"io.modelcontextprotocol/skills":{}});
+    if level.version >= 7 {
+        extensions["io.modelcontextprotocol/events"] = json!({});
+    }
     let mut result = match method {
         "server/discover" => json!({
             "supportedVersions":VERSIONS,
-            "capabilities":{"tools":{},"resources":{},"extensions":{"io.modelcontextprotocol/skills":{}}},
+            "capabilities":{"tools":{},"resources":{},"extensions":extensions},
             "instructions":instructions,
         }),
         "tools/list" => json!({"tools":listed_for(level,ship)}),
@@ -90,6 +94,51 @@ pub fn answer(
             }
             call(name, args)
         }
+        "events/list" if level.version >= 7 => json!({"events":[{
+            "name":"activity","description":"Updates about work followed by this link.",
+            "delivery":["poll"],
+            "inputSchema":{"type":"object","properties":{},"additionalProperties":false},
+            "payloadSchema":{"type":"object","properties":{
+                "kind":{"type":"string"},"chat":{"type":["string","null"]},
+                "summary":{"type":"string"},"url":{"type":["string","null"]}
+            }}
+        }]}),
+        "events/poll" if level.version >= 7 => {
+            if params["name"] != "activity"
+                || params
+                    .get("arguments")
+                    .is_some_and(|args| args != &json!({}))
+                || (!params["cursor"].is_null()
+                    && !params["cursor"]
+                        .as_str()
+                        .is_some_and(|s| s.parse::<u64>().is_ok()))
+                || params
+                    .get("maxEvents")
+                    .is_some_and(|n| n.as_u64().is_none_or(|n| n == 0))
+                || params.get("maxAgeMs").is_some_and(|n| n.as_u64().is_none())
+            {
+                return error(-32602, "Invalid poll parameters");
+            }
+            let output = call(
+                "inbox",
+                json!({"events":{
+                    "cursor":params["cursor"],"maxEvents":params["maxEvents"],"maxAgeMs":params["maxAgeMs"]
+                }}),
+            );
+            let text = output["content"][0]["text"]
+                .as_str()
+                .unwrap_or("Ghost could not read activity.");
+            if output["isError"] == true {
+                return error(-32603, text);
+            }
+            let Some(page) = serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(|p| p["events"].is_array() && p["cursor"].is_string())
+            else {
+                return error(-32603, "Ghost could not read activity.");
+            };
+            page
+        }
         "resources/list" => {
             json!({"resources":[{"uri":URI,"name":"Ghost","mimeType":"text/markdown"}]})
         }
@@ -102,7 +151,7 @@ pub fn answer(
         "resources/read" | "skills/get" => return error(-32602, "Unknown resource"),
         _ => return error(-32601, "Method not found"),
     };
-    if method != "tools/call" {
+    if !matches!(method, "tools/call" | "events/poll") {
         result["cacheScope"] = json!("private");
         result["ttlMs"] = json!(0);
     }
