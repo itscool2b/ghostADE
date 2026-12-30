@@ -961,6 +961,7 @@ fn options(access: &str) -> ChatOptions {
         values.iter().map(choice).collect()
     };
     ChatOptions {
+        speed: None,
         models: choices(&["small", "large"]),
         model: Some("small".into()),
         thinking: vec![],

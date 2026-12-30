@@ -226,6 +226,8 @@ async fn a_bots_task_goes_to_one_only_where_there_is_no_project() {
         ),
         "{projects}"
     );
+    let mut task = task;
+    task["once"] = json!("no-project");
     let started = said("task", task).await;
     assert!(
         started.contains(

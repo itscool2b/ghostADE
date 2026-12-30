@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { built } from "./built.mjs";
 
+const IN_MEMORY = { unsafeEphemeralDurableObjects: true };
 const ORIGIN = "https://auracode.test";
 /** The address the site had before: its remote page is still let in. */
 const FORMER = "https://former.test";
@@ -248,8 +249,8 @@ test("reports health and hides everything else", async () => {
   assert.deepEqual(await health.json(), {
     ok: true,
     protocol: 1,
-    tools: 9,
-    full_tools: 14,
+    tools: 12,
+    full_tools: 17,
     second_tools: 7,
     second_full_tools: 11,
     first_tools: 8,

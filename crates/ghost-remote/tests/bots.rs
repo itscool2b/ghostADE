@@ -685,6 +685,28 @@ impl Backend for App {
         })
     }
 
+    fn bot_control<'a>(
+        &'a self,
+        chat: &'a str,
+        op: ghost_remote::bot::control::Operation,
+        sender: Option<&'a ghost_protocol::PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            assert!(sender.is_some());
+            self.step(format!("control {chat}")).await;
+            self.room(chat, |_| format!("{op:?}"))
+        })
+    }
+    fn find_code<'a>(
+        &'a self,
+        project: &'a str,
+        _query: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            self.step(format!("search {project}")).await;
+            Ok("A matching line".into())
+        })
+    }
     fn send_from<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1079,6 +1101,7 @@ impl Backend for App {
                         }]
                     };
                     Outcome::Options(ChatOptions {
+                        speed: None,
                         models: one("opus"),
                         model: Some("opus".into()),
                         thinking: one("high"),
@@ -1608,6 +1631,13 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
         ("chats", json!({}), anything),
         ("chats", json!({ "query": "login", "page": 1 }), anything),
         ("projects", json!({}), anything),
+        ("find", json!({"project":project,"query":"login"}), anything),
+        ("queue", json!({"chat":chat}), chats),
+        (
+            "ask",
+            json!({"chat":chat,"question":"What did the last message say?"}),
+            chats,
+        ),
         ("read", json!({ "chat": chat }), anything),
         (
             "read",
