@@ -33,6 +33,7 @@ pub(crate) mod background;
 pub(crate) mod blobs;
 pub(crate) mod compact;
 pub(crate) mod composer;
+pub(crate) mod computers;
 pub(crate) mod conversation;
 pub(crate) mod coordinator;
 mod export;
@@ -167,6 +168,17 @@ impl ChatStore {
             answer,
         )
         .await
+    }
+
+    /// Other computers running Ghost that this one can open.
+    pub(crate) async fn computers(
+        &self,
+        command: computers::Command,
+    ) -> Result<computers::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Computers { command, reply }, answer)
+            .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.

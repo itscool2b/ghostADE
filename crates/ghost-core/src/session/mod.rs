@@ -23,6 +23,7 @@ mod changes;
 mod cloning;
 mod closing;
 mod composer;
+mod computers;
 mod config_library;
 mod conversation;
 mod coordinator;
@@ -60,6 +61,7 @@ mod worktree_run;
 mod worktree_setup;
 
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
+pub use computers::{MAX_COMPUTERS, SavedComputer, computer_name};
 pub use config_library::LibraryRoots;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
