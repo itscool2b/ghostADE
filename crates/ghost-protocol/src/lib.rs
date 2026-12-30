@@ -1057,6 +1057,8 @@ pub enum HoldCause {
     WorkspaceRemoved,
     /// The agent reached its usage limit. Another account, or the reset, continues the chat.
     UsageLimit,
+    /// A linked bot held what waits.
+    Bot,
 }
 
 /// Where a chat's agent is in its life.

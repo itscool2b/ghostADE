@@ -22,6 +22,8 @@ public enum HoldCause: String, LenientEnum {
     case workspaceRemoved = "workspace_removed"
     /// The agent reached its usage limit.
     case usageLimit = "usage_limit"
+    /// A linked bot held what waits.
+    case bot
     public static let fallback = HoldCause.error
 }
 
@@ -138,6 +140,7 @@ private func heldText(_ after: HoldCause, _ agent: String) -> String {
     case .signIn: "Held until you sign in to \(agent)"
     case .workspaceRemoved: "Held while this project or folder is removed"
     case .usageLimit: "Held at \(agent)'s usage limit"
+    case .bot: "Held by a bot"
     }
 }
 

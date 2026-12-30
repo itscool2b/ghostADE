@@ -5,6 +5,7 @@ mod branch_diff;
 mod commit;
 mod create;
 mod git;
+mod grep;
 mod identity;
 mod initialize;
 mod inspect;
@@ -18,6 +19,7 @@ mod publication;
 mod pull_request;
 
 pub use branch_diff::{BranchChanges, BranchDiff, BranchFile};
+pub use grep::{CodeLine, CodeLines};
 pub use pull_request::{Checks, Note, PullRequestView};
 mod publish;
 mod records;

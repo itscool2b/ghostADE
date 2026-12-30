@@ -14,6 +14,7 @@
 mod activity;
 mod actor;
 pub use actor::TerminalOpened;
+pub(crate) use composer::restricted;
 pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
@@ -65,6 +66,7 @@ pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
+pub use search::{ProjectLine, ProjectLines};
 pub use stopping::{StopReport, StopScope, still_stopping};
 pub use worktree_setup::WorktreeSetupLaunch;
 

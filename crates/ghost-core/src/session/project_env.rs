@@ -480,6 +480,35 @@ impl SessionManager {
         }
     }
 
+    /// A project's variables as they are now, for what reads its files or runs its commands without
+    /// a chat.
+    pub(super) async fn project_command_env(
+        &self,
+        project_id: &str,
+    ) -> Result<ChatEnv, SessionError> {
+        let project = Some(project_id.to_owned());
+        let Some(keys) = self.shared().project_env() else {
+            return Ok(ChatEnv::new(project, Vec::new()));
+        };
+        let sealed = match self
+            .deps()
+            .store
+            .project_env(Command::List(project_id.to_owned()))
+            .await
+            .map_err(|error| storage_error(&error))?
+        {
+            Reply::Vars(vars) => vars.unwrap_or_default(),
+            _ => return Err(unexpected()),
+        };
+        if sealed.is_empty() {
+            return Ok(ChatEnv::new(project, Vec::new()));
+        }
+        let vars = open(keys, project_id.to_owned(), sealed)
+            .await
+            .map_err(env_error)?;
+        Ok(ChatEnv::new(project, vars))
+    }
+
     /// A chat's variables for one command of the agent terminal: read at each command, so it
     /// always has the current values.
     pub async fn chat_command_env(&self, chat_id: &str) -> Result<ChatEnv, SessionError> {

@@ -8,8 +8,8 @@ use ghost_drivers::testing::ScriptHandle;
 use ghost_protocol::composer::{ComposerInput, SteeringState};
 use ghost_protocol::session::ChatAttach;
 use ghost_protocol::{
-    AutoAnswer, AutonomyState, PermissionDecision, PermissionRequest, PromptPart, PromptSender,
-    ResolvedBy,
+    AutoAnswer, AutonomyState, HoldCause, PermissionDecision, PermissionRequest, PromptPart,
+    PromptSender, QueueWait, ResolvedBy,
 };
 use serde_json::json;
 
@@ -313,6 +313,41 @@ async fn stopping_a_bot_leaves_the_persons_turn_alone() {
     assert_eq!(interrupts(&handle), 0);
     end(&handle, &turn, StopReason::EndTurn);
     status(&rig, &chat, SessionStatus::Ready).await;
+    rig.manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+/// What waits is held as one, whoever sent it, and stays when the turn ends by itself.
+#[tokio::test]
+async fn a_held_queue_waits_until_somebody_sends_it_on() {
+    let (rig, handle) = one();
+    let chat = chat(&rig).await;
+    assert!(rig.manager.queue(&chat).await.unwrap().is_empty());
+    // Nothing waits, so nothing is held, and the next message goes at once.
+    assert!(rig.manager.hold_queue(&chat).await.unwrap().is_empty());
+    rig.manager.send(&chat, "First".into()).await.unwrap();
+    let (turn, _) = sent(&handle).await;
+    rig.manager.send(&chat, "Mine".into()).await.unwrap();
+    rig.manager
+        .send_by(&chat, "The bot's".into(), grok())
+        .await
+        .unwrap();
+    let read = rig.manager.queue(&chat).await.unwrap();
+    let texts: Vec<_> = read.iter().map(|row| (&*row.preview, row.held)).collect();
+    assert_eq!(texts, [("Mine", false), ("The bot's", false)]);
+    let held = rig.manager.hold_queue(&chat).await.unwrap();
+    assert!(held.iter().all(|row| row.held), "{held:?}");
+    end(&handle, &turn, StopReason::EndTurn);
+    status(&rig, &chat, SessionStatus::Ready).await;
+    assert_eq!(rig.manager.queue(&chat).await.unwrap(), held);
+    assert_eq!(
+        look(&rig, &chat).await.snapshot.session.queue_wait,
+        Some(QueueWait::Held {
+            after: HoldCause::Bot
+        }),
+        "the chat says who held it"
+    );
+    rig.manager.resume_queue(&chat).await.unwrap();
+    assert_eq!(sent(&handle).await.1, "Mine");
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
 

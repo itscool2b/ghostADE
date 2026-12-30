@@ -629,7 +629,9 @@ impl SessionManager {
     }
 }
 
-pub(super) fn restricted(path: &Path) -> bool {
+/// Files that hold keys and sign-ins: they are not attached, not shown, and no search reads them
+/// out.
+pub(crate) fn restricted(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         matches!(
