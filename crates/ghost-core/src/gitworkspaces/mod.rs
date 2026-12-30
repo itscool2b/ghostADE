@@ -5,7 +5,11 @@ mod branch_diff;
 pub(crate) mod changed;
 mod commit;
 mod create;
+#[cfg(test)]
+pub(crate) mod fake_github;
 mod git;
+pub(crate) mod github;
+pub(crate) mod green;
 mod identity;
 mod initialize;
 mod inspect;
@@ -78,6 +82,9 @@ pub struct GitWorkspaces {
     pushes: std::sync::Mutex<HashMap<String, commit::PreparedPush>>,
     /// Recent fetches of a new chat's starting branch, reused while a choice is reviewed again.
     fetched: std::sync::Mutex<start_point::FetchTable>,
+    /// Tests: what answers for GitHub.
+    #[cfg(test)]
+    github: std::sync::Mutex<Option<Arc<dyn github::GitHub>>>,
 }
 
 impl GitWorkspaces {
@@ -104,6 +111,8 @@ impl GitWorkspaces {
             commits: std::sync::Mutex::new(HashMap::new()),
             pushes: std::sync::Mutex::new(HashMap::new()),
             fetched: std::sync::Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            github: std::sync::Mutex::new(None),
         })
     }
 

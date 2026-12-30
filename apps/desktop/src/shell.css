@@ -1639,6 +1639,12 @@ details.setup-install-review[open] > summary::before {
   height: 12px;
 }
 
+/* A chat that goes on by itself after its usage limit: a clock, as quiet as the time beside it. */
+.chat-goes-on {
+  flex: none;
+  color: var(--g-fg-3);
+}
+
 /* How long ago the chat last moved, where a status would be: quiet figures at the row's end. */
 .chat-row-time {
   flex: none;
@@ -2133,7 +2139,7 @@ details.setup-install-review[open] > summary::before {
   box-shadow: 0 0 0 2px var(--g-window);
 }
 
-.chat-rail-mark > .g-loader {
+.chat-rail-mark > :is(.g-loader, .chat-goes-on) {
   position: absolute;
   top: -6px;
   right: -7px;

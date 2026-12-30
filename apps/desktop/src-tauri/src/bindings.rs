@@ -406,6 +406,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::chat_edit_queued,
             commands::chat_move_queued,
             commands::chat_resume_queue,
+            crate::goes_on_commands::chat_go_on_after_limit,
             commands::chat_send_now,
             commands::chat_interrupt,
             commands::chat_force_stop,
@@ -890,7 +891,7 @@ mod tests {
     }
 
     /// The chat commands of M1a (spec 7.1) exactly as the generated bindings declare them.
-    const CHAT_COMMANDS: [(&str, &str); 29] = [
+    const CHAT_COMMANDS: [(&str, &str); 30] = [
         (
             "agentsList",
             "() => __TAURI_INVOKE<AgentEntry[]>(\"agents_list\")",
@@ -950,6 +951,10 @@ mod tests {
         (
             "chatResumeQueue",
             "(chatId: string) => typedError<null, AppError>(__TAURI_INVOKE(\"chat_resume_queue\", { chatId }))",
+        ),
+        (
+            "chatGoOnAfterLimit",
+            "(chatId: string, on: boolean) => typedError<null, AppError>(__TAURI_INVOKE(\"chat_go_on_after_limit\", { chatId, on }))",
         ),
         (
             "chatInterrupt",

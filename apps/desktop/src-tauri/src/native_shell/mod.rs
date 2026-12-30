@@ -653,6 +653,7 @@ mod profile_tests {
             needs_attention: false,
             title: None,
             updated_at: 1,
+            goes_on_at: None,
         };
         let working = || lock(&shell.activity).counts().active;
         shell.send_at(0, &update).unwrap();

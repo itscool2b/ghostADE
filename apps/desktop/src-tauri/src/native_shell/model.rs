@@ -168,6 +168,7 @@ mod tests {
             needs_attention,
             title: None,
             updated_at: 1,
+            goes_on_at: None,
         }
     }
 

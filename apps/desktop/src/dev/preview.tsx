@@ -13,7 +13,6 @@ import type {
   QueueWait,
   SessionLists,
   SessionStatus,
-  UsageLimit,
 } from "../bindings";
 import { ChatList } from "../components/chat/ChatList";
 import { flyGhost, SidebarBand } from "../components/chat/ChatsScreen";
@@ -46,6 +45,7 @@ import { createAccountsFixture } from "./accountsFixture";
 import { busySidebar } from "./busySidebarFixture";
 import { installFixture } from "./installFixture";
 import { late } from "./late";
+import { limitFixture } from "./limitFixture";
 import { MISSING_FOLDER, missingWorktreeGit } from "./missingWorktreeFixture";
 import { NewChatPreview } from "./newChatPreview";
 import type { NewChatScenario } from "./newChatWorktreeFixture";
@@ -76,7 +76,7 @@ const NEW_CHAT_SCENARIOS: Readonly<Record<string, NewChatScenario>> = {
  * mode per wait a person meets: the agent starting, working, finishing its turn (a hook or a
  * background task), a permission to answer, held after a restart, a failed start and a missing
  * worktree folder, `queue-limited`: a usage limit ended the turn, its message held under the limit
- * card, and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
+ * card (`&limit=`, limitFixture.ts), and `queue-notes`: both messages were sent from Annotate. The fake shell answers Send now,
  * Send queued and Start, and lists what was asked on `window.queuePreview.calls()`. A switch of
  * agent takes what waits along at once, as Rust does (`carried:<id>` for the message that goes
  * first). No agent runs.
@@ -133,13 +133,6 @@ const QUEUE_PREVIEWS: Readonly<
     wait: { reason: "folder_missing" },
     events: "missing-worktree",
   },
-};
-
-/** The limit `queue-limited` stopped at, in Claude Code's words. */
-const PREVIEW_LIMIT: UsageLimit = {
-  message: "You've hit your 5-hour limit · resets 5:30pm (America/New_York)",
-  resets_at: Date.UTC(2026, 10, 1, 22, 30),
-  kind: "session",
 };
 
 const QUEUED_WORDS = [
@@ -1307,6 +1300,9 @@ function Preview() {
     ? requested
     : "settled";
   const queued = QUEUE_PREVIEWS[mode] ?? null;
+  // What the usage limit came to, and the time the chat's row in the sidebar shows.
+  const [limit] = useState(() => (queued?.limit ? limitFixture() : null));
+  const [goesOnAt, setGoesOnAt] = useState(() => limit?.goesOnAt() ?? null);
   // The chat's transcript: a queue case shows the chat it waits in.
   const shown = queued?.events ?? mode;
   // `?preview=terminal-panel&tabs=2&height=280`: the settled chat with its docked terminals open;
@@ -1370,6 +1366,7 @@ function Preview() {
     mode === "settled" && new URLSearchParams(location.search).has("native-rewind");
   const signedOut = mode === "settled" && PILL_CASE === "signin";
   const status: SessionStatus =
+    limit?.status ??
     queued?.status ??
     (signedOut
       ? "auth_required"
@@ -1403,7 +1400,8 @@ function Preview() {
       }),
     [shown, status],
   );
-  const busy = useMemo(() => (BUSY_SIDEBAR ? busySidebar(chat) : null), [chat]);
+  const row = useMemo(() => ({ ...chat, goes_on_at: goesOnAt }), [chat, goesOnAt]);
+  const busy = useMemo(() => (BUSY_SIDEBAR ? busySidebar(row) : null), [row]);
   const publishPreview = useRef<((updates: GhostEvent[]) => void) | null>(null);
   const attached = useRef(false);
   useEffect(() => {
@@ -1534,13 +1532,13 @@ function Preview() {
       ? (queued.messages ?? QUEUED_WORDS).map((preview, index) => ({
           prompt_id: `queued-${index + 1}`,
           preview,
-          held: queued.held === true,
+          held: limit?.held ?? queued.held === true,
           created_at: index + 1,
         }))
       : [];
-    let wait: QueueWait | null = queued?.wait ?? null;
+    let wait: QueueWait | null = limit?.wait ?? queued?.wait ?? null;
     // The limit card shows until the chat moves on: a switch of agent clears it, as Rust's does.
-    let limited = queued?.limit === true;
+    let limited = limit !== null;
     const queueCalls: string[] = [];
     // What a plan card asked of the agent, for the plan check to read.
     const planCalls: string[] = [];
@@ -1555,7 +1553,8 @@ function Preview() {
         queue_held: queue.some((row) => row.held),
         queue_wait: queue.length > 0 ? wait : null,
         revision: choices.revision,
-        usage_limit: limited ? PREVIEW_LIMIT : null,
+        usage_limit: limited ? (limit?.limit ?? null) : null,
+        goes_on: limited ? (limit?.goesOn() ?? null) : null,
       });
     const history = items(numbered(events.map((event) => [null, event] as const)));
     const before =
@@ -1715,8 +1714,8 @@ function Preview() {
         // Claude Code chats show the account picker: one added account beside the main one, the
         // main one a third used (all of it in `queue-limited`, which stopped at its limit, and 92%
         // with `usage=near`, which Claude grades a warning).
-        accounts: createAccountsFixture(["Work"], {
-          mainSession: queued?.limit
+        accounts: createAccountsFixture(limit?.accounts ?? ["Work"], {
+          mainSession: limit
             ? 100
             : new URLSearchParams(location.search).get("usage") === "near"
               ? 92
@@ -1859,6 +1858,21 @@ function Preview() {
           queueCalls.push("resumeQueue");
           queue = queue.map((row) => ({ ...row, held: false }));
           wait = { reason: "working" };
+          const first = limited ? queue[0] : undefined;
+          if (first) {
+            // Past the limit: the first message goes and takes the limit's card with it.
+            limited = false;
+            setGoesOnAt(null);
+            queue = queue.slice(1);
+            currentStatus = "running";
+            publish([ev.lifecycle(first.prompt_id, "started")]);
+          }
+          publish([ev.session(header())]);
+        },
+        goOnAfterLimit: async (_chatId, on) => {
+          queueCalls.push(`goOnAfterLimit:${on}`);
+          limit?.plan(on);
+          setGoesOnAt(limit?.goesOnAt() ?? null);
           publish([ev.session(header())]);
         },
         start: async () => {
@@ -1969,7 +1983,7 @@ function Preview() {
     return shown === "missing-worktree"
       ? Object.assign(context, { git: missingWorktreeGit() })
       : context;
-  }, [mode, shown, queued, status, chat, nativeRewind, signedOut, stopped]);
+  }, [mode, shown, queued, limit, status, chat, nativeRewind, signedOut, stopped]);
   return (
     // Mirrors ChatsScreen's frame: the drag bands, the sidebar toggle, the panes.
     <div
@@ -2022,7 +2036,7 @@ function Preview() {
                   ],
                 },
               ],
-              chats: [chat, chatSummary("older")].map((item) => ({
+              chats: [row, chatSummary("older")].map((item) => ({
                 chat: item,
                 project_id: "project-auracode",
                 folder_id: "folder-auracode",
@@ -2034,7 +2048,7 @@ function Preview() {
           onSearch={() => setPalette(true)}
           chats={
             busy?.chats ?? [
-              chat,
+              row,
               chatSummary("older", {
                 title: "Set up the project",
                 folder: chat.folder,
@@ -2092,7 +2106,7 @@ function Preview() {
             terminals={terminals}
             chatId="preview"
             transport={transport}
-            listed={chat}
+            listed={row}
             storage={null}
             agents={agents}
             roles={roles}

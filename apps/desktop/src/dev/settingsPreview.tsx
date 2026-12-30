@@ -132,10 +132,10 @@ const setup: SetupApi = {
     if (action.type === "automatic_updates") general.automatic_updates = action.enabled;
     if (action.type === "coordinated_projects") general.coordinated_projects = action.enabled;
     if (action.type === "speech_voice") general.speech_voice = action.voice;
-    // Software Factory's rules and router, and continuing on another account, as the window
-    // shows them (Rust checks them the same way: onboarding.rs).
+    // Software Factory's rules and router, and what a usage limit does, as the window shows
+    // them (Rust checks them the same way: onboarding.rs).
     if (
-      action.type === "continue_on_another_account" ||
+      action.type === "after_limit" ||
       action.type === "factory_mode" ||
       action.type === "factory_route" ||
       action.type === "factory_avoid_near_limit" ||

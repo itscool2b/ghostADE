@@ -605,7 +605,8 @@ impl SessionManager {
     }
 }
 
-pub(super) fn restricted(path: &Path) -> bool {
+/// A credential or private-key file, by its name: never attached, shown or pushed by Ghost itself.
+pub(crate) fn restricted(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         matches!(

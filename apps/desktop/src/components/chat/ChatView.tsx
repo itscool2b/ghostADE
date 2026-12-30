@@ -1980,6 +1980,14 @@ export const ChatView = steady(function ChatView({
                         otherAgent={conversation ? otherAgent : null}
                         onOtherAgent={continueWithAgent}
                         startError={status === "failed" ? (state.lastError?.message ?? null) : null}
+                        after={{
+                          goesOn: state.session.goes_on ?? null,
+                          queued: queued > 0,
+                          held,
+                          onPlan: (on) => store.goOnAfterLimit(on),
+                          onNow: () => store.resumeQueue(),
+                          onRetry: () => store.start(false),
+                        }}
                       />
                     ) : null}
                     <BackgroundTasks

@@ -110,6 +110,34 @@ describe("sidebar project order", () => {
   });
 });
 
+describe("a chat that goes on by itself after a usage limit", () => {
+  const list = (chat: Parameters<typeof chatSummary>[1]) =>
+    renderToStaticMarkup(
+      <ChatList
+        chats={[chatSummary("a", { title: "Fix login", ...chat })]}
+        error={null}
+        selected={null}
+        onSelect={noop}
+        onNewChat={noop}
+      />,
+    );
+  const at = Date.now() + 3_600_000;
+
+  it("shows a clock with the time instead of a failure, and says it with the row", () => {
+    const html = list({ status: "failed", goes_on_at: at });
+    expect(html).toMatch(/aria-label="Goes on (?:at|tomorrow at) /u);
+    expect(html).toMatch(/aria-description="Demo agent · Goes on /u);
+    expect(html).not.toContain('data-tone="red"');
+    expect(list({ status: "failed" })).toContain('data-tone="red"');
+  });
+
+  it("asks before it waits: a chat that needs you shows that", () => {
+    const html = list({ needs_attention: true, goes_on_at: at });
+    expect(html).toContain('data-tone="volt"');
+    expect(html).not.toContain("goes-on-mark");
+  });
+});
+
 describe("the collapsed rail", () => {
   const chats = [
     chatSummary("idle", { title: "Idle" }),
@@ -138,6 +166,24 @@ describe("the collapsed rail", () => {
     expect(ids(railChats(chats, "idle", 3))).toEqual(["asking", "busy", "idle"]);
     expect(ids(railChats(chats, null, 3))).toEqual(["asking", "busy", "starting"]);
     expect(railChats([chatSummary("calm")], null)).toEqual([]);
+  });
+
+  it("keeps a chat that goes on after its usage limit, with a clock and when it does", () => {
+    const at = Date.now() + 3_600_000;
+    const later = [
+      chatSummary("idle", { title: "Idle" }),
+      chatSummary("later", { title: "Later", status: "stopped", goes_on_at: at }),
+      chatSummary("lost", { title: "Lost", goes_on_at: at, folder_state: "missing" }),
+    ];
+    expect(ids(railChats(later, null))).toEqual(["later", "lost"]);
+    const html = renderToStaticMarkup(
+      <ChatList chats={later} error={null} selected={null} onSelect={noop} onNewChat={noop} rail />,
+    );
+    expect(html).toMatch(/aria-label="Later, Demo agent, goes on (?:at|tomorrow at) /u);
+    // A lost folder is said first: nothing goes on there. The other one's clock is in the rail and
+    // in its row.
+    expect(html).toContain('aria-label="Lost, Demo agent, folder missing"');
+    expect(html.match(/data-testid="goes-on-mark"/gu)).toHaveLength(2);
   });
 
   it("names each chat by its title, its agent and how it stands; its tip is the title", () => {

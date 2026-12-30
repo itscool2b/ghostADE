@@ -236,6 +236,47 @@ pub(crate) fn roomiest_account(
         .map(|(account, name, _)| (account, name))
 }
 
+/// When the first account other than `current` has room again for a chat on `model`, by the resets
+/// their agent named: the one [`roomiest_account`] would then choose. An account that has room now
+/// says `now`; one that is full and never said until when says nothing.
+pub(crate) fn next_room(
+    accounts: &AgentAccounts,
+    usage: &AgentUsage,
+    current: Option<&str>,
+    model: Option<&str>,
+    now: ghost_protocol::Millis,
+) -> Option<ghost_protocol::Millis> {
+    let room = |account: Option<&str>| -> Option<ghost_protocol::Millis> {
+        let Some(report) = usage
+            .accounts
+            .iter()
+            .find(|report| report.account_id.as_deref() == account)
+        else {
+            // Never heard of: an added account counts as having room, the own sign-in does not.
+            return account.is_some().then_some(now);
+        };
+        let mut at = now;
+        for window in report.windows.iter().filter(|window| {
+            window.used_percent >= NEAR_LIMIT
+                && window.binds(model)
+                && window.resets_at.is_none_or(|reset| reset > now)
+        }) {
+            at = at.max(window.resets_at?);
+        }
+        Some(at)
+    };
+    std::iter::once(None)
+        .chain(
+            accounts
+                .accounts
+                .iter()
+                .map(|account| Some(account.id.as_str())),
+        )
+        .filter(|account| *account != current)
+        .filter_map(room)
+        .min()
+}
+
 fn account_error(error: AccountError) -> SessionError {
     match error {
         AccountError::Invalid(_) | AccountError::Unknown => {
@@ -245,5 +286,161 @@ fn account_error(error: AccountError) -> SessionError {
             SessionError::AgentUnavailable(message)
         }
         AccountError::Storage(_) => SessionError::Organization(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ghost_protocol::agents::{AccountUsage, AgentAccount};
+    use ghost_protocol::{LimitKind, LimitWindow, Millis};
+
+    const NOW: Millis = 1_000;
+
+    fn accounts(ids: &[&str]) -> AgentAccounts {
+        AgentAccounts {
+            agent_id: "claude".into(),
+            accounts: ids
+                .iter()
+                .map(|id| AgentAccount {
+                    id: (*id).into(),
+                    name: (*id).into(),
+                    added_at: 1,
+                })
+                .collect(),
+            active: None,
+            unavailable: None,
+        }
+    }
+
+    fn window(kind: LimitKind, used: f64, resets_at: Option<Millis>) -> LimitWindow {
+        LimitWindow {
+            label: "a window".into(),
+            used_percent: used,
+            resets_at,
+            kind,
+            model: (kind == LimitKind::Model).then(|| "Fable".into()),
+            active: false,
+            severity: Default::default(),
+        }
+    }
+
+    fn usage(reports: &[(Option<&str>, Vec<LimitWindow>)]) -> AgentUsage {
+        AgentUsage {
+            agent_id: "claude".into(),
+            accounts: reports
+                .iter()
+                .map(|(account, windows)| AccountUsage {
+                    account_id: account.map(str::to_owned),
+                    windows: windows.clone(),
+                    observed_at: 1,
+                })
+                .collect(),
+        }
+    }
+
+    /// The first time another account has room is the first time a chat that asks for one is given
+    /// it: a chat that waits for it neither wakes for nothing nor sleeps past it.
+    #[test]
+    fn the_next_room_is_when_an_account_would_be_chosen() {
+        use LimitKind::{Model, Session, Week};
+        let full = |at| window(Session, 100.0, Some(at));
+        let both = accounts(&["work", "spare"]);
+        type Case = (
+            &'static str,
+            Vec<(Option<&'static str>, Vec<LimitWindow>)>,
+            Option<&'static str>,
+            Option<Millis>,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "the soonest of the others, never the chat's own",
+                vec![
+                    (None, vec![full(2_000)]),
+                    (Some("work"), vec![full(9_000)]),
+                    (Some("spare"), vec![full(5_000)]),
+                ],
+                None,
+                Some(5_000),
+            ),
+            (
+                "the own sign-in too, once it has reported",
+                vec![
+                    (None, vec![full(2_000)]),
+                    (Some("work"), vec![full(9_000)]),
+                    (Some("spare"), vec![full(5_000)]),
+                ],
+                Some("work"),
+                Some(2_000),
+            ),
+            (
+                "an account is full until the last of its full windows resets",
+                vec![
+                    (
+                        Some("work"),
+                        vec![full(3_000), window(Week, 98.0, Some(8_000))],
+                    ),
+                    (
+                        Some("spare"),
+                        vec![full(3_000), window(Week, 98.0, Some(7_000))],
+                    ),
+                ],
+                None,
+                Some(7_000),
+            ),
+            (
+                "another model's own week does not count",
+                vec![
+                    (
+                        Some("work"),
+                        vec![full(3_000), window(Model, 100.0, Some(8_000))],
+                    ),
+                    (Some("spare"), vec![full(9_000)]),
+                ],
+                None,
+                Some(3_000),
+            ),
+            (
+                "one that never said until when says nothing",
+                vec![
+                    (Some("work"), vec![window(Session, 100.0, None)]),
+                    (Some("spare"), vec![full(6_000)]),
+                ],
+                None,
+                Some(6_000),
+            ),
+            (
+                "an added account nobody has heard of has room now",
+                vec![(Some("work"), vec![full(9_000)])],
+                None,
+                Some(NOW),
+            ),
+        ];
+        let sonnet = Some("sonnet");
+        for (what, reports, current, expected) in cases {
+            let usage = usage(&reports);
+            let next = next_room(&both, &usage, current, sonnet, NOW);
+            assert_eq!(next, expected, "{what}");
+            let chosen =
+                |at: Millis| roomiest_account(&both, &usage, current, sonnet, at).is_some();
+            let at = expected.expect("each case has one");
+            assert!(chosen(at), "{what}: chosen then");
+            assert!(at == NOW || !chosen(at - 1), "{what}: and not before");
+        }
+    }
+
+    #[test]
+    fn without_another_account_there_is_no_next_room() {
+        let own = usage(&[(None, vec![window(LimitKind::Session, 100.0, Some(5_000))])]);
+        assert_eq!(next_room(&accounts(&[]), &own, None, None, NOW), None);
+        // Its own sign-in may not be signed in at all: it counts only once it has reported.
+        let work = usage(&[(
+            Some("work"),
+            vec![window(LimitKind::Session, 100.0, Some(5_000))],
+        )]);
+        assert_eq!(
+            next_room(&accounts(&["work"]), &work, Some("work"), None, NOW),
+            None
+        );
     }
 }

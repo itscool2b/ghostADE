@@ -103,6 +103,7 @@ export const CHECKS = [
   check("factory"),
   check("folder-resolution"),
   check("game"),
+  check("goes-on"),
   check("header-labels"),
   check("images"),
   check("instructions"),

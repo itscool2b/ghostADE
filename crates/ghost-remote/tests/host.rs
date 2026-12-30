@@ -1384,6 +1384,7 @@ impl App {
             needs_attention: false,
             title: None,
             updated_at: 3,
+            goes_on_at: None,
         };
         let watching: Vec<Statuses> = self
             .statuses
@@ -1422,6 +1423,7 @@ impl App {
             needs_attention: asks,
             title: None,
             updated_at: now_ms(),
+            goes_on_at: None,
         };
         let watching: Vec<Statuses> = self
             .statuses
@@ -1444,6 +1446,7 @@ impl App {
             needs_attention: false,
             title: None,
             updated_at: 3,
+            goes_on_at: None,
         };
         let watching: Vec<Statuses> = self
             .statuses
@@ -1781,6 +1784,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
         needs_attention: true,
         title: None,
         updated_at: 9,
+        goes_on_at: None,
     }));
     let update = phone.event(&mut relay).await;
     assert_eq!(update["ev"], "chat");
@@ -3933,6 +3937,7 @@ async fn a_linked_bot_calls_tools_with_its_token() {
             needs_attention: false,
             title: None,
             updated_at: 3,
+            goes_on_at: None,
         });
     }
     let waited = relay.next().await;

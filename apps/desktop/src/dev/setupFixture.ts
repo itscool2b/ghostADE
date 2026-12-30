@@ -43,7 +43,7 @@ export function createSetupFixture(): SetupApi & { readonly general: () => Gener
       if (action.type === "coordinated_projects")
         snapshot.preferences.general.coordinated_projects = action.enabled;
       if (
-        action.type === "continue_on_another_account" ||
+        action.type === "after_limit" ||
         action.type === "factory_mode" ||
         action.type === "factory_route" ||
         action.type === "factory_avoid_near_limit" ||

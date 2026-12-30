@@ -5,6 +5,8 @@
 #![cfg(test)]
 #![allow(dead_code)]
 
+pub mod accounts;
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

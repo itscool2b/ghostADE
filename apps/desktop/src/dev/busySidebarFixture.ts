@@ -8,8 +8,8 @@ import { chatSummary } from "../lib/chat/testing";
 
 /**
  * `?sidebar=busy`: a sidebar with every state a chat shows, for looking at the list and the
- * collapsed rail. Three projects; chats that need you, work, failed and lost their folder; a pinned
- * chat; a coordinator and its worker; a title too long for its row. `open` is the preview's own
+ * collapsed rail. Three projects; chats that need you, work, go on by themselves after a usage
+ * limit, failed and lost their folder; a pinned chat; a coordinator and its worker; a title too long for its row. `open` is the preview's own
  * chat, which stays first in its project.
  */
 export function busySidebar(open: ChatSummary): {
@@ -37,6 +37,13 @@ export function busySidebar(open: ChatSummary): {
       agent_name: "Claude Code",
       status: "running",
       updated_at: minutes(2),
+    }),
+    chat("busy-limit", {
+      title: "Move every setting to one page",
+      agent_id: "codex",
+      agent_name: "Codex",
+      updated_at: minutes(18),
+      goes_on_at: now + 125 * 60_000,
     }),
     chat("busy-tour", {
       title: "Plan the onboarding tour",

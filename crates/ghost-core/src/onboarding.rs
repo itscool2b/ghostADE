@@ -162,6 +162,11 @@ pub struct GeneralPreferences {
     /// most room by itself (Settings > Agents). Off: the chat stops at the limit card and the
     /// person chooses. Off by default, since a second account may be a work account.
     pub continue_on_another_account: bool,
+    /// When a usage limit stops a chat, it goes on by itself once the limit is over (Settings >
+    /// Agents, docs/agent-accounts.md); with the one above, on another account first where one has
+    /// room. Off: the limit card offers it for that chat alone. Off by default, since it uses the
+    /// account while nobody looks.
+    pub wait_for_limit_reset: bool,
     /// Settings > Software Factory (the coordinated projects experiment): the router's mode, the
     /// person's rule for each kind of work, and which agents it may pick. A file from before reads
     /// as the defaults, and a rule this build cannot read is dropped ([`fill_defaults`]).
@@ -199,6 +204,7 @@ impl Default for GeneralPreferences {
             automatic_updates: true,
             coordinated_projects: false,
             continue_on_another_account: false,
+            wait_for_limit_reset: false,
             factory: FactoryPreferences::default(),
             speech_voice: None,
         }
@@ -320,9 +326,11 @@ pub enum SetupAction {
     CoordinatedProjects {
         enabled: bool,
     },
-    /// Turns on or off continuing on another account when one reaches its usage limit.
-    ContinueOnAnotherAccount {
-        enabled: bool,
+    /// What a usage limit that stops a chat does: go on on another account that has room, wait and
+    /// go on once the limit is over, both in that order, or neither (the person is asked).
+    AfterLimit {
+        another_account: bool,
+        wait: bool,
     },
     /// The Software Factory router's mode for projects that have not chosen one.
     FactoryMode {
@@ -620,8 +628,12 @@ impl OnboardingStore {
             SetupAction::CoordinatedProjects { enabled } => {
                 next.preferences.general.coordinated_projects = enabled;
             }
-            SetupAction::ContinueOnAnotherAccount { enabled } => {
-                next.preferences.general.continue_on_another_account = enabled;
+            SetupAction::AfterLimit {
+                another_account,
+                wait,
+            } => {
+                next.preferences.general.continue_on_another_account = another_account;
+                next.preferences.general.wait_for_limit_reset = wait;
             }
             SetupAction::FactoryMode { mode } => next.preferences.general.factory.mode = mode,
             SetupAction::FactoryRoute { kind, route } => {
@@ -1749,10 +1761,54 @@ mod tests {
                 automatic_updates: true,
                 coordinated_projects: false,
                 continue_on_another_account: false,
+                wait_for_limit_reset: false,
                 factory: FactoryPreferences::default(),
                 speech_voice: None,
             }
         );
+    }
+
+    /// What a limit does is two answers in one choice, saved together. Who had chosen another
+    /// account before there was a choice about waiting keeps just that.
+    #[test]
+    fn what_a_limit_does_is_saved_whole_and_an_earlier_choice_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let both = |store: &OnboardingStore| {
+            let general = store.preferences().general;
+            (
+                general.continue_on_another_account,
+                general.wait_for_limit_reset,
+            )
+        };
+        assert_eq!(both(&store), (false, false), "the person is asked");
+        for (revision, (another_account, wait)) in
+            [(false, true), (true, false), (true, true), (false, false)]
+                .into_iter()
+                .enumerate()
+        {
+            store
+                .apply(
+                    revision as u32,
+                    SetupAction::AfterLimit {
+                        another_account,
+                        wait,
+                    },
+                )
+                .unwrap();
+            let reopened = OnboardingStore::open(dir.path()).unwrap();
+            assert_eq!(both(&reopened), (another_account, wait));
+        }
+
+        let mut file: serde_json::Value =
+            serde_json::to_value(serde_json::json!({ "preferences": { "general": {
+                "continue_on_another_account": true,
+            } } }))
+            .unwrap();
+        file = fill_defaults(file);
+        let general = &file["preferences"]["general"];
+        assert_eq!(general["continue_on_another_account"], true);
+        assert_eq!(general["wait_for_limit_reset"], false);
     }
 
     #[test]

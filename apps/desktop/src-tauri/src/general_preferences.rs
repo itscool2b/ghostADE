@@ -1,7 +1,7 @@
 //! Settings' General page reaches Rust here: the defaults for new chats, automatic checkpoints,
-//! Instructions' worktree copies and Project memory's agent edits go to the session manager, the
-//! notification, keep-awake and close-to-tray switches to the native shell, and the automatic
-//! update check to the updater. The values live in the profile's setup preferences
+//! what a usage limit does, Instructions' worktree copies and Project memory's agent edits go to the
+//! session manager, the notification, keep-awake and close-to-tray switches to the native shell, and
+//! the automatic update check to the updater. The values live in the profile's setup preferences
 //! (`ghost_core::onboarding`).
 
 use ghost_core::onboarding::GeneralPreferences;
@@ -32,6 +32,7 @@ pub(crate) fn apply_to_manager(
     manager.set_new_chat_defaults(defaults(general));
     manager.set_automatic_checkpoints(general.automatic_checkpoints);
     manager.set_continue_on_another_account(general.continue_on_another_account);
+    manager.set_wait_for_limit_reset(general.wait_for_limit_reset);
     manager.set_worktree_instruction_copies(general.copy_instructions_to_worktrees);
     manager.set_agent_memory_writes(general.agent_memory_writes);
     manager.set_browser_tools(general.browser);

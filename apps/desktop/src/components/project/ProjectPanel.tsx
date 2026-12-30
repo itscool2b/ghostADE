@@ -45,6 +45,7 @@ import type { ProjectTab } from "../../lib/projectTabs";
 import type { WorkspaceStore } from "../../lib/workspace";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { ChatDrawing, SearchDrawing } from "../art/Drawings";
+import { GoesOnMark } from "../chat/GoesOnMark";
 import { Kept } from "../Kept";
 import { type OverlayHandle, OverlayPanel } from "../OverlayPanel";
 import { Card, Empty, Notice, Row, Section } from "../settings/SettingsRow";
@@ -663,6 +664,7 @@ function ChatsTab({
           {shown.map((entry) => {
             const chat = entry.chat;
             const attention = chat.needs_attention;
+            const goesOn = chat.goes_on_at ?? null;
             const failed = chat.status === "failed";
             return (
               <li key={chat.id}>
@@ -685,7 +687,9 @@ function ChatsTab({
                     </span>
                   </span>
                   <span className="project-panel-chat-status">
-                    {attention || failed ? (
+                    {!attention && goesOn !== null ? (
+                      <GoesOnMark at={goesOn} now={now} />
+                    ) : attention || failed ? (
                       <StatusDot
                         tone={attention ? "volt" : "red"}
                         label={attention ? "Needs you" : "Failed"}

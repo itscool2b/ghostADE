@@ -265,6 +265,7 @@ async function checkPages(page, engine) {
     automatic_updates: true,
     coordinated_projects: false,
     continue_on_another_account: false,
+    wait_for_limit_reset: false,
     factory: { mode: "balanced", routes: {}, avoid_near_limit: true, excluded_agents: [] },
     speech_voice: null,
   });

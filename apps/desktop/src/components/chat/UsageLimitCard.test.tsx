@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentAccounts, AgentUsage, ConfigOption, LimitWindow } from "../../bindings";
 import type { AgentAccountsApi } from "../../lib/agentAccounts";
-import { continueOrder, otherModel, UsageLimitCard } from "./UsageLimitCard";
+import { type AfterLimit, continueOrder, otherModel, UsageLimitCard } from "./UsageLimitCard";
 
 const limit = {
   message: "You've hit your 5-hour limit · resets 5:30pm (America/New_York)",
@@ -140,6 +140,120 @@ describe("the usage-limit card", () => {
     expect(html.match(/g-button-primary/gu)).toHaveLength(1);
     expect(html).not.toContain('data-testid="usage-limit-account" data-account="work"');
     expect(html).toContain("Continue with Codex");
+  });
+});
+
+describe("going on after the limit", () => {
+  const soon = Date.now() + 2 * HOUR;
+  const days = Date.now() + 96 * HOUR;
+  const waits = (props: Partial<AfterLimit> = {}): AfterLimit => ({
+    goesOn: null,
+    queued: true,
+    held: true,
+    onPlan: async () => {},
+    onNow: async () => {},
+    onRetry: async () => {},
+    ...props,
+  });
+  const message = "Usage limit reached.";
+  const until = (at: number | null) => ({ message, resets_at: at });
+  const codex = { otherAgent: { id: "codex", name: "Codex" }, onOtherAgent: () => {} };
+  const filled = (html: string) =>
+    [...html.matchAll(/g-button-primary" data-testid="([^"]+)"/gu)].map((match) => match[1]);
+  const buttons = (html: string) =>
+    [...html.matchAll(/<button[^>]*data-testid="([^"]+)"/gu)].map((match) => match[1]);
+
+  it("offers the time in one press, filled where nothing gets on sooner", () => {
+    const html = card({ limit: until(soon - 120_000), after: waits({ goesOn: { at: soon } }) });
+    expect(html).toMatch(/data-testid="usage-limit-wait"[^>]*>Go on (?:at|tomorrow at) /u);
+    expect(filled(html)).toEqual(["usage-limit-wait"]);
+    expect(html).toContain("This chat can go on by itself once the limit resets");
+  });
+
+  it("puts a wait of hours before another agent, and another agent before a wait of days", () => {
+    const hours = card({ limit: until(soon), after: waits({ goesOn: { at: soon } }), ...codex });
+    expect(filled(hours)).toEqual(["usage-limit-wait"]);
+    expect(buttons(hours)).toEqual(["usage-limit-wait", "usage-limit-agent"]);
+    const long = card({ limit: until(days), after: waits({ goesOn: { at: days } }), ...codex });
+    expect(filled(long)).toEqual(["usage-limit-agent"]);
+    expect(buttons(long)).toEqual(["usage-limit-agent", "usage-limit-wait"]);
+  });
+
+  it("keeps the other model as the filled answer where only the chat's model ran out", () => {
+    const html = card({
+      limit: { ...until(days), kind: "model", model: "Fable" },
+      modelOption: models,
+      onModel: async () => {},
+      after: waits({ goesOn: { at: days } }),
+    });
+    expect(filled(html)).toEqual(["usage-limit-model"]);
+    expect(buttons(html)).toEqual(["usage-limit-model", "usage-limit-wait"]);
+  });
+
+  it("says when it goes on, with Go on now and Cancel, and fills nothing", () => {
+    const html = card({
+      limit: until(soon - 120_000),
+      after: waits({ goesOn: { at: soon, planned: true } }),
+      ...codex,
+    });
+    expect(html).toMatch(/Goes on (?:at|tomorrow at) [^<]* and picks up where it stopped\./u);
+    expect(filled(html)).toEqual([]);
+    expect(buttons(html)).toEqual(["usage-limit-now", "usage-limit-cancel", "usage-limit-agent"]);
+    // The reset is not said beside the time it goes on.
+    expect(html).not.toContain("Resets ");
+  });
+
+  it("says that another account takes over when its room comes sooner", () => {
+    const html = card({
+      limit: until(days),
+      after: waits({ goesOn: { at: soon, planned: true } }),
+    });
+    expect(html).toMatch(/ on another account and picks up where it stopped\./u);
+  });
+
+  it("explains a time later than the reset the agent named", () => {
+    for (const planned of [false, true]) {
+      const html = card({ limit: until(soon), after: waits({ goesOn: { at: days, planned } }) });
+      expect(html).toContain("Another limit of this account lasts until then.");
+    }
+  });
+
+  it("offers to go on now once the limit is over", () => {
+    const past = Date.now() - HOUR;
+    const html = card({ limit: until(past), after: waits({ goesOn: { at: past } }), ...codex });
+    expect(filled(html)).toEqual(["usage-limit-now"]);
+    expect(html).toContain("The limit is over.");
+    expect(html).not.toContain("Resets ");
+  });
+
+  it("offers nothing it could not keep when the agent named no reset, and says so", () => {
+    const html = card({ limit: until(null), after: waits() });
+    expect(buttons(html)).toEqual([]);
+    expect(html).toContain(
+      "Claude Code did not say when the limit ends, so this chat cannot go on by itself.",
+    );
+    expect(html).toContain("Send in the queue carries on where it stopped.");
+  });
+
+  it("is one live line while it goes on, and offers Retry when its agent did not start", () => {
+    const going = card({ status: "starting", after: waits({ held: false }) });
+    expect(going).toContain('data-testid="usage-limit-going"');
+    expect(going).toContain("Going on where it stopped…");
+    expect(buttons(going)).toEqual([]);
+    const failed = card({
+      status: "failed",
+      startError: "Claude Code could not start.",
+      after: waits({ held: false }),
+      ...codex,
+    });
+    expect(filled(failed)).toEqual(["usage-limit-again"]);
+    expect(failed).toContain("Claude Code could not start.");
+  });
+
+  it("points at nothing in the queue once what waited there is gone", () => {
+    const html = card({ after: waits({ queued: false, held: false }) });
+    expect(html).toContain("Once it resets, write again to carry on.");
+    expect(html).not.toContain("Send in the queue");
   });
 });
 

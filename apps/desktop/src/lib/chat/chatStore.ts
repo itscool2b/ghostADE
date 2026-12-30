@@ -1320,6 +1320,13 @@ export class ChatStore {
     });
   }
 
+  /** "Go on at 5:32 PM" on the limit card, or its Cancel. Rejects with the reason: the card says it. */
+  async goOnAfterLimit(on: boolean): Promise<void> {
+    const plan = this.#transport.goOnAfterLimit;
+    if (!plan) throw new Error("This chat cannot go on by itself here.");
+    await plan.call(this.#transport, this.chatId, on);
+  }
+
   /**
    * "Send now": the message goes into the running turn, where the agent reads it and nothing stops.
    * With an agent that takes none there it goes next, released if it was held, and a running turn is

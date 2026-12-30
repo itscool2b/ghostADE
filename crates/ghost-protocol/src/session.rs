@@ -249,6 +249,10 @@ pub struct ChatSummary {
     pub needs_attention: bool,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// A usage limit stopped the chat, and Ghost goes on with it by itself at this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on_at: Option<Millis>,
 }
 
 /// A change to one chat's row in the list, sent over the status channel.
@@ -259,6 +263,10 @@ pub struct ChatStatusUpdate {
     pub needs_attention: bool,
     pub title: Option<String>,
     pub updated_at: Millis,
+    /// As in [`ChatSummary::goes_on_at`]; absent: it waits for no usage limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub goes_on_at: Option<Millis>,
 }
 
 /// What `chat_attach` returns: the snapshot and the newest history page, consistent with the frames
@@ -558,6 +566,7 @@ mod tests {
             needs_attention: true,
             created_at: 1,
             updated_at: 2,
+            goes_on_at: None,
         }
     }
 
@@ -808,8 +817,22 @@ mod tests {
             needs_attention: false,
             title: Some("Fix the build".into()),
             updated_at: 3,
+            goes_on_at: Some(4),
         };
         assert_eq!(round_trip(&update), update);
+        // A chat that waits for no limit reads as it did before there was this.
+        let plain = ChatStatusUpdate {
+            goes_on_at: None,
+            ..update.clone()
+        };
+        let plain = serde_json::to_value(&plain).expect("serialize");
+        assert!(plain.get("goes_on_at").is_none());
+        assert_eq!(
+            serde_json::from_value::<ChatStatusUpdate>(plain)
+                .expect("an older copy's update")
+                .goes_on_at,
+            None
+        );
         assert_eq!(
             serde_json::to_value(&update).expect("serialize")["status"],
             "cancelling"
