@@ -59,6 +59,7 @@ pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod upkeep;
+pub(crate) mod weight;
 pub(crate) mod workspace_activity;
 pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
@@ -116,6 +117,8 @@ pub struct ChatStore {
     db_path: PathBuf,
     attachment_dir: PathBuf,
     recovered: watch::Receiver<Option<RecoveryReport>>,
+    /// Held while the database's file is made smaller ([`weight`]).
+    shrinking: tokio::sync::Mutex<()>,
 }
 
 impl fmt::Debug for ChatStore {
@@ -547,6 +550,7 @@ impl ChatStore {
             db_path: profile.db_path(),
             attachment_dir: profile.attachments_dir(),
             recovered: recovered_rx,
+            shrinking: tokio::sync::Mutex::default(),
         });
         if config.background {
             store.begin_passes();
@@ -1331,6 +1335,7 @@ pub struct StoreClosed;
 #[cfg(test)]
 mod tests {
     mod passes;
+    mod room;
 
     use std::path::Path;
     use std::time::Duration;

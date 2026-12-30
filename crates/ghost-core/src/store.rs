@@ -43,12 +43,16 @@
 //!    is touched and the error says how much room is missing (`store/copies.rs`).
 //! 7. All pending migrations run in one `BEGIN IMMEDIATE` transaction with foreign keys off and a
 //!    `foreign_key_check` before commit; any failure rolls everything back, `user_version` included.
+//! 8. The room deleted chats left in the file is given back only when the person asks for it: a
+//!    smaller copy, read back whole, takes the place of the database, or nothing changes
+//!    (`store/shrink.rs`).
 
 mod copies;
 mod encrypted;
 mod lock;
 mod recovery;
 mod salvage;
+mod shrink;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,6 +69,8 @@ use crate::profile::Profile;
 use crate::time::now_millis;
 
 pub use copies::Copies;
+pub use shrink::{Fullness, NotShrunk, Shrinking, Shrunk};
+pub(crate) use shrink::{Means, Smaller, fullness, make as make_smaller};
 use copies::{Rules, Safe};
 use lock::OpenLock;
 use recovery::Recovery;
@@ -523,6 +529,9 @@ struct Opened {
 }
 
 fn open_locked(ctx: &Ctx<'_, '_>) -> Result<(Connection, StoreInfo)> {
+    if ctx.may_change {
+        shrink::put_back_missing(ctx.db_path);
+    }
     // Before anything opens the file, since an open connection keeps a -wal around.
     let unclean_shutdown = ctx.may_change && left_unclean(ctx.db_path);
     let mut repair = None;
@@ -532,7 +541,12 @@ fn open_locked(ctx: &Ctx<'_, '_>) -> Result<(Connection, StoreInfo)> {
     }
     loop {
         let failure = match attempt(ctx) {
-            Ok(opened) => return Ok(finish(ctx, opened, repair, unclean_shutdown)),
+            Ok(opened) => {
+                if ctx.may_change {
+                    shrink::tidy(ctx, repair.is_some());
+                }
+                return Ok(finish(ctx, opened, repair, unclean_shutdown));
+            }
             Err(failure) => failure,
         };
         match (failure, &repair) {

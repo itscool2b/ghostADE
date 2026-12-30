@@ -30,7 +30,7 @@ mod worktrees;
 use std::path::{Path, PathBuf};
 
 pub use remove::Retry;
-pub(crate) use remove::is_link;
+pub(crate) use remove::{Removal, is_link};
 pub use targets::{Os, PlatformDirs, Targets};
 pub use worktrees::{GitTool, Worktree};
 

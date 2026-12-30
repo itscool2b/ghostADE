@@ -33,7 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use super::blobs::{self, BLOB_GONE, BLOB_UNSAVED};
 use super::compact::CompactLimits;
-use super::readers::Readers;
+use super::readers::{Reader, Readers};
 use super::recover::{self, Scope};
 #[cfg(test)]
 use super::test_support::queries;
@@ -45,11 +45,14 @@ use crate::error::CoreError;
 use crate::fsutil;
 use crate::journal;
 use crate::owner::ProfileOwner;
-use crate::store::{Store, is_damage};
+use crate::store::{NotShrunk, Smaller, Store, is_damage};
 use crate::time::now_millis;
 
 /// The status a damaged database shows.
 const DAMAGED: &str = "Ghost's saved data is damaged. Restart Ghost to repair it; recent messages are kept in a recovery file.";
+
+/// The status when the database did not open again after Ghost had closed it to exchange its file.
+const AWAY: &str = "Ghost can't open its saved data just now. Everything is still there: restart Ghost. Until then, what is new is kept in a recovery file.";
 
 /// What a read that panicked answers.
 const READ_FAILED: &str = "Ghost couldn't read this because of an internal error.";
@@ -57,6 +60,10 @@ const READ_FAILED: &str = "Ghost couldn't read this because of an internal error
 /// How long closing waits for the reads beside the writer to end. They are stopped in the middle of
 /// their statement, so this only has to cover what one does between two of them.
 const READERS_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long exchanging the database's file waits for the reads beside the writer, which are not
+/// stopped for it. Everybody else waits for the writer meanwhile.
+const QUIET_LIMIT: Duration = Duration::from_secs(3);
 
 /// The writer's limits and timers (appendix A); tests shrink them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,6 +324,11 @@ pub(crate) enum Request {
         step: merge::Step,
         cuts: Vec<u32>,
         reply: oneshot::Sender<Result<merge::Went, StoreError>>,
+    },
+    /// Puts a smaller copy in the place of the database ([`Store::put_in_place`]).
+    PutInPlace {
+        smaller: Box<Smaller<Reader>>,
+        reply: oneshot::Sender<Result<(), NotShrunk>>,
     },
     /// One small step of the upkeep.
     Upkeep {
@@ -980,6 +992,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::EnsureIndexes) => "ensure_indexes",
         Work::Request(Request::Merge { step, .. }) => step.name(),
         Work::Request(Request::Upkeep { step, .. }) => step.name(),
+        Work::Request(Request::PutInPlace { .. }) => "put_in_place",
         Work::Request(Request::LoadChat { .. }) => "load_chat",
         Work::Request(Request::ExportMarkdown { .. }) => "export_markdown",
         Work::Request(Request::ReadBlob { .. }) => "read_blob",
@@ -1471,15 +1484,20 @@ impl Writer {
         if !matches!(self.mode, Mode::Damaged) {
             tracing::error!(%error, "the database is damaged; later writes go to the dead-letter file");
             journal::entry("saving_damaged").write();
-            self.mode = Mode::Damaged;
-            self.shared.paused.store(false, Ordering::Release);
-            self.shared.status.send_replace(StorageStatus {
-                state: StorageState::Failed {
-                    message: DAMAGED.to_owned(),
-                },
-                unsaved_bytes: 0,
-            });
+            self.fail(DAMAGED);
         }
+    }
+
+    /// From now on writes go to the dead-letter file, and the status says why.
+    fn fail(&mut self, message: &str) {
+        self.mode = Mode::Damaged;
+        self.shared.paused.store(false, Ordering::Release);
+        self.shared.status.send_replace(StorageStatus {
+            state: StorageState::Failed {
+                message: message.to_owned(),
+            },
+            unsaved_bytes: 0,
+        });
     }
 
     /// Runs `writes` in one transaction.
@@ -1889,6 +1907,9 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::PutInPlace { smaller, reply } => {
+                let _ = reply.send(self.put_in_place(*smaller));
+            }
             Request::CreateChat { new, reply } => {
                 let created = if let Mode::Damaged = self.mode {
                     Err(StoreError::Damaged(DAMAGED.to_owned()))
@@ -1929,6 +1950,31 @@ impl Writer {
                 let _ = reply.send(acknowledged);
             }
         }
+    }
+
+    /// Exchanges the database's file for a smaller one with everything in it, or leaves it as it is.
+    fn put_in_place(&mut self, smaller: Smaller<Reader>) -> Result<(), NotShrunk> {
+        if !matches!(self.mode, Mode::Normal) {
+            return Err(NotShrunk::Busy("Ghost can't save just now.".into()));
+        }
+        let Some(_quiet) = self.shared.readers.quiet(smaller.conn(), QUIET_LIMIT) else {
+            return Err(NotShrunk::Busy(
+                "Ghost was still reading in the chats. Try again in a moment.".into(),
+            ));
+        };
+        let Some(store) = self.store.take() else {
+            return Err(NotShrunk::Closing);
+        };
+        let (store, outcome) = store.put_in_place(smaller);
+        #[cfg(test)]
+        if let Some(store) = &store {
+            queries::watch(store.conn());
+        }
+        self.store = store;
+        if self.store.is_none() {
+            self.fail(AWAY);
+        }
+        outcome
     }
 
     /// One write in its own transaction, for a call that answers.

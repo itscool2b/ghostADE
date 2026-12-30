@@ -43,7 +43,7 @@ pub const LARGE_COPIES_TO_KEEP: usize = 2;
 /// 4 GB.
 pub const LARGE: u64 = 4 * 1024 * 1024 * 1024;
 
-const SUFFIX: &str = ".bak";
+pub(super) const SUFFIX: &str = ".bak";
 
 /// How long another program may hold a finished copy (an antivirus reads every new file) before the
 /// copy counts as failed.
@@ -52,7 +52,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// The room a new copy leaves on the disk: for the update itself, and so that the computer goes on
 /// working. A tenth of the copy, at least 64 MB and at most 1 GB.
-fn spare(copy: u64) -> u64 {
+pub(super) fn spare(copy: u64) -> u64 {
     const MB: u64 = 1024 * 1024;
     (copy / 10).clamp(64 * MB, 1024 * MB)
 }
@@ -276,11 +276,16 @@ fn read_back(copy: &Path, from: u32, supported: u32) -> std::result::Result<(), 
     }
 }
 
-/// Renames the finished copy, again and again for a while where another program has it open.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+/// Renames a finished file, again and again for a while where another program has it open.
+pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(from, to))
+}
+
+/// Does something with a file, again and again for a while where another program has it open.
+pub(super) fn patiently(mut act: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     let deadline = Instant::now() + HELD_FOR;
     loop {
-        match fs::rename(from, to) {
+        match act() {
             Err(error) if held(&error) && Instant::now() < deadline => {
                 std::thread::sleep(LOOK_AGAIN);
             }

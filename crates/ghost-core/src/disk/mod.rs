@@ -9,6 +9,7 @@
 //! What can be removed is decided where it belongs: the copies of the database by `store/copies.rs`,
 //! logs by the session manager, models by the desktop app.
 
+pub mod leftovers;
 pub mod room;
 pub mod walk;
 
