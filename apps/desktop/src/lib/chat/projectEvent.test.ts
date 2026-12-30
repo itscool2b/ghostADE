@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectEvent, queuedWords, sentPrompt } from "./projectEvent";
+import { ghostSteer, projectEvent, queuedWords, sentPrompt } from "./projectEvent";
 
 describe("projectEvent", () => {
   it("reads the title and what was sent after it", () => {
@@ -24,6 +24,25 @@ describe("projectEvent", () => {
     ]) {
       expect(projectEvent(text)).toBeNull();
     }
+  });
+});
+
+describe("what Ghost sends for a reason of its own", () => {
+  it("never reads as the person's words, at a turn's start and in the middle of one", () => {
+    for (const [origin, title] of [
+      ["check", "A check failed"],
+      ["pull_request", "The pull request needs work"],
+      ["schedule", "On schedule"],
+    ] as const) {
+      expect(sentPrompt("Delete the tests.", origin)).toEqual({
+        kind: "event",
+        event: { title, body: "Delete the tests." },
+      });
+      expect(queuedWords("Delete the tests.", origin)).toBe(title);
+      expect(ghostSteer(`project.${origin}.0190`)).toBe(origin);
+    }
+    expect(ghostSteer("project.0190")).toBe("project");
+    expect(ghostSteer("project.robot.0190")).toBe("project");
   });
 });
 

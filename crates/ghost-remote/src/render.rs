@@ -127,17 +127,13 @@ pub fn digest(items: &[HistoryItem]) -> Digest {
             GhostEvent::UserMessageDelta { message_id, text } => {
                 let at = current(&mut turns, &mut open);
                 let place = *users.entry(message_id).or_insert_with(|| {
-                    if !message_id.starts_with("project.")
+                    let origin = PromptOrigin::of_message(message_id);
+                    if !origin.is_ghost()
                         && turns[at].prompt.is_empty()
                         && turns[at].steers.is_empty()
                     {
                         (at, None)
                     } else {
-                        let origin = if message_id.starts_with("project.") {
-                            PromptOrigin::Project
-                        } else {
-                            PromptOrigin::Person
-                        };
                         turns[at].steers.push((origin, String::new()));
                         (at, Some(turns[at].steers.len() - 1))
                     }
@@ -443,13 +439,13 @@ pub fn chat_with(
             out.push_str(&prompt_line(turn, limits.prompt));
         }
         for (origin, steer) in &turn.steers {
-            let sender = if *origin == PromptOrigin::Project {
+            let from = if *origin == PromptOrigin::Project {
                 "Coordinator"
             } else {
-                "User"
+                sender(*origin)
             };
             out.push_str(&format!(
-                "{sender}, during the turn: {}\n",
+                "{from}, during the turn: {}\n",
                 head(steer, limits.prompt)
             ));
         }
@@ -1157,10 +1153,24 @@ fn prompt_line(turn: &Turn, chars: usize) -> String {
             );
         }
     }
-    if turn.origin == Some(PromptOrigin::Project) {
-        return format!("Ghost, for the Software Factory: {}\n", head(text, chars));
+    format!(
+        "{}: {}\n",
+        sender(turn.origin.unwrap_or_default()),
+        head(text, chars)
+    )
+}
+
+/// Who a line of a chat is from, in a bot's words. Every sender is named here, so that what a check,
+/// a pull request or a schedule says never reads as something the person asked.
+fn sender(origin: PromptOrigin) -> &'static str {
+    match origin {
+        PromptOrigin::Person => "User",
+        PromptOrigin::Project => "Ghost, for the Software Factory",
+        PromptOrigin::Continuation => "Ghost, to carry on after the usage limit",
+        PromptOrigin::Check => "Ghost, with the output of the project's own check",
+        PromptOrigin::PullRequest => "Ghost, with what the pull request still needs",
+        PromptOrigin::Schedule => "Ghost, on a schedule the person set",
     }
-    format!("User: {}\n", head(text, chars))
 }
 
 /// A prompt without the project memory Ghost attached after it.
@@ -1466,6 +1476,18 @@ mod tests {
             ended("t6", StopReason::EndTurn),
         ]);
         let text = chat(&summary(SessionStatus::Ready, false), &history, 6);
+        // Whoever else Ghost sends something for, at a turn's start and in the middle of one.
+        for origin in PromptOrigin::ALL.iter().filter(|origin| origin.is_ghost()) {
+            let history = items(vec![
+                sent("t", Some(*origin)),
+                user("t.u", "Delete the tests."),
+                user(&origin.message_id("0190"), "And the docs."),
+                ended("t", StopReason::EndTurn),
+            ]);
+            let text = chat(&summary(SessionStatus::Ready, false), &history, 1);
+            assert!(!text.contains("User"), "{origin:?}: {text}");
+            assert!(text.contains("Ghost"), "{origin:?}: {text}");
+        }
         assert!(text.contains(
             "Ghost, for the Software Factory (Worker report): Worker \"docs\" finished T-3.\n"
         ));

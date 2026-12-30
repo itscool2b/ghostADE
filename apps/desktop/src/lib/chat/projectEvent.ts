@@ -32,6 +32,15 @@ export function projectEvent(sent: string): ProjectEvent | null {
   return { title, body: end < 0 ? "" : rest.slice(end + 1).replace(/^\n+/u, "") };
 }
 
+/**
+ * Who sent a message into a running turn, by the id the chat's actor gave it
+ * (`PromptOrigin::message_id` in `crates/ghost-protocol`): `project.<id>`, or `project.<who>.<id>`.
+ */
+export function ghostSteer(messageId: string): PromptOrigin {
+  const [, who = "", id] = messageId.split(".");
+  return id !== undefined && who in GHOST_SENT ? (who as PromptOrigin) : "project";
+}
+
 /** How a sent prompt reads in a chat. */
 export type SentPrompt =
   | { readonly kind: "event"; readonly event: ProjectEvent }

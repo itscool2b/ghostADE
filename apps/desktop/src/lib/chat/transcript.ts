@@ -27,6 +27,7 @@ import type {
 } from "../../bindings";
 import { splitHandoff } from "./handoff";
 import { type MemoryContext, splitMemoryContext } from "./memoryContext";
+import { ghostSteer } from "./projectEvent";
 import { mergeTask, newestTurnKey, type TaskItem, withStep } from "./tasks";
 
 /**
@@ -463,7 +464,7 @@ class Draft {
           previous?.kind === "user" && previous.origin
             ? previous.origin
             : event.message_id.startsWith("project.")
-              ? "project"
+              ? ghostSteer(event.message_id)
               : turn === undefined
                 ? undefined
                 : event.message_id === `${turn.turnId}.u`

@@ -262,6 +262,29 @@ impl PromptOrigin {
     pub fn is_ghost(self) -> bool {
         !matches!(self, PromptOrigin::Person)
     }
+
+    /// The id of a message sent into a running turn, which has no `TurnStarted` to say who sent it:
+    /// `project.<id>`, and `project.<who>.<id>` for what else Ghost sends. Copies from before there
+    /// was more than one read only the first word, and rightly take it for Ghost's.
+    pub fn message_id(self, id: &str) -> String {
+        match self {
+            PromptOrigin::Person => id.to_owned(),
+            PromptOrigin::Project => format!("project.{id}"),
+            other => format!("project.{}.{id}", other.as_str()),
+        }
+    }
+
+    /// Who sent the message with this id into a turn ([`Self::message_id`]). Only the chat's actor
+    /// makes these ids, so words a person typed can never pass for Ghost's.
+    pub fn of_message(message_id: &str) -> PromptOrigin {
+        let Some(rest) = message_id.strip_prefix("project.") else {
+            return PromptOrigin::Person;
+        };
+        rest.split_once('.')
+            .map(|(who, _)| PromptOrigin::from_wire(who))
+            .filter(|who| who.is_ghost())
+            .unwrap_or(PromptOrigin::Project)
+    }
 }
 
 lenient_enum! {
@@ -1414,6 +1437,16 @@ mod tests {
             }
         );
         assert!(PromptOrigin::Project.is_ghost() && !PromptOrigin::Person.is_ghost());
+        for origin in PromptOrigin::ALL {
+            let id = origin.message_id("0190");
+            assert_eq!(PromptOrigin::of_message(&id), *origin, "{id}");
+            // What an older copy looks at.
+            assert_eq!(id.starts_with("project."), origin.is_ghost(), "{id}");
+        }
+        assert_eq!(
+            PromptOrigin::of_message("project.robot.1"),
+            PromptOrigin::Project
+        );
         let old: QueueWait =
             serde_json::from_value(serde_json::json!({"reason": "starting"})).unwrap();
         assert_eq!(old, QueueWait::Starting { account: None });

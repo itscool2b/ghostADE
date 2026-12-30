@@ -162,11 +162,7 @@ impl ChatActor {
         }
         // A steering message has no TurnStarted of its own. Tag the id we generate,
         // never infer its origin from text a person can type.
-        let message_id = if origin == PromptOrigin::Project {
-            format!("project.{}", new_id())
-        } else {
-            new_id()
-        };
+        let message_id = origin.message_id(&new_id());
         self.steering_pending = true;
         let seq = self.batcher.next_seq();
         self.push(
