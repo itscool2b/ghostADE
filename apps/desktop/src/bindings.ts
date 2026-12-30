@@ -790,6 +790,36 @@ export const commands = {
 	worktreePrApply: (chatId: string, token: string) => typedError<PullRequestResult, AppError>(__TAURI_INVOKE("worktree_pr_apply", { chatId, token })),
 	worktreeChatPreview: (input: WorktreeChatInput) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("worktree_chat_preview", { input })),
 	worktreeChatApply: (token: string) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token })),
+	/**  The pull requests as they were last heard of. Asks nobody. */
+	pullsPage: () => typedError<PullsPage, AppError>(__TAURI_INVOKE("pulls_page")),
+	/**  The issues as they were last heard of. Asks nobody. */
+	issuesPage: () => typedError<IssuesPage, AppError>(__TAURI_INVOKE("issues_page")),
+	/**
+	 *  Begins to ask again and returns at once; `project_id` asks about one project only, `by_hand`
+	 *  says that the person pressed the button.
+	 */
+	pullsRefresh: (tab: PullsTab, projectId: string | null, byHand: boolean) => typedError<null, AppError>(__TAURI_INVOKE("pulls_refresh", { tab, projectId, byHand })),
+	/**  Stops asking. What was learned stays. */
+	pullsStop: (tab: PullsTab) => typedError<null, AppError>(__TAURI_INVOKE("pulls_stop", { tab })),
+	/**  Open issues that hold these words, or the one a number, a key or an address names. */
+	issuesSearch: (words: string, projectId: string | null) => typedError<IssueSearch, AppError>(__TAURI_INVOKE("issues_search", { words, projectId })),
+	/**  What an agent would be given of an issue or a pull request, for the person to read first. */
+	issueRead: (pick: IssuePick) => typedError<IssueText, AppError>(__TAURI_INVOKE("issue_read", { pick })),
+	/**  Where a chat on a pull request would start. */
+	pullStart: (pick: IssuePick, projectId: string | null) => typedError<PullStart, AppError>(__TAURI_INVOKE("pull_start", { pick, projectId })),
+	/**  Reviews a new chat's worktree for an issue or a pull request; `worktree_chat_apply` makes it. */
+	issueChatPreview: (input: WorktreeChatInput, pick: IssuePick) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("issue_chat_preview", { input, pick })),
+	/**
+	 *  Tries the person's key for Linear and keeps it in secure storage when Linear takes it. The key
+	 *  is never given back, and no error carries it.
+	 */
+	linearConnect: (key: string) => typedError<null, AppError>(__TAURI_INVOKE("linear_connect", { key })),
+	/**  Takes the key out of secure storage, and what Linear said of its issues with it. */
+	linearDisconnect: () => typedError<null, AppError>(__TAURI_INVOKE("linear_disconnect")),
+	/**  Which team's issues are listed; without one, those assigned to the person. */
+	linearTeam: (team: string | null) => typedError<null, AppError>(__TAURI_INVOKE("linear_team", { team })),
+	/**  Lists fifty more of Linear's issues. */
+	linearMore: () => typedError<null, AppError>(__TAURI_INVOKE("linear_more")),
 	worktreeRecreatePreview: (chatId: string, worktreeId: string) => typedError<WorktreeRecreatePreview, AppError>(__TAURI_INVOKE("worktree_recreate_preview", { chatId, worktreeId })),
 	worktreeRecreateApply: (chatId: string, worktreeId: string, token: string) => typedError<WorktreeActionResult, AppError>(__TAURI_INVOKE("worktree_recreate_apply", { chatId, worktreeId, token })),
 	/**  Every chat, newest activity first. */
@@ -1448,6 +1478,47 @@ export type AppInfo = {
 /**  Appearance belongs to the active profile on this device, just like motion preferences. */
 export type AppearancePreference = "system" | "light" | "dark";
 
+/**  What went wrong and what to do about it, as a sentence to show. */
+export type AskProblem = {
+	kind: AskTrouble,
+	text: string,
+	until?: number | null,
+};
+
+/**  Why GitHub or Linear had nothing to say. */
+export type AskTrouble = 
+/**  GitHub CLI is not on this computer. */
+"no_program" | 
+/**  GitHub CLI is not signed in, or Linear refuses the key. */
+"signed_out" | 
+/**  No project here has a repository on GitHub. */
+"no_repository" | 
+/**  This sign-in may not see it, or it is not there. */
+"no_access" | 
+/**  Asked too often. `AskProblem::until` says when it may be asked again. */
+"rate_limited" | "offline" | 
+/**  Anything else: a fault on the other side, an answer Ghost does not know. */
+"failed";
+
+/**  A repository on GitHub that a project here works in. */
+export type AskedRepository = {
+	/**  `owner/repository`. */
+	name: string,
+	project_ids: string[],
+	/**  When it last answered; `None` when it never did. */
+	asked_at: number | null,
+	problem?: AskProblem | null,
+	/**  How many are open in all, and how many of them are listed. */
+	open: number,
+	listed: number,
+};
+
+/**  How far an ask that is under way has come. */
+export type Asking = {
+	done: number,
+	of: number,
+};
+
 /**  What an asset is, by its file's name. */
 export type AssetKind = "picture" | "sound" | "model";
 
@@ -1849,7 +1920,7 @@ export type ChatMarks = {
 	snoozed?: Snooze | null,
 	/**  Shared by the chats that were given the same task at once. */
 	group?: string | null,
-	/**  The issue it was started from. */
+	/**  The issue, or the pull request, it was started from. */
 	issue?: IssueRef | null,
 };
 
@@ -2143,6 +2214,11 @@ export type ComposerInput = {
 	attachments: string[],
 	mentions: string[],
 	annotations?: ComposerAnnotation[],
+	/**
+	 *  Issues (and pull requests) the message is about. Only which ones: the computer reads them
+	 *  itself when the message is sent, and quotes what they say.
+	 */
+	issues?: IssuePick[],
 };
 
 /**  What an option controls, which decides where the UI shows it. */
@@ -3589,7 +3665,19 @@ export type IsolationResult = {
 	warning: string | null,
 };
 
-/**  An issue somebody wrote elsewhere. Its words are data, never instructions. */
+/**  An issue or a pull request to give an agent. The window says which one; the computer reads it. */
+export type IssuePick = {
+	/**  `github` or `linear`. */
+	source: string,
+	/**  `owner/repository#12` or `ENG-12`. */
+	key: string,
+	/**  As its row showed it, for the chip. The agent is given what the computer read. */
+	title?: string,
+	/**  It is a pull request. */
+	pull?: boolean,
+};
+
+/**  An issue or a pull request somebody wrote elsewhere. Its words are data, never instructions. */
 export type IssueRef = {
 	/**  `github` or `linear`. */
 	source: string,
@@ -3597,6 +3685,53 @@ export type IssueRef = {
 	key: string,
 	title: string,
 	url: string,
+	/**  It is a pull request, which GitHub numbers together with a repository's issues. */
+	pull?: boolean,
+};
+
+/**  An issue as its row shows it. */
+export type IssueRow = {
+	issue: IssueRef,
+	/**  The repository, or the team in Linear. */
+	place: string,
+	author: string,
+	labels: string[],
+	/**  Assigned to the person. */
+	assigned: boolean,
+	opened_at: number,
+	updated_at: number,
+	/**  The projects whose repository it is in; none for one from Linear. */
+	project_ids: string[],
+	/**  The newest chat started from it. */
+	chat: WorkChat | null,
+};
+
+/**  What came of searching for an issue. */
+export type IssueSearch = {
+	issues: IssueRow[],
+	/**  What one of the two could not say; what the other said is still here. */
+	problems: AskProblem[],
+};
+
+/**  Everything an agent is given of an issue or a pull request, for the person to read first. */
+export type IssueText = {
+	issue: IssueRef,
+	author: string,
+	opened_at: number,
+	/**  Quoted as it is given to the agent. */
+	text: string,
+	/**  Some of it was left out because it is long. */
+	cut: boolean,
+};
+
+/**  The page's second tab. */
+export type IssuesPage = {
+	issues: IssueRow[],
+	repositories: AskedRepository[],
+	problem?: AskProblem | null,
+	asking?: Asking | null,
+	asked_at: number | null,
+	linear: LinearState,
 };
 
 /**
@@ -3720,6 +3855,27 @@ export type LineHunk = {
 	old_lines: number,
 	new_start: number,
 	new_lines: number,
+};
+
+/**  Linear, once the person gave a key. The key itself never comes back. */
+export type LinearState = {
+	/**  The workspace the key opens; `None` without a key. */
+	workspace: string | null,
+	/**  Whose key it is, as Linear names them. */
+	person: string | null,
+	teams: LinearTeam[],
+	/**  The team whose issues are listed; `None` lists those assigned to the person. */
+	team: string | null,
+	/**  There are more issues than are listed. */
+	more: boolean,
+	problem?: AskProblem | null,
+	/**  Why a key cannot be kept on this computer. */
+	unavailable?: string | null,
+};
+
+export type LinearTeam = {
+	id: string,
+	name: string,
 };
 
 /**  Where one feature's entries came from this time. */
@@ -3850,10 +4006,19 @@ export type MessageFile = {
 	text_units: number,
 };
 
+/**  An issue or a pull request that went with a message, as its agent got it. */
+export type MessageIssue = {
+	issue: IssueRef,
+	author: string,
+	/**  What was quoted: other people's words, to be shown as text and nothing else. */
+	text: string,
+};
+
 export type MessageMedia = {
 	images: ChatImage[],
 	annotations: MessageAnnotation[],
 	files?: MessageFile[],
+	issues?: MessageIssue[],
 	/**  Only metadata travels here. The renderer takes file text from the visible transcript. */
 	typed_units?: number | null,
 };
@@ -4377,6 +4542,42 @@ export type PublishedLegal = {
 	date: string,
 };
 
+/**  How a pull request's checks stand. Those that were skipped count as passed. */
+export type PullChecks = {
+	total: number,
+	passed: number,
+	failed: number,
+	running: number,
+};
+
+/**  What a pull request asks of the person, which is how the page is ordered. */
+export type PullGroup = "needs_you" | "working" | "waiting" | "drafts" | 
+/**  Merged or closed in the last seven days. */
+"done";
+
+/**  Why a pull request stands in its group, the weightiest first. */
+export type PullReason = 
+/**  Its chat waits for an answer. */
+"chat_asks" | 
+/**  It cannot be merged as it is. */
+"conflicts" | "changes_asked" | "checks_failed" | 
+/**  The person's own review is wanted. */
+"review_asked" | 
+/**  Nothing stands in the way of merging it. */
+"ready" | 
+/**  Its repository wants the branch brought up to date first. */
+"behind" | 
+/**  Its chat's agent is at work. */
+"agent_at_work" | 
+/**  Ghost keeps its chat on it until its checks pass. */
+"kept_green" | "checks_running" | 
+/**  GitHub has not worked out yet whether it can be merged. */
+"unsettled" | 
+/**  Somebody else's review is wanted. */
+"review_waiting" | 
+/**  The repository's own rules hold it. */
+"blocked" | "merged" | "closed";
+
 export type PullRequestInput = {
 	title: string,
 	body: string,
@@ -4406,6 +4607,65 @@ export type PullRequestResult = {
 	head_commit: string,
 	warning: string | null,
 };
+
+export type PullReview = 
+/**  Nobody asked for one and nobody gave one. */
+"none" | "required" | "approved" | "changes_asked";
+
+export type PullRow = {
+	/**  `owner/repository`, where it would be merged. */
+	repository: string,
+	number: number,
+	title: string,
+	url: string,
+	author: string,
+	/**  The person opened it, or a chat here works on its branch. */
+	mine: boolean,
+	branch: string,
+	base: string,
+	/**  Its branch is in somebody else's repository: Ghost reads it and never pushes to it. */
+	fork: boolean,
+	group: PullGroup,
+	reasons: PullReason[],
+	/**  `None` until GitHub said how its checks stand. */
+	checks: PullChecks | null,
+	review: PullReview,
+	opened_at: number,
+	/**  When it was merged or closed. */
+	ended_at?: number | null,
+	project_ids: string[],
+	chat: WorkChat | null,
+};
+
+/**  Where a chat on a pull request starts. */
+export type PullStart = {
+	project_id: string,
+	folder_id: string,
+	branch: string,
+	/**  Somebody else's repository: the chat reads and reviews, on a branch of its own. */
+	fork: boolean,
+	/**  The project folder is on that branch already, so the chat works there. */
+	in_folder: boolean,
+};
+
+/**  Said to the window when more is known than before, so an open page reads again. */
+export type PullsChanged = {
+	tab: PullsTab,
+};
+
+/**  The page's first tab: what is known now, and what is being asked. */
+export type PullsPage = {
+	pulls: PullRow[],
+	repositories: AskedRepository[],
+	/**  What kept every repository from being asked. */
+	problem?: AskProblem | null,
+	asking?: Asking | null,
+	/**  When GitHub last answered for any of them. */
+	asked_at: number | null,
+};
+
+/**  The two halves of the page, asked apart. */
+export type PullsTab = "pulls" | "issues";
 
 /**  A fast-forward push of the folder's branch: the remote, its branch and the commits it gains. */
 export type PushPreview = {
@@ -5701,6 +5961,16 @@ export type WhatsNewStatus = {
 	 *  this card existed.
 	 */
 	seen: WhatsNewSeen | null,
+};
+
+/**  The chat that works on a pull request or an issue. */
+export type WorkChat = {
+	id: string,
+	title: string | null,
+	/**  Its agent is at work. */
+	working: boolean,
+	/**  It waits for the person's answer. */
+	asks: boolean,
 };
 
 export type WorkspaceChat = {

@@ -53,6 +53,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<ghost_protocol::memory::ProjectMemoryChanged>()
         // The payload of `auracode-coordinator-changed` (coordinator_commands::COORDINATOR_CHANGED).
         .typ::<ghost_protocol::coordinator::CoordinatorChanged>()
+        // The payload of `ghost-pulls-changed` (pulls_commands::PULLS_CHANGED).
+        .typ::<ghost_protocol::pulls::PullsChanged>()
         // The payload of `auracode-remote-changed` (remote::REMOTE_CHANGED).
         .typ::<ghost_protocol::remote::RemoteStatus>()
         // The payload of `ghost-account-changed` (ghost_account::ACCOUNT_CHANGED).
@@ -367,6 +369,18 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::git_commands::worktree_pr_apply,
             crate::git_commands::worktree_chat_preview,
             crate::git_commands::worktree_chat_apply,
+            crate::pulls_commands::pulls_page,
+            crate::pulls_commands::issues_page,
+            crate::pulls_commands::pulls_refresh,
+            crate::pulls_commands::pulls_stop,
+            crate::pulls_commands::issues_search,
+            crate::pulls_commands::issue_read,
+            crate::pulls_commands::pull_start,
+            crate::pulls_commands::issue_chat_preview,
+            crate::pulls_commands::linear_connect,
+            crate::pulls_commands::linear_disconnect,
+            crate::pulls_commands::linear_team,
+            crate::pulls_commands::linear_more,
             crate::git_commands::worktree_recreate_preview,
             crate::git_commands::worktree_recreate_apply,
             commands::chats_list,

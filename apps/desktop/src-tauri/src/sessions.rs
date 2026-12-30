@@ -446,7 +446,7 @@ pub(crate) fn start_profile_chats(
         worktrees: Some(worktrees),
         checkpoints: Some(checkpoints),
         store: Arc::clone(&store),
-        env,
+        env: env.clone(),
         spawner,
         detector,
         drivers,
@@ -473,6 +473,16 @@ pub(crate) fn start_profile_chats(
         &profile.dir,
         env_keys,
     ))));
+    // Pull requests and issues (docs/pull-requests.md), asked of the computer's own `gh` and of
+    // Linear, whose key is kept the same way. Nothing is asked until the page or a message wants it.
+    let linear_key = crate::agent_account_commands::ProfileTokens::open()
+        .map(|tokens| Arc::new(tokens) as Arc<dyn ghost_core::agent_accounts::TokenVault>);
+    manager.set_pulls(Some(ghost_core::pulls::Pulls::open(
+        &profile.dir,
+        env,
+        registry.clone(),
+        linear_key,
+    )));
     // Commands agents run in the agent terminal (docs/agent-terminal.md): owned processes like
     // every agent's, ended with the app.
     manager.set_agent_terminals(Some(ghost_core::agent_terminals::AgentTerminals::new(

@@ -67,6 +67,7 @@ pub mod processes;
 pub mod profile_commands;
 pub mod project_env_commands;
 pub mod project_tools;
+pub mod pulls_commands;
 pub mod quit;
 pub mod remote;
 mod remote_callback;
@@ -306,6 +307,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     appearance::refresh(app.handle());
     memory_commands::forward_changes(app.handle());
     coordinator_commands::forward_changes(app.handle());
+    pulls_commands::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());
     watchdog::start(app.handle().clone());
 
