@@ -2251,8 +2251,16 @@ p.remote-settled > span,
   }
 }
 
+/* Five choices and a speed notice fit a short screen without reducing the touch targets. */
+@media (max-height: 640px) {
+  .remote .remote-picker-row {
+    min-height: var(--remote-press);
+    padding-block: var(--g-space-4);
+  }
+}
+
 /* The choices of a chat stand two by two there, so none of them is under the sheet's edge. */
-@media (max-height: 500px) and (min-width: 640px) {
+@media (max-height: 500px) and (min-width: 560px) {
   .remote-dialog:has(.remote-pickers) {
     max-width: 640px;
   }
@@ -2264,6 +2272,7 @@ p.remote-settled > span,
 
   .remote .remote-picker-row {
     grid-template-columns: 60px minmax(0, 1fr);
+    padding-inline: var(--g-space-8);
   }
 
   /* One line between the two rows, and a last choice alone has its row to itself. */
@@ -2281,6 +2290,18 @@ p.remote-settled > span,
 
   .remote-pickers > :nth-child(odd):last-child {
     grid-column: 1 / -1;
+  }
+}
+
+/* The smallest phone on its side keeps the speed notice above Done. */
+@media (max-height: 360px) and (min-width: 560px) {
+  .remote-dialog form:has(.remote-pickers) {
+    gap: var(--g-space-4);
+    padding: var(--g-space-8) var(--g-space-12) 0;
+  }
+
+  .remote-dialog:has(.remote-pickers) .remote-dialog-actions {
+    padding-block: var(--g-space-8) max(var(--g-space-8), env(safe-area-inset-bottom));
   }
 }
 

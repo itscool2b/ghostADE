@@ -1445,6 +1445,8 @@ async function opensInLook(browser, name) {
 async function small(browser, name) {
   for (const [width, height] of [
     [320, 568],
+    [568, 320],
+    [667, 375],
     [844, 390],
   ]) {
     const at = `${name} ${width}x${height}`;
