@@ -19,6 +19,7 @@ mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
 mod bots;
+mod caller;
 mod catalogs;
 mod changes;
 mod cloning;

@@ -1131,6 +1131,9 @@ pub struct BotCall {
     pub tool: String,
     #[serde(default)]
     pub args: serde_json::Value,
+    /// Who makes it. The relay cannot say: what comes from there is from another computer.
+    #[serde(skip)]
+    pub from: crate::bot::Caller,
 }
 
 #[derive(Debug, Serialize)]

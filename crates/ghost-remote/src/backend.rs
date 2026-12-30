@@ -476,6 +476,21 @@ pub trait Backend: Send + Sync + 'static {
     /// `items`, the newest of `chat`, go into an answer: whoever asked for it knows how the chat
     /// stands from then on. For everybody but a link nothing follows from it.
     fn shown(&self, _chat: &ChatSummary, _items: &[HistoryItem]) {}
+    /// Takes a message that still waits off the chat's queue: `prompt_id` as [`Backend::send`]
+    /// answered it. One that is on its way to the agent, or was never there, is
+    /// `request_not_pending`. A backend that keeps no queue refuses.
+    fn withdraw<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _prompt_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "A waiting message cannot be taken back on this computer.",
+            ))
+        })
+    }
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.
     fn permission<'a>(

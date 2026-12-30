@@ -19,7 +19,7 @@ use std::{
 use ghost_protocol::{remote::RemoteBotLog, signals::NewSignal};
 use tokio::sync::{Notify, watch};
 
-use super::{Service, Shared, lock, now, signals};
+use super::{Service, Shared, command, lock, now, signals};
 use crate::{
     backend::{Asked, Backend, BackendError, BoxFuture, LocalDay},
     books::{Act as Noted, Books},
@@ -30,6 +30,7 @@ use crate::{
         once::Numbers,
         preview::{Act, Preview},
         rules,
+        within::Caller,
     },
     callback::CallbackEvent,
     registry::{Bot, BotRights, By, Registry, RegistryError, Standing, Task},
@@ -68,6 +69,13 @@ pub(super) struct State {
     outcomes: Mutex<HashMap<String, Vec<Outcome>>>,
     /// When the books were last gone through.
     tidied: Mutex<Option<i64>>,
+}
+
+impl State {
+    /// Moves whenever what a link may do may have changed.
+    pub(super) fn follow(&self) -> watch::Receiver<u64> {
+        self.moved.subscribe()
+    }
 }
 
 impl Default for State {
@@ -155,11 +163,32 @@ fn spent(limit: u32, minute: u16) -> String {
     )
 }
 
+/// How a call came by its link. By default it is Ghost's own, which does for the link what its
+/// owner set up.
+pub(super) struct Came {
+    /// Who makes the call: it may narrow what the link may do ([`command::reach`]).
+    pub from: Caller,
+    /// The hash of the token a connection that stays open came with. It ends with that token.
+    pub token: Option<String>,
+}
+
+impl Default for Came {
+    fn default() -> Self {
+        Self {
+            from: Caller::Person,
+            token: None,
+        }
+    }
+}
+
 /// One link as a fence asks after it, for one workspace.
 struct Linked {
     shared: Arc<Shared>,
     bot: String,
     scope: String,
+    came: Came,
+    /// It is the `ghost` command's own link, which is told of in its own words.
+    command: bool,
     /// Whether the link's day decides. Work Ghost starts for it (a review) is counted only.
     limited: bool,
     /// The day of each start counted and not given back, newest last: one given back after
@@ -184,12 +213,36 @@ impl Linked {
                 "Another workspace is open on this computer.",
             ));
         }
-        match registry.standing(&self.bot) {
-            Standing::Gone => Err(BackendError::new("removed", REMOVED)),
-            Standing::Paused => Err(BackendError::new("paused", PAUSED)),
-            Standing::Open { rights, projects } => Ok(Stands { rights, projects }),
+        let stale = self.came.token.as_ref().is_some_and(|hash| {
+            // A connection that stays open is not left behind by a Ghost that closes.
+            self.shared.closing.load(Ordering::Relaxed)
+                || !registry.holds(&self.bot, hash, now())
+        });
+        let standing = match registry.standing(&self.bot) {
+            _ if stale => Standing::Gone,
+            standing => standing,
+        };
+        match standing {
+            Standing::Gone => Err(BackendError::new("removed", removed(self.command))),
+            Standing::Paused => Err(BackendError::new("paused", paused(self.command))),
+            Standing::Open { rights, projects } => {
+                let reach = command::reach(registry, &self.bot, &self.came.from, rights)?;
+                Ok(Stands {
+                    rights: reach.rights,
+                    projects,
+                    within: reach.within,
+                })
+            }
         }
     }
+}
+
+fn removed(command: bool) -> &'static str {
+    if command { command::OFF } else { REMOVED }
+}
+
+fn paused(command: bool) -> &'static str {
+    if command { command::PAUSED } else { PAUSED }
 }
 
 impl Gate for Linked {
@@ -256,20 +309,23 @@ impl Gate for Linked {
     }
 }
 
-fn linked(shared: &Arc<Shared>, scope: &str, bot: &str, limited: bool) -> Arc<Linked> {
+fn linked(shared: &Arc<Shared>, scope: &str, bot: &str, limited: bool, came: Came) -> Arc<Linked> {
+    let command = lock(&shared.registry).here_only(bot);
     Arc::new(Linked {
         shared: shared.clone(),
         bot: bot.to_owned(),
         scope: scope.to_owned(),
+        came,
+        command,
         limited,
         counted: Mutex::default(),
     })
 }
 
-/// The app as link `bot` of the workspace `scope` reaches it. `backend` is bound to that
-/// workspace. `limited`: what it starts may be refused because its day is used up; what is not is
-/// counted all the same. Never let one go while the registry is held: it gives back what it
-/// counted and did not use.
+/// The app as link `bot` of the workspace `scope` reaches it, for what Ghost does for the link by
+/// itself. `backend` is bound to that workspace. `limited`: what it starts may be refused because
+/// its day is used up; what is not is counted all the same. Never let one go while the registry is
+/// held: it gives back what it counted and did not use.
 pub(super) fn fence(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
@@ -277,15 +333,29 @@ pub(super) fn fence(
     bot: &str,
     limited: bool,
 ) -> Arc<Fence> {
-    let sender = lock(&shared.registry).sender_of(bot);
-    Fence::new(backend.clone(), linked(shared, scope, bot, limited), sender)
+    fence_for(shared, backend, scope, bot, limited, Came::default())
 }
 
-/// Why a link that proved itself may not go on, by how it stands; none when it may.
-pub(super) fn held(standing: &Standing) -> Option<Answer> {
+/// The same for a call somebody makes through the link.
+pub(super) fn fence_for(
+    shared: &Arc<Shared>,
+    backend: &Arc<dyn Backend>,
+    scope: &str,
+    bot: &str,
+    limited: bool,
+    came: Came,
+) -> Arc<Fence> {
+    let sender = lock(&shared.registry).sender_of(bot);
+    let gate = linked(shared, scope, bot, limited, came);
+    Fence::new(backend.clone(), gate, sender)
+}
+
+/// Why a link that proved itself may not go on, by how it stands; none when it may. `command`: it
+/// is the `ghost` command's own.
+pub(super) fn held(standing: &Standing, command: bool) -> Option<Answer> {
     match standing {
-        Standing::Gone => Some(Answer::failed_for("removed", REMOVED)),
-        Standing::Paused => Some(Answer::failed_for("paused", PAUSED)),
+        Standing::Gone => Some(Answer::failed_for("removed", removed(command))),
+        Standing::Paused => Some(Answer::failed_for("paused", paused(command))),
         Standing::Open { .. } => None,
     }
 }
@@ -445,7 +515,9 @@ async fn lower(shared: &Arc<Shared>, backend: &Arc<dyn Backend>, scope: &str) {
         chats.extend(archived);
     }
     for bot in links {
-        let made = linked(shared, scope, &bot, false).made_by().await;
+        let made = linked(shared, scope, &bot, false, Came::default())
+            .made_by()
+            .await;
         let mut left = false;
         for entry in chats.iter().filter(|entry| made.contains(&entry.chat.id)) {
             let most = {
@@ -779,7 +851,7 @@ pub(super) fn date(shared: &Shared) -> u32 {
 impl Service {
     /// Something changed for a link: calls of it that wait look up, and what the change leaves to
     /// do begins now.
-    fn moved(&self) {
+    pub(super) fn moved(&self) {
         self.shared
             .bots
             .moved

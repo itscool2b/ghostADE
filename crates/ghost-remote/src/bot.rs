@@ -16,10 +16,14 @@ pub mod log;
 pub(crate) mod once;
 pub mod preview;
 pub mod rules;
+pub(crate) mod within;
 
 pub(crate) use fence::THE_PERSONS;
-pub(crate) use lean::{HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, queue_task, start_task};
+pub(crate) use lean::{
+    HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, Place, pick_project, queue_task, start_task,
+};
 pub use rules::{NO_SHIPPING, NOT_ALLOWED, Needs, READ_ONLY};
+pub use within::Caller;
 
 use std::{sync::Arc, time::Duration};
 
@@ -495,6 +499,10 @@ pub trait Later: std::marker::Send + Sync {
     fn cancel(&self, id: &str) -> bool;
     /// What this link left for tonight, oldest first.
     fn queued(&self) -> Vec<crate::registry::Queued>;
+    /// The call comes from the `ghost` command: a person or their script, not an assistant.
+    fn typed(&self) -> bool {
+        false
+    }
     /// Shows this link's person in `chat` what `act` would do, and does it once they allow it
     /// ([`preview`]). Answers at once: that it waits, or what came of it where the link may do it
     /// unasked.

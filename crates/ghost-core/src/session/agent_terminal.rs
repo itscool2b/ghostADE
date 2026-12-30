@@ -256,6 +256,7 @@ impl SessionManager {
             set_env.extend(agent_terminals::wsl_env(&env, &names));
         }
         set_env.extend(project.command_vars());
+        super::caller::mark(&mut set_env, &env, chat_id);
         let terminal = terminals
             .start(StartSpec {
                 chat_id: chat_id.to_owned(),

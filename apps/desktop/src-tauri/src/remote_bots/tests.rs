@@ -181,7 +181,7 @@ impl Rig {
         let (door, tool) = (self.door(), tool.to_owned());
         let request = json!({ "link": link.address, "op": "call", "tool": tool, "args": args });
         let answer =
-            tokio::task::spawn_blocking(move || crate::bot_helper::door_at(&door, &request, LONG))
+            tokio::task::spawn_blocking(move || ghost_door::Door::of(door.parent().expect("data folder")).and_then(|door|door.ask(&request,LONG)))
                 .await
                 .expect("asked")
                 .expect("answered");

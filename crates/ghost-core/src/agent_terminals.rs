@@ -680,6 +680,17 @@ impl AgentTerminals {
         }
     }
 
+    /// Every running command's process, with its chat.
+    pub fn processes(&self) -> Vec<(String, ProcessControl)> {
+        lock(&self.inner.terminals)
+            .iter()
+            .filter_map(|terminal| {
+                let control = lock(&terminal.control).clone()?;
+                Some((lock(&terminal.info).chat_id.clone(), control))
+            })
+            .collect()
+    }
+
     /// A chat's commands, oldest first.
     pub fn list(&self, chat_id: &str) -> Vec<AgentTerminalInfo> {
         lock(&self.inner.terminals)

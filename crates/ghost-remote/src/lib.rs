@@ -7,6 +7,7 @@
 //! yes to it here ([`card`]). Ghost for iPhone is told what needs it
 //! through Apple, sealed here for the phone ([`push`]). See `docs/remote-sessions.md`.
 
+mod acp;
 pub mod backend;
 pub mod books;
 pub mod bot;
@@ -15,6 +16,7 @@ pub mod card;
 pub mod command;
 pub mod crypto;
 pub mod host;
+mod place;
 pub mod plan;
 pub mod push;
 pub mod registry;

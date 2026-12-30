@@ -1201,7 +1201,7 @@ fn prompt_line(turn: &Turn, chars: usize) -> String {
 
 /// Who a line of a chat is from: a linked bot by the name its owner gave it, since what one bot
 /// writes is not what the person asked; otherwise as [`sender`] says.
-fn from(origin: PromptOrigin, by: Option<&PromptSender>) -> String {
+pub(crate) fn from(origin: PromptOrigin, by: Option<&PromptSender>) -> String {
     match by.filter(|_| !origin.is_ghost()) {
         Some(by) => {
             let name = one_line(&command::seen(&by.name), 60);
@@ -1222,7 +1222,7 @@ fn from(origin: PromptOrigin, by: Option<&PromptSender>) -> String {
 
 /// Who a line of a chat is from, in a bot's words. Every sender is named here, so that what a check,
 /// a pull request or a schedule says never reads as something the person asked.
-fn sender(origin: PromptOrigin) -> &'static str {
+pub(crate) fn sender(origin: PromptOrigin) -> &'static str {
     match origin {
         PromptOrigin::Person => "User",
         PromptOrigin::Project => "Ghost, for the Software Factory",
@@ -1234,7 +1234,7 @@ fn sender(origin: PromptOrigin) -> &'static str {
 }
 
 /// A prompt without the project memory Ghost attached after it.
-fn person(prompt: &str) -> &str {
+pub(crate) fn person(prompt: &str) -> &str {
     match prompt.find(MEMORY) {
         Some(at) if prompt[at..].contains("\nUse this as project background.") => &prompt[..at],
         _ => prompt,
