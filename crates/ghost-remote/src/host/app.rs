@@ -879,7 +879,10 @@ pub(super) async fn task(
         let (id, _) = crate::bot::queue_task(
             backend,
             &asked.goal,
-            asked.project_id.as_deref(),
+            crate::bot::Place {
+                project: asked.project_id.as_deref(),
+                folder: None,
+            },
             asked.agent_id.as_deref(),
             review,
             asked.access,
@@ -902,6 +905,8 @@ pub(super) async fn task(
             by: crate::bot::HandedBy::Phone,
             most: crate::bot::Most::Anything,
             access: asked.access.as_deref(),
+            model: None,
+            folder: None,
             images: &images,
         },
     )

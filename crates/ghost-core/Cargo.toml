@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 ghost-agents.workspace = true
 ghost-config.workspace = true
+# Where the data folder is: one rule with the programs that look for the running app.
+ghost-door.workspace = true
 ghost-drivers.workspace = true
 ghost-process.workspace = true
 ghost-protocol.workspace = true

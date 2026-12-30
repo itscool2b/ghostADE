@@ -60,6 +60,19 @@ charge, emailed by Stripe and listed in the portal.
   only as its SHA-256, for ninety days. No cookie, no page: a request with an `Origin` is refused.
 - **Codes are kept as HMACs** under a secret only the Worker has, keyed by an HMAC of the
   address. A copy of the code table holds no address and no code.
+- **A code for a bot is a code of its own kind.** The relay's page asks for it (`start` with
+  `for: "bot"`), its email says what it does and to approve nothing one did not start, and it is
+  kept under other words than a code for signing in: neither passes for the other. So whoever
+  talks a person out of such a code cannot sign in with it, and it deletes nothing.
+- **What it gives is a statement, and a statement links nothing.** `who` answers
+  `w1.<claims>.<signature>`: whose code it was, signed as an entitlement is, for the one request the
+  relay named and for ten minutes. No session opens, no account is made, and the site does not say
+  which computers there are, because it does not know their ids: the relay asks those of that
+  account, and each asks its person. An address without an account is told so only by its own code.
+- **The relay asks for the person on its page**, through a service binding, never from the page's
+  script: a request with an `Origin` is refused as before. Requests are counted by the address
+  Cloudflare wrote (`CF-Connecting-IP`). A request through the binding may not have it, so the relay
+  says the person's address in `Ghost-From` too, which is read only where the other is not there.
 - **Only the site says what an account's limit is**, in an entitlement signed with its Ed25519
   key for one account and one computer. The relay holds the public key only. An entitlement
   carries a version that rises whenever the plan it says is not the one said last, whether
@@ -98,6 +111,8 @@ All under `/api/account/v1/`, JSON in and out, answered only at `onghost.dev` an
 |---|---|---|
 | `POST start` `{email}` | nothing | Mails a code. |
 | `POST verify` `{email, code}` | the code | Opens the account if new, and a session: `{token, account, plan, limit, billing, computers}`. |
+| `POST start` `{email, for: "bot"}` | nothing | Mails a code for linking a bot, for the relay's page. |
+| `POST who` `{email, code, for}` | that code | `{who}`: whose code it was, signed for the relay's request `for`. |
 | `GET me` | session | The same summary. |
 | `POST entitlement` `{computer, name}` | session | Notes the computer and signs `{entitlement, plan, limit, expires}`. |
 | `POST forget` `{computer}` | session | Takes a computer off the account's list. The app that asked tells the relay, which frees its place. |

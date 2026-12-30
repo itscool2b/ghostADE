@@ -1,6 +1,8 @@
 //! The session manager's tests that need the crate's internals: a store whose FIFO and retry are
 //! shrunk (saving pauses within a test), a small actor outbox, and the actor's panic hook.
 
+mod bots;
+mod caller;
 mod chat_import;
 mod checkpoints;
 mod checks;
@@ -10,6 +12,7 @@ mod controls;
 mod conversation;
 mod coordinator;
 mod customization_queue;
+mod find_code;
 mod folder_context;
 mod folder_resolution;
 mod loose_chats;

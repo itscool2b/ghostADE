@@ -248,6 +248,7 @@ impl Demo {
                     turn_id: turn.clone(),
                     prompt_id: None,
                     origin: None,
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: format!("{turn}.u"),
@@ -1405,6 +1406,7 @@ async fn main() {
                 turn_id: "c1-t0".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::UserMessageDelta {
                 message_id: "c1-t0.u".into(),
@@ -1448,7 +1450,7 @@ async fn main() {
             profile: "demo".into(),
             backend: Arc::new(Shared(demo)),
             changed: Arc::new(|| {}),
-            deliver: Arc::new(|_| {}),
+            deliver: Arc::new(|_| Box::pin(async { ghost_remote::Sent::delivered() })),
         },
         &tokio::runtime::Handle::current(),
     )

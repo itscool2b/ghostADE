@@ -18,8 +18,10 @@ use super::{
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
+    callback::CallbackEvent,
     command::seen,
     render::{self, Limits, Waiting},
+    signals::{self, Item},
     wire::Overview,
 };
 
@@ -30,7 +32,7 @@ pub const CHAT_TOOLS: [&str; 9] = [
 /// The tools only a full-control link has.
 pub const FULL_TOOLS: [&str; 5] = ["set", "changes", "look", "memory", "new_project"];
 /// What `send` takes only from a full-control link: they choose how the agent runs.
-const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can create a full control link in Ghost: Settings, Remote access.";
+const FULL_SEND: &str = "This link has the chat tools only, so it cannot choose a chat's model, thinking or access. Its owner can turn on full control for it, on its page in Ghost: Settings, Remote access.";
 
 const PAGE: usize = 30;
 /// How long a call waits for the turn when the bot does not say: under the shortest time an
@@ -92,6 +94,12 @@ struct TaskArgs {
     when: Option<String>,
     /// A task queued for tonight, to take off the queue.
     cancel: Option<String>,
+    /// Its project's folder to work in, by id; none, the project's first. The `ghost` command
+    /// says it, for the folder its words were typed in.
+    folder: Option<String>,
+    /// The model and the access the task starts with, as `send` takes them for a new chat.
+    model: Option<String>,
+    access: Option<String>,
 }
 
 /// The night, in the computer's own hours: tasks queued for tonight start from 1 until 6 in the
@@ -177,7 +185,10 @@ async fn look(backend: &Arc<dyn Backend>, args: Look) -> Result<Answer, Answer> 
     };
     let overview = backend.overview().await?;
     if !overview.chats.iter().any(|chat| chat.chat.id == args.chat) {
-        return Err(Answer::failed("No chat has this id. chats lists them."));
+        return Err(Answer::failed_for(
+            "not_found",
+            "No chat has this id. chats lists them.",
+        ));
     }
     let picture = backend.picture(&args.chat, of).await?;
     let what = match of {
@@ -202,10 +213,10 @@ fn access_level(access: &str, rights: Rights) -> Result<(), Answer> {
     // Any level that asks less than "ask" approves on the person's behalf: edits (auto_edit) or
     // everything (full_auto). So it takes the approve right, and full access its own besides.
     if access != "ask" && !rights.approve {
-        return Err(Answer::failed(NO_APPROVAL));
+        return Err(Answer::refused(NO_APPROVAL));
     }
     if access == "full_auto" && !rights.full_access {
-        return Err(Answer::failed(NO_FULL_ACCESS));
+        return Err(Answer::refused(NO_FULL_ACCESS));
     }
     Ok(())
 }
@@ -252,7 +263,7 @@ async fn run_tool(
         }
         "inbox" => {
             arguments::<Nothing>(args)?;
-            Ok(Answer::ok(inbox(backend, &later.queued()).await?))
+            inbox(backend, later).await
         }
         "projects" => {
             arguments::<Nothing>(args)?;
@@ -391,7 +402,7 @@ async fn send(
     message(&args.text)?;
     let chooses = args.model.is_some() || args.thinking.is_some() || args.access.is_some();
     if chooses && !rights.full {
-        return Err(Answer::failed(FULL_SEND));
+        return Err(Answer::refused(FULL_SEND));
     }
     if let Some(access) = &args.access {
         access_level(access, rights)?;
@@ -422,6 +433,54 @@ async fn send(
     result.map(|answer| answer.about(&touched, true))
 }
 
+/// The project a task is for: the one named (by id or name), else the only one, else the one
+/// worked in most recently.
+pub(crate) fn pick_project<'a>(
+    overview: &'a Overview,
+    asked: Option<&str>,
+) -> Result<&'a ghost_protocol::workspace::ProjectSummary, Answer> {
+    let names = || {
+        overview
+            .projects
+            .iter()
+            .map(|project| format!("{} ({})", project.name, project.id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if overview.projects.is_empty() {
+        return Err(Answer::failed(
+            "There are no projects yet. With full control, new_project makes one from a folder.",
+        ));
+    }
+    if let Some(asked) = asked.map(str::trim).filter(|asked| !asked.is_empty()) {
+        return overview
+            .projects
+            .iter()
+            .find(|project| project.id == asked || project.name.eq_ignore_ascii_case(asked))
+            .ok_or_else(|| {
+                Answer::failed(format!(
+                    "There is no project \"{asked}\". The projects: {}.",
+                    names()
+                ))
+            });
+    }
+    if let [only] = overview.projects.as_slice() {
+        return Ok(only);
+    }
+    overview
+        .chats
+        .iter()
+        .filter(|entry| !entry.archived)
+        .max_by_key(|entry| entry.chat.updated_at)
+        .and_then(|entry| {
+            overview
+                .projects
+                .iter()
+                .find(|project| project.id == entry.project_id)
+        })
+        .ok_or_else(|| Answer::failed(format!("Name the project: {}.", names())))
+}
+
 /// Who handed a task over, as its brief says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HandedBy {
@@ -429,6 +488,8 @@ pub(crate) enum HandedBy {
     Assistant,
     /// The person, from Ghost on their phone.
     Phone,
+    /// Whoever typed `ghost task`: the person, or a script of theirs.
+    Terminal,
 }
 
 impl HandedBy {
@@ -483,8 +544,20 @@ async fn task(
     let Some(goal) = args.goal.clone() else {
         return Err(Answer::failed("Say the task's goal."));
     };
+    let chooses = args.model.is_some() || args.access.is_some();
+    if chooses && !rights.full {
+        return Err(Answer::refused(FULL_SEND));
+    }
+    if let Some(access) = &args.access {
+        access_level(access, rights)?;
+    }
     match args.when.as_deref() {
         None | Some("now") => {}
+        Some("tonight") if chooses => {
+            return Err(Answer::failed(
+                "A task left for tonight starts with its project's own model and asks as the project's chats do. Leave out model and access, or start it now.",
+            ));
+        }
         Some("tonight") => return queue(backend, &goal, &args, later).await,
         Some(_) => return Err(Answer::failed("when is now or tonight.")),
     }
@@ -494,13 +567,25 @@ async fn task(
         args.project.as_deref(),
         args.agent.as_deref(),
         args.review,
-        Handover::by_link(super::Most::of(rights)),
+        Handover {
+            by: if later.typed() {
+                HandedBy::Terminal
+            } else {
+                HandedBy::Assistant
+            },
+            access: args.access.as_deref(),
+            model: args.model.as_deref(),
+            folder: args.folder.as_deref(),
+            ..Handover::by_link(super::Most::of(rights))
+        },
     )
     .await?;
     let mut text = started.text;
-    text.push_str(
-        " Ghost tells you when it is all done if this link has a call back; otherwise call wait with this chat.",
-    );
+    text.push_str(if later.woken() {
+        " Ghost tells you when it is all done."
+    } else {
+        " Call wait with this chat, or inbox later: it says first what finished since you last looked."
+    });
     let seconds = args.wait.unwrap_or(0).min(WAIT_MAX);
     if seconds > 0
         && let Ok(result) = wait(backend, owner, &started.chat, seconds, true).await
@@ -523,7 +608,10 @@ async fn queue(
     let (id, project) = queue_task(
         backend,
         goal,
-        args.project.as_deref(),
+        Place {
+            project: args.project.as_deref(),
+            folder: args.folder.as_deref(),
+        },
         args.agent.as_deref(),
         args.review,
         None,
@@ -542,13 +630,40 @@ async fn queue(
     )))
 }
 
+/// Where a task works.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Place<'a> {
+    /// A project's name or id; none, as [`pick_project`] says.
+    pub project: Option<&'a str>,
+    /// One of its folders, by id; none, its first.
+    pub folder: Option<&'a str>,
+}
+
+/// The folder of `project` a task works in.
+fn pick_folder<'a>(
+    project: &'a ghost_protocol::workspace::ProjectSummary,
+    asked: Option<&str>,
+) -> Result<&'a ghost_protocol::workspace::ProjectFolder, Answer> {
+    let folder = match asked {
+        Some(id) => project.folders.iter().find(|folder| folder.id == id),
+        None => project.folders.first(),
+    };
+    folder.ok_or_else(|| {
+        let which = if asked.is_some() { "such " } else { "" };
+        Answer::failed(format!(
+            "The project \"{}\" has no {which}folder.",
+            project.name
+        ))
+    })
+}
+
 /// Leaves a task for tonight with `later`, which names who queued it. Its project and agent are
 /// checked now, so a wrong name is said while whoever asked is still there. `access` is what the
 /// person chose for it, set when it starts. Answers its id and its project's name, if it has one.
 pub(crate) async fn queue_task(
     backend: &Arc<dyn Backend>,
     goal: &str,
-    project: Option<&str>,
+    place: Place<'_>,
     agent: Option<&str>,
     review: Option<bool>,
     access: Option<String>,
@@ -556,7 +671,7 @@ pub(crate) async fn queue_task(
 ) -> Result<(String, Option<String>), Answer> {
     message(goal)?;
     let overview = backend.overview().await?;
-    let (project, name) = match place::pick(&overview, project)? {
+    let (project, name) = match place::pick(&overview, place.project)? {
         Place::Project(project) => (project.id.clone(), Some(project.name.clone())),
         Place::NoFolder => (crate::loose::CHATS.to_owned(), None),
     };
@@ -582,8 +697,10 @@ pub(crate) async fn queue_task(
             // Whole (at most 64 KiB, as a message): it is the brief the task starts with.
             goal: goal.to_owned(),
             project: Some(project),
+            folder: place.folder.map(str::to_owned),
             agent: agent.map(str::to_owned),
             review,
+            asks: false,
             created_at: 0,
             failed: None,
             failed_at: None,
@@ -611,6 +728,10 @@ pub(crate) struct Handover<'a> {
     /// The access level the person chose (`ask`, `auto_edit` or `full_auto`), set before the
     /// brief is sent; none, the project's own.
     pub access: Option<&'a str>,
+    /// The model it starts with, set the same way; none, the project's own.
+    pub model: Option<&'a str>,
+    /// The project's folder it works in, by id; none, its first.
+    pub folder: Option<&'a str>,
     /// Photos a paired device staged, sent with the brief.
     pub images: &'a [crate::backend::PreparedImage],
 }
@@ -622,6 +743,8 @@ impl Handover<'_> {
             by: HandedBy::Assistant,
             most,
             access: None,
+            model: None,
+            folder: None,
             images: &[],
         }
     }
@@ -643,14 +766,7 @@ pub(crate) async fn start_task(
     let overview = backend.overview().await?;
     let place = place::pick(&overview, project)?;
     let folder = match place {
-        Place::Project(project) => project
-            .folders
-            .first()
-            .ok_or_else(|| {
-                Answer::failed(format!("The project \"{}\" has no folder.", project.name))
-            })?
-            .id
-            .clone(),
+        Place::Project(project) => pick_folder(project, handover.folder)?,
         Place::NoFolder => crate::loose::CHATS.to_owned(),
     };
     if let Some(agent) = agent
@@ -675,19 +791,30 @@ pub(crate) async fn start_task(
     };
     let chat_id = made.chat.chat.id.clone();
     super::hold_access(backend, &chat_id, handover.most).await?;
-    if let Some(access) = handover.access {
-        backend
-            .act(Action::SetAccess {
-                chat_id: chat_id.clone(),
-                access: access.to_owned(),
-            })
-            .await
-            .map_err(|error| {
-                Answer::failed(format!(
-                    "Chat {chat_id} was made, but its access could not be set to {access}, so nothing was sent to it: {}",
+    let model = handover.model.map(|model| Action::SetModel {
+        chat_id: chat_id.clone(),
+        model: model.to_owned(),
+    });
+    let access = handover.access.map(|access| Action::SetAccess {
+        chat_id: chat_id.clone(),
+        access: access.to_owned(),
+    });
+    for (what, action, to) in [
+        ("model", model, handover.model),
+        ("access", access, handover.access),
+    ] {
+        let (Some(action), Some(to)) = (action, to) else {
+            continue;
+        };
+        backend.act(action).await.map_err(|error| {
+            Answer::failed_for(
+                error.code,
+                format!(
+                    "Chat {chat_id} was made, but its {what} could not be set to {to}, so nothing was sent to it: {}",
                     error.message
-                ))
-            })?;
+                ),
+            )
+        })?;
     }
     let builder_agent = made.chat.chat.agent_id.clone();
     // The review: by another agent where one is ready, so a second vendor looks at the work; and
@@ -711,10 +838,13 @@ pub(crate) async fn start_task(
         crate::host::send_with(backend, &chat_id, brief, handover.images).await
     };
     sent.map_err(|error| {
-        Answer::failed(format!(
-            "Chat {chat_id} was made, but the task could not be sent to it: {}",
-            error.message
-        ))
+        Answer::failed_for(
+            error.code,
+            format!(
+                "Chat {chat_id} was made, but the task could not be sent to it: {}",
+                error.message
+            ),
+        )
     })?;
     let mut text = format!(
         "Started task {chat_id} in {} with {}",
@@ -756,6 +886,7 @@ pub(crate) async fn start_task(
             base: made.base,
             review_agent: reviewer.map(|agent| agent.id),
             reviewer: None,
+            asks: false,
             created_at: 0,
             by: crate::registry::By::Bot,
             access: handover.access.map(str::to_owned),
@@ -808,10 +939,13 @@ async fn sent(
     ] {
         let Some(action) = action else { continue };
         if let Err(error) = backend.act(action).await {
-            return Err(Answer::failed(begun(format!(
-                "Its {what} could not be set, so the message was not sent: {} Call set with this chat for what it offers, then send again.",
-                error.message
-            ))));
+            return Err(Answer::failed_for(
+                error.code,
+                begun(format!(
+                    "Its {what} could not be set, so the message was not sent: {} Call set with this chat for what it offers, then send again.",
+                    error.message
+                )),
+            ));
         }
     }
     let ack = match backend
@@ -820,10 +954,10 @@ async fn sent(
     {
         Ok(ack) => ack,
         Err(error) => {
-            return Err(Answer::failed(begun(format!(
-                "The message was not sent: {}",
-                error.message
-            ))));
+            return Err(Answer::failed_for(
+                error.code,
+                begun(format!("The message was not sent: {}", error.message)),
+            ));
         }
     };
     let seconds = args.wait.unwrap_or(WAIT_SENT).min(WAIT_MAX);
@@ -866,7 +1000,7 @@ async fn answer(
         // owner let it answer gives one (the automated security review of #187 and #188 found
         // every word list could be dodged); any link may decline, with neither.
         (Some(_), None) | (None, Some(_)) if !rights.approve => {
-            return Err(Answer::failed(NO_APPROVAL));
+            return Err(Answer::refused(NO_APPROVAL));
         }
         (Some(option), None) => {
             backend
@@ -1075,7 +1209,7 @@ async fn set(backend: &Arc<dyn Backend>, args: Set, rights: Rights) -> Result<An
             Ok(outcome) => done.push(super::outcome(outcome)),
             Err(error) => {
                 done.push(format!("Stopped there: {}", error.message));
-                return Err(Answer::failed(done.join(" ")));
+                return Err(Answer::failed_for(error.code, done.join(" ")));
             }
         }
     }
@@ -1118,6 +1252,7 @@ async fn read(
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     let mut text = render::chat_with(chat, &page.items, turns, limits);
     // The current tools' readings end with what the chat stands on.
     if limits.lean
@@ -1172,7 +1307,7 @@ async fn waited(
     let mut unmoved = acted.then(|| tokio::time::Instant::now() + MOVE_GRACE.min(timeout));
     let timed_out = loop {
         let overview = backend.overview().await?;
-        if render::settled(find(&overview, chat_id)?) {
+        if render::settled(find(&overview, chat_id)?, backend.only_bots_ask(chat_id)) {
             let Some(until) = unmoved.filter(|until| tokio::time::Instant::now() < *until) else {
                 break false;
             };
@@ -1197,6 +1332,7 @@ async fn waited(
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     Ok(format!(
         "{} Not done after {} seconds: call wait again.",
         render::progress(chat, &page.items),
@@ -1204,15 +1340,27 @@ async fn waited(
     ))
 }
 
-/// What needs the bot or its person across every open chat, in one reading: the chats asking for
-/// an answer with what each asks, the chats still working, and the chats that finished in the
-/// last day with what each came to. A bot that is woken, or comes back after a while, starts
-/// here instead of listing the chats and reading them one by one.
-async fn inbox(
-    backend: &Arc<dyn Backend>,
-    queued: &[crate::registry::Queued],
-) -> Result<String, Answer> {
+/// What needs the bot or its person across every open chat, in one reading: first what the bot has
+/// not heard of yet, once; then the chats asking for an answer with what each asks, the chats still
+/// working, and the chats that finished in the last day with what each came to. A bot that is
+/// woken, or comes back after a while, starts here instead of listing the chats and reading them
+/// one by one.
+async fn inbox(backend: &Arc<dyn Backend>, later: &dyn super::Later) -> Result<Answer, Answer> {
+    let missed = later.missed().await;
+    let (mut queued, outcomes) = (later.queued(), later.outcomes());
     let overview = backend.overview().await?;
+    // Only of chats the link still sees: an archived one is not in the overview, and answers.
+    let mut told = Vec::new();
+    for (chat, outcome) in outcomes {
+        if missed.iter().any(|item| item.signal.line == outcome) {
+            continue;
+        }
+        if overview.chats.iter().any(|entry| entry.chat.id == chat)
+            || backend.history(&chat, 0).await.is_ok()
+        {
+            told.push(outcome);
+        }
+    }
     let project = |id: &str| {
         overview
             .projects
@@ -1238,18 +1386,52 @@ async fn inbox(
     let render::Sorted {
         asking,
         working,
-        finished: done,
+        finished: mut done,
     } = render::sorted(&overview.chats, now);
-    if asking.is_empty() && working.is_empty() && done.is_empty() && queued.is_empty() {
-        return Ok(
-            "Nothing needs you: no chat is asking, working or finished in the last day.".into(),
-        );
+    let heard = missed.iter().flat_map(|item| item.ids.clone()).collect();
+    // What is said further down, and with more, is not said first as well.
+    let news: Vec<Item> = missed
+        .into_iter()
+        .filter(|item| {
+            signals::kind(&item.signal) != Some(CallbackEvent::Asking)
+                || !asking
+                    .iter()
+                    .take(INBOX_ASKING)
+                    .any(|entry| item.signal.chat.as_ref() == Some(&entry.chat.id))
+        })
+        .collect();
+    let said = |chat: &str| {
+        news.iter()
+            .any(|item| item.signal.seq.is_some() && item.signal.chat.as_deref() == Some(chat))
+    };
+    done.retain(|entry| !said(&entry.chat.id));
+    queued.retain(|task| {
+        task.failed.is_none()
+            || !news
+                .iter()
+                .any(|item| item.signal.mark == signals::queued(&task.id))
+    });
+    if news.is_empty()
+        && asking.is_empty()
+        && working.is_empty()
+        && done.is_empty()
+        && queued.is_empty()
+        && told.is_empty()
+    {
+        return Ok(Answer::ok(
+            "Nothing needs you: no chat is asking, working or finished in the last day.",
+        ));
     }
     let mut out = String::new();
+    if !news.is_empty() {
+        out.push_str(&format!("New since you last looked ({}):\n", news.len()));
+        out.push_str(&signals::lines(&news));
+    }
     if !asking.is_empty() {
-        out.push_str(&format!("Asking ({}):\n", asking.len()));
+        out.push_str(&format!("\nAsking ({}):\n", asking.len()));
         for entry in asking.iter().take(INBOX_ASKING) {
             let page = backend.history(&entry.chat.id, u32::MAX).await?;
+            backend.shown(&entry.chat, &page.items);
             out.push_str(&format!("{}\n", line(entry)));
             let asks = render::asking(&page.items);
             if asks.is_empty() {
@@ -1272,9 +1454,14 @@ async fn inbox(
         }
     }
     if !done.is_empty() {
-        out.push_str(&format!("\nFinished in the last day ({}):\n", done.len()));
+        out.push_str(&format!(
+            "\nFinished{} in the last day ({}):\n",
+            if news.is_empty() { "" } else { " besides" },
+            done.len()
+        ));
         for entry in done.iter().take(INBOX_DONE) {
             let page = backend.history(&entry.chat.id, u32::MAX).await?;
+            backend.shown(&entry.chat, &page.items);
             out.push_str(&format!(
                 "{}, {}: {}\n",
                 line(entry),
@@ -1289,9 +1476,18 @@ async fn inbox(
             ));
         }
     }
+    if !told.is_empty() {
+        out.push_str(&format!(
+            "\nWhat you asked your person for in the last day ({}):\n",
+            told.len()
+        ));
+        for outcome in told {
+            out.push_str(&format!("{outcome}\n"));
+        }
+    }
     if !queued.is_empty() {
         out.push_str(&format!("\nQueued for tonight ({}):\n", queued.len()));
-        for item in queued {
+        for item in &queued {
             let project = item.project.as_deref().map_or("no project", project);
             let goal = render::cut(item.goal.lines().next().unwrap_or("Task").trim(), 60);
             match &item.failed {
@@ -1303,7 +1499,10 @@ async fn inbox(
             }
         }
     }
-    Ok(out.trim_start().to_owned())
+    Ok(Answer {
+        heard,
+        ..Answer::ok(out.trim_start())
+    })
 }
 
 /// How long ago, in the largest unit that fits: "just now", "12 min ago", "3 h ago".

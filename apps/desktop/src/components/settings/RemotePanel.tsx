@@ -1,5 +1,3 @@
-import { BotMark } from "@ghost/ui/bot-mark";
-import { BOTS } from "@ghost/ui/graphite";
 import {
   ChevronRight,
   CirclePause,
@@ -10,7 +8,15 @@ import {
   Monitor,
   Smartphone,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   AccountStatus,
   LoginStart,
@@ -27,11 +33,12 @@ import {
   FREE_FOR_NOW,
   freeForNow,
   noRoom,
+  NOBODY,
 } from "../../lib/account";
 import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
+import { atStart, calledLink } from "../../lib/botCard";
 import {
   ago,
-  type BotRights,
   levelName,
   linkLabel,
   linkTone,
@@ -39,16 +46,18 @@ import {
   type RemoteProject,
   remoteApi,
 } from "../../lib/remote";
-import { BotsDrawing, DevicesDrawing, RemoteDrawing } from "../art/Drawings";
-import { AddressCard } from "../automations/AddressCard";
+import { DevicesDrawing, RemoteDrawing } from "../art/Drawings";
 import { useWhole } from "../whole";
 import { RemoteAccount } from "./RemoteAccount";
 import { AutomationDialog } from "./RemoteAutomation";
-import { type BotChoice, BotDialog, LinkMark, RenewedDialog } from "./RemoteBotDialog";
+import { LinkBot, type LinkStart } from "./RemoteBotCard";
+import { LinkMark, RemoteBotPicks } from "./RemoteBotPicks";
+import { AddressCard } from "../automations/AddressCard";
 import { CallbackDialog } from "./RemoteCallback";
 import { RemoteComputers } from "./RemoteComputers";
 import { PairingDialog } from "./RemotePairing";
 import { message } from "./RemoteParts";
+import { RenewedDialog } from "./RemoteRenewed";
 import { Empty, Notice, Row, State, Switch } from "./SettingsRow";
 import "./remote.css";
 
@@ -81,11 +90,8 @@ const SIGN_IN: Readonly<Record<Tab, string>> = {
   automations: "Sign in to your Ghost account to make an automation.",
 };
 
-/** Nobody is signed in, as far as is known: how the account stands before it was ever asked for. */
-const NOBODY: AccountStanding = { available: true, signed_in: false, paywall_from: null };
-
-/** What a bot link's level lets it do, as its opened row says it: the link dialog's own words. */
-const CAN: Readonly<Record<BotRights["level"], string>> = {
+/** What a bot link's level lets it do, as its opened row says it. */
+const CAN: Readonly<Record<"read" | "chats" | "full", string>> = {
   read: "List and read your chats and projects, and wait for a chat to finish. It sends nothing and changes nothing.",
   chats: "Read your chats and projects, send messages, start chats and tasks, and stop turns.",
   full: "What Chats can, and what you do in this window: projects, a chat's model, thinking and access, file changes and project memory. It has no tool for Settings, sign-in, installing software or deleting data.",
@@ -191,8 +197,8 @@ export function RemotePanel({
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   /** The devices that were paired when the pairing dialog opened: a new one ends it. */
   const [known, setKnown] = useState<readonly string[]>([]);
-  /** The link dialog, opened for one assistant or with none chosen yet. */
-  const [linking, setLinking] = useState<{ readonly bot: BotChoice } | null>(null);
+  /** What the card that links a bot is open on. */
+  const [linking, setLinking] = useState<LinkStart | null>(null);
   /** The bot link whose call-back dialog is open, by id: its row follows the status. */
   const [telling, setTelling] = useState<string | null>(null);
   /** A link's new address, shown once after renewing it. */
@@ -311,9 +317,9 @@ export function RemotePanel({
   }, []);
 
   /**
-   * Pairing and linking need remote access on. A pairing link exists from the moment its dialog
-   * opens, so asking for one turns it on; a bot link turns it on only when the link is created,
-   * so reading what a link allows and closing the dialog connects this computer to nothing.
+   * Pairing needs remote access on, and a pairing link exists from the moment its dialog opens, so
+   * asking for one turns it on. So does an automation, once it is made. The card that links a bot
+   * sees to that itself (useBotCard.ts).
    */
   const ensureOn = useCallback(async () => {
     if (status?.enabled) return;
@@ -331,9 +337,9 @@ export function RemotePanel({
     }
   };
 
-  const link = (bot: BotChoice) => {
+  const link = (start: LinkStart) => {
     setError(null);
-    setLinking({ bot });
+    setLinking(start);
   };
 
   /** A test notification to a device now, through the relay and its push service. */
@@ -373,6 +379,20 @@ export function RemotePanel({
   const devices = status?.devices ?? [];
   const bots = status?.bots ?? [];
   const automations = status?.automations ?? [];
+  // The tiles a card opens from go with the first link, and the keyboard would go with them: the tab
+  // they stood under has it then.
+  const tabs = useRef<HTMLDivElement>(null);
+  const picked = useRef(false);
+  const noBot = bots.length === 0;
+  useEffect(() => {
+    if (linking) picked.current = true;
+    if (linking || noBot || !picked.current) return;
+    picked.current = false;
+    if (document.activeElement !== document.body) return;
+    tabs.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.focus({ preventScroll: true });
+  }, [linking, noBot]);
   const projectName = (id: string) =>
     projects?.find((project) => project.id === id)?.name ?? "a project that is gone";
   const paired = pairing
@@ -410,7 +430,7 @@ export function RemotePanel({
     Record<Tab, { readonly label: string; readonly testId: string; readonly make: () => void }>
   > = {
     devices: { label: "Pair a device", testId: "remote-pair", make: () => void pair() },
-    bots: { label: "Link a bot", testId: "remote-link-bot", make: () => link("grok") },
+    bots: { label: "Link a bot", testId: "remote-link-bot", make: () => link("choose") },
     automations: {
       label: "New automation",
       testId: "remote-new-automation",
@@ -519,7 +539,7 @@ export function RemotePanel({
           action. */}
       <section className="settings-section remote-lists" aria-label="Connections">
         <div className="remote-tabs">
-          <div className="g-tabs" role="tablist" aria-label="Connections">
+          <div ref={tabs} className="g-tabs" role="tablist" aria-label="What reaches this computer">
             {TABS.map((entry) => (
               <button
                 key={entry.id}
@@ -547,20 +567,24 @@ export function RemotePanel({
               </button>
             ))}
           </div>
-          <span className="remote-maker" data-setting={maker.label}>
-            <button
-              className="g-button g-button-primary g-button-28"
-              type="button"
-              data-testid={maker.testId}
-              disabled={shut}
-              onClick={maker.make}
-            >
-              {maker.label}
-            </button>
-          </span>
+          {/* With no bot linked the page itself is the choice of one. */}
+          {tab === "bots" && bots.length === 0 ? null : (
+            <span className="remote-maker" data-setting={maker.label}>
+              <button
+                className="g-button g-button-primary g-button-28"
+                type="button"
+                data-testid={maker.testId}
+                disabled={status === null || (blocked !== null && tab !== "bots")}
+                onClick={maker.make}
+              >
+                {maker.label}
+              </button>
+            </span>
+          )}
         </div>
-        {/* Why nothing new can be made, and what is paused, where the action and the rows are. */}
-        {blocked && !outward ? (
+        {/* Why nothing new can be made, and what is paused, where the action and the rows are. The
+            card that links a bot asks for the sign-in itself. */}
+        {blocked && !(tab === "bots" && signedOut) ? (
           <Notice
             role="status"
             testId="remote-blocked"
@@ -699,8 +723,10 @@ export function RemotePanel({
           >
             <p className="settings-lead">
               Hand your assistant a goal from wherever you are. It starts your coding agents here,
-              answers what they ask and brings back the result. With a call back, Ghost tells it
-              when the work is done.
+              answers what they ask and brings back the result.{" "}
+              {bots.length
+                ? "With a call back, Ghost tells it when the work is done."
+                : "Pick yours to link it."}
             </p>
             {bots.length ? (
               <div className="g-card settings-group">
@@ -708,10 +734,10 @@ export function RemotePanel({
                   <OpenRow
                     key={bot.id}
                     id={`bot:${bot.id}`}
-                    name={bot.name}
+                    name={atStart(calledLink(bot))}
                     open={opened.has(bot.id)}
                     onToggle={() => toggle(bot.id)}
-                    mark={<LinkMark name={bot.name} />}
+                    mark={<LinkMark link={bot} />}
                     chip={
                       <span className="g-chip">
                         {levelName(bot)}
@@ -758,7 +784,7 @@ export function RemotePanel({
                         className="g-button g-button-outline g-button-28"
                         type="button"
                         data-testid="remote-bot-callback"
-                        aria-label={`${bot.callback ? "Call back: on" : "Call back"}, ${bot.name}`}
+                        aria-label={`${bot.callback ? "Call back: on" : "Call back"}, ${calledLink(bot)}`}
                         onClick={() => setTelling(bot.id)}
                       >
                         {bot.callback ? "Call back: on" : "Call back"}
@@ -766,7 +792,7 @@ export function RemotePanel({
                       <button
                         className="g-button g-button-outline g-button-28"
                         type="button"
-                        aria-label={`Renew, ${bot.name}`}
+                        aria-label={`Renew, ${calledLink(bot)}`}
                         onClick={() =>
                           void api
                             .renewBot(bot.id)
@@ -778,7 +804,7 @@ export function RemotePanel({
                       <button
                         className="g-button g-button-ghost g-button-28 remote-remove"
                         type="button"
-                        aria-label={`Remove ${bot.name}`}
+                        aria-label={`Remove ${calledLink(bot)}`}
                         onClick={() => void run(() => api.removeBot(bot.id))}
                       >
                         Remove
@@ -788,34 +814,9 @@ export function RemotePanel({
                 ))}
               </div>
             ) : (
-              <Empty
-                className="remote-bots"
-                title="No bots linked"
-                art={<BotsDrawing />}
-                action={
-                  <ul className="remote-bot-picks">
-                    {BOTS.map((bot) => (
-                      <li key={bot.id}>
-                        <button
-                          className="remote-bot-pick"
-                          type="button"
-                          data-testid={`remote-link-${bot.id}`}
-                          disabled={status === null}
-                          onClick={() => link(bot.id)}
-                        >
-                          <BotMark bot={bot.id} size={36} />
-                          <span>
-                            <strong>{bot.name}</strong>
-                            <span>{bot.maker}</span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                }
-              >
-                Pick yours to link it. Any other assistant that takes an MCP server works too.
-              </Empty>
+              <div className="remote-picks" data-setting="Link a bot">
+                <RemoteBotPicks testId="remote-link" disabled={status === null} onPick={link} />
+              </div>
             )}
           </div>
         ) : null}
@@ -926,22 +927,7 @@ export function RemotePanel({
         />
       ) : null}
       {linking ? (
-        <BotDialog
-          initial={linking.bot}
-          program={api.localProgram}
-          linkFile={api.linkFile}
-          create={async (name, rights) => {
-            // With nobody signed in there is no way in from outside to turn on: the link is for a
-            // bot on this computer until somebody is.
-            if (blocked === null) await ensureOn();
-            return api.createBot(name, rights);
-          }}
-          called={(id) => bots.some((bot) => bot.id === id && bot.last_used_at !== null)}
-          onClose={() => {
-            setLinking(null);
-            void run(() => api.status());
-          }}
-        />
+        <LinkBot api={api} account={account} start={linking} onClose={() => setLinking(null)} />
       ) : null}
     </>
   );

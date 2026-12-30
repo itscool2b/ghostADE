@@ -419,6 +419,16 @@ impl SessionManager {
         chat_id: &str,
         input: ComposerInput,
     ) -> Result<PromptAck, SessionError> {
+        self.composer_send_by(chat_id, input, None).await
+    }
+
+    /// The same for a message a linked bot sends in the person's name: `sender` is kept with it.
+    pub async fn composer_send_by(
+        &self,
+        chat_id: &str,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<PromptAck, SessionError> {
         let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
         let sent = self
             .ask(chat_id, |reply| ChatMsg::Send {
@@ -426,6 +436,7 @@ impl SessionManager {
                 parts: parts.clone(),
                 origin: ghost_protocol::PromptOrigin::Person,
                 speed: None,
+                sender: sender.clone(),
                 reply,
             })
             .await?;
@@ -439,12 +450,25 @@ impl SessionManager {
         expected_turn_id: String,
         input: ComposerInput,
     ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
+        self.composer_steer_by(chat_id, expected_turn_id, input, None)
+            .await
+    }
+
+    /// The same for a linked bot, as [`Self::composer_send_by`].
+    pub async fn composer_steer_by(
+        &self,
+        chat_id: &str,
+        expected_turn_id: String,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
         let (text, parts, issue) = self.prepare_composer_input(chat_id, input).await?;
         let sent = self
             .ask(chat_id, |reply| ChatMsg::Steer {
                 expected_turn_id: expected_turn_id.clone(),
                 text: text.clone(),
                 parts: parts.clone(),
+                sender: sender.clone(),
                 reply,
             })
             .await?;
@@ -1016,7 +1040,8 @@ fn photo_name(name: &str, extension: &str) -> String {
     )
 }
 
-fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
+/// Where `relative` really is, when that is inside `folder` and no private place.
+pub(super) fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
     let path = Path::new(relative);
     if relative.is_empty()
         || relative.len() > 4096
@@ -1113,6 +1138,12 @@ fn preview_file(
     })
 }
 
+/// What looking through a folder leaves out by its name: hidden files, installed packages and what
+/// was built.
+pub(super) fn passed_over(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "vendor")
+}
+
 fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> {
     let root = folder
         .canonicalize()
@@ -1132,9 +1163,7 @@ fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> 
                 break;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || matches!(name.as_str(), "node_modules" | "target" | "dist" | "vendor")
-            {
+            if passed_over(&name) {
                 continue;
             }
             let Ok(kind) = entry.file_type() else {

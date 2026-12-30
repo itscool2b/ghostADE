@@ -1,15 +1,15 @@
 import type { LoginStart, RemotePlan, RemoteStatus } from "../bindings";
 import type { RemoteApi } from "../lib/remote";
+import { botCardFixture } from "./botCardFixture";
 
 /**
  * Remote access for development previews: nothing connects anywhere. `?remote=on` starts with it
  * on, a paired phone's browser, Ghost for iPhone with notifications on and a linked bot;
- * `window.remoteFixture` plays the other side (a device opening the pairing link, the relay going
- * away or not sending notifications). `?plan=` makes its relay one that counts the computers of a
- * Ghost account (docs/accounts.md): `room` with this one and a place free, `taken` with this one in
- * the last place, `full` with no place for this one, `unchecked` when it could not ask the account,
- * `unsigned` with nobody signed in, which its relay turns away, and `over` for a relay from before
- * computers were counted, with the first device over its count.
+ * `window.remoteFixture` plays the other side (a device opening the pairing link, a program that
+ * asks to be linked, the relay going away or not sending notifications). `?plan=` makes its relay
+ * one that counts connections against a Ghost account (docs/accounts.md): `room` with a place free,
+ * `full` with none, `over` with the plan full and the first device paused, `unsigned` before
+ * anyone signed in.
  */
 export function remoteFixture(): RemoteApi {
   const on = new URLSearchParams(location.search).get("remote") === "on";
@@ -130,9 +130,13 @@ export function remoteFixture(): RemoteApi {
     return structuredClone(status);
   };
   let pairingMs = 600_000;
+  const card = botCardFixture({ status: () => status, publish, calls });
   Object.assign(window, {
     remoteFixture: {
+      ...card.play,
       calls: () => [...calls],
+      /** The bot links there are, by id, as they stand on the page. */
+      links: () => status.bots.map((bot) => bot.id),
       /** A device opens the pairing link. */
       pairDevice: (name: string) =>
         publish({
@@ -190,6 +194,8 @@ export function remoteFixture(): RemoteApi {
         enabled,
         link: enabled ? { state: "online" } : { state: "off" },
         pairing_expires_at: enabled ? status.pairing_expires_at : null,
+        // A card and its address end with it.
+        card: enabled ? status.card : null,
         // Its relay sends notifications while it is connected.
         notifications: enabled,
       });
@@ -265,40 +271,7 @@ export function remoteFixture(): RemoteApi {
       calls.push(`remove-device:${id}`);
       return publish({ ...status, devices: status.devices.filter((device) => device.id !== id) });
     },
-    createBot: async (name, rights) => {
-      const full = rights.level === "full";
-      calls.push(
-        `create-bot:${name}${full ? ":full" : rights.level === "read" ? ":read" : ""}${rights.approve ? ":approve" : ""}${rights.fullAccess ? ":full-access" : ""}`,
-      );
-      if (name.trim() === "fail")
-        throw new Error("This computer already has 16 bot links. Remove one first.");
-      const id = `bot-${status.bots.length + 1}`;
-      publish({
-        ...status,
-        bots: [
-          ...status.bots,
-          {
-            id,
-            name: name.trim() || "Bot",
-            created_at: Date.now(),
-            last_used_at: null,
-            full,
-            read_only: rights.level === "read",
-            approve: rights.level !== "read" && rights.approve,
-            full_access: full && rights.fullAccess,
-            expires_at: Date.now() + 90 * 86_400_000,
-            calls: 0,
-            failed: 0,
-            callback: null,
-          },
-        ],
-      });
-      return {
-        id,
-        name: name.trim() || "Bot",
-        url: `https://onghost.dev/api/remote/v1/mcp/${"h".repeat(22)}/${"b".repeat(11)}.${"t".repeat(43)}`,
-      };
-    },
+    ...card.api,
     renewBot: async (id) => {
       calls.push(`renew-bot:${id}`);
       const automation = status.automations.find((item) => item.id === id);

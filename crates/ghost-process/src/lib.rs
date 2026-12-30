@@ -24,6 +24,7 @@ pub mod host;
 pub mod io;
 pub mod locked_file;
 pub mod log;
+pub mod peer;
 pub mod ptable;
 pub mod pty;
 pub mod raw;

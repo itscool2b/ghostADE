@@ -55,6 +55,9 @@ const ACTIVITY_EVERY: Duration = Duration::from_secs(10);
 const ACTIVITY_IDLE: Duration = Duration::from_secs(5 * 60);
 /// How long a phone's own answer to what a chat asked is remembered.
 const ANSWERED_FOR_MS: i64 = 10 * 60_000;
+/// What a bot's question stands under among the chats that ask: there is one at a time, and no
+/// chat's id has a space.
+const BOT_ASK: &str = "bot ask";
 /// The longest line, title, project and agent name a notification carries, in characters.
 const LINE: usize = 400;
 const NAME: usize = 80;
@@ -355,12 +358,15 @@ fn frame_id() -> Option<String> {
 /// Seals `payload` for `target` and sends it as an alert, within the device's limits. Whether
 /// it went.
 fn alert(shared: &Shared, host_id: &str, target: &PushTarget, payload: Payload, ttl: u32) -> bool {
+    // A bot's question replaces the one before it on the phone, as what a chat asks does.
+    let bot = payload.ask.is_some().then(|| BOT_ASK.to_owned());
+    let (chat, kind) = (payload.chat.clone().or(bot), payload.kind);
     if target.prefs().is_none()
         || !lock(&shared.push)
             .limits
             .entry(target.device.clone())
             .or_default()
-            .allow(payload.chat.as_deref(), payload.kind, now())
+            .allow(chat.as_deref(), kind, now())
     {
         return false;
     }
@@ -942,6 +948,107 @@ pub(super) fn queued_failed(shared: &Shared, queued: &Queued, why: &str, asking:
         payload.queued = Some(queued.id.clone());
         payload.asking_count = asking;
         alert(shared, &host_id, target, payload, TTL);
+    }
+}
+
+/// A bot waits to be linked: each device of the open workspace that can show it, and chose to hear
+/// what needs its person, is told who asks and the number its sign-in page shows.
+pub(super) fn bot_asks(shared: &Shared, up: &crate::card::Up, now: i64) {
+    let (host_id, targets) = {
+        let registry = lock(&shared.registry);
+        let targets: Vec<PushTarget> = registry
+            .push_targets()
+            .into_iter()
+            .filter(|target| {
+                target.bot_asks
+                    && target
+                        .push
+                        .as_ref()
+                        .is_some_and(|push| Kind::BotAsk.wanted(&push.prefs))
+            })
+            .collect();
+        (registry.host_id().to_owned(), targets)
+    };
+    let shows = if up.ask.by_code {
+        "It has to show you"
+    } else {
+        "Its sign-in page has to show"
+    };
+    let line = format!("{} {shows} {}.", who_asks(up), up.ask.number);
+    let ttl = u32::try_from((up.until - now) / 1000).unwrap_or(0).max(1);
+    for target in &targets {
+        let Ok(mut payload) = Payload::new(Kind::BotAsk, &shared.config.host_name, super::now())
+        else {
+            continue;
+        };
+        payload.title = Some("A bot asks to be linked".into());
+        payload.line = Some(one_line(&line, LINE));
+        payload.ask = Some(up.ask.id.clone());
+        if alert(shared, &host_id, target, payload, ttl) {
+            lock(&shared.push)
+                .asked
+                .entry(target.device.clone())
+                .or_default()
+                .insert(BOT_ASK.to_owned());
+        }
+    }
+}
+
+/// Who asks, in a sentence. A name is only what the program says of itself, unless its address
+/// proves it.
+fn who_asks(up: &crate::card::Up) -> String {
+    let client = &up.ask.client;
+    if let Some(link) = &up.renews {
+        return format!("The bot of your link \"{link}\" signs in again.");
+    }
+    if client.proven && !client.site.is_empty() {
+        return format!("It is {}.", client.site);
+    }
+    match (client.name.is_empty(), client.site.is_empty()) {
+        (true, true) => "It does not say what it is called.".to_owned(),
+        (true, false) => format!("It answers at {}.", client.site),
+        (false, true) => format!("It calls itself \"{}\".", client.name),
+        (false, false) => format!(
+            "It calls itself \"{}\" and answers at {}.",
+            client.name, client.site
+        ),
+    }
+}
+
+/// The bot's question `ask` is over: each device that was told of it takes that back, quietly, but
+/// the one it was answered on (`by`).
+pub(super) fn bot_answered(shared: &Shared, ask: &str, by: Option<&str>, answered: bool) {
+    let told: Vec<String> = {
+        let mut state = lock(&shared.push);
+        state
+            .asked
+            .iter_mut()
+            .filter_map(|(device, asked)| asked.remove(BOT_ASK).then(|| device.clone()))
+            .collect()
+    };
+    let (host_id, targets) = {
+        let registry = lock(&shared.registry);
+        let targets: Vec<PushTarget> = told
+            .iter()
+            .filter(|device| Some(device.as_str()) != by)
+            .filter_map(|device| registry.push_target(device))
+            .collect();
+        (registry.host_id().to_owned(), targets)
+    };
+    let line = match (answered, by) {
+        (false, _) => "No longer waiting on you.",
+        (true, None) => "Answered on the computer.",
+        (true, Some(_)) => "Answered on another device.",
+    };
+    for target in &targets {
+        if let Ok(mut payload) =
+            Payload::new(Kind::Resolved, &shared.config.host_name, super::now())
+        {
+            payload.title = Some("A bot asks to be linked".into());
+            payload.line = Some(line.into());
+            payload.ask = Some(ask.to_owned());
+            alert(shared, &host_id, target, payload, TTL);
+        }
     }
 }
 

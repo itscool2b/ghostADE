@@ -356,6 +356,8 @@ impl ChatActor {
                 message_id: message_id.clone(),
                 state: SteeringState::Pending,
                 detail: None,
+                // Said once, here: what comes of the message names it by its id.
+                sender,
                 step: None,
             },
             Some(&turn_id),

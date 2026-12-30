@@ -7,18 +7,38 @@
  *   (docs/remote-sessions.md). The relay forwards opaque text and cannot read or forge it.
  * - A bot speaks MCP over HTTPS, so its calls are readable here in passing. The relay turns each
  *   tool call into one request to the desktop, which checks the bot's token itself.
+ * - A bot that signs in (`src/oauth.ts`) never sees that token: it gets keys of this relay's, and
+ *   the relay keeps the token sealed under them (`src/grants.ts`).
  * - A desktop's notifications for Ghost for iPhone go to Apple from here. The desktop seals what
  *   they say; the relay wraps that in fixed outer words and signs for Apple with Apple's push key
  *   (`APNS_KEY`), which the owner sets. Without it the relay sends none.
  * - Its notifications for a paired browser go to that browser's push service from here, sealed the
  *   same way and signed with the site's own key (`VAPID_KEY`, webpush.ts).
  *
- * One Durable Object per desktop holds its sockets. Its only stored state is the hash of the
- * desktop's key, the hashes of its bot tokens and when its recent notifications went out, by a
- * hash of each phone's or browser's address, and what its Ghost account last said. `Apns` signs for the whole relay and keeps the tokens
- * it signs with: one object for Apple, one for the browsers' push services.
+ * One Durable Object per desktop (`Room`) holds its sockets. What it stores: the hashes of its bot
+ * tokens and what each may do, the addresses its bots sign in at with the sealed keys of those that
+ * did, which connections its account grants it, and when its recent notifications went out, by a
+ * hash of each phone's address. Beside it: `SignIn`, one for every sign-in under way; `Account`,
+ * one for every Ghost account; and `Apns`, which signs for the whole relay and keeps the token it
+ * signs with. docs/remote-sessions.md lists what each keeps and for how long.
  */
 import { DurableObject } from "cloudflare:workers";
+import {
+  BOT_ID,
+  base64url,
+  bytesOf,
+  HOST_ID,
+  json,
+  network,
+  notFound,
+  PREFIX,
+  randomId,
+  SECRET,
+  same,
+  sha256,
+} from "./common";
+import { type Keys, type Turned, timesOf } from "./grants";
+import { isSignIn, signIn } from "./oauth";
 import {
   Account,
   answerMs,
@@ -38,114 +58,31 @@ import {
   used,
   verifyEntitlement,
 } from "./plan";
-import TOOLS from "./tools.json";
-import FIRST_TOOLS from "./tools-first.json";
+import { isOfSignIn, type Question, RoomSignIn } from "./room-signin";
+import { SignIn, type Why } from "./signin";
+import { counted, type Listed, NEWEST_TOOLS, shown } from "./tools";
 import { sendToBrowser, Tokens, type WebPushEnv, webKey, webPushOf } from "./webpush";
-
-/**
- * A tool as its file describes it. `full` is this relay's own mark, on a tool or on one of its
- * arguments: only a full-control link is shown it. `since` is the first set of tools the tool
- * is in (2 when it says nothing): a copy of the app that answers an earlier set is not shown it.
- * Neither is part of what MCP lists.
- */
-interface Tool {
-  readonly name: string;
-  readonly full?: boolean;
-  readonly since?: number;
-  readonly inputSchema: {
-    readonly properties?: Record<string, { readonly full?: boolean; readonly since?: number }>;
-    readonly [key: string]: unknown;
-  };
-  readonly [key: string]: unknown;
-}
-interface Listed {
-  readonly name: string;
-  readonly [key: string]: unknown;
-}
-
-/** The tools as MCP lists them to a link of one level, without this relay's marks. */
-function listed(tools: readonly Tool[], wide: boolean, version = 2): Listed[] {
-  return tools
-    .filter((tool) => (wide || !tool.full) && (tool.since ?? 2) <= version)
-    .map(({ full: _full, since: _since, inputSchema, ...tool }) => ({
-      ...tool,
-      inputSchema: {
-        ...inputSchema,
-        properties: Object.fromEntries(
-          Object.entries(inputSchema.properties ?? {})
-            .filter(([, argument]) => (wide || !argument.full) && (argument.since ?? 2) <= version)
-            .map(([name, { full: _mark, since: _since, ...argument }]) => [name, argument]),
-        ),
-      },
-    }));
-}
-
-/**
- * The sets of tools. A copy of the app answers the set it was built with and says which in its
- * bot links (`v`): the first one (a copy older than the number), or 2 and up, which list the
- * current tools a copy that old answers (a tool's `since`). A bot is shown the set its computer
- * answers, so the relay and the app can be updated apart. A copy newer than this relay is shown
- * the newest set the relay knows.
- */
-const FIRST = {
-  chat: listed(FIRST_TOOLS as unknown as readonly Tool[], false),
-  full: listed(FIRST_TOOLS as unknown as readonly Tool[], true),
-  instructions:
-    "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer. These tools reach the chats on that computer while Ghost is open there with remote access on. Start with list_chats. After send_message or start_chat, call wait_for_chat until the agent finishes or asks for something, and answer waiting requests with respond_to_request. Agents there can edit files and run commands, so send only what the person asked for.",
-};
-/** What each set's bot is told first, by the set's number. */
-const INSTRUCTIONS: Record<number, string> = {
-  2: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; these tools reach its chats while Ghost is open there. Hand the agent a whole task in one send and let it work: it plans, edits and tests by itself. send and wait already return the turn's result, so do not read a chat you just heard from, and do not ask more often than wait does. Agents edit files and run commands, so send only what the person asked for.",
-  3: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; these tools reach its chats while Ghost is open there. Hand the agent a whole task in one send and let it work: it plans, edits and tests by itself. send and wait already return the turn's result, with the commands that ran and what still fails, so do not read a chat you just heard from, and do not ask more often than wait does. When you come back, inbox says what needs you in one call. Agents edit files and run commands, so send only what the person asked for.",
-  4: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Agents edit files and run commands, so hand over only what the person asked for.",
-  5: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Where look is listed, it shows a chat's page or emulator as a picture, when seeing the work matters. Agents edit files and run commands, so hand over only what the person asked for.",
-  6: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. Work that can wait goes to task with when tonight. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Where look is listed, it shows a chat's page or emulator as a picture, when seeing the work matters. Agents edit files and run commands, so hand over only what the person asked for.",
-};
-/** The newest set this relay knows. */
-const NEWEST_TOOLS = 6;
-interface ToolSet {
-  readonly chat: Listed[];
-  readonly full: Listed[];
-  readonly instructions: string;
-}
-const SETS = new Map<number, ToolSet>();
-/** The set a link of version `v` is shown. */
-function setFor(v: number): ToolSet {
-  if (v < 2) return FIRST;
-  const version = Math.min(Math.floor(v), NEWEST_TOOLS);
-  const kept = SETS.get(version);
-  if (kept) return kept;
-  const made: ToolSet = {
-    chat: listed(TOOLS as unknown as readonly Tool[], false, version),
-    full: listed(TOOLS as unknown as readonly Tool[], true, version),
-    instructions: INSTRUCTIONS[version] ?? INSTRUCTIONS[NEWEST_TOOLS] ?? "",
-  };
-  SETS.set(version, made);
-  return made;
-}
-
-/**
- * The tools a read-only link is shown: those that only read (`readOnlyHint`). The computer
- * refuses anything else from such a link whatever is listed; this keeps the list honest.
- */
-function readOnly(tools: readonly Listed[]): Listed[] {
-  return tools.filter(
-    (tool) => (tool.annotations as { readOnlyHint?: unknown } | undefined)?.readOnlyHint === true,
-  );
-}
-const READ_INSTRUCTIONS =
-  "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; this link reads its chats while Ghost is open there, and cannot send, answer or change anything. inbox says what needs the person in one call; read and wait return what a chat did.";
 
 /** The numbers links from before `versions` were kept are known by. */
 const CURRENT_TOOLS = 2;
 const LATEST_TOOLS = 3;
 
-export { Account };
+export { Account, SignIn };
 
 export interface Env extends PlanEnv, WebPushEnv {
   readonly ROOMS: DurableObjectNamespace<Room>;
   /** What signs notifications (`Apns`): one object for Apple, one for browsers (webpush.ts). */
   readonly APNS?: DurableObjectNamespace<Apns>;
+  /** Sign-ins under way, by their address (`src/signin.ts`). Unset: no bot can sign in. */
+  readonly SIGNINS?: DurableObjectNamespace<SignIn>;
+  /** The site's Worker, asked who an email's code belongs to. Unset: only by a card's code. */
+  readonly SITE?: Fetcher;
+  /** What one network, and one address, may do of signing in in a minute (`src/oauth.ts`). */
+  readonly SIGNIN_FEW?: RateLimit;
+  readonly SIGNIN_MANY?: RateLimit;
+  readonly SIGNIN_CALLS?: RateLimit;
+  /** Tests only: shorter times for signing in, in ms (`Times` in src/grants.ts), as JSON. */
+  readonly SIGNIN_TIMES?: string;
   /** The website's origin: the origin a browser socket comes from. */
   readonly APP_ORIGIN: string;
   /**
@@ -167,13 +104,6 @@ export interface Env extends PlanEnv, WebPushEnv {
   readonly APNS_RENEW_MS?: string;
 }
 
-const PREFIX = "/api/remote/v1/";
-/** 16 random bytes, base64url. */
-const HOST_ID = /^[A-Za-z0-9_-]{22}$/;
-/** 32 random bytes, base64url. */
-const SECRET = /^[A-Za-z0-9_-]{43}$/;
-/** 8 random bytes, base64url. */
-const BOT_ID = /^[A-Za-z0-9_-]{11}$/;
 const CID_LENGTH = 16;
 
 /** Browsers the desktop has accepted: each proved it holds a pairing or device key. */
@@ -289,7 +219,10 @@ function offline(seen: number | undefined): string {
 const WENT_AWAY =
   "The computer went away during this call, so it is not known whether it was done. Once it is back, read the chat before trying again.";
 
-const HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+/** A bot that signed in with a link of a workspace that is not the one open there. */
+const ELSEWHERE =
+  "Nothing was done: another workspace is open in Ghost on that computer, and this link is of a different one. Tell your person; it answers again once they open the workspace it was linked in.";
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -298,16 +231,6 @@ const CORS = {
   "Access-Control-Max-Age": "86400",
 };
 
-function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...HEADERS, "Content-Type": "application/json", ...headers },
-  });
-}
-
-const notFound = (headers: Record<string, string> = {}) =>
-  json(404, { error: "not_found" }, headers);
-
 /**
  * A computer's id is the start of a hash of its key, so the key is the only thing that can claim
  * the id: nobody can take an id first, or take it over if the room's storage is ever lost, and a
@@ -315,39 +238,14 @@ const notFound = (headers: Record<string, string> = {}) =>
  */
 async function hostIdOf(key: string): Promise<string | null> {
   if (!SECRET.test(key)) return null;
-  let raw: Uint8Array;
-  try {
-    raw = Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/")), (char) =>
-      char.charCodeAt(0),
-    );
-  } catch {
-    return null;
-  }
-  if (raw.length !== 32) return null;
+  const raw = bytesOf(key);
+  if (raw?.length !== 32) return null;
   const label = new TextEncoder().encode(HOST_ID_LABEL);
   const input = new Uint8Array(label.length + raw.length);
   input.set(label);
   input.set(raw, label.length);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input)).slice(0, 16);
   return base64url(digest);
-}
-
-/** Bytes as unpadded base64url. */
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
-
-/** The address a limit counts by: an IPv6 network, since one subscriber holds a whole /64. */
-function network(address: string): string {
-  if (!address.includes(":")) return address;
-  const [head = "", tail] = address.toLowerCase().split("::");
-  const groups = head.split(":").filter(Boolean);
-  // "::" stands for the zero groups left out; only the first four groups matter here.
-  while (groups.length < 4 && tail !== undefined) groups.push("0");
-  return groups.slice(0, 4).join(":");
 }
 
 function isUpgrade(request: Request): boolean {
@@ -357,24 +255,27 @@ function isUpgrade(request: Request): boolean {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (env.SIGNINS && isSignIn(url.pathname)) return signIn(request, env, url);
     if (!url.pathname.startsWith(PREFIX)) return notFound();
     const [kind, hostId] = url.pathname.slice(PREFIX.length).split("/");
     if (kind === "health" && hostId === undefined)
       return json(200, {
         ok: true,
         protocol: 1,
-        tools: setFor(NEWEST_TOOLS).chat.length,
-        full_tools: setFor(NEWEST_TOOLS).full.length,
-        second_tools: setFor(2).chat.length,
-        second_full_tools: setFor(2).full.length,
-        first_tools: FIRST.chat.length,
-        first_full_tools: FIRST.full.length,
+        tools: counted(NEWEST_TOOLS).chats,
+        full_tools: counted(NEWEST_TOOLS).all,
+        second_tools: counted(2).chats,
+        second_full_tools: counted(2).all,
+        first_tools: counted(1).chats,
+        first_full_tools: counted(1).all,
         push: pushes(env),
         web_push: (await webKey(env)) !== null,
         // Whether computers are counted against an account's plan, and whether one needs an
         // account to connect at all (src/plan.ts).
         plans: plansOn(env),
         enforcing: enforcing(env),
+        // Whether bots can sign in here (src/oauth.ts).
+        ...(env.SIGNINS ? { sign_in: true } : {}),
       });
     if (!hostId || !HOST_ID.test(hostId)) return notFound();
     const origin = request.headers.get("Origin");
@@ -422,6 +323,8 @@ type Attachment =
       readonly since?: number;
       /** Ended for going silent; browsers were already told, so its close says nothing more. */
       readonly silent?: boolean;
+      /** Its copy of Ghost answers bots that sign in: it said its links on this socket (`q`). */
+      readonly signs?: true;
     }
   | {
       readonly role: "client";
@@ -478,15 +381,6 @@ interface RpcMessage {
   readonly id?: unknown;
   readonly method?: unknown;
   readonly params?: unknown;
-}
-
-function randomId(bytes: number): string {
-  return base64url(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return base64url(new Uint8Array(digest));
 }
 
 /** A slot a socket can belong to: a paired device, or a pairing link being opened. */
@@ -559,13 +453,14 @@ function accepted(is: ClientAttachment): boolean {
   return is.proven && (is.until === undefined || is.until > Date.now());
 }
 
-/** Compares two hashes without stopping at the first difference. */
-function same(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let index = 0; index < a.length; index += 1)
-    diff |= a.charCodeAt(index) ^ b.charCodeAt(index);
-  return diff === 0;
+/** What a call through a link is shown, as its computer declared the link. */
+interface Speaking {
+  readonly id: string;
+  readonly token: string;
+  readonly wide: boolean;
+  readonly reading: boolean;
+  /** The set of tools its computer answers. */
+  readonly version: number;
 }
 
 export class Room extends DurableObject<Env> {
@@ -596,23 +491,72 @@ export class Room extends DurableObject<Env> {
   #messages: Promise<void> = Promise.resolve();
   /** The room's entitlement and whether it holds a place, read from storage once (`#planned`). */
   #plan?: Promise<Planned | null>;
+  /** The bots that sign in at this computer's addresses. */
+  readonly #signIn: RoomSignIn;
   /** When the account was asked and did not answer. Lost on hibernation, which only helps. */
   #tried = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.#signIn = new RoomSignIn(
+      ctx,
+      env,
+      () => this.#host(),
+      async () =>
+        (await this.#mode()) === "counted"
+          ? ((await this.#planned())?.entitlement.aid ?? null)
+          : null,
+    );
     // Keep-alives are answered without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   override async fetch(request: Request): Promise<Response> {
-    const [kind, , reference] = new URL(request.url).pathname.slice(PREFIX.length).split("/");
+    const [kind, , reference, at] = new URL(request.url).pathname.slice(PREFIX.length).split("/");
     if (kind === "host") return this.#acceptHost(request);
     if (kind === "client") return this.#acceptClient(request, false);
     if (kind === "app") return this.#acceptClient(request, true);
     if (kind === "mcp") return this.#mcp(request, reference ?? "");
     if (kind === "hook") return this.#hook(request, reference ?? "");
+    // Only this Worker says `signed` (`speak` in src/oauth.ts): its router passes nobody else's.
+    if (kind === "signed") return this.#signed(request, reference ?? "", at ?? "");
     return notFound();
+  }
+
+  // What the objects of a sign-in ask of this computer's room (src/room-signin.ts).
+  question(asked: Question): Promise<"asked" | "number" | Why> {
+    return this.#signIn.question(asked);
+  }
+  shown(number: number): Promise<boolean> {
+    return this.#signIn.shown(number);
+  }
+  gone(ask: string): Promise<void> {
+    return this.#signIn.gone(ask);
+  }
+  sign(given: {
+    bot: string;
+    token: string;
+    client: string;
+    resource: string;
+  }): Promise<{ keys: Keys; sign: string } | null> {
+    return this.#signIn.sign(given);
+  }
+  refresh(given: {
+    bot: string;
+    part: string;
+    client?: string;
+    resource: string;
+  }): Promise<Turned> {
+    return this.#signIn.refresh(given);
+  }
+  twice(bot: string, sign: string): Promise<void> {
+    return this.#signIn.twice(bot, sign);
+  }
+  unused(ask: string, bot: string): Promise<void> {
+    return this.#signIn.unused(ask, bot);
+  }
+  forgotten(): Promise<void> {
+    return this.#signIn.forgotten();
   }
 
   /**
@@ -652,8 +596,8 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     // The computer's entitlement, when it sends one: from then on the computer is counted.
     const [, hostId = ""] = new URL(request.url).pathname.slice(PREFIX.length).split("/");
+    if (plansOn(this.env) || this.env.SIGNINS) await this.ctx.storage.put("id", hostId);
     if (plansOn(this.env)) {
-      await this.ctx.storage.put("id", hostId);
       const shown = await verifyEntitlement(
         this.env,
         request.headers.get("Ghost-Plan") ?? "",
@@ -684,6 +628,7 @@ export class Room extends DurableObject<Env> {
       ...(pushes(this.env) ? { push: 1 } : {}),
       ...(web === null ? {} : { web }),
       ...(plansOn(this.env) ? { plan: 1 } : {}),
+      ...(this.env.SIGNINS ? { card: 1 } : {}),
     };
     if (Object.keys(does).length > 0) pair[1].send(`f${JSON.stringify(does)}`);
     for (const socket of earlier) end(socket, 4000, "replaced");
@@ -797,12 +742,24 @@ export class Room extends DurableObject<Env> {
 
   /**
    * Nobody has used this room for a long time: forget its bot links, when its notifications went
-   * out, and its owner's mark.
+   * out, and its owner's mark. The keys of bots that signed in last as long as they would with the
+   * computer here (`lasts`), so that one that was away for a season finds its bots still linked.
    */
   override async alarm() {
     if (this.#host() !== null) return;
     const planned = await this.#planned();
     this.#plan = undefined;
+    const until = this.env.SIGNINS ? await this.#signIn.lasts() : 0;
+    if (until > Date.now()) {
+      const others = [...(await this.ctx.storage.list()).keys()].filter(
+        (key) => !["host", "id", "seen"].includes(key) && !isOfSignIn(key),
+      );
+      for (let at = 0; at < others.length; at += 128)
+        await this.ctx.storage.delete(others.slice(at, at + 128));
+      await this.ctx.storage.setAlarm(until);
+      return;
+    }
+    if (this.env.SIGNINS) await this.#signIn.letGo();
     await this.ctx.storage.deleteAll();
     // The place this computer held is free for the account's other computers.
     if (planned) await this.#release(planned.entitlement);
@@ -995,14 +952,19 @@ export class Room extends DurableObject<Env> {
       return null;
     }
     const { entitlement } = planned;
+    const account = this.env.ACCOUNTS.get(this.env.ACCOUNTS.idFromName(entitlement.aid));
+    const own = await this.ctx.storage.get<string>("id");
     const now = Date.now();
     let claim: Claim;
     let answered = now;
     let due = false;
     try {
+      // A computer that is taken off the account: every bot that signed in to it has to again.
+      const freed = free.length > 0 ? await account.hosts(free) : [];
       claim = await this.#account(entitlement.aid, (account) =>
         account.claim({
           rid: entitlement.rid,
+          ...(own === undefined ? {} : { host: own }),
           slots: [...listed],
           limit: entitlement.limit,
           ver: entitlement.ver,
@@ -1012,6 +974,13 @@ export class Room extends DurableObject<Env> {
         }),
       );
       this.#tried = 0;
+      for (const host of freed)
+        if (host !== own)
+          this.ctx.waitUntil(
+            this.env.ROOMS.get(this.env.ROOMS.idFromName(host))
+              .forgotten()
+              .catch(() => {}),
+          );
     } catch {
       // The account is unreachable, by no fault of the person's. A computer that held its place
       // keeps it, with whatever was paired or linked since, for as long as an entitlement counts
@@ -1160,8 +1129,14 @@ export class Room extends DurableObject<Env> {
     const notifies = kind === "p" || kind === "w";
     if (message.length > HOST_MESSAGE_BYTES && !notifies) return socket.close(1009, "too large");
     const now = Date.now();
-    if (now - this.#heard > HEARD_NOTE_MS)
-      socket.serializeAttachment({ role: "host", since: now } satisfies Attachment);
+    if (now - this.#heard > HEARD_NOTE_MS) {
+      const { signs } = (socket.deserializeAttachment() ?? {}) as { signs?: true };
+      socket.serializeAttachment({
+        role: "host",
+        since: now,
+        ...(signs ? { signs } : {}),
+      } satisfies Attachment);
+    }
     this.#heard = now;
     if (kind === "m" || kind === "c" || kind === "a") {
       // Nothing reaches a browser on the strength of a place that may be somebody else's by now.
@@ -1246,6 +1221,7 @@ export class Room extends DurableObject<Env> {
     }
     if (kind === "l") return this.#saveBots(body);
     if (kind === "s") return this.#slots(socket, body);
+    if (kind === "q" && this.env.SIGNINS && (await this.#signIn.frame(socket, body))) return;
     if (kind === "b") {
       const reply = body as { rid?: unknown; text?: unknown; error?: unknown; image?: unknown };
       if (typeof reply.rid !== "string") return;
@@ -1324,8 +1300,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * The desktop's current bot links, as `[{ id, hash, full, v }]`: what a bot's URL is checked
-   * against, whether it is shown the full-control tools, and which set of tools its computer
+   * The desktop's current bot links, as `[{ id, hash, full, read, ship, v }]`: what a bot's URL is
+   * checked against, which tools it is shown (`shown`), and which set of them its computer
    * answers. The desktop checks each call's level itself; the marks here only keep the list a
    * bot is shown honest.
    */
@@ -1335,6 +1311,7 @@ export class Room extends DurableObject<Env> {
     const current: string[] = [];
     const latest: string[] = [];
     const read: string[] = [];
+    const ship: string[] = [];
     const hooks: string[] = [];
     const versions: Record<string, number> = {};
     if (Array.isArray(body))
@@ -1344,6 +1321,7 @@ export class Room extends DurableObject<Env> {
           hash,
           full: wide,
           read: reading,
+          ship: ships,
           v,
           hook,
         } = (entry ?? {}) as {
@@ -1351,6 +1329,7 @@ export class Room extends DurableObject<Env> {
           hash?: unknown;
           full?: unknown;
           read?: unknown;
+          ship?: unknown;
           v?: unknown;
           hook?: unknown;
         };
@@ -1365,14 +1344,17 @@ export class Room extends DurableObject<Env> {
           if (hook === true) hooks.push(id);
           // A read-only link is never shown more, whatever else it says.
           else if (reading === true) read.push(id);
-          else if (wide === true) full.push(id);
+          else {
+            if (wide === true) full.push(id);
+            if (ships === true) ship.push(id);
+          }
           // A copy newer than this relay answers at least the latest set this relay knows.
           if (typeof v === "number" && v >= CURRENT_TOOLS) current.push(id);
           if (typeof v === "number" && v >= LATEST_TOOLS) latest.push(id);
           versions[id] = typeof v === "number" && Number.isFinite(v) ? v : 1;
         }
       }
-    await this.ctx.storage.put({ bots, full, current, latest, read, hooks, versions });
+    await this.ctx.storage.put({ bots, full, current, latest, read, ship, hooks, versions });
   }
 
   override async webSocketClose(socket: WebSocket, code: number, reason: string) {
@@ -1407,7 +1389,7 @@ export class Room extends DurableObject<Env> {
       .some((other) => other !== socket && other.readyState === WebSocket.OPEN);
     if (successor) return;
     // The desktop is gone: if it stays gone, what the room stored for it goes too.
-    void this.ctx.storage.setAlarm(Date.now() + IDLE_ROOM_MS);
+    void this.ctx.storage.setAlarm(Date.now() + (timesOf(this.env).room ?? IDLE_ROOM_MS));
     // When it was last here, for a bot told it is away. Gone with the room.
     void this.ctx.storage.put("seen", heard);
     for (const client of this.#clients()) if (client !== except) client.send("h0");
@@ -1420,10 +1402,54 @@ export class Room extends DurableObject<Env> {
       inPath || (/^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "");
     const bots = (await this.ctx.storage.get<Record<string, string>>("bots")) ?? {};
     const known = BOT_ID.test(id) && Object.hasOwn(bots, id) ? bots[id] : undefined;
-    // A wrong or removed link does not exist; nothing here invites a sign-in flow.
+    // A wrong or removed link does not exist. An address that carries its own key never invites
+    // to sign in: a 401 here would send every bot that has one off to do that.
     if (!known || !SECRET.test(token) || !same(known, await sha256(token))) return notFound(CORS);
     // An automation's address is no MCP server.
     if (((await this.ctx.storage.get<string[]>("hooks")) ?? []).includes(id)) return notFound(CORS);
+    const list = async (name: string) => (await this.ctx.storage.get<string[]>(name)) ?? [];
+    return this.#speak(request, {
+      id,
+      token,
+      wide: (await list("full")).includes(id),
+      reading: (await list("read")).includes(id),
+      // A link's set by its number; one kept before numbers were stored, by the lists then kept.
+      version:
+        (await this.ctx.storage.get<Record<string, number>>("versions"))?.[id] ??
+        ((await list("latest")).includes(id) ? 3 : (await list("current")).includes(id) ? 2 : 1),
+    });
+  }
+
+  /**
+   * The same for a bot that signed in at one of the addresses of `src/oauth.ts`, by its key: 401
+   * when the key is wrong, over or of another address. `at` is that address's code, or "-".
+   */
+  async #signed(request: Request, id: string, at: string): Promise<Response> {
+    const key = /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "";
+    const link = await this.#signIn.link(id, key, at === "-" ? "" : at);
+    if (!link) return json(401, { error: "invalid_token" }, CORS);
+    // The computer names the links of the workspace that is open there in its other list.
+    const bots = (await this.ctx.storage.get<Record<string, string>>("bots")) ?? {};
+    const elsewhere = !Object.hasOwn(bots, id) && this.#host() !== null;
+    return this.#speak(
+      request,
+      {
+        id,
+        token: link.token,
+        wide: link.declared.full === true,
+        reading: link.declared.read === true,
+        version: link.declared.v,
+      },
+      elsewhere ? ELSEWHERE : null,
+    );
+  }
+
+  /** What a bot says, once its link is known. `refusal` is what its calls hear in place of an answer. */
+  async #speak(
+    request: Request,
+    { id, token, wide, reading, version }: Speaking,
+    refusal: string | null = null,
+  ): Promise<Response> {
     if (request.method !== "POST")
       return json(405, { error: "method_not_allowed" }, { ...CORS, Allow: "POST, OPTIONS" });
     const text = await request.text();
@@ -1438,18 +1464,9 @@ export class Room extends DurableObject<Env> {
     const messages = (batch ? body : [body]) as RpcMessage[];
     if (messages.length === 0 || messages.length > 16)
       return json(400, rpcError(null, -32600, "Invalid request"), CORS);
-    const wide = ((await this.ctx.storage.get<string[]>("full")) ?? []).includes(id);
-    const reading = ((await this.ctx.storage.get<string[]>("read")) ?? []).includes(id);
-    // A link's set by its number; one kept before numbers were stored, by the lists then kept.
-    const version =
-      (await this.ctx.storage.get<Record<string, number>>("versions"))?.[id] ??
-      (((await this.ctx.storage.get<string[]>("latest")) ?? []).includes(id)
-        ? 3
-        : ((await this.ctx.storage.get<string[]>("current")) ?? []).includes(id)
-          ? 2
-          : 1);
-    const set = setFor(version);
-    // A paused link still says what it is, and is told why nothing is done.
+    const ships = ((await this.ctx.storage.get<string[]>("ship")) ?? []).includes(id);
+    const { tools, instructions } = shown({ version, full: wide, read: reading, ship: ships });
+    // A link over its account's plan still says what it is, and is told why nothing is done.
     await this.#lasting();
     const serves = await this.#serves(`b:${id}`);
     const replies: unknown[] = [];
@@ -1458,9 +1475,9 @@ export class Room extends DurableObject<Env> {
         message,
         id,
         token,
-        reading ? readOnly(set.chat) : wide ? set.full : set.chat,
-        reading ? READ_INSTRUCTIONS : set.instructions,
-        serves.ok ? null : serves.text,
+        tools,
+        instructions,
+        refusal ?? (serves.ok ? null : serves.text),
       );
       if (reply !== null) replies.push(reply);
     }

@@ -31,6 +31,7 @@
 pub(crate) mod agent_catalogs;
 pub(crate) mod background;
 pub(crate) mod blobs;
+pub(crate) mod bots;
 mod chat_start;
 pub(crate) mod checks;
 pub(crate) mod compact;
@@ -66,6 +67,8 @@ pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod side_chat;
 pub(crate) mod snooze;
+pub(crate) mod signals;
+pub(crate) mod snooze;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -77,6 +80,7 @@ pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
 mod writer;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -152,6 +156,55 @@ impl ChatStore {
         let (reply, answer) = oneshot::channel();
         self.call(writes, bytes, Request::Memory { command, reply }, answer)
             .await
+    }
+
+    /// What the linked bots should hear.
+    pub(crate) async fn signals(
+        &self,
+        command: signals::Command,
+    ) -> Result<signals::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Signals { command, reply }, answer)
+            .await
+    }
+
+    /// What is kept of the linked bots.
+    pub(crate) async fn bots(&self, command: bots::Command) -> Result<bots::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Bots { command, reply }, answer)
+            .await
+    }
+
+    /// Puts `command` in the line behind everything already there and waits for nothing: what is
+    /// written beside a bot's call never holds the call up. While saving is paused, or the line is
+    /// full, it is given back.
+    pub(crate) fn bots_beside(&self, command: bots::Command) -> Option<bots::Command> {
+        let wanted = command.bytes().clamp(1, self.shared.config.fifo_bytes);
+        let room = Arc::clone(&self.shared.count)
+            .try_acquire_owned()
+            .ok()
+            .zip(
+                Arc::clone(&self.shared.bytes)
+                    .try_acquire_many_owned(u32::try_from(wanted).unwrap_or(u32::MAX))
+                    .ok(),
+            )
+            .filter(|_| !self.is_paused());
+        let Some((count, bytes)) = room else {
+            return Some(command);
+        };
+        let (reply, answer) = oneshot::channel();
+        self.shared.push(
+            Work::Request(Request::Bots { command, reply }),
+            Some(Permits::new(count, bytes)),
+        );
+        self.rt.spawn(async move {
+            if let Ok(Err(error)) = answer.await {
+                tracing::warn!(%error, "what a bot did could not be written down");
+            }
+        });
+        None
     }
 
     /// Coordinated projects.
@@ -493,6 +546,21 @@ impl ChatStore {
             .await?;
         overview.lines_complete = complete;
         Ok(overview)
+    }
+    /// Searches the chats of `maskers`' projects for who asks from outside
+    /// ([`search::execute_outside`]).
+    pub(crate) async fn search_outside(
+        &self,
+        query: String,
+        maskers: HashMap<String, crate::project_env::Masker>,
+        most: usize,
+        longest: Duration,
+    ) -> Result<search::FoundOutside, StoreError> {
+        self.beside("Couldn't search the chats", move |conn| {
+            let until = std::time::Instant::now() + longest;
+            search::execute_outside(conn, &query, &maskers, most, until)
+        })
+        .await
     }
     pub(crate) async fn search(
         &self,
@@ -1463,6 +1531,8 @@ pub struct QueuedRow {
     pub created_at: Millis,
     /// Who queued it: the person, or Ghost itself ([`ghost_protocol::PromptOrigin`]).
     pub origin: ghost_protocol::PromptOrigin,
+    /// The linked bot that sent it in the person's name.
+    pub sender: Option<ghost_protocol::PromptSender>,
     /// What its sender said of its speed. Nothing leaves that to who sent it: only what the person
     /// sends themselves runs at the speed they chose (`session/actor/speed.rs`).
     pub speed: Option<ghost_drivers::driver::PromptSpeed>,
@@ -2103,6 +2173,7 @@ mod tests {
             held: false,
             created_at: 1,
             origin: ghost_protocol::PromptOrigin::Person,
+            sender: None,
             speed: None,
         })
     }
@@ -2113,6 +2184,7 @@ mod tests {
             turn_id: "t1".into(),
             prompt_id: Some("p1".into()),
             origin: None,
+            sender: None,
         };
         Op::BeginTurn {
             turn: TurnRow {
@@ -2516,6 +2588,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             }),
         )
@@ -3351,6 +3424,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             )
@@ -3384,6 +3458,7 @@ mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 },
             )
@@ -3425,6 +3500,7 @@ mod tests {
                     held: false,
                     created_at,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 }),
             )
@@ -3452,6 +3528,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             },

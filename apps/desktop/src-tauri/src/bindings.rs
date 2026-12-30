@@ -379,6 +379,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::remote_card::remote_open_bot,
             crate::remote_links::remote_set_bot_rights,
             crate::remote_links::remote_pause_bots,
+            crate::remote_links::remote_bots_working,
             crate::remote_links::remote_bot_log,
             crate::remote::remote_renew_bot,
             crate::remote::remote_set_bot_callback,

@@ -232,6 +232,7 @@ fn hello(
         backlog: Arc::new(AtomicUsize::new(0)),
         follow: Arc::new(AtomicU64::new(0)),
         following: Arc::new(tokio::sync::Mutex::new(())),
+        asks: false,
         ended: Arc::new(AtomicBool::new(false)),
         uploads: Arc::new(Mutex::new(super::uploads::Uploads::new(
             shared.staged.clone(),
@@ -566,6 +567,13 @@ fn start(
     // none of the places for calls.
     if let Some(result) = super::app::upload(&session.uploads, &request.op) {
         reply(out, cid, id, result);
+        return Ok(());
+    }
+    // Read here, in step with what this session is told of it from now on.
+    if matches!(request.op, Op::BotAsk) {
+        session.asks = true;
+        let shown = super::card::shown(shared, &device, &session.scope);
+        reply(out, cid, id, Ok(shown));
         return Ok(());
     }
     if session.calls.load(Ordering::Relaxed) >= MAX_CALLS {
@@ -1108,8 +1116,11 @@ async fn perform(
             super::notify::looking(shared, &context.device, &chat_id, ask);
             done(Data::None {})
         }
-        // Taken at once, in order, as they arrive (`app::upload`): never here.
-        Op::UploadBegin { .. } | Op::UploadChunk { .. } | Op::UploadAbort { .. } => {
+        Op::AnswerBotAsk { ask, approve } => {
+            done(super::card::answer(shared, context, &ask, approve)?)
+        }
+        // Taken at once, in order, as they arrive (`start`): never here.
+        Op::UploadBegin { .. } | Op::UploadChunk { .. } | Op::UploadAbort { .. } | Op::BotAsk => {
             Err(unexpected())
         }
     }

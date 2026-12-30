@@ -1,23 +1,34 @@
-# The remote-sessions relay: one Durable Object per desktop, holding its sockets. It stores the
-# hash of a desktop's key, the hashes of its bot tokens and when its recent notifications went
-# out; no D1, R2 or KV. One more Durable Object class, Apns, signs notifications for Apple and for
-# the browsers' push services, and keeps the tokens it signs with.
-# Its secrets are not in this file. APNS_KEY is Apple's push key: the owner sets it with
-# `wrangler secret put APNS_KEY --env <env>`, and APNS_KEY_ID and APNS_TEAM_ID below. Push to
-# phones is off while any of the three is empty. VAPID_KEY is the site's own key for browsers'
-# notifications (src/webpush.ts); README.md says how to make and set it. Push to browsers is off
-# without it.
-# Plans (src/plan.ts): one more Durable Object, Account, keeps which computers of each Ghost account
-# are served. It is off until PLAN_KEYS is set, with `wrangler secret put PLAN_KEYS --env <env>`
+# The remote-sessions relay. No D1, R2 or KV: what it keeps is in Durable Objects. Room is one per
+# desktop: it holds the desktop's sockets and stores the hashes of its bot tokens, the sealed keys of
+# the bots that signed in, what its account grants it and when its recent notifications went out.
+# SignIn is one per sign-in under way (src/signin.ts), Apns the one that signs notifications for
+# Apple and keeps the token it signs with. docs/remote-sessions.md lists what is kept and how long.
+# Its one secret is Apple's push key, APNS_KEY, which is not in this file: the owner sets it with
+# `wrangler secret put APNS_KEY --env <env>`, and APNS_KEY_ID and APNS_TEAM_ID below. Push is off
+# while any of the three is empty.
+# Plans (src/plan.ts): one more Durable Object, Account, keeps which connections each Ghost account
+# is granted. It is off until PLAN_KEYS is set, with `wrangler secret put PLAN_KEYS --env <env>`
 # (the website's public signing keys: nothing secret, but kept out of this file so a key can be
 # replaced without a deploy). ENFORCE_FROM, a date, is when a computer needs an account to connect
 # at all; leave it unset until the new Terms have been posted for thirty days.
+# Bots sign in at /mcp (src/oauth.ts, docs/remote-sessions.md, "Signing a bot in"). SITE is the
+# website's Worker, asked whose account an email's code belongs to; a local run has none, and there
+# only a card's code says which computer is meant.
 # Default bindings are local-only. Production requires explicit --env production.
 name = "ghost-relay-local"
 main = "src/index.ts"
 compatibility_date = "2026-10-26"
+# A bot may name an address that describes it, and this Worker reads it. The flag makes such a request
+# go out as anybody's would, never straight to a server behind our own zones.
+compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = false
 preview_urls = false
+
+# The letters the sign-in page is set in, bundled as bytes.
+[[rules]]
+type = "Data"
+globs = ["**/*.woff2"]
+fallthrough = true
 
 [vars]
 APP_ORIGIN = "http://localhost:1429"
@@ -38,6 +49,10 @@ class_name = "Apns"
 name = "ACCOUNTS"
 class_name = "Account"
 
+[[durable_objects.bindings]]
+name = "SIGNINS"
+class_name = "SignIn"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -49,6 +64,27 @@ new_sqlite_classes = ["Apns"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["Account"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["SignIn"]
+
+# Signing in, a minute at a time: registering, asking and exchanging; reading and waiting; and what
+# bots that signed in call. Counted by Cloudflare, by network and by address (src/oauth.ts).
+[[ratelimits]]
+name = "SIGNIN_FEW"
+namespace_id = "4120"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "SIGNIN_MANY"
+namespace_id = "4130"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "SIGNIN_CALLS"
+namespace_id = "4140"
+simple = { limit = 1200, period = 60 }
 
 [observability]
 enabled = false
@@ -63,6 +99,10 @@ account_id = "5feb14f2fe605875bcf1472f348cb7ed"
 # rooms. They go once those copies have updated.
 routes = [
   { pattern = "onghost.dev/api/remote/*", zone_name = "onghost.dev" },
+  # Where bots sign in, and the two addresses that say how.
+  { pattern = "onghost.dev/mcp*", zone_name = "onghost.dev" },
+  { pattern = "onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
   { pattern = "o7.codes/api/remote/*", zone_name = "o7.codes" },
   { pattern = "auracode.si/api/remote/*", zone_name = "auracode.si" },
 ]
@@ -90,6 +130,14 @@ class_name = "Apns"
 name = "ACCOUNTS"
 class_name = "Account"
 
+[[env.production.durable_objects.bindings]]
+name = "SIGNINS"
+class_name = "SignIn"
+
+[[env.production.services]]
+binding = "SITE"
+service = "ghost-web"
+
 [[env.production.migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -102,10 +150,36 @@ new_sqlite_classes = ["Apns"]
 tag = "v3"
 new_sqlite_classes = ["Account"]
 
+[[env.production.migrations]]
+tag = "v4"
+new_sqlite_classes = ["SignIn"]
+
+# Signing in, a minute at a time: registering, asking and exchanging; reading and waiting; and what
+# bots that signed in call. Counted by Cloudflare, by network and by address (src/oauth.ts).
+[[env.production.ratelimits]]
+name = "SIGNIN_FEW"
+namespace_id = "4121"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "SIGNIN_MANY"
+namespace_id = "4131"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "SIGNIN_CALLS"
+namespace_id = "4141"
+simple = { limit = 1200, period = 60 }
+
 [env.preview]
 name = "ghost-relay-preview"
 account_id = "5feb14f2fe605875bcf1472f348cb7ed"
-routes = [{ pattern = "preview.onghost.dev/api/remote/*", zone_name = "onghost.dev" }]
+routes = [
+  { pattern = "preview.onghost.dev/api/remote/*", zone_name = "onghost.dev" },
+  { pattern = "preview.onghost.dev/mcp*", zone_name = "onghost.dev" },
+  { pattern = "preview.onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "preview.onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
+]
 
 [env.preview.vars]
 PLAN_ENV = "preview"
@@ -127,6 +201,14 @@ class_name = "Apns"
 name = "ACCOUNTS"
 class_name = "Account"
 
+[[env.preview.durable_objects.bindings]]
+name = "SIGNINS"
+class_name = "SignIn"
+
+[[env.preview.services]]
+binding = "SITE"
+service = "ghost-web-preview"
+
 [[env.preview.migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
@@ -138,3 +220,24 @@ new_sqlite_classes = ["Apns"]
 [[env.preview.migrations]]
 tag = "v3"
 new_sqlite_classes = ["Account"]
+
+[[env.preview.migrations]]
+tag = "v4"
+new_sqlite_classes = ["SignIn"]
+
+# Signing in, a minute at a time: registering, asking and exchanging; reading and waiting; and what
+# bots that signed in call. Counted by Cloudflare, by network and by address (src/oauth.ts).
+[[env.preview.ratelimits]]
+name = "SIGNIN_FEW"
+namespace_id = "4122"
+simple = { limit = 30, period = 60 }
+
+[[env.preview.ratelimits]]
+name = "SIGNIN_MANY"
+namespace_id = "4132"
+simple = { limit = 300, period = 60 }
+
+[[env.preview.ratelimits]]
+name = "SIGNIN_CALLS"
+namespace_id = "4142"
+simple = { limit = 1200, period = 60 }

@@ -182,6 +182,8 @@ pub(crate) fn apply(
     for table in [
         "composer_attachments",
         "composer_drafts",
+        "bot_signals",
+        "bot_knows",
         "chat_roles",
         "worktree_setup_attempts",
         "chat_groups",
@@ -190,6 +192,7 @@ pub(crate) fn apply(
         "chat_goes_on",
         "chat_until_green",
         "side_chats",
+        "bot_chats",
         "rule_sources",
         "chat_continuations",
         "check_runs",

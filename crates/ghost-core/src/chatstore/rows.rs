@@ -342,7 +342,7 @@ fn parse_session_host(value: &str) -> ghost_protocol::agents::AgentHost {
 /// The chat's queued prompts, oldest first.
 pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<QueuedRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, chat_id, text, held, created_at, parts_json, origin, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
+        "SELECT id, chat_id, text, held, created_at, parts_json, origin, sender, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
     )?;
     let rows = stmt.query_map(params![chat_id], |row| {
         Ok(QueuedRow {
@@ -363,9 +363,13 @@ pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Q
                 .map_or(ghost_protocol::PromptOrigin::Person, |origin| {
                     ghost_protocol::PromptOrigin::from_wire(&origin)
                 }),
+            // One that cannot be read says nothing, and keeps no message from its chat.
+            sender: row
+                .get::<_, Option<String>>(7)?
+                .and_then(|sender| serde_json::from_str(&sender).ok()),
             // Words that cannot be read never make a prompt faster.
             speed: row
-                .get::<_, Option<String>>(7)?
+                .get::<_, Option<String>>(8)?
                 .map(|speed| serde_json::from_str(&speed).unwrap_or(PromptSpeed::Ordinary)),
         })
     })?;
@@ -666,8 +670,8 @@ pub(crate) fn queue_put(
     row: &QueuedRow,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, speed) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, sender, speed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?
     .execute(params![
         row.id,
@@ -678,6 +682,9 @@ pub(crate) fn queue_put(
         device_id,
         serde_json::to_string(&row.parts).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
         row.origin.is_ghost().then(|| row.origin.as_str()),
+        row.sender
+            .as_ref()
+            .and_then(|sender| serde_json::to_string(sender).ok()),
         row.speed
             .as_ref()
             .map(serde_json::to_string)
@@ -998,6 +1005,7 @@ pub(crate) mod tests {
                     turn_id: "t1".into(),
                     prompt_id: Some("p1".into()),
                     origin: None,
+                    sender: None,
                 },
             )],
         )
@@ -1037,6 +1045,7 @@ pub(crate) mod tests {
                 held: false,
                 created_at: 9,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             },
         )
@@ -1052,6 +1061,7 @@ pub(crate) mod tests {
                 held: true,
                 created_at: 8,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             },
         )
@@ -1226,6 +1236,7 @@ pub(crate) mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 },
             )

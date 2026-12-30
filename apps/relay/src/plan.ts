@@ -28,6 +28,7 @@
  * is counted, and one that sends none is served as before until `ENFORCE_FROM`.
  */
 import { DurableObject } from "cloudflare:workers";
+import { base64url, bytesOf as bytes, HOST_ID } from "./common";
 
 /** What an account says to a computer's room (`Room` in index.ts). */
 interface Told extends Rpc.DurableObjectBranded {
@@ -113,24 +114,6 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const ROOM_TAG = /^[A-Za-z0-9_-]{22}$/;
 const ROOM_LABEL = "ghost plan v1 room ";
 
-function bytes(text: string): Uint8Array | null {
-  if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
-  try {
-    return Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) =>
-      char.charCodeAt(0),
-    );
-  } catch {
-    return null;
-  }
-}
-
-function base64url(raw: Uint8Array): string {
-  return btoa(String.fromCharCode(...raw))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-}
-
 /** The signing keys this deployment names, by key id. */
 function keys(env: PlanEnv): Map<string, Uint8Array> {
   const found = new Map<string, Uint8Array>();
@@ -182,19 +165,18 @@ export async function roomTag(hostId: string): Promise<string> {
 }
 
 /**
- * Checks an entitlement for the computer `hostId`: `v1.<payload>.<signature>`, signed by one of
- * this deployment's keys, made for this deployment and this computer, and not past its end by
- * more than the grace. `null` for anything else, whatever is wrong with it.
+ * What the website signed: `<kind>.<payload>.<signature>`, by one of this deployment's keys and
+ * for this deployment. The kind is part of what is signed, so one thing it says can never be shown
+ * as another. `null` for anything else, whatever is wrong with it.
  */
-export async function verifyEntitlement(
+async function signedClaims(
   env: PlanEnv,
   token: string,
-  hostId: string,
-  now = Date.now(),
-): Promise<Entitlement | null> {
+  kind: "v1" | "w1",
+): Promise<Record<string, unknown> | null> {
   if (!plansOn(env) || token.length > TOKEN_CHARS) return null;
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== "v1") return null;
+  if (parts.length !== 3 || parts[0] !== kind) return null;
   const [, payload = "", signature = ""] = parts;
   const body = bytes(payload);
   const signed = bytes(signature);
@@ -207,10 +189,53 @@ export async function verifyEntitlement(
   } catch {
     return null;
   }
-  const { env: made, kid, aid, rid, plan, limit, ver, exp } = claims;
+  const { env: made, kid } = claims;
   if (made !== env.PLAN_ENV || typeof kid !== "string") return null;
   const key = keys(env).get(kid);
   if (!key) return null;
+  try {
+    const verifier = await crypto.subtle.importKey("raw", key, { name: "Ed25519" }, false, [
+      "verify",
+    ]);
+    const said = new TextEncoder().encode(`${kind}.${payload}`);
+    return (await crypto.subtle.verify("Ed25519", verifier, signed, said)) ? claims : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whose account a person at everybody's address signed in to (`w1`, made by the website for ten
+ * minutes): its id, when it was said for this very request (`about`), and nothing else.
+ */
+export async function verifyStatement(
+  env: PlanEnv,
+  token: string,
+  about: string,
+  now = Date.now(),
+): Promise<string | null> {
+  const claims = await signedClaims(env, token, "w1");
+  if (!claims) return null;
+  const { aid, use, for: said, exp } = claims;
+  if (use !== "bot" || said !== about) return null;
+  if (typeof aid !== "string" || !ACCOUNT_ID.test(aid)) return null;
+  if (typeof exp !== "number" || !Number.isFinite(exp) || now > exp * 1000) return null;
+  return aid;
+}
+
+/**
+ * Checks an entitlement for the computer `hostId` (`v1`): made for this computer, and not past its
+ * end by more than the grace. `null` for anything else.
+ */
+export async function verifyEntitlement(
+  env: PlanEnv,
+  token: string,
+  hostId: string,
+  now = Date.now(),
+): Promise<Entitlement | null> {
+  const claims = await signedClaims(env, token, "v1");
+  if (!claims) return null;
+  const { aid, rid, plan, limit, ver, exp } = claims;
   if (typeof aid !== "string" || !ACCOUNT_ID.test(aid)) return null;
   if (typeof rid !== "string" || !ROOM_TAG.test(rid)) return null;
   if (typeof plan !== "string" || plan.length > 32) return null;
@@ -220,20 +245,7 @@ export async function verifyEntitlement(
   if (typeof exp !== "number" || !Number.isFinite(exp)) return null;
   if (now > exp * 1000 + graceMs(env)) return null;
   if (rid !== (await roomTag(hostId))) return null;
-  try {
-    const verifier = await crypto.subtle.importKey("raw", key, { name: "Ed25519" }, false, [
-      "verify",
-    ]);
-    const ok = await crypto.subtle.verify(
-      "Ed25519",
-      verifier,
-      signed,
-      new TextEncoder().encode(`v1.${payload}`),
-    );
-    return ok ? { aid, rid, plan, limit, ver, exp } : null;
-  } catch {
-    return null;
-  }
+  return { aid, rid, plan, limit, ver, exp };
 }
 
 /** A computer's list of slots, as it sent it: only well-formed names, each once, in order. */
@@ -342,6 +354,13 @@ export class Account extends DurableObject<PlanEnv> {
     // The newest entitlement any computer has shown decides the limit.
     const stale = last !== null && input.ver < last.ver;
     const limit = stale ? last.limit : input.limit;
+    const hosts = await this.#hosts();
+    for (const rid of input.free ?? [])
+      if (rid !== input.rid) {
+        delete rooms[rid];
+        delete hosts[rid];
+      }
+    if (input.host !== undefined && HOST_ID.test(input.host)) hosts[input.rid] = input.host;
     const held = Object.hasOwn(rooms, input.rid) ? rooms[input.rid] : undefined;
     const me: Standing = {
       rid: input.rid,
@@ -363,6 +382,7 @@ export class Account extends DurableObject<PlanEnv> {
     const kept = Object.fromEntries(holders.map(({ rid, place }) => [rid, place]));
     await this.ctx.storage.put({
       rooms: kept,
+      hosts,
       plan: stale ? last : { ver: input.ver, limit: input.limit },
     });
     for (const [rid, place] of Object.entries(rooms))
@@ -393,8 +413,28 @@ export class Account extends DurableObject<PlanEnv> {
     this.ctx.waitUntil(told().catch(() => {}));
   }
 
-  /** A computer gave its place back: it signed out, moved to another account, or its room forgot it. */
+  #hosts(): Promise<Record<string, string>> {
+    return this.ctx.storage.get<Record<string, string>>("hosts").then((kept) => kept ?? {});
+  }
+
+  /**
+   * The ids of this account's computers, all or those named: where a question goes when its person
+   * signed in with the account. Never said to anybody but this relay's own rooms.
+   */
+  async hosts(rids?: readonly string[]): Promise<string[]> {
+    return Object.entries(await this.#hosts())
+      .filter(([rid]) => rids === undefined || rids.includes(rid))
+      .map(([, host]) => host);
+  }
+
+  /** A computer's room forgot everything, or its account changed: what it held is free. */
   async release(rid: string): Promise<void> {
+    const hosts = await this.#hosts();
+    if (Object.hasOwn(hosts, rid)) {
+      delete hosts[rid];
+      if (Object.keys(hosts).length === 0) await this.ctx.storage.delete("hosts");
+      else await this.ctx.storage.put("hosts", hosts);
+    }
     const rooms = (await this.ctx.storage.get<Record<string, Place>>("rooms")) ?? {};
     if (!Object.hasOwn(rooms, rid)) return;
     delete rooms[rid];

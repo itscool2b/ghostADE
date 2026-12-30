@@ -116,6 +116,7 @@ mod tests {
                         message_id: id.into(),
                         state: SteeringState::Pending,
                         detail: None,
+                        sender: None,
                         step: None,
                     },
                 )],

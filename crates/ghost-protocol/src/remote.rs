@@ -34,6 +34,10 @@ pub struct RemoteStatus {
     /// The card that links a bot, while it is open.
     #[serde(default)]
     pub card: Option<RemoteBotCard>,
+    /// What became of the questions this computer was asked lately, newest first: also of one
+    /// whose card is closed, and of one from before Ghost was started.
+    #[serde(default)]
+    pub questions: Vec<RemoteBotQuestion>,
 }
 
 /// The relay counts the computers of a Ghost account against its plan
@@ -159,10 +163,11 @@ pub struct RemoteBot {
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default)]
     pub projects: Option<Vec<String>>,
-    /// How many chats it may start in a day.
+    /// How many chats and turns it may start in a day. None: no limit, as every link from before
+    /// December 2026 has.
     #[serde(default)]
     pub day_limit: Option<u32>,
-    /// How many it started in the last day.
+    /// How many it started since midnight on this computer's clock.
     #[serde(default)]
     pub started_today: u32,
     /// Its owner paused it: every call is refused, in words, until it goes on.
@@ -176,6 +181,26 @@ pub struct RemoteBot {
     /// Who signed in, for a link made with the card.
     #[serde(default)]
     pub client: Option<RemoteBotClient>,
+    /// Its bot was signed out and has to sign in again, at the address it has. None while its
+    /// sign-in holds, and for a link whose bot has its key.
+    #[serde(default)]
+    pub signed_out: Option<RemoteBotSignedOut>,
+    /// The paired device it was approved on, as that was called. None when it was made here.
+    #[serde(default)]
+    pub approved_on: Option<String>,
+    /// What it hears by itself.
+    #[serde(default)]
+    pub hears: RemoteBotHears,
+    /// Whether programs in a chat may use the command link.
+    #[serde(default)]
+    pub from_chats: bool,
+}
+
+/// What a bot hears by itself, and how (docs/remote-sessions.md, "What a bot hears by itself").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotHears {
+    /// How much waits for it: it hears of it once it can be reached, or when it looks.
+    pub waiting: u32,
 }
 
 /// Who asked to be linked, as the sign-in saw it. A name is what the program calls itself; only a
@@ -201,13 +226,19 @@ pub struct RemoteBotRights {
     pub ship_unasked: bool,
     pub approve: bool,
     pub forms: bool,
-    /// Only with `full`.
+    /// Only with `full` and `approve`.
     pub full_access: bool,
     /// None: all projects, new ones too.
     pub projects: Option<Vec<String>>,
-    /// None: Ghost's own number.
+    /// How many chats and turns it may start in a day. None: Ghost's own number ([`DAY_LIMIT`]);
+    /// 0: no limit.
     pub day_limit: Option<u32>,
 }
+
+/// How many chats and turns a new bot link may start in a day unless its owner says otherwise.
+pub const DAY_LIMIT: u32 = 20;
+/// The most its owner can say, short of no limit at all.
+pub const DAY_LIMIT_MOST: u32 = 999;
 
 /// The card that links a bot. Its address names this computer for ten minutes and grants nothing:
 /// a link exists only once the person approved it here or on a paired device.
@@ -221,6 +252,47 @@ pub struct RemoteBotCard {
     pub code: String,
     pub expires_at: Millis,
     pub state: RemoteBotCardState,
+    /// The question that is or was on this card, and what became of it. None until one came.
+    #[serde(default)]
+    pub question: Option<RemoteBotQuestion>,
+    /// The link an approval renews: its bot signs in again at the address it had. What it may do
+    /// is what the answer says, as for a new one.
+    #[serde(default)]
+    pub renews: Option<String>,
+}
+
+/// One question of a program that asked to be linked, and what became of it. Only the computer
+/// decides that. It remembers it for as long as the question's address or its link can live, also
+/// over a restart, so a window or a device draws this and never works it out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotQuestion {
+    /// The question's id ([`RemoteBotAsk::id`]), which an answer names.
+    pub ask: String,
+    pub state: RemoteBotQuestionState,
+    /// The link that was made or renewed for it. It stays named once that link is gone.
+    #[serde(default)]
+    pub bot: Option<String>,
+    /// Why it is not over yet, in a sentence (`ending`).
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteBotQuestionState {
+    /// It waits for an answer.
+    Open,
+    /// Its link was made or renewed (`bot`).
+    Approved,
+    /// Nothing was linked. Its address takes no other question.
+    Refused,
+    /// Nobody answered in time, or nobody waits for an answer any more. Nothing was linked.
+    Expired,
+    /// Refused after it was approved: its link is gone here and nothing can be done with it, and
+    /// something is left to do. Ghost goes on trying by itself; `reason` says what it waits for.
+    Ending,
+    /// It was approved, and nothing of that is left: no link, and no key at the relay.
+    Ended,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -248,6 +320,14 @@ pub enum RemoteBotCardState {
     Failed {
         reason: String,
     },
+}
+
+/// Why a bot that had signed in has to do it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotSignedOut {
+    pub at: Millis,
+    /// In a sentence.
+    pub reason: String,
 }
 
 /// A program that asks to be linked.
@@ -306,6 +386,13 @@ pub struct RemoteBotAct {
     pub ok: bool,
     /// Why it was refused or failed.
     pub detail: Option<String>,
+    /// How many times in a row it did the same: a bot that looks again and again is one line.
+    #[serde(default = "once")]
+    pub times: u32,
+}
+
+fn once() -> u32 {
+    1
 }
 
 /// A page of what a bot did, newest first.

@@ -74,6 +74,7 @@ pub mod project_tools;
 pub mod pulls_commands;
 pub mod quit;
 pub mod remote;
+pub mod remote_bots;
 mod remote_callback;
 mod remote_card;
 mod remote_links;

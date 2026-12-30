@@ -265,6 +265,10 @@ pub(crate) enum Request {
         command: super::memory::Command,
         reply: oneshot::Sender<Result<super::memory::Reply, StoreError>>,
     },
+    Signals {
+        command: super::signals::Command,
+        reply: oneshot::Sender<Result<super::signals::Reply, StoreError>>,
+    },
     Coordinator {
         command: super::coordinator::Command,
         reply: oneshot::Sender<Result<super::coordinator::Reply, StoreError>>,
@@ -272,6 +276,10 @@ pub(crate) enum Request {
     ProjectEnv {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
+    },
+    Bots {
+        command: super::bots::Command,
+        reply: oneshot::Sender<Result<super::bots::Reply, StoreError>>,
     },
     Checks {
         command: super::checks::Command,
@@ -755,8 +763,10 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Steering { command, .. }) => command.bytes(),
         Work::Request(Request::Composer { command, .. }) => command.bytes(),
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
+        Work::Request(Request::Signals { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
+        Work::Request(Request::Bots { command, .. }) => command.bytes(),
         Work::Request(Request::Checks { command, .. }) => command.bytes(),
         Work::Request(Request::GoesOn { command, .. }) => command.bytes(),
         Work::Request(Request::Issue { command, .. }) => command.bytes(),
@@ -1053,8 +1063,10 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Steering { .. }) => "steering",
         Work::Request(Request::Composer { .. }) => "composer",
         Work::Request(Request::Memory { .. }) => "memory",
+        Work::Request(Request::Signals { .. }) => "signals",
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
+        Work::Request(Request::Bots { .. }) => "bots",
         Work::Request(Request::Checks { .. }) => "checks",
         Work::Request(Request::SideSave { .. }) => "side_save",
         Work::Request(Request::GoesOn { .. }) => "goes_on",
@@ -1940,6 +1952,16 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::Signals { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::signals::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::signals::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
             Request::ProjectEnv { command, reply } => {
                 let result = if command.read_only() {
                     self.read(|conn| super::project_env::execute(conn, command))
@@ -1947,6 +1969,16 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::project_env::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Bots { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::bots::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::bots::execute(conn, command))
                 };
                 let _ = reply.send(result);
             }
@@ -2982,6 +3014,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             },
         )

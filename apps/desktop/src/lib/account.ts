@@ -30,6 +30,9 @@ export interface AccountApi {
 /** What the shape of the account's page hangs on. */
 export type AccountStanding = Pick<AccountStatus, "available" | "signed_in" | "paywall_from">;
 
+/** Nobody is signed in, as far as is known: how the account stands before it was ever asked for. */
+export const NOBODY: AccountStanding = { available: true, signed_in: false, paywall_from: null };
+
 const STANDING_KEY = "ghost.account-standing";
 
 /** What was kept of an earlier answer, where it can be read. */

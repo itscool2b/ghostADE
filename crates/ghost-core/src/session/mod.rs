@@ -21,6 +21,8 @@ pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
+mod bots;
+mod caller;
 mod catalogs;
 mod changes;
 pub(crate) mod checks;
@@ -34,6 +36,7 @@ mod coordinator;
 mod editors;
 mod extensions;
 pub(crate) mod file_open;
+mod find_code;
 mod folder_guards;
 mod folder_locks;
 mod folder_resolution;
@@ -50,6 +53,7 @@ mod memory;
 mod normalize;
 mod plugin_library;
 mod policy;
+mod private_files;
 mod project_env;
 mod project_tools;
 mod pulls;
@@ -75,13 +79,17 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use bots::{BotAct, BotAnswer, BotAsked, BotBooks, BotCard, BotKnown, BotNumber, BotsKept};
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use computers::{MAX_COMPUTERS, SavedComputer, computer_name, one_line};
 pub use config_library::LibraryRoots;
 pub(crate) use coordinator::EVENT_PREFIX;
+pub(crate) use find_code::shown as shown_around;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
+pub use private_files::kept_from_bots;
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
 pub use room::Cleared;
+pub use search::{ChatsFound, ProjectLine, ProjectLines};
 pub use stopping::{StopReport, StopScope, still_stopping};
 pub use worktree_setup::WorktreeSetupLaunch;
 
@@ -350,6 +358,8 @@ struct FolderCheck {
 pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
+    /// What needs it is only what linked bots ask; the agent itself asks nothing.
+    pub(crate) only_bots_ask: bool,
     /// Set aside until later ([`snooze`]).
     pub(crate) snoozed: Option<ghost_protocol::workspace::Snooze>,
     pub(crate) title: Option<String>,
@@ -1335,6 +1345,7 @@ impl SessionManager {
             text: text.clone(),
             parts: vec![ghost_protocol::PromptPart::Text { text: text.clone() }],
             origin,
+            sender: None,
             speed: None,
             reply,
         })
@@ -1372,6 +1383,7 @@ impl SessionManager {
             text: text.clone(),
             parts: parts.clone(),
             origin: ghost_protocol::PromptOrigin::Person,
+            sender: None,
             speed: Some(speed.clone()),
             reply,
         })
@@ -2073,6 +2085,7 @@ async fn supervise(
             ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
                 snoozed: None,
                 title: None,
                 agent_name: String::new(),
@@ -2083,6 +2096,7 @@ async fn supervise(
             |state| ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
                 ..state
             },
         );

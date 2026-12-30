@@ -2246,6 +2246,7 @@ mod tests {
             turn_id: id.into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         };
         let items = vec![
             item(1, started("t1")),

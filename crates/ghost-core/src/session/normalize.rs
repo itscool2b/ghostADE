@@ -315,11 +315,13 @@ impl Normalizer {
                 message_id,
                 state,
                 detail,
+                sender,
                 step,
             } => GhostEvent::SteeringStatus {
                 message_id,
                 state,
                 detail: detail.map(|detail| cap_escaped(detail, MESSAGE_BYTES)),
+                sender,
                 step,
             },
             GhostEvent::UsageUpdated(mut usage) => {
@@ -1457,6 +1459,14 @@ fn fit_permission(mut request: PermissionRequest, files: &mut Files) -> Permissi
         request.truncated = Some(files.input(&GhostEvent::PermissionRequested(untouched)));
     }
     request
+}
+
+/// A request of Ghost's own that belongs to no agent and no turn, fitted as an agent's is: what an
+/// event has no room for is in the blob the request then names, so all of it can be read.
+pub(crate) fn fit_own_request(request: PermissionRequest) -> (PermissionRequest, Vec<Op>) {
+    let mut files = Files::keeping(Keep::All);
+    let request = fit_permission(request, &mut files);
+    (request, files.puts)
 }
 
 fn fit_question(mut request: UiRequest) -> UiRequest {

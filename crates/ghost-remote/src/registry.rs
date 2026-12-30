@@ -19,6 +19,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::crypto::{self, KEY_BYTES};
 
+mod bots;
+mod signals;
+pub use bots::{BotRights, Changed, Day, Standing};
+mod questions;
+pub use questions::{Became, LinkAt, NewLink, Question, SignIn, SignedOut, Signout};
+pub use signals::{Listener, Way};
+mod command;
+pub use command::{COMMAND, COMMAND_DAY};
+
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BOTS: usize = 16;
 pub const MAX_NAME: usize = 48;
@@ -47,6 +56,8 @@ pub enum RegistryError {
     TooManyQueued,
     #[error("This device has {MAX_QUEUED} tasks queued for tonight already. Take one off first.")]
     TooManyQueuedByDevice,
+    #[error("That link is not here any more.")]
+    NoSuchLink,
 }
 
 /// Who handed a task over or queued it: a bot link (an automation is one), or the person from a
@@ -131,6 +142,10 @@ pub struct Device {
     /// notification for it, in Unix milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_push: Option<i64>,
+    /// What runs on it has asked whether a bot waits to be linked, so it can show such a question:
+    /// it is told of one also while it is not connected.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bot_asks: bool,
     /// Where a browser is told things, once the remote page turned notifications on there. Beside
     /// `push`, never in it: a copy of Ghost from before browsers were told anything would refuse
     /// the whole file over a `push` without a token, and leaves this field out.
@@ -193,6 +208,7 @@ pub struct PushTarget {
     pub web: Option<WebPush>,
     pub activity: Option<ActivityToken>,
     pub following: Vec<String>,
+    pub bot_asks: bool,
 }
 
 impl PushTarget {
@@ -227,18 +243,17 @@ pub struct Bot {
     /// The workspace it was made in, and the only one it reaches.
     #[serde(default)]
     pub profile: String,
-    /// Full control: every tool, where a link without it has the chat tools only. Chosen when the
-    /// link is made and never changed after: a wider link is a new link.
+    /// Full control: every tool, where a link without it has the chat tools only. Its owner
+    /// chooses it when the link is made and changes it on the bot's page; nobody else does.
     #[serde(default)]
     pub full: bool,
     /// Reads only: the chats, the projects and what each chat did, and nothing that sends,
-    /// answers, stops or changes anything. Chosen when the link is made, as `full` is.
+    /// answers, stops or changes anything. The owner's, as `full` is.
     #[serde(default)]
     pub read_only: bool,
     /// May answer what an agent asks (a permission request or a question). Off unless its owner
-    /// turned it on when making the link: the bot reads what agents write, and what it reads must
-    /// not be able to approve what an agent does (23 November 2026). Without it a bot may only
-    /// decline.
+    /// turned it on: the bot reads what agents write, and what it reads must not be able to
+    /// approve what an agent does (23 November 2026). Without it a bot may only decline.
     #[serde(default)]
     pub approve: bool,
     /// May set a chat's access to full access (`full_auto`). Only with `full`.
@@ -279,18 +294,36 @@ pub struct Bot {
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<String>>,
-    /// How many chats it may start in a day. None: Ghost's own number.
+    /// How many chats and turns it may start in a day. None: as many as it likes, which is what
+    /// every link from before there was a limit keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day_limit: Option<u32>,
+    /// What it started today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<Day>,
     /// Paused by its owner: every call is refused until it goes on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
+    /// The chats it would have been told about while it was paused, oldest first. When it goes on
+    /// it is told how each of them stands then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missed: Vec<String>,
+    /// A right was taken away and not every chat that is this link's doing is held to what is
+    /// left yet: one was working, or Ghost closed in the middle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lowering: bool,
     /// The bot of Ghost's list it was linked as; empty for a link made before the card.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
     /// Who signed in, for a link made with the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<BotClient>,
+    /// How its bot signed in. None for a link whose bot was given an address or a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signin: Option<SignIn>,
+    /// The `ghost` command's own link ([`COMMAND`]): an agent inside a chat may use it too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_chats: bool,
 }
 
 /// Who asked to be linked, as the sign-in saw it (`ghost_protocol::remote::RemoteBotClient`).
@@ -318,6 +351,10 @@ pub struct Hook {
     /// only that it could not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// The bot link that made it, when one did. It stands still while that link is paused, and
+    /// starts nothing once the link is gone or does not see its project any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
 }
 
 /// A task an automation started.
@@ -363,6 +400,9 @@ struct Stored {
     /// What was last seen of each task's pull request, by the task's chat.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     prs: Vec<PrSeen>,
+    /// What became of the programs that asked to be linked, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    questions: Vec<Question>,
 }
 
 /// What a task's watcher last saw of its pull request.
@@ -377,6 +417,13 @@ pub struct PrSeen {
     pub checks: String,
     /// How many reviews and comments it had.
     pub notes: usize,
+    /// How often it was news.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub times: u32,
+}
+
+fn is_zero(times: &u32) -> bool {
+    *times == 0
 }
 
 /// How long after a task starts its pull request is watched.
@@ -394,8 +441,15 @@ pub struct Queued {
     pub goal: String,
     /// The project's id, found when it was queued.
     pub project: Option<String>,
+    /// One of the project's folders, by id, where it was left for one; none, its first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub agent: Option<String>,
     pub review: Option<bool>,
+    /// Its chat asks before everything, whatever its link may approve: it was left through a link
+    /// by somebody who may not approve through it (an agent inside a chat).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
     pub created_at: i64,
     /// It could not start, and why: kept a day so the bot can read it in `inbox`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,6 +501,9 @@ pub struct Task {
     pub review_agent: Option<String>,
     /// The review's chat, once it started.
     pub reviewer: Option<String>,
+    /// Its review asks before everything, as [`Queued::asks`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
     pub created_at: i64,
     /// Who started it. Left out for a bot link's, so its record reads as before.
     #[serde(default, skip_serializing_if = "By::is_bot")]
@@ -488,6 +545,10 @@ pub struct Registry {
     scope: String,
     /// The website new pairing links and bot addresses point at.
     site: String,
+    /// Why something that is so in this run is not saved yet.
+    unsaved: Option<String>,
+    /// Several changes are being made that are saved together at their end.
+    holding: bool,
 }
 
 impl Registry {
@@ -526,6 +587,7 @@ impl Registry {
                     queued: Vec::new(),
                     night: Vec::new(),
                     prs: Vec::new(),
+                    questions: Vec::new(),
                 }
             }
             Err(error) => return Err(RegistryError::Read(error.to_string())),
@@ -536,6 +598,8 @@ impl Registry {
             pairing: None,
             scope: String::new(),
             site: String::new(),
+            unsaved: None,
+            holding: false,
         })
     }
 
@@ -547,14 +611,16 @@ impl Registry {
     /// page that can use those keys and receives those tokens, so none of them may stay good:
     /// the phone pairs again and the bot is linked again, at the new address. Ghost for iPhone
     /// keeps its key in the iPhone's Keychain, under no web origin, so it stays; its `ready`
-    /// names the new site.
+    /// names the new site. A link that is good on this computer only was never in an address.
     pub fn set_site(&mut self, site: &str) -> usize {
         self.site = site.to_owned();
         let before = self.stored.devices.len() + self.stored.bots.len();
         self.stored
             .devices
             .retain(|device| device.kind == DeviceKind::Ios || device.site == site);
-        self.stored.bots.retain(|bot| bot.site == site);
+        self.stored
+            .bots
+            .retain(|bot| bot.site == site || bot.here_only());
         let gone = before - self.stored.devices.len() - self.stored.bots.len();
         if gone > 0 {
             self.pairing = None;
@@ -585,6 +651,9 @@ impl Registry {
     }
 
     fn save(&self) -> Result<(), RegistryError> {
+        if self.holding {
+            return Ok(());
+        }
         let save = |error: std::io::Error| RegistryError::Save(error.to_string());
         let folder = self
             .path
@@ -596,7 +665,10 @@ impl Registry {
         let bytes = serde_json::to_vec_pretty(&self.stored)
             .map_err(|error| RegistryError::Save(error.to_string()))?;
         file.write_all(&bytes).map_err(save)?;
-        file.as_file().sync_all().map_err(save)?;
+        // For a power cut, which no test here has to live through: a busy disk takes a second for it.
+        if !cfg!(test) {
+            file.as_file().sync_all().map_err(save)?;
+        }
         file.persist(&self.path)
             .map_err(|error| RegistryError::Save(error.error.to_string()))?;
         Ok(())
@@ -743,6 +815,12 @@ impl Registry {
     /// access off, only what a bot on this computer left. A link or a device that is gone takes
     /// its queue with it, and what failed a day ago is forgotten.
     pub fn next_queued(&mut self, now: i64) -> Option<Queued> {
+        self.next_queued_on(now, None)
+    }
+
+    /// The same, on the computer's day `today`: what a link that has used that day up left waits
+    /// for the next one.
+    pub fn next_queued_on(&mut self, now: i64, today: Option<u32>) -> Option<Queued> {
         let before = self.stored.queued.len();
         let links: Vec<String> = self.stored.bots.iter().map(|bot| bot.id.clone()).collect();
         let devices: Vec<String> = self
@@ -767,7 +845,8 @@ impl Registry {
         let open: Vec<&Bot> = self
             .bots()
             .into_iter()
-            .filter(|bot| !expired(bot, now))
+            .filter(|bot| !expired(bot, now) && !bot.paused)
+            .filter(|bot| today.is_none_or(|today| bot.starts_left(today) != Some(0)))
             .collect();
         let paired: Vec<&Device> = self.devices();
         self.stored
@@ -855,12 +934,7 @@ impl Registry {
         let links: Vec<&Bot> = self
             .bots()
             .into_iter()
-            .filter(|bot| !expired(bot, now))
-            .filter(|bot| {
-                bot.callback
-                    .as_ref()
-                    .is_some_and(|callback| self.reaches(callback))
-            })
+            .filter(|bot| bot.hook.is_none() && !bot.paused && !expired(bot, now))
             .collect();
         let phones: Vec<&Device> = self
             .devices()
@@ -943,10 +1017,13 @@ impl Registry {
                 .collect(),
             starts: Vec::new(),
             last_error: None,
+            made_by: hook.made_by,
         };
         let new = self.add_bot(&name_of(name, "Automation"), crate::bot::Rights::CHATS, now)?;
         if let Some(bot) = self.stored.bots.iter_mut().find(|bot| bot.id == new.id) {
             bot.hook = Some(hook);
+            // An automation has limits of its own ([`HOOK_DAILY`]).
+            bot.day_limit = None;
         }
         if let Err(error) = self.save() {
             self.stored.bots.retain(|bot| bot.id != new.id);
@@ -1040,12 +1117,16 @@ impl Registry {
     }
 
     /// Whether to hold off idle sleep now: the person asked for it, remote access is on, and a
-    /// paired device or a link that has not expired can reach the open workspace. With nothing
-    /// that could reach it, staying awake would only use power.
+    /// paired device or a link that has not expired and is not paused can reach the open
+    /// workspace. With nothing that could reach it, staying awake would only use power.
     pub fn wants_awake(&self, now: i64) -> bool {
         self.stored.enabled
             && self.stored.keep_awake
-            && (!self.devices().is_empty() || self.bots().iter().any(|bot| !expired(bot, now)))
+            && (!self.devices().is_empty()
+                || self
+                    .bots()
+                    .iter()
+                    .any(|bot| !expired(bot, now) && !bot.paused))
     }
 
     /// A new pairing link. It replaces the one before it: only the newest link opens.
@@ -1147,6 +1228,7 @@ impl Registry {
             activity: None,
             following: Vec::new(),
             last_push: None,
+            bot_asks: false,
             web_push: None,
         };
         self.stored.devices.push(device.clone());
@@ -1447,6 +1529,17 @@ impl Registry {
         PushTarget::of(device)
     }
 
+    /// What runs on the open workspace's device `id` can show a bot's question: it asked for one.
+    /// Written once.
+    pub fn shows_bot_asks(&mut self, id: &str) {
+        if let Some(device) = self.device_here(id)
+            && !device.bot_asks
+        {
+            device.bot_asks = true;
+            let _ = self.save();
+        }
+    }
+
     /// Notes that the person on the open workspace's device `id` started, sent to or answered
     /// `chat`: a device that chose "mine" hears of it from now on. At most the last forty.
     pub fn follow_device(&mut self, id: &str, chat: &str) {
@@ -1486,18 +1579,30 @@ impl Registry {
         rights: crate::bot::Rights,
         now: i64,
     ) -> Result<NewBot, RegistryError> {
+        let bots = self.bots();
+        if bots.iter().filter(|bot| !bot.here_only()).count() >= MAX_BOTS {
+            return Err(RegistryError::TooManyBots);
+        }
+        self.add(name, rights, now, |_| {})
+    }
+
+    /// Adds a link to the open workspace, as `make` leaves it.
+    fn add(
+        &mut self,
+        name: &str,
+        rights: crate::bot::Rights,
+        now: i64,
+        make: impl FnOnce(&mut Bot),
+    ) -> Result<NewBot, RegistryError> {
         let rights = rights.coherent();
         if self.scope.is_empty() {
             return Err(RegistryError::NoWorkspace);
-        }
-        if self.bots().len() >= MAX_BOTS {
-            return Err(RegistryError::TooManyBots);
         }
         let new = NewBot {
             id: crypto::encode(&crypto::random::<8>()?),
             token: crypto::encode(&crypto::random::<KEY_BYTES>()?),
         };
-        self.stored.bots.push(Bot {
+        let mut bot = Bot {
             id: new.id.clone(),
             token_hash: crypto::hash(&new.token),
             name: name_of(name, "Bot"),
@@ -1518,11 +1623,18 @@ impl Registry {
             ship_unasked: rights.ship_unasked,
             forms: rights.forms,
             projects: None,
-            day_limit: None,
+            day_limit: Some(ghost_protocol::remote::DAY_LIMIT),
+            day: None,
             paused: false,
+            missed: Vec::new(),
+            lowering: false,
             kind: String::new(),
             client: None,
-        });
+            signin: None,
+            from_chats: false,
+        };
+        make(&mut bot);
+        self.stored.bots.push(bot);
         if let Err(error) = self.save() {
             self.stored.bots.pop();
             return Err(error);
@@ -1789,12 +1901,18 @@ impl Registry {
             )
     }
 
+    /// Removes the open workspace's bot link `id`, and the automations it made with it.
     pub fn remove_bot(&mut self, id: &str) -> Result<bool, RegistryError> {
         let before = self.stored.bots.clone();
         let scope = self.scope.clone();
-        self.stored
-            .bots
-            .retain(|bot| !(bot.id == id && !scope.is_empty() && bot.profile == scope));
+        self.stored.bots.retain(|bot| {
+            let its = bot.id == id
+                || bot
+                    .hook
+                    .as_ref()
+                    .is_some_and(|hook| hook.made_by.as_deref() == Some(id));
+            !(its && !scope.is_empty() && bot.profile == scope)
+        });
         if self.stored.bots.len() == before.len() {
             return Ok(false);
         }
@@ -1850,8 +1968,10 @@ mod tests {
             bot: bot.to_owned(),
             goal: format!("Do {id}"),
             project: None,
+            folder: None,
             agent: None,
             review: None,
+            asks: false,
             created_at: 1,
             failed: None,
             failed_at: None,
@@ -1877,6 +1997,7 @@ mod tests {
                     instruction: format!("  Fix what CI reports.{}", "x".repeat(MAX_INSTRUCTION)),
                     starts: Vec::new(),
                     last_error: None,
+                    made_by: None,
                 },
                 1,
             )
@@ -1924,6 +2045,7 @@ mod tests {
                 base: None,
                 review_agent: None,
                 reviewer: None,
+                asks: false,
                 created_at: 11,
                 by: By::Bot,
                 access: None,
@@ -2082,6 +2204,7 @@ mod tests {
             base: Some("abc".into()),
             review_agent: Some("codex".into()),
             reviewer: None,
+            asks: false,
             created_at: 1,
             by,
             access: (by == By::Device).then(|| "full_auto".to_owned()),
@@ -2370,6 +2493,7 @@ mod tests {
             base: None,
             review_agent: None,
             reviewer: None,
+            asks: false,
             created_at: 1,
             by: By::Device,
             access: None,
@@ -2649,6 +2773,7 @@ mod tests {
             base: Some("abc".into()),
             review_agent: Some("codex".into()),
             reviewer: None,
+            asks: false,
             created_at: 1,
             by: By::Bot,
             access: None,
@@ -2854,6 +2979,17 @@ mod tests {
             .add_bot(
                 "Full",
                 crate::bot::Rights {
+                    approve: true,
+                    full_access: true,
+                    ..crate::bot::Rights::FULL
+                },
+                1,
+            )
+            .expect("bot");
+        let asks = registry
+            .add_bot(
+                "Asks",
+                crate::bot::Rights {
                     full_access: true,
                     ..crate::bot::Rights::FULL
                 },
@@ -2886,9 +3022,15 @@ mod tests {
         assert_eq!(
             registry.bot_rights(&full.id),
             crate::bot::Rights {
+                approve: true,
                 full_access: true,
                 ..crate::bot::Rights::FULL
             }
+        );
+        assert_eq!(
+            registry.bot_rights(&asks.id),
+            crate::bot::Rights::FULL,
+            "a chat that never asks is approved in advance, so full access needs approving too"
         );
         assert!(
             registry.bot_rights("nobody").read_only,
@@ -3367,17 +3509,21 @@ mod tests {
             (registry.bots()[0].calls, registry.bots()[0].failed),
             (2, 1)
         );
-        // A link is told only about chats it acted on, and only once it names where.
+        // A link is told only about chats it acted on, and sent it only once it names where.
         let place = crate::callback::Callback {
             kind: crate::callback::CallbackKind::Webhook,
             url: "https://example.com/hook".into(),
             channel: None,
             to: None,
         };
+        let hears = |registry: &Registry, chat: &str| -> Vec<(String, bool)> {
+            let listeners = registry.listeners(9);
+            let its = listeners.iter().filter(|link| link.follows(chat));
+            its.map(|link| (link.id.clone(), link.reached())).collect()
+        };
         registry.follow(&bot.id, "c1");
         registry.follow("another", "c1");
-        assert!(registry.told_of("c1").is_empty(), "no address yet");
-        assert!(!registry.any_callback());
+        assert_eq!(hears(&registry, "c1"), [(bot.id.clone(), false)]);
         assert!(matches!(
             registry.set_bot_callback("another", Some(place.clone())),
             Ok(false)
@@ -3386,27 +3532,20 @@ mod tests {
             registry.set_bot_callback(&bot.id, Some(place.clone())),
             Ok(true)
         ));
-        assert!(registry.any_callback());
-        assert_eq!(
-            registry.told_of("c1"),
-            [(
-                bot.id.clone(),
-                "Bot".to_owned(),
-                place,
-                crate::bot::Rights::CHATS
-            )]
-        );
-        assert!(registry.told_of("c2").is_empty(), "a chat it never touched");
+        assert_eq!(hears(&registry, "c1"), [(bot.id.clone(), true)]);
+        let way = registry.listener(&bot.id, 9).and_then(|link| link.way);
+        assert_eq!(way.map(|way| way.callback), Some(place));
+        assert!(hears(&registry, "c2").is_empty(), "a chat it never touched");
         for n in 0..MAX_FOLLOWING + 5 {
             registry.follow(&bot.id, &format!("x{n}"));
         }
         assert_eq!(registry.bots()[0].following.len(), MAX_FOLLOWING);
         assert!(
-            registry.told_of("c1").is_empty(),
+            hears(&registry, "c1").is_empty(),
             "the oldest are forgotten"
         );
         assert!(matches!(registry.set_bot_callback(&bot.id, None), Ok(true)));
-        assert!(!registry.any_callback());
+        assert_eq!(hears(&registry, "x9"), [(bot.id.clone(), false)]);
         for _ in 1..MAX_BOTS {
             registry
                 .add_bot("Grok", crate::bot::Rights::FULL, 7)

@@ -7,17 +7,15 @@
 //! after `--link-file` (bot_link_file.rs), which Ghost writes and rewrites when the link is
 //! renewed, or in `GHOST_LINK`. The link's token is what Ghost checks, and the link's level
 //! decides the tools it lists and what each call may do, exactly as through the relay. The tools
-//! are the relay's own list (`apps/relay/src/tools.json`), filtered as the relay filters them.
+//! are the relay's own list (`apps/relay/src/tools.json`), filtered as the relay filters them
+//! (`ghost_door::tools`).
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io::{BufRead, BufReader, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ghost_door::{Door, Unreached, tools::Level};
 use serde_json::{Value, json};
-
-/// The tools the relay lists, with its marks (`full`, `since`).
-const TOOLS: &str = include_str!("../../../relay/src/tools.json");
 
 /// What a bot is told first, as the relay tells a link of the newest set and a read-only link.
 const INSTRUCTIONS: &str = "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. Work that can wait goes to task with when tonight. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Where look is listed, it shows a chat's page or emulator as a picture, when seeing the work matters. Agents edit files and run commands, so hand over only what the person asked for.";
@@ -27,13 +25,6 @@ const READ_INSTRUCTIONS: &str = "Ghost runs coding agents (Claude Code, Codex an
 const MAX_LINE: usize = 256 * 1024;
 /// How long a call may take: a wait lasts up to 200 seconds.
 const CALL_TIMEOUT: Duration = Duration::from_secs(260);
-
-/// What the door answered about a link.
-struct Link {
-    full: bool,
-    read: bool,
-    version: u32,
-}
 
 /// Where this run's link comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +120,7 @@ pub fn run() {
             Some("ping") => write(json!({ "jsonrpc": "2.0", "id": id, "result": {} })),
             Some("tools/list") => {
                 let tools = match rights(&link) {
-                    Ok(link) => listed(link.full, link.read, link.version),
+                    Ok(level) => ghost_door::tools::listed(level),
                     Err(_) => Vec::new(),
                 };
                 write(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } }));
@@ -181,7 +172,8 @@ fn call(link: &LinkSource, name: &str, args: Value) -> Value {
     })
 }
 
-fn rights(link: &LinkSource) -> Result<Link, String> {
+/// What the door answers about a link.
+fn rights(link: &LinkSource) -> Result<Level, String> {
     let reply = door(json!({ "link": link.address()?, "op": "rights" }))?;
     if reply.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(reply
@@ -190,7 +182,7 @@ fn rights(link: &LinkSource) -> Result<Link, String> {
             .unwrap_or("Ghost refused this link.")
             .to_owned());
     }
-    Ok(Link {
+    Ok(Level {
         full: reply.get("full").and_then(Value::as_bool).unwrap_or(false),
         read: reply.get("read").and_then(Value::as_bool).unwrap_or(false),
         version: reply
@@ -201,166 +193,27 @@ fn rights(link: &LinkSource) -> Result<Link, String> {
     })
 }
 
-/// One request to the running Ghost's door, and its answer.
-fn door(request: Value) -> Result<Value, String> {
-    let away = || "Ghost is not running on this computer. Open Ghost, then try again.".to_owned();
-    let root = ghost_core::paths::DataRoot::resolve().map_err(|_| away())?;
-    let file = std::fs::read(root.root().join("door.json")).map_err(|_| away())?;
-    let door = serde_json::from_slice::<Value>(&file).map_err(|_| away())?;
-    let port = door
-        .get("port")
-        .and_then(Value::as_u64)
-        .and_then(|port| u16::try_from(port).ok())
-        .ok_or_else(away)?;
-    let key = door
-        .get("key")
-        .and_then(Value::as_str)
-        .and_then(ghost_remote::crypto::decode::<32>)
-        .ok_or_else(away)?;
-    let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut stream =
-        TcpStream::connect_timeout(&address, Duration::from_secs(2)).map_err(|_| away())?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let mut reader = BufReader::new(
-        stream
-            .try_clone()
-            .map_err(|_| away())?
-            .take(4 * 1024 * 1024),
-    );
-    // The door proves it is this run's Ghost before the token is sent: whatever else might hold the
-    // port when Ghost is not running cannot.
-    let challenge = ghost_remote::crypto::random::<16>().map_err(|_| away())?;
-    let hello = json!({ "op": "hello", "challenge": ghost_remote::crypto::encode(&challenge) });
-    stream
-        .write_all(format!("{hello}\n").as_bytes())
-        .map_err(|_| away())?;
-    let mut proof = String::new();
-    reader.read_line(&mut proof).map_err(|_| away())?;
-    let proven = serde_json::from_str::<Value>(&proof)
-        .ok()
-        .and_then(|proof| {
-            proof
-                .get("proof")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
-        .is_some_and(|proof| ghost_remote::crypto::door_proven(&key, &challenge, &proof));
-    if !proven {
-        return Err("Something other than Ghost answered at its door; nothing was sent. Open Ghost and try again.".into());
-    }
-    let mut bytes = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-    if bytes.len() > MAX_LINE {
-        return Err("This call is larger than Ghost takes.".into());
-    }
-    bytes.push(b'\n');
-    let _ = stream.set_read_timeout(Some(CALL_TIMEOUT));
-    stream.write_all(&bytes).map_err(|_| away())?;
-    let mut line = String::new();
-    reader
-        .read_line(&mut line)
-        .map_err(|_| "Ghost did not answer in time.".to_owned())?;
-    serde_json::from_str(&line).map_err(|_| "Ghost did not answer in time.".to_owned())
+/// What an assistant is told while there is no door.
+fn away() -> String {
+    "Ghost is not running on this computer, or its remote access is off. Open Ghost and turn remote access on in Settings, then try again.".to_owned()
 }
 
-/// The relay's tool list as a link of this level and set is shown it: a tool or an argument
-/// marked `full` only for full control, one marked `since` only from that set on, only the tools
-/// that read for a read-only link, and none of the marks.
-fn listed(full: bool, read: bool, version: u32) -> Vec<Value> {
-    let tools: Vec<Value> = serde_json::from_str(TOOLS).unwrap_or_default();
-    let since = |value: &Value| {
-        value
-            .get("since")
-            .and_then(Value::as_u64)
-            .map_or(2, |since| u32::try_from(since).unwrap_or(u32::MAX))
-    };
-    let marked = |value: &Value| value.get("full").and_then(Value::as_bool) == Some(true);
-    tools
-        .into_iter()
-        .filter(|tool| (full || !marked(tool)) && since(tool) <= version)
-        .filter(|tool| !read || tool["annotations"]["readOnlyHint"].as_bool() == Some(true))
-        .map(|mut tool| {
-            if let Some(object) = tool.as_object_mut() {
-                object.remove("full");
-                object.remove("since");
-            }
-            if let Some(properties) = tool["inputSchema"]["properties"].as_object_mut() {
-                properties.retain(|_, argument| {
-                    (full || !marked(argument)) && since(argument) <= version
-                });
-                for argument in properties.values_mut() {
-                    if let Some(argument) = argument.as_object_mut() {
-                        argument.remove("full");
-                        argument.remove("since");
-                    }
-                }
-            }
-            tool
+/// One request to the running Ghost's door, and its answer.
+fn door(request: Value) -> Result<Value, String> {
+    let root = ghost_core::paths::DataRoot::resolve().map_err(|_| away())?;
+    Door::of(root.root())
+        .and_then(|door| door.ask(&request, CALL_TIMEOUT))
+        .map_err(|error| match error {
+            Unreached::Closed => away(),
+            Unreached::Stranger => "Something other than Ghost answered at its door; nothing was sent. Open Ghost and try again.".to_owned(),
+            Unreached::Silent => "Ghost did not answer in time.".to_owned(),
+            Unreached::TooLarge => "This call is larger than Ghost takes.".to_owned(),
         })
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn names(tools: &[Value]) -> Vec<&str> {
-        tools
-            .iter()
-            .filter_map(|tool| tool["name"].as_str())
-            .collect()
-    }
-
-    /// The helper lists what the relay lists to a link of the same level and set.
-    #[test]
-    fn a_link_is_listed_the_tools_its_level_and_set_have() {
-        let chats = listed(false, false, 6);
-        assert_eq!(
-            names(&chats),
-            [
-                "inbox", "chats", "projects", "read", "task", "send", "wait", "answer", "stop"
-            ]
-        );
-        let full = listed(true, false, 6);
-        assert!(names(&full).contains(&"look") && names(&full).contains(&"set"));
-        assert_eq!(
-            names(&listed(false, true, 6)),
-            ["inbox", "chats", "projects", "read", "wait"]
-        );
-        assert!(
-            !names(&listed(true, false, 4)).contains(&"look"),
-            "look is set 5"
-        );
-        let task = |tools: &[Value]| {
-            tools
-                .iter()
-                .find(|tool| tool["name"] == "task")
-                .and_then(|tool| tool["inputSchema"]["properties"].as_object())
-                .map(|properties| properties.keys().cloned().collect::<Vec<_>>())
-                .unwrap_or_default()
-        };
-        assert!(task(&chats).contains(&"when".to_owned()));
-        assert!(
-            !task(&listed(false, false, 5)).contains(&"when".to_owned()),
-            "when is set 6"
-        );
-        let send = full
-            .iter()
-            .find(|tool| tool["name"] == "send")
-            .expect("send");
-        assert!(send["inputSchema"]["properties"].get("access").is_some());
-        let send = chats
-            .iter()
-            .find(|tool| tool["name"] == "send")
-            .expect("send");
-        assert!(
-            send["inputSchema"]["properties"].get("access").is_none(),
-            "full only"
-        );
-        for tool in full.iter().chain(&chats) {
-            assert!(tool.get("full").is_none() && tool.get("since").is_none());
-        }
-    }
 
     #[test]
     fn the_link_comes_from_its_file_or_from_the_environment() {
@@ -419,10 +272,50 @@ mod tests {
         );
     }
 
+    /// A call may wait for minutes, though the door had only moments to say whose it is.
+    #[test]
+    fn a_call_may_take_longer_than_the_doors_proof() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("door.json");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let key = [9_u8; 32];
+        let door = json!({
+            "port": listener.local_addr().expect("a port").port(),
+            "key": ghost_remote::crypto::encode(&key),
+        });
+        std::fs::write(&file, door.to_string()).expect("written");
+        let proof = Duration::from_secs(5);
+        let ghost = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("a caller");
+            let mut lines = BufReader::new(&stream).lines();
+            let mut next = || -> Value {
+                let line = lines.next().expect("a line").expect("read");
+                serde_json::from_str(&line).expect("JSON")
+            };
+            let hello = next();
+            let challenge = hello["challenge"].as_str().expect("a challenge");
+            let challenge = ghost_remote::crypto::decode::<16>(challenge).expect("16 bytes");
+            let proven = ghost_remote::crypto::door_proof(&key, &challenge);
+            (&stream)
+                .write_all(format!("{}\n", json!({ "proof": proven })).as_bytes())
+                .expect("proven");
+            let asked = next();
+            std::thread::sleep(proof + Duration::from_secs(1));
+            (&stream)
+                .write_all(format!("{}\n", json!({ "text": asked["tool"] })).as_bytes())
+                .expect("answered");
+        });
+        let answer = Door::of(folder.path())
+            .expect("door")
+            .ask(&json!({ "op": "call", "tool": "wait" }), CALL_TIMEOUT);
+        assert_eq!(answer, Ok(json!({ "text": "wait" })));
+        ghost.join().expect("the door did its part");
+    }
+
     /// What a bot is told first is what the relay tells it, word for word.
     #[test]
     fn the_instructions_are_the_relays() {
-        let relay = include_str!("../../../relay/src/index.ts");
+        let relay = include_str!("../../../relay/src/tools.ts");
         assert!(
             relay.contains(INSTRUCTIONS),
             "the newest set's instructions changed"

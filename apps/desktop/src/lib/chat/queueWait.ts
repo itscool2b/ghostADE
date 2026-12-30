@@ -85,6 +85,8 @@ function heldText(after: HoldCause, agent: string): string {
       return "Held while this project or folder is removed";
     case "usage_limit":
       return `Held at ${agent}'s usage limit`;
+    case "bot":
+      return "Held by a bot";
     case "unconfirmed":
       return `Held because ${agent} may have read it already`;
   }

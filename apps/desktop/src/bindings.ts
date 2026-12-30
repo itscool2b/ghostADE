@@ -5277,6 +5277,13 @@ export type RemoteBot = {
 	kind?: string,
 	/**  Who signed in, for a link made with the card. */
 	client?: RemoteBotClient | null,
+	/**
+	 *  Its bot was signed out and has to sign in again, at the address it has. None while its
+	 *  sign-in holds, and for a link whose bot has its key.
+	 */
+	signed_out?: RemoteBotSignedOut | null,
+	/**  The paired device it was approved on, as that was called. None when it was made here. */
+	approved_on?: string | null,
 };
 
 /**  One thing a bot did, or tried to. */
@@ -5334,6 +5341,13 @@ export type RemoteBotCard = {
 	code: string,
 	expires_at: number,
 	state: RemoteBotCardState,
+	/**  The question that is or was on this card, and what became of it. None until one came. */
+	question?: RemoteBotQuestion | null,
+	/**
+	 *  The link an approval renews: its bot signs in again at the address it had. What it may do
+	 *  is what the answer says, as for a new one.
+	 */
+	renews?: string | null,
 };
 
 export type RemoteBotCardState = 
@@ -5398,6 +5412,38 @@ export type RemoteBotLog = {
 };
 
 /**
+ *  One question of a program that asked to be linked, and what became of it. Only the computer
+ *  decides that. It remembers it for as long as the question's address or its link can live, also
+ *  over a restart, so a window or a device draws this and never works it out.
+ */
+export type RemoteBotQuestion = {
+	/**  The question's id ([`RemoteBotAsk::id`]), which an answer names. */
+	ask: string,
+	state: RemoteBotQuestionState,
+	/**  The link that was made or renewed for it. It stays named once that link is gone. */
+	bot?: string | null,
+	/**  Why it is not over yet, in a sentence (`ending`). */
+	reason?: string | null,
+};
+
+export type RemoteBotQuestionState = 
+/**  It waits for an answer. */
+"open" | 
+/**  Its link was made or renewed (`bot`). */
+"approved" | 
+/**  Nothing was linked. Its address takes no other question. */
+"refused" | 
+/**  Nobody answered in time, or nobody waits for an answer any more. Nothing was linked. */
+"expired" | 
+/**
+ *  Refused after it was approved: its link is gone here and nothing can be done with it, and
+ *  something is left to do. Ghost goes on trying by itself; `reason` says what it waits for.
+ */
+"ending" | 
+/**  It was approved, and nothing of that is left: no link, and no key at the relay. */
+"ended";
+
+/**
  *  What a bot link may do, as the card and the bot's page set it. Only the person sets it, on
  *  their own screen; a bot asks for none of it.
  */
@@ -5416,6 +5462,13 @@ export type RemoteBotRights = {
 	projects: string[] | null,
 	/**  None: Ghost's own number. */
 	day_limit: number | null,
+};
+
+/**  Why a bot that had signed in has to do it again. */
+export type RemoteBotSignedOut = {
+	at: number,
+	/**  In a sentence. */
+	reason: string,
 };
 
 export type RemoteDevice = {
@@ -5529,6 +5582,11 @@ export type RemoteStatus = {
 	plan?: RemotePlan | null,
 	/**  The card that links a bot, while it is open. */
 	card?: RemoteBotCard | null,
+	/**
+	 *  What became of the questions this computer was asked lately, newest first: also of one
+	 *  whose card is closed, and of one from before Ghost was started.
+	 */
+	questions?: RemoteBotQuestion[],
 };
 
 export type RemoteTold = {

@@ -5,14 +5,20 @@ use std::sync::Arc;
 
 pub use futures::future::BoxFuture;
 use ghost_protocol::{
-    EventBatch, UiAnswer,
+    EventBatch, PromptSender, UiAnswer,
     composer::ChatImageSource,
     search::ChatSearchHit,
-    session::{ChatAttach, ChatStatusUpdate, ConfigValue, HistoryPage, PromptAck},
+    session::{
+        ChatAttach, ChatStatusUpdate, ChatSummary, ConfigValue, HistoryItem, HistoryPage, PromptAck,
+    },
     workspace::WorkspaceChat,
 };
 
-use crate::wire::{Look, Overview};
+use crate::{
+    books::Books,
+    signals::Postbox,
+    wire::{Look, Overview},
+};
 
 /// Why a call failed, in words the person at the other end can act on.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -269,6 +275,38 @@ pub struct Picture {
     pub data: String,
 }
 
+/// The day on the computer's own calendar, for what a link may start in one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDay {
+    /// The date as one number, `20261230`. Compared, never counted with: a day that a change of
+    /// the clocks makes shorter or longer is still one day.
+    pub date: u32,
+    /// Minutes since midnight by the clock.
+    pub minute: u16,
+}
+
+/// A request for the person that a bot's act waits on ([`Backend::ask_person`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PersonCard {
+    /// What is asked, in one line.
+    pub title: String,
+    /// What exactly would happen, as named values that every place a request shows can print.
+    pub details: serde_json::Value,
+    /// The words on the button that allows it, and on the one that does not.
+    pub allow: String,
+    pub decline: String,
+}
+
+/// The request that shows, and the person's answer once there is one.
+#[derive(Debug)]
+pub struct Asked {
+    /// Its id, which begins with [`ghost_protocol::BOT_REQUEST`].
+    pub request_id: String,
+    /// Whether the person allowed it. Closed without an answer, it was withdrawn: the chat was
+    /// removed, or Ghost closed.
+    pub answer: tokio::sync::oneshot::Receiver<bool>,
+}
+
 /// A chat made for a task: in a Git worktree of its own where the folder is a repository.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TaskChat {
@@ -372,6 +410,104 @@ pub trait Backend: Send + Sync + 'static {
         chat_id: &'a str,
         text: String,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
+    /// [`Backend::send`], or [`Backend::send_input`] where attachments go with it, for a bot:
+    /// `sender` is kept with the message, so whoever reads the chat sees who said it. A backend
+    /// that keeps no senders sends it all the same.
+    fn send_from<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        _sender: &'a PromptSender,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        if attachments.is_empty() {
+            self.send(chat_id, text)
+        } else {
+            self.send_input(chat_id, text, attachments)
+        }
+    }
+    /// Stops what `senders` (links, by id) started and what of theirs still waits: a turn one of
+    /// their messages began is interrupted, and their messages that wait in a queue are taken off
+    /// it. A turn the person began is left alone. `chats`: only in these. `count_only` changes
+    /// nothing. Answers the chats it concerns.
+    fn stop_sent_by<'a>(
+        &'a self,
+        _senders: Vec<String>,
+        _chats: Option<Vec<String>>,
+        _count_only: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Shows the person `card` in `chat_id`, as a request an agent made would show: in the
+    /// window, on a paired device, and in what bots read of the chat. Its id begins with
+    /// [`ghost_protocol::BOT_REQUEST`]. It waits however long it takes, whatever the chat's agent
+    /// does meanwhile, and no access level answers it. A backend without chats refuses.
+    fn ask_person<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _card: PersonCard,
+    ) -> BoxFuture<'a, Result<Asked, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer's Ghost cannot ask its person that yet.",
+            ))
+        })
+    }
+    /// Takes back a request [`Backend::ask_person`] showed, which nobody answered: its answer
+    /// closes without one. A backend that cannot say so declines it.
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        self.permission(chat_id, request_id, None)
+    }
+    /// Whether all that waits for the person in `chat_id` is what bots asked them
+    /// ([`Backend::ask_person`]), and nothing its agent asks. Its agent works on beside such a
+    /// request, which may wait for days, so nobody who waits for the agent waits for that. The
+    /// watch tells of a change of this as it tells of a chat that starts to ask. A backend that
+    /// shows no such requests has none.
+    fn only_bots_ask(&self, _chat_id: &str) -> bool {
+        false
+    }
+    /// Leaves a line in `chat_id` for whoever reads it: what came of a bot's act. A backend that
+    /// cannot leaves none.
+    fn note_in_chat(&self, _chat_id: &str, _line: String) {}
+    /// Where this workspace keeps what its links did ([`Books`]). A backend without a place for it
+    /// keeps nothing, and everything else works.
+    fn books(&self) -> Option<Arc<dyn Books>> {
+        None
+    }
+    /// Where this workspace keeps what its links should hear ([`crate::signals`]). None: nowhere,
+    /// and it is kept as long as Ghost runs. An error: another workspace is open.
+    fn postbox(&self) -> Result<Option<Arc<dyn Postbox>>, BackendError> {
+        Ok(None)
+    }
+    /// `items`, the newest of `chat`, go into an answer: whoever asked for it knows how the chat
+    /// stands from then on. For everybody but a link nothing follows from it.
+    fn shown(&self, _chat: &ChatSummary, _items: &[HistoryItem]) {}
+    /// Takes a message that still waits off the chat's queue: `prompt_id` as [`Backend::send`]
+    /// answered it. One that is on its way to the agent, or was never there, is
+    /// `request_not_pending`. A backend that keeps no queue refuses.
+    fn withdraw<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _prompt_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "A waiting message cannot be taken back on this computer.",
+            ))
+        })
+    }
+    fn command_open(&self, _folder: Option<String>) -> Result<(), BackendError> {
+        Err(BackendError::new(
+            "unavailable",
+            "This Ghost has no window.",
+        ))
+    }
     /// Sends what nobody is watching: a bot's message, a task, an automation's work, a review;
     /// `attachments` as for [`Backend::send_input`]. A faster speed costs more, so it runs at the
     /// agent's ordinary one whatever the chat is set to. `speed` is for a sender who may choose
@@ -452,6 +588,11 @@ pub trait Backend: Send + Sync + 'static {
     /// The hour on the computer's own clock (0 to 23), for the night's queue. A backend that
     /// cannot say starts nothing at night.
     fn local_hour(&self) -> Option<u8> {
+        None
+    }
+    /// The day on the computer's own calendar, for what a link may start in one. Where a backend
+    /// cannot say, the day is counted in universal time.
+    fn local_day(&self) -> Option<LocalDay> {
         None
     }
     /// What `chat_id`'s browser tab or device shows now, for a full-control link (`look`). The

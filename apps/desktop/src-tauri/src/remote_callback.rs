@@ -114,6 +114,8 @@ pub fn request(delivery: &Delivery, key: &[u8], now: i64) -> Outgoing {
         "title": delivery.title,
         "message": delivery.text,
         "at": delivery.at,
+        "url": delivery.url,
+        "parts": delivery.parts,
     });
     let json = ("Content-Type", "application/json".to_owned());
     let bearer = || {
@@ -252,6 +254,19 @@ fn worth_retrying(told: &Told) -> bool {
         && !told.detail.contains("redirect")
 }
 
+/// Only destinations the person entered can use this link's stored key.
+pub async fn deliver(delivery: Delivery) -> ghost_remote::Sent {
+    if delivery.given {
+        return ghost_remote::Sent::refused("Set the bot's address in Remote access first.");
+    }
+    let told = send(delivery).await;
+    ghost_remote::Sent {
+        ok: told.ok,
+        refused: !told.ok && !worth_retrying(&told),
+        detail: told.detail,
+    }
+}
+
 /// Sends `delivery` and says how it went. The key is read from secure storage here and nowhere
 /// kept; a link whose key is gone is told nothing.
 pub async fn send(delivery: Delivery) -> Told {
@@ -302,6 +317,9 @@ mod tests {
 
     fn delivery(kind: CallbackKind) -> Delivery {
         Delivery {
+            given: false,
+            url: None,
+            parts: Vec::new(),
             bot_id: "bot1".into(),
             bot_name: "Grok Bot".into(),
             callback: Callback {

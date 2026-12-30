@@ -17,6 +17,13 @@ use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+/// The encoding of every id, key and sealed message on the wire, two hashes compared in constant
+/// time, and how the door on this computer and its callers prove themselves: one copy, shared with
+/// the programs that call at the door.
+pub use ghost_door::proof::{
+    asker_proof, asker_proven, decode, door_proof, door_proven, encode, same,
+};
+
 pub const KEY_BYTES: usize = 32;
 pub const NONCE_BYTES: usize = 16;
 
@@ -39,35 +46,6 @@ pub fn random<const N: usize>() -> Result<[u8; N], CryptoError> {
     Ok(bytes)
 }
 
-/// Unpadded base64url, the encoding of every id, key and sealed message on the wire.
-/// The door's proof that it holds this run's key (`door.json`): HMAC-SHA256 under the
-/// challenge, of the key (HKDF's extract step), in base64url. Whoever answers a challenge with
-/// it read the key, which only Ghost and its person's account can.
-pub fn door_proof(key: &[u8], challenge: &[u8]) -> String {
-    let (proof, _) = Hkdf::<Sha256>::extract(Some(challenge), key);
-    encode(&proof)
-}
-
-/// Whether `proof` answers `challenge` under `key`, compared in constant time.
-pub fn door_proven(key: &[u8], challenge: &[u8], proof: &str) -> bool {
-    same(&door_proof(key, challenge), proof)
-}
-
-pub fn encode(bytes: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
-/// Exactly `N` bytes of canonical unpadded base64url, or nothing.
-pub fn decode<const N: usize>(text: &str) -> Option<[u8; N]> {
-    // Bound the input before decoding: four characters carry three bytes.
-    if text.len() != (N * 4).div_ceil(3) {
-        return None;
-    }
-    let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
-    (encode(&bytes) == text).then_some(())?;
-    bytes.try_into().ok()
-}
-
 /// SHA-256 of a secret's text form, as the relay stores it to recognise the secret again.
 /// A computer's id at the relay: the start of a hash of its key, so only the key can claim the
 /// id. The relay makes the same check before a request reaches the computer's room.
@@ -84,12 +62,6 @@ pub fn host_id(key: &[u8; KEY_BYTES]) -> [u8; 16] {
 
 pub fn hash(text: &str) -> String {
     encode(&Sha256::digest(text.as_bytes()))
-}
-
-/// Whether two hashes are equal, without stopping at the first difference.
-pub fn same(a: &str, b: &str) -> bool {
-    use subtle::ConstantTimeEq;
-    a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
 }
 
 /// Which end of a session a [`Channel`] is.
