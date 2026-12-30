@@ -143,8 +143,9 @@ pub fn classify_channel(agent_id: &str, resolved_path: &str) -> InstallChannel {
             && lower
                 .windows(3)
                 .any(|parts| parts == [".codex", "packages", "standalone"]))
-        // Grok Build's installer: ~/.grok/bin/grok.
-        || (provider == "grok" && lower.windows(2).any(|parts| parts == [".grok", "bin"]))
+        // Unified Unix installs are symlinks from .grok/bin/grok to a versioned download.
+        || (provider == "grok" && (lower.windows(2).any(|parts| parts == [".grok", "bin"])
+            || lower.windows(3).any(|parts| parts[0] == ".grok" && parts[1] == "downloads" && parts[2].starts_with("agent-host-"))))
         // Cursor's installer: its own cursor-agent folder holding the versions it downloaded and
         // the launchers (%LOCALAPPDATA%cursor-agent on Windows, ~/.local/share/cursor-agent).
         || (provider == "cursor"
@@ -251,6 +252,10 @@ mod tests {
         for (agent, path) in [
             ("grok", r"C:\Users\me\.grok\bin\grok"),
             ("grok", "/home/me/.grok/bin/grok"),
+            (
+                "grok",
+                "/home/me/.grok/downloads/agent-host-2.0.31-linux-x86_64",
+            ),
             (
                 "cursor",
                 r"C:\Users\me\AppData\Local\cursor-agent\cursor-agent.cmd",

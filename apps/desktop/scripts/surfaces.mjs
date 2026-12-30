@@ -456,7 +456,9 @@ const MORE_AGENTS = [
   {
     name: "agents-adding",
     query: "adds=slow",
-    steps: offered("goose", inDialog("Add"), (page) => page.getByText("24.2 MB of").waitFor()),
+    steps: offered("goose", inDialog("Add"), (page) =>
+      page.getByRole("dialog").locator('progress[value="0.5"]').waitFor(),
+    ),
   },
   {
     name: "agents-adding-row",
@@ -469,7 +471,9 @@ const MORE_AGENTS = [
   {
     name: "agents-add-failed",
     query: "adds=fail",
-    steps: offered("goose", inDialog("Add"), (page) => page.getByRole("alert").waitFor()),
+    steps: offered("goose", inDialog("Add"), (page) =>
+      page.getByRole("dialog").getByRole("alert").waitFor(),
+    ),
   },
   { name: "agents-added", steps: offered("Gemini CLI", inDialog("Add"), appears("agent-answer")) },
   {
