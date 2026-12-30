@@ -348,7 +348,7 @@ export class RoomSignIn {
     readonly bot: string;
     readonly part: string;
     readonly client?: string;
-    readonly resource?: string;
+    readonly resource: string;
   }): Promise<Turned> {
     const turned = await this.#grants.turn({ host: await this.#id(), ...given });
     if ("copied" in turned && turned.copied)

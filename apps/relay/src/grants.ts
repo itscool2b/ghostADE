@@ -116,7 +116,8 @@ export interface Keys {
 
 export type Turned =
   | { readonly keys: Keys }
-  | { readonly error: "invalid_grant" | "invalid_target"; readonly copied?: boolean };
+  /** Not a key of this sign-in. `copied`: it was one, and turned up again, so all of it ended. */
+  | { readonly error: "invalid_grant"; readonly copied?: boolean };
 
 const keyOf = (bot: string) => `grant:${bot}`;
 
@@ -189,13 +190,14 @@ export class Grants {
     });
   }
 
-  /** The next pair for a refresh key. `client` and `resource` are what the bot said, if it did. */
+  /** The next pair for a refresh key. `resource` is the address it came to; `client` the program
+   * that says it is its own, if it said so. */
   turn(given: {
     readonly host: string;
     readonly bot: string;
     readonly part: string;
     readonly client?: string;
-    readonly resource?: string;
+    readonly resource: string;
   }): Promise<Turned> {
     return this.#alone(async (): Promise<Turned> => {
       const { host, bot, part } = given;
@@ -215,8 +217,7 @@ export class Grants {
       if (!pair || now > pair.made + this.#times.idle) return { error: "invalid_grant" };
       if (given.client !== undefined && !same(given.client, grant.client))
         return { error: "invalid_grant" };
-      if (given.resource !== undefined && given.resource !== grant.resource)
-        return { error: "invalid_target" };
+      if (given.resource !== grant.resource) return { error: "invalid_grant" };
       const token = await open(
         await derive(part, "seal"),
         pair.refreshSealed,

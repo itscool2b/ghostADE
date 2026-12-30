@@ -575,7 +575,7 @@ export class Room extends DurableObject<Env> {
     bot: string;
     part: string;
     client?: string;
-    resource?: string;
+    resource: string;
   }): Promise<Turned> {
     return this.#signIn.refresh(given);
   }

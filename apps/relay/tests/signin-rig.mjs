@@ -16,6 +16,11 @@ export const ORIGIN = "https://ghost.test";
 export const id = (bytes) => randomBytes(bytes).toString("base64url");
 export const hash = (text) => createHash("sha256").update(text).digest("base64url");
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * How long anything here is waited for before it counts as lost. Every write of the relay waits for
+ * the disk, which a computer that builds something at the same time keeps busy for half a minute.
+ */
+const LOST_MS = 90_000;
 
 /** A computer's id is the start of a hash of its key. */
 const idOf = (key) =>
@@ -195,7 +200,11 @@ export class Computer {
   #hear(text, does) {
     const body = () => JSON.parse(text.slice(1));
     if (text[0] === "f") return does(body());
-    if (text[0] === "s") return this.told.push({ slots: body() });
+    if (text[0] === "s") {
+      this.told.push({ slots: body() });
+      for (const wake of this.waiting.splice(0)) wake();
+      return;
+    }
     if (text[0] === "b") {
       const call = body();
       this.calls.push(call);
@@ -213,7 +222,7 @@ export class Computer {
 
   /** The next thing it is told of one kind: `ask`, `gone`, `taken`, `used`, `ended`, `card`. */
   async hears(kind, is = () => true) {
-    const deadline = Date.now() + 15_000;
+    const deadline = Date.now() + LOST_MS;
     for (;;) {
       const at = this.told.findIndex((one) => kind in one && is(one[kind]));
       if (at >= 0) return this.told.splice(at, 1)[0][kind];
@@ -325,7 +334,7 @@ export class Computer {
   }
 }
 
-export function within(promise, late, ms = 15_000) {
+export function within(promise, late, ms = LOST_MS) {
   const error = new Error(late);
   let timer;
   const over = new Promise((_, reject) => {
