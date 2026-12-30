@@ -1220,13 +1220,14 @@ mod tests {
         assert!(!checks.take_turn("d"), "three run");
         assert_eq!(checks.holding_in(&[PathBuf::from("/one")]), 1);
         checks.give_back("a");
-        assert!(!lock(&checks.runs).pending("chat"));
+        assert!(lock(&checks.runs).pending("chat"));
         assert!(
             !checks.take_turn("inside"),
             "it has ended only once it is saved"
         );
         assert!(checks.take_turn("d"));
         lock(&checks.runs).live.retain(|live| live.run.id != "a");
+        assert!(!lock(&checks.runs).pending("chat"));
         checks.give_back("d");
         assert!(checks.take_turn("inside"));
     }
