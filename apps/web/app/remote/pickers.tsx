@@ -164,7 +164,9 @@ export function ChatPickers({
         >
           <h2 id={titleId}>Model and agent</h2>
           <p className="remote-hint">
-            Model and thinking changes apply to this chat as you choose them.
+            {choices?.speed
+              ? "Model, thinking and speed change right away."
+              : "Model and thinking change right away."}
           </p>
           <div className="g-card remote-pickers">
             <div className="g-card-row remote-picker-row">
