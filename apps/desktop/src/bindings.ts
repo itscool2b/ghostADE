@@ -348,6 +348,8 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	severalCreate: (task: SeveralTask) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_create", { task })),
+	severalAction: (group: string, action: SeveralAction) => typedError<SeveralReport, AppError>(__TAURI_INVOKE("several_action", { group, action })),
 	sideChats: (about: string) => typedError<SideChats, AppError>(__TAURI_INVOKE("side_chats", { about })),
 	sideHistory: (about: string, id: string) => typedError<SideExchange[], AppError>(__TAURI_INVOKE("side_history", { about, id })),
 	sideModels: (agentId: string) => typedError<SideAsker, AppError>(__TAURI_INVOKE("side_models", { agentId })),
@@ -6589,6 +6591,34 @@ export type SetupSnapshot = {
 };
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
+
+export type SeveralAction = { type: "send"; text: string } | { type: "compare" } | { type: "keep"; chat_id: string } | { type: "keep_all" } | { type: "undo" };
+
+export type SeveralAgent = {
+	agent_id: string,
+	start?: StartChoices,
+};
+
+export type SeveralComparison = {
+	changes: ChangesSnapshot | null,
+	checks: string[],
+	answer: string | null,
+};
+
+export type SeveralReport = {
+	group_id: string,
+	chats: ChatSummary[],
+	refused: { [key in string]: string },
+	comparison: { [key in string]: SeveralComparison },
+};
+
+export type SeveralTask = {
+	folder_id: string | null,
+	start_branch: string | null,
+	agents: SeveralAgent[],
+	text: string,
+	attachments?: string[],
+};
 
 /**  What was answered. */
 export type SideAnswer = {

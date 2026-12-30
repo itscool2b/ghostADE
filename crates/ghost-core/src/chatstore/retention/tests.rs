@@ -274,7 +274,14 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
     let db = TestDb::new();
     let chat = db.chat("/gone");
     let kept = db.chat("/kept");
+    // Two surviving members stay grouped. One alone is dissolved when a chat leaves.
+    let third = db.chat("/third");
     let conn = db.conn();
+    conn.execute(
+        "INSERT INTO chat_groups (chat_id,group_id,created_at) VALUES (?1,'g',1)",
+        [&third],
+    )
+    .unwrap();
     for id in [&chat, &kept] {
         for insert in [
             "INSERT INTO chat_snoozes (chat_id,set_at) VALUES (?1,1)",
@@ -313,6 +320,14 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             && marks.issue.is_some()
             && marks.about.is_some()
     );
+    conn.execute("UPDATE chats SET archived=1 WHERE id=?1", [&third])
+        .unwrap();
+    assert!(
+        super::super::marks::read(conn, &kept)
+            .unwrap()
+            .group
+            .is_none()
+    );
     let of_bots: Vec<String> = conn
         .prepare("SELECT chat_id FROM bot_chats")
         .unwrap()
@@ -328,6 +343,6 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert_eq!(of_bots, [kept.clone()]);
+    assert_eq!(of_bots.as_slice(), std::slice::from_ref(&kept));
     assert_eq!(left, [kept]);
 }

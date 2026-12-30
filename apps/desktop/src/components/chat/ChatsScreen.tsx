@@ -18,6 +18,7 @@ import type {
   InstructionsTarget,
   ProjectSummary,
   RoleModel,
+  SeveralReport,
   WorkspaceChat,
 } from "../../bindings";
 import {
@@ -57,6 +58,7 @@ import type { ProjectTab } from "../../lib/projectTabs";
 import { remoteApi } from "../../lib/remote";
 import { type SchedulesStore, type SchedulesView, switchedOff } from "../../lib/schedules";
 import { type SetupApi, setupApi } from "../../lib/setup";
+import { membersOf } from "../../lib/several";
 import { asideText, snoozeChoices } from "../../lib/snooze";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
@@ -105,6 +107,7 @@ import { type NoticeItem, Notifications } from "./Notifications";
 import { ProjectDialog } from "./ProjectDialog";
 import { RemoteLight, type RemoteLightApi } from "./RemoteLight";
 import { SetAsideDialog } from "./SetAside";
+import { GroupStrip, SeveralCompare } from "./SeveralCompare";
 import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
@@ -513,6 +516,7 @@ export function ChatsScreen({
   } | null>(null);
   // Why a chat could not be brought back from the list.
   const [wakeError, setWakeError] = useState<string | null>(null);
+  const [compare, setCompare] = useState<{ id: string; initial?: SeveralReport } | null>(null);
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // Docked terminals belong to the screen, not the open chat, so a chat's shells keep running
@@ -612,6 +616,7 @@ export function ChatsScreen({
   const optionsEntry = organization.data?.chats.find((entry) => entry.chat.id === chatOptions);
   const selectedEntry = organization.data?.chats.find((entry) => entry.chat.id === selected);
   // The open chat's Plan with or Build with, saved with the chat; a refusal says why in the menu.
+  const activeGroup = workspace?.api.several ? selectedEntry?.marks?.group : null;
   const listedChat = selectedEntry?.chat.id ?? null;
   const setRole = useCallback(
     async (role: ChatRole, choice: RoleModel | null) => {
@@ -1070,6 +1075,11 @@ export function ChatsScreen({
               draft={draft}
               rehearsal={touring.prompt}
               onRefreshAgents={() => void app.refreshAgents()}
+              onSeveral={(report) => {
+                for (const chat of report.chats) app.addChat(chat);
+                if (Object.keys(report.refused).length)
+                  setCompare({ id: report.group_id, initial: report });
+              }}
               onCreated={async (chat) => {
                 // It is in the list before it is opened: what the core says of it meanwhile, that
                 // its agent is ready, is said of a chat the list has.
@@ -1096,10 +1106,21 @@ export function ChatsScreen({
             ? selectedFolder
             : project?.folders.find((item) => item.id === entry?.folder_id);
           const noFolder = current ? selectedLoose : isLoose(entry);
+          const group = entry?.marks?.group;
           const belongs = current ? member : coordination ? members.get(id) : undefined;
           return (
             <ChatView
               key={id}
+              groupStrip={
+                group && workspace?.api.several ? (
+                  <GroupStrip
+                    current={id}
+                    chats={membersOf(group, organization.data?.chats, liveById)}
+                    onOpen={openChat}
+                    onCompare={() => setCompare({ id: group })}
+                  />
+                ) : null
+              }
               frame={frame}
               onBeside={pair.beside}
               coordinator={belongs?.role === "coordinator"}
@@ -1159,6 +1180,21 @@ export function ChatsScreen({
           </p>
         ) : null}
       </main>
+      {compare && workspace ? (
+        <SeveralCompare
+          key={compare.id}
+          group={compare.id}
+          initial={compare.initial}
+          workspace={workspace}
+          transport={transport}
+          onOpen={openChat}
+          onClose={() => {
+            setCompare(null);
+            void workspace.refresh();
+            void app.reloadChats();
+          }}
+        />
+      ) : null}
       {palette && active ? (
         <CommandPalette
           transport={transport}
@@ -1177,6 +1213,16 @@ export function ChatsScreen({
             ...(selected !== null
               ? [
                   ...chatCommands,
+                  ...(activeGroup
+                    ? [
+                        {
+                          id: "compare",
+                          title: "Compare agents",
+                          detail: "Results for this task",
+                          run: () => setCompare({ id: activeGroup }),
+                        },
+                      ]
+                    : []),
                   {
                     id: "open-beside",
                     title: pair.both ? "Close other pane" : "Open beside",

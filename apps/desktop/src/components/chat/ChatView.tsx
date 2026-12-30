@@ -147,6 +147,7 @@ export const ChatView = steady(function ChatView({
   roles = null,
   onSetRole,
   team,
+  groupStrip,
   coordinator,
   roleCatalog = generalApi,
   onOpenAgents,
@@ -188,6 +189,7 @@ export const ChatView = steady(function ChatView({
   /** This chat's Plan with and Build with (lib/roles.ts), as the workspace has them. */
   readonly roles?: ChatRoles | null;
   /** Saves one of them; none: the chat has no Plan and build part (New chat, a fixture). */
+  readonly groupStrip?: React.ReactNode;
   readonly team?: React.ReactNode;
   readonly coordinator?: boolean;
   readonly onSetRole?: (role: ChatRole, choice: RoleModel | null) => Promise<void>;
@@ -1858,6 +1860,7 @@ export const ChatView = steady(function ChatView({
           />
           <div className="chat-work-area">
             <div className="chat-conversation" data-rehearsed={rehearsed ? "" : undefined}>
+              {groupStrip}
               {rehearsed ? <TerminalRehearsal chat={state.chat} /> : null}
               {setup && setup.state !== "succeeded" ? (
                 <section className="chat-banner" aria-label="Setup status">
