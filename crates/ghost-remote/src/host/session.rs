@@ -944,8 +944,8 @@ async fn perform(
             }
             done(created)
         }
-        // A paired browser reaches four of the app's actions and no others: what a chat offers,
-        // its model, its thinking level, and handing it to another agent. Ghost for iPhone reaches
+        // A paired browser reaches five of the app's actions and no others: what a chat offers,
+        // its model, its thinking level, its speed, and handing it to another agent. Ghost for iPhone reaches
         // a few more by feature (`host/app.rs`). The rest of `Action` (projects from any folder,
         // a bot's memory edits) stays with a full-control bot link.
         Op::Options { chat_id } => match backend.act(Action::Options { chat_id }).await? {
@@ -954,6 +954,10 @@ async fn perform(
                 model: options.model,
                 thinking: choices(options.thinking),
                 thinking_level: options.thinking_level,
+                speed: options
+                    .speed
+                    .filter(|_| context.offered(wire::SPEED))
+                    .map(|opt| Box::new((*opt).into())),
                 // A browser's answer is as it was: it is offered no access level.
                 access: context.offered(wire::CONTROL).then(|| wire::AccessChoices {
                     access: choices(options.access),
@@ -965,6 +969,11 @@ async fn perform(
         Op::SetModel { chat_id, model } => {
             name_ok(&model)?;
             backend.act(Action::SetModel { chat_id, model }).await?;
+            done(Data::None {})
+        }
+        Op::SetSpeed { chat_id, speed } => {
+            name_ok(&speed)?;
+            backend.set_speed(&chat_id, &speed).await?;
             done(Data::None {})
         }
         Op::SetThinking { chat_id, level } => {

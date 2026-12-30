@@ -308,15 +308,28 @@ mod tests {
             .quiet(&own, Duration::from_secs(20))
             .expect("the read ended");
         ending.join().expect("thread");
-        assert!(readers.quiet(&own, Duration::ZERO).is_none(), "one at a time");
+        assert!(
+            readers.quiet(&own, Duration::ZERO).is_none(),
+            "one at a time"
+        );
         let (opened, late) = std::sync::mpsc::channel();
         let waiting = std::thread::spawn({
             let (readers, path) = (Arc::clone(&readers), path.clone());
-            move || opened.send(readers.open(&path).map(drop).is_ok()).expect("sent")
+            move || {
+                opened
+                    .send(readers.open(&path).map(drop).is_ok())
+                    .expect("sent")
+            }
         });
-        assert!(late.recv_timeout(Duration::from_millis(100)).is_err(), "it waits");
+        assert!(
+            late.recv_timeout(Duration::from_millis(100)).is_err(),
+            "it waits"
+        );
         drop(quiet);
-        assert!(late.recv_timeout(Duration::from_secs(20)).expect("it opened"));
+        assert!(
+            late.recv_timeout(Duration::from_secs(20))
+                .expect("it opened")
+        );
         waiting.join().expect("thread");
     }
 

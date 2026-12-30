@@ -2512,7 +2512,7 @@ impl ChatActor {
         origin: PromptOrigin,
         speed: Option<PromptSpeed>,
     ) -> Result<PromptAck, SessionError> {
-        self.send_by(text, parts, origin, None)
+        self.send_by(text, parts, origin, None, speed)
     }
 
     fn send_by(
@@ -2521,6 +2521,7 @@ impl ChatActor {
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
         sender: Option<PromptSender>,
+        speed: Option<PromptSpeed>,
     ) -> Result<PromptAck, SessionError> {
         self.require_workspace()?;
         self.require_remote_handoff()?;

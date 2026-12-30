@@ -96,7 +96,9 @@ fn old_versions(tool: &Versions, now: SystemTime) -> Vec<PathBuf> {
         .filter(|(name, _, meta)| {
             meta.is_dir()
                 && *name != current
-                && name.strip_prefix(tool.named.as_str()).is_some_and(is_version)
+                && name
+                    .strip_prefix(tool.named.as_str())
+                    .is_some_and(is_version)
         })
         .map(|(_, path, _)| path)
         .collect()
@@ -136,9 +138,8 @@ fn cut_off(folder: &Path, now: SystemTime) -> Vec<PathBuf> {
 fn is_download(name: &str, meta: &Metadata) -> bool {
     let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     if meta.is_dir() {
-        let random = |text: &str| {
-            text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        };
+        let random =
+            |text: &str| text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_alphanumeric());
         return name == ".fetch"
             || name.strip_prefix(".fetch-").is_some_and(random)
             || name.strip_prefix("unpacking-").is_some_and(number);
@@ -202,7 +203,13 @@ mod tests {
     fn there(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(folder)
             .expect("folder")
-            .map(|entry| entry.expect("entry").file_name().into_string().expect("name"))
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .into_string()
+                    .expect("name")
+            })
             .collect();
         names.sort();
         names

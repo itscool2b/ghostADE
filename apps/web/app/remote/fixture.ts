@@ -728,7 +728,14 @@ function fixtureClient(search: URLSearchParams): RemoteClient {
           },
     opening: null,
     chat: open,
-    features: ["pickers", "attachments", "chat_images_v1", "chat_accounts_v1", "message_ids_v1"],
+    features: [
+      "pickers",
+      "attachments",
+      "chat_images_v1",
+      "chat_accounts_v1",
+      "message_ids_v1",
+      "speed_v1",
+    ],
     look:
       view === "unpaired"
         ? null
@@ -801,6 +808,16 @@ function fixtureClient(search: URLSearchParams): RemoteClient {
         { value: "high", name: "High" },
       ],
       thinking_level: "normal",
+      speed: {
+        choices: [
+          { value: "standard", name: "Standard" },
+          { value: "fast", name: "Fast" },
+        ],
+        current: "standard",
+        note: "Fast may use more of your allowance.",
+        unavailable: null,
+        faster: ["fast"],
+      },
     }),
     accounts: async () => ({
       accounts: [
@@ -821,6 +838,7 @@ function fixtureClient(search: URLSearchParams): RemoteClient {
     switchAccount: refuse,
     switchAgent: refuse,
     setModel: refuse,
+    setSpeed: refuse,
     setThinking: refuse,
     refresh: refuse,
     follow: async (id: string) => show(left.get(id) ?? listed(id)),

@@ -168,35 +168,36 @@ function setAside() {
   );
 }
 
-const chats = params.has("nochats") || noProjects
-  ? []
-  : [
-      chatSummary("tour-checkout", {
-        title: "Fix the checkout total",
-        updated_at: Date.now() - 4 * 60_000,
-        folder: "C:/Projects/storefront",
-        status: params.has("stopped") ? "stopped" : working ? "running" : "ready",
-        agent_id: "claude",
-        agent_name: "Claude Code",
-      }),
-      chatSummary("tour-search", {
-        title: "Add search to the catalog",
-        updated_at: Date.now() - 2 * 3_600_000,
-        folder: "C:/Projects/storefront",
-        status: "stopped",
-        agent_id: "codex",
-        agent_name: "Codex",
-      }),
-      chatSummary("tour-guide", {
-        title: "Rewrite the onboarding guide",
-        updated_at: Date.now() - 86_400_000,
-        folder: "C:/Projects/handbook",
-        status: "stopped",
-        agent_id: "claude",
-        agent_name: "Claude Code",
-      }),
-      ...(aside ? setAside() : []),
-    ];
+const chats =
+  params.has("nochats") || noProjects
+    ? []
+    : [
+        chatSummary("tour-checkout", {
+          title: "Fix the checkout total",
+          updated_at: Date.now() - 4 * 60_000,
+          folder: "C:/Projects/storefront",
+          status: params.has("stopped") ? "stopped" : working ? "running" : "ready",
+          agent_id: "claude",
+          agent_name: "Claude Code",
+        }),
+        chatSummary("tour-search", {
+          title: "Add search to the catalog",
+          updated_at: Date.now() - 2 * 3_600_000,
+          folder: "C:/Projects/storefront",
+          status: "stopped",
+          agent_id: "codex",
+          agent_name: "Codex",
+        }),
+        chatSummary("tour-guide", {
+          title: "Rewrite the onboarding guide",
+          updated_at: Date.now() - 86_400_000,
+          folder: "C:/Projects/handbook",
+          status: "stopped",
+          agent_id: "claude",
+          agent_name: "Claude Code",
+        }),
+        ...(aside ? setAside() : []),
+      ];
 const inDocs = (folder: string) => folder.endsWith("handbook");
 const snapshot: WorkspaceSnapshot = {
   projects,

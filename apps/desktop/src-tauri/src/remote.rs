@@ -1052,12 +1052,47 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
         model,
         thinking,
         thinking_level,
+        speed: lists.options.iter().find(|option| {
+            option.category == ConfigCategory::Speed
+                && !matches!(option.id.as_str(), "aura.access" | "aura.workflow")
+                && !matches!(&option.kind, ConfigKind::Select { choices, .. } if choices.len() < 2)
+        }).cloned().map(Box::new),
         access,
         access_mode: Some(access_word(lists.autonomy.requested).into()),
     }
 }
 
 impl Backend for AppBackend {
+    fn set_speed<'a>(
+        &'a self,
+        chat_id: &'a str,
+        speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let lists = sessions
+                .lists(chat_id)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            let option = chat_options(&lists).speed.ok_or_else(|| {
+                BackendError::new("unavailable", "This model offers no speed choice.")
+            })?;
+            let value = option
+                .speed_named(speed)
+                .ok_or_else(|| BackendError::new("invalid", "Choose a speed this model offers."))?;
+            if let Some(reason) = &option.unavailable
+                && option.faster_speed(&value).is_some()
+            {
+                return Err(BackendError::new("unavailable", reason.clone()));
+            }
+            sessions
+                .set_option(chat_id, &option.id, value)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            Ok(())
+        })
+    }
+
     fn chat_accounts<'a>(
         &'a self,
         chat_id: &'a str,

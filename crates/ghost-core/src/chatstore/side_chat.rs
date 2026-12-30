@@ -13,7 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::compact::{apply_update, default_tool};
 use super::{ChatRecord, ChatStore, Request, StoreError, rows};
-use crate::side_chat::{Act, Told, ToldItem, ToldTurn, clip, RECORD_BYTES};
+use crate::side_chat::{Act, RECORD_BYTES, Told, ToldItem, ToldTurn, clip};
 
 pub(crate) struct Context {
     pub source: ChatRecord,
@@ -58,14 +58,27 @@ fn context(conn: &Connection, device: &str, about: &str) -> rusqlite::Result<Con
             choice: serde_json::from_str(&saved).unwrap_or_default(),
         })
     })?.collect::<rusqlite::Result<_>>()?;
-    let remembered: Option<String> = conn.query_row("SELECT value FROM settings WHERE key=?1",
-        [remembered_key(device)], |row| row.get(0)).optional()?;
-    Ok(Context { source, chats, remembered: remembered.and_then(|json| serde_json::from_str(&json).ok()) })
+    let remembered: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key=?1",
+            [remembered_key(device)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(Context {
+        source,
+        chats,
+        remembered: remembered.and_then(|json| serde_json::from_str(&json).ok()),
+    })
 }
 
-fn history(conn:&Connection, about:&str, id:&str) -> rusqlite::Result<Vec<SideExchange>> {
-    active(conn,about)?;
-    conn.query_row("SELECT 1 FROM side_chats WHERE chat_id=?1 AND about_chat_id=?2", [id,about], |_| Ok(()))?;
+fn history(conn: &Connection, about: &str, id: &str) -> rusqlite::Result<Vec<SideExchange>> {
+    active(conn, about)?;
+    conn.query_row(
+        "SELECT 1 FROM side_chats WHERE chat_id=?1 AND about_chat_id=?2",
+        [id, about],
+        |_| Ok(()),
+    )?;
     let mut entries:Vec<_>=conn.prepare_cached(
         "SELECT prompt_id, agent_id, question, answer FROM side_answers WHERE side_chat_id=?1 ORDER BY rowid DESC LIMIT 100"
     )?.query_map([id], |row| Ok(SideExchange {
@@ -77,48 +90,92 @@ fn history(conn:&Connection, about:&str, id:&str) -> rusqlite::Result<Vec<SideEx
 }
 
 /// Only a completed exchange is saved. Repeat the ownership and deletion checks in the transaction.
-pub(crate) fn save(conn:&Connection,device:&str,now:i64,save:Save)->rusqlite::Result<()> {
-    let Save{about,new_thread,choice,exchange:SideExchange{question,answer}}=save;
-    active(conn,&about)?;
-    let choice=serde_json::to_string(&choice).map_err(|e|rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-    let id=&answer.side_chat_id;
+pub(crate) fn save(conn: &Connection, device: &str, now: i64, save: Save) -> rusqlite::Result<()> {
+    let Save {
+        about,
+        new_thread,
+        choice,
+        exchange: SideExchange { question, answer },
+    } = save;
+    active(conn, &about)?;
+    let choice = serde_json::to_string(&choice)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let id = &answer.side_chat_id;
     if new_thread {
-        let title=question.lines().next().unwrap_or_default().chars().take(90).collect::<String>();
+        let title = question
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(90)
+            .collect::<String>();
         conn.execute("INSERT INTO side_chats(chat_id,about_chat_id,title,choice,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",
              params![id,about,title,choice,now])?;
-    } else if conn.execute("UPDATE side_chats SET choice=?3, updated_at=?4 WHERE chat_id=?1 AND about_chat_id=?2",
-                 params![id,about,choice,now])? != 1 {
+    } else if conn.execute(
+        "UPDATE side_chats SET choice=?3, updated_at=?4 WHERE chat_id=?1 AND about_chat_id=?2",
+        params![id, about, choice, now],
+    )? != 1
+    {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
     conn.execute("INSERT INTO side_answers(side_chat_id,prompt_id,agent_id,question,answer) VALUES(?1,?2,?3,?4,?5)",
         params![id,answer.prompt_id,answer.agent_id,question,answer.text])?;
-    conn.execute("INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3) \
+    conn.execute(
+        "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3) \
         ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
-        params![remembered_key(device),choice,now])?;
+        params![remembered_key(device), choice, now],
+    )?;
     Ok(())
 }
 
 impl ChatStore {
-    pub(crate) async fn side_context(&self, about:String) -> Result<Context,StoreError> {
+    pub(crate) async fn side_context(&self, about: String) -> Result<Context, StoreError> {
         let device = self.device_id.clone();
-        self.beside("Couldn't open the side chat",move |conn| context(conn,&device,&about)).await
+        self.beside("Couldn't open the side chat", move |conn| {
+            context(conn, &device, &about)
+        })
+        .await
     }
 
-    pub(crate) async fn side_history(&self,about:String,id:String) -> Result<Vec<SideExchange>,StoreError> {
-        self.beside("Couldn't read the side chat",move |conn|history(conn,&about,&id)).await
+    pub(crate) async fn side_history(
+        &self,
+        about: String,
+        id: String,
+    ) -> Result<Vec<SideExchange>, StoreError> {
+        self.beside("Couldn't read the side chat", move |conn| {
+            history(conn, &about, &id)
+        })
+        .await
     }
 
-    pub(crate) async fn side_record(&self,chat_id:String) -> Result<Telling,StoreError> {
-        self.beside("Couldn't read this chat",move |conn|{
+    pub(crate) async fn side_record(&self, chat_id: String) -> Result<Telling, StoreError> {
+        self.beside("Couldn't read this chat", move |conn| {
             active(conn, &chat_id)?;
-            read(conn,&Read{chat_id,from:0,budget:RECORD_BYTES,words_only:false})
-        }).await
+            read(
+                conn,
+                &Read {
+                    chat_id,
+                    from: 0,
+                    budget: RECORD_BYTES,
+                    words_only: false,
+                },
+            )
+        })
+        .await
     }
 
-    pub(crate) async fn side_save(&self,save:Save) -> Result<(),StoreError> {
-        let bytes = save.exchange.question.len()+save.exchange.answer.text.len()+512;
-        let (reply,answer)=tokio::sync::oneshot::channel();
-        self.write(bytes,Request::SideSave{save:Box::new(save),reply},answer).await
+    pub(crate) async fn side_save(&self, save: Save) -> Result<(), StoreError> {
+        let bytes = save.exchange.question.len() + save.exchange.answer.text.len() + 512;
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        self.write(
+            bytes,
+            Request::SideSave {
+                save: Box::new(save),
+                reply,
+            },
+            answer,
+        )
+        .await
     }
 }
 
@@ -224,9 +281,7 @@ fn weight(turn: &ToldTurn) -> usize {
         .map(|item| {
             32 + match &item.what {
                 Told::Asked { text, .. } | Told::Said(text) => text.len().min(12 * 1024),
-                Told::Thought(text) | Told::Waits(text) | Told::Wrong(text) => {
-                    text.len().min(1200)
-                }
+                Told::Thought(text) | Told::Waits(text) | Told::Wrong(text) => text.len().min(1200),
                 Told::Did { line, detail, .. } => {
                     line.len() + detail.as_ref().map_or(0, String::len)
                 }
@@ -613,7 +668,9 @@ fn answered(prompt: &UiPrompt, answer: Option<&UiAnswer>) -> String {
         (UiPrompt::Questions { questions, .. }, Some(UiAnswer::Questions { answers })) => answers
             .iter()
             .filter_map(|answer| {
-                let question = questions.iter().find(|asked| asked.id == answer.question_id)?;
+                let question = questions
+                    .iter()
+                    .find(|asked| asked.id == answer.question_id)?;
                 let chosen = answer
                     .selected
                     .iter()

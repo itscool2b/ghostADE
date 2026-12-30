@@ -125,6 +125,7 @@ export const CHECKS = [
   check("setup"),
   check("setup-actions"),
   check("sidebar-footer"),
+  check("speed"),
   check("terminal-chat", { mac: true }),
   check("terminal-panel"),
   check("tour"),

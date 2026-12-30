@@ -66,7 +66,7 @@ impl<'a> Script<'a> {
                 params![turn_id, status],
             )
             .unwrap();
-        self.add(GhostEvent::TurnEnded {
+        self.add(GhostEvent::TurnEnded {speed: None, 
             turn_id,
             stop_reason: StopReason::EndTurn,
             usage: None,
@@ -97,38 +97,74 @@ fn text(telling: &Telling) -> String {
 
 #[test]
 fn side_ids_never_address_an_ordinary_chat_and_questions_are_private_to_the_parent() {
-    let db=TestDb::new();
-    let chat=db.chat("/work");
-    let other=db.chat("/work");
-    let conn=db.conn();
-    let ask=|about:&str,id:&str,now:i64,new_thread:bool| save(conn,"dev",now,Save{
-        about:about.into(),new_thread,choice:SideChoice{agent_id:"mock".into(),model:Some("light".into()),..Default::default()},
-        exchange:SideExchange{question:format!("Question {now}"),answer:SideAnswer{side_chat_id:id.into(),prompt_id:now.to_string(),agent_id:"mock".into(),text:"Answer".into()}}
-    });
-    ask(&chat,"s1",1,true).unwrap();
-    ask(&chat,"s2",2,true).unwrap();
-    ask(&chat,"s1",3,false).unwrap();
-    assert!(rows::chat(conn,"dev","s1").unwrap().is_none());
-    assert_eq!(rows::chats(conn,"dev").unwrap().len(),2);
-    let found=context(conn,"dev",&chat).unwrap();
-    assert_eq!(found.chats.len(),2);
-    assert_eq!(found.chats[0].title.as_deref(),Some("Question 1"));
-    assert_eq!(found.remembered,Some(found.chats[0].choice.clone()));
-    assert!(context(conn,"another",&chat).unwrap().remembered.is_none());
-    assert!(context(conn,"dev",&other).unwrap().chats.is_empty());
-    assert!(context(conn,"dev","s1").is_err());
-    assert!(history(conn,&other,"s1").is_err());
-    assert!(ask(&other,"s1",4,false).is_err());
-    assert!(ask("s1","s3",5,true).is_err());
-    let items=history(conn,&chat,"s1").unwrap();
-    assert_eq!(items.len(),2);
-    assert_eq!(items[1].question,"Question 3");
-    conn.execute("UPDATE chats SET archived=1 WHERE id=?1",[&chat]).unwrap();
-    assert!(ask(&chat,"s1",6,false).is_err());
-    assert!(history(conn,&chat,"s1").is_err());
-    let candidate=super::super::retention::Candidate{id:chat,updated_at:1,action:super::super::retention::Action::Manual};
-    assert!(super::super::retention::apply(conn,"dev",12,&candidate,None).unwrap());
-    assert_eq!(conn.query_row("SELECT count(*) FROM side_answers",[],|r|r.get::<_,u32>(0)).unwrap(),0);
+    let db = TestDb::new();
+    let chat = db.chat("/work");
+    let other = db.chat("/work");
+    let conn = db.conn();
+    let ask = |about: &str, id: &str, now: i64, new_thread: bool| {
+        save(
+            conn,
+            "dev",
+            now,
+            Save {
+                about: about.into(),
+                new_thread,
+                choice: SideChoice {
+                    agent_id: "mock".into(),
+                    model: Some("light".into()),
+                    ..Default::default()
+                },
+                exchange: SideExchange {
+                    question: format!("Question {now}"),
+                    answer: SideAnswer {
+                        side_chat_id: id.into(),
+                        prompt_id: now.to_string(),
+                        agent_id: "mock".into(),
+                        text: "Answer".into(),
+                    },
+                },
+            },
+        )
+    };
+    ask(&chat, "s1", 1, true).unwrap();
+    ask(&chat, "s2", 2, true).unwrap();
+    ask(&chat, "s1", 3, false).unwrap();
+    assert!(rows::chat(conn, "dev", "s1").unwrap().is_none());
+    assert_eq!(rows::chats(conn, "dev").unwrap().len(), 2);
+    let found = context(conn, "dev", &chat).unwrap();
+    assert_eq!(found.chats.len(), 2);
+    assert_eq!(found.chats[0].title.as_deref(), Some("Question 1"));
+    assert_eq!(found.remembered, Some(found.chats[0].choice.clone()));
+    assert!(
+        context(conn, "another", &chat)
+            .unwrap()
+            .remembered
+            .is_none()
+    );
+    assert!(context(conn, "dev", &other).unwrap().chats.is_empty());
+    assert!(context(conn, "dev", "s1").is_err());
+    assert!(history(conn, &other, "s1").is_err());
+    assert!(ask(&other, "s1", 4, false).is_err());
+    assert!(ask("s1", "s3", 5, true).is_err());
+    let items = history(conn, &chat, "s1").unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[1].question, "Question 3");
+    conn.execute("UPDATE chats SET archived=1 WHERE id=?1", [&chat])
+        .unwrap();
+    assert!(ask(&chat, "s1", 6, false).is_err());
+    assert!(history(conn, &chat, "s1").is_err());
+    let candidate = super::super::retention::Candidate {
+        id: chat,
+        updated_at: 1,
+        action: super::super::retention::Action::Manual,
+    };
+    assert!(super::super::retention::apply(conn, "dev", 12, &candidate, None).unwrap());
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM side_answers", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
 }
 
 #[test]
@@ -136,7 +172,10 @@ fn a_turn_under_way_is_told_with_what_still_runs_and_what_it_waits_for() {
     let db = TestDb::new();
     let chat = db.chat("/work");
     let mut script = Script::new(&db, &chat);
-    script.begin(1, "Fix the crash").say("a", "Fixed").say("a", " it.");
+    script
+        .begin(1, "Fix the crash")
+        .say("a", "Fixed")
+        .say("a", " it.");
     script.end("completed").begin(2, "Now the tests");
     script
         .say("b", "Running them.")
@@ -170,10 +209,16 @@ fn a_turn_under_way_is_told_with_what_still_runs_and_what_it_waits_for() {
     assert!(!telling.left_out);
     assert!(telling.turns[1].is_running());
     let told = text(&telling);
-    assert!(told.contains("The person:\nFix the crash\n\nmock:\nFixed it.\n"), "{told}");
+    assert!(
+        told.contains("The person:\nFix the crash\n\nmock:\nFixed it.\n"),
+        "{told}"
+    );
     assert!(told.contains("- ran `npm test`: still running\n"), "{told}");
     assert!(told.contains("- waits for the person: may it run `rm -r build`?"));
-    assert!(!told.contains("a page of output"), "what a command printed stays out");
+    assert!(
+        !told.contains("a page of output"),
+        "what a command printed stays out"
+    );
 
     // Once it is answered it waits no more.
     script.add(GhostEvent::PermissionResolved {
@@ -204,22 +249,20 @@ fn what_a_person_is_asked_is_told_with_their_answer_and_a_form_without_it() {
         description: String::new(),
     };
     let mut script = Script::new(&db, &chat);
-    script
-        .begin(1, "Go")
-        .add(ask(
-            "u1",
-            UiPrompt::Questions {
-                message: String::new(),
-                questions: vec![UiQuestion {
-                    id: "which".into(),
-                    header: "Which".into(),
-                    question: "Which way?".into(),
-                    options: vec![option("Left"), option("Right")],
-                    multi_select: false,
-                    allow_free_text: true,
-                }],
-            },
-        ));
+    script.begin(1, "Go").add(ask(
+        "u1",
+        UiPrompt::Questions {
+            message: String::new(),
+            questions: vec![UiQuestion {
+                id: "which".into(),
+                header: "Which".into(),
+                question: "Which way?".into(),
+                options: vec![option("Left"), option("Right")],
+                multi_select: false,
+                allow_free_text: true,
+            }],
+        },
+    ));
     assert!(text(&whole(&db, &chat)).contains("- waits for the person: Which way? (Left / Right)"));
     script
         .add(answer(
@@ -256,7 +299,9 @@ fn what_a_person_is_asked_is_told_with_their_answer_and_a_form_without_it() {
         .add(answer("u3", None));
     let told = text(&whole(&db, &chat));
     assert!(
-        told.contains("- asked the person: Which way? (Left / Right)\n  Which way?: Right, slowly\n"),
+        told.contains(
+            "- asked the person: Which way? (Left / Right)\n  Which way?: Right, slowly\n"
+        ),
         "{told}"
     );
     assert!(told.contains("- asked the person: Sign in\n  it was filled in and sent\n"));
@@ -272,7 +317,7 @@ fn only_what_reached_the_agent_counts_as_said_and_the_last_plan_stands() {
         status,
         priority: None,
     };
-    let sent = |id: &str, state: SteeringState| GhostEvent::SteeringStatus {
+    let sent = |id: &str, state: SteeringState| GhostEvent::SteeringStatus {step: None, 
         message_id: id.into(),
         state,
         detail: None,

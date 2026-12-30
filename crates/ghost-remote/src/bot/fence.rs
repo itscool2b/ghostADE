@@ -733,6 +733,19 @@ impl Backend for Fence {
         Box::pin(self.deliver(chat_id, text, attachments))
     }
 
+    fn set_speed<'a>(
+        &'a self,
+        chat_id: &'a str,
+        speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            self.enter_to(chat_id, Needs::Full).await?;
+            self.inner.set_speed(chat_id, speed).await?;
+            self.did();
+            Ok(())
+        })
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             self.enter_to(chat_id, Needs::Chats).await?;

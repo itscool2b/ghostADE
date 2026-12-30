@@ -253,7 +253,7 @@ impl SessionManager {
             .collect();
         // The words are the person's own and stay on this computer: a project whose variables
         // cannot be read hides no line from them.
-        if let Err(error) = self.hide_secrets(quoted).await {
+        if let Err(error) = self.hide_rule_secrets(quoted).await {
             tracing::warn!(%error, "a project's variables could not be read for the proposed rules");
         }
         let redactor = Arc::clone(&self.deps().redactor);
@@ -333,7 +333,7 @@ impl SessionManager {
             self.deps()
                 .rt
                 .spawn(async move {
-                    let failed = manager.look(look).await.err();
+                    let failed = manager.find_rules(look).await.err();
                     under.shared.rules.end(under.number, failed);
                 })
                 .abort_handle()
@@ -564,7 +564,7 @@ impl SessionManager {
     }
 
     /// Lets the redactor know the secrets of each project in `chats`, as `(project, chat)`.
-    async fn hide_secrets(&self, chats: Vec<(String, String)>) -> Result<(), String> {
+    async fn hide_rule_secrets(&self, chats: Vec<(String, String)>) -> Result<(), String> {
         let mut known = HashSet::new();
         for (project, chat) in chats {
             if !known.insert(project) {
@@ -585,7 +585,7 @@ impl SessionManager {
 
     /// One look, to its end. An error is a sentence for the person, and then nothing was kept: the
     /// next look reads the same messages.
-    async fn look(&self, look: Look) -> Result<(), String> {
+    async fn find_rules(&self, look: Look) -> Result<(), String> {
         let Look {
             number,
             started_at,
@@ -609,7 +609,7 @@ impl SessionManager {
             .rules_shelf(project_id.clone())
             .await
             .map_err(|error| error.to_string())?;
-        self.hide_secrets(
+        self.hide_rule_secrets(
             said.iter()
                 .map(|said| (said.project_id.clone(), said.chat_id.clone()))
                 .collect(),
@@ -897,7 +897,11 @@ fn proposal(kept: Kept, clean: impl Fn(&str) -> String) -> RuleProposal {
     let chats = u32::try_from(chats.len()).unwrap_or(u32::MAX);
     RuleProposal {
         widens: widening(&kept),
-        against: if words::Sense::of(&kept.rule).same(&words::Sense::of(&kept.proposed)) {kept.against} else {None},
+        against: if words::Sense::of(&kept.rule).same(&words::Sense::of(&kept.proposed)) {
+            kept.against
+        } else {
+            None
+        },
         id: kept.id,
         rule: kept.rule,
         chosen: kept.chosen,

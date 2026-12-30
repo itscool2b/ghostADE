@@ -34,8 +34,16 @@ impl GoneOn {
     /// `row`, back in the queue because a limit ended its turn. A continuation makes way for the
     /// prompt it stood for, which is what the person sees wait.
     pub(super) fn stood_for(&mut self, row: QueuedRow) -> Vec<QueuedRow> {
-        if self.stands_for.is_empty() {return vec![row];}
-        std::mem::take(&mut self.stands_for).into_iter().map(|original| QueuedRow{held: row.held, ..original}).collect()
+        if self.stands_for.is_empty() {
+            return vec![row];
+        }
+        std::mem::take(&mut self.stands_for)
+            .into_iter()
+            .map(|original| QueuedRow {
+                held: row.held,
+                ..original
+            })
+            .collect()
     }
 }
 
@@ -852,7 +860,11 @@ impl ChatActor {
     /// Writes the chat's account choice, its usage limit and the prompt the limit holds, when they
     /// changed, so the card comes back with the chat after Ghost restarts.
     pub(super) fn save_chat_account(&mut self) {
-        let mut ids = self.limit_held.iter().chain(self.continued_from.iter().map(|row| &row.id)).cloned();
+        let mut ids = self
+            .limit_held
+            .iter()
+            .chain(self.continued_from.iter().map(|row| &row.id))
+            .cloned();
         let record = crate::chatstore::ChatAccountRecord {
             account: self.chosen_account.clone(),
             name: self.chosen_name.clone(),

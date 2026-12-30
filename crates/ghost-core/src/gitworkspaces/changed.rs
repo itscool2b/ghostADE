@@ -322,9 +322,7 @@ impl GitWorkspaces {
                 ]),
                 false,
             ),
-            (None, Some(only)) | (Some(only), None) => {
-                (args(&["ls-tree", "-r", "-z", only]), true)
-            }
+            (None, Some(only)) | (Some(only), None) => (args(&["ls-tree", "-r", "-z", only]), true),
             (None, None) => return Ok(Vec::new()),
         };
         let git = self.git().await?;

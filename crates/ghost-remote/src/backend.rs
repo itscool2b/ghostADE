@@ -136,6 +136,8 @@ pub struct ChatOptions {
     pub model: Option<String>,
     pub thinking: Vec<Choice>,
     pub thinking_level: Option<String>,
+    /// The only speed control an agent offers this chat.
+    pub speed: Option<Box<ghost_protocol::session::ConfigOption>>,
     /// Access modes by the value `set_access` takes.
     pub access: Vec<Choice>,
     pub access_mode: Option<String>,
@@ -420,11 +422,7 @@ pub trait Backend: Send + Sync + 'static {
         attachments: Vec<String>,
         _sender: &'a PromptSender,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        if attachments.is_empty() {
-            self.send(chat_id, text)
-        } else {
-            self.send_input(chat_id, text, attachments)
-        }
+        self.send_unattended(chat_id, text, attachments, None)
     }
     /// Stops what `senders` (links, by id) started and what of theirs still waits: a turn one of
     /// their messages began is interrupted, and their messages that wait in a queue are taken off
@@ -540,6 +538,19 @@ pub trait Backend: Send + Sync + 'static {
         } else {
             self.send_input(chat_id, text, attachments)
         }
+    }
+    /// Sets a speed by its wire value, only from this agent's current list.
+    fn set_speed<'a>(
+        &'a self,
+        _chat_id: &'a str,
+        _speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer cannot change speed.",
+            ))
+        })
     }
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.

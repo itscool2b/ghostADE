@@ -147,7 +147,9 @@ pub enum NotShrunk {
         "Something else has the chats open, for example a ghost command in a terminal. Try again once it has ended. Nothing was changed."
     )]
     InUse,
-    #[error("The chats are kept in another place through a link, so Ghost leaves the file as it is.")]
+    #[error(
+        "The chats are kept in another place through a link, so Ghost leaves the file as it is."
+    )]
     Linked,
     #[error("Ghost is making it smaller already.")]
     Underway,
@@ -299,7 +301,9 @@ fn cut_off(db: &Path, error: &rusqlite::Error, stopped: bool) -> NotShrunk {
 }
 
 fn damaged() -> NotShrunk {
-    NotShrunk::Busy("Some of the saved data can't be read. Restart Ghost to repair it first.".into())
+    NotShrunk::Busy(
+        "Some of the saved data can't be read. Restart Ghost to repair it first.".into(),
+    )
 }
 
 fn not_kept(error: &io::Error) -> NotShrunk {
@@ -673,8 +677,12 @@ pub(super) fn tidy(ctx: &Ctx<'_, '_>, repaired: bool) {
         match fsutil::create_private_dir_all(ctx.backups_dir)
             .and_then(|()| fs::rename(&before, &kept).map_err(CoreError::io(&kept)))
         {
-            Ok(()) => tracing::info!(copy = %kept.display(), "kept the database from before shrinking"),
-            Err(error) => tracing::warn!(%error, "could not keep the database from before shrinking"),
+            Ok(()) => {
+                tracing::info!(copy = %kept.display(), "kept the database from before shrinking")
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not keep the database from before shrinking")
+            }
         }
     } else if let Err(error) = remove_file(&before) {
         tracing::warn!(%error, "could not remove the database from before shrinking; the next start tries again");

@@ -157,23 +157,23 @@ export function AgentPill({
   const sentence =
     fresh && (state === "none" || state === "ready")
       ? "Who answers in this chat. You can switch later."
-      :     state === "signin"
-      ? canSignIn
-        ? `${agentName} is signed out. Sign in and the chat carries on.`
-        : `${agentName} is signed out. Sign in with its own command in a terminal, or from Agents.`
-      : state === "missing"
-        ? gone
-          ? `${agentName} is not among your agents any more. Add it again on the Agents page, or switch.`
-          : `${agentName} is not installed on this computer.`
-        : state === "broken"
-          ? agent?.availability.state === "broken"
-            ? agent.availability.reason
-            : `${agentName} cannot start here.`
-          : state === "checking"
-            ? `Looking for ${agentName} on this computer…`
-            : offered.length > 1
-              ? "Switching hands the chat to the other agent with a summary of what was said."
-              : "No other agent is installed to switch to.";
+      : state === "signin"
+        ? canSignIn
+          ? `${agentName} is signed out. Sign in and the chat carries on.`
+          : `${agentName} is signed out. Sign in with its own command in a terminal, or from Agents.`
+        : state === "missing"
+          ? gone
+            ? `${agentName} is not among your agents any more. Add it again on the Agents page, or switch.`
+            : `${agentName} is not installed on this computer.`
+          : state === "broken"
+            ? agent?.availability.state === "broken"
+              ? agent.availability.reason
+              : `${agentName} cannot start here.`
+            : state === "checking"
+              ? `Looking for ${agentName} on this computer…`
+              : offered.length > 1
+                ? "Switching hands the chat to the other agent with a summary of what was said."
+                : "No other agent is installed to switch to.";
   const jump = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey || !/^[a-z]$/i.test(event.key)) return;
     const row = event.currentTarget.querySelector<HTMLButtonElement>(

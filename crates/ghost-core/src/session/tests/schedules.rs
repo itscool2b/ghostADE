@@ -278,7 +278,7 @@ impl Stage {
         let command = tokio::time::timeout(Duration::from_secs(30), waiting)
             .await
             .expect("a message in time");
-        let LoggedCommand::Prompt { turn_id, parts } = command else {
+        let LoggedCommand::Prompt { turn_id, parts, .. } = command else {
             unreachable!("asked for a prompt")
         };
         let words = parts
@@ -377,7 +377,7 @@ fn asks(request: &str) -> DriverEvent {
 async fn what_is_due_starts_a_chat_of_its_own_with_the_schedules_access() {
     let stage = stage(vec![one_job(), one_job()]).await;
     // What new chats start with is for chats somebody looks at.
-    stage.manager().set_new_chat_defaults(NewChatDefaults {
+    stage.manager().set_new_chat_defaults(NewChatDefaults {autonomy_chosen: true, speed: None, 
         autonomy: Autonomy::FullAuto,
         agent: Some("mock".into()),
         model: Some("small".into()),
@@ -1175,7 +1175,7 @@ async fn nobody_gives_a_schedule_more_than_they_have() {
         (Autonomy::Ask, Autonomy::FullAuto, Autonomy::Ask),
         (Autonomy::FullAuto, Autonomy::Ask, Autonomy::Ask),
     ] {
-        manager.set_new_chat_defaults(NewChatDefaults {
+        manager.set_new_chat_defaults(NewChatDefaults {autonomy_chosen: true, speed: None, 
             autonomy: usual,
             agent: None,
             model: None,
@@ -1263,7 +1263,7 @@ fn choice(value: &str) -> ConfigChoice {
 
 #[tokio::test]
 async fn a_model_is_the_chosen_one_or_the_run_fails() {
-    let models = Step::Emit(DriverEvent::Options(vec![ConfigOption {
+    let models = Step::Emit(DriverEvent::Options(vec![ConfigOption {note: None, unavailable: None, 
         id: "model".into(),
         name: "Model".into(),
         description: None,

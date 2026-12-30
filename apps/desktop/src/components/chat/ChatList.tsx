@@ -41,8 +41,8 @@ import { ComputersGroup, RailComputer, railComputers } from "../computers/Comput
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
-import { GoesOnMark } from "./GoesOnMark";
 import { ChatEntry } from "./ChatEntry";
+import { GoesOnMark } from "./GoesOnMark";
 import { commandKey, Keys } from "./Keys";
 import { LooseChats, LooseList } from "./LooseChats";
 
@@ -566,19 +566,18 @@ export const ChatList = steady(function ChatList({
         deletion={archived ? deletionDate(membership.get(chat.id), autoDeleteDays) : null}
         now={now}
       />
-{chat.snoozed && onWake ? (
-                                <button
-                                  type="button"
-                                  className="g-button g-button-ghost g-button-icon g-button-24 chat-row-menu chat-row-wake"
-                                  aria-label={`Bring back ${chat.title ?? "New chat"}`}
-                                  data-tip="Bring back"
-                                  data-testid="chat-row-wake"
-                                  onClick={() => onWake(chat)}
-                                >
-                                  <AlarmClockOff size={14} />
-                                </button>
-                              ) : null}
-                              
+      {chat.snoozed && onWake ? (
+        <button
+          type="button"
+          className="g-button g-button-ghost g-button-icon g-button-24 chat-row-menu chat-row-wake"
+          aria-label={`Bring back ${chat.title ?? "New chat"}`}
+          data-tip="Bring back"
+          data-testid="chat-row-wake"
+          onClick={() => onWake(chat)}
+        >
+          <AlarmClockOff size={14} />
+        </button>
+      ) : null}
     </ChatEntry>
   );
   return (

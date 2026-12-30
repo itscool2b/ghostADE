@@ -132,6 +132,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Choose a model or dictate a message here. While the agent works, Steer puts it into the running turn and nothing stops. Queue keeps it for the next turn.",
   },
   {
+    id: "speed",
+    target: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Choose how fast an agent answers",
+    body: "When a model offers faster answers, the bolt beside it changes speed. Check the cost under Speed in the model menu. New chat offers the same choices before you send.",
+  },
+  {
     id: "review-plans",
     topic: "agents",
     place: "chat",

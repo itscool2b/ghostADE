@@ -276,6 +276,7 @@ impl SessionManager {
                 let made = self.worktree_chat_apply_stopped(&plan.token).await?;
                 Ok(made.chat.chat.id)
             }
+            WorktreeChatPreview::InFolder { .. } => Err(Trouble::Failed("The project needs a separate worktree for this schedule.".into())),
             WorktreeChatPreview::NotGitRepository { .. } => Err(Trouble::Failed(
                 "Its folder is not a Git repository, so no worktree could be made there.".into(),
             )),

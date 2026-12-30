@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use ghost_protocol::{ChatStatusUpdate, GhostEvent, PromptOrigin};
+use ghost_protocol::{session::ChatStatusUpdate, GhostEvent, PromptOrigin};
 
 use super::{SessionManager, Shared, SinkGone, StatusSink, lock};
 use crate::extensions::Extensions;
@@ -44,7 +44,9 @@ impl Shared {
                 let more = matches!(
                     origin,
                     Some(
-                        PromptOrigin::Continuation | PromptOrigin::Check | PromptOrigin::PullRequest
+                        PromptOrigin::Continuation
+                            | PromptOrigin::Check
+                            | PromptOrigin::PullRequest
                     )
                 );
                 extensions.turn_began(chat_id, None, more);

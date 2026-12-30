@@ -122,11 +122,7 @@ mod tests {
                 ..Stops::default()
             }
         };
-        let said = |stops: &Stops| {
-            nothing_runs(stops)
-                .expect_err("something runs")
-                .to_string()
-        };
+        let said = |stops: &Stops| nothing_runs(stops).expect_err("something runs").to_string();
         assert_eq!(nothing_runs(&stops(&[], &[], &[])), Ok(()));
         // What an agent left running, and terminals of the person's own, save nothing.
         assert_eq!(

@@ -50,7 +50,7 @@ impl ChatActor {
             && self.queue.is_empty()
             && matches!(self.status, SessionStatus::Ready | SessionStatus::Stopped)
             && !self.normalizer.has_open_requests()
-            && !self.steering_pending
+            && !self.steering_pending()
             && !self.organizing
             && !self.quitting
             && !self.account_restart
@@ -221,7 +221,7 @@ impl ChatActor {
         let parts = vec![PromptPart::Text {
             text: prompt.clone(),
         }];
-        match self.send(prompt, parts, PromptOrigin::PullRequest) {
+        match self.send(prompt, parts, PromptOrigin::PullRequest, None) {
             Ok(ack) => {
                 self.greening.prompt = Some(ack.prompt_id);
                 tracing::info!(chat_id = %self.chat_id, "handed what the pull request needs to the agent");

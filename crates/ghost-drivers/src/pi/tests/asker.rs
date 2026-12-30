@@ -72,7 +72,7 @@ impl Harness {
     fn ask(&self, turn: &str) {
         self.tx
             .send(DriverCommand::Prompt {
-                    speed:crate::driver::PromptSpeed::Chosen,
+                speed: crate::driver::PromptSpeed::Chosen,
                 turn: TurnRef {
                     turn_id: turn.into(),
                 },

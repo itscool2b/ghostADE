@@ -27,7 +27,7 @@ use crate::chatstore::rows::hex;
 use crate::gitworkspaces::changed::{Files, Found};
 
 /// A folder may take this long to be looked through; nobody waits for it.
-const READ_WAIT: Duration = Duration::from_secs(60);
+
 /// Without Git a folder is looked through whole, up to so many entries. For a larger one nobody can
 /// say what changed.
 const MAX_ENTRIES: usize = 100_000;
@@ -193,11 +193,7 @@ impl Text {
         let text = suggest::script_text(value).unwrap_or_default();
         Text {
             sum: hex(&Sha256::digest(value.to_string())),
-            text: hide
-                .redact_text(&text)
-                .chars()
-                .take(KEPT_CHARS)
-                .collect(),
+            text: hide.redact_text(&text).chars().take(KEPT_CHARS).collect(),
         }
     }
 }
@@ -329,7 +325,10 @@ impl Gatherer<'_> {
         for entry in entries {
             let entry = entry.ok()?;
             self.left = self.left.checked_sub(1)?;
-            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().to_lowercase());
+            let (path, name) = (
+                entry.path(),
+                entry.file_name().to_string_lossy().to_lowercase(),
+            );
             let telling = TELLING.contains(&name.as_str()) && path.is_dir();
             if telling || entry.file_type().ok()?.is_dir() {
                 if telling || (whole && !MADE.contains(&name.as_str())) {
@@ -515,7 +514,7 @@ fn visible(text: &str) -> String {
 }
 
 /// What a look at the folders of a run found.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct Looked {
     pub(super) unlike: Option<Unlike>,
     /// What is written down when nothing is unlike, or the person lets it.
@@ -546,7 +545,7 @@ impl SessionManager {
             .deps()
             .rt
             .spawn_blocking(move || Known::read(&found, &spot, &hide));
-        tokio::time::timeout(READ_WAIT, read).await.ok()?.ok()?
+        tokio::time::timeout(self.shared().knobs.check_read, read).await.ok()?.ok()?
     }
 
     /// The chats whose agent is at work where the repository at `root` is, or left commands running
@@ -583,13 +582,10 @@ impl SessionManager {
         let others = {
             let at_work = self.checks_at_work(&here.root);
             let used = lock(&self.checks().used);
-            at_work
-                .iter()
-                .filter(|chat| *chat != chat_id)
-                .any(|chat| {
-                    used.get(chat)
-                        .is_none_or(|used| used.load(Ordering::Acquire))
-                })
+            at_work.iter().filter(|chat| *chat != chat_id).any(|chat| {
+                used.get(chat)
+                    .is_none_or(|used| used.load(Ordering::Acquire))
+            })
         };
         let known = match known {
             _ if early || others => None,
@@ -609,7 +605,7 @@ impl SessionManager {
 
     /// The person wrote a check down while agents work. How the folders of these stand now is how
     /// the person knows them: nobody looked as these turns began.
-    pub(super) async fn checks_added(&self) {
+    pub(in crate::session) async fn checks_added(&self) {
         for (chat, _) in self.shared().live.ends() {
             if let Ok(Some(here)) = self.checks_here(&chat).await
                 && !here.checks.is_empty()
@@ -622,13 +618,7 @@ impl SessionManager {
         }
     }
 
-    async fn checks_write_known(
-        &self,
-        here: &Here,
-        turn: &str,
-        known: Option<Known>,
-        alone: bool,
-    ) {
+    async fn checks_write_known(&self, here: &Here, turn: &str, known: Option<Known>, alone: bool) {
         let began = Command::Began {
             folder: here.key.to_string_lossy().into_owned(),
             known: known.and_then(|known| serde_json::to_string(&known).ok()),
@@ -670,10 +660,7 @@ impl SessionManager {
                 .and_then(|known| serde_json::from_str::<Known>(known).ok());
             let (parts, sure) = match (&was, &now) {
                 (Some(was), Some(now)) => {
-                    match self
-                        .checks_differ(was, now, &spot.commands, &mut sum)
-                        .await
-                    {
+                    match self.checks_differ(was, now, &spot.commands, &mut sum).await {
                         Some(parts) => (parts, true),
                         None => (Vec::new(), false),
                     }

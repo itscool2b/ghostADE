@@ -257,16 +257,14 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
-        speed: Option<PromptSpeed>,
+        sender: Option<PromptSender>,
         reply: oneshot::Sender<Result<SteeringAck, SessionError>>,
     ) {
         if let Some(error) = self.steering_refusal(
             &turn_id,
             &text,
             &parts,
-            speed
-                .clone()
-                .unwrap_or_else(|| speed::speed_by_origin(origin)),
+            if sender.is_some(){ PromptSpeed::Ordinary } else {speed::speed_by_origin(origin)},
         ) {
             let _ = reply.send(Err(error));
             return;
@@ -278,7 +276,8 @@ impl ChatActor {
             parts,
             held: false,
             created_at: now_millis(),
-            speed,
+            speed: sender.as_ref().map(|_|PromptSpeed::Ordinary),
+            sender,
             origin,
         };
         self.accept_prompt(&row.id, false);
@@ -357,7 +356,7 @@ impl ChatActor {
                 state: SteeringState::Pending,
                 detail: None,
                 // Said once, here: what comes of the message names it by its id.
-                sender,
+                sender: row.sender.clone(),
                 step: None,
             },
             Some(&turn_id),
@@ -856,7 +855,7 @@ impl ChatActor {
             .is_some_and(|held| behind.contains(held));
         let mut timing = PromptTiming::new(self.prompt_accepted.get(&row.id).copied());
         timing.driver_enqueued = Some(Instant::now());
-        let prompt = Prompt {
+        let prompt = Prompt {sender: row.sender, speed: row.speed, 
             id: row.id,
             parts: row.parts,
             text: row.text,
