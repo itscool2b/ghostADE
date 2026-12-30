@@ -100,6 +100,7 @@ impl MockScript {
                 turn_id: turn_id.to_owned(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             }),
             // Time to first token.
             MockStep::Sleep(Duration::from_millis(250)),
@@ -235,6 +236,7 @@ impl MockScript {
             turn_id: turn_id.to_owned(),
             prompt_id: None,
             origin: None,
+            sender: None,
         })];
         if thought_tokens > 0 {
             let thought_id = format!("{turn_id}-thought");
@@ -484,6 +486,7 @@ impl TurnTracker {
                         turn_id: turn.to_owned(),
                         prompt_id: None,
                         origin: None,
+                        sender: None,
                     },
                     cancelled(turn.to_owned()),
                 ]
@@ -1071,6 +1074,7 @@ mod tests {
             turn_id: turn_id.into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         }
     }
 

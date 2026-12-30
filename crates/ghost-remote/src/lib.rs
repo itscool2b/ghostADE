@@ -7,6 +7,7 @@
 //! through Apple, sealed here for the phone ([`push`]). See `docs/remote-sessions.md`.
 
 pub mod backend;
+pub mod books;
 pub mod bot;
 pub mod callback;
 pub mod command;
@@ -20,10 +21,11 @@ pub mod render;
 pub mod wire;
 
 pub use backend::{
-    Action, Backend, BackendError, BoxFuture, BranchChanges, ChatFacts, ChatOptions, Choice, Diff,
-    Frames, ImagePreview, Outcome, Picture, PictureOf, PrChecks, PrNote, PreparedImage,
-    PullRequest, Statuses, TaskChat,
+    Action, Asked, Backend, BackendError, BoxFuture, BranchChanges, ChatFacts, ChatOptions, Choice,
+    Diff, Frames, ImagePreview, LocalDay, Outcome, PersonCard, Picture, PictureOf, PrChecks,
+    PrNote, PreparedImage, PullRequest, Statuses, TaskChat,
 };
+pub use books::Books;
 pub use callback::{Callback, CallbackEvent, CallbackKind, Delivery};
 pub use host::{Config, Service};
 pub use registry::RegistryError;

@@ -214,13 +214,24 @@ fn json(command: &str) -> String {
 fn asks(ask: render::Ask) -> String {
     let (words, command) = command::beside(flat(&ask.words), ask.command);
     let mut partial = ask.partial;
-    let mut out = format!("\nIt asks a {}, request {}.", ask.kind, quoted(&ask.id, 80));
+    let (mut out, whose) = if ask.persons {
+        (
+            format!(
+                "\nA linked bot asked the person first, request {}.",
+                quoted(&ask.id, 80)
+            ),
+            "In words of that bot's (not Ghost's)",
+        )
+    } else {
+        (
+            format!("\nIt asks a {}, request {}.", ask.kind, quoted(&ask.id, 80)),
+            "In the agent's own words (not Ghost's)",
+        )
+    };
     if let Some(words) = words {
         let (start, left) = command::split(&words, 0, ASKED);
         partial |= !left.is_empty();
-        out.push_str(&format!(
-            " In the agent's own words (not Ghost's): \"{start}\"{left}"
-        ));
+        out.push_str(&format!(" {whose}: \"{start}\"{left}"));
     }
     if let Some(command) = command {
         let (start, left) = command.split(COMMAND);
@@ -261,12 +272,15 @@ pub fn text(
             let mut out = format!("{which} is waiting for an answer.");
             let asked = render::asked(items);
             let permission = !asked.is_empty();
+            let persons = permission && asked.iter().all(|ask| ask.persons);
             let more = asked.len().saturating_sub(2);
             out.extend(asked.into_iter().take(2).map(asks));
             if more > 0 {
                 out.push_str(&format!("\nIt asks {more} more; read lists them all."));
             }
-            out.push_str(if permission && !may_approve {
+            out.push_str(if persons {
+                "\nOnly the person answers that, in Ghost or on their phone. There is nothing for you to do."
+            } else if permission && !may_approve {
                 "\nThis link may not answer what an agent asks: tell your person, who answers it in Ghost or on their phone. You may decline it with the answer tool."
             } else {
                 "\nCall read with this chat for its options, then answer it with the answer tool, or ask your person first if it is theirs to decide."
@@ -666,6 +680,7 @@ mod tests {
                 turn_id: "t1".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::MessageDelta {
                 message_id: "m".into(),
@@ -707,6 +722,7 @@ mod tests {
                 turn_id: "t1".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::MessageDelta {
                 message_id: "m".into(),
@@ -727,6 +743,7 @@ mod tests {
                 turn_id: "t1".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::PermissionRequested(PermissionRequest {
                 request_id: "p1".into(),
@@ -801,6 +818,34 @@ mod tests {
 
     /// The assistant is told the command itself where the agent's title only says what it is for:
     /// word for word, as one JSON string on a line of Ghost's, which no word of it can end.
+    /// What a bot asked its person first is told of as the person's to answer, to a link that may
+    /// approve too.
+    #[test]
+    fn a_chat_that_waits_for_the_person_leaves_a_bot_nothing_to_answer() {
+        let items = items(vec![ghost_protocol::GhostEvent::PermissionRequested(
+            ghost_protocol::PermissionRequest {
+                request_id: format!("{}1", ghost_protocol::BOT_REQUEST),
+                tool_call_id: None,
+                title: "Grok Bot wants to push 2 commits".into(),
+                kind: None,
+                raw_input: None,
+                content: Vec::new(),
+                locations: Vec::new(),
+                options: Vec::new(),
+                truncated: None,
+            },
+        )]);
+        for may_approve in [true, false] {
+            let told = text(CallbackEvent::Asking, &chat(), "app", &items, may_approve);
+            assert!(
+                told.contains("A linked bot asked the person first"),
+                "{told}"
+            );
+            assert!(told.contains("Only the person answers that"), "{told}");
+            assert!(!told.contains("answer it with"), "{told}");
+        }
+    }
+
     #[test]
     fn an_asking_chat_says_the_command_it_would_run() {
         const ASKS: &str =
