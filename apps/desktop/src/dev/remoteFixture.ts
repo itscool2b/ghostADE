@@ -163,6 +163,14 @@ export function remoteFixture(): RemoteApi {
             device.id === id ? { ...device, connected: on } : device,
           ),
         }),
+      /** A paired device turns its notifications from this computer on. */
+      hears: (id: string) =>
+        publish({
+          ...status,
+          devices: status.devices.map((device) =>
+            device.id === id ? { ...device, notifications: true } : device,
+          ),
+        }),
       /** What the relay says of the plan now. */
       counts: (next: RemotePlan | null) => publish({ ...status, plan: next }),
       /** Whether the relay says it sends notifications. */
@@ -379,12 +387,10 @@ export function remoteFixture(): RemoteApi {
       calls.push(`test-notification:${id}`);
       const device = status.devices.find((item) => item.id === id);
       if (!device?.notifications)
-        throw new Error(
-          "Notifications are not on for this device here. Turn them on in Ghost for iPhone.",
-        );
+        throw new Error("Notifications are not on for this device. Turn them on there first.");
       if (!status.notifications)
         throw new Error("The relay this computer uses does not send notifications yet.");
-      // Apple takes it at once.
+      // Its push service takes it at once.
       return publish({
         ...status,
         devices: status.devices.map((item) =>

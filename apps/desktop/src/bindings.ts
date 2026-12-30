@@ -780,9 +780,10 @@ export const commands = {
 	/**  Sends the bot link `id`'s address a test message now and answers with how it went. */
 	remoteTestBotCallback: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_test_bot_callback", { id })),
 	/**
-	 *  Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
-	 *  "Send test notification" does: at most one every ten seconds, and only through a relay that
-	 *  sends notifications. The status says when Apple last took one for it.
+	 *  Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, through the
+	 *  relay and its push service, as its row's "Send test notification" does: at most one every ten
+	 *  seconds, and only through a relay that sends notifications to it. The status says when its push
+	 *  service last took one for it.
 	 */
 	remoteTestNotification: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_test_notification", { id })),
 	gitInitializePreview: (chatId: string, initialBranch: string) => typedError<GitInitializePreview, AppError>(__TAURI_INVOKE("git_initialize_preview", { chatId, initialBranch })),
@@ -5403,9 +5404,12 @@ export type RemoteDevice = {
 	kind?: RemoteDeviceKind,
 	/**  The app's version, as Ghost for iPhone gave it when it paired. A browser has none. */
 	app_version?: string | null,
-	/**  Ghost for iPhone turned notifications on: this computer knows where Apple delivers them. */
+	/**
+	 *  It turned notifications on: this computer knows where they go (to Apple for Ghost for
+	 *  iPhone, to the browser maker's push service for a browser).
+	 */
 	notifications?: boolean,
-	/**  When Apple last took a notification for it. */
+	/**  When its push service last took a notification for it. */
 	last_push?: number | null,
 };
 

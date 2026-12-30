@@ -622,11 +622,94 @@ body:has(.remote) {
   text-align: left;
 }
 
-.remote-menu p {
+/* How a row's thing stands, at its end. */
+.remote-host-end {
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--g-fg-3);
+  font-weight: var(--g-weight-regular);
+}
+
+.remote-menu > p {
   margin: 4px 4px 0;
   color: var(--g-fg-3);
   font-size: 13px;
   line-height: 18px;
+}
+
+/* ------------------------------------------------------------------------------- offers */
+
+/*
+ * What the page would do for a person, once: to stand on the home screen, over the list, and to say
+ * when an agent needs them, over the message box. A quiet card, whose way on is no filled button.
+ */
+.remote-offer {
+  display: grid;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: var(--remote-past);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
+  animation: remote-rise var(--g-dur-panel) var(--g-ease) both;
+}
+
+.remote-offer strong {
+  display: block;
+  font-size: var(--remote-text);
+  line-height: 21px;
+}
+
+.remote-offer p {
+  margin: 2px 0 0;
+  color: var(--g-fg-2);
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.remote-list > .remote-app-offer {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  margin: 4px 0 20px;
+}
+
+.remote-app-offer > img {
+  border-radius: var(--g-radius-10);
+}
+
+.remote-app-offer .remote-button {
+  margin-top: 12px;
+}
+
+/* Its sign stands in the card's corner, a finger's size and no larger to the eye. */
+.remote-app-offer > .remote-icon {
+  margin: -8px -8px 0 0;
+}
+
+.remote-question {
+  flex: none;
+  width: calc(min(100%, var(--remote-column)) - 16px);
+  margin: 0 auto;
+}
+
+/* It waits while something is typed: there is no room for both. */
+:root[data-remote-keyboard] .remote-question {
+  display: none;
+}
+
+/* What to do, one step after the other. */
+.remote-numbered {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0 0 0 20px;
+  color: var(--g-fg-1);
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.remote-numbered li::marker {
+  color: var(--g-fg-3);
 }
 
 /* ------------------------------------------------------------------------------- the chat */
@@ -1433,6 +1516,7 @@ p.remote-settled > span,
     .remote-latest,
     .remote-markdown pre,
     .remote-menu,
+    .remote-offer,
     .remote-pending,
     .remote-user
   ) {
@@ -1871,6 +1955,120 @@ p.remote-settled > span,
   padding: 0;
 }
 
+/* Rows that are switched: the whole row is the switch, as high as a finger. */
+.remote-dialog .remote-switches {
+  margin-top: 8px;
+}
+
+.remote-switches > .g-card-row {
+  min-height: 48px;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.remote-switches > label.g-card-row {
+  cursor: pointer;
+}
+
+.remote-switches > label.g-card-row:has(:disabled) {
+  cursor: default;
+}
+
+.remote-switches .g-card-name {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.remote-switches .g-card-line {
+  font-weight: var(--g-weight-regular);
+}
+
+.remote-switches + .remote-hint {
+  padding: 0 12px;
+}
+
+.remote-switches + .g-notice {
+  margin-top: 4px;
+}
+
+/* One to try, its words under the rows' names, and whether it went. */
+.remote-try {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+
+.remote-try > .g-button {
+  margin-inline-start: -8px;
+}
+
+.remote-dialog .remote-try > .remote-hint {
+  padding: 0 12px;
+}
+
+.remote-first-home {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.remote-first-home > * {
+  margin: 0;
+}
+
+/* A sheet around a form that is one elsewhere too. */
+.remote-pairing {
+  padding: 20px 20px var(--sheet-foot);
+}
+
+.remote-dialog .remote-pairing .remote-paste {
+  padding: 8px 0 0;
+}
+
+/* A pairing link, typed or pasted in: the page as an app has no address bar for it. */
+.remote-paste {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  text-align: start;
+}
+
+.remote-paste label {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: var(--g-weight-medium);
+}
+
+.remote-paste .g-input {
+  height: var(--remote-press);
+  /* 16px: a phone zooms into a field set any smaller. */
+  font-size: 16px;
+}
+
+.remote-paste .remote-button {
+  margin-top: 4px;
+}
+
+.remote-paste .remote-error {
+  color: var(--g-red);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* From an iPhone's browser to the app on its home screen: a second way, under the first. */
+.remote-for-app {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.remote-for-app p {
+  color: var(--g-fg-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
 @keyframes remote-rise {
   from {
     transform: translateY(6px);
@@ -2014,7 +2212,8 @@ p.remote-settled > span,
     max-height: calc(var(--remote-height, 100dvh) - 12px);
   }
 
-  .remote-dialog form {
+  .remote-dialog form,
+  .remote-dialog .remote-pairing {
     padding-top: 16px;
   }
 

@@ -1,0 +1,7 @@
+[
+  { "host": "fcm.googleapis.com", "of": "Google: Chrome and the browsers built on it" },
+  { "host": "jmt17.google.com", "of": "Google: Chrome Canary and Dev" },
+  { "host": "*.push.services.mozilla.com", "of": "Mozilla: Firefox" },
+  { "host": "*.push.apple.com", "of": "Apple: Safari, and web apps on the iPhone and iPad" },
+  { "host": "*.notify.windows.com", "of": "Microsoft: Edge on Windows" }
+]

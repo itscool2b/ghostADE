@@ -11,6 +11,8 @@
  *   session at once when none comes, rather than waiting out the keep-alive.
  * - A request with no answer in time means the same: the session is checked, and replaced if dead.
  * - A chat tapped while the session is starting opens as soon as it is up.
+ * - Without a network, or when the relay says nothing, the page says that the computer cannot be
+ *   reached and goes on trying (`unreachable`).
  * - Live events are folded as they arrive, and drawn at most once a frame.
  */
 
@@ -37,6 +39,7 @@ import {
   withTasks,
 } from "../../../desktop/src/lib/chat/transcript";
 import { Channel, decode, encode, importSecret, randomBytes } from "./channel";
+import { type Prefs, pressed } from "./kept";
 import { keepLook } from "./lastLook";
 import {
   type DraftValue,
@@ -152,6 +155,24 @@ export interface State {
    * this device, which does not count. Gone once the computer answers again.
    */
   readonly held?: "signed_out" | "paused" | null;
+  /** This device has no network, or nothing answers at the relay's address. The page goes on trying. */
+  readonly unreachable?: boolean;
+  /** What this computer offers a browser for its notifications (push.ts), as it last said. */
+  readonly push?: PushOffer | null;
+}
+
+export interface PushOffer {
+  /** The relay's public key, which the browser's push service is told to listen to. */
+  readonly key: string;
+  /** Whether the computer has an address of this browser now. */
+  readonly on: boolean;
+}
+
+/** Where a browser takes notifications, and what they are sealed for. */
+export interface PushAddress {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
 }
 
 /** A request the computer refused, in its own words. */
@@ -185,6 +206,8 @@ const REQUEST_MS = 15_000;
  */
 const ACT_MS = 30_000;
 const SLOW_REQUEST_MS = 45_000;
+/** How long the relay may say nothing before the page says that it cannot reach the computer. */
+const SILENCE_MS = 8_000;
 
 /**
  * A look as the computer sent it: light, dark, or as the system is. A theme beside it is one of an
@@ -195,6 +218,15 @@ export function lookOf(value: unknown): Look | null {
   const { appearance } = value as { appearance?: unknown };
   if (appearance !== "system" && appearance !== "light" && appearance !== "dark") return null;
   return { appearance };
+}
+
+/** What the computer said about notifications. An older one says nothing, and offers none. */
+function offerOf(value: unknown): PushOffer | null {
+  if (value === null || typeof value !== "object") return null;
+  const { key, on } = value as { key?: unknown; on?: unknown };
+  // An uncompressed point of the curve P-256, as a browser takes it.
+  if (typeof key !== "string" || !decode(key, 65)) return null;
+  return { key, on: on === true };
 }
 
 /** This browser in a few words, as the computer's Settings will list it. */
@@ -277,6 +309,9 @@ export class RemoteClient {
   #retry: ReturnType<typeof setTimeout> | null = null;
   #ping: ReturnType<typeof setInterval> | null = null;
   #pong: ReturnType<typeof setTimeout> | null = null;
+  #silence: ReturnType<typeof setTimeout> | null = null;
+  /** How many connections in a row ended without a word from the relay. */
+  #unheard = 0;
   #stopped = false;
   /** The open chat's every entry, oldest first: an earlier page rebuilds the transcript. */
   #entries: Entry[] = [];
@@ -296,6 +331,7 @@ export class RemoteClient {
   /** The computer this page was with when a pairing link took over, to go back to if it fails. */
   #back: string | null = null;
   #unwatch: (() => void) | null = null;
+  readonly #onForgotten = new Set<(hostId: string, told: boolean) => void>();
 
   /** `origin` is the relay's WebSocket origin, the page's own unless a test says otherwise. */
   constructor(origin: string) {
@@ -317,21 +353,33 @@ export class RemoteClient {
   }
 
   /**
-   * Loads what is paired and connects: with the pairing link in `fragment` when there is one,
-   * else to the computer paired most recently.
+   * Loads what is paired and connects: with the pairing link in `fragment` when there is one, else
+   * to the computer whose notification was pressed and to its chat, else to the one paired most
+   * recently.
    */
   async start(fragment: string): Promise<void> {
     this.#watch();
     if (fragment.replace(/^#/, "") !== "") return this.pair(fragment);
     const selection = ++this.#selection;
-    const hosts = await loadHosts();
+    const [hosts, next] = await Promise.all([loadHosts(), pressed()]);
     if (selection !== this.#selection || this.#stopped) return;
-    this.#set({ hosts, look: lookOf(hosts[0]?.look) });
-    if (hosts[0]) {
-      this.use(hosts[0].hostId);
-    } else {
+    const first = hosts.find((entry) => entry.hostId === next?.computer) ?? hosts[0];
+    this.#set({ hosts, look: lookOf(first?.look) });
+    if (!first) {
       this.#set({ phase: { name: "empty" } });
+      return;
     }
+    this.use(first.hostId);
+    if (next) this.show(next.computer, next.chat);
+  }
+
+  /** Shows what a pressed notification was about: its computer, and its chat when it had one. */
+  show(hostId: string, chatId?: string) {
+    if (this.#state.host?.id !== hostId) this.use(hostId);
+    // One that is not paired any more has nothing to show.
+    if (!chatId || this.#state.host?.id !== hostId) return;
+    if (this.#state.chat?.id !== chatId && this.#state.opening !== chatId)
+      void this.#reopen(chatId);
   }
 
   /**
@@ -365,6 +413,8 @@ export class RemoteClient {
       chat: null,
       opening: null,
       features: [],
+      push: null,
+      unreachable: false,
       look: lookOf(hosts.find((entry) => entry.hostId === pairing?.hostId)?.look),
     });
     this.#back = back;
@@ -407,6 +457,8 @@ export class RemoteClient {
       opening: null,
       look: lookOf(host.look),
       features: [],
+      push: null,
+      unreachable: false,
       closed: null,
       held: null,
       phase: { name: "connecting" },
@@ -480,7 +532,8 @@ export class RemoteClient {
     if (this.#retry !== null) clearTimeout(this.#retry);
     if (this.#ping !== null) clearInterval(this.#ping);
     if (this.#pong !== null) clearTimeout(this.#pong);
-    this.#retry = this.#ping = this.#pong = null;
+    if (this.#silence !== null) clearTimeout(this.#silence);
+    this.#retry = this.#ping = this.#pong = this.#silence = null;
     const socket = this.#socket;
     this.#socket = null;
     if (socket) {
@@ -523,11 +576,16 @@ export class RemoteClient {
     this.#close();
     if (this.#state.phase.name !== "away") this.#set({ phase: { name: "connecting" } });
     const hostId = credential.kind === "pair" ? credential.hostId : credential.host.hostId;
+    if (navigator.onLine === false) this.#set({ unreachable: true });
     const socket = new WebSocket(`${this.#origin}/api/remote/v1/client/${hostId}`);
     this.#socket = socket;
     this.#expectHello(socket);
+    this.#silence = setTimeout(() => this.#set({ unreachable: true }), SILENCE_MS);
+    let heard = false;
     socket.onmessage = (event) => {
       if (typeof event.data !== "string" || socket !== this.#socket) return;
+      heard = true;
+      this.#heard();
       const text = event.data;
       this.#inbox = this.#inbox.then(() => this.#received(socket, text)).catch(() => {});
     };
@@ -537,6 +595,8 @@ export class RemoteClient {
       this.#sessionOver("The connection closed.");
       if (this.#state.phase.name === "ended" || this.#stopped) return;
       if (this.#state.phase.name === "ready") this.#set({ phase: { name: "connecting" } });
+      // Once can be a network that changed under it; twice in a row nobody is there.
+      if (!heard && ++this.#unheard > 1) this.#set({ unreachable: true });
       // At once, then 1, 2, 4, 8, then every 15 seconds.
       const wait =
         this.#retries === 0 ? 0 : Math.min(15_000, 1000 * 2 ** Math.min(this.#retries - 1, 4));
@@ -548,6 +608,14 @@ export class RemoteClient {
       socket.send("ping");
       this.#pong ??= setTimeout(() => socket.close(), PONG_MS);
     }, PING_MS);
+  }
+
+  /** The relay said something: it is there, whatever it said. */
+  #heard() {
+    this.#unheard = 0;
+    if (this.#silence !== null) clearTimeout(this.#silence);
+    this.#silence = null;
+    if (this.#state.unreachable) this.#set({ unreachable: false });
   }
 
   async #received(socket: WebSocket, text: string) {
@@ -737,10 +805,12 @@ export class RemoteClient {
         this.#handshake = null;
         const channel = this.#channel;
         const look = lookOf(message.look);
+        const features = Array.isArray(message.features)
+          ? message.features.filter((name): name is string => typeof name === "string")
+          : [];
         this.#set({
-          features: Array.isArray(message.features)
-            ? message.features.filter((name): name is string => typeof name === "string")
-            : [],
+          features,
+          push: features.includes("web_push_v1") ? offerOf(message.web_push) : null,
           ...(look ? { look } : {}),
         });
         void this.#begin(String(message.host_name ?? ""), look).catch((error: unknown) => {
@@ -766,6 +836,17 @@ export class RemoteClient {
         if (open && open.id === message.chat_id) void this.#reopen(open.id);
         break;
       }
+      case "looking":
+        // Whoever sees the chat needs no notification of it: the computer asks before it sends one.
+        if (
+          document.visibilityState === "visible" &&
+          this.#state.chat?.id === message.chat_id &&
+          typeof message.ask === "number"
+        )
+          void this.#request({ op: "looking", chat_id: message.chat_id, ask: message.ask }).catch(
+            () => {},
+          );
+        break;
       case "reset":
         this.#forgetChat();
         this.#set({ chat: null, opening: null });
@@ -1330,10 +1411,48 @@ export class RemoteClient {
       await this.follow(switched.chat_id);
   }
 
+  /** Turns notifications to this browser on at the computer, or changes what it hears of. */
+  async registerPush(to: PushAddress, prefs: Prefs): Promise<void> {
+    this.#offers("web_push_v1");
+    await this.#request({ op: "web_push_register", to, prefs }, ACT_MS);
+  }
+
+  async unregisterPush(): Promise<void> {
+    this.#offers("web_push_v1");
+    await this.#request({ op: "web_push_unregister" }, ACT_MS);
+  }
+
+  /** Asks for a notification now, to see that they arrive. */
+  async testPush(): Promise<void> {
+    this.#offers("web_push_v1");
+    await this.#request({ op: "web_push_test" }, ACT_MS);
+  }
+
+  /** The person has seen the chat a notification was about: the computer need not take it back. */
+  looked(chatId: string) {
+    if (this.#ready && this.#state.features.includes("web_push_v1"))
+      void this.#request({ op: "looking", chat_id: chatId }).catch(() => {});
+  }
+
+  #offers(feature: string) {
+    if (!this.#ready || !this.#state.features.includes(feature))
+      throw new Error("The computer is not reachable right now.");
+  }
+
+  /**
+   * Calls `listener` when a computer's key was deleted here, and says whether the computer itself
+   * was told that this browser is gone.
+   */
+  onForgotten(listener: (hostId: string, told: boolean) => void): () => void {
+    this.#onForgotten.add(listener);
+    return () => this.#onForgotten.delete(listener);
+  }
+
   /** Deletes a computer's key from this browser, without asking the computer anything. */
-  async discard(hostId: string): Promise<void> {
+  async discard(hostId: string, told = false): Promise<void> {
     const selection = this.#selection;
     await deleteHost(hostId);
+    for (const listener of this.#onForgotten) listener(hostId, told);
     if (selection !== this.#selection) return;
     const hosts = this.#state.hosts.filter((entry) => entry.hostId !== hostId);
     this.#afterRemoval(hosts);
@@ -1346,9 +1465,12 @@ export class RemoteClient {
     const host = credential.host;
     const selection = this.#selection;
     // Best effort there; here the key goes whatever the computer says.
-    await this.#request({ op: "forget" }, PROBE_MS).catch(() => {});
+    const told = await this.#request({ op: "forget" }, PROBE_MS).then(
+      () => true,
+      () => false,
+    );
     if (selection !== this.#selection) return;
-    await this.discard(host.hostId);
+    await this.discard(host.hostId, told);
   }
 
   #afterRemoval(hosts: readonly SavedHost[]) {
@@ -1361,6 +1483,7 @@ export class RemoteClient {
       this.#set({
         phase: { name: "empty" },
         features: [],
+        push: null,
         look: null,
         deviceId: undefined,
         closed: null,

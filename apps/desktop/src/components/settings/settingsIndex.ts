@@ -344,7 +344,8 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     page: "remote",
     title: "Devices",
-    words: "paired phone browser remove unpair remote switch saved Claude accounts permissions",
+    words:
+      "paired phone browser remove unpair remote switch saved Claude accounts permissions test notifications",
   },
   { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
   { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },

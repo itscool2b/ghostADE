@@ -4,7 +4,8 @@
 //! with a link, then every message between it and the desktop is sealed end to end
 //! ([`crypto`]); the relay forwards what it cannot read. A bot speaks MCP to the relay, which
 //! turns each tool call into one request here ([`bot`]). Ghost for iPhone is told what needs it
-//! through Apple, sealed here for the phone ([`push`]). See `docs/remote-sessions.md`.
+//! through Apple, and a browser through its maker's push service, each sealed here for the one it
+//! is for ([`push`], [`webpush`]). See `docs/remote-sessions.md`.
 
 pub mod backend;
 pub mod bot;
@@ -17,6 +18,7 @@ pub mod push;
 pub mod registry;
 pub mod relay;
 pub mod render;
+pub mod webpush;
 pub mod wire;
 
 pub use backend::{

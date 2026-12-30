@@ -20,6 +20,7 @@ import { counted } from "../app/counted.ts";
 import { directoryId, GROUPS } from "../app/feature-catalog.ts";
 import { FEATURE_NAMES } from "../app/feature-names.ts";
 import { CHAPTERS } from "../app/home/film-story.ts";
+import { FORMER_HOSTS, onApple } from "../app/remote/home.ts";
 import { FREE_FOR_NOW } from "../app/remote-access.ts";
 
 const root = new URL("../build/client/", import.meta.url);
@@ -71,7 +72,8 @@ test("only this repository's current and earlier release URLs go through the cou
  * `__changelog-….js`.
  */
 test("every built file is one the website Worker accepts", async () => {
-  const served = /\.(?:js|css|json|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$/;
+  const served =
+    /\.(?:js|css|json|webmanifest|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$/;
   const folder = fileURLToPath(root);
   const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())
@@ -985,6 +987,72 @@ test("the remote page is a tool of its own, never cached, framed or indexed", as
     connect,
     "'self' wss://onghost.dev wss://preview.onghost.dev wss://o7.codes wss://auracode.si",
   );
+  // Its worker and what it is as an app are this site's own files.
+  assert.match(headers, /; worker-src 'self'; manifest-src 'self'; /);
+});
+
+test("the remote page is an app of its own, in the look of the computer it is with", async () => {
+  const head = await pageHead("remote");
+  assert.deepEqual(head.match(/<link rel="manifest"[^>]*>/g), [
+    '<link rel="manifest" href="/remote.webmanifest"/>',
+  ]);
+  assert.match(head, /<meta name="apple-mobile-web-app-title" content="Ghost"\/>/);
+  for (const path of allPages.filter((path) => path !== "remote"))
+    assert.deepEqual(
+      (await pageHead(path)).match(/<link rel="manifest"[^>]*>/g),
+      ['<link rel="manifest" href="/manifest.json"/>'],
+      path,
+    );
+  const read = async (name) => JSON.parse(await readFile(new URL(name, root), "utf8"));
+  const { icons } = await read("manifest.json");
+  const tokens = await readFile(
+    new URL("../../../packages/ui/src/graphite/tokens.css", import.meta.url),
+    "utf8",
+  );
+  const { light, dark } = baseTokens(tokens);
+  for (const [name, { window }] of [
+    ["remote.webmanifest", light],
+    ["remote-dark.webmanifest", dark],
+  ]) {
+    const { description, ...manifest } = await read(name);
+    assert.ok(description, name);
+    // One app, whichever of the two a browser reads: they differ in the ground it opens on.
+    assert.deepEqual(
+      manifest,
+      {
+        id: "/remote",
+        name: "Ghost",
+        short_name: "Ghost",
+        lang: "en",
+        start_url: "/remote",
+        scope: "/remote",
+        display: "standalone",
+        background_color: window,
+        theme_color: window,
+        icons,
+      },
+      name,
+    );
+  }
+  // Beside a notification Android draws one colour through what is opaque.
+  const { width, height, rgba } = pixels(await readFile(new URL("remote-badge.png", root)));
+  assert.deepEqual([width, height], [96, 96]);
+  const drawn = Array.from({ length: width * height }, (_, at) => rgba[at * 4 + 3]);
+  assert.ok(drawn.some((alpha) => alpha === 255) && drawn[0] === 0, "the ghost on nothing");
+});
+
+test("the remote page's own words for where it was, and for an iPhone, are the right ones", async () => {
+  // At an address the site had before, the page still answers for a while, and no worker of its own
+  // may stay there after it is gone (apps/web-worker/src/lib.rs).
+  const worker = await readFile(new URL("../../web-worker/src/lib.rs", import.meta.url), "utf8");
+  const former = /const FORMER_HOSTS: &\[&str\] = &\[([^\]]*)\]/.exec(worker)?.[1];
+  assert.deepEqual(FORMER_HOSTS, former?.match(/[\w.]+/g));
+  const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15";
+  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15";
+  assert.equal(onApple({ userAgent: iphone, maxTouchPoints: 5 }), true);
+  assert.equal(onApple({ userAgent: mac, maxTouchPoints: 5 }), true, "an iPad says it is a Mac");
+  assert.equal(onApple({ userAgent: mac, maxTouchPoints: 0 }), false);
+  assert.equal(onApple({ userAgent: "Mozilla/5.0 (Linux; Android 16)", maxTouchPoints: 5 }), false);
 });
 
 test("a page that is not there says so, on the site's own page", async () => {

@@ -32,7 +32,7 @@ describe("a bot link's call-back, as its row says it", () => {
   });
 });
 
-describe("Ghost for iPhone, as its row says it", () => {
+describe("a device, as its row says it", () => {
   const now = 1_000_000_000;
   it("names the app and its version, and nothing for a browser", () => {
     expect(deviceApp({ kind: "ios", app_version: "1.0" })).toBe(" · Ghost for iPhone 1.0");
@@ -51,7 +51,15 @@ describe("Ghost for iPhone, as its row says it", () => {
     ).toBe(" · Notifications on · Last notification 3 min ago");
     // A copy of the service from before notifications says nothing of them: off.
     expect(deviceNotifications({ kind: "ios" }, now)).toBe(" · Notifications off");
-    expect(deviceNotifications({ kind: "browser", notifications: true }, now)).toBe("");
+  });
+  it("says of a browser only that it does", () => {
+    const browser = { kind: "browser", notifications: true, last_push: now - 3 * 60_000 } as const;
+    expect(deviceNotifications(browser, now)).toBe(
+      " · Notifications on · Last notification 3 min ago",
+    );
+    // Not every browser can: one without them has nothing off.
+    expect(deviceNotifications({ kind: "browser", notifications: false }, now)).toBe("");
+    expect(deviceNotifications({ kind: "browser" }, now)).toBe("");
   });
 });
 

@@ -1,10 +1,12 @@
 # The remote-sessions relay: one Durable Object per desktop, holding its sockets. It stores the
 # hash of a desktop's key, the hashes of its bot tokens and when its recent notifications went
-# out; no D1, R2 or KV. One more Durable Object, Apns, signs notifications for Apple and keeps the
-# token it signs with.
-# Its one secret is Apple's push key, APNS_KEY, which is not in this file: the owner sets it with
-# `wrangler secret put APNS_KEY --env <env>`, and APNS_KEY_ID and APNS_TEAM_ID below. Push is off
-# while any of the three is empty.
+# out; no D1, R2 or KV. One more Durable Object class, Apns, signs notifications for Apple and for
+# the browsers' push services, and keeps the tokens it signs with.
+# Its secrets are not in this file. APNS_KEY is Apple's push key: the owner sets it with
+# `wrangler secret put APNS_KEY --env <env>`, and APNS_KEY_ID and APNS_TEAM_ID below. Push to
+# phones is off while any of the three is empty. VAPID_KEY is the site's own key for browsers'
+# notifications (src/webpush.ts); README.md says how to make and set it. Push to browsers is off
+# without it.
 # Plans (src/plan.ts): one more Durable Object, Account, keeps which computers of each Ghost account
 # are served. It is off until PLAN_KEYS is set, with `wrangler secret put PLAN_KEYS --env <env>`
 # (the website's public signing keys: nothing secret, but kept out of this file so a key can be
