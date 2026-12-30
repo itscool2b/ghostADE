@@ -148,8 +148,8 @@ export interface State {
   readonly closed?: string | null;
   /**
    * Why the relay ended this browser's socket, when it said (`n` before `x`): the computer is
-   * not signed in to its Ghost account, or this device is over the account's plan. Gone once the
-   * computer answers again.
+   * not signed in to its Ghost account, or it holds no place in the account's plan. Never about
+   * this device, which does not count. Gone once the computer answers again.
    */
   readonly held?: "signed_out" | "paused" | null;
 }

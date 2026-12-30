@@ -263,7 +263,7 @@ export async function placesTaken(page, base) {
     ]);
   });
   const [[free, two, one], [plus, all, other]] = drawn;
-  assert.deepEqual([free, two, plus, all], ["free", 2, "plus", 25], "a ghost for each connection");
+  assert.deepEqual([free, two, plus, all], ["free", 2, "plus", 25], "a ghost for each computer");
   assert.equal(one, other, "the two cards are one height");
 }
 
