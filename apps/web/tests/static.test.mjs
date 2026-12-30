@@ -76,7 +76,8 @@ test("only this repository's current and earlier release URLs go through the cou
  */
 test("every built file is one the website Worker accepts", async () => {
   const served =
-    /\.(?:js|css|json|webmanifest|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$/;
+    /\.(?:js|css|json|webmanifest|txt|md|xml|svg|png|jpe?g|webp|ico|woff2?)$|(?:^|\/)index\.html$|^install\.sh$/;
+  assert.doesNotMatch("other/install.sh", served);
   const folder = fileURLToPath(root);
   const files = (await readdir(folder, { recursive: true, withFileTypes: true }))
     .filter((entry) => entry.isFile())

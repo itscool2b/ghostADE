@@ -202,6 +202,8 @@ async fn a_bots_task_goes_to_one_only_where_there_is_no_project() {
         assert_eq!(answer["error"], false, "{answer}");
         answer["text"].as_str().expect("text").to_owned()
     };
+    // A real task creation registers the chat before its scoped answer is released.
+    rig.app.keeps.store(true, Ordering::Relaxed);
     // The one that went on last is without a folder.
     list(&rig, "c7");
     let task = json!({ "goal": "Compare the two logs" });
