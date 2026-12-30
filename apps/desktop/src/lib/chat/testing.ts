@@ -641,12 +641,14 @@ export class FakeTransport implements Transport {
   }[] = [];
   handlers: Partial<Transport>;
   /** Added agent accounts; absent unless a test gives some. */
+  readonly side?: Transport["side"];
   accounts?: AgentAccountsApi;
   /** An agent's update in the terminal sheet; absent unless a test gives one. */
   updateTerminal?: TerminalTransport;
 
   constructor(handlers: Partial<Transport> = {}) {
     this.handlers = handlers;
+    this.side = handlers.side;
     this.accounts = handlers.accounts;
     this.updateTerminal = handlers.updateTerminal;
   }

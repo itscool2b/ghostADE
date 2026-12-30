@@ -228,6 +228,14 @@ export const SURFACES = [
     },
     tall: true,
   },
+  {
+    name: "side-chat",
+    query: "preview=settled&agents=lineup",
+    steps: async (page) => {
+      await page.getByTestId("chat-side").click();
+      await page.getByTestId("side-input").waitFor();
+    },
+  },
   { name: "menu-chat", query: "preview=settled", steps: picker("Chat details and controls") },
   { name: "menu-add", query: "preview=settled", steps: picker("Add to message") },
   { name: "menu-access", query: "preview=settled", steps: picker("Access level") },

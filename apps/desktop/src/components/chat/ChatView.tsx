@@ -84,6 +84,7 @@ import { QueueList } from "./QueueList";
 import { RecreateWorktreeDialog } from "./RecreateWorktreeDialog";
 import { RequestDock } from "./RequestDock";
 import { RolePicker } from "./RolePicker";
+import { SideChatPanel, type SideDrafts } from "./SideChatPanel";
 import { PendingHandoffBanner, SwitchAgentDialog } from "./SwitchAgent";
 import { TaskPanel } from "./TaskPanel";
 import { TerminalChat } from "./TerminalChat";
@@ -228,6 +229,8 @@ export const ChatView = steady(function ChatView({
     () => false,
   );
   const view = useRef<HTMLDivElement>(null);
+  const [sideOpen, setSideOpen] = useState(false);
+  const [sideDrafts] = useState<SideDrafts>(() => ({ drafts: new Map() }));
   const [changesOpen, setChangesOpen] = useState(false);
   // The browser beside the chat (the Browser plugin): open or not, its width and Full view, per
   // chat on this device. It shares the side with Changes and the task panel.
@@ -262,8 +265,9 @@ export const ChatView = steady(function ChatView({
   // person swaps for another pane stays closed for that stretch of the agent's work, while one
   // that only made way for Changes or a task comes back when they close.
   const clearSide = useCallback(
-    (keep: "browser" | "device" | "game" | "changes" | "task") => {
+    (keep: "browser" | "device" | "game" | "changes" | "task" | "side") => {
       const swapped = keep === "browser" || keep === "device" || keep === "game";
+      if (keep !== "side") setSideOpen(false);
       if (keep !== "changes") setChangesOpen(false);
       if (keep !== "task") setOpenTaskId(null);
       if (keep !== "browser" && browserPanels.of(chatId).open) {
@@ -280,6 +284,11 @@ export const ChatView = steady(function ChatView({
     },
     [chatId, mobileStore, gameStore],
   );
+  const toggleSide = useCallback(() => {
+    if (sideOpen) requestAnimationFrame(() => focusTyping());
+    else clearSide("side");
+    setSideOpen((open) => !open);
+  }, [clearSide, sideOpen]);
   const setBrowserOpen = useCallback(
     (open: boolean) => {
       browserPanels.set(chatId, { open });
@@ -383,6 +392,7 @@ export const ChatView = steady(function ChatView({
   }, [store, storage]);
 
   // The browser's toggle as it is this render, for the shortcut (null while it is not offered).
+  const sideToggle = useRef<(() => void) | null>(null);
   const browserToggle = useRef<(() => void) | null>(null);
   const deviceToggle = useRef<(() => void) | null>(null);
   const gameToggle = useRef<(() => void) | null>(null);
@@ -399,6 +409,19 @@ export const ChatView = steady(function ChatView({
       ) {
         event.preventDefault();
         setFindRequest((count) => count + 1);
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "s" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      ) {
+        if (!sideToggle.current) return;
+        event.preventDefault();
+        sideToggle.current();
         return;
       }
       if (
@@ -533,6 +556,8 @@ export const ChatView = steady(function ChatView({
   }, [rehearsing]);
   const rehearsed = rehearsing && terminalShown;
   // Chat view only (owner, 9 November 2026: not in Terminal), while the plugin is on.
+  const sideUsable = !!transport.side && interfaceView === "chat" && state.chat !== null;
+  sideToggle.current = sideUsable ? toggleSide : null;
   const browserUsable =
     browserStore?.usable() === true && interfaceView === "chat" && state.chat !== null;
   const browserOpen = browserUsable && placement.open;
@@ -554,19 +579,22 @@ export const ChatView = steady(function ChatView({
   const gameOffered = gameUsable && (gameOpen || gameStore?.offered(chatId) === true);
   gameToggle.current = gameUsable ? () => setGameOpen(!gamePanels.open(chatId)) : null;
   // The one pane the side holds, as it is drawn below.
-  const pane = gameOpen
-    ? "game"
-    : deviceOpen
-      ? "device"
-      : browserOpen
-        ? placement.full
-          ? "whole browser"
-          : "browser"
-        : changesOpen && transport.changes
-          ? "changes"
-          : openTaskItem && !openTaskItem.placeholder
-            ? "task"
-            : "none";
+  const pane =
+    sideUsable && sideOpen
+      ? "side"
+      : gameOpen
+        ? "game"
+        : deviceOpen
+          ? "device"
+          : browserOpen
+            ? placement.full
+              ? "whole browser"
+              : "browser"
+            : changesOpen && transport.changes
+              ? "changes"
+              : openTaskItem && !openTaskItem.placeholder
+                ? "task"
+                : "none";
   // What the chat's folder holds is looked at when the chat is shown and after each of its turns:
   // a game the agent has just made gets its button without anything being reopened.
   const lookAgain = `${chatId}:${status === "running" ? "busy" : "idle"}`;
@@ -577,13 +605,13 @@ export const ChatView = steady(function ChatView({
   // An agent that opens a page shows it, unless Changes, a task, the device or the game holds
   // the side.
   const sideTaken = useRef(false);
-  sideTaken.current = changesOpen || openTaskId !== null || deviceOpen || gameOpen;
+  sideTaken.current = sideOpen || changesOpen || openTaskId !== null || deviceOpen || gameOpen;
   // An agent that calls on the chat's device opens its pane, before it even has a device (owner,
   // 24 November 2026: "the agent should be able to open the phone and start working"). The pane
   // takes the side from the browser, but never from Changes or a task the person has open: then
   // the phone button says the agent is on the device, and the pane opens when they close.
   const summoned = deviceUsable && mobileStore?.summoned(chatId) === true;
-  const sideHeld = changesOpen || openTaskId !== null;
+  const sideHeld = sideOpen || changesOpen || openTaskId !== null;
   const [deviceSummoned, setDeviceSummoned] = useState(false);
   useEffect(() => {
     if (!summoned || !mobileStore) return;
@@ -863,6 +891,16 @@ export const ChatView = steady(function ChatView({
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...(sideUsable
+        ? [
+            {
+              id: "chat-side",
+              title: sideOpen ? "Hide side chat" : "Side chat",
+              detail: "Ask about this chat without changing anything",
+              run: toggleSide,
+            },
+          ]
+        : []),
       ...(transport.changes
         ? [
             {
@@ -974,6 +1012,9 @@ export const ChatView = steady(function ChatView({
     onCommands,
     transport,
     changesOpen,
+    sideOpen,
+    sideUsable,
+    toggleSide,
     live,
     resumable,
     store,
@@ -1663,6 +1704,7 @@ export const ChatView = steady(function ChatView({
             onDebug={() => setDialog("debug")}
             changesOpen={changesOpen}
             onChanges={transport.changes ? () => setChangesOpen((open) => !open) : undefined}
+            side={sideUsable ? { open: sideOpen, onToggle: toggleSide } : undefined}
             browser={
               browserUsable
                 ? { open: browserOpen, onToggle: () => setBrowserOpen(!browserOpen) }
@@ -2162,7 +2204,27 @@ export const ChatView = steady(function ChatView({
                 />
               ) : null}
             </div>
-            {gameOpen && gameStore ? (
+            {sideOpen && sideUsable && transport.side ? (
+              <SideChatPanel
+                key={chatId}
+                api={transport.side}
+                about={chatId}
+                drafts={sideDrafts}
+                agents={agents}
+                narrow={!wide}
+                active={active}
+                dictationApi={transport.composer?.dictation}
+                onClose={toggleSide}
+                onAdd={(quote) => {
+                  const composer = canvasBridge.composer;
+                  if (!composer) return false;
+                  composer.putText(quote, null);
+                  composer.announce();
+                  if (!wide) toggleSide();
+                  return true;
+                }}
+              />
+            ) : gameOpen && gameStore ? (
               <GamePanel
                 key={chatId}
                 chatId={chatId}

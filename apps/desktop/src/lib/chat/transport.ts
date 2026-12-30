@@ -74,6 +74,7 @@ import {
 import { type MobileStore, mobileStore } from "../mobile";
 import { type ProjectToolsApi, projectToolsApi } from "../projectTools";
 import { type SearchTransport, searchApi } from "../search";
+import { type SideApi, sideApi } from "../sideChats";
 import { type TerminalTransport, updateTerminalTransport } from "../terminal";
 import { type WorktreeRunApi, worktreeRunApi } from "../worktreeRun";
 import { type WorktreeSetupApi, worktreeSetupApi } from "../worktreeSetup";
@@ -103,6 +104,7 @@ export interface Transport {
   /** Run in a worktree chat: the folder setup's Run command, with the worktree's ports. */
   readonly run?: WorktreeRunApi;
   /** The browser beside the chat (the Browser plugin). Absent: no browser is offered. */
+  readonly side?: SideApi;
   readonly browser?: BrowserStore;
   /** The device beside the chat (the Mobile plugin). Absent: no device is offered. */
   readonly mobile?: MobileStore;
@@ -189,6 +191,7 @@ export interface Transport {
 
 /** The shell, through the typed command wrappers. */
 export const tauriTransport: Transport = {
+  side: sideApi,
   browser: browserStore,
   mobile: mobileStore,
   game: gameStore,

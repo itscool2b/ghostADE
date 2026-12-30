@@ -5,6 +5,7 @@ import {
   Gamepad2,
   Globe,
   MessageSquare,
+  MessagesSquare,
   Play,
   Smartphone,
   Square,
@@ -77,6 +78,7 @@ function ChatHeader({
   changesOpen = false,
   run,
   view,
+  side,
   browser,
   device,
   game,
@@ -144,6 +146,7 @@ function ChatHeader({
    * header's opener for it, where the panel button was (owner, 9 November 2026).
    */
   readonly browser?: { readonly open: boolean; readonly onToggle: () => void };
+  readonly side?: { readonly open: boolean; readonly onToggle: () => void };
   /** Opens the Game pane from the More menu, in chats that have no game yet. */
   readonly onGame?: () => void;
   /** The game beside the chat (the Game plugin), in Chat view, in chats that have a game. */
@@ -315,6 +318,24 @@ function ChatHeader({
               );
             })}
           </fieldset>
+        ) : null}
+        {side ? (
+          <button
+            type="button"
+            className="g-button g-button-ghost g-button-icon g-button-28 chat-browser-toggle"
+            aria-label="Side chat"
+            title={`Side chat (${commandKey()} Shift S)`}
+            aria-keyshortcuts="Control+Shift+S Meta+Shift+S"
+            aria-expanded={side.open}
+            data-testid="chat-side"
+            data-tour="side-chat"
+            onClick={(event) => {
+              event.currentTarget.focus();
+              side.onToggle();
+            }}
+          >
+            <MessagesSquare size={16} />
+          </button>
         ) : null}
         {browser ? (
           <button

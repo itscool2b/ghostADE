@@ -604,6 +604,27 @@ const attachments: Scene = {
 
 export const TOOLS: Readonly<Record<string, Scene>> = {
   "chat-view": chatView,
+  "side-chat": {
+    moments: [
+      { name: "asked", ms: 1300, hand: null },
+      { name: "answered", ms: 2600, hand: null },
+    ],
+    still: "answered",
+    draw: ({ since }) => (
+      <Sheet at={[16, 10, 328, 190]}>
+        <span className="scene-head">
+          <strong>Side chat</strong>
+          <Lock size={14} />
+        </span>
+        <span className="scene-talk">
+          <span className="scene-mine">
+            <Said>Why change the search?</Said>
+          </span>
+          {since("answered") ? <span>It missed names written in lowercase.</span> : null}
+        </span>
+      </Sheet>
+    ),
+  },
   browser,
   "browser-divider": browserDivider,
   device,

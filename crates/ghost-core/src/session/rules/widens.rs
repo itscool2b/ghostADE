@@ -201,7 +201,7 @@ fn says(text: &str, phrase: &str) -> bool {
             let alone = !spaced
                 || (whole(clause[..at].chars().next_back())
                     && whole(clause[at + phrase.len()..].chars().next()));
-            alone && nos(&words(&clause[..at])) % 2 == 0
+            alone && nos(&words(&clause[..at])).is_multiple_of(2)
         })
     })
 }

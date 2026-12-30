@@ -404,7 +404,8 @@ try {
         "nothing-new": "Nothing new to look at",
       })) {
         await open("new");
-        await press.press("Enter");
+        await press.and(page.locator(":enabled")).press("Enter");
+        await button("Stop").waitFor();
         await ends(scenario);
         await says(words);
         await button("Look again").waitFor();
@@ -414,6 +415,7 @@ try {
       await audit("nothing-new");
       await open("new");
       await press.click();
+      await button("Stop").waitFor();
       await ends("failed");
       const failed = section.getByRole("alert").filter({ hasText: "nothing was taken from it" });
       await failed.waitFor();

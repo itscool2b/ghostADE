@@ -142,6 +142,16 @@ export function useComposerContext(
         const target = dropTarget.current;
         if (!target || !target.getClientRects().length || document.querySelector("dialog[open]"))
           return;
+        // Native drops reach the whole window. A file over a private question belongs to neither draft.
+        const scale = window.devicePixelRatio || 1;
+        const under = document.elementFromPoint(
+          payload.position.x / scale,
+          payload.position.y / scale,
+        );
+        if (under?.closest(".side-chat-panel")) {
+          setDragging(false);
+          return;
+        }
         if (payload.type === "enter") setDragging(true);
         if (payload.type === "drop") {
           setDragging(false);

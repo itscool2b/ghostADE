@@ -178,6 +178,11 @@ impl Desk {
             let started = serde_json::json!({
                 "type": "turn_started", "turn_id": id, "prompt_id": null, "origin": "person",
             });
+            let delta = serde_json::to_string(&GhostEvent::UserMessageDelta {
+                message_id: format!("message-{number}"),
+                text: text.clone(),
+            })
+            .expect("message");
             rows::begin_turn(
                 conn,
                 "device",
@@ -193,13 +198,22 @@ impl Desk {
                     first_event_seq: first,
                     started_at: at,
                 },
-                &[EventRow {
-                    seq: first,
-                    turn_id: Some(id),
-                    kind: "turn_started",
-                    payload: started.to_string(),
-                    created_at: at,
-                }],
+                &[
+                    EventRow {
+                        seq: first,
+                        turn_id: Some(id.clone()),
+                        kind: "turn_started",
+                        payload: started.to_string(),
+                        created_at: at,
+                    },
+                    EventRow {
+                        seq: first + 1,
+                        turn_id: Some(id),
+                        kind: "user_message_delta",
+                        payload: delta,
+                        created_at: at,
+                    },
+                ],
             )
             .expect("turn");
         })
@@ -1075,4 +1089,152 @@ async fn forgetting_ends_the_look_and_leaves_nothing() {
     let view = desk.view(&Target::Global).await;
     assert!(nothing_kept(&view) && view.looking.is_none() && view.failed.is_none());
     h2.wait_for(CommandMatch::Shutdown).await;
+}
+
+// The same instrumented fixture records the private reader and the reader for rules.
+// A side question about an in-progress turn has no driver of that turn to lean on.
+mod side_chat {
+    use super::*;
+    use ghost_protocol::side_chat::{SideAsk, SideChoice};
+
+    fn ask(about: &str, text: &str) -> SideAsk {
+        SideAsk {
+            about: about.to_owned(),
+            question: text.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn stays_private_and_picks_up_what_was_said_since() {
+        let (first, a) = answers("the private answer");
+        let (second, b) = answers("the next answer");
+        let (third, c) = answers("independent");
+        let (once, d) = answers("one answer only");
+        let desk = Desk::new(vec![first, second, third, once]);
+        let manager = &desk.rig.manager;
+        let chat = desk.chat("here").await;
+        let other = desk.chat("elsewhere").await;
+        desk.says(&chat, "check the login").await;
+        let before = manager.side_chats(&chat).await.expect("fixture");
+        assert!(before.chats.is_empty());
+        assert_eq!(desk.started(), 0);
+        let result = manager
+            .ask_about(ask(&chat, "first side question"))
+            .await
+            .expect("fixture");
+        assert!(question(&a).contains("check the login"));
+        assert!(question(&a).contains("in the middle of a turn"));
+        let id = result.side_chat_id;
+        assert!(manager.side_history(&other, &id).await.is_err());
+        assert!(manager.side_chats(&id).await.is_err());
+        let mut next = ask(&chat, "next side question");
+        next.side_chat_id = Some(id.clone());
+        assert!(manager.ask_about_once(next.clone()).await.is_err());
+        let mut cross = next.clone();
+        cross.about = other;
+        assert!(manager.ask_about(cross).await.is_err());
+        assert_eq!(desk.started(), 1);
+        desk.says(&chat, "also check the settings").await;
+        manager.ask_about(next).await.expect("fixture");
+        assert!(question(&b).contains("also check the settings"));
+        assert!(question(&b).contains("the private answer"));
+        assert_eq!(
+            manager
+                .side_history(&chat, &id)
+                .await
+                .expect("fixture")
+                .len(),
+            2
+        );
+        manager
+            .ask_about(ask(&chat, "fresh side question"))
+            .await
+            .expect("fixture");
+        assert!(!question(&c).contains("the private answer"));
+        manager
+            .ask_about_once(ask(&chat, "what can an outside caller see?"))
+            .await
+            .expect("fixture");
+        assert!(!question(&d).contains("the private answer"));
+        assert!(!question(&d).contains("fresh side question"));
+        assert!(question(&d).contains("also check the settings"));
+        let after = manager.side_chats(&chat).await.expect("fixture");
+        assert_eq!(after.chats.len(), 2);
+        let count: i64 = desk
+            .store(|conn| {
+                conn.query_row("SELECT count(*) FROM chats", [], |row| row.get(0))
+                    .expect("fixture")
+            })
+            .await;
+        assert_eq!(count, 2);
+        {
+            let launches = lock(&desk.starts);
+            for launch in launches.iter() {
+                assert!(launch.read_only);
+                assert_eq!(launch.autonomy, Autonomy::Ask);
+                assert!(launch.resume.is_none());
+                assert_eq!((launch.servers, launch.folders), (0, 0));
+            }
+            assert!(!launches[0].no_tools);
+            assert!(launches[3].no_tools);
+            assert_ne!(launches[3].folder, launches[0].folder);
+        }
+        let hidden = chat.clone();
+        desk.store(move |conn| {
+            conn.execute("UPDATE chats SET deleted=1 WHERE id=?1", [hidden])
+                .expect("fixture")
+        })
+        .await;
+        assert!(manager.side_history(&chat, &id).await.is_err());
+        assert!(
+            manager
+                .ask_about(ask(&chat, "after deletion"))
+                .await
+                .is_err()
+        );
+        assert_eq!(desk.started(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_refused_choice_never_starts_and_stop_cancels_only_its_reader() {
+        let (agent, h) = silent(false);
+        let (another, _) = answers("all done");
+        let desk = Desk::new(vec![agent, another]);
+        let manager = &desk.rig.manager;
+        let chat = desk.chat("here").await;
+        let mut bad = ask(&chat, "spoof");
+        bad.choice = Some(SideChoice {
+            agent_id: "mock".into(),
+            speed: Some("fake".into()),
+            ..Default::default()
+        });
+        assert!(manager.ask_about_once(bad.clone()).await.is_err());
+        assert!(manager.ask_about(bad).await.is_err());
+        assert_eq!(desk.started(), 0);
+        let pending = manager.ask_about(ask(&chat, "how is it going?"));
+        let stop = async {
+            h.wait_for(CommandMatch::Prompt).await;
+            assert!(manager.ask_about(ask(&chat, "another")).await.is_err());
+            manager.side_stop(&chat);
+        };
+        let (result, ()) = tokio::join!(pending, stop);
+        assert!(result.is_err());
+        assert!(
+            manager
+                .side_chats(&chat)
+                .await
+                .expect("fixture")
+                .chats
+                .is_empty()
+        );
+        assert_eq!(
+            manager
+                .ask_about(ask(&chat, "again"))
+                .await
+                .expect("fixture")
+                .text,
+            "all done"
+        );
+    }
 }

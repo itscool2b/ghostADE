@@ -54,6 +54,7 @@ import { QUEUED_NOTES, queuedNotesImages } from "./queuedNotesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { CUT_REQUEST } from "./requests";
 import { LAYOUT_REQUEST, layoutTurn, outcomesTurn, sidebarTurn } from "./sidebarChat";
+import { sideFixture } from "./sideFixture";
 import { speechFixture } from "./speechFixture";
 import { chosen, ranAt, SPEED_CASE, SPEED_MODEL, speedNow, withSpeed } from "./speedFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
@@ -1707,6 +1708,7 @@ function Preview() {
     };
     const context = withPreviewContext(
       new FakeTransport({
+        side: sideFixture(new URLSearchParams(location.search).get("side")),
         // The stored rest of `&ask=cut`.
         blob: async (_chat, sha256, offset) => ({
           sha256,
