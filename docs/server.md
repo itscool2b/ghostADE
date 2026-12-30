@@ -1,0 +1,78 @@
+# Ghost on a Linux server
+
+The standalone server runs the same chat manager and encrypted remote service as the desktop.
+It has a separate profile. It needs Linux, a regular user account and a home directory. It has
+no window and needs neither GTK nor WebKit. Use a separate Linux account if people or programs
+you do not trust have access to your usual account. Agents run as that account, with its files,
+network access and command-line credentials.
+
+## Start from source
+
+From the repository with Rust installed, build and run the server in a terminal. The examples
+use the Cargo binary name. If you install it as `ghost`, replace `ghost-serve` with `ghost`.
+
+```sh
+cargo build --locked -p ghost-serve
+target/debug/ghost-serve serve
+```
+
+In another terminal on the same machine, list the agents and register a project.
+
+```sh
+target/debug/ghost-serve serve status
+target/debug/ghost-serve serve agents
+target/debug/ghost-serve serve add ~/work/example
+target/debug/ghost-serve serve pair
+```
+
+Install and sign in to the agents as this Linux user. Use `serve sign-in` when Ghost's relay
+requires a Ghost account. The email code is entered privately with `systemd-ask-password`.
+The server first tries Secret Service through `/usr/bin/secret-tool`. If it cannot save there,
+it saves the session in a private file and tells you. Treat the entire server folder as secret.
+
+Open the single-use pairing link or scan the QR code on your own device. Anyone with that link
+can try to pair before it expires. Use a private terminal without session recording. The
+server refuses to print links to a file or pipe. Pairing and bot sign-in are separate.
+
+## Link a bot
+
+Run `serve link grok` or use another supported bot kind. Give the bot the displayed MCP
+address. Run `serve status` to see who asked. Compare the displayed number to the sign-in
+page, then use `serve approve <request-id> --read-only` for reading or omit `--read-only`
+to allow chat messages. Use `serve refuse <request-id>` to decline. For clients that cannot
+sign in, `serve bot <name> --read-only` creates a private address that already grants access.
+Share it only with the intended client. Links made here cannot approve agent requests, grant
+full access or publish changes. They can see every project in this server profile.
+
+Run `serve status` to list devices and bots. Use `serve unpair <device-id>` or
+`serve unlink <bot-id>` to revoke access. The relay uses the same checks as the desktop.
+Remote traffic starts with an outbound connection. The local bot helper uses only loopback.
+The owner commands use a Unix socket inside `~/.local/share/ghost-serve`, check the peer's
+user ID in both directions, and refuse an unowned or publicly readable server directory.
+
+## Run as a user service
+
+Install the executable at a stable location before writing the unit. Never use sudo.
+
+```sh
+ghost serve --install
+systemctl --user daemon-reload
+systemctl --user enable --now ghost.service
+```
+
+Use `loginctl enable-linger` if you want the service to keep running after you log out.
+A second server cannot open the same profile. Stop the foreground process with Ctrl+C or
+SIGTERM. Ghost closes remote access, stops agents and waits for the chat store to save.
+
+To remove the unit, first unlink bots and devices you no longer want, then run
+`ghost serve sign-out` while Ghost is running. Use `systemctl --user disable --now ghost.service`,
+`ghost serve --uninstall` and `systemctl --user daemon-reload`. If you enabled lingering solely
+for Ghost, you can turn it off with `loginctl disable-linger`. Removing the service leaves
+the profile and executable in place.
+
+## Scope
+
+New chats start in Ask mode. Only projects added by the server owner can be chosen remotely.
+A chat without a project uses a private folder. The server runs stored schedules. The desktop's
+browser, device previews, provider-account switching, settings pages and bot callback delivery
+are unavailable. Build and update from source. This build has no automatic updater.
