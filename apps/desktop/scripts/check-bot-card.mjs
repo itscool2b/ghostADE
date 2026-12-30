@@ -1090,7 +1090,57 @@ async function still(browser, url, _out, engine) {
   }
 }
 
-const PARTS = { walk, who, no, yes, bots, missing, ends, low, still };
+/** The same link in the list, with new rights and a daily limit. */
+async function manage(browser, url, out, engine) {
+  for (const theme of ["light", "dark"]) {
+    const on = await tab(browser, url, engine, { remote: true, theme, size: [960, 640] });
+    const { page, bot, calls } = on;
+    await page
+      .locator(".settings-row.remote-item")
+      .getByRole("button", { expanded: false })
+      .click();
+    await page.getByTestId("remote-bot-manage").click();
+    const dialog = page.getByRole("dialog");
+    const press = async (name) => dialog.getByRole("button", { name, exact: true }).click();
+    await press("Pause");
+    await dialog.getByRole("button", { name: "Resume" }).waitFor();
+    await press("Activity");
+    await dialog.getByText("Sent a message").waitFor();
+    await press("Show older");
+    await dialog.getByText("Read a chat").waitFor();
+    await press("Back");
+    await press("Resume");
+    await dialog.getByRole("button", { name: "Pause", exact: true }).waitFor();
+    await bot("right-full").click();
+    await bot("right-ship").click();
+    await settled(page);
+    await page.screenshot({ path: resolve(out, `manage-${engine}-${theme}.png`) });
+    await press("Next");
+    assert.equal(await bot("right-full_access").isDisabled(), true);
+    await bot("day-limit").fill("1000");
+    assert.equal(await bot("rights-save").isDisabled(), true);
+    await bot("day-limit").fill("9");
+    await settled(page);
+    await page.screenshot({ path: resolve(out, `limits-${engine}-${theme}.png`) });
+    await press("Save");
+    await dialog.waitFor({ state: "hidden" });
+    await page.getByTestId("remote-bot-manage").click();
+    assert.equal(await bot("right-ship").isChecked(), true);
+    await press("Next");
+    assert.equal(await bot("day-limit").inputValue(), "9");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("pause-bots").click();
+    await press("Cancel");
+    assert.ok(!(await calls()).includes("pause-bots:all:true"));
+    await page.getByTestId("pause-bots").click();
+    await press("Pause all");
+    await page.getByRole("button", { name: "Resume all bots" }).waitFor();
+    assert.ok((await calls()).includes("pause-bots:all:true"));
+    await on.close();
+  }
+}
+
+const PARTS = { manage, walk, who, no, yes, bots, missing, ends, low, still };
 
 const { values } = parseArgs({
   options: {

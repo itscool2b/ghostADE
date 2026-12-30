@@ -51,6 +51,7 @@ import { useWhole } from "../whole";
 import { RemoteAccount } from "./RemoteAccount";
 import { AutomationDialog } from "./RemoteAutomation";
 import { LinkBot, type LinkStart } from "./RemoteBotCard";
+import { PauseBots, RemoteBotManage } from "./RemoteBotManage";
 import { LinkMark, RemoteBotPicks } from "./RemoteBotPicks";
 import { CallbackDialog } from "./RemoteCallback";
 import { RemoteComputers } from "./RemoteComputers";
@@ -200,6 +201,8 @@ export function RemotePanel({
   /** What the card that links a bot is open on. */
   const [linking, setLinking] = useState<LinkStart | null>(null);
   /** The bot link whose call-back dialog is open, by id: its row follows the status. */
+  const [managing, setManaging] = useState<string | null>(null);
+  const [pausing, setPausing] = useState<boolean | null>(null);
   const [telling, setTelling] = useState<string | null>(null);
   /** A link's new address, shown once after renewing it. */
   const [renewed, setRenewed] = useState<RemoteBotLink | null>(null);
@@ -378,6 +381,8 @@ export function RemotePanel({
     (plan.paused.length > 0 || plan.pairing_paused === true);
   const devices = status?.devices ?? [];
   const bots = status?.bots ?? [];
+  const managed = bots.find((bot) => bot.id === managing);
+  const pausedAll = bots.every((bot) => bot.paused);
   const automations = status?.automations ?? [];
   // The tiles a card opens from go with the first link, and the keyboard would go with them: the tab
   // they stood under has it then.
@@ -729,6 +734,18 @@ export function RemotePanel({
                 : "Pick yours to link it."}
             </p>
             {bots.length ? (
+              <div className="g-actions">
+                <button
+                  className="g-button g-button-outline g-button-28"
+                  type="button"
+                  data-testid="pause-bots"
+                  onClick={() => setPausing(!pausedAll)}
+                >
+                  {pausedAll ? "Resume all bots" : "Pause all bots"}
+                </button>
+              </div>
+            ) : null}
+            {bots.length ? (
               <div className="g-card settings-group">
                 {bots.map((bot) => (
                   <OpenRow
@@ -743,7 +760,7 @@ export function RemotePanel({
                         {levelName(bot)}
                         {bot.approve ? " · answers agents" : ""}
                         {bot.full_access ? " · full access" : ""}
-                        {paused(bot.id) ? " · paused" : ""}
+                        {bot.paused || paused(bot.id) ? " · paused" : ""}
                       </span>
                     }
                     state={
@@ -780,6 +797,15 @@ export function RemotePanel({
                       </dd>
                     </dl>
                     <div className="g-actions">
+                      <button
+                        className="g-button g-button-outline g-button-28"
+                        type="button"
+                        aria-label={`Manage ${calledLink(bot)}`}
+                        data-testid="remote-bot-manage"
+                        onClick={() => setManaging(bot.id)}
+                      >
+                        Manage
+                      </button>
                       <button
                         className="g-button g-button-outline g-button-28"
                         type="button"
@@ -894,6 +920,24 @@ export function RemotePanel({
             setPairing(null);
             if (!paired) void run(() => api.cancelPairing());
           }}
+        />
+      ) : null}
+      {managed ? (
+        <RemoteBotManage
+          key={managed.id}
+          bot={managed}
+          api={api}
+          projects={projects ?? []}
+          onStatus={setStatus}
+          onClose={() => setManaging(null)}
+        />
+      ) : null}
+      {pausing !== null && bots.length > 0 ? (
+        <PauseBots
+          api={api}
+          pause={pausing}
+          onStatus={setStatus}
+          onClose={() => setPausing(null)}
         />
       ) : null}
       {telling && bots.some((bot) => bot.id === telling) ? (

@@ -37,7 +37,7 @@ export const RIGHTS: readonly Right[] = [
   {
     id: "full",
     name: "Full control",
-    on: "Chat settings, history, the browser and automations.",
+    on: "Change chat settings, review history and use the browser.",
     needs: "chats",
   },
   {
@@ -49,7 +49,8 @@ export const RIGHTS: readonly Right[] = [
   {
     id: "ship_unasked",
     name: "Ship without asking",
-    on: "Commits, pushes and pull requests leave without you.",
+    on: "This bot can commit, push and open pull requests on its own.",
+    off: "Ghost asks you before each commit, push and pull request.",
     needs: "ship",
   },
   {
@@ -111,6 +112,9 @@ const chosen = (rights: RemoteBotRights, id: RightId): boolean =>
 
 /** The right that is missing for this one to count, or none. */
 export function missing(rights: RemoteBotRights, id: RightId): Right | null {
+  if (id === "full_access" && has(rights, "full") && !has(rights, "approve")) {
+    return right("approve");
+  }
   const needs = right(id).needs;
   if (!needs) return null;
   return missing(rights, needs) ?? (chosen(rights, needs) ? null : right(needs));
@@ -146,6 +150,7 @@ export function rightLine(rights: RemoteBotRights, id: RightId): string {
   const one = right(id);
   const needs = missing(rights, id);
   if (needs) return `Needs ${needs.name}.`;
+  if (id === "ship" && has(rights, "ship_unasked")) return right("ship_unasked").on;
   return has(rights, id) ? one.on : (one.off ?? one.on);
 }
 

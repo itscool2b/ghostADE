@@ -5,6 +5,7 @@ import {
   type RemoteBotHere,
   type RemoteBotKey,
   type RemoteBotLink,
+  type RemoteBotLog,
   type RemoteBotRights,
   type RemotePairing,
   type RemoteStatus,
@@ -91,6 +92,10 @@ export interface RemoteApi {
   readonly botsHere: () => Promise<readonly string[]>;
   /** A new address for a link, shown once; the old one stops working. */
   readonly renewBot: (id: string) => Promise<RemoteBotLink>;
+  readonly setBotRights: (id: string, rights: RemoteBotRights) => Promise<RemoteStatus>;
+  readonly pauseBots: (id: string | null, paused: boolean) => Promise<RemoteStatus>;
+  readonly botsWorking: () => Promise<number>;
+  readonly botLog: (id: string, before: string | null) => Promise<RemoteBotLog>;
   readonly removeBot: (id: string) => Promise<RemoteStatus>;
   /**
    * Where a bot link is told that a chat it acted on finished or asks for an answer. The key is
@@ -163,6 +168,10 @@ export const remoteApi: RemoteApi = {
       .filter((agent) => agent.availability.state === "ready")
       .map((agent) => agent.id),
   renewBot: (id) => settle(commands.remoteRenewBot(id)),
+  setBotRights: (id, rights) => settle(commands.remoteSetBotRights(id, rights)),
+  pauseBots: (id, paused) => settle(commands.remotePauseBots(id, paused)),
+  botsWorking: () => settle(commands.remoteBotsWorking()),
+  botLog: (id, before) => settle(commands.remoteBotLog(id, before)),
   removeBot: (id) => settle(commands.remoteRemoveBot(id)),
   setBotCallback: (id, callback) =>
     settle(
