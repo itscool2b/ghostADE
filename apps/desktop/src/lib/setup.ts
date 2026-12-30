@@ -120,6 +120,8 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   default_model: null,
   default_effort: null,
   default_autonomy: "full_auto",
+  default_autonomy_chosen: false,
+  loose_chats_folder: null,
   automatic_checkpoints: false,
   auto_archive_days: 10,
   auto_delete_days: 0,
