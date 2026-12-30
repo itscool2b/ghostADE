@@ -1311,13 +1311,20 @@ test("a person says which computers by their account: all are asked, and the fir
     assert.match((await browser.press(email, { email: "me" })).words, /not look like an email/);
     const mailed = await browser.press(email, { email: web.email });
     assert.equal(mailed.heading, "Check your email");
+    // A right code for an address without an account: another address is asked for, not a code.
+    const none = await browser.press(await browser.press(email, { email: web.nobody }), {
+      mailed: web.code,
+    });
+    assert.equal(none.heading, "Use your Ghost account");
+    assert.match(none.words, /has no Ghost account/);
     const wrong = await browser.press(mailed, { mailed: "000000" });
     assert.match(wrong.words, /That code is not right/);
     const page = await browser.press(wrong, { mailed: web.code });
     assert.equal(page.heading, "Open Ghost and approve");
     // Asked as the person's own browser would be counted, and for a bot, never for a session.
-    for (const { from, origin, body } of web.asked) {
+    for (const { from, said, origin, body } of web.asked) {
       assert.equal(from, "2001:db8:1:2");
+      assert.equal(said, from);
       assert.equal(origin, null);
       assert.equal(body.code === undefined ? body.for : "bot", "bot");
     }

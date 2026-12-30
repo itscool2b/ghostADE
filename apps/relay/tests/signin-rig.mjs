@@ -73,11 +73,14 @@ export const entitlement = (host, aid, claims = {}) =>
  * `asked` is every request it got.
  */
 export function website({ email = "person@example.com", code = "123456", aid = id(16) } = {}) {
+  /** An address that can be mailed to and has no account. */
+  const nobody = "nobody@example.com";
   const asked = [];
   return {
     aid,
     email,
     code,
+    nobody,
     asked,
     async fetch(request) {
       const url = new URL(request.url);
@@ -85,6 +88,7 @@ export function website({ email = "person@example.com", code = "123456", aid = i
       asked.push({
         url: request.url,
         from: request.headers.get("CF-Connecting-IP"),
+        said: request.headers.get("Ghost-From"),
         origin: request.headers.get("Origin"),
         body,
       });
@@ -94,6 +98,8 @@ export function website({ email = "person@example.com", code = "123456", aid = i
           ? say(200, { sent: true, minutes: 10 })
           : say(400, { error: "That does not look like an email address." });
       if (url.pathname !== "/api/account/v1/who") return say(404, { error: "Not found" });
+      if (body.email === nobody && body.code === code)
+        return say(403, { error: "That address has no Ghost account." });
       if (body.email !== email || body.code !== code)
         return say(401, {
           error: "That code is not right, or it has run out. Ask for a new one.",

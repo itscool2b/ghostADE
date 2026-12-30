@@ -66,6 +66,8 @@ const OURS = ["onghost.dev", "o7.codes", "auracode.si"];
 const LETTERS_OF_CODES = "23456789abcdefghjkmnpqrstuvwxyz";
 /** The site, as it is asked about an account. */
 const ACCOUNT_API = "/api/account/v1/";
+/** Its answer to a right code for an address that has no account. */
+const NO_ACCOUNT = 403;
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -704,7 +706,9 @@ async function whichGhost(
   }
   const who = await askSite(env, "who", { email, code: mailed, for: about }, from);
   if (who.wrong !== undefined)
-    return { view: { at: "mailed", email, wrong: who.wrong }, kept: { email } };
+    return who.status === NO_ACCOUNT
+      ? { view: { at: "email", wrong: who.wrong }, kept: none }
+      : { view: { at: "mailed", email, wrong: who.wrong }, kept: { email } };
   const aid =
     typeof who.said.who === "string" ? await verifyStatement(env, who.said.who, about) : null;
   if (aid === null) throw new Error("the site answered with nothing that can be read");
@@ -724,21 +728,31 @@ async function askSite(
   action: "start" | "who",
   body: Record<string, string>,
   from: string,
-): Promise<{ readonly said: Record<string, unknown>; readonly wrong?: string }> {
+): Promise<{
+  readonly said: Record<string, unknown>;
+  readonly status: number;
+  readonly wrong?: string;
+}> {
   if (!env.SITE) throw new Error("the site is not at hand");
   const response = await env.SITE.fetch(
     new Request(`${env.APP_ORIGIN}${ACCOUNT_API}${action}`, {
       method: "POST",
-      // The site counts what one address asks for, whoever carries it there.
-      headers: { "Content-Type": "application/json", "CF-Connecting-IP": from },
+      // The site counts what one address asks for, whoever carries it there. It reads the second
+      // name when the platform keeps the first to itself.
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": from,
+        "Ghost-From": from,
+      },
       body: JSON.stringify(body),
     }),
   );
   const said = (await response.json()) as Record<string, unknown>;
-  if (response.ok) return { said };
+  const { status } = response;
+  if (response.ok) return { said, status };
   // Its own refusals are sentences for a person. Anything else is trouble.
-  if (response.status < 500 && response.status !== 404 && typeof said.error === "string")
-    return { said, wrong: said.error };
+  if (status < 500 && status !== 404 && typeof said.error === "string")
+    return { said, status, wrong: said.error };
   throw new Error("the site did not answer");
 }
 
