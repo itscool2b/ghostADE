@@ -416,14 +416,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path();
         let id = "testExtension";
-        let address = "https://localhost/first";
-        let file = crate::bot_link_file::keep(path, id, address).unwrap();
+        let address = format!("https://localhost/{id}.{}", "a".repeat(43));
+        let file = crate::bot_link_file::keep(path, id, &address).unwrap();
         let old = Lease {
             id: id.into(),
             digest: Sha256::digest(address.as_bytes()).into(),
         };
         assert!(old.current(path).is_some());
-        crate::bot_link_file::keep(path, id, "https://localhost/replacement").unwrap();
+        let newer = format!("https://localhost/{id}.{}", "b".repeat(43));
+        crate::bot_link_file::keep(path, id, &newer).unwrap();
         assert!(old.current(path).is_none());
         old.remove_current(path);
         assert!(file.is_file());

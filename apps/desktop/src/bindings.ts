@@ -3633,7 +3633,7 @@ export type ExtensionRights = {
 	full?: boolean,
 	/**  Says yes to what agents ask for. */
 	approve?: boolean,
-	/**  Lets a chat it starts run without asking. Needs `full`. */
+	/**  Lets a chat it starts run without asking. Needs `full` and `approve`. */
 	full_access?: boolean,
 	/**  Commits, pushes and opens pull requests, each after the person confirmed a preview. */
 	ship?: boolean,
