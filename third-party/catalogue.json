@@ -2,7 +2,7 @@
   "version": 1,
   "scope": "Locked production dependency closure, excluding dev/build dependencies and procedural macro executables. transcribe.cpp's vendored sources, the bundled dictation models, the bundled scrcpy server and the bundled font are explicitly included. Linker-level and installer SDK qualification is separate.",
   "inputs": {
-    "Cargo.lock": "bb63728e477fe107b05be3e368d06af903b5b37d78f34c148cec2016ef42b075",
+    "Cargo.lock": "d19761db3060e6f122a571c449816aa4f7c910e20f88a87634dc6297cf5aa16d",
     "Cargo.toml": "d7dc4d8a95f7fecf9145fb2f45abe748428ab5624edf1d1d567511b0164121fa",
     "apps/design-lab/package.json": "db8da547692248de61b6de6e8b0b00948d6da6152656210475d4263c755c7390",
     "apps/desktop/package.json": "e430a6214b421cc308e2034081ae349c11a0c101cda46c00f34acfd49839ac5e",
@@ -23,7 +23,7 @@
     "crates/ghost-drivers/Cargo.toml": "716cd0cf5d1001fbcadb3df9849112809a4e431b1942ce1a4da7c73ba1d27fce",
     "crates/ghost-fetch/Cargo.toml": "8c933fbb2a1a58b28a1002572b4bfd5aa389adcbf7b607e1dd252796109758d2",
     "crates/ghost-game/Cargo.toml": "bf178183096bd8e42519aac96ed1b68517c86787c0f323a513b23b9c1512ae8b",
-    "crates/ghost-host/Cargo.toml": "9f34e95773a2e4b3629f57f6c4f4fb7ef0e0a14e9d418a9f9a7c92d103557614",
+    "crates/ghost-host/Cargo.toml": "fd7809705bed61f759c45c7b5dc8881ce7b1606f6eca971a9841e16a916749fc",
     "crates/ghost-process/Cargo.toml": "350f7152c7dea8431644fa781010e61545a6f7f1873397be6d90ca45c8e3542f",
     "crates/ghost-protocol/Cargo.toml": "9cf1c79a4528ea1cafc73ae3c6f8ab7c738304df0d72bfd2cbec1a843dc2c857",
     "crates/ghost-release/Cargo.toml": "69b34e328e5928bc8da2457025b05c846bba4fd70019f8b55fce5ef891251769",
