@@ -1,0 +1,18 @@
+[package]
+name = "ghost-host"
+description = "Ghost workspace adapters for paired clients and linked bots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ghost-core.workspace = true
+ghost-protocol.workspace = true
+ghost-remote.workspace = true
+
+[lints]
+workspace = true
