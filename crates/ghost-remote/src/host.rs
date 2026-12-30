@@ -1786,6 +1786,10 @@ async fn run(shared: Arc<Shared>, mut control: UnboundedReceiver<Control>) {
             let mut plan = lock(&shared.plan);
             plan.required = matches!(&connected, Err(reason) if reason == relay::ACCOUNT_REQUIRED);
         }
+        // A connect may complete after shutdown. Never publish links for an old run.
+        if shared.closing.load(Ordering::Relaxed) {
+            return;
+        }
         let reason = match connected {
             Ok(socket) => {
                 failures = 0;
@@ -2044,6 +2048,18 @@ async fn serve(
         give_back(shared, &mut sink).await;
     }
     let _ = sink.close().await;
+    if matches!(ended, Ended::Disabled) {
+        // Let the relay read the refusal and answer the close. Dropping a socket with unread
+        // frames can reset the connection and lose the last messages on Windows.
+        let _ = tokio::time::timeout(LEFT_WITHIN, async {
+            while let Some(Ok(frame)) = stream.next().await {
+                if matches!(frame, Message::Close(_)) {
+                    break;
+                }
+            }
+        })
+        .await;
+    }
     ended
 }
 

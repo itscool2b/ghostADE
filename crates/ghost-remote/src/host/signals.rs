@@ -260,7 +260,10 @@ async fn look(
         return Ok(());
     }
     let items = read(backend, &entry.chat).await?;
-    let settled = signals::settled(entry.chat.status, entry.chat.needs_attention, &items);
+    // A still-open review that only the person can decide is independent of this turn.
+    // The session knows what waits now, even when an old request is still in its history.
+    let agent_asks = entry.chat.needs_attention && !backend.only_bots_ask(chat);
+    let settled = signals::settled(entry.chat.status, agent_asks, &items);
 
     // A task's work is done: its review begins, and its bot (or its phone) is told once, when that
     // is done too.
