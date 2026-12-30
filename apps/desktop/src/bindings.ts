@@ -644,13 +644,21 @@ export const commands = {
 	 *  nowhere else.
 	 */
 	accountVerify: (email: string, code: string) => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_verify", { email, code })),
-	/**  Signs out: the session ends at the site and is forgotten here. */
+	/**
+	 *  Signs out: this computer's place in the account is given back, the session ends at the site
+	 *  and is forgotten here. The site takes the computer off the account's list only when its place
+	 *  is known to be free. One that may still hold it stays there, where any other computer can take
+	 *  it off.
+	 */
 	accountSignOut: () => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_sign_out")),
 	/**  Opens Stripe's Checkout for Ghost Plus in the browser. */
 	accountCheckout: (interval: string) => typedError<null, AppError>(__TAURI_INVOKE("account_checkout", { interval })),
 	/**  Opens Stripe's portal in the browser: invoices, the card, cancelling. */
 	accountPortal: () => typedError<null, AppError>(__TAURI_INVOKE("account_portal")),
-	/**  Takes a computer off the account, freeing its place among the account's five. */
+	/**
+	 *  Takes a computer off the account. Its place is free for another one at once: the site forgets
+	 *  it, and the relay is told by this computer.
+	 */
 	accountForget: (computer: string) => typedError<AccountStatus, AppError>(__TAURI_INVOKE("account_forget", { computer })),
 	/**
 	 *  Deletes the account, which takes a fresh code mailed with `account_start`. The site ends
@@ -1128,21 +1136,20 @@ export type AccountStatus = {
 	email: string,
 	/**  `free` or `plus`. */
 	plan: string,
-	/**  How many connections the account may hold at once. */
+	/**  How many computers the account has room for at once. Phones and bots never count. */
 	limit: number,
 	free_limit: number,
 	/**
 	 *  When a free account's limit drops to `free_limit`, in seconds; none until the owner gives
-	 *  the date. Before it a free account holds as many as Ghost Plus.
+	 *  the date. Before it a free account has room for as many as Ghost Plus.
 	 */
 	paywall_from: number | null,
 	plus_limit: number,
 	billing: AccountBilling,
 	computers: AccountComputer[],
-	max_computers: number,
 	/**
 	 *  Why this computer has no entitlement though someone is signed in, in the site's words:
-	 *  the account already has its five computers, for one.
+	 *  the account is signed in on as many computers as it can be, for one.
 	 */
 	problem: string | null,
 };
@@ -5421,7 +5428,7 @@ export type RemotePairing = {
 };
 
 /**
- *  The relay counts connections against a Ghost account's plan
+ *  The relay counts the computers of a Ghost account against its plan
  *  (`docs/remote-sessions.md`, "Plans"). What it said; the computer decides none of it.
  */
 export type RemotePlan = {
@@ -5430,22 +5437,32 @@ export type RemotePlan = {
 	/**  The app holds an entitlement for this computer: someone is signed in. */
 	signed_in: boolean,
 	/**
-	 *  The relay answered for the list as it stands. False while it has not yet, and while
-	 *  nobody is signed in: `name`, `limit`, `used` and `paused` say nothing then.
+	 *  The relay answered for this computer. False while it has not yet, and while nobody is
+	 *  signed in: nothing below says anything then.
 	 */
 	settled: boolean,
 	/**  `free` or `plus`; empty for a plan this build has no name for. */
 	name: string,
-	/**  How many connections the account may hold at once. */
+	/**  How many computers the account has room for at once. */
 	limit: number,
-	/**  How many it holds, over every computer signed in to it. */
-	used: number,
 	/**
-	 *  The connections of this computer the relay does not serve, over the limit: a device's,
-	 *  a bot link's or an automation's id.
+	 *  How many computers of the account the relay serves, this one with them unless `no_room`.
+	 *  Absent when it could not ask the account just now, and from a relay from before computers
+	 *  were counted.
+	 */
+	computers: number | null,
+	/**
+	 *  The relay serves nothing on this computer: the account has no room for it, or could not
+	 *  be asked (`computers` is absent then).
+	 */
+	no_room: boolean,
+	/**
+	 *  What the relay does not serve of this computer, by a device's, a bot link's or an
+	 *  automation's id: all of it while there is no room, none of it otherwise. A relay from
+	 *  before computers were counted names what was over its own count.
 	 */
 	paused: string[],
-	/**  The pairing link that is open has no place: it would open nothing. */
+	/**  The pairing link that is open is one of them: it would open nothing. */
 	pairing_paused: boolean,
 };
 
@@ -5475,8 +5492,8 @@ export type RemoteStatus = {
 	 */
 	notifications?: boolean,
 	/**
-	 *  How this computer's connections stand against a Ghost account's plan. Absent where the
-	 *  relay it is connected to counts nothing, and where a relay has never asked for an account.
+	 *  How this computer stands in a Ghost account's plan. Absent where the relay it is connected
+	 *  to counts nothing, and where a relay has never asked for an account.
 	 */
 	plan?: RemotePlan | null,
 	/**  The card that links a bot, while it is open. */

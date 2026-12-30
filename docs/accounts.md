@@ -2,17 +2,25 @@
 
 Ghost needs no account. Remote access does (owner, 2 December 2026: "if people wanna use relay
 AT ALL they need to make an account"): a computer reaches the relay only while it is signed in
-to a free Ghost account. An account exists for that one thing: the relay counts connections per
-account, and somebody has to say what an account's limit is.
+to a free Ghost account. An account exists for that one thing: the relay counts the computers of
+an account, and somebody has to say what an account's limit is.
+
+**A connection is a computer** (since Ghost 0.32). A plan holds computers, and everything on one
+is served while it holds a place: the phones and browsers paired with it, the bots linked to it and
+its automations never count, however many there are. A bot on the same computer needs neither the
+relay nor an account ("On this computer, without the relay" in
+[remote-sessions.md](remote-sessions.md)).
 
 **Nobody pays yet** (owner, 1 December 2026: "offer free tunnels but say by later jan early feb
 it wont be available will need to pay for more than 2 connections"). Until the paywall date a
-free account holds as many connections as Ghost Plus (25). From the date, set as `PAYWALL_FROM`
-on the site once the owner gives it, a free account holds 2, and more is Ghost Plus at $5 a month
-or $48 a year. Meanwhile one sentence says so, in the app's Settings > Remote access and in the
-site's questions: from late January or early February 2027, more than 2 connections at once
-will need a paid plan. Payments need the live Stripe account, which is not set up: until it is,
-the site says `billing.available: false` and the app offers nothing to buy.
+free account has room for as many computers as Ghost Plus (25). From the date, set as
+`PAYWALL_FROM` on the site once the owner gives it, a free account has room for 2, and more is
+Ghost Plus at $5 a month or $48 a year. Meanwhile one sentence says so, in the app's Settings >
+Remote access (`FREE_FOR_NOW` in `lib/account.ts`), in the site's questions, its features and its
+plan page (`apps/web/app/remote-access.ts`), word for word the same: "Remote access is free for
+now. From late January or early February 2027, more than 2 computers at once will need a paid plan.
+Phones and bots never count." Payments need the live Stripe account, which is not set up: until it
+is, the site says `billing.available: false` and the app offers nothing to buy.
 
 **In production** (since 2 December 2026): the site has `ACCOUNTS` on with its own pepper,
 signing key (key id `p1`) and mail key, and no Stripe secrets; the relay has the site's public
@@ -21,8 +29,9 @@ out. From then a computer that is not signed in is refused (426), and Ghost 0.18
 which cannot sign in, lose remote access until they update.
 
 This page is the site's half: accounts and the subscription, in the site's Worker
-(`apps/web-worker`). The relay's half (how connections are counted and paused) is "Plans" in
-[remote-sessions.md](remote-sessions.md). The app's half is under "The app's half" below.
+(`apps/web-worker`). The relay's half (how computers are counted, how long one keeps its place
+and what waits when there is none) is "Plans" in [remote-sessions.md](remote-sessions.md). The
+app's half is under "The app's half" below.
 
 ## The pieces
 
@@ -67,8 +76,14 @@ charge, emailed by Stripe and listed in the portal.
   the subscription at Stripe, then reads it back. A part refund changes nothing.
 - **A failed payment keeps the limit for a week** from when it first failed, while Stripe
   retries the card. A state the site does not know is the free limit: nothing unknown gives more.
-- **Five computers an account.** Each is named by a hash the app makes of its relay id, so the
-  id a phone pairs with never reaches the site.
+- **The site lists the computers an account is signed in on**, each named by a hash the app makes
+  of its relay id, so the id a phone pairs with never reaches the site. The list says where the
+  account is signed in; how many of them are reached at once is the relay's to say. It ends at 25,
+  the number of Ghost Plus, for every account: a free one signs in on as many, also after the
+  paywall, since the relay refuses the one too many in better words. A computer on the list is never
+  turned away for the number, only a new one is, and only computers heard from in the last thirty
+  days stand in its way (`COMPUTER_SECONDS`, as long as the relay keeps a place). One not heard
+  from for ninety days, as long as a sign-in lasts, leaves the list when a new computer comes.
 - **Deleting an account needs a fresh code.** It deletes the Stripe Customer (which ends any
   subscription), then every row.
 - **A page address from Stripe is passed to the app only if it is Stripe's** (`https://` and a
@@ -85,10 +100,10 @@ All under `/api/account/v1/`, JSON in and out, answered only at `onghost.dev` an
 | `POST verify` `{email, code}` | the code | Opens the account if new, and a session: `{token, account, plan, limit, billing, computers}`. |
 | `GET me` | session | The same summary. |
 | `POST entitlement` `{computer, name}` | session | Notes the computer and signs `{entitlement, plan, limit, expires}`. |
-| `POST forget` `{computer}` | session | Takes a computer off the account. |
+| `POST forget` `{computer}` | session | Takes a computer off the account's list. The app that asked tells the relay, which frees its place. |
 | `POST checkout` `{interval: "month" or "year"}` | session | `{url}` of Stripe's Checkout. Refused if the account already pays. |
 | `POST portal` | session | `{url}` of Stripe's Customer Portal. |
-| `POST signout` | session | Ends that session. |
+| `POST signout` `{computer?}` | session | Ends that session, and takes the computer off the list when the app names it. It does once the relay has the computer's place back. |
 | `POST delete` `{code}` | session and a fresh code | Deletes the account. |
 | `POST webhook/stripe` | Stripe's signature | Reads the customer's subscriptions from Stripe and keeps them. |
 
@@ -123,15 +138,24 @@ answer comes, and the account's own rows, which only the site knows, have nothin
 | Piece | Where | What it does |
 |---|---|---|
 | The client | `apps/desktop/src-tauri/src/ghost_account.rs` | The calls above, the session, the entitlement, Stripe's pages. |
-| The relay's side | `crates/ghost-remote/src/plan.rs`, `host.rs` | Shows a counting relay the entitlement and the list of connections ("Plans" in [remote-sessions.md](remote-sessions.md)). |
-| The page | `components/settings/RemoteAccount.tsx`, `RemotePanel.tsx` | Sign-in, the plan, the account's computers, and which connections the relay paused. |
+| The relay's side | `crates/ghost-remote/src/plan.rs`, `host.rs` | Shows a counting relay the entitlement and what is on this computer, and gives the computer's place back ("Plans" in [remote-sessions.md](remote-sessions.md)). |
+| The page | `components/settings/RemoteAccount.tsx`, `RemotePanel.tsx`, `lib/account.ts` | Sign-in, the plan and how many of its places are taken, the account's computers, and why this one has no place when it has none. |
 
 Who may do what there, and how it is checked:
 
 - **The app decides nothing.** It is open source, so a limit kept in it is a limit anyone can
-  patch out. The plan and the limit are the site's, in the entitlement; which connections are
-  served is the relay's. The page shows what the two said, and leaves a button that makes a new
-  connection off where the relay would only pause it (nobody signed in, or the plan full).
+  patch out. The plan and the limit are the site's, in the entitlement; which computers are served
+  is the relay's. The page shows what the two said.
+- **Nothing on a computer is ever one too many.** Pairing a device and making an automation's
+  address are left off only where nothing would reach them: nobody is signed in, or this computer
+  has no place ("Your plan has room for 2 computers. Sign out on one of them, or get Ghost Plus.").
+  A bot can always be linked, since one on this computer needs neither.
+- **A place goes back when it is not needed.** Signing out, turning remote access off and Remove in
+  the list of computers free it at once, through the relay this computer is connected to. What the
+  relay could not be told stays visible: a computer that signed out while it was not connected keeps
+  its row in the list, where any other computer can remove it. A place held by a computer the site's
+  list no longer names (an older copy of Ghost removed it and told the relay nothing) is given back
+  by the next computer that finds no room.
 - **The session is kept only in the system's secure storage**, under an entry named by a digest
   of the site and this computer's tag, so a session for the preview is never sent to the site
   and one computer's is not another's. It is sent only to that site, over HTTPS, without
@@ -153,14 +177,13 @@ Who may do what there, and how it is checked:
 Checked by `cargo test -p ghost-desktop ghost_account` (what is read from the site, which pages
 may be opened, what is checked before it is sent), `cargo test -p ghost-remote` (the relay's
 side against a relay made in the test: one that does not count hears nothing, one that does is
-shown the list and every socket's connection, one that requires an account is said so), and
-`pnpm --filter @ghost/desktop checks settings-3` (the page in both appearances against fixtures:
-signed out, signing in with a wrong and a right code, the plan with room, full and over, the
-upgrade dialog, a payment arriving, a failed payment, five computers, deleting, signing out).
-
-Not built: a link for an assistant on the same computer that the relay never hears of. Every bot
-link of the open workspace is told to the relay today, so each is a connection, however it is
-used.
+shown the list and every socket's device, one that requires an account is said so, a place is asked
+for again and given back, and a bot on this computer is served signed out, with remote access off
+and the relay out of reach), and `pnpm --filter @ghost/desktop checks settings-3` (the page in both
+appearances against fixtures: signed out, signing in with a wrong and a right code, the plan with
+room, with every place taken, with none for this computer and not checked just now, the upgrade
+dialog, a payment arriving, a failed payment, as many computers as an account can have, linking a
+bot signed out, deleting, signing out).
 
 ## Stripe
 
@@ -196,17 +219,20 @@ or production>` from `apps/web-worker`.
 5. `STRIPE_WEBHOOK_SECRET`: make a webhook endpoint in Stripe for
    `https://<site>/api/account/v1/webhook/stripe` with the events above and API version
    `2026-11-18.endive`; its signing secret is this.
-6. `ACCOUNTS = "on"` for that environment in `wrangler.toml`. The preview has it; production
-   does not until the owner says so.
+6. `ACCOUNTS = "on"` for that environment in `wrangler.toml`. The preview and production both have
+   it since 2 December 2026.
 
 A Worker with `ACCOUNTS` on and a secret missing answers 503 with what is not set up, and does
 nothing else. The Stripe secrets are the exception: without them accounts work, `billing.available`
 is false, and Checkout answers 503 "Ghost Plus is not on sale on this site yet."
 
 `PAYWALL_FROM` (a variable, a date such as `2027-02-01`) is when a free account's limit drops
-from the Plus number to 2. Unset, nobody's limit drops. The account row keeps the plan and limit
-last signed (`free:25`), so the version rises at the paywall and an entitlement from before it
-loses.
+from the Plus number to 2 computers. Unset, nobody's limit drops. The account row keeps the plan
+and limit last signed (`free:25`), so the version rises at the paywall and an entitlement from
+before it loses. An account with more computers than that keeps two of its places: computers that
+something is paired with or linked to come first, of these the ones that are here, and of these the
+ones that held theirs longest ("Plans" in [remote-sessions.md](remote-sessions.md)). The others are
+paused, and nothing on them is deleted.
 
 ## Checking it
 
@@ -214,7 +240,8 @@ loses.
   signatures, what is read from Stripe's answers, how requests are spelled).
 - `pnpm --filter @ghost/web-worker worker:test`: the compiled Worker in the Workers runtime
   (`tests/account.test.mjs`) against a Stripe and a mail service made in the test: signing in
-  and every refusal, entitlements checked the way the relay checks them, Checkout and the portal
+  and every refusal, entitlements checked the way the relay checks them, as many computers as the
+  largest plan serves and what makes room for one more, Checkout and the portal
   as Stripe takes them, and the webhook with unsigned, forged, old, altered, repeated and lying
   events, Stripe being down, a failed payment, a dispute and refunds.
 - Against the real sandbox (1 December 2026, through Stripe's MCP server): the Product, both
@@ -232,4 +259,4 @@ loses.
   account was free again under a higher version. The test account was deleted afterwards.
 
 Not checked yet: signing in with a mailed code on a deployed Worker (the mail key is not set
-up), the relay counting a real computer's connections, and anything in the app.
+up), the relay counting the computers of a real account, and anything in the app.

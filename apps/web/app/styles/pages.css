@@ -889,7 +889,7 @@ html:has(#months) {
 
 /* --------------------------------------------------------------------------------- plus */
 
-/* Plans share a ground, an aligned price line and a slot for each possible connection. */
+/* Plans share a ground, an aligned price line and a place for each possible computer. */
 .tiers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

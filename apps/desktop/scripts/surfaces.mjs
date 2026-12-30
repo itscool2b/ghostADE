@@ -550,12 +550,19 @@ export const SURFACES = [
     name: `queue-limited-${kind}`,
     query: `preview=queue-limited&agents=lineup&limit=${kind}`,
   })),
-  { name: "remote-signed-out", query: `${REMOTE}&account=out`, tall: true },
+  { name: "remote-signed-out", query: `${REMOTE}&account=out&plan=unsigned`, tall: true },
   { name: "remote-free", query: `${REMOTE}&account=free`, tall: true },
   { name: "remote-plus", query: `${REMOTE}&account=plus`, tall: true },
   { name: "remote-late", query: `${REMOTE}&account=late`, tall: true },
-  { name: "remote-full", query: `${REMOTE}&account=full&plan=full`, tall: true },
+  // The plan by computers: room for one more, this one in the last place, none for this one, an
+  // account that could not be asked, and a relay from before computers were counted.
+  { name: "remote-room", query: `${REMOTE}&account=free&plan=room`, tall: true },
+  { name: "remote-taken", query: `${REMOTE}&account=free&plan=taken`, tall: true },
+  { name: "remote-full", query: `${REMOTE}&account=free&plan=full`, tall: true },
+  { name: "remote-unchecked", query: `${REMOTE}&account=free&plan=unchecked`, tall: true },
   { name: "remote-over", query: `${REMOTE}&account=free&plan=over`, tall: true },
+  // The site lets the account sign in on no more computers.
+  { name: "remote-many-computers", query: `${REMOTE}&account=full`, tall: true },
   { name: "remote-paywall-later", query: `${REMOTE}&account=free&paywall=later`, tall: true },
   { name: "remote-billing-off", query: `${REMOTE}&account=free&billing=off`, tall: true },
   { name: "remote-off", query: "preview=settings&page=remote&account=plus", tall: true },

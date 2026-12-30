@@ -20,12 +20,11 @@ const NONE: AccountStatus = {
     available: true,
   },
   computers: [],
-  max_computers: 0,
   problem: null,
 };
 
 /**
- * `?paywall=later`: no paywall date yet, so a free account holds the Plus number and the page
+ * `?paywall=later`: no paywall date yet, so a free account has room for the Plus number and the page
  * says remote access is free for now. Otherwise the paywall has passed. `?billing=off`: the site
  * has no payments set up.
  */
@@ -66,7 +65,6 @@ function signedIn(plan: "free" | "plus"): AccountStatus {
         this: false,
       },
     ],
-    max_computers: 5,
     problem: null,
   };
 }
@@ -75,8 +73,9 @@ function signedIn(plan: "free" | "plus"): AccountStatus {
  * The Ghost account for development previews: nothing is asked of any site. `?account=` chooses
  * how it starts: absent or `none` is a site with no accounts (the page as it was before
  * accounts), `out` signed out, `free` and `plus` signed in, `late` Ghost Plus with a payment
- * that failed, `full` signed in on an account that already has its five computers. `&known`: the
- * site has answered on this device before. The code that signs in is 123456; `window.accountFixture` says what was called and plays a payment.
+ * that failed, `full` signed in on an account that is on as many computers as it can be. `&known`:
+ * the site has answered on this device before. The code that signs in is 123456;
+ * `window.accountFixture` says what was called and plays a payment.
  */
 export function accountFixture(): AccountApi {
   const start = new URLSearchParams(location.search).get("account") ?? "none";
@@ -102,7 +101,7 @@ export function accountFixture(): AccountApi {
               ? {
                   ...signedIn("free"),
                   problem:
-                    "This account is already signed in on 5 computers. Remove one to use this one.",
+                    "This account is signed in on 25 computers already. Remove one in Settings, Remote access, then try again.",
                 }
               : NONE;
   const publish = (next: AccountStatus): AccountStatus => {

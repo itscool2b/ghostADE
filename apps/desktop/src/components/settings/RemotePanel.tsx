@@ -26,6 +26,7 @@ import {
   accountApi,
   FREE_FOR_NOW,
   freeForNow,
+  noRoom,
 } from "../../lib/account";
 import {
   ago,
@@ -66,6 +67,13 @@ const TAB_OF: Readonly<Record<string, Tab>> = {
   Bots: "bots",
   "New automation": "automations",
   Automations: "automations",
+};
+
+/** What a tab says while nobody is signed in: what that keeps from being made there. */
+const SIGN_IN: Readonly<Record<Tab, string>> = {
+  devices: "Sign in to your Ghost account to pair a device.",
+  bots: "A bot on this computer needs no account. Sign in to your Ghost account to link one that runs somewhere else.",
+  automations: "Sign in to your Ghost account to make an automation.",
 };
 
 /** Nobody is signed in, as far as is known: how the account stands before it was ever asked for. */
@@ -144,8 +152,9 @@ export function OpenRow({
  * to say what the thing may do and to offer its actions by name. Pairing and linking each show
  * their secret once, in a dialog; the lists never repeat it. Where the site has accounts, the
  * Ghost account is a section of the page and leads it when nobody is signed in (docs/accounts.md):
- * a relay that counts connections takes new ones only from a computer that is signed in, and says
- * which it paused. The page shows what the site and the relay said and decides none of it.
+ * the relay serves a computer that is signed in while the account's plan has room for it, with
+ * everything on it, however much that is. A bot on this computer needs neither. The page shows
+ * what the site and the relay said and decides none of it.
  */
 export function RemotePanel({
   api = remoteApi,
@@ -322,7 +331,7 @@ export function RemotePanel({
 
   const enabled = status?.enabled ?? false;
   const plan = status?.plan ?? null;
-  /** The relay paused this connection: it is over the plan's limit. */
+  /** The relay does not serve this one: its computer has no place in the plan. */
   const paused = (id: string) => plan?.settled === true && plan.paused.includes(id);
   // The page has the account's shape from its first frame. Before the site was ever asked here,
   // that is the sign-in where nothing reaches this computer yet, and else nothing.
@@ -331,19 +340,17 @@ export function RemotePanel({
     !status.enabled &&
     status.devices.length + status.bots.length + status.automations.length === 0;
   const standing = who ?? before ?? (untouched && !unheard ? NOBODY : null);
-  // Why no new connection can be made now, where the site has accounts: nobody is signed in,
-  // or the relay said the plan is full. The relay would pause it anyway; this says so before
-  // it is made. What is already paired or linked is never touched here.
+  // Why nothing outside could use what is made here now: the relay has no place for this computer,
+  // or nobody is signed in where the site has accounts. How much is paired or linked already never
+  // matters. It keeps nobody from linking a bot: one on this computer needs neither.
+  const unplaced = noRoom(plan);
   const blocked =
-    standing?.available !== true
-      ? null
-      : !standing.signed_in
-        ? "Sign in to your Ghost account to pair a device, link a bot or make an automation."
-        : plan?.settled === true && plan.used >= plan.limit
-          ? `All ${plan.limit} connections of your plan are in use. Remove one${who?.plan === "plus" ? "" : ", or upgrade"} to add another.`
-          : null;
+    unplaced ?? (standing?.available === true && !standing.signed_in ? SIGN_IN[tab] : null);
+  // A relay from before computers were counted pauses what is over its own count.
   const anyPaused =
-    plan?.settled === true && (plan.paused.length > 0 || plan.pairing_paused === true);
+    unplaced === null &&
+    plan?.settled === true &&
+    (plan.paused.length > 0 || plan.pairing_paused === true);
   const devices = status?.devices ?? [];
   const bots = status?.bots ?? [];
   const automations = status?.automations ?? [];
@@ -514,7 +521,7 @@ export function RemotePanel({
               className="g-button g-button-primary g-button-28"
               type="button"
               data-testid={maker.testId}
-              disabled={status === null || blocked !== null}
+              disabled={status === null || (blocked !== null && tab !== "bots")}
               onClick={maker.make}
             >
               {maker.label}
@@ -529,6 +536,9 @@ export function RemotePanel({
             icon={<Lock size={16} aria-hidden="true" />}
           >
             {blocked}
+            {unplaced
+              ? " Until then, what reaches this computer from outside is paused, not deleted."
+              : null}
           </Notice>
         ) : null}
         {anyPaused ? (
@@ -538,7 +548,7 @@ export function RemotePanel({
             tone="warning"
             icon={<CirclePause size={16} aria-hidden="true" />}
           >
-            Paused connections are over your plan's limit. Nothing was deleted: they work again when
+            Your plan has no room for what is paused here. Nothing was deleted: it works again when
             there is room.
           </Notice>
         ) : null}
@@ -759,7 +769,7 @@ export function RemotePanel({
                           className="remote-bot-pick"
                           type="button"
                           data-testid={`remote-link-${bot.id}`}
-                          disabled={status === null || blocked !== null}
+                          disabled={status === null}
                           onClick={() => link(bot.id)}
                         >
                           <BotMark bot={bot.id} size={36} />
@@ -820,7 +830,9 @@ export function RemotePanel({
         <p>
           A paired browser's session is encrypted end to end: the relay passes it along and cannot
           read it. A bot's calls are not: the relay and the bot's own service read them, and either
-          could act as that bot. Remote access works while Ghost is open, including in the tray.
+          could act as that bot. Remote access works while Ghost is open, including in the tray. A
+          bot on this computer never passes the relay: it needs no account, and works with remote
+          access off.
         </p>
       </details>
 
@@ -874,7 +886,9 @@ export function RemotePanel({
           program={api.localProgram}
           linkFile={api.linkFile}
           create={async (name, rights) => {
-            await ensureOn();
+            // With nobody signed in there is no way in from outside to turn on: the link is for a
+            // bot on this computer until somebody is.
+            if (blocked === null) await ensureOn();
             return api.createBot(name, rights);
           }}
           called={(id) => bots.some((bot) => bot.id === id && bot.last_used_at !== null)}

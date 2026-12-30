@@ -739,7 +739,7 @@ function ListScreen({
             {state.held === "signed_out"
               ? "Ghost on your computer is not signed in to its Ghost account. Sign in there, under Settings, Remote access. This page connects by itself once it is."
               : state.held === "paused"
-                ? "This device is paused: the computer's Ghost account is over its plan's limit. Remove a connection there, under Settings, Remote access, and this page connects by itself."
+                ? "Your Ghost plan has no room for your computer right now, or could not be checked. Open Ghost there, under Settings, Remote access, to see which. This page connects by itself once it can."
                 : "Your computer is not answering. Check that Ghost is open, awake and online. This page reconnects automatically."}
           </Notice>
         ) : null}

@@ -827,14 +827,14 @@ test("Ghost Plus describes both plans and has no links from pages served everywh
   const plus = await pageHtml("plus");
   const lead = /<p class="page-lead">([^<]+)<\/p>/.exec(plus)?.[1];
   // The numbers the site's Worker enforces (apps/web-worker/src/account.rs), and in each plan a
-  // place for every connection there may be, with a ghost in those it has.
+  // place for every computer there may be, with a ghost in those it has.
   const plans = [
     ...plus.matchAll(/<article class="tier" data-plan="(\w+)">([\s\S]*?)<\/article>/g),
   ];
   assert.deepEqual(
     plans.map(([, plan, card]) => [
       plan,
-      Number(/(\d+) connections at once/.exec(words(card))?.[1]),
+      Number(/(\d+) computers at once/.exec(words(card))?.[1]),
       count(card, '<svg class="place"'),
       count(card, '<svg class="place" data-open=""'),
     ]),
@@ -845,10 +845,14 @@ test("Ghost Plus describes both plans and has no links from pages served everywh
   );
   assert.match(
     lead,
-    /Remote access is free for now\. From late January or early February 2027, more than 2 connections at once will need a paid plan\./,
+    /Remote access is free for now\. From late January or early February 2027, more than 2 computers at once will need a paid plan\. Phones and bots never count\./,
   );
   assert.ok(plus.includes(`<meta name="description" content="${lead}"/>`));
-  assert.match(plus, /free Ghost account gives you 25 connections at once/);
+  assert.match(plus, /free Ghost account has room for 25 computers at once/);
+  // What counts is a computer: nothing on the page still calls a phone, a bot or an automation a
+  // place, and no other number of computers stands beside the plan's own.
+  assert.doesNotMatch(words(plus), /connections? at once|[Uu]p to \d+ computers/);
+  assert.match(words(plus), /linked bots and automations never count/);
   assert.match(plus, /\$5/);
   assert.match(plus, /\$48 a year/);
   const done = await pageHead("plus/done");
@@ -892,11 +896,11 @@ test("the app needs no account; remote access needs a free one, made in the app"
   assert.match(home, /Remote access requires a free Ghost account in the app\./);
   assert.doesNotMatch(home, /There is no Ghost account|without an account/);
   // What will cost something is said before it does (owner, 1 December 2026): remote access is
-  // free for now, and when and past how many connections that ends.
+  // free for now, when and past how many computers that ends, and what never counts.
   assert.match(home, /Is remote access free\?/);
   assert.match(
     home,
-    /From late January or early February 2027, more than 2 connections at once will need a paid plan\./,
+    /From late January or early February 2027, more than 2 computers at once will need a paid plan\. Phones and bots never count\./,
   );
   const privacy = await readFile(new URL("privacy/index.html", root), "utf8");
   assert.match(privacy, /There is no Ghost account, no sign-in, and no payment/);

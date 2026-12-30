@@ -114,6 +114,13 @@ impl AccountRow {
     }
 }
 
+/// A computer of an account, as far as the count needs it.
+#[derive(Deserialize)]
+struct ComputerRow {
+    rid: String,
+    last_seen: f64,
+}
+
 const ACCOUNT_COLUMNS: &str = "id, email, stripe_customer, plan, status, billing_interval, \
      period_end, cancel_at, past_due_since, ver, synced_at";
 
@@ -217,7 +224,7 @@ pub async fn account(
         "forget" => accounts.forget(&row, &body).await,
         "checkout" => accounts.checkout(row, &body).await,
         "portal" => accounts.portal(&row).await,
-        "signout" => accounts.sign_out(bearer.as_deref()).await,
+        "signout" => accounts.sign_out(&row, bearer.as_deref(), &body).await,
         "delete" => accounts.delete(&row, &body).await,
         _ => refusal(404, "Not found", common),
     }
@@ -482,15 +489,35 @@ impl Accounts<'_> {
             .await
     }
 
-    async fn sign_out(&self, header: Option<&str>) -> Result<Response> {
-        if let Some(token) = account::bearer(header) {
-            self.db
-                .prepare("DELETE FROM account_sessions WHERE token_hash = ?1")
-                .bind(&[text(&account::kept(token))])?
-                .run()
-                .await?;
+    /// Ends the session, and takes the computer it was for off the list when the app names it. The
+    /// app does once the relay has given that computer's place back; while it has not, the
+    /// computer stays listed, so it can be removed on another one.
+    async fn sign_out(
+        &self,
+        row: &AccountRow,
+        header: Option<&str>,
+        body: &Value,
+    ) -> Result<Response> {
+        let mut done = Vec::new();
+        if let Some(tag) = field(body, "computer").and_then(account::computer_tag) {
+            done.push(self.off_the_list(row, tag)?);
         }
+        if let Some(token) = account::bearer(header) {
+            done.push(
+                self.db
+                    .prepare("DELETE FROM account_sessions WHERE token_hash = ?1")
+                    .bind(&[text(&account::kept(token))])?,
+            );
+        }
+        self.db.batch(done).await?;
         self.ok(&json!({ "signedOut": true }))
+    }
+
+    /// The statement that takes one computer off an account's list.
+    fn off_the_list(&self, row: &AccountRow, tag: &str) -> Result<D1PreparedStatement> {
+        self.db
+            .prepare("DELETE FROM account_computers WHERE account_id = ?1 AND rid = ?2")
+            .bind(&[text(&row.id), text(tag)])
     }
 
     // ------------------------------------------------------------------------------ the account
@@ -557,34 +584,48 @@ impl Accounts<'_> {
         };
         let known = self
             .db
-            .prepare("SELECT rid FROM account_computers WHERE account_id = ?1")
+            .prepare("SELECT rid, last_seen FROM account_computers WHERE account_id = ?1")
             .bind(&[text(&row.id)])?
             .all()
             .await?
-            .results::<Value>()?;
-        let listed = known
-            .iter()
-            .any(|one| one.get("rid").and_then(Value::as_str) == Some(tag));
-        if !listed && known.len() >= account::MAX_COMPUTERS {
-            return self.refuse(
-                409,
-                "This account is on five computers already. Remove one in Settings, Account, then try again.",
+            .results::<ComputerRow>()?;
+        let mut noted = Vec::new();
+        if !known.iter().any(|one| one.rid == tag) {
+            let seen: Vec<i64> = known.iter().map(|one| one.last_seen as i64).collect();
+            if !account::room_for_computer(&seen, self.now) {
+                return self.refuse(
+                    409,
+                    &format!(
+                        "This account is signed in on {} computers already. Remove one in Settings, \
+                         Remote access, then try again.",
+                        account::MAX_COMPUTERS
+                    ),
+                );
+            }
+            // One that was not heard from for as long as a sign-in lasts is signed out by now.
+            noted.push(
+                self.db
+                    .prepare(
+                        "DELETE FROM account_computers WHERE account_id = ?1 AND last_seen <= ?2",
+                    )
+                    .bind(&[text(&row.id), int(self.now - account::SESSION_SECONDS)])?,
             );
         }
-        self.db
-            .prepare(
-                "INSERT INTO account_computers (account_id, rid, name, first_seen, last_seen) \
-                 VALUES (?1, ?2, ?3, ?4, ?4) \
-                 ON CONFLICT (account_id, rid) DO UPDATE SET name = ?3, last_seen = ?4",
-            )
-            .bind(&[
-                text(&row.id),
-                text(tag),
-                text(&account::computer_name(field(body, "name"))),
-                int(self.now),
-            ])?
-            .run()
-            .await?;
+        noted.push(
+            self.db
+                .prepare(
+                    "INSERT INTO account_computers (account_id, rid, name, first_seen, last_seen) \
+                     VALUES (?1, ?2, ?3, ?4, ?4) \
+                     ON CONFLICT (account_id, rid) DO UPDATE SET name = ?3, last_seen = ?4",
+                )
+                .bind(&[
+                    text(&row.id),
+                    text(tag),
+                    text(&account::computer_name(field(body, "name"))),
+                    int(self.now),
+                ])?,
+        );
+        self.db.batch(noted).await?;
         // What is kept of the subscription mends itself: if no webhook has refreshed it for a
         // while, it is read from Stripe again before anything is signed. Stripe not answering
         // changes nothing, and what was kept is signed.
@@ -664,16 +705,13 @@ impl Accounts<'_> {
         }))
     }
 
-    /// Takes a computer off the account, which frees its place among the five.
+    /// Takes a computer off the account's list. The app that asked tells the relay, which gives
+    /// the computer's place back.
     async fn forget(&self, row: &AccountRow, body: &Value) -> Result<Response> {
         let Some(tag) = field(body, "computer").and_then(account::computer_tag) else {
             return self.refuse(400, "That computer could not be read.");
         };
-        self.db
-            .prepare("DELETE FROM account_computers WHERE account_id = ?1 AND rid = ?2")
-            .bind(&[text(&row.id), text(tag)])?
-            .run()
-            .await?;
+        self.off_the_list(row, tag)?.run().await?;
         self.me(row).await
     }
 

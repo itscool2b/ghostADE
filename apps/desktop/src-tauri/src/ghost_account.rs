@@ -46,6 +46,9 @@ const REFRESH: Duration = Duration::from_secs(30 * 60);
 const NONE_FOR: Duration = Duration::from_secs(6 * 60 * 60);
 /// A session token is 43 base64url characters; an entitlement a few hundred.
 const MAX_KEPT: usize = 1500;
+/// The most of the account's computers Settings lists: more than the site lets one have, since
+/// one nobody took off stays listed after its place is free.
+const MAX_LISTED: usize = 64;
 
 /// What Settings shows of the account.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
@@ -57,18 +60,17 @@ pub struct AccountStatus {
     pub email: String,
     /// `free` or `plus`.
     pub plan: String,
-    /// How many connections the account may hold at once.
+    /// How many computers the account has room for at once. Phones and bots never count.
     pub limit: u32,
     pub free_limit: u32,
     /// When a free account's limit drops to `free_limit`, in seconds; none until the owner gives
-    /// the date. Before it a free account holds as many as Ghost Plus.
+    /// the date. Before it a free account has room for as many as Ghost Plus.
     pub paywall_from: Option<i64>,
     pub plus_limit: u32,
     pub billing: AccountBilling,
     pub computers: Vec<AccountComputer>,
-    pub max_computers: u32,
     /// Why this computer has no entitlement though someone is signed in, in the site's words:
-    /// the account already has its five computers, for one.
+    /// the account is signed in on as many computers as it can be, for one.
     pub problem: Option<String>,
 }
 
@@ -164,7 +166,7 @@ fn summary(said: &Value, this: &str) -> AccountStatus {
             .map(|computers| {
                 computers
                     .iter()
-                    .take(16)
+                    .take(MAX_LISTED)
                     .map(|computer| AccountComputer {
                         id: text(&computer["rid"]),
                         name: text(&computer["name"]),
@@ -174,9 +176,32 @@ fn summary(said: &Value, this: &str) -> AccountStatus {
                     .collect()
             })
             .unwrap_or_default(),
-        max_computers: number(&said["maxComputers"]),
         problem: None,
     }
+}
+
+/// What the site is told with a sign-out: the computer to take off the account's list, or none.
+fn signed_out(computer: Option<&str>) -> Value {
+    computer.map_or_else(|| json!({}), |tag| json!({ "computer": tag }))
+}
+
+/// Which of the computers that hold the account's places (`holding`, as the relay named them) are
+/// on the account no more, by what the site `said` after that. A computer is on the site's list
+/// before it can have a place, so one that is missing was taken off since: by a copy of Ghost that
+/// told the relay nothing, or one that was closed before it could.
+fn taken_off(holding: &[String], said: &Value) -> Vec<String> {
+    let Some(listed) = said["computers"].as_array() else {
+        return Vec::new();
+    };
+    holding
+        .iter()
+        .filter(|tag| {
+            !listed
+                .iter()
+                .any(|computer| computer["rid"].as_str() == Some(tag))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Whether `url` is a page of Stripe's: the only kind this file sends the browser to.
@@ -445,6 +470,8 @@ async fn refresh(app: &tauri::AppHandle) -> Result<AccountStatus, AppError> {
     {
         return Ok(settle(app, AccountStatus::default()));
     }
+    // Before the site is asked: what it lists is held against this below.
+    let holding = site.service.holders();
     let (status, body) = site
         .call(reqwest::Method::GET, "me", token.as_deref(), None)
         .await?;
@@ -462,6 +489,11 @@ async fn refresh(app: &tauri::AppHandle) -> Result<AccountStatus, AppError> {
                 heard.problem = Some(why);
             }
             start_renewing(app);
+            for computer in taken_off(&holding, &body) {
+                site.service.free_place(&computer);
+            }
+            // Somebody looks: a computer the account had no place for asks for one again now.
+            site.service.ask_again();
             heard
         }
         // The session ended there (signed out elsewhere, the account deleted, ninety days).
@@ -613,11 +645,15 @@ pub async fn account_verify(
     Ok(settle(&app, heard))
 }
 
-/// Signs out: the session ends at the site and is forgotten here.
+/// Signs out: this computer's place in the account is given back, the session ends at the site
+/// and is forgotten here. The site takes the computer off the account's list only when its place
+/// is known to be free. One that may still hold it stays there, where any other computer can take
+/// it off.
 #[tauri::command]
 #[specta::specta]
 pub async fn account_sign_out(app: tauri::AppHandle) -> Result<AccountStatus, AppError> {
     let site = Site::of(&app)?;
+    let left = site.service.sign_out().await;
     if let Some(token) = site.kept("session").await {
         // Best effort: forgotten here whether or not the site heard.
         let _ = site
@@ -625,7 +661,7 @@ pub async fn account_sign_out(app: tauri::AppHandle) -> Result<AccountStatus, Ap
                 reqwest::Method::POST,
                 "signout",
                 Some(&token),
-                Some(json!({})),
+                Some(signed_out(left.then_some(site.tag.as_str()))),
             )
             .await;
     }
@@ -683,7 +719,8 @@ pub async fn account_portal(app: tauri::AppHandle) -> Result<(), AppError> {
     stripe(&app, None).await
 }
 
-/// Takes a computer off the account, freeing its place among the account's five.
+/// Takes a computer off the account. Its place is free for another one at once: the site forgets
+/// it, and the relay is told by this computer.
 #[tauri::command]
 #[specta::specta]
 pub async fn account_forget(
@@ -715,6 +752,7 @@ pub async fn account_forget(
     if status != 200 {
         return Err(refusal(status, &body));
     }
+    site.service.free_place(&computer);
     refresh(&app).await
 }
 
@@ -761,7 +799,7 @@ mod tests {
     fn the_sites_summary_is_read_and_a_strange_one_gives_no_more() {
         let said = json!({
             "account": { "id": "a1", "email": "person@example.com" },
-            "plan": "plus", "limit": 25, "freeLimit": 3, "plusLimit": 25,
+            "plan": "plus", "limit": 25, "freeLimit": 2, "plusLimit": 25,
             "billing": {
                 "status": "active", "interval": "month", "periodEnd": 1_798_842_324,
                 "cancelAt": null, "graceEnds": null, "canManage": true
@@ -769,8 +807,7 @@ mod tests {
             "computers": [
                 { "rid": "aaaaaaaaaaaaaaaaaaaaaa", "name": "Studio", "last_seen": 5 },
                 { "rid": "bbbbbbbbbbbbbbbbbbbbbb", "name": "Laptop", "last_seen": 3 }
-            ],
-            "maxComputers": 5
+            ]
         });
         let read = summary(&said, "bbbbbbbbbbbbbbbbbbbbbb");
         assert!(read.available && read.signed_in);
@@ -778,10 +815,7 @@ mod tests {
             (read.email.as_str(), read.plan.as_str(), read.limit),
             ("person@example.com", "plus", 25)
         );
-        assert_eq!(
-            (read.free_limit, read.plus_limit, read.max_computers),
-            (3, 25, 5)
-        );
+        assert_eq!((read.free_limit, read.plus_limit), (2, 25));
         assert_eq!(read.billing.interval.as_deref(), Some("month"));
         assert_eq!(read.billing.period_end, Some(1_798_842_324));
         assert!(read.billing.can_manage && read.billing.cancel_at.is_none());
@@ -834,6 +868,32 @@ mod tests {
             !never.join("remote.json").exists(),
             "looking gives a computer no id"
         );
+    }
+
+    /// A place held by a computer that is no longer on the account goes back, and nobody else's: not
+    /// when the site's list could not be read, and not one that is far down on it.
+    #[test]
+    fn a_place_is_taken_back_only_from_a_computer_that_is_off_the_list() {
+        let tag = |number: usize| format!("{number:022}");
+        let holding = [tag(1), tag(2), tag(200)];
+        let list: Vec<Value> = (2..=200).map(|n| json!({ "rid": tag(n) })).collect();
+        assert_eq!(taken_off(&holding, &json!({ "computers": list })), [tag(1)]);
+        assert_eq!(taken_off(&holding, &json!({ "computers": [] })), holding);
+        for unread in [json!({}), json!({ "computers": null }), json!("odd")] {
+            assert!(taken_off(&holding, &unread).is_empty(), "{unread}");
+        }
+        assert!(taken_off(&[], &json!({ "computers": [] })).is_empty());
+    }
+
+    /// The site hears which computer to take off the account's list only when its place is known
+    /// to be free: one that may still hold it stays listed, where another computer can remove it.
+    #[test]
+    fn a_sign_out_names_the_computer_only_when_its_place_is_free() {
+        assert_eq!(
+            signed_out(Some("aaaaaaaaaaaaaaaaaaaaaa")),
+            json!({ "computer": "aaaaaaaaaaaaaaaaaaaaaa" })
+        );
+        assert_eq!(signed_out(None), json!({}));
     }
 
     #[test]

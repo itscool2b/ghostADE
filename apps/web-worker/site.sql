@@ -77,8 +77,10 @@ CREATE TABLE IF NOT EXISTS account_sessions (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS account_sessions_by_account ON account_sessions (account_id);
 
--- The computers an account is signed in on (five at most), each by a hash the app makes of its
--- relay id, so the id a phone pairs with never reaches the site.
+-- The computers an account is signed in on (at most as many as Ghost Plus serves), each by a hash
+-- the app makes of its relay id, so the id a phone pairs with never reaches the site. A computer
+-- is what an account's limit counts. The phones, browsers, bots and automations of one never
+-- count, and this table knows nothing of them.
 CREATE TABLE IF NOT EXISTS account_computers (
   account_id TEXT NOT NULL,
   rid TEXT NOT NULL,
