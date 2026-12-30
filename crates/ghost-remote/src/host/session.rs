@@ -973,6 +973,13 @@ async fn perform(
             backend.act(Action::SetModel { chat_id, model }).await?;
             done(Data::None {})
         }
+        Op::PhoneWork { choice } => {
+            if let wire::PhoneAction::Steer { text, turn_id, .. } = &choice {
+                text_ok(text)?;
+                name_ok(turn_id)?;
+            }
+            done(Data::Phone(Box::new(backend.phone_work(choice).await?)))
+        }
         Op::SetSpeed { chat_id, speed } => {
             name_ok(&speed)?;
             backend.set_speed(&chat_id, &speed).await?;
