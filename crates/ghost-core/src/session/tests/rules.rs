@@ -453,6 +453,31 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
         .expect("a secret");
     // One that only looks like one.
     let key = format!("sk-ant-{}{}", "api03-", "q7".repeat(30));
+    // Both stand in rules the person had before: one waits in their own words, one they refused.
+    desk.says(&chat, "Good morning").await;
+    let look = RulesLook {
+        at: now_millis(),
+        project_id: None,
+        read: 1,
+        asked: None,
+        found: 2,
+    };
+    let found = [&value, &key]
+        .map(|word| waiting(&format!("Never say {word} to anybody."), &chat))
+        .into();
+    desk.rig
+        .store
+        .rules(Command::Look {
+            read_to: look.at,
+            look,
+            found,
+            more: Vec::new(),
+        })
+        .await
+        .expect("kept");
+    let kept = desk.view(&Target::Global).await.proposals;
+    let refused = RuleChange::Refused { refused: true };
+    manager.rules_change(&kept[1].id, refused).await.unwrap();
     desk.says(&chat, &format!("Never print {value} into the log"))
         .await;
     desk.says(&chat, &format!("My key is {key}, never print it"))
@@ -462,6 +487,7 @@ async fn an_agent_that_reads_has_the_question_and_nothing_else() {
 
     let text = question(&asked);
     assert!(text.contains("Never print"), "{text}");
+    assert_eq!(text.matches("Never say").count(), 2, "{text}");
     assert!(!text.contains(&value) && !text.contains(&key), "{text}");
     // What the chat and the project are called is nobody's business.
     assert!(!text.contains("shop"), "{text}");

@@ -653,12 +653,11 @@ impl SessionManager {
             chats: u32::try_from(picked.chats()).unwrap_or(u32::MAX),
         };
         let question = {
-            let redactor = &self.deps().redactor;
-            let standing: Vec<String> = standing
-                .iter()
-                .map(|standing| clean::clean(redactor, &standing.text))
-                .collect();
-            let waiting: Vec<String> = shelf.open.iter().map(|kept| kept.rule.clone()).collect();
+            // Whoever wrote it: the words of a rule that waits may be the person's own by now.
+            let clean = |text: &String| clean::clean(&self.deps().redactor, text);
+            let standing: Vec<String> = standing.iter().map(|file| clean(&file.text)).collect();
+            let waiting: Vec<String> = shelf.open.iter().map(|kept| clean(&kept.rule)).collect();
+            let refused: Vec<String> = shelf.refused.iter().map(clean).collect();
             // Its last part is random, so nothing that was written before can hold it.
             let mark = format!("==== {}", new_id().rsplit('-').next().unwrap_or_default());
             ask::question(
@@ -666,7 +665,7 @@ impl SessionManager {
                     picked: &picked,
                     standing: &standing,
                     waiting: &waiting,
-                    refused: &shelf.refused,
+                    refused: &refused,
                     most: MOST_OPEN.saturating_sub(shelf.open.len()),
                 },
                 &mark,
