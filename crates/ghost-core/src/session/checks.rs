@@ -5,8 +5,8 @@
 //! * Which turn changed files is found out in [`turns`], from what every chat's actor tells
 //!   ([`Checks::saw`], [`Checks::rests`]).
 //! * How a run goes, one after another in a folder, and what becomes of a failure is in [`runs`].
-//! * What a command itself runs is read in [`recipe`], and [`known`] sees to it that this is what the
-//!   person knows.
+//! * That a turn changed nothing which decides what the commands themselves run is seen to in
+//!   [`known`].
 //! * What it is called for whoever does not see the chat is in [`words`].
 //! * What the project's page looks like afterwards is in [`picture`].
 //!
@@ -18,7 +18,6 @@
 
 mod known;
 mod picture;
-mod recipe;
 mod runs;
 mod suggest;
 mod turns;
@@ -36,9 +35,8 @@ use tokio::sync::{broadcast, watch};
 use super::*;
 use crate::chatstore::checks::{Command, Place, Reply, RunRow};
 use crate::project_env::Masker;
-use known::Sums;
 pub use picture::PageCamera;
-use runs::Runs;
+use runs::{Runs, Spot};
 
 /// A folder that does not answer (a dead network share) holds nothing up for longer than this.
 const FOLDER_WAIT: Duration = Duration::from_secs(5);
@@ -78,20 +76,13 @@ impl Asker {
         }
     }
 
-    /// What whoever runs an earlier run's checks again lets their commands do: the very texts that
-    /// run shows as changed. Only the person sees them, so only they let anything.
-    fn allows(self, before: &RunRow) -> Sums {
-        if self != Asker::Person {
-            return Sums::new();
-        }
+    /// What whoever runs an earlier run's checks again lets them run: the very files that run shows
+    /// as changed. Only the person sees them, so only they let anything.
+    fn allows(self, before: &RunRow) -> Option<String> {
         before
-            .run
-            .results
-            .iter()
-            .zip(&before.sums)
-            .filter(|(result, _)| result.changed.is_some())
-            .filter_map(|(result, sum)| Some((result.check_id.clone(), sum.clone()?)))
-            .collect()
+            .sum
+            .clone()
+            .filter(|_| self == Asker::Person && before.run.asks())
     }
 }
 
@@ -114,8 +105,10 @@ pub(crate) struct Checks {
     manager: std::sync::OnceLock<Weak<Inner>>,
     /// What the chats' actors tell the engine. None while it is not started (tests, the CLI).
     events: Mutex<Option<mpsc::UnboundedSender<turns::Event>>>,
-    /// Whether a check on this computer runs by itself. While none does, no turn is looked at.
-    automatic: AtomicBool,
+    /// Whether there is a check on this computer. While there is none, no turn is looked at.
+    any: AtomicBool,
+    /// Of each chat whose turn goes on, whether its agent did something that may change files.
+    used: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// What a Ghost that closed left open is put right, so a run may begin.
     ready: watch::Sender<bool>,
     runs: Mutex<Runs>,
@@ -133,7 +126,7 @@ pub(crate) struct Checks {
     /// Sending a failure back and writing down as which prompt are one step for whoever asks what
     /// a turn answers.
     sending: tokio::sync::Mutex<()>,
-    /// Tests: how many repositories were read as a turn began, and how many turns were looked at.
+    /// Tests: how many folders were read as a turn began, and how many turns were looked at.
     #[cfg(test)]
     pub(super) read: AtomicU64,
     #[cfg(test)]
@@ -145,7 +138,8 @@ impl Default for Checks {
         Checks {
             manager: std::sync::OnceLock::new(),
             events: Mutex::new(None),
-            automatic: AtomicBool::new(false),
+            any: AtomicBool::new(false),
+            used: Mutex::new(HashMap::new()),
             ready: watch::channel(false).0,
             runs: Mutex::new(Runs::default()),
             moved: watch::channel(0).0,
@@ -260,6 +254,8 @@ struct Here {
     /// The chat's folder as it is saved, and as every spelling of it reads.
     folder: PathBuf,
     key: PathBuf,
+    /// Where its repository begins.
+    root: PathBuf,
     /// The project's checks for this folder, or for the one its worktree was made from.
     checks: Vec<ProjectCheck>,
 }
@@ -267,6 +263,17 @@ struct Here {
 impl Here {
     fn automatic(&self) -> bool {
         self.checks.iter().any(|check| check.automatic)
+    }
+
+    fn spot(&self) -> Spot {
+        Spot {
+            folder: self.folder.clone(),
+            commands: self
+                .checks
+                .iter()
+                .map(|check| check.command.clone())
+                .collect(),
+        }
     }
 }
 
@@ -317,16 +324,17 @@ impl SessionManager {
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "what the checks said last could not be read"),
         }
-        self.checks_automatic().await;
+        self.checks_any().await;
         self.checks().ready.send_replace(true);
     }
 
-    /// Reads again whether any check on this computer runs by itself.
-    async fn checks_automatic(&self) {
-        if let Ok(Reply::Flag(automatic)) = self.checks_store(Command::Automatic).await {
-            self.checks().automatic.store(automatic, Ordering::Release);
-            if !automatic {
+    /// Reads again whether there is a check on this computer.
+    async fn checks_any(&self) {
+        if let Ok(Reply::Flag(any)) = self.checks_store(Command::Any).await {
+            self.checks().any.store(any, Ordering::Release);
+            if !any {
                 // No chat is looked at any more, so none has anything to wait for.
+                lock(&self.checks().used).clear();
                 lock(&self.checks().settling).clear();
                 self.checks().moved();
             }
@@ -386,6 +394,7 @@ impl SessionManager {
         let read = self
             .on_disk(move || {
                 let key = live::normalize_path(folder);
+                let root = known::root_of(&key);
                 let mut sources = vec![key.clone()];
                 // A worktree is checked as the folder it was made from is.
                 sources.extend(
@@ -400,13 +409,14 @@ impl SessionManager {
                         sources.contains(&live::normalize_path(PathBuf::from(&check.folder)))
                     })
                     .collect();
-                (key, checks)
+                (key, root, checks)
             })
             .await;
-        Ok(read.map(|(key, checks)| Here {
+        Ok(read.map(|(key, root, checks)| Here {
             place: *place,
             folder: saved,
             key,
+            root,
             checks,
         }))
     }
@@ -521,7 +531,7 @@ impl SessionManager {
             Reply::Refused(why) => return Err(refused(why)),
             _ => return Err(unexpected()),
         }
-        self.checks_automatic().await;
+        self.checks_any().await;
         self.checks().tell(project_id, None);
         self.project_checks(project_id).await
     }
@@ -535,92 +545,41 @@ impl SessionManager {
     ) -> Result<ProjectChecks, SessionError> {
         asker.may_change()?;
         let input = tidy(input)?;
-        let new = crate::ids::new_id();
-        let id = input.id.clone().unwrap_or_else(|| new.clone());
-        let command = input.command.clone();
-        let another = self.check_folder(project_id, &input).await?;
-        let mut known = None;
-        let mut reading = None;
-        if let Some((folder_id, folder)) = another.clone() {
-            let manager = self.clone();
-            let (project, command) = (project_id.to_owned(), command.clone());
-            let mut read = self
-                .deps()
-                .rt
-                .spawn(async move { manager.checks_read(project, folder, command).await });
-            match tokio::time::timeout(self.shared().knobs.check_read, &mut read).await {
-                Ok(done) => known = done.ok().flatten().map(|recipe| (folder_id, recipe)),
-                Err(_) => reading = Some((folder_id, read)),
-            }
-        }
+        let before = match &input.id {
+            Some(id) => match self
+                .checks_store(Command::Project(project_id.to_owned()))
+                .await?
+            {
+                Reply::Project(Some(rows)) => rows.checks.into_iter().find(|check| check.id == *id),
+                // The write says what is wrong.
+                _ => None,
+            },
+            None => None,
+        };
         let page = self
             .checks_write(
                 project_id,
                 Command::Save {
                     project_id: project_id.to_owned(),
-                    id: new,
+                    id: crate::ids::new_id(),
                     input,
-                    known,
                 },
             )
             .await?;
-        if another.is_some() {
-            self.checks_dropped(&id);
+        if let Some(before) = before
+            && page.checks.iter().any(|check| {
+                check.id == before.id
+                    && (check.command != before.command || check.folder_id != before.folder_id)
+            })
+        {
+            self.checks_dropped(&before.id);
         }
-        // A large folder keeps nobody waiting: what stood there is written down when it is read.
-        if let Some((folder_id, read)) = reading {
-            let manager = self.clone();
-            self.deps().rt.spawn(async move {
-                let Ok(Some(recipe)) = read.await else { return };
-                let allowed = Command::Allow {
-                    check_id: id,
-                    command,
-                    folder_id,
-                    recipe,
-                };
-                if let Err(error) = manager.checks_store(allowed).await {
-                    tracing::warn!(%error, "what a new check runs was not kept, so its first run asks");
-                }
-            });
-        }
+        // Reading a large folder keeps nobody waiting.
+        let manager = self.clone();
+        self.deps()
+            .rt
+            .spawn(async move { manager.checks_added().await });
         Ok(page)
-    }
-
-    /// The folder a check is saved for, when its command or its folder is another one than before:
-    /// then what it runs is read there. `None` when both stay as they are.
-    async fn check_folder(
-        &self,
-        project_id: &str,
-        input: &CheckInput,
-    ) -> Result<Option<(String, PathBuf)>, SessionError> {
-        let Reply::Project(Some(rows)) = self
-            .checks_store(Command::Project(project_id.to_owned()))
-            .await?
-        else {
-            // The write says what is wrong.
-            return Ok(None);
-        };
-        let before = rows
-            .checks
-            .iter()
-            .find(|check| Some(&check.id) == input.id.as_ref());
-        let folder = match input
-            .folder_id
-            .as_ref()
-            .or(before.map(|check| &check.folder_id))
-        {
-            Some(wanted) => rows.folders.iter().find(|(id, _)| id == wanted),
-            None => rows.folders.first(),
-        };
-        let Some((folder_id, folder)) = folder else {
-            return Ok(None);
-        };
-        if before
-            .is_some_and(|check| check.command == input.command && check.folder_id == *folder_id)
-        {
-            return Ok(None);
-        }
-        Ok(Some((folder_id.clone(), PathBuf::from(folder))))
     }
 
     /// A check that was removed, or is another command now, does not go on as it was.

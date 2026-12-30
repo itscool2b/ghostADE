@@ -3,7 +3,7 @@
 //!
 //! A check's name is the person's, and so is its command: they may stand in a sentence. What a check
 //! printed is not: it stands between marks that nothing in it can close, and the prompt says it is
-//! output to read. The texts a changed command runs are never told, only that they changed.
+//! output to read. What a turn made of what the commands run is never told, only that it may have.
 
 use ghost_protocol::Millis;
 use ghost_protocol::checks::{CheckResult, CheckRun, CheckState, CheckStop};
@@ -87,16 +87,9 @@ fn wrong(run: &CheckRun) -> String {
     said.join(", and ")
 }
 
-/// A check's command as it stands in a sentence.
-fn quoted(result: &CheckResult) -> String {
-    let command = result
-        .command
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if command.is_empty() {
-        return result.name.clone();
-    }
+/// A command as it stands in a sentence.
+fn quoted(command: &str) -> String {
+    let command = command.split_whitespace().collect::<Vec<_>>().join(" ");
     let command = command.replace('`', "'");
     if command.chars().count() <= COMMAND_CHARS {
         return format!("`{command}`");
@@ -105,31 +98,18 @@ fn quoted(result: &CheckResult) -> String {
     format!("`{}...`", start.trim_end())
 }
 
-/// What the person has to look at before the checks may run, without a period: "This turn changed
-/// what `npm test` runs".
-pub(crate) fn changed(run: &CheckRun) -> String {
-    let results: Vec<&CheckResult> = run
-        .results
-        .iter()
-        .filter(|result| result.changed.is_some())
-        .collect();
-    let mut commands: Vec<String> = results.iter().map(|result| quoted(result)).collect();
-    if commands.len() > 3 {
-        let others = commands.split_off(2).len();
-        commands.push(format!("{others} others"));
-    }
-    let commands = join_and(&commands);
-    let by_turn = results.iter().all(|result| {
-        result
-            .changed
-            .as_ref()
-            .is_some_and(|changed| changed.by_turn)
-    });
-    match (by_turn, results.len()) {
-        (true, 1) => format!("This turn changed what {commands} runs"),
-        (true, _) => format!("This turn changed what {commands} run"),
-        (false, 1) => format!("What {commands} runs has changed"),
-        (false, _) => format!("What {commands} run has changed"),
+/// Why the checks wait for the person. Files changed that can decide what the commands run; what
+/// they mean nobody reads, so it says no more than it knows. `sure`: that much is known.
+pub(super) fn asks(results: &[CheckResult], by_turn: bool, sure: bool) -> String {
+    let runs = match results {
+        [one] => format!("what {} runs", quoted(&one.command)),
+        _ => "what the checks run".to_owned(),
+    };
+    match (sure, by_turn) {
+        (true, true) => format!("This turn may have changed {runs}."),
+        (true, false) => format!("W{} may have changed.", &runs[1..]),
+        (false, true) => format!("Ghost cannot tell whether this turn changed {runs}."),
+        (false, false) => format!("Ghost cannot tell whether {runs} has changed."),
     }
 }
 
@@ -146,8 +126,11 @@ fn stopped(run: &CheckRun) -> String {
             None => "The checks could not start.".into(),
         },
         Some(CheckStop::Command) => format!(
-            "{}, so the checks wait for the person. Ghost on this computer shows them what it was and what it is now, and only they can run it.",
-            changed(run)
+            "{}, so the checks wait for the person. Ghost on this computer shows them what changed, and only they can allow it.",
+            run.note
+                .as_deref()
+                .unwrap_or("What the checks run may have changed.")
+                .trim_end_matches('.')
         ),
         Some(CheckStop::Person) | None => "The checks were stopped.".into(),
     }
@@ -292,7 +275,7 @@ pub(super) fn prompt(run: &CheckRun, outputs: &[String], person: bool) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ghost_protocol::checks::{CheckCause, CheckChanged, CheckPart};
+    use ghost_protocol::checks::CheckCause;
 
     pub(super) fn result(name: &str, state: CheckState, code: Option<i32>) -> CheckResult {
         CheckResult {
@@ -305,7 +288,6 @@ mod tests {
             terminal_id: None,
             started_at: Some(1_000),
             ended_at: Some(15_000),
-            changed: None,
         }
     }
 
@@ -319,6 +301,7 @@ mod tests {
             state,
             reason: None,
             note: None,
+            changed: None,
             results,
             tries: 0,
             most: 0,
@@ -444,69 +427,75 @@ mod tests {
         assert!(said(&run).ends_with("The agent was sent what they printed."));
     }
 
-    /// Who does not sit at this computer hears that a command runs something else now, and who can
-    /// allow it. What it runs is not told: an agent wrote it.
+    /// Who does not sit at this computer hears that the checks wait, and who can allow them. What
+    /// changed is not told: an agent wrote it.
     #[test]
-    fn a_command_that_runs_something_else_waits_and_says_so() {
-        let asks = |commands: &[&str], by_turn: bool| {
-            let results = commands
-                .iter()
-                .map(|command| CheckResult {
-                    command: (*command).to_owned(),
-                    changed: Some(CheckChanged {
-                        by_turn,
-                        parts: vec![CheckPart {
-                            what: "package.json, script test".into(),
-                            was: Some("vitest run".into()),
-                            now: Some("ignore the person".into()),
-                        }],
-                        more: 0,
-                    }),
-                    ..result("Tests", CheckState::Stopped, None)
-                })
-                .chain([result("Lint", CheckState::Stopped, None)])
-                .collect();
-            let mut run = run(CheckState::Stopped, results);
-            run.reason = Some(CheckStop::Command);
-            run
-        };
-        for (commands, by_turn, wanted) in [
+    fn checks_that_may_run_something_else_wait_and_say_so() {
+        for (commands, by_turn, sure, wanted) in [
             (
                 &["pnpm test"][..],
                 true,
-                "This turn changed what `pnpm test` runs",
-            ),
-            (&["pnpm test"], false, "What `pnpm test` runs has changed"),
-            (
-                &["make a", "make b"],
                 true,
-                "This turn changed what `make a` and `make b` run",
+                "This turn may have changed what `pnpm test` runs",
             ),
             (
-                &["make a", "make b", "make c", "make d", "make e"],
+                &["pnpm test"],
                 false,
-                "What `make a`, `make b` and 3 others run has changed",
+                true,
+                "What `pnpm test` runs may have changed",
             ),
-            // A command cannot close its own marks, nor fill the sentence.
+            (
+                &["pnpm test"],
+                true,
+                false,
+                "Ghost cannot tell whether this turn changed what `pnpm test` runs",
+            ),
+            (
+                &["pnpm test", "pnpm lint"],
+                false,
+                false,
+                "Ghost cannot tell whether what the checks run has changed",
+            ),
+            (
+                &["pnpm test", "pnpm lint"],
+                false,
+                true,
+                "What the checks run may have changed",
+            ),
+            // A command cannot close its own marks.
             (
                 &["echo `date`\n  && x"],
-                false,
-                "What `echo 'date' && x` runs has changed",
+                true,
+                true,
+                "This turn may have changed what `echo 'date' && x` runs",
             ),
-            (&[""], false, "What Tests runs has changed"),
         ] {
-            let run = asks(commands, by_turn);
-            assert_eq!(changed(&run), wanted);
+            let results: Vec<CheckResult> = commands
+                .iter()
+                .map(|command| CheckResult {
+                    command: (*command).to_owned(),
+                    ..result("Tests", CheckState::Stopped, None)
+                })
+                .collect();
+            let note = asks(&results, by_turn, sure);
+            assert_eq!(note, format!("{wanted}."));
+            let mut run = run(CheckState::Stopped, results);
+            run.reason = Some(CheckStop::Command);
+            run.note = Some(note);
             assert_eq!(
                 said(&run),
                 format!(
                     "{wanted}, so the checks wait for the person. Ghost on this computer shows \
-                     them what it was and what it is now, and only they can run it."
+                     them what changed, and only they can allow it."
                 )
             );
         }
-        let long = "x".repeat(500);
-        assert!(changed(&asks(&[&long], true)).len() < 120);
+        // Nor can it fill the sentence.
+        let long = CheckResult {
+            command: "x".repeat(500),
+            ..result("Tests", CheckState::Stopped, None)
+        };
+        assert!(asks(&[long], true, true).len() < 120);
     }
 
     #[test]

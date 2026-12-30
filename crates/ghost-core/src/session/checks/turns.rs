@@ -1,11 +1,14 @@
 //! Which turn changed files, and so is checked.
 //!
 //! Every chat's actor tells what it sees ([`Checks::saw`]) and when it rests ([`Checks::rests`]);
-//! both return at once while no check on this computer runs by itself. The engine reads the
-//! repository when a turn begins and again when the chat rests after it. Git's answer counts,
-//! whatever changed the files: an edit, a command, a commit that was checked out. Where somebody
-//! else worked in the folder meanwhile, a difference is the turn's only if the turn edited or ran
-//! something itself. Where Git cannot say, the turn's own edits count.
+//! both return at once while there is no check on this computer. The engine reads the repository
+//! when a turn begins and again when the chat rests after it. Git's answer counts, whatever changed
+//! the files: an edit, a command, a commit that was checked out. Where somebody else worked in the
+//! folder meanwhile, a difference is the turn's only if the turn edited or ran something itself.
+//! Where Git cannot say, the turn's own edits count.
+//!
+//! How a turn finds the files that decide what the checks run is written down as well, for
+//! [`super::known`]: whatever becomes of the turn, what it left is held against that.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,10 +18,9 @@ use ghost_protocol::{
     GhostEvent, PromptOrigin, PromptState, StopReason, ToolContent, ToolKind, ToolStatus,
 };
 
-use super::known::Sums;
 use super::runs::{Begin, Job};
 use super::*;
-use crate::gitworkspaces::changed::Files;
+use crate::gitworkspaces::changed::{Files, Found};
 
 /// What a chat's actor tells the engine.
 #[derive(Debug)]
@@ -29,6 +31,7 @@ pub(super) enum Event {
         prompt_id: Option<String>,
         origin: PromptOrigin,
         at: Instant,
+        used: Arc<AtomicBool>,
     },
     Tool {
         chat_id: String,
@@ -76,6 +79,18 @@ fn whole(stop: StopReason, recovered: bool) -> bool {
 
 fn changes_files(kind: ToolKind) -> bool {
     matches!(kind, ToolKind::Edit | ToolKind::Delete | ToolKind::Move)
+}
+
+/// Whether nobody can say that a tool of this kind leaves the files as they are.
+fn may_change_files(kind: ToolKind) -> bool {
+    !matches!(
+        kind,
+        ToolKind::Read
+            | ToolKind::Search
+            | ToolKind::Think
+            | ToolKind::Fetch
+            | ToolKind::SwitchMode
+    )
 }
 
 impl Tool {
@@ -127,14 +142,9 @@ impl Tool {
     }
 }
 
-/// How a turn found its folder.
+/// How a turn found its folder's files, where Git can say.
 #[derive(Debug, Clone)]
-struct Before {
-    /// Its files, where Git can say.
-    files: Option<Arc<Files>>,
-    /// What each check's command ran.
-    sums: Arc<Sums>,
-}
+struct Before(Option<Arc<Files>>);
 
 /// The reading that began with a turn: `None` until it is done.
 type Reading = watch::Receiver<Option<Before>>;
@@ -155,6 +165,8 @@ struct Turn {
     shared: bool,
     /// The person wrote into it, so what it does is theirs.
     wrote: bool,
+    /// It came to its end, neither stopped nor failed.
+    whole: bool,
     step: u64,
 }
 
@@ -162,7 +174,7 @@ struct Turn {
 struct Watched {
     here: Arc<Here>,
     turn: Option<Turn>,
-    /// A turn that ended whole and is not looked at yet.
+    /// A turn that ended and is not looked at yet.
     due: Option<Turn>,
     /// The tools of the turn that change files, with the files they named.
     tools: HashMap<String, Vec<String>>,
@@ -172,7 +184,7 @@ impl Checks {
     /// An event of a chat, as its actor has just made it. Called for every one of them, so it
     /// returns at once where nothing is checked by itself, and copies no more than it needs.
     pub(crate) fn saw(&self, chat_id: &str, event: &GhostEvent) {
-        if !self.automatic.load(Ordering::Acquire) {
+        if !self.any.load(Ordering::Acquire) {
             return;
         }
         let chat_id = || chat_id.to_owned();
@@ -185,12 +197,15 @@ impl Checks {
                 self.step(&chat_id());
                 // What the turn before it left is checked with this one.
                 lock(&self.settling).remove(&chat_id());
+                let used = Arc::new(AtomicBool::new(false));
+                lock(&self.used).insert(chat_id(), Arc::clone(&used));
                 Event::Started {
                     chat_id: chat_id(),
                     turn_id: turn_id.clone(),
                     prompt_id: prompt_id.clone(),
                     origin: origin.unwrap_or_default(),
                     at: Instant::now(),
+                    used,
                 }
             }
             GhostEvent::TurnEnded {
@@ -199,6 +214,7 @@ impl Checks {
                 recovered,
                 ..
             } => {
+                lock(&self.used).remove(&chat_id());
                 let whole = whole(*stop_reason, *recovered);
                 if whole {
                     // Before anybody hears that the turn is over: they ask whether it is checked.
@@ -228,13 +244,26 @@ impl Checks {
                 self.step(&chat_id());
                 Event::Wrote(chat_id())
             }
-            GhostEvent::ToolCall(_) | GhostEvent::ToolUpdate(_) => match Tool::of(event) {
-                Some(tool) => Event::Tool {
-                    chat_id: chat_id(),
-                    tool,
-                },
-                None => return,
-            },
+            GhostEvent::ToolCall(_) | GhostEvent::ToolUpdate(_) => {
+                let kind = match event {
+                    GhostEvent::ToolCall(call) => Some(call.kind),
+                    GhostEvent::ToolUpdate(update) => update.kind,
+                    _ => None,
+                };
+                // Here and not behind the queue: a reading that ends now must know it.
+                if kind.is_some_and(may_change_files)
+                    && let Some(used) = lock(&self.used).get(&chat_id())
+                {
+                    used.store(true, Ordering::Release);
+                }
+                match Tool::of(event) {
+                    Some(tool) => Event::Tool {
+                        chat_id: chat_id(),
+                        tool,
+                    },
+                    None => return,
+                }
+            }
             _ => return,
         };
         self.pass_on(event);
@@ -242,7 +271,7 @@ impl Checks {
 
     /// The chat has nothing left to do: its last turn, and whatever it left running, is over.
     pub(crate) fn rests(&self, chat_id: &str) {
-        if self.automatic.load(Ordering::Acquire) {
+        if self.any.load(Ordering::Acquire) {
             self.pass_on(Event::Rests(chat_id.to_owned()));
         }
     }
@@ -288,6 +317,7 @@ impl SessionManager {
                 prompt_id,
                 origin,
                 at,
+                used,
             } => {
                 let known = chats.remove(&chat_id);
                 let here = match self.checks_here(&chat_id).await {
@@ -310,21 +340,24 @@ impl SessionManager {
                 // What the turn before it changed is checked with this one: the chat never rested.
                 let carried = known
                     .filter(|known| known.here.key == here.key)
-                    .and_then(|known| known.due);
+                    .and_then(|known| known.due)
+                    .filter(|due| due.whole);
+                let before = match &carried {
+                    Some(carried) => carried.before.clone(),
+                    None => self.read_files(&chat_id, &here, &turn_id, used),
+                };
                 let mut turn = Turn {
                     id: turn_id,
                     prompt_id,
                     origin,
                     began: at,
-                    before: match &carried {
-                        Some(carried) => carried.before.clone(),
-                        None => self.read_files(&here),
-                    },
+                    before,
                     edits: false,
                     early: false,
                     commands: false,
                     shared,
                     wrote: false,
+                    whole: false,
                     step: 0,
                 };
                 if let Some(carried) = carried {
@@ -401,8 +434,9 @@ impl SessionManager {
                     && let Some(mut turn) = watched.turn.take_if(|turn| turn.id == turn_id)
                 {
                     turn.step = step;
+                    turn.whole = whole;
                     checked = whole && watched.here.automatic();
-                    watched.due = whole.then_some(turn);
+                    watched.due = Some(turn);
                 }
                 // Nobody waits for the chat to rest where nothing is checked then.
                 if !checked {
@@ -430,46 +464,58 @@ impl SessionManager {
         }
     }
 
-    /// Reads the folder the chat works in, beside everything else.
-    fn read_files(&self, here: &Arc<Here>) -> Reading {
+    /// Reads the folder a turn begins in, beside everything else, and writes down how it finds the
+    /// files that decide what the checks run.
+    fn read_files(
+        &self,
+        chat_id: &str,
+        here: &Arc<Here>,
+        turn_id: &str,
+        used: Arc<AtomicBool>,
+    ) -> Reading {
         let (done, reading) = watch::channel(None);
-        if !here.automatic() {
+        if here.checks.is_empty() {
             return reading;
         }
-        let service = self.worktrees().ok();
-        let here = Arc::clone(here);
-        let manager = self.clone();
+        let (here, manager) = (Arc::clone(here), self.clone());
+        let (chat_id, turn_id) = (chat_id.to_owned(), turn_id.to_owned());
         self.deps().rt.spawn(async move {
-            let git = service.is_some();
-            let files = async {
-                match service {
-                    Some(service) => service.files_now(&here.folder).await.map(Arc::new),
-                    None => None,
-                }
-            };
-            let (files, sums) = tokio::join!(files, manager.checks_sums(&here));
-            done.send_replace(Some(Before {
-                files,
-                sums: Arc::new(sums),
-            }));
+            let found = manager.checks_began(&chat_id, &here, &turn_id, &used).await;
+            done.send_replace(Some(Before(match found {
+                Found::Files(files) => Some(Arc::new(files)),
+                Found::NoRepository | Found::Unknown => None,
+            })));
             #[cfg(test)]
-            manager
-                .checks()
-                .read
-                .fetch_add(u64::from(git), Ordering::SeqCst);
-            #[cfg(not(test))]
-            let _ = git;
+            manager.checks().read.fetch_add(1, Ordering::SeqCst);
         });
         reading
     }
 
-    /// A turn is over: it is checked when it changed files, with what the project's checks are now.
+    /// A turn is over, however it ended. One that changed files is checked; what any other left is
+    /// only looked at.
     async fn check_turn(&self, chat_id: String, turn: Turn) {
         let here = match self.checks_here(&chat_id).await {
-            Ok(Some(here)) if here.automatic() => here,
+            Ok(Some(here)) if !here.checks.is_empty() => here,
             _ => return,
         };
-        let changed = self.turn_changed(&here, &turn).await;
+        // How it found the files is written down by then.
+        let before = self.checks_before(&turn).await;
+        if !(turn.whole && here.automatic()) || !self.check_work(chat_id, &here, turn, before).await
+        {
+            self.checks_settle(&here).await;
+        }
+    }
+
+    /// Checks what a turn did when it changed files, with what the project's checks are now. Says
+    /// whether a run began.
+    async fn check_work(
+        &self,
+        chat_id: String,
+        here: &Here,
+        turn: Turn,
+        before: Option<Before>,
+    ) -> bool {
+        let changed = self.turn_changed(here, &turn, before).await;
         let answers = self.checks_answered(&chat_id, &turn).await;
         if !changed {
             // The agent has the failure and does nothing about it, so it is the person's again.
@@ -480,25 +526,21 @@ impl SessionManager {
                     self.checks_put(&row).await;
                 }
             }
-            return;
+            return false;
         }
         let (tries, alone) = answers.map_or((0, false), |row| (row.run.tries, row.alone));
-        let before = self
-            .checks_before(&turn)
-            .await
-            .map_or_else(Sums::new, |before| Sums::clone(&before.sums));
         let begin = Begin {
-            project_id: here.place.project_id,
+            project_id: here.place.project_id.clone(),
             chat_id: Some(chat_id),
             turn_id: Some(turn.id),
-            host: here.place.host,
+            host: here.place.host.clone(),
             cause: CheckCause::Turn,
             jobs: here
                 .checks
-                .into_iter()
+                .iter()
                 .filter(|check| check.automatic)
                 .map(|check| Job {
-                    check,
+                    check: check.clone(),
                     folder: here.folder.clone(),
                 })
                 .collect(),
@@ -506,11 +548,15 @@ impl SessionManager {
             most: here.place.send_back,
             alone,
             step: turn.step,
-            before,
-            allows: Sums::new(),
+            spots: vec![here.spot()],
+            allows: None,
         };
-        if let Err(error) = self.begin_checks(begin).await {
-            tracing::info!(%error, "a turn that changed files was not checked");
+        match self.begin_checks(begin).await {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::info!(%error, "a turn that changed files was not checked");
+                false
+            }
         }
     }
 
@@ -521,19 +567,13 @@ impl SessionManager {
         (*read).clone()
     }
 
-    async fn turn_changed(&self, here: &Here, turn: &Turn) -> bool {
-        let git = match self.worktrees() {
-            Ok(service) => {
-                let before = self
-                    .checks_before(turn)
-                    .await
-                    .and_then(|before| before.files);
-                match (before, service.files_now(&here.folder).await) {
-                    (Some(before), Some(now)) => service.files_changed(&before, &now).await,
-                    _ => None,
-                }
-            }
-            Err(_) => None,
+    async fn turn_changed(&self, here: &Here, turn: &Turn, before: Option<Before>) -> bool {
+        let git = match (self.worktrees(), before.and_then(|before| before.0)) {
+            (Ok(service), Some(before)) => match service.files_now(&here.folder).await {
+                Found::Files(now) => service.files_changed(&before, &now).await,
+                Found::NoRepository | Found::Unknown => None,
+            },
+            _ => None,
         };
         let shared = turn.shared || self.checks().ran_since(&here.key, turn.began);
         match git {

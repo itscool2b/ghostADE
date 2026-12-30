@@ -14,15 +14,16 @@ CREATE TABLE project_checks (
   updated_at    INTEGER NOT NULL
 );
 CREATE INDEX project_checks_folder ON project_checks(folder_id, position);
--- What a check's command runs, as the person knows it: the text of the script it names, the lines
--- of its Makefile target, the script file it starts. From when they added the check, and each
--- change of it they allowed since. Ghost starts a check whose text is not among these for nobody.
-CREATE TABLE check_known (
-  check_id TEXT NOT NULL REFERENCES project_checks(id) ON DELETE CASCADE,
-  sum      TEXT NOT NULL,
-  parts    TEXT NOT NULL,
-  known_at INTEGER NOT NULL,
-  PRIMARY KEY (check_id, sum)
+-- How the files that can decide what a check runs stood where a turn began, or where the person last
+-- allowed a change of them: the commit, and the hashes of those that were changed by then. None:
+-- nobody can say. since: the turn that found them so. turn_id: the last turn that began in the
+-- folder, until what it left was looked at and none of them was another. Only the folder's path
+-- names it: a chat's worktree is a folder of its own.
+CREATE TABLE check_files (
+  folder  TEXT PRIMARY KEY,
+  known   TEXT,
+  since   TEXT,
+  turn_id TEXT
 );
 -- How often a project's failures go back to the agent by themselves. None: the person is told.
 CREATE TABLE project_check_rules (
@@ -31,6 +32,8 @@ CREATE TABLE project_check_rules (
   updated_at INTEGER NOT NULL
 );
 -- One run of a project's checks: after a turn of a chat, or from the project's page (no chat).
+-- changed: the files that can decide what they run and were others than the person knows, so the
+-- checks did not start; sum: the hash of what these files were then, which is what a press allows.
 CREATE TABLE check_runs (
   id          TEXT PRIMARY KEY,
   project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -46,13 +49,14 @@ CREATE TABLE check_runs (
   alone       INTEGER NOT NULL DEFAULT 0,
   sent_prompt TEXT,
   needs       INTEGER NOT NULL DEFAULT 0,
+  sum         TEXT,
+  changed     TEXT,
   started_at  INTEGER NOT NULL,
   ended_at    INTEGER
 );
 CREATE INDEX check_runs_chat ON check_runs(chat_id, started_at);
 CREATE INDEX check_runs_project ON check_runs(project_id, started_at);
--- What each check of a run said, with its words as they were then. sum: of the texts its command ran
--- (check_known); changed: how they differ from the ones the person knows, when it was not started.
+-- What each check of a run said, with its words as they were then.
 CREATE TABLE check_results (
   run_id        TEXT NOT NULL REFERENCES check_runs(id) ON DELETE CASCADE,
   position      INTEGER NOT NULL,
@@ -66,8 +70,6 @@ CREATE TABLE check_results (
   output        TEXT NOT NULL DEFAULT '',
   started_at    INTEGER,
   ended_at      INTEGER,
-  sum           TEXT,
-  changed       TEXT,
   PRIMARY KEY (run_id, position)
 );
 CREATE INDEX check_results_check ON check_results(check_id, started_at);

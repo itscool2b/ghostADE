@@ -2,11 +2,9 @@
 //! person may add with one press, each with what the script it names runs. Nothing is run here,
 //! nothing is added, and no file can make either happen.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-
-use super::recipe::{script_text, spelled, target_text};
 
 /// The most of a file that is read for this.
 const MAX_FILE: u64 = 1024 * 1024;
@@ -69,6 +67,40 @@ fn first<'a>(folder: &Path, names: &[&'a str]) -> Option<(&'a str, String)> {
     names
         .iter()
         .find_map(|name| read(folder, name).map(|text| (*name, text)))
+}
+
+/// The text of a script: itself, or a line for each command of a list.
+pub(super) fn script_text(script: &Value) -> Option<String> {
+    let line = |script: &Value| match script {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let text = match script {
+        Value::Array(commands) => commands.iter().map(line).collect::<Vec<_>>().join("\n"),
+        other => line(other),
+    };
+    Some(text).filter(|text| !text.trim().is_empty())
+}
+
+/// A file as its folder spells it: on Windows and macOS a `Makefile` answers to `makefile` too.
+fn spelled(path: PathBuf) -> PathBuf {
+    let Some((name, folder)) = path.file_name().zip(path.parent()) else {
+        return path;
+    };
+    let names: Vec<_> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+    if names.iter().any(|known| known == name) {
+        return path;
+    }
+    let other = names
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(name))
+        .map(|known| folder.join(known));
+    other.unwrap_or(path)
 }
 
 /// What `folder`'s files name, the most telling first.
@@ -387,7 +419,7 @@ fn recipes(folder: &Path, list: &mut List, program: &str, names: &[&str]) {
                 &format!("{program} {target}"),
                 format!("{program} {target}"),
                 &file,
-                target_text(&text, target, program == "just"),
+                target_text(&text, target, program),
             );
         }
     }
@@ -412,6 +444,19 @@ fn names_target(line: &str, target: &str, program: &str) -> bool {
     }
     let names: Vec<&str> = names.collect();
     names.contains(&target) && !names.iter().any(|name| name.contains(['=', '$', '"']))
+}
+
+/// The commands under a Makefile's target, or a justfile's recipe.
+fn target_text(text: &str, target: &str, program: &str) -> Option<String> {
+    let commands: Vec<&str> = text
+        .lines()
+        .skip_while(|line| !names_target(line, target, program))
+        .skip(1)
+        .take_while(|line| line.starts_with([' ', '\t']) || line.trim().is_empty())
+        .map(|line| line.trim().trim_start_matches('@'))
+        .filter(|line| !line.is_empty())
+        .collect();
+    Some(commands.join("\n")).filter(|text| !text.is_empty())
 }
 
 #[cfg(test)]

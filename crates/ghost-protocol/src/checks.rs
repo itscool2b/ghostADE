@@ -220,6 +220,8 @@ pub struct CheckRun {
     pub reason: Option<CheckStop>,
     /// Something the person should know about it, as a sentence.
     pub note: Option<String>,
+    /// What changed, for a run that waits for the person because of it ([`Self::asks`]).
+    pub changed: Option<CheckChanged>,
     pub results: Vec<CheckResult>,
     /// How often this failure's line of tries was sent back already, this one included.
     pub tries: u32,
@@ -237,8 +239,8 @@ pub struct CheckRun {
 }
 
 impl CheckRun {
-    /// Nothing began, because what one of its commands runs has changed: the person looks at the
-    /// change and runs the checks, or leaves it.
+    /// Nothing began, because what the commands run may have changed: the person looks at the change
+    /// and runs the checks, or leaves it.
     pub fn asks(&self) -> bool {
         self.state == CheckState::Stopped && self.reason == Some(CheckStop::Command)
     }
@@ -268,27 +270,24 @@ pub struct CheckResult {
     pub terminal_id: Option<String>,
     pub started_at: Option<Millis>,
     pub ended_at: Option<Millis>,
-    /// Its command runs something else than the person knows, so it was not started.
-    pub changed: Option<CheckChanged>,
 }
 
-/// What a check's command runs now, beside what the person knew it to run.
+/// The files that can decide what a project's checks run, and are others than the person knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CheckChanged {
-    /// The turn the run stands under changed it. Off: it is not known who did, or when.
-    pub by_turn: bool,
+    /// None when nobody can say which they are.
     pub parts: Vec<CheckPart>,
     /// So many more changed than are listed.
     pub more: u32,
 }
 
-/// One text a command runs: a script of a package.json, a target of a Makefile, a whole file.
+/// A file, or a part of a package.json or a composer.json.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CheckPart {
-    /// What it is: `package.json, script test`.
+    /// What it is: `Makefile`, `package.json, script test`.
     pub what: String,
-    /// The lines in which it differs, as they were and as they are. None where it was not there,
-    /// or is not there any more.
+    /// The text of a script as it was and as it is; none where there was none, or is none any more.
+    /// Of a whole file only its name is told.
     pub was: Option<String>,
     pub now: Option<String>,
 }

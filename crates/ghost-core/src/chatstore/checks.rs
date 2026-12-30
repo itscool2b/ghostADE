@@ -4,8 +4,6 @@
 //! A check is its folder's. Which project it counts for is read from the folder, so a folder that
 //! moves to another project takes its checks along.
 
-use std::collections::HashMap;
-
 use ghost_protocol::Millis;
 use ghost_protocol::agents::AgentHost;
 use ghost_protocol::checks::{
@@ -13,7 +11,6 @@ use ghost_protocol::checks::{
     MAX_CHECKS, ProjectCheck,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Deserialize, Serialize};
 
 /// A chat keeps what its newest runs printed; of older ones it keeps what they said.
 const OUTPUTS_PER_CHAT: u32 = 20;
@@ -22,8 +19,6 @@ const RUNS_PER_PROJECT: u32 = 5;
 /// Pictures of a project's page a chat keeps, and all chats together: each is about 100 KB.
 const PICTURES_PER_CHAT: u32 = 5;
 const PICTURES: u32 = 60;
-/// Texts of one check the person knows, the ones it ran by last: branches have scripts of their own.
-const KNOWN: u32 = 12;
 
 const GONE: &str = "This project is no longer here. Refresh and try again.";
 const CHECK_GONE: &str = "This check is no longer here. Refresh and try again.";
@@ -42,8 +37,9 @@ pub(crate) struct RunRow {
     /// The end of what each check printed, in the order of the results. Empty in lists, and a row
     /// saved without them leaves what is kept as it is.
     pub(crate) outputs: Vec<String>,
-    /// Of what each check's command runs, the sum ([`Recipe::sum`]), as it was looked at last.
-    pub(crate) sums: Vec<Option<String>>,
+    /// What a run that waits for the person was shown to them as: the hash of the files that changed.
+    /// Running it again allows these and no others.
+    pub(crate) sum: Option<String>,
 }
 
 impl RunRow {
@@ -56,21 +52,15 @@ impl RunRow {
     }
 }
 
-/// What a check's command runs, as the project's own files say it: each text by what it is.
+/// How a folder's files that can decide what a check runs stood when the person knew them last.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Recipe {
-    /// Of all its texts. Two recipes are one when their sums are.
-    pub(crate) sum: String,
-    pub(crate) parts: Vec<RecipePart>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct RecipePart {
-    /// What it is: `package.json, script test`.
-    pub(crate) what: String,
-    pub(crate) sum: String,
-    /// The text, cut when it is very long.
-    pub(crate) text: String,
+pub(crate) struct FilesRow {
+    /// As `session::checks::known` writes them; none when nobody can say.
+    pub(crate) known: Option<String>,
+    /// The turn that found them so as it began.
+    pub(crate) since: Option<String>,
+    /// The last turn that began there, until what it left was looked at and is as they were.
+    pub(crate) turn: Option<String>,
 }
 
 /// A picture of the project's page after a run.
@@ -112,26 +102,31 @@ pub(crate) enum Command {
     Project(String),
     /// What a chat's turns are checked with; `None` for a chat that is gone.
     ForChat(String),
-    /// Whether any check on this computer runs by itself.
-    Automatic,
-    /// Adds a check with `id`, or changes the one `input` names. `known`: what its command runs in
-    /// this folder now, which the person knows from here on. A check that keeps its command and its
-    /// folder keeps what they knew.
+    /// Whether there is any check on this computer.
+    Any,
+    /// Adds a check with `id`, or changes the one `input` names.
     Save {
         project_id: String,
         id: String,
         input: CheckInput,
-        known: Option<(String, Recipe)>,
     },
-    /// What the person knows these checks to run, the text that ran last first.
-    Known(Vec<String>),
-    /// The person knows this to be what a check runs: they saw it, or it is what stood there as
-    /// they added it. Only while the check is still this command in this folder.
-    Allow {
-        check_id: String,
-        command: String,
-        folder_id: String,
-        recipe: Recipe,
+    /// A turn begins in `folder` and finds its files so. That is what the person knows, unless the
+    /// one before it is still to be looked at, or others are at work there (`alone`).
+    Began {
+        folder: String,
+        known: Option<String>,
+        turn: String,
+        alone: bool,
+    },
+    /// How the person knows a folder's files; none for one no turn began in.
+    Files(String),
+    /// The person knows a folder's files as they stand now: nothing that matters is another, or they
+    /// allowed it. `turn` is over and looked at when no other goes on there (`over`).
+    Knows {
+        folder: String,
+        known: Option<String>,
+        turn: Option<String>,
+        over: bool,
     },
     Remove {
         project_id: String,
@@ -165,7 +160,8 @@ pub(crate) enum Command {
     Current(String),
     /// The person saw what a chat's checks said.
     Seen(String),
-    /// Runs a closed Ghost left open are stopped.
+    /// Runs a closed Ghost left open are stopped, and what it knew of folders in which nothing is
+    /// still to be looked at is let go.
     Unfinished,
     /// Keeps what the project's page looked like after a run, and answers the run with it.
     Photograph {
@@ -181,7 +177,7 @@ pub(crate) enum Reply {
     Run(Option<Box<RunRow>>),
     Runs(Vec<RunRow>),
     Flag(bool),
-    Known(HashMap<String, Vec<Recipe>>),
+    Files(Option<FilesRow>),
     Picture(Option<Vec<u8>>),
     /// The write was refused, and why, said as it can be shown.
     Refused(String),
@@ -194,8 +190,8 @@ impl Command {
             self,
             Self::Project(_)
                 | Self::ForChat(_)
-                | Self::Automatic
-                | Self::Known(_)
+                | Self::Any
+                | Self::Files(_)
                 | Self::Run(_)
                 | Self::Runs(_)
                 | Self::Newest(_)
@@ -208,14 +204,10 @@ impl Command {
 
     pub(crate) fn bytes(&self) -> usize {
         512 + match self {
-            Self::Save { input, known, .. } => {
-                input.name.len()
-                    + input.command.len()
-                    + known.as_ref().map_or(0, |(_, recipe)| recipe.bytes())
+            Self::Save { input, .. } => input.name.len() + input.command.len(),
+            Self::Began { known, .. } | Self::Knows { known, .. } => {
+                known.as_ref().map_or(0, String::len)
             }
-            Self::Allow {
-                command, recipe, ..
-            } => command.len() + recipe.bytes(),
             Self::Put(row) => row
                 .run
                 .results
@@ -226,15 +218,6 @@ impl Command {
             Self::Photograph { picture, .. } => picture.jpeg.len(),
             _ => 0,
         }
-    }
-}
-
-impl Recipe {
-    fn bytes(&self) -> usize {
-        self.parts
-            .iter()
-            .map(|part| 128 + part.what.len() + part.text.len())
-            .sum()
     }
 }
 
@@ -264,10 +247,10 @@ pub(crate) fn execute(
             }))))
         }
         Command::ForChat(chat_id) => Ok(Reply::Place(place(conn, device, &chat_id)?.map(Box::new))),
-        Command::Automatic => Ok(Reply::Flag(
+        Command::Any => Ok(Reply::Flag(
             conn.prepare_cached(
                 "SELECT 1 FROM project_checks c JOIN project_folders f ON f.id = c.folder_id \
-                 WHERE c.automatic = 1 AND c.device_id = ?1 AND f.deleted = 0 LIMIT 1",
+                 WHERE c.device_id = ?1 AND f.deleted = 0 LIMIT 1",
             )?
             .query_row([device], |_| Ok(()))
             .optional()?
@@ -277,43 +260,46 @@ pub(crate) fn execute(
             project_id,
             id,
             input,
+        } => save(conn, device, now, &project_id, id, input),
+        Command::Began {
+            folder,
             known,
-        } => save(conn, device, now, &project_id, id, input, known),
-        Command::Known(ids) => {
-            let mut known = HashMap::with_capacity(ids.len());
-            let mut rows = conn.prepare_cached(
-                "SELECT sum, parts FROM check_known WHERE check_id = ?1 \
-                 ORDER BY known_at DESC, rowid DESC",
-            )?;
-            for id in ids {
-                let recipes = rows
-                    .query_map([&id], |row| {
-                        Ok(Recipe {
-                            sum: row.get(0)?,
-                            parts: serde_json::from_str(&row.get::<_, String>(1)?)
-                                .unwrap_or_default(),
-                        })
-                    })?
-                    .collect::<rusqlite::Result<_>>()?;
-                known.insert(id, recipes);
-            }
-            Ok(Reply::Known(known))
-        }
-        Command::Allow {
-            check_id,
-            command,
-            folder_id,
-            recipe,
+            turn,
+            alone,
         } => {
-            let same = conn
-                .prepare_cached(
-                    "SELECT 1 FROM project_checks WHERE id = ?1 AND command = ?2 AND folder_id = ?3",
-                )?
-                .query_row([&check_id, &command, &folder_id], |_| Ok(()))
-                .optional()?;
-            if same.is_some() {
-                allow(conn, now, &check_id, &recipe)?;
-            }
+            conn.prepare_cached(
+                "INSERT INTO check_files (folder, known, since, turn_id) VALUES (?1, ?2, ?3, ?3) \
+                 ON CONFLICT (folder) DO UPDATE SET \
+                 known = CASE WHEN turn_id IS NULL AND ?4 THEN excluded.known ELSE known END, \
+                 since = CASE WHEN turn_id IS NULL AND ?4 THEN excluded.since ELSE since END, \
+                 turn_id = excluded.turn_id",
+            )?
+            .execute(params![folder, known, turn, alone])?;
+            Ok(Reply::Done)
+        }
+        Command::Files(folder) => Ok(Reply::Files(
+            conn.prepare_cached("SELECT known, since, turn_id FROM check_files WHERE folder = ?1")?
+                .query_row([&folder], |row| {
+                    Ok(FilesRow {
+                        known: row.get(0)?,
+                        since: row.get(1)?,
+                        turn: row.get(2)?,
+                    })
+                })
+                .optional()?,
+        )),
+        Command::Knows {
+            folder,
+            known,
+            turn,
+            over,
+        } => {
+            conn.prepare_cached(
+                "INSERT INTO check_files (folder, known) VALUES (?1, ?2) \
+                 ON CONFLICT (folder) DO UPDATE SET known = excluded.known, since = NULL, \
+                 turn_id = CASE WHEN ?4 AND turn_id IS ?3 THEN NULL ELSE turn_id END",
+            )?
+            .execute(params![folder, known, turn, over])?;
             Ok(Reply::Done)
         }
         Command::Remove { project_id, id } => {
@@ -455,6 +441,7 @@ pub(crate) fn execute(
                  WHERE state IN ('waiting', 'running')",
                 params![now, CheckStop::Closed.word()],
             )?;
+            conn.execute("DELETE FROM check_files WHERE turn_id IS NULL", [])?;
             Ok(Reply::Done)
         }
     }
@@ -587,25 +574,6 @@ fn belongs(conn: &Connection, device: &str, project_id: &str, id: &str) -> rusql
         .is_some())
 }
 
-/// Keeps what a check's command runs as something the person knows, and of the older ones the newest
-/// few.
-fn allow(conn: &Connection, now: Millis, check_id: &str, recipe: &Recipe) -> rusqlite::Result<()> {
-    let parts = serde_json::to_string(&recipe.parts)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-    conn.prepare_cached(
-        "INSERT INTO check_known (check_id, sum, parts, known_at) VALUES (?1, ?2, ?3, ?4) \
-         ON CONFLICT (check_id, sum) DO UPDATE SET parts = excluded.parts, known_at = excluded.known_at",
-    )?
-    .execute(params![check_id, recipe.sum, parts, now])?;
-    conn.prepare_cached(
-        "DELETE FROM check_known WHERE check_id = ?1 AND sum IN \
-         (SELECT sum FROM check_known WHERE check_id = ?1 \
-          ORDER BY known_at DESC, rowid DESC LIMIT -1 OFFSET ?2)",
-    )?
-    .execute(params![check_id, KNOWN])?;
-    Ok(())
-}
-
 fn save(
     conn: &Connection,
     device: &str,
@@ -613,7 +581,6 @@ fn save(
     project_id: &str,
     id: String,
     input: CheckInput,
-    known: Option<(String, Recipe)>,
 ) -> rusqlite::Result<Reply> {
     if !project_here(conn, project_id)? {
         return Ok(Reply::Refused(GONE.into()));
@@ -654,10 +621,6 @@ fn save(
             "This project has no such folder on this computer. Refresh and try again.".into(),
         ));
     };
-    // Another command, or another folder's files: what the person knew says nothing about it.
-    let same = changed
-        .is_some_and(|check| check.command == input.command && check.folder_id == *folder_id);
-    let saved = changed.map_or(id.as_str(), |check| check.id.as_str());
     match changed {
         Some(check) => conn
             .prepare_cached(
@@ -691,13 +654,6 @@ fn save(
                 now
             ])?,
     };
-    if !same {
-        conn.prepare_cached("DELETE FROM check_known WHERE check_id = ?1")?
-            .execute([saved])?;
-        if let Some((_, recipe)) = known.filter(|(read_in, _)| read_in == folder_id) {
-            allow(conn, now, saved, &recipe)?;
-        }
-    }
     Ok(Reply::Done)
 }
 
@@ -732,13 +688,20 @@ fn photograph(conn: &Connection, run_id: &str, picture: &PagePicture) -> rusqlit
 
 fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
     let run = &row.run;
+    let changed = run
+        .changed
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     conn.prepare_cached(
         "INSERT INTO check_runs (id, project_id, chat_id, turn_id, folder, cause, state, reason, \
-         note, tries, most, alone, sent_prompt, needs, started_at, ended_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+         note, tries, most, alone, sent_prompt, needs, started_at, ended_at, sum, changed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
          ON CONFLICT (id) DO UPDATE SET state = excluded.state, reason = excluded.reason, \
          note = excluded.note, tries = excluded.tries, alone = excluded.alone, \
-         sent_prompt = excluded.sent_prompt, needs = excluded.needs, ended_at = excluded.ended_at",
+         sent_prompt = excluded.sent_prompt, needs = excluded.needs, ended_at = excluded.ended_at, \
+         sum = excluded.sum, changed = excluded.changed",
     )?
     .execute(params![
         run.id,
@@ -757,23 +720,19 @@ fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
         run.needs,
         run.started_at,
         run.ended_at,
+        row.sum,
+        changed,
     ])?;
     let mut result = conn.prepare_cached(
         "INSERT INTO check_results (run_id, position, check_id, name, command, limit_minutes, \
-         state, exit_code, terminal_id, output, started_at, ended_at, sum, changed) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(?10, ''), ?11, ?12, ?13, ?14) \
+         state, exit_code, terminal_id, output, started_at, ended_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(?10, ''), ?11, ?12) \
          ON CONFLICT (run_id, position) DO UPDATE SET state = excluded.state, \
          exit_code = excluded.exit_code, terminal_id = excluded.terminal_id, \
          output = COALESCE(?10, output), started_at = excluded.started_at, \
-         ended_at = excluded.ended_at, sum = COALESCE(?13, sum), changed = excluded.changed",
+         ended_at = excluded.ended_at",
     )?;
     for (position, check) in run.results.iter().enumerate() {
-        let changed = check
-            .changed
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
         result.execute(params![
             run.id,
             position as i64,
@@ -787,21 +746,10 @@ fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
             row.outputs.get(position),
             check.started_at,
             check.ended_at,
-            row.sums.get(position).and_then(Option::as_ref),
-            changed,
         ])?;
     }
     if run.state.open() {
         return Ok(());
-    }
-    // What ran is what the person knows best: it is the last to be forgotten.
-    let mut went = conn.prepare_cached(
-        "UPDATE check_known SET known_at = max(known_at, ?3) WHERE check_id = ?1 AND sum = ?2",
-    )?;
-    for (check, sum) in run.results.iter().zip(&row.sums) {
-        if let (Some(at), Some(sum)) = (check.started_at, sum) {
-            went.execute(params![check.check_id, sum, at])?;
-        }
     }
     match &run.chat_id {
         Some(chat_id) => {
@@ -835,14 +783,14 @@ fn runs(
     let mut found: Vec<RunRow> = conn
         .prepare_cached(&format!(
             "SELECT id, project_id, chat_id, turn_id, folder, cause, state, reason, note, tries, \
-             most, alone, sent_prompt, needs, started_at, ended_at, width, height \
+             most, alone, sent_prompt, needs, started_at, ended_at, width, height, sum, changed \
              FROM check_runs LEFT JOIN check_pictures ON run_id = id WHERE {filter}"
         ))?
         .query_map([value], run_row)?
         .collect::<rusqlite::Result<_>>()?;
     let mut results = conn.prepare_cached(
         "SELECT check_id, name, command, limit_minutes, state, exit_code, terminal_id, \
-         started_at, ended_at, CASE WHEN ?2 THEN output ELSE '' END, sum, changed \
+         started_at, ended_at, CASE WHEN ?2 THEN output ELSE '' END \
          FROM check_results WHERE run_id = ?1 ORDER BY position",
     )?;
     for row in &mut found {
@@ -858,18 +806,13 @@ fn runs(
                     terminal_id: row.get(6)?,
                     started_at: row.get(7)?,
                     ended_at: row.get(8)?,
-                    changed: row
-                        .get::<_, Option<String>>(11)?
-                        .and_then(|changed| serde_json::from_str(&changed).ok()),
                 },
                 row.get::<_, String>(9)?,
-                row.get::<_, Option<String>>(10)?,
             ))
         })?;
         for result in rows {
-            let (result, output, sum) = result?;
+            let (result, output) = result?;
             row.run.results.push(result);
-            row.sums.push(sum);
             if printed {
                 row.outputs.push(output);
             }
@@ -892,6 +835,9 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
                 .get::<_, Option<String>>(7)?
                 .map(|word| CheckStop::of(&word)),
             note: row.get(8)?,
+            changed: row
+                .get::<_, Option<String>>(19)?
+                .and_then(|changed| serde_json::from_str(&changed).ok()),
             results: Vec::new(),
             tries: row.get(9)?,
             most: row.get(10)?,
@@ -908,7 +854,7 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
         alone: row.get(11)?,
         sent_prompt,
         outputs: Vec::new(),
-        sums: Vec::new(),
+        sum: row.get(18)?,
     })
 }
 
@@ -950,7 +896,6 @@ mod tests {
                 project_id: project_id.into(),
                 id: id.into(),
                 input,
-                known: None,
             },
         ) {
             Reply::Done => Ok(()),
@@ -977,7 +922,6 @@ mod tests {
             terminal_id: None,
             started_at: Some(at),
             ended_at: Some(at + 5),
-            changed: None,
         }
     }
 
@@ -998,6 +942,7 @@ mod tests {
                 state,
                 reason: None,
                 note: None,
+                changed: None,
                 results: vec![result("c1", "npm test", state, at)],
                 tries: 0,
                 most: 2,
@@ -1011,7 +956,7 @@ mod tests {
             alone: false,
             sent_prompt: None,
             outputs: vec![format!("printed by {id}")],
-            sums: vec![None],
+            sum: None,
         }
     }
 
@@ -1068,127 +1013,70 @@ mod tests {
         );
     }
 
-    fn recipe(text: &str) -> Recipe {
-        Recipe {
-            sum: format!("sum of {text}"),
-            parts: vec![RecipePart {
-                what: "package.json, script test".into(),
-                sum: format!("sum of {text}"),
-                text: text.into(),
-            }],
-        }
-    }
-
-    /// The texts a check is known to run, the newest first.
-    fn known(db: &TestDb, id: &str) -> Vec<String> {
-        match run(db, Command::Known(vec![id.into()])) {
-            Reply::Known(mut known) => known
-                .remove(id)
-                .expect("every check that is asked about")
-                .into_iter()
-                .map(|recipe| recipe.parts[0].text.clone())
-                .collect(),
-            _ => panic!("what it runs"),
-        }
-    }
-
-    /// What the person knows a command to run is written down when they add it and when they allow
-    /// a text, and belongs to that command in that folder.
+    /// What the person knows of a folder's files is how a turn found them as it began: the first one
+    /// that was not looked at yet, for what it left is still to be told apart.
     #[test]
-    fn what_a_command_is_known_to_run_belongs_to_the_command() {
+    fn a_turn_s_beginning_counts_until_what_it_left_was_looked_at() {
         let db = TestDb::new();
-        let chat = db.chat("/work");
-        let (project_id, folder_id) = place_of(&db, &chat);
-        let saves = |input: CheckInput, read_in: &str, text: &str| {
-            let saved = run(
+        let began = |turn: &str, known: &str, alone: bool| {
+            run(
                 &db,
-                Command::Save {
-                    project_id: project_id.clone(),
-                    id: "c1".into(),
-                    input,
-                    known: Some((read_in.into(), recipe(text))),
+                Command::Began {
+                    folder: "/work".into(),
+                    known: Some(known.into()),
+                    turn: turn.into(),
+                    alone,
                 },
             );
-            assert!(matches!(saved, Reply::Done));
         };
-        assert!(known(&db, "c1").is_empty());
-        saves(input("Tests", "npm test"), &folder_id, "vitest run");
-        assert_eq!(known(&db, "c1"), ["vitest run"]);
-        let allow = |id: &str, command: &str, at: Millis, text: &str| {
-            let allowed = Command::Allow {
-                check_id: id.into(),
-                command: command.into(),
-                folder_id: folder_id.clone(),
-                recipe: recipe(text),
-            };
-            execute(db.conn(), "dev", at, allowed).unwrap();
+        let knows = |known: Option<&str>, turn: &str, over: bool| {
+            run(
+                &db,
+                Command::Knows {
+                    folder: "/work".into(),
+                    known: known.map(str::to_owned),
+                    turn: Some(turn.into()),
+                    over,
+                },
+            );
         };
-        allow("c1", "npm test", 20, "jest");
-        assert_eq!(known(&db, "c1"), ["jest", "vitest run"]);
-
-        // Another name, limit or switch says nothing about what it runs.
-        let mut renamed = input("All tests", "npm test");
-        renamed.id = Some("c1".into());
-        renamed.automatic = false;
-        saves(renamed.clone(), &folder_id, "never seen");
-        assert_eq!(known(&db, "c1"), ["jest", "vitest run"]);
-        // Another command is known by what it runs, and nothing of the old one is.
-        renamed.command = "npm run test".into();
-        saves(renamed.clone(), &folder_id, "mocha");
-        assert_eq!(known(&db, "c1"), ["mocha"]);
-        // Read in another folder than it was saved for, it is not known at all.
-        renamed.command = "npm t".into();
-        saves(renamed, "elsewhere", "ava");
-        assert!(known(&db, "c1").is_empty());
-
-        // What was read for the command before it comes too late, and so does what was read for a
-        // check that is not there. One that is gone takes along what was known.
-        allow("c1", "npm run test", 30, "late");
-        allow("c1", "npm t", 30, "tap");
-        allow("c2", "npm t", 30, "tap");
-        assert_eq!(known(&db, "c1"), ["tap"]);
-        run(
-            &db,
-            Command::Remove {
-                project_id,
-                id: "c1".into(),
-            },
-        );
-        let left: i64 = db
-            .conn()
-            .query_row("SELECT count(*) FROM check_known", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(left, 0);
-    }
-
-    /// Branches have scripts of their own, so more than one text is known. Of many the ones that
-    /// ran last stay.
-    #[test]
-    fn the_texts_that_ran_last_are_the_ones_that_stay_known() {
-        let db = TestDb::new();
-        let chat = db.chat("/work");
-        let (project_id, folder_id) = place_of(&db, &chat);
-        save(&db, &project_id, "c1", input("Tests", "npm test")).unwrap();
-        let allow = |at: u32| {
-            let allowed = Command::Allow {
-                check_id: "c1".into(),
-                command: "npm test".into(),
-                folder_id: folder_id.clone(),
-                recipe: recipe(&format!("text {at}")),
-            };
-            execute(db.conn(), "dev", Millis::from(at), allowed).unwrap();
+        let files = |folder: &str| match run(&db, Command::Files(folder.into())) {
+            Reply::Files(files) => files,
+            _ => panic!("files or none"),
         };
-        (0..KNOWN).for_each(allow);
-        // The oldest runs once more, so the one after it goes.
-        let mut went = row("r1", &project_id, Some(&chat), CheckState::Passed, 500);
-        went.sums = vec![Some("sum of text 0".into())];
-        run(&db, Command::Put(Box::new(went)));
-        allow(100);
-        let known = known(&db, "c1");
-        assert_eq!(known.len() as u32, KNOWN);
-        assert_eq!(known[0], "text 0");
-        assert!(!known.contains(&"text 1".to_owned()));
-        assert!(known.contains(&"text 100".to_owned()));
+        let row = |known: Option<&str>, since: Option<&str>, turn: Option<&str>| {
+            Some(FilesRow {
+                known: known.map(str::to_owned),
+                since: since.map(str::to_owned),
+                turn: turn.map(str::to_owned),
+            })
+        };
+        assert_eq!(files("/work"), None, "no turn began there");
+        began("t1", "one", true);
+        assert_eq!(files("/work"), row(Some("one"), Some("t1"), Some("t1")));
+        // The first was stopped, or Ghost closed: what it left is not taken for known.
+        began("t2", "two", true);
+        assert_eq!(files("/work"), row(Some("one"), Some("t1"), Some("t2")));
+        // Somebody looked, but at what an earlier turn left, or while another one goes on.
+        knows(Some("one"), "t1", true);
+        assert_eq!(files("/work"), row(Some("one"), None, Some("t2")));
+        knows(Some("two"), "t2", false);
+        assert_eq!(files("/work"), row(Some("two"), None, Some("t2")));
+        knows(Some("two"), "t2", true);
+        assert_eq!(files("/work"), row(Some("two"), None, None));
+        // The person's own work since then is theirs. While another chat works there, nobody can say.
+        began("t3", "three", false);
+        assert_eq!(files("/work"), row(Some("two"), None, Some("t3")));
+        knows(None, "t3", true);
+        began("t4", "four", true);
+        assert_eq!(files("/work"), row(Some("four"), Some("t4"), Some("t4")));
+
+        // A Ghost that closed meanwhile keeps what is still to be looked at, and nothing else.
+        run(&db, Command::Unfinished);
+        assert!(files("/work").is_some());
+        knows(Some("four"), "t4", true);
+        run(&db, Command::Unfinished);
+        assert_eq!(files("/work"), None);
     }
 
     /// The question a run ended with is kept with it, and stands in a list until it is answered.
@@ -1200,8 +1088,7 @@ mod tests {
         let mut asks = row("r1", &project_id, Some(&chat), CheckState::Stopped, 100);
         asks.run.reason = Some(CheckStop::Command);
         asks.run.results[0].started_at = None;
-        asks.run.results[0].changed = Some(CheckChanged {
-            by_turn: true,
+        asks.run.changed = Some(CheckChanged {
             parts: vec![CheckPart {
                 what: "package.json, script test".into(),
                 was: Some("vitest run".into()),
@@ -1209,7 +1096,7 @@ mod tests {
             }],
             more: 2,
         });
-        asks.sums = vec![Some("sum".into())];
+        asks.sum = Some("sum".into());
         run(&db, Command::Put(Box::new(asks.clone())));
         let Reply::Run(Some(read)) = run(&db, Command::Run("r1".into())) else {
             panic!("the run is there");
@@ -1429,10 +1316,10 @@ mod tests {
         };
         assert!(place.checks.is_empty());
         assert!(matches!(
-            execute(db.conn(), "other", 1, Command::Automatic).unwrap(),
+            execute(db.conn(), "other", 1, Command::Any).unwrap(),
             Reply::Flag(false)
         ));
-        assert!(matches!(run(&db, Command::Automatic), Reply::Flag(true)));
+        assert!(matches!(run(&db, Command::Any), Reply::Flag(true)));
 
         // The folder moves to the other project: its checks go along.
         db.conn()
@@ -1451,7 +1338,7 @@ mod tests {
             )
             .unwrap();
         assert!(project(&db, &other_project).checks.is_empty());
-        assert!(matches!(run(&db, Command::Automatic), Reply::Flag(false)));
+        assert!(matches!(run(&db, Command::Any), Reply::Flag(false)));
     }
 
     #[test]

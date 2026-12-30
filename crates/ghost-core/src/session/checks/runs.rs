@@ -7,7 +7,6 @@ use ghost_protocol::PromptOrigin;
 use ghost_protocol::agents::AgentHost;
 use ghost_protocol::checks::CheckResult;
 
-use super::known::Sums;
 use super::*;
 use crate::agent_terminals::{self, Shell, ShellKind, StartSpec, Terminal, Waited};
 use crate::project_env::{ChatEnv, MAX_BYTES};
@@ -76,6 +75,13 @@ pub(super) struct Job {
     pub(super) folder: PathBuf,
 }
 
+/// A folder checks run in, with the commands of all the project has for it, whichever run now.
+#[derive(Debug, Clone)]
+pub(super) struct Spot {
+    pub(super) folder: PathBuf,
+    pub(super) commands: Vec<String>,
+}
+
 /// A run to begin.
 #[derive(Debug, Clone)]
 pub(super) struct Begin {
@@ -91,10 +97,9 @@ pub(super) struct Begin {
     pub(super) alone: bool,
     /// How far the chat was when its turn ended.
     pub(super) step: u64,
-    /// What each check's command ran as the turn began.
-    pub(super) before: Sums,
-    /// What the person saw a check's command to run, and lets it.
-    pub(super) allows: Sums,
+    pub(super) spots: Vec<Spot>,
+    /// The person was shown that files changed which decide what the commands run, and lets these.
+    pub(super) allows: Option<String>,
 }
 
 /// The way to stop a run, as the run hears it.
@@ -348,6 +353,17 @@ impl SessionManager {
                 "This project is no longer here.".into(),
             ));
         };
+        let mut spots: Vec<Spot> = Vec::new();
+        for check in &rows.checks {
+            let (folder, command) = (PathBuf::from(&check.folder), check.command.clone());
+            match spots.iter_mut().find(|spot| spot.folder == folder) {
+                Some(spot) => spot.commands.push(command),
+                None => spots.push(Spot {
+                    folder,
+                    commands: vec![command],
+                }),
+            }
+        }
         let jobs: Vec<Job> = rows
             .checks
             .into_iter()
@@ -365,6 +381,7 @@ impl SessionManager {
                 "This project has no checks yet. Add one first."
             }));
         }
+        spots.retain(|spot| jobs.iter().any(|job| job.folder == spot.folder));
         self.begin_checks(Begin {
             project_id: project_id.to_owned(),
             chat_id: None,
@@ -376,8 +393,8 @@ impl SessionManager {
             most: rows.send_back,
             alone: false,
             step: 0,
-            before: Sums::new(),
-            allows: before.map_or_else(Sums::new, |before| asker.allows(&before)),
+            spots,
+            allows: before.and_then(|before| asker.allows(&before)),
         })
         .await
     }
@@ -398,13 +415,14 @@ impl SessionManager {
                 "This chat works in no folder of a project, so there is nothing to check.",
             ));
         };
+        let spots = vec![here.spot()];
         let mut checks = here.checks;
         if checks.is_empty() {
             return Err(refused(
                 "The project has no checks for this chat's folder. Add them on the project's page, under Checks.",
             ));
         }
-        let mut allows = Sums::new();
+        let mut allows = None;
         if let Some(again) = again {
             let before = self.checks_row(again).await?;
             if before.run.chat_id.as_deref() != Some(chat_id) {
@@ -438,7 +456,7 @@ impl SessionManager {
             most: here.place.send_back,
             alone: false,
             step: 0,
-            before: Sums::new(),
+            spots,
             allows,
         })
         .await
@@ -474,7 +492,7 @@ impl SessionManager {
             alone: begin.alone,
             sent_prompt: None,
             outputs: vec![String::new(); begin.jobs.len()],
-            sums: vec![None; begin.jobs.len()],
+            sum: None,
             run: CheckRun {
                 id: crate::ids::new_id(),
                 project_id: begin.project_id.clone(),
@@ -484,6 +502,7 @@ impl SessionManager {
                 state: CheckState::Waiting,
                 reason: None,
                 note: None,
+                changed: None,
                 results: begin
                     .jobs
                     .iter()
@@ -497,7 +516,6 @@ impl SessionManager {
                         terminal_id: None,
                         started_at: None,
                         ended_at: None,
-                        changed: None,
                     })
                     .collect(),
                 tries: begin.tries,
@@ -669,7 +687,8 @@ impl SessionManager {
         }
         set_env.extend(project.command_vars());
         for (at, job) in begin.jobs.iter().enumerate() {
-            stop.or(self.checks_known(row, begin, at)).await??;
+            // Each time: a turn that goes on may change it while the one before runs.
+            stop.or(self.checks_may_run(row, begin, &own)).await??;
             row.run.state = CheckState::Running;
             row.run.results[at].state = CheckState::Running;
             row.run.results[at].started_at = Some(now_millis());
@@ -730,6 +749,34 @@ impl SessionManager {
                 self.checks_put(row).await;
             }
         }
+        Ok(())
+    }
+
+    /// Whether the commands still run what the person knows them to, or they let what is new. `Err`
+    /// when the run waits for them.
+    async fn checks_may_run(
+        &self,
+        row: &mut RunRow,
+        begin: &Begin,
+        own: &Masker,
+    ) -> Result<(), CheckStop> {
+        let looked = match self.checks_look(&begin.spots).await {
+            Ok(looked) => looked,
+            Err(error) => {
+                row.run.note = Some(error.to_string());
+                return Err(CheckStop::Start);
+            }
+        };
+        if let Some(unlike) = &looked.unlike
+            && begin.allows.as_ref() != Some(&unlike.sum)
+        {
+            let by_turn = unlike.since.is_some() && unlike.since == begin.turn_id;
+            row.sum = Some(unlike.sum.clone());
+            row.run.note = Some(words::asks(&row.run.results, by_turn, unlike.sure));
+            row.run.changed = Some(unlike.shown(|text| self.checks_hidden(own, text)));
+            return Err(CheckStop::Command);
+        }
+        self.checks_know(looked).await;
         Ok(())
     }
 
@@ -854,21 +901,14 @@ impl SessionManager {
 
     /// A run for whoever is not the person at this computer: an agent, a bot, a phone. What in it
     /// are not Ghost's own words has the project's secrets masked, and is left out when they
-    /// cannot be read.
+    /// cannot be read. What changed of what the commands run is for the person alone.
     pub(super) fn checks_for_others(&self, run: &CheckRun, masker: Option<&Masker>) -> CheckRun {
         let mut run = run.clone();
         let hidden = |text: &str| masker.map(|masker| self.checks_hidden(masker, text));
         run.note = run.note.as_deref().and_then(hidden);
+        run.changed = None;
         for result in &mut run.results {
             result.command = hidden(&result.command).unwrap_or_default();
-            for part in result
-                .changed
-                .iter_mut()
-                .flat_map(|changed| &mut changed.parts)
-            {
-                part.was = part.was.as_deref().and_then(hidden);
-                part.now = part.now.as_deref().and_then(hidden);
-            }
         }
         run
     }
@@ -926,8 +966,8 @@ impl SessionManager {
         row.run.needs = !self.coordinator_told_of_checks(chat_id, &said, false).await;
     }
 
-    /// A command runs something the person does not know. Only they can let it, so they are needed
-    /// whoever else hears of it. The agent is told nothing: it is not a failure to put right.
+    /// The commands may run something the person does not know. Only they can let it, so they are
+    /// needed whoever else hears of it. The agent is told nothing: it is no failure to put right.
     async fn checks_ask(&self, row: &mut RunRow, begin: &Begin) {
         let Some(chat_id) = row.run.chat_id.clone() else {
             return;
@@ -1030,7 +1070,6 @@ mod tests {
             terminal_id: None,
             started_at: None,
             ended_at: None,
-            changed: None,
         }
     }
 
@@ -1099,6 +1138,7 @@ mod tests {
                     state: CheckState::Waiting,
                     reason: None,
                     note: None,
+                    changed: None,
                     results: Vec::new(),
                     tries: 0,
                     most: 0,

@@ -7854,12 +7854,6 @@ The person continues this conversation here, in your terminal. Reply only that y
             return;
         }
         self.reported = Some(now);
-        if !matches!(
-            now,
-            Reported::Working | Reported::Starting | Reported::Waiting | Reported::Terminal
-        ) {
-            self.shared.checks.rests(&self.chat_id);
-        }
         let activity = match now {
             Reported::Idle(since) => super::live::Activity::Idle {
                 since,
@@ -7877,6 +7871,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             // A start waits for room and no agent was idle to give it: this one is now.
             tracing::info!(chat_id = %self.chat_id, "stopping an idle agent to make room for a chat waiting to start");
             self.stop();
+        }
+        // The table knows by now that it is no longer at work.
+        if !matches!(
+            now,
+            Reported::Working | Reported::Starting | Reported::Waiting | Reported::Terminal
+        ) {
+            self.shared.checks.rests(&self.chat_id);
         }
     }
 
