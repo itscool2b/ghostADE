@@ -184,7 +184,7 @@ export function RemotePanel({
   const [automating, setAutomating] = useState(false);
   /** An automation's new address, shown once after renewing it. */
   const [readdressed, setReaddressed] = useState<RemoteBotLink | null>(null);
-  /** Which phone a test notification was last sent to, for the list to say. */
+  /** Which device a test notification was last sent to, for the list to say. */
   const [tested, setTested] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(
     () => (reveal ? TAB_OF[reveal.title] : undefined) ?? "devices",
@@ -308,7 +308,7 @@ export function RemotePanel({
     setLinking({ bot });
   };
 
-  /** A test notification to a phone now, through the relay and Apple. */
+  /** A test notification to a device now, through the relay and its push service. */
   const testNotification = async (device: RemoteDevice) => {
     setError(null);
     setTested(null);
@@ -613,7 +613,7 @@ export function RemotePanel({
                       />
                     </Row>
                     <div className="g-actions">
-                      {device.kind === "ios" && device.notifications ? (
+                      {device.notifications ? (
                         <button
                           className="g-button g-button-outline g-button-28"
                           type="button"
@@ -973,15 +973,15 @@ export function deviceApp(device: Pick<RemoteDevice, "kind" | "app_version">): s
 }
 
 /**
- * Whether Ghost for iPhone hears from this computer, after which app it is: " · Notifications on ·
- * Last notification 5 min ago", or " · Notifications off". Nothing for a browser.
+ * Whether a device hears from this computer, after what it is: " · Notifications on · Last
+ * notification 5 min ago", or " · Notifications off" for Ghost for iPhone, which always has them to
+ * turn on. A browser that has none says nothing of them: not every one can.
  */
 export function deviceNotifications(
   device: Pick<RemoteDevice, "kind" | "notifications" | "last_push">,
   now: number,
 ): string {
-  if (device.kind !== "ios") return "";
-  if (!device.notifications) return " · Notifications off";
+  if (!device.notifications) return device.kind === "ios" ? " · Notifications off" : "";
   return typeof device.last_push === "number"
     ? ` · Notifications on · Last notification ${ago(device.last_push, now)}`
     : " · Notifications on";

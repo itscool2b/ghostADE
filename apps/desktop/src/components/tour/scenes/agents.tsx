@@ -1,5 +1,5 @@
 import { BotMark } from "@ghost/ui/bot-mark";
-import { AgentMark, Meter } from "@ghost/ui/graphite";
+import { AgentMark, Logo, Meter } from "@ghost/ui/graphite";
 import { Check, Ellipsis, Mic, Smartphone, X } from "lucide-react";
 import { AccountAvatar } from "../../chat/AccountPicker";
 import {
@@ -408,6 +408,54 @@ const assistants: Scene = {
   ),
 };
 
+/** An agent here asks, the phone says so, and it goes on once it is answered from there. */
+const phonePage: Scene = {
+  moments: [
+    { name: "asks", ms: 1000, hand: null },
+    { name: "told", ms: 1200 },
+    ...press("news"),
+    { name: "opened", ms: 900 },
+    { name: "goes-on", ms: 2400, hand: null },
+  ],
+  still: "told",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[20, 18, 236]} className="scene-chat-card">
+        <AgentMark agent="claude-code" size={24} state={since("goes-on") ? "tool" : "idle"} />
+        <span className="scene-grow">
+          Fix the checkout total
+          <span className="scene-quiet">{since("goes-on") ? "Working" : "Needs you"}</span>
+        </span>
+      </Sheet>
+      <span className="scene-phone" style={{ left: 280, top: 18 }}>
+        {since("opened") ? <Lines widths={[60, 100, 82]} /> : <span />}
+        <span className="scene-phone-foot">
+          {since("opened") ? (
+            <In on={since("goes-on")} from="small">
+              <Chosen on />
+            </In>
+          ) : (
+            <Logo size={26} />
+          )}
+        </span>
+      </span>
+      <In
+        on={since("told") && !since("opened")}
+        grows="100% 50%"
+        hand="news"
+        at={[56, 84, 212]}
+        className="scene-sheet scene-chat-card"
+      >
+        <Logo size={24} />
+        <span className="scene-grow">
+          Fix the checkout total
+          <span className="scene-quiet">Run pnpm test?</span>
+        </span>
+      </In>
+    </>
+  ),
+};
+
 /** A paired phone is allowed to choose the account. */
 const deviceAccounts: Scene = {
   moments: [
@@ -454,5 +502,6 @@ export const AGENTS: Readonly<Record<string, Scene>> = {
   customize,
   "software-factory": softwareFactory,
   assistants,
+  "phone-page": phonePage,
   "device-accounts": deviceAccounts,
 };

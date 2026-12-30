@@ -4,10 +4,11 @@ import type { RemoteApi } from "../lib/remote";
 /**
  * Remote access for development previews: nothing connects anywhere. `?remote=on` starts with it
  * on, a paired phone's browser, Ghost for iPhone with notifications on and a linked bot;
- * `window.remoteFixture` plays the other side (a device opening the pairing link, the relay going
- * away or not sending notifications). `?plan=` makes its relay one that counts connections
- * against a Ghost account (docs/accounts.md): `room` with a place free, `full` with none, `over`
- * with the plan full and the first device paused, `unsigned` before anyone signed in.
+ * `window.remoteFixture` plays the other side (a device opening the pairing link or turning
+ * notifications on, the relay going away or not sending any). `?plan=` makes its relay one that
+ * counts connections against a Ghost account (docs/accounts.md): `room` with a place free, `full`
+ * with none, `over` with the plan full and the first device paused, `unsigned` before anyone signed
+ * in.
  */
 export function remoteFixture(): RemoteApi {
   const on = new URLSearchParams(location.search).get("remote") === "on";
@@ -147,6 +148,14 @@ export function remoteFixture(): RemoteApi {
           ...status,
           devices: status.devices.map((device) =>
             device.id === id ? { ...device, connected: on } : device,
+          ),
+        }),
+      /** A paired device turns its notifications from this computer on. */
+      hears: (id: string) =>
+        publish({
+          ...status,
+          devices: status.devices.map((device) =>
+            device.id === id ? { ...device, notifications: true } : device,
           ),
         }),
       /** What the relay says of the plan now. */
@@ -365,12 +374,10 @@ export function remoteFixture(): RemoteApi {
       calls.push(`test-notification:${id}`);
       const device = status.devices.find((item) => item.id === id);
       if (!device?.notifications)
-        throw new Error(
-          "Notifications are not on for this device here. Turn them on in Ghost for iPhone.",
-        );
+        throw new Error("Notifications are not on for this device. Turn them on there first.");
       if (!status.notifications)
         throw new Error("The relay this computer uses does not send notifications yet.");
-      // Apple takes it at once.
+      // Its push service takes it at once.
       return publish({
         ...status,
         devices: status.devices.map((item) =>

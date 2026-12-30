@@ -408,6 +408,13 @@ export const SURFACES = [
   },
   { name: "remote-device-open", query: `${REMOTE}&account=plus`, steps: open("Travel") },
   {
+    name: "remote-browser-open",
+    query: `${REMOTE}&account=plus`,
+    steps: then(open("iPhone (Safari)"), (page) =>
+      page.evaluate(() => window.remoteFixture.hears("device-phone")),
+    ),
+  },
+  {
     name: "remote-bot-open",
     query: `${REMOTE}&account=plus`,
     steps: then(tab("Bots"), open("Grok Bot")),

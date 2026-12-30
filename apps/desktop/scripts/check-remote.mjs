@@ -579,7 +579,8 @@ export async function checkRemote(browser, url, out, engine) {
     assert.equal(await iphone.locator("svg.lucide-smartphone").count(), 1, "the app's glyph");
     await open("Travel");
     await iphone.getByRole("button", { name: "Send test notification, Travel" }).waitFor();
-    // A browser says nothing of an app or notifications; its name still chooses its glyph.
+    // A browser says nothing of an app, nor of notifications it has not turned on; its name still
+    // chooses its glyph.
     const safari = page.locator(".settings-row", { hasText: "iPhone (Safari)" });
     await open("iPhone (Safari)");
     await safari.getByRole("button", { name: "Remove iPhone (Safari)" }).waitFor();
@@ -655,6 +656,21 @@ export async function checkRemote(browser, url, out, engine) {
         "Connected now · Ghost for iPhone 1.0 · Notifications on · Last notification just now",
         { exact: true },
       )
+      .waitFor();
+    // Once a browser has them on, its row says so as the phone's does, and sends a test too.
+    await page.evaluate(() => window.remoteFixture.hears("device-phone"));
+    await safari.getByText("Last seen 7 min ago · Notifications on", { exact: true }).waitFor();
+    await open("iPhone (Safari)");
+    await safari.getByRole("button", { name: "Send test notification, iPhone (Safari)" }).click();
+    await page
+      .getByRole("status")
+      .getByText("A test notification is on its way to iPhone (Safari).", { exact: false })
+      .waitFor();
+    assert.equal((await calls()).at(-1), "test-notification:device-phone");
+    await safari
+      .getByText("Last seen 7 min ago · Notifications on · Last notification just now", {
+        exact: true,
+      })
       .waitFor();
     // A relay that does not send notifications is named once, above the devices, and a test
     // says why it cannot go.

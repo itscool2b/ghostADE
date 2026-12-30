@@ -59,8 +59,8 @@ export interface RemoteApi {
   /** Sends the address a test message now; the status says how it went. */
   readonly testBotCallback: (id: string) => Promise<RemoteStatus>;
   /**
-   * Sends Ghost for iPhone a test notification now, through the relay and Apple: at most one every
-   * ten seconds. The status says when Apple last took one for it.
+   * Sends a device (Ghost for iPhone, or a browser) a test notification now, through the relay and
+   * its push service: at most one every ten seconds. The status says when that last took one for it.
    */
   readonly testNotification: (id: string) => Promise<RemoteStatus>;
   /** Calls back whenever the status changed (a device paired, connected or left). */

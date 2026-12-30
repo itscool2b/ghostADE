@@ -173,6 +173,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
   },
   {
+    id: "phone-page",
+    topic: "agents",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Hear from your agents",
+    body: "Pair a phone, a tablet or another computer in Settings under Remote access. There, turn on notifications to know when an agent needs you.",
+  },
+  {
     id: "device-accounts",
     topic: "agents",
     target: "settings",
