@@ -445,7 +445,8 @@ pub(crate) mod tests {
     }
 
     impl StandIn {
-        /// To a question whose text or variables hold `about`, say this, every time.
+        /// To a question whose text or variables hold `about`, say this, every time. What was
+        /// said last counts where two of them fit.
         pub(crate) fn say(&self, about: &str, answer: Result<Raw, Trouble>) {
             let mut answers = self.answers.lock().unwrap();
             answers.retain(|(known, _)| known != about);
@@ -469,9 +470,8 @@ pub(crate) mod tests {
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|(about, _)| text.contains(about.as_str()))
-                // The most exact description of the question wins.
-                .max_by_key(|(about, _)| about.len())
+                .rev()
+                .find(|(about, _)| text.contains(about.as_str()))
                 .map(|(_, answer)| answer.clone())
                 .unwrap_or_else(|| panic!("nothing to say to {text}"));
             let takes = *self.takes.lock().unwrap();

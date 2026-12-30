@@ -106,6 +106,7 @@ pub struct Pulls {
     file: PathBuf,
     /// The file is read once, when the page is first opened.
     read: tokio::sync::OnceCell<()>,
+    writing: tokio::sync::Mutex<()>,
     known: Mutex<Known>,
     changes: broadcast::Sender<PullsChanged>,
 }
@@ -155,6 +156,7 @@ impl Pulls {
             keys: Arc::new(LinearKey::open(profile_dir, vault)),
             file: Kept::path(profile_dir),
             read: tokio::sync::OnceCell::new(),
+            writing: tokio::sync::Mutex::new(()),
             known: Mutex::new(Known {
                 linear_most: linear::AT_ONCE,
                 ..Known::default()
@@ -191,6 +193,9 @@ impl Pulls {
     }
 
     async fn keep(&self) {
+        // One at a time, and each writes what is known when its turn comes: an older state never
+        // lands on a newer one.
+        let _turn = self.writing.lock().await;
         let (kept, file) = (lock(&self.known).kept.clone(), self.file.clone());
         let written = tokio::task::spawn_blocking(move || kept.write(&file)).await;
         if let Ok(Err(error)) = written {
