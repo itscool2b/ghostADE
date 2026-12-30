@@ -710,6 +710,8 @@ impl Backend for App {
                 Resource::Run(_) => "run",
                 Resource::Move { .. } => "move",
                 Resource::Notes(_) => "note",
+                Resource::Page(_) => "browser",
+                Resource::Device(_) => "device",
             };
             self.step(format!("{name} {target}")).await;
             Ok(format!("{name} {target}"))

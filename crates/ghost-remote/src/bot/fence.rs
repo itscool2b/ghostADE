@@ -895,7 +895,9 @@ impl Backend for Fence {
                     }
                     stands
                 }
-                Resource::Run(_) => self.enter_to(target, Needs::Full).await?,
+                Resource::Run(_) | Resource::Page(_) | Resource::Device(_) => {
+                    self.enter_to(target, Needs::Full).await?
+                }
             };
             // Never let a chat expand its workspace or start a saved command through this route.
             if acts && stands.within.is_some() {

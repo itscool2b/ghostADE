@@ -1,6 +1,30 @@
 use super::*;
 
 #[tokio::test]
+async fn look_actions_are_scoped_to_an_open_chat_and_require_full_control() {
+    let rig = Rig::new().await;
+    let link = rig.bot("Grok", Rights::FULL);
+    for action in [
+        json!({"chat":"c1","action":"open","value":"/one"}),
+        json!({"chat":"c1","action":"click","x":210,"y":170}),
+        json!({"chat":"c1","action":"scroll","x":0,"y":400}),
+        json!({"chat":"c1","action":"type","value":"new page"}),
+        json!({"chat":"c1","action":"press","value":"Enter"}),
+        json!({"chat":"c1","of":"device","action":"tap","x":6,"y":22}),
+        json!({"chat":"c1","of":"device","action":"type","value":"sample"}),
+    ] {
+        rig.done(&link, "look", action.clone()).await;
+        let mut outside = action.clone();
+        outside["chat"] = json!("c2");
+        rig.refused(&link, "look", outside).await;
+        rig.set(&link, Rights::CHATS, Some(&["p1"]), None);
+        rig.refused(&link, "look", action).await;
+        rig.set(&link, Rights::FULL, Some(&["p1"]), None);
+    }
+    rig.quits().await;
+}
+
+#[tokio::test]
 async fn run_and_move_use_only_the_scoped_chat_and_project() {
     let rig = Rig::new().await;
     let link = rig.bot("Grok", Rights::FULL);

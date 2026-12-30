@@ -21,6 +21,25 @@ pub(super) async fn perform(
 ) -> Result<String, BackendError> {
     let sessions = app.sessions().map_err(failed)?;
     match operation {
+        Resource::Page(action) => {
+            let port = server(app, &sessions, target).await?;
+            crate::browser::bot::act(app.home.window()?, target, port, action)
+                .await
+                .map_err(|message| BackendError::new("unavailable", message))?;
+            Ok(
+                "Sent the action to the Run page. Use look without action to check the page."
+                    .into(),
+            )
+        }
+        Resource::Device(action) => {
+            crate::mobile::bot_action(app.home.window()?, target, action, super::PICTURE_SIDE)
+                .await
+                .map_err(|message| BackendError::new("unavailable", message))?;
+            Ok(
+                "Sent the action to this chat's emulator. Use look without action to check it."
+                    .into(),
+            )
+        }
         Resource::Run(action) => run(app, &sessions, target, action).await,
         Resource::Move { project, folder } => {
             sessions
@@ -59,24 +78,8 @@ impl Drop for Listening<'_> {
     }
 }
 
-async fn run(
-    app: &AppBackend,
-    sessions: &SessionManager,
-    chat: &str,
-    action: Run,
-) -> Result<String, BackendError> {
+async fn run_tab(app: &AppBackend, chat: &str, action: Run) -> Result<Reply, BackendError> {
     let window = app.home.window()?;
-    let info = sessions
-        .worktree_run(chat)
-        .await
-        .map_err(|error| failed(error.into()))?;
-    let port = info.filter(|r| r.command.is_some()).map(|r| r.port);
-    if port.is_none() && action == Run::Start {
-        return Err(BackendError::new(
-            "unavailable",
-            "Save a Run command for this chat's worktree in Ghost first.",
-        ));
-    }
     let reply = format!("ghost-run-{}", uuid::Uuid::new_v4());
     let (send, receive) = tokio::sync::oneshot::channel();
     let _listening = Listening(
@@ -120,6 +123,54 @@ async fn run(
         .and_then(Result::ok)
         .flatten()
         .ok_or_else(unavailable)?;
+
+    Ok(answer)
+}
+
+/// The saved command must still have a live Run tab in this chat. A local port
+/// number by itself does not let a bot browse a service on the person's computer.
+pub(super) async fn server(
+    app: &AppBackend,
+    sessions: &SessionManager,
+    chat: &str,
+) -> Result<u16, BackendError> {
+    let absent = || {
+        BackendError::new(
+            "unavailable",
+            "Start Run in this worktree before opening its page.",
+        )
+    };
+    let port = sessions
+        .worktree_run(chat)
+        .await
+        .map_err(|_| absent())?
+        .filter(|info| info.command.is_some())
+        .map(|info| info.port)
+        .ok_or_else(absent)?;
+    if !matches!(run_tab(app, chat, Run::Status).await?, Reply::Running) {
+        return Err(absent());
+    }
+    Ok(port)
+}
+
+async fn run(
+    app: &AppBackend,
+    sessions: &SessionManager,
+    chat: &str,
+    action: Run,
+) -> Result<String, BackendError> {
+    let info = sessions
+        .worktree_run(chat)
+        .await
+        .map_err(|error| failed(error.into()))?;
+    let port = info.filter(|r| r.command.is_some()).map(|r| r.port);
+    if port.is_none() && action == Run::Start {
+        return Err(BackendError::new(
+            "unavailable",
+            "Save a Run command for this chat's worktree in Ghost first.",
+        ));
+    }
+    let answer = run_tab(app, chat, action).await?;
     let status = match answer {
         Reply::AlreadyRunning => {
             return Err(BackendError::new(
@@ -127,7 +178,12 @@ async fn run(
                 "Run already has a tab in this chat. Use status or stop.",
             ));
         }
-        Reply::Unavailable => return Err(unavailable()),
+        Reply::Unavailable => {
+            return Err(BackendError::new(
+                "unavailable",
+                "Open Chats and check the Run tab in Ghost.",
+            ));
+        }
         Reply::Running => "Run is running.",
         Reply::Starting => "Run is starting.",
         Reply::Stopped => "Run is stopped.",
