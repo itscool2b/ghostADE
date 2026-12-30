@@ -1511,6 +1511,7 @@ impl Rig {
             rights,
             projects: projects.map(|ids| ids.iter().map(|id| (*id).to_owned()).collect()),
             day_limit,
+            ..Default::default()
         };
         assert!(self.service.set_bot_rights(&link.id, set).expect("saved"));
     }

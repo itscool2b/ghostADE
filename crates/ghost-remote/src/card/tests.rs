@@ -1025,6 +1025,7 @@ fn everything() -> RemoteBotRights {
         full_access: true,
         projects: Some(vec!["p1".into(), "p1".into(), String::new(), "p2".into()]),
         day_limit: Some(5000),
+        ..Default::default()
     }
 }
 

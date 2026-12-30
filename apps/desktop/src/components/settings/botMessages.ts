@@ -31,7 +31,7 @@ const OPENING = "Link yourself to Ghost, the app on my computer that runs my cod
 const CLOSING =
   "From then on, give my coding work to Ghost and tell me when it is done or needs me.";
 const INBOX: readonly Part[] = ["Then call ", exact("inbox"), " and tell me what needs me."];
-const LOCAL_HOOK = ["Show me how to add your webhook under Call back in Ghost."];
+const LOCAL_HOOK = ["Keep ", exact(SKILL), ". Help me set up Call back."];
 const KEEP: readonly Part[] = ["Keep ", exact(SKILL), " as a skill."];
 
 /**
@@ -124,17 +124,16 @@ export function hereCommand(bot: BotHere, { program, file }: HereAt): string {
 export function hereMessage(bot: BotHere, at: HereAt): BotMessage {
   const command = exact(hereCommand(bot, at));
   return {
-    opening: OPENING,
+    opening: "Link Ghost on my computer.",
     points:
       bot === "hermes"
         ? [
-            ["Run this here, and answer Y when it asks about tools: ", command],
-            ["If its tools are missing, ask me to send ", exact("/reload mcp")],
+            ["Run here and answer Y for tools: ", command],
+            ["If needed, ask me to send ", exact("/reload mcp")],
             INBOX,
-            KEEP,
             LOCAL_HOOK,
           ]
-        : [["Run this here: ", command], INBOX, KEEP, LOCAL_HOOK],
+        : [["Run this here: ", command], INBOX, LOCAL_HOOK],
     closing: CLOSING,
   };
 }

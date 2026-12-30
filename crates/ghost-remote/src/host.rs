@@ -365,6 +365,8 @@ impl Service {
                     ship: bot.ship,
                     ship_unasked: bot.ship_unasked,
                     forms: bot.forms,
+                    brief_hour: bot.brief_hour,
+                    ask_assistant: bot.ask_assistant,
                     projects: bot.projects.clone(),
                     day_limit: bot.day_limit,
                     started_today: bot.started_on(today),

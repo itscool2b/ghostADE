@@ -196,6 +196,10 @@ fn allow(bot: &mut Bot, chosen: Option<&RemoteBotRights>, renewed: bool) {
     bot.ship = rights.ship;
     bot.ship_unasked = rights.ship_unasked;
     bot.forms = rights.forms;
+    bot.brief_hour = chosen
+        .and_then(|rights| rights.brief_hour)
+        .filter(|hour| *hour < 24);
+    bot.ask_assistant = !rights.read_only && chosen.is_some_and(|rights| rights.ask_assistant);
     match chosen {
         Some(chosen) => {
             bot.projects = chosen.projects.as_deref().map(projects_of);
