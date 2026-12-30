@@ -98,8 +98,8 @@ export function plan({
   // A package built as another version is another build's: every named file carries the version,
   // except the macOS updater archive, whose name is fixed.
   for (const { kind, file } of found) {
-    if (kind.endsWith("_server") && !file.startsWith("ghost-serve_" + built + "_")) {
-      throw new Error(file + " was not built as version " + built);
+    if (kind.endsWith("_server") && !file.startsWith(`ghost-serve_${built}_`)) {
+      throw new Error(`${file} was not built as version ${built}`);
     }
     if (kind !== "macos_universal_updater" && !file.includes(built)) {
       throw new Error(`${file} was not built as version ${built}`);

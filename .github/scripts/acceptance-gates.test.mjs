@@ -42,7 +42,7 @@ test("a full run waits for nothing of its own: twenty jobs at once, and one Mac 
     const shares = through(body, "shard");
     const on = /\n {4}runs-on: (.+)\n/u.exec(body)?.[1];
     assert.ok(on, `${name} runs nowhere`);
-    if (on === "${{ matrix.os }}") return systems;
+    if (/^\$\{\{\s*matrix\.os\s*\}\}$/u.test(on)) return systems;
     return Array.from({ length: Math.max(1, shares.length) }, () => on);
   });
   // The last job starts when all others have ended.
@@ -244,7 +244,7 @@ test("Publish tests, signs and uploads both standalone server architectures", ()
   const publish = read(".github/workflows/publish.yml");
   const [server, rest] = publish.split("\n  server:\n")[1].split("\n  macos:\n");
   for (const target of ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]) {
-    assert.ok(server.includes("target: " + target));
+    assert.ok(server.includes(`target: ${target}`));
   }
   const build = server.indexOf("cargo build --locked --release");
   const pack = server.indexOf("bash .github/scripts/package-server.sh");
