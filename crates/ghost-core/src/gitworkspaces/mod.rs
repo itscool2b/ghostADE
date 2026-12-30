@@ -2,6 +2,7 @@
 
 mod actions;
 mod branch_diff;
+pub(crate) mod changed;
 mod commit;
 mod create;
 mod git;
