@@ -38,6 +38,7 @@ pub mod plugins;
 mod preferences;
 mod probe;
 pub mod profiles;
+pub mod registry;
 pub mod releases;
 mod shared;
 

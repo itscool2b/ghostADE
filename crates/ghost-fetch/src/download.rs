@@ -136,6 +136,12 @@ impl<'a> Checked<'a> {
         if self.received != self.pin.size {
             return Err(DownloadError::CutShort);
         }
+        self.finish_within()
+    }
+
+    /// Whether everything taken has the pinned digest, for a file whose publisher names no size:
+    /// the pin's size was the most to take.
+    pub(crate) fn finish_within(self) -> Result<(), DownloadError> {
         let (found, pinned) = match (self.hasher, self.pin.digest) {
             (Hasher::Sha256(hasher), Digest::Sha256(pinned)) => (hex(&hasher.finalize()), pinned),
             (Hasher::Sha512(hasher), Digest::Sha512(pinned)) => (hex(&hasher.finalize()), pinned),

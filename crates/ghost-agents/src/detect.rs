@@ -1964,6 +1964,7 @@ fn entry(spec: &AgentSpec, availability: Availability, needs_download: bool) -> 
         connections: None,
         terminal: crate::catalog::has_terminal(spec.agent),
         update: None,
+        added: None,
     }
 }
 

@@ -421,6 +421,10 @@ pub struct AgentEntry {
     /// `None` until one is asked for.
     #[serde(default)]
     pub update: Option<crate::agents::AgentUpdateState>,
+    /// Present for an agent the person added themselves (docs/more-agents.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub added: Option<crate::added::AddedAgent>,
 }
 
 /// An agent's connections and the device's Connection setting for it.
@@ -762,6 +766,7 @@ mod tests {
             connections: None,
             terminal: false,
             update: None,
+            added: None,
         };
         assert_eq!(round_trip(&entry), entry);
         let claude = AgentEntry {

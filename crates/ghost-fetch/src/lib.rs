@@ -9,15 +9,21 @@
 //! - [`download_entry`] takes one pinned file out of a published zip archive without the archive,
 //!   and [`zip_folder`] packs a folder.
 //!
-//! Neither decides what may be fetched or who may ask. That is the caller's: the pin is a
-//! constant of the build, and the person starts the fetch.
+//! - [`Web`] is for the one case where the build does not know the address: an agent from the
+//!   public list, which names its own host and checksum. Public HTTPS only, checked the same way.
+//!
+//! None of them decides what may be fetched or who may ask. That is the caller's: the pin is a
+//! constant of the build, or a checksum the person was shown the source of, and the person
+//! starts the fetch.
 
 mod download;
 mod entry;
+mod open;
 mod untar;
 mod unzip;
 
 pub use download::{Checked, Digest, DownloadError, Pin, Progress, client, download};
 pub use entry::{EntryPin, ZipError, download_entry, unpack_entry, zip_folder};
+pub use open::{Sum, Web, is_public};
 pub use untar::untar_gz;
 pub use unzip::{UnzipError, unzip};
