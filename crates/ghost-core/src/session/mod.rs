@@ -33,6 +33,7 @@ mod folder_locks;
 mod folder_resolution;
 mod gitworkspaces;
 mod images;
+mod import;
 mod installer;
 mod instructions;
 mod launch_mcp;
