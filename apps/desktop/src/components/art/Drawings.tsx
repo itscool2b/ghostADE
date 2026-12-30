@@ -343,6 +343,21 @@ export function DecisionsDrawing() {
   );
 }
 
+/** No pull request, no issue: a branch that left the line and comes back to it, and who took it. */
+export function PullsDrawing() {
+  return (
+    <Drawing ghost={{ x: 58, y: 12, width: 44 }}>
+      <Line d="M10 80h140" i={0} />
+      <Line d="M28 80c10 0 8-26 18-26M114 54c10 0 8 26 18 26" i={1} />
+      <Sheet d={boxPath(46, 42, 68, 24, 8)} i={2} />
+      <Line d="M56 51h26" i={3} className="ink" />
+      <Line d="M56 58h40" i={3} className="faded" />
+      <Sheet d={ringPath(28, 80, 5)} i={1} />
+      <Sheet d={ringPath(132, 80, 5)} i={2} />
+    </Drawing>
+  );
+}
+
 /** No changes: two files, line for line the same, and the ghost between them. */
 export function ChangesDrawing() {
   return (

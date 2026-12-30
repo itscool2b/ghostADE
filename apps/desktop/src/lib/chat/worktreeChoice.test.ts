@@ -338,6 +338,132 @@ describe("the new chat's worktree choice", () => {
     expect(startingLabel(choice.getSnapshot())).toBe("origin/release/1.4");
   });
 
+  describe("with what the chat begins with", () => {
+    it("asks for the branch again for an issue, and keeps what the person chose", async () => {
+      const { api, inputs } = fakeApi();
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      await settle();
+      choice.propose({ startBranch: "release/1.4", runSetup: false }, "start");
+      await settle();
+      choice.begins(false);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "git", pending: true });
+      await settle();
+      // The generated name went with what it was made for; the start and the setup are the person's.
+      expect(inputs.at(-1)).toMatchObject({
+        start_branch: "release/1.4",
+        branch: null,
+        run_setup: false,
+      });
+      await expect(choice.resolve()).resolves.toMatchObject({ type: "worktree" });
+    });
+
+    it("keeps a branch name the person typed", async () => {
+      const { api, inputs } = fakeApi();
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      await settle();
+      choice.propose({ branch: "ghost/mine" }, "branch");
+      await settle();
+      choice.begins(false);
+      await settle();
+      expect(inputs.at(-1)).toMatchObject({ branch: "ghost/mine" });
+    });
+
+    it("leaves the folder itself alone for an issue", async () => {
+      const { api } = fakeApi();
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      await settle();
+      choice.propose({ mode: "local" }, "mode");
+      choice.begins(false);
+      await settle();
+      expect(api.preview).toHaveBeenCalledTimes(1);
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+    });
+
+    it("lets a pull request decide the branch, whatever was chosen before", async () => {
+      const { api, inputs } = fakeApi();
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      await settle();
+      choice.propose({ mode: "local" }, "mode");
+      choice.begins(true);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", plan: null });
+      await settle();
+      expect(inputs.at(-1)).toMatchObject({
+        start_branch: null,
+        branch: null,
+        bring_changes: false,
+      });
+      await expect(choice.resolve()).resolves.toMatchObject({ type: "worktree" });
+    });
+
+    it("starts nothing at all when a pull request's branch cannot be had", async () => {
+      let refuse = true;
+      const { api } = fakeApi(() =>
+        refuse ? new Error("Pull request 7 of acme/app is no longer open.") : (undefined as never),
+      );
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      choice.begins(true);
+      await settle();
+      expect(choice.getSnapshot()).toMatchObject({
+        options: { mode: "worktree" },
+        plan: null,
+        pending: false,
+        unavailable: "Pull request 7 of acme/app is no longer open.",
+      });
+      // Never the folder itself instead, however often Create is pressed.
+      await expect(choice.resolve()).resolves.toEqual({ type: "stop" });
+      await expect(choice.resolve()).resolves.toEqual({ type: "stop" });
+      refuse = false;
+      choice.begins(true);
+      await settle();
+      await expect(choice.resolve()).resolves.toMatchObject({ type: "worktree" });
+    });
+
+    it("works in the folder when that is where the pull request's branch is", async () => {
+      const { api } = fakeApi(() => ({
+        type: "in_folder",
+        folder: "/code/app",
+        message: "fix/login is checked out in the project's own folder, so the chat works there.",
+        chip: {
+          mode: "direct",
+          starting_branch: null,
+          branch: "fix/login",
+          label: "Direct in app",
+        },
+      }));
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      choice.begins(true);
+      await settle();
+      expect(choice.getSnapshot()).toMatchObject({
+        kind: "plain",
+        plain: "fix/login is checked out in the project's own folder, so the chat works there.",
+      });
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+    });
+
+    it("gives the folder its options back once the pull request is taken out", async () => {
+      let refuse = true;
+      const { api } = fakeApi(() => (refuse ? new Error("No.") : (undefined as never)));
+      const choice = new WorktreeChoice(api);
+      choice.target("folder", "claude");
+      choice.begins(true);
+      await settle();
+      refuse = false;
+      choice.begins(false);
+      expect(choice.getSnapshot()).toMatchObject({ kind: "checking", unavailable: null });
+      await settle();
+      const view = choice.getSnapshot();
+      expect(view).toMatchObject({ kind: "git", unavailable: null });
+      choice.propose({ mode: "local" }, "mode");
+      await expect(choice.resolve()).resolves.toEqual({ type: "local" });
+    });
+  });
+
   it("starts over for another folder and forgets everything when left", async () => {
     const { api } = fakeApi();
     const choice = new WorktreeChoice(api);

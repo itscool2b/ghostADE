@@ -98,6 +98,8 @@ export class WorktreeChoice {
   #settled: WorktreeOptions = DEFAULT_WORKTREE_OPTIONS;
   /** The first generated name, kept so the branch does not change name with every review. */
   #generated: string | null = null;
+  /** What the chat begins with has one place it can work in: refused there, nothing is started. */
+  #only = false;
   readonly #cache = new Map<string, WorktreeChatPlan>();
   #generation = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
@@ -146,6 +148,30 @@ export class WorktreeChoice {
     }
     this.#publish({ ...this.#view, pending: true, error: null });
     this.#queue(this.#view.options, null, REVIEW_DELAY_MS);
+  }
+
+  /**
+   * What the chat begins with is another now (an issue, a pull request), and with it the branch it
+   * gets, so the folder is reviewed again. `only`: that has one place it can work in, a pull
+   * request's branch. The options are not the person's then, and a refusal starts nothing.
+   */
+  begins(only: boolean): void {
+    const anew = only || this.#only;
+    this.#only = only;
+    this.#generated = null;
+    this.#cache.clear();
+    const view = this.#view;
+    if (view.kind === "none" || view.creating) return;
+    // Without a pull request, a plain folder stays one, and the folder itself has no branch to name.
+    if (!anew && (view.kind === "plain" || view.options.mode === "local")) return;
+    const options = anew ? DEFAULT_WORKTREE_OPTIONS : view.options;
+    this.#settled = options;
+    this.#publish(
+      anew || view.kind === "checking"
+        ? { ...EMPTY, kind: "checking" }
+        : { ...view, pending: true, error: null },
+    );
+    this.#queue(options, null, REVIEW_DELAY_MS);
   }
 
   /** One change from the chip's popover. Local applies at once; worktree changes are reviewed. */
@@ -326,7 +352,8 @@ export class WorktreeChoice {
       if (preview.type === "worktree") this.#cache.set(key, preview.plan);
     }
     if (generation !== this.#generation) return;
-    if (preview.type === "not_git_repository") {
+    // A pull request's branch that the folder is on already is worked on there, as a plain folder is.
+    if (preview.type === "not_git_repository" || preview.type === "in_folder") {
       this.#settled = DEFAULT_WORKTREE_OPTIONS;
       this.#publish({ ...EMPTY, kind: "plain", plain: preview.message });
       return;
@@ -353,6 +380,18 @@ export class WorktreeChoice {
 
   #fail(field: WorktreeField | null, message: string): void {
     const view = this.#view;
+    if (this.#only) {
+      this.#publish({
+        ...view,
+        kind: "git",
+        options: DEFAULT_WORKTREE_OPTIONS,
+        plan: null,
+        pending: false,
+        error: null,
+        unavailable: message,
+      });
+      return;
+    }
     if (field === null || view.plan === null) {
       // The folder cannot have a worktree with these options: the chat works in the folder.
       if (field === "mode") {
