@@ -122,13 +122,25 @@ impl Desk<'_> {
         rights: &RemoteBotRights,
         replaces: Option<&str>,
     ) -> Result<NewBot, No> {
-        if !self.registry.enabled() {
+        self.make_link(kind, rights, replaces, false)
+    }
+
+    /// A helper link has no relay address. It works while remote access is off.
+    pub fn make_link(
+        &mut self,
+        kind: &str,
+        rights: &RemoteBotRights,
+        replaces: Option<&str>,
+        local_helper: bool,
+    ) -> Result<NewBot, No> {
+        if !local_helper && !self.registry.enabled() {
             return Err(No::Off);
         }
         let kind = if kind_ok(kind) { kind } else { "" };
         let made = self.registry.link(
             NewLink {
                 name: known(kind).map_or("Bot", |bot| bot.name),
+                local_helper,
                 kind,
                 rights: Some(rights),
                 signed: None,
@@ -202,6 +214,7 @@ impl Desk<'_> {
                 name: &name,
                 kind: &kind,
                 rights,
+                local_helper: false,
                 signed: Some((asked.client.clone(), signin)),
                 renews: renews.as_deref(),
                 replaces,
