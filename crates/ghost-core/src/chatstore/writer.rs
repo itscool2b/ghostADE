@@ -1074,6 +1074,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Schedules { .. }) => "schedules",
         Work::Request(Request::Computers { .. }) => "computers",
         Work::Request(Request::Extensions { .. }) => "extensions",
+        Work::Request(Request::SideSave { .. }) => "side_save",
         Work::Request(Request::Rules { .. }) => "rules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
