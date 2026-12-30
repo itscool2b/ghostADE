@@ -99,6 +99,11 @@ struct Send {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TaskArgs {
+    #[serde(default)]
+    no_folder: bool,
+    prompt: Option<String>,
+    #[serde(default)]
+    values: std::collections::BTreeMap<String, String>,
     goal: Option<String>,
     project: Option<String>,
     agent: Option<String>,
@@ -604,7 +609,7 @@ fn brief(goal: &str, branch: Option<&str>, by: HandedBy) -> String {
 async fn task(
     backend: &Arc<dyn Backend>,
     owner: &str,
-    args: TaskArgs,
+    mut args: TaskArgs,
     later: &dyn super::Later,
     rights: Rights,
 ) -> Result<Answer, Answer> {
@@ -616,6 +621,35 @@ async fn task(
                 "Nothing is queued for tonight as {id}. inbox lists what is."
             )))
         };
+    }
+    if args.no_folder {
+        if args.folder.is_some() || args.project.is_some() {
+            return Err(Answer::failed("Choose a project or no folder, not both."));
+        }
+        args.project = Some(crate::loose::CHATS.into());
+    }
+    if let Some(name) = args.prompt.as_deref() {
+        if args.goal.is_some()
+            || name.trim().is_empty()
+            || name.chars().count() > 60
+            || args.values.len() > 64
+            || args.values.keys().any(|key| key.chars().count() > 40)
+            || args.values.values().map(String::len).sum::<usize>() > super::MAX_TEXT
+        {
+            return Err(Answer::failed(
+                "Use a saved prompt name and up to 64 values instead of a goal.",
+            ));
+        }
+        // Resolve the project once. A different most-recent project must not receive its words.
+        let available = backend.overview().await?;
+        let project = match place::pick(&available, args.project.as_deref())? {
+            place::Place::Project(p) => Some(p.id.as_str()),
+            place::Place::NoFolder => None,
+        };
+        args.goal = Some(backend.saved_prompt(project, name, &args.values).await?);
+        args.project = Some(project.unwrap_or(crate::loose::CHATS).into());
+    } else if !args.values.is_empty() {
+        return Err(Answer::failed("Give a saved prompt to fill these values."));
     }
     let Some(goal) = args.goal.clone() else {
         return Err(Answer::failed("Say the task's goal."));
