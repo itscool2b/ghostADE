@@ -7,7 +7,8 @@
 //! each answers the other's set.
 //!
 //! What a link may do is one table ([`rules`]) that every call passes, and one wall around the
-//! app ([`fence`]) that whatever a tool does passes again, step by step.
+//! app ([`fence`]) that whatever a tool does passes again, step by step. The first lines of
+//! [`rules`] say what a new tool has to write, and where.
 
 pub(crate) mod fence;
 mod lean;

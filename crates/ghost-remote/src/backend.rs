@@ -442,6 +442,15 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    /// Takes back a request [`Backend::ask_person`] showed, which nobody answered: its answer
+    /// closes without one. A backend that cannot say so declines it.
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        self.permission(chat_id, request_id, None)
+    }
     /// Leaves a line in `chat_id` for whoever reads it: what came of a bot's act. A backend that
     /// cannot leaves none.
     fn note_in_chat(&self, _chat_id: &str, _line: String) {}

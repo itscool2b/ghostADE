@@ -583,7 +583,7 @@ async fn withdraw(
     {
         waiting.withdrawn = true;
     }
-    let _ = backend.permission(chat, request, None).await;
+    let _ = backend.take_back(chat, request).await;
 }
 
 /// What a link asked for and its person has to see first: shown now, run once they allow it. The
@@ -713,13 +713,13 @@ async fn answered(
             Ok(_) => run_as_seen(&*act, &app, &waited.preview).await,
             Err(error) => Err(error),
         },
-        Ok(false) if !waited.withdrawn => Err(BackendError::new(
-            "declined",
-            "The person declined, so nothing was done.",
-        )),
-        Ok(false) => Err(BackendError::new(
+        _ if waited.withdrawn => Err(BackendError::new(
             "withdrawn",
             "It was taken back before anybody answered: this link was paused, or may not do it any more. Nothing was done.",
+        )),
+        Ok(false) => Err(BackendError::new(
+            "declined",
+            "The person declined, so nothing was done.",
         )),
         Err(_) => Err(BackendError::new(
             "withdrawn",
