@@ -35,6 +35,7 @@ import {
   whenOf,
 } from "../../lib/schedules";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL } from "../chat/AccessPicker";
+import { PromptInsert } from "../prompts/PromptInsert";
 import { Select } from "../Select";
 import { defaultLevelChoices, defaultModelChoices } from "../settings/GeneralPanel";
 import { Notice } from "../settings/SettingsRow";
@@ -309,9 +310,14 @@ export function WhatFields({ form }: { readonly form: ScheduleForm }) {
   const real = agents.some((agent) => agent.id !== DEMO);
   return (
     <>
-      <label className="settings-field" htmlFor={`${id}-message`}>
-        {/* A saved prompt is chosen at the end of this line and put into the field. */}
-        <span>What to do</span>
+      <div className="settings-field">
+        <div className="prompt-field-title">
+          <label htmlFor={`${id}-message`}>What to do</label>
+          <PromptInsert
+            project={place?.project.id ?? null}
+            apply={(message) => change({ message })}
+          />
+        </div>
         <textarea
           id={`${id}-message`}
           className="g-textarea"
@@ -322,7 +328,7 @@ export function WhatFields({ form }: { readonly form: ScheduleForm }) {
           data-testid="schedule-message"
           onChange={(event) => change({ message: event.currentTarget.value })}
         />
-      </label>
+      </div>
       {nowhere ? (
         <Notice
           testId="schedule-no-project"

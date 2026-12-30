@@ -1051,6 +1051,29 @@ impl Backend for App {
         })
     }
 
+    fn turn_history<'a>(&'a self, chat: &'a str, turn: &'a str, action: ghost_remote::backend::HistoryAction, confirm: bool) -> BoxFuture<'a,Result<ghost_remote::backend::HistoryResult, BackendError>> {
+Box::pin(async move {
+    self.step(format!("history {chat} {action:?} {turn} {confirm}")).await;
+    self.room(chat, |_| ghost_remote::backend::HistoryResult{text:"Saved turn".into(),fork:None})
+})
+    }
+
+    fn review_publication<'a>(&'a self, chat: &'a str, what: &'a ghost_remote::backend::Publication) -> BoxFuture<'a,Result<(ghost_remote::bot::preview::Preview,String), BackendError>> {
+Box::pin(async move {
+    let _=what;
+    self.step(format!("review_publication {chat}")).await;
+    self.room(chat, |_| (ghost_remote::bot::preview::Preview { wants: "push a commit".to_owned(), ..Default::default() },"first".to_owned()))
+})
+    }
+
+    fn apply_publication<'a>(&'a self, chat: &'a str, what: &'a ghost_remote::backend::Publication, token:&'a str) -> BoxFuture<'a,Result<String, BackendError>> {
+Box::pin(async move {
+    let _=what;
+    self.step(format!("apply_publication {chat} {token}")).await;
+    self.room(chat, |_| "Pushed one commit.".into())
+})
+    }
+
     fn branch_diff<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1827,6 +1850,8 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
             json!({ "project_id": project, "markdown": "Tests first." }),
             full,
         ),
+        ("history",json!({"chat":chat,"action":"fork","turn":"first"}),full),
+        ("ship",json!({"chat":chat,"action":"push"}),|rights| rights.ship && !rights.read_only),
     ];
     table
         .into_iter()

@@ -497,7 +497,7 @@ impl Registry {
             .stored
             .bots
             .iter()
-            .filter(|bot| bot.hook.is_none() && !expired(bot, now))
+            .filter(|bot| !bot.here_only() && bot.hook.is_none() && !expired(bot, now))
             .collect();
         links.sort_by_key(|bot| !self.open(&bot.profile));
         links
@@ -507,6 +507,7 @@ impl Registry {
                 hash: bot.token_hash.clone(),
                 full: bot.full && !bot.read_only,
                 read: bot.read_only,
+                ship: bot.ship && !bot.read_only,
                 v: crate::bot::TOOLS_VERSION,
                 code: bot.signin.as_ref().and_then(|signin| signin.code.clone()),
             })

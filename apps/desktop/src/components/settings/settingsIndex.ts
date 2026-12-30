@@ -144,6 +144,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "appearance", title: "Text size", words: "font density compact comfortable" },
   {
     page: "chats",
+    title: "Saved prompts",
+    words: "templates blanks import export markdown reuse slash",
+  },
+  {
+    page: "chats",
     title: "Open new chats in",
     words: "terminal tui gui interface claude code codex own cli new chat default",
   },

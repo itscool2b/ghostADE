@@ -1063,6 +1063,8 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
     }
 }
 
+mod work;
+
 impl Backend for AppBackend {
     fn command_caller(
         &self,
@@ -1071,8 +1073,13 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'_, ghost_remote::bot::Caller> {
         Box::pin(async move {
             use ghost_remote::bot::Caller;
-            let Ok(chats) = self.sessions() else { return Caller::Unknown; };
-            let ends = ghost_process::peer::Ends { here: local, there: peer };
+            let Ok(chats) = self.sessions() else {
+                return Caller::Unknown;
+            };
+            let ends = ghost_process::peer::Ends {
+                here: local,
+                there: peer,
+            };
             match chats.chat_of_caller(ends).await {
                 Ok(Some(id)) => Caller::Chat(id),
                 Ok(None) => Caller::Person,
@@ -1088,13 +1095,20 @@ impl Backend for AppBackend {
         if let Some(path) = &folder {
             let folder = std::path::Path::new(path);
             if !folder.is_absolute() || !folder.is_dir() {
-                return Err(BackendError::new("invalid", "Choose an existing folder on this computer."));
+                return Err(BackendError::new(
+                    "invalid",
+                    "Choose an existing folder on this computer.",
+                ));
             }
         }
         crate::window::show_and_focus(app).map_err(failed)?;
         if let Some(folder) = folder {
-            app.emit_to(crate::window::MAIN_WINDOW, "ghost-command-open", (&self.profile, folder))
-                .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
+            app.emit_to(
+                crate::window::MAIN_WINDOW,
+                "ghost-command-open",
+                (&self.profile, folder),
+            )
+            .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
         }
         Ok(())
     }
@@ -2252,6 +2266,48 @@ impl Backend for AppBackend {
 
     /// One file of the chat's branch changes, before (at the base) and after (in its folder),
     /// only when it is among them: nothing else is read.
+    fn turn_history<'a>(
+        &'a self,
+        chat: &'a str,
+        turn: &'a str,
+        action: ghost_remote::backend::HistoryAction,
+        confirm: bool,
+    ) -> BoxFuture<'a, Result<ghost_remote::backend::HistoryResult, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::history(&sessions, chat, turn, action, confirm)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
+    fn review_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+    ) -> BoxFuture<'a, Result<(ghost_remote::bot::preview::Preview, String), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::review(&sessions, chat, what)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
+    fn apply_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a ghost_remote::backend::Publication,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            work::apply(&sessions, chat, what, token)
+                .await
+                .map_err(|err| failed(err.into()))
+        })
+    }
+
     fn branch_diff<'a>(
         &'a self,
         chat_id: &'a str,

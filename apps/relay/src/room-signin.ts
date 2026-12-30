@@ -37,6 +37,7 @@ export interface Declared {
   readonly hash: string;
   readonly full?: true;
   readonly read?: true;
+  readonly ship?: true;
   readonly v: number;
   readonly code?: string;
 }

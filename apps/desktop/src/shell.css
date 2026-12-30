@@ -4148,6 +4148,11 @@ details.setup-install-review[open] > summary::before {
     border-top-color: var(--g-line);
   }
 
+  .prompt-blanks span,
+  .prompt-ghost mark {
+    outline: 1px solid CanvasText;
+  }
+
   /* An open chat's fill starts where its words do, clear of its agent's mark and the branch. */
   .chat-navigation .chat-row[aria-current="true"] {
     background-color: transparent;

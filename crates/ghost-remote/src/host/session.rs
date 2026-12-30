@@ -39,11 +39,13 @@ pub(super) fn bot_links(shared: &Shared) -> String {
     let links: Vec<BotLink<'_>> = registry
         .bots()
         .iter()
+        .filter(|bot| !bot.here_only())
         .map(|bot| BotLink {
             id: &bot.id,
             hash: &bot.token_hash,
             full: bot.full && !bot.read_only,
             read: bot.read_only,
+            ship: bot.ship && !bot.read_only,
             v: crate::bot::TOOLS_VERSION,
             hook: bot.hook.is_some(),
         })

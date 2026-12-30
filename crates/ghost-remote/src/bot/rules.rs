@@ -117,6 +117,8 @@ pub const RULES: &[Rule] = &[
     rule("answer", Needs::Chats, "Answered what a chat asked"),
     rule("stop", Needs::Chats, "Stopped a turn"),
     starts("task", Needs::Chats, "Started a task"),
+    rule("history", Needs::Full, "Reviewed a saved turn"),
+    rule("ship", Needs::Ship, "Reviewed a publication"),
     rule("set", Needs::Full, "Changed a chat"),
     rule("changes", Needs::Full, "Read what a chat changed"),
     rule("look", Needs::Full, "Took a picture of a chat's browser"),

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import type { AgentEntry } from "../../bindings";
+import { type ReactNode, type RefObject, useLayoutEffect } from "react";
+import type { AgentEntry, SessionLists } from "../../bindings";
 import type { NewChatDraft, NewChatState } from "../../lib/chat/appStore";
 import { NO_CHOICES, terminalLists, useNewChatStart } from "../../lib/chat/newChatStart";
 import { Pickers } from "./Pickers";
@@ -12,6 +12,7 @@ export function NewChatControls({
   folderId,
   loose,
   terminal,
+  reported,
   children,
 }: {
   readonly agent: AgentEntry | null;
@@ -20,6 +21,7 @@ export function NewChatControls({
   readonly folderId: string | null;
   readonly loose: boolean;
   readonly terminal: boolean;
+  readonly reported?: RefObject<SessionLists | null>;
   readonly children: ReactNode;
 }) {
   const start = useNewChatStart({
@@ -34,6 +36,9 @@ export function NewChatControls({
     },
   });
   const lists = terminal && start.lists ? terminalLists(start.lists) : start.lists;
+  useLayoutEffect(() => {
+    if (reported) reported.current = lists;
+  }, [reported, lists]);
   return (
     <Pickers
       lists={lists}
