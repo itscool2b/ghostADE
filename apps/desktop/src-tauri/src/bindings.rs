@@ -394,6 +394,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::workspace_commands::folder_blockers,
             commands::chat_create,
             commands::chat_create_on_host,
+            crate::saved_prompts::saved_prompts,
+            crate::saved_prompts::saved_prompt_export,
             commands::new_chat_lists,
             commands::chat_attach,
             commands::chat_detach,

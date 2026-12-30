@@ -76,6 +76,7 @@ mod remote_links;
 pub mod reopen;
 pub mod repository_publication_commands;
 pub mod reveal;
+pub mod saved_prompts;
 pub mod search_commands;
 pub mod sessions;
 pub mod smoke;

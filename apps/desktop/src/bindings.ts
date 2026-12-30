@@ -854,6 +854,8 @@ export const commands = {
 	 *  writing the chat or starting any native process.
 	 */
 	chatCreateOnHost: (agentId: string, agentHost: AgentHost, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create_on_host", { agentId, agentHost, folder })),
+	savedPrompts: (command: PromptCommand) => typedError<SavedPrompt[], AppError>(__TAURI_INVOKE("saved_prompts", { command })),
+	savedPromptExport: (id: string) => typedError<string | null, AppError>(__TAURI_INVOKE("saved_prompt_export", { id })),
 	/**
 	 *  What a new chat of `agent_id` in a project's folder would show and start with, once `choices` are
 	 *  made for it: New chat's controls, before there is a chat. `wait`: first ask an agent that can say
@@ -4389,6 +4391,10 @@ export type PromptAck = {
 	queued: boolean,
 };
 
+export type PromptCommand = 
+/**  Only the management page asks for all projects. */
+{ type: "list"; project_id: string | null; all: boolean } | { type: "save"; id: string | null; name: string; text: string; project_id: string | null; agent_id: string | null; choices: StartChoices } | { type: "delete"; id: string } | { type: "used"; id: string; project_id: string | null };
+
 /**  Who a prompt came from. */
 export type PromptOrigin = 
 /**  The person: typed, dictated, or sent in their name from their phone or a bot. */
@@ -4980,6 +4986,16 @@ export type SaveProjectMemory = {
 	expected_revision: string | null,
 	markdown: string,
 	reason: string,
+};
+
+export type SavedPrompt = {
+	id: string,
+	name: string,
+	text: string,
+	project_id: string | null,
+	agent_id: string | null,
+	choices: StartChoices,
+	uses: number,
 };
 
 export type SearchResults = {
