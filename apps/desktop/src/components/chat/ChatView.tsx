@@ -676,13 +676,15 @@ export const ChatView = steady(function ChatView({
         : null,
     [files, resolver, opensIn, chatId],
   );
-  // Every status change reads the hand-over again, and the last answer stands meanwhile, also when
-  // the reading fails: an agent goes through several while it starts, and Send must not blink off
-  // at each. The core checks a message against it anyway. Only what this view changed itself (a
-  // revision) waits for the new answer.
+  // Every status change reads the hand-over again, and so does another folder, of which the agent
+  // is told. The last answer stands meanwhile, also when the reading fails: an agent goes through
+  // several while it starts, and Send must not blink off at each. The core checks a message against
+  // it anyway. Only what this view changed itself (a revision) waits for the new answer.
   const handoffKnown = useRef<number | null>(null);
+  const listedFolder = listed?.folder;
   useEffect(() => {
     void status;
+    void listedFolder;
     if (!transport.conversation || state.phase !== "live") return;
     let stale = false;
     if (handoffKnown.current !== handoffRevision) setHandoffLoaded(false);
@@ -709,7 +711,7 @@ export const ChatView = steady(function ChatView({
     return () => {
       stale = true;
     };
-  }, [transport.conversation, state.phase, chatId, status, handoffRevision]);
+  }, [transport.conversation, state.phase, chatId, status, listedFolder, handoffRevision]);
   const live = hasProcess(status);
   // Git changes wait only for an agent at work: a ready one stays, or is stopped by Rust first.
   const working = live && status !== "ready";

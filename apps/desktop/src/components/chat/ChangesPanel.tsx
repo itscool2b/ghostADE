@@ -47,6 +47,9 @@ function EditThisMessage({ onEdit }: { readonly onEdit: () => void }) {
 
 const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
 
+/** Why there is nothing to compare with when none was saved (crates/ghost-core/src/session/changes.rs). */
+const NO_CHECKPOINT = "This turn has no saved checkpoint.";
+
 /** A Rewind from a sent message. `nonce` changes with each request, so asking again re-applies it. */
 export interface RewindRequest {
   readonly turnId: string;
@@ -550,8 +553,8 @@ export const ChangesPanel = steady(function ChangesPanel({
               {snapshot?.unavailable_reason && !native ? (
                 <p className="changes-empty">
                   {snapshot.unavailable_reason}
-                  {scope
-                    ? " Automatic checkpoints in Settings > General save one before each message."
+                  {scope && snapshot.unavailable_reason === NO_CHECKPOINT
+                    ? " Automatic checkpoints in Settings > Chats save one before each message."
                     : null}
                   {scope && onEditFrom ? (
                     <EditThisMessage onEdit={() => onEditFrom(scope)} />

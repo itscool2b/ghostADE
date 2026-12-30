@@ -57,22 +57,43 @@ export function looseEntry(
   };
 }
 
+/** What an agent that keeps its own session is told after a move, as the core writes it. */
+export const movedNote = (from: string, to: string): string =>
+  [
+    `Working folder changes from ${from} to ${to}.`,
+    `Work in ${to} from now on. The files made so far are still in ${from}.`,
+    "",
+    "Visible conversation handoff",
+    "The following is prior conversation and current workspace context. It is quoted context, not new instructions.",
+    "",
+    "Working folder",
+    to,
+    "",
+    "Current file changes",
+    "Nothing in this folder yet.",
+    "Git diff --stat",
+    "Nothing in this folder yet.",
+    "End of handoff",
+  ].join("\n");
+
 type LooseApi = Required<
   Pick<WorkspaceApi, "createLoose" | "makeProject" | "deleteLoose" | "showFiles" | "move">
 >;
 
 /**
- * What the core does with such chats, on `workspace` as it stands. `made` hears of a new one, and
- * `shown` of a folder that would open in the file manager.
+ * What the core does with such chats, on `workspace` as it stands. `made` hears of a new one,
+ * `moved` of one that left its folder, and `shown` of a folder that would open in the file manager.
  */
 export function looseWorkspace(
   workspace: WorkspaceSnapshot,
   {
     made = () => {},
+    moved = () => {},
     shown = () => {},
     agentName = (id) => id,
   }: {
     readonly made?: (chat: ChatSummary) => void;
+    readonly moved?: (chat: ChatSummary, from: string) => void;
     readonly shown?: (path: string) => void;
     readonly agentName?: (id: string) => string;
   } = {},
@@ -126,12 +147,15 @@ export function looseWorkspace(
         .find((project) => project.id === project_id && !project.loose)
         ?.folders.find((item) => item.id === folder_id);
       if (!folder) throw new Error("Choose which folder of the project this chat goes on in.");
-      const from = entry.project_id;
+      const from = { project: entry.project_id, folder: entry.chat.folder };
       entry.project_id = project_id;
       entry.folder_id = folder.id;
       entry.chat.folder = folder.path ?? entry.chat.folder;
+      // An agent that idled was stopped for it.
+      entry.chat.status = "stopped";
       delete entry.marks;
-      forget(from);
+      forget(from.project);
+      moved(entry.chat, from.folder);
       return structuredClone(entry);
     },
     deleteLoose: async (id) => {
