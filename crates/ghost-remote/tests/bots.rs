@@ -697,6 +697,25 @@ impl Backend for App {
             self.room(chat, |_| format!("{op:?}"))
         })
     }
+    fn bot_resource<'a>(
+        &'a self,
+        target: &'a str,
+        op: ghost_remote::bot::resources::Resource,
+        sender: Option<&'a PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use ghost_remote::bot::resources::Resource;
+        Box::pin(async move {
+            assert!(sender.is_some());
+            let name = match op {
+                Resource::Run(_) => "run",
+                Resource::Move { .. } => "move",
+                Resource::Notes(_) => "note",
+            };
+            self.step(format!("{name} {target}")).await;
+            Ok(format!("{name} {target}"))
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         project: &'a str,
@@ -3957,3 +3976,6 @@ async fn through_a_relay_the_same_rules_hold() {
 mod hears;
 #[path = "bots/powers.rs"]
 mod powers;
+
+#[path = "bots/resources.rs"]
+mod resources;

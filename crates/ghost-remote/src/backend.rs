@@ -552,6 +552,19 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    fn bot_resource<'a>(
+        &'a self,
+        _target: &'a str,
+        _op: crate::bot::resources::Resource,
+        _sender: Option<&'a PromptSender>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This resource needs the desktop app.",
+            ))
+        })
+    }
     fn find_code<'a>(
         &'a self,
         _project: &'a str,

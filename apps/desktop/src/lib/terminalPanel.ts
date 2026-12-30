@@ -92,6 +92,8 @@ export interface PanelSnapshot {
 export interface TerminalRuntime {
   /** Shows the terminal inside `container`; the first call opens the view and starts the shell. */
   attach(container: HTMLElement): void;
+  /** Start a requested Run even while a different chat is visible. */
+  startDetached?(): Promise<void>;
   /** Takes the view out of the page. The shell keeps running and its output keeps arriving. */
   detach(): void;
   focus(): void;
