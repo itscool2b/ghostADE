@@ -85,7 +85,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "new-chat",
     side: "left",
     title: "Choose an agent",
-    body: "Pick the coding agent that should take the task. You can add more in Settings under Agents.",
+    body: "Pick the agent for this task. Choose Add another agent to compare up to three results in separate worktrees or empty folders.",
     try: { ask: "Open the list of agents.", next: "Pick one, or press [Esc] to keep yours." },
   },
   {

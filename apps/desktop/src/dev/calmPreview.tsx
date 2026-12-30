@@ -349,12 +349,15 @@ const cores = {
 } as Record<Chat, Core>;
 if (asked === "calm-long") cores["calm-long"].summary.status = "running";
 const every = Object.values(cores);
+const several = new URLSearchParams(location.search).has("several");
+let showingGroup = several;
 const snapshot = (): WorkspaceSnapshot => ({
   projects: [project],
   chats: every.map(({ summary }) => ({
     chat: structuredClone(summary),
     project_id: "shop",
     folder_id: "shop-folder",
+    marks: showingGroup ? { group: "task" } : undefined,
     pinned: false,
     archived: false,
   })),
@@ -425,7 +428,38 @@ function window_() {
       return chat === "calm-empty" ? { ...found, files: [] } : found;
     },
   } satisfies Partial<ChangesTransport>);
+  const fixture = async () => ({
+    group_id: "task",
+    chats: every.map(({ summary }) => structuredClone(summary)),
+    refused: {},
+    comparison: Object.fromEntries(
+      await Promise.all(
+        every.map(async ({ summary }, i) => [
+          summary.id,
+          {
+            checks: i === 0 ? [] : ["Passed · 3 checks"],
+            answer: i === 0 ? null : "I fixed the totals and ran the tests.",
+            changes: await transport.changes.snapshot(summary.id, null),
+          },
+        ]),
+      ),
+    ),
+  });
   const api: WorkspaceApi = {
+    ...(several
+      ? {
+          createLoose: unavailable,
+          several: {
+            create: fixture,
+            act: async (_group, action) => {
+              if (action.type === "keep" || action.type === "keep_all") showingGroup = false;
+              if (action.type === "undo") showingGroup = true;
+              if (action.type === "send") for (const core of every) core.status("running");
+              return fixture();
+            },
+          },
+        }
+      : {}),
     snapshot: async () => snapshot(),
     createProject: unavailable,
     updateProject: unavailable,

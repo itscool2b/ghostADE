@@ -550,6 +550,14 @@ export const SURFACES = [
     tall: true,
   },
   {
+    name: "several",
+    query: "preview=calm&chat=calm-long&several",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Compare", exact: true }).click();
+      await page.getByText("Passed · 3 checks").first().waitFor();
+    },
+  },
+  {
     name: "beside",
     query: "preview=calm&chat=calm-empty",
     steps: async (page) => {

@@ -65,6 +65,13 @@ pub(crate) async fn resolve(
         }))
         .await
         .map_err(|error| super::storage_error(&error))?;
+    if organization
+        .chats
+        .iter()
+        .any(|entry| entry.chat.id == chat.id && entry.marks.group.is_some())
+    {
+        return Ok(result);
+    }
     let project = organization
         .chats
         .iter()

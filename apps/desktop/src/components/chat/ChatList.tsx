@@ -586,6 +586,44 @@ export const ChatList = steady(function ChatList({
       ) : null}
     </ChatEntry>
   );
+  const groupedRows = (items: readonly ChatSummary[], project?: string) => {
+    const groups = new Map<string, ChatSummary[]>();
+    if (!query && view === "chats")
+      for (const item of items) {
+        const id = membership.get(item.id)?.marks?.group;
+        if (id) {
+          const group = groups.get(id) ?? [];
+          group.push(item);
+          groups.set(id, group);
+        }
+      }
+    return items.map((item) => {
+      const id = membership.get(item.id)?.marks?.group;
+      const group = id ? groups.get(id) : undefined;
+      if (!id || !group || group.length < 2) return row(item, project);
+      if (item !== group[0]) return null;
+      const done = group.filter(
+        (chat) => chat.status === "ready" || chat.status === "stopped",
+      ).length;
+      return (
+        <li key={id} className="several-row">
+          <details open={group.some((chat) => chat.id === selected)}>
+            <summary className="g-button g-button-ghost g-button-28">
+              <ChevronRight size={14} aria-hidden="true" />
+              <span>{item.title ?? "One task"}</span>
+              {group.map((chat) => (
+                <AgentMark key={chat.id} agent={chat.agent_id} size={14} />
+              ))}
+              <small>
+                {done}/{group.length} done
+              </small>
+            </summary>
+            <ul className="chat-chats">{group.map((chat) => row(chat, project))}</ul>
+          </details>
+        </li>
+      );
+    });
+  };
   return (
     <nav aria-label="Chats" className="chat-navigation" data-testid="chat-list">
       <div className="chat-nav-actions">
@@ -802,7 +840,7 @@ export const ChatList = steady(function ChatList({
         ) : null}
         {loose.length > 0 && !archived ? (
           <LooseChats open={!looseFolded} onToggle={() => setLooseFolded((value) => !value)}>
-            {loose.map((chat) => row(chat))}
+            {groupedRows(loose)}
           </LooseChats>
         ) : null}
         <section
@@ -872,9 +910,7 @@ export const ChatList = steady(function ChatList({
                 <p className="chat-sidebar-empty">No chats match “{query}”.</p>
               ) : null}
               {skeleton ? <SidebarSkeleton /> : null}
-              {loose.length > 0 && archived ? (
-                <LooseList>{loose.map((chat) => row(chat))}</LooseList>
-              ) : null}
+              {loose.length > 0 && archived ? <LooseList>{groupedRows(loose)}</LooseList> : null}
               <ul
                 className="chat-projects"
                 data-settled={followsSkeleton.current && chats !== null ? "" : undefined}
@@ -898,7 +934,7 @@ export const ChatList = steady(function ChatList({
                       />
                       {open ? (
                         <ul className="chat-chats" data-room="">
-                          {project.chats.map((chat) => row(chat, project.folder))}
+                          {groupedRows(project.chats, project.folder)}
                         </ul>
                       ) : null}
                     </li>

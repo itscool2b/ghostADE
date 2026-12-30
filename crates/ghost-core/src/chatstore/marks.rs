@@ -14,7 +14,7 @@ pub(crate) fn read(conn: &Connection, chat_id: &str) -> rusqlite::Result<ChatMar
         " FROM chats c JOIN projects p ON p.id = c.project_id \
          LEFT JOIN side_chats s ON s.chat_id = c.id \
          LEFT JOIN chat_snoozes z ON z.chat_id = c.id \
-         LEFT JOIN chat_groups g ON g.chat_id = c.id \
+         LEFT JOIN chat_groups g ON g.chat_id = c.id AND g.closed = 0 \
          LEFT JOIN chat_issues i ON i.chat_id = c.id \
          WHERE c.id = ?1",
     ))?;
