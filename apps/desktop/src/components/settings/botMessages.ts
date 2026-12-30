@@ -31,6 +31,7 @@ const OPENING = "Link yourself to Ghost, the app on my computer that runs my cod
 const CLOSING =
   "From then on, give my coding work to Ghost and tell me when it is done or needs me.";
 const INBOX: readonly Part[] = ["Then call ", exact("inbox"), " and tell me what needs me."];
+const LOCAL_HOOK = ["Show me how to add your webhook under Call back in Ghost."];
 const KEEP: readonly Part[] = ["Keep ", exact(SKILL), " as a skill."];
 
 /**
@@ -78,7 +79,21 @@ export function addressMessage(bot: BotChoice, address: string): BotMessage {
   const ask = ASKED[bot] ?? (ASKED.other as NonNullable<(typeof ASKED)["other"]>);
   return {
     opening: OPENING,
-    points: [ask(exact(address)), ["Show me the sign-in. I approve it in Ghost."], INBOX, KEEP],
+    points: [
+      ask(exact(address)),
+      ["Show me the sign-in. I approve it in Ghost."],
+      INBOX,
+      KEEP,
+      ...(bot === "grok"
+        ? [
+            [
+              "If you can, create a Ghost webhook routine. Send its URL and key privately to ",
+              exact("wake_me"),
+              ", then return its proof. Never put the key in chat.",
+            ],
+          ]
+        : []),
+    ],
     closing: CLOSING,
   };
 }
@@ -117,8 +132,9 @@ export function hereMessage(bot: BotHere, at: HereAt): BotMessage {
             ["If its tools are missing, ask me to send ", exact("/reload mcp")],
             INBOX,
             KEEP,
+            LOCAL_HOOK,
           ]
-        : [["Run this here: ", command], INBOX, KEEP],
+        : [["Run this here: ", command], INBOX, KEEP, LOCAL_HOOK],
     closing: CLOSING,
   };
 }

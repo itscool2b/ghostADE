@@ -74,6 +74,7 @@ const APPROVING_FULL: ghost_remote::bot::Rights = ghost_remote::bot::Rights {
 
 #[derive(Default)]
 struct App {
+    wake_proof: Mutex<Option<String>>,
     frames: Mutex<HashMap<String, Frames>>,
     /// A session update to include in both the snapshot and the attached page.
     session: Mutex<Option<ghost_protocol::SessionInfo>>,
@@ -247,6 +248,33 @@ impl Bound {
 }
 
 impl Backend for Bound {
+    fn probe_wake(
+        &self,
+        test: ghost_remote::Delivery,
+        _key: zeroize::Zeroizing<String>,
+    ) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            assert!(test.chat_id.is_empty() && test.title.is_empty() && test.parts.is_empty());
+            let proof = test
+                .text
+                .split_once("only the proof ")
+                .expect("proof")
+                .1
+                .split_whitespace()
+                .next()
+                .expect("proof");
+            *self.app.wake_proof.lock().expect("wake") = Some(proof.to_owned());
+            true
+        })
+    }
+    fn keep_wake_key<'a>(
+        &'a self,
+        _bot: &'a str,
+        _key: Option<zeroize::Zeroizing<String>>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+
     fn chat_accounts<'a>(
         &'a self,
         chat: &'a str,

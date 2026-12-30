@@ -501,6 +501,15 @@ pub(crate) fn for_links(backend: &Arc<dyn Backend>) -> Arc<dyn Backend> {
     backend.for_links().unwrap_or_else(|| Arc::clone(backend))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wake {
+    pub kind: Option<String>,
+    pub url: Option<String>,
+    pub key: Option<String>,
+    pub proof: Option<String>,
+}
+
 /// A stateless page of MCP activity for the link itself.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -537,6 +546,9 @@ pub trait Later: std::marker::Send + Sync {
     /// and what to say of it.
     fn outcomes(&self) -> Vec<(String, String)> {
         Vec::new()
+    }
+    fn wake(&self, _request: Wake) -> crate::backend::BoxFuture<'_, Answer> {
+        Box::pin(async { Answer::failed("Settings on the computer manage callbacks.") })
     }
     /// What this link has not heard of yet, oldest first, each thing once.
     fn missed(&self) -> crate::backend::BoxFuture<'_, Vec<crate::signals::Item>> {

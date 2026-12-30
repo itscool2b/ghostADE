@@ -53,7 +53,7 @@ impl Bot {
     pub fn way(&self) -> Option<Way> {
         self.callback.clone().map(|callback| Way {
             callback,
-            given: false,
+            given: self.callback_given,
         })
     }
 }

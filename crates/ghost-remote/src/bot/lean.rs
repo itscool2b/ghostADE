@@ -25,9 +25,9 @@ use crate::{
 };
 
 /// The tools every bot link has.
-pub const CHAT_TOOLS: [&str; 12] = [
+pub const CHAT_TOOLS: [&str; 13] = [
     "ask", "queue", "find", "inbox", "chats", "projects", "read", "send", "wait", "answer", "stop",
-    "task",
+    "task", "wake_me",
 ];
 /// The tools only a full-control link has.
 pub const FULL_TOOLS: [&str; 6] = ["history", "set", "changes", "look", "memory", "new_project"];
@@ -263,6 +263,11 @@ async fn run_tool(
                 args.query.as_deref(),
                 args.page.unwrap_or(1).max(1) as usize,
             )))
+        }
+        "wake_me" => {
+            let request = arguments::<super::Wake>(args)
+                .map_err(|_| Answer::failed("Supply a webhook or its proof."))?;
+            Ok(later.wake(request).await)
         }
         "inbox" => {
             #[derive(Deserialize)]

@@ -53,6 +53,7 @@ mod session;
 mod signals;
 mod typed;
 mod uploads;
+mod wake;
 pub use card::Gone;
 use session::{Received, bot_answer, bot_links, closed, receive, seal};
 pub(crate) use uploads::attached;
@@ -159,6 +160,7 @@ struct Shared {
     let_go: Mutex<HashMap<String, Instant>>,
     /// How the last message to each link's call-back address went, by link.
     told: Mutex<HashMap<String, RemoteTold>>,
+    wake_tests: wake::Tests,
     /// The service was shut down: the call-back stops watching.
     closing: AtomicBool,
     /// One turn per automation: what is sent to one is checked against its limits and started
@@ -230,6 +232,7 @@ impl Service {
             receipts: Mutex::new(session::Receipts::default()),
             let_go: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
+            wake_tests: wake::Tests::default(),
             closing: AtomicBool::new(false),
             hook_turns: Mutex::new(HashMap::new()),
             bot_calls: Arc::new(AtomicUsize::new(0)),
@@ -652,6 +655,7 @@ impl Service {
         id: &str,
         callback: Option<Callback>,
     ) -> Result<bool, RegistryError> {
+        self.shared.wake_tests.cancel(id);
         let found = lock(&self.shared.registry).set_bot_callback(id, callback)?;
         if found {
             // What was said of the address before is not about this one.
@@ -684,7 +688,7 @@ impl Service {
             bot_id: bot.id.clone(),
             bot_name: bot.name.clone(),
             callback: bot.callback.clone()?,
-            given: false,
+            given: bot.callback_given,
             event: CallbackEvent::Test,
             id: crypto::encode(&crypto::random::<12>().ok()?),
             chat_id: String::new(),
@@ -701,6 +705,7 @@ impl Service {
         // A bot is linked with the workspace its question came to, or not at all.
         card::turn(&self.shared, None, |desk| {
             if desk.registry.scope() != profile {
+                self.shared.wake_tests.clear();
                 desk.close("elsewhere");
             }
             desk.registry.set_scope(profile);
@@ -998,6 +1003,10 @@ impl bot::Later for LinkLater {
 
     fn outcomes(&self) -> Vec<(String, String)> {
         bots::outcomes(&self.shared, &self.bot)
+    }
+
+    fn wake(&self, request: bot::Wake) -> BoxFuture<'_, bot::Answer> {
+        Box::pin(wake::wake(self, request))
     }
 
     fn missed(&self) -> BoxFuture<'_, Vec<crate::signals::Item>> {

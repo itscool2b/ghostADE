@@ -115,6 +115,11 @@ pub const RULES: &[Rule] = &[
     rule("wait", Needs::Reading, "Waited for a chat"),
     starts("send", Needs::Chats, "Sent a message"),
     rule("answer", Needs::Chats, "Answered what a chat asked"),
+    rule(
+        "wake_me",
+        Needs::Chats,
+        "Checked where this bot receives updates",
+    ),
     rule("stop", Needs::Chats, "Stopped a turn"),
     starts("task", Needs::Chats, "Started a task"),
     rule("history", Needs::Full, "Reviewed a saved turn"),

@@ -1678,6 +1678,7 @@ fn kinds(chat: &str, folder: &str, project: &str, n: usize) -> Vec<Kind> {
     let goal = format!("Fix the login form, number {n}");
     let table: Vec<(&'static str, Value, Takes)> = vec![
         ("inbox", json!({}), anything),
+        ("wake_me", json!({}), chats),
         ("chats", json!({}), anything),
         ("chats", json!({ "query": "login", "page": 1 }), anything),
         ("projects", json!({}), anything),

@@ -1235,6 +1235,7 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     "ask",
     "queue",
     "find",
+    "wake_me",
   ]);
   assert.deepEqual(names(fullOnly), [
     ...names(ordinary),

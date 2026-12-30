@@ -598,6 +598,22 @@ pub trait Backend: Send + Sync + 'static {
             self.send_input(chat_id, text, attachments)
         }
     }
+    /// Send a challenge only, with no chat data. The address is validated and pinned per attempt.
+    fn probe_wake(
+        &self,
+        _test: crate::Delivery,
+        _key: zeroize::Zeroizing<String>,
+    ) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+    /// Keys for verified automatic callbacks have a separate secure-storage entry.
+    fn keep_wake_key<'a>(
+        &'a self,
+        _bot: &'a str,
+        _key: Option<zeroize::Zeroizing<String>>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
     /// Extra controls are available only to the paired iPhone app.
     fn phone_work(
         &self,

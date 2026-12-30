@@ -1158,3 +1158,66 @@ async fn a_bot_that_was_signed_out_renews_its_link() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_grok_routine_must_echo_a_private_test_and_cannot_override_removal() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let link = rig.service.bot_key("grok", &usual(), None).expect("link");
+    let (bot, token) = reference(&link.url);
+    assert!(relay.next().await.contains(&bot));
+    let call = async |relay: &mut Relay, args: Value| -> Value {
+        relay
+            .send(format!(
+                "b{}",
+                json!({
+                    "rid":"wake", "bot":bot, "token":token, "tool":"wake_me", "args":args
+                })
+            ))
+            .await;
+        let next = relay.next().await;
+        let answer: Value =
+            serde_json::from_str(next.strip_prefix('b').expect("bot answer")).expect("json");
+        assert_eq!(answer["rid"], "wake");
+        answer
+    };
+    let secret = crypto::encode(&crypto::random::<32>().expect("random"));
+    let address =
+        json!({"url":"https://grok.com/routines/one/webhook", "key":secret, "kind":"grok"});
+    let first = call(&mut relay, address.clone()).await;
+    assert_eq!(first["error"], false, "{first}");
+    let proof = rig
+        .app
+        .wake_proof
+        .lock()
+        .expect("proof")
+        .clone()
+        .expect("test");
+    assert!(rig.service.bot_callback(&bot).is_none());
+    assert!(!first.to_string().contains(&proof));
+    assert!(!first.to_string().contains(&secret));
+    assert_eq!(
+        call(&mut relay, json!({"proof":"wrong"})).await["error"],
+        true
+    );
+    assert!(rig.service.bot_callback(&bot).is_none());
+    let verified = call(&mut relay, json!({"proof":proof})).await;
+    assert_eq!(verified["error"], false, "{verified}");
+    assert_eq!(
+        rig.service.bot_callback(&bot).expect("saved").url,
+        address["url"]
+    );
+    let saved = std::fs::read_to_string(&rig.path).expect("registry");
+    assert!(!saved.contains(&proof));
+    assert!(!saved.contains(&secret));
+    assert!(rig.service.set_bot_callback(&bot, None).expect("clear"));
+    let blocked = call(&mut relay, address).await;
+    assert_eq!(blocked["error"], true);
+    assert!(
+        blocked["text"]
+            .as_str()
+            .expect("text")
+            .contains("Remote access"),
+        "{blocked}"
+    );
+}
