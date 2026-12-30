@@ -27,21 +27,15 @@ pub(super) struct GoneOn {
     /// Ghost went on by itself.
     by_itself: Option<Went>,
     /// The prompt it stands for: it is the short continuation.
-    stands_for: Option<QueuedRow>,
+    stands_for: Vec<QueuedRow>,
 }
 
 impl GoneOn {
     /// `row`, back in the queue because a limit ended its turn. A continuation makes way for the
     /// prompt it stood for, which is what the person sees wait.
-    pub(super) fn stood_for(&mut self, row: QueuedRow) -> QueuedRow {
-        match self.stands_for.take() {
-            Some(original) => QueuedRow {
-                held: row.held,
-                created_at: row.created_at,
-                ..original
-            },
-            None => row,
-        }
+    pub(super) fn stood_for(&mut self, row: QueuedRow) -> Vec<QueuedRow> {
+        if self.stands_for.is_empty() {return vec![row];}
+        std::mem::take(&mut self.stands_for).into_iter().map(|original| QueuedRow{held: row.held, ..original}).collect()
     }
 }
 
@@ -94,11 +88,11 @@ impl ChatActor {
     /// The prompt a usage limit stopped waits in the queue, held: itself, or the continuation in its
     /// place that an agent which did not start never got.
     pub(super) fn limit_holds(&self) -> bool {
-        let stands_in = self.continued_from.as_ref().map(|row| row.id.as_str());
+        let stands_in = self.continued_from.first().map(|row| row.id.as_str());
         self.queue.iter().any(|row| {
             row.held
                 && (self.hold_cause == HoldCause::UsageLimit
-                    || self.limit_held.as_deref() == Some(row.id.as_str())
+                    || self.limit_held.contains(&row.id)
                     || stands_in == Some(row.id.as_str()))
         })
     }
@@ -340,7 +334,7 @@ impl ChatActor {
     fn can_go_on_now(&self) -> bool {
         !self.held()
             && !self.organizing
-            && !self.steering_pending
+            && !self.steering_pending()
             && !self.account_restart
             && !self.quitting
             && !self.shared.is_shutting_down()
@@ -372,17 +366,13 @@ impl ChatActor {
             ..GoneOn::default()
         };
         if row.origin == PromptOrigin::Continuation {
-            turn.stands_for = self.continued_from.take();
+            turn.stands_for = std::mem::take(&mut self.continued_from);
             if self.usage_limit.take().is_some() {
                 self.info_dirty = true;
             }
             self.save_chat_account();
         }
-        if self.limit_held.as_deref() == Some(row.id.as_str()) {
-            // The person sent the held prompt on as it was.
-            self.limit_held = None;
-            self.save_chat_account();
-        }
+        self.sent_on(&row.id);
         let going = self.going_on.going.take();
         turn.by_itself = going.map(|going| Went {
             at: Instant::now(),
@@ -489,7 +479,7 @@ impl ChatActor {
                 self.status,
                 SessionStatus::Stopped | SessionStatus::Failed | SessionStatus::AuthRequired
             ))
-            || self.steering_pending
+            || self.steering_pending()
             || self.room.is_some()
             || self.account_restart
             || self.pending_start.is_some()
@@ -573,7 +563,7 @@ impl ChatActor {
             return Ok(());
         }
         if self.turn.is_some()
-            || self.steering_pending
+            || self.steering_pending()
             || self.works_in_background()
             || matches!(
                 self.status,
@@ -641,15 +631,22 @@ impl ChatActor {
     /// Releases every held prompt without sending one: the next ready agent sends them. The
     /// session's `queue_held` going false tells every view.
     pub(super) fn release_holds(&mut self) {
-        if !self.queue.iter().any(|row| row.held) {
+        self.release_steered();
+        let unsure = &self.unsure;
+        let stays = |row: &QueuedRow| unsure.contains(&row.id);
+        if !self.queue.iter().any(|row| row.held && !stays(row)) {
             return;
         }
         for row in &mut self.queue {
-            row.held = false;
+            row.held = stays(row);
         }
+        let held: Vec<QueuedRow> = self.queue.iter().filter(|row| row.held).cloned().collect();
         self.queue_op(Op::QueueReleaseAll {
             chat_id: self.chat_id.clone(),
         });
+        for row in held {
+            self.queue_op(Op::QueuePut(row));
+        }
         self.info_dirty = true;
         self.schedule_flush();
     }
@@ -657,21 +654,45 @@ impl ChatActor {
     /// The prompt the usage limit stopped is held in the queue; the session the agent resumes
     /// already holds it (Claude Code keeps the prompt with the limit's reply), so sending it again
     /// would ask twice. In its place, under the same id and so in the same place in every view,
-    /// goes a short continuation. The prompt is kept until the agent says it resumed, and in the
-    /// database until the continuation's turn begins: Ghost closed in between still has it.
+    /// goes a short continuation, one for all that the limit stopped. The prompts are kept until
+    /// the agent says it resumed.
     pub(super) fn swap_in_continuation(&mut self) {
-        let Some(held) = self.limit_held.take() else {
+        if self.limit_held.is_empty() {
+            return;
+        }
+        let held = std::mem::take(&mut self.limit_held);
+        let originals: Vec<QueuedRow> = self
+            .queue
+            .iter()
+            .filter(|row| held.contains(&row.id))
+            .cloned()
+            .collect();
+        let Some((first, others)) = originals.split_first() else {
             return;
         };
-        let Some(row) = self.queue.iter_mut().find(|row| row.id == held) else {
-            self.save_chat_account();
+        for other in others {
+            self.queue.retain(|row| row.id != other.id);
+
+            self.push(
+                GhostEvent::PromptLifecycle {
+                    prompt_id: other.id.clone(),
+                    state: PromptState::Cancelled,
+                    preview: None,
+                    held: None,
+                    origin: None,
+                    place: None,
+                },
+                None,
+            );
+        }
+        let Some(row) = self.queue.iter_mut().find(|row| row.id == first.id) else {
             return;
         };
-        let original = row.clone();
         row.text = CONTINUE_TEXT.into();
         row.parts = Vec::new();
         row.origin = PromptOrigin::Continuation;
         let row = row.clone();
+
         self.push(
             GhostEvent::PromptLifecycle {
                 prompt_id: row.id.clone(),
@@ -679,57 +700,59 @@ impl ChatActor {
                 preview: Some(CONTINUE_TEXT.into()),
                 held: Some(row.held),
                 origin: Some(PromptOrigin::Continuation),
+                place: None,
             },
             None,
         );
-        self.continued_from = Some(original);
+        self.continued_from = originals;
+        self.save_chat_account();
+        self.info_dirty = true;
+    }
+
+    /// The agent started a new session, which does not hold the stopped prompts: they go again, in
+    /// the continuation's place.
+    fn restore_continued(&mut self, originals: Vec<QueuedRow>) {
+        let Some(at) = originals.first().and_then(|first| {
+            self.queue
+                .iter()
+                .position(|row| row.id == first.id && row.origin == PromptOrigin::Continuation)
+        }) else {
+            // The person removed the continuation meanwhile: nothing goes in its place.
+            return;
+        };
+        let held = self.queue.remove(at).held;
+        for (place, original) in (at..).zip(originals) {
+            let row = QueuedRow { held, ..original };
+            self.queue.insert(place, row.clone());
+            self.push(
+                GhostEvent::PromptLifecycle {
+                    prompt_id: row.id.clone(),
+                    state: PromptState::Queued,
+                    preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
+                    held: Some(row.held),
+                    origin: ghost_origin(row.origin),
+                    place: u32::try_from(place).ok(),
+                },
+                None,
+            );
+            self.queue_op(Op::QueuePut(row));
+        }
         self.info_dirty = true;
     }
 
     /// The agent started a new session, which does not hold the prompt the limit stopped: whenever
     /// that prompt goes, it goes itself.
     pub(super) fn stopped_prompt_forgotten(&mut self) {
-        if let Some(original) = self.continued_from.take() {
-            self.restore_continued(original);
-        }
-        self.limit_held = None;
+        let original = std::mem::take(&mut self.continued_from);
+        self.restore_continued(original);
+        self.limit_held.clear();
         self.save_chat_account();
     }
 
     /// The person changed the text of the prompt the limit stopped. The session holds the earlier
     /// one, so the new text goes itself.
     pub(super) fn held_prompt_changed(&mut self, prompt_id: &str) {
-        if self.limit_held.as_deref() == Some(prompt_id) {
-            self.limit_held = None;
-            self.save_chat_account();
-        }
-    }
-
-    /// The prompt goes again, in the continuation's place.
-    fn restore_continued(&mut self, original: QueuedRow) {
-        let Some(row) = self
-            .queue
-            .iter_mut()
-            .find(|row| row.id == original.id && row.origin == PromptOrigin::Continuation)
-        else {
-            // The person removed the continuation meanwhile: nothing goes in its place.
-            return;
-        };
-        let held = row.held;
-        *row = QueuedRow { held, ..original };
-        let row = row.clone();
-        self.queue_op(Op::QueuePut(row.clone()));
-        self.push(
-            GhostEvent::PromptLifecycle {
-                prompt_id: row.id.clone(),
-                state: PromptState::Queued,
-                preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
-                held: Some(row.held),
-                origin: ghost_origin(row.origin),
-            },
-            None,
-        );
-        self.info_dirty = true;
+        self.sent_on(prompt_id);
     }
 
     /// Claude reports the window that ran out as the session's even when only the chat's model's
@@ -829,15 +852,14 @@ impl ChatActor {
     /// Writes the chat's account choice, its usage limit and the prompt the limit holds, when they
     /// changed, so the card comes back with the chat after Ghost restarts.
     pub(super) fn save_chat_account(&mut self) {
+        let mut ids = self.limit_held.iter().chain(self.continued_from.iter().map(|row| &row.id)).cloned();
         let record = crate::chatstore::ChatAccountRecord {
             account: self.chosen_account.clone(),
             name: self.chosen_name.clone(),
             limit: self.usage_limit.clone(),
             // Still held as far as the database goes while its continuation is on its way.
-            held_prompt: self
-                .limit_held
-                .clone()
-                .or_else(|| self.continued_from.as_ref().map(|row| row.id.clone())),
+            held_prompt: ids.next(),
+            held_after: ids.collect(),
         };
         if record == self.saved_account {
             return;
