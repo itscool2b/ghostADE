@@ -46,6 +46,7 @@ mod project_env;
 mod project_tools;
 mod repository_publication;
 mod retention;
+mod rules;
 mod search;
 mod spawner;
 mod stopping;
@@ -61,6 +62,7 @@ mod worktree_setup;
 
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
+pub(crate) use coordinator::EVENT_PREFIX;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
 pub use stopping::{StopReport, StopScope, still_stopping};

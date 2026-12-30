@@ -263,6 +263,10 @@ pub(crate) enum Request {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
     },
+    Rules {
+        command: super::rules::Command,
+        reply: oneshot::Sender<Result<super::rules::Reply, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -676,6 +680,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
+        Work::Request(Request::Rules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -964,6 +969,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Memory { .. }) => "memory",
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
+        Work::Request(Request::Rules { .. }) => "rules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -1821,6 +1827,16 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::project_env::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Rules { command, reply } => {
+                let device = self.device_id.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::rules::execute(conn, &device, now, command))
                 };
                 let _ = reply.send(result);
             }
