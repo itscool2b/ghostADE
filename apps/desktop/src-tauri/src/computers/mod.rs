@@ -92,6 +92,9 @@ const NOTED_EVERY: Duration = Duration::from_secs(300);
 const PAGES_CLOSE_WITHIN: Duration = Duration::from_secs(3);
 /// Changes that come together go to the window together.
 const TOLD_TOGETHER: Duration = Duration::from_millis(60);
+/// Whoever waits for a page looks again this often at least: how long something has lasted is told
+/// by no change.
+const LOOKS_EVERY: Duration = Duration::from_secs(1);
 
 /// Another computer, as the window draws it.
 #[derive(Debug, Clone, PartialEq, Serialize, specta::Type)]
@@ -115,6 +118,8 @@ pub struct WaitingThere {
     pub chat: String,
     /// What it waits for: "Codex wants to run a command".
     pub text: String,
+    /// Since when, as far as this window saw: a chat that asks again has another time.
+    pub since: Millis,
 }
 
 /// Every other computer.
@@ -613,7 +618,8 @@ impl Service {
             if let Some(found) = look(&lock(&self.inner)) {
                 return Some(found);
             }
-            if timeout_at(end, changed).await.is_err() {
+            let next = end.min(Instant::now() + LOOKS_EVERY);
+            if timeout_at(next, changed).await.is_err() && Instant::now() >= end {
                 return look(&lock(&self.inner));
             }
         }
@@ -638,6 +644,7 @@ fn view(computer: &Computer) -> OtherComputer {
             .map(|waiting| WaitingThere {
                 chat: waiting.chat.clone(),
                 text: waiting.sentence(),
+                since: computer.since(&waiting.chat),
             })
             .collect(),
     }

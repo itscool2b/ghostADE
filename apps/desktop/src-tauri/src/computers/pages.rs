@@ -256,7 +256,7 @@ fn configure<'a>(
     asked: &Asked,
     bounds: &BrowserRect,
 ) -> WebViewBuilder<'a> {
-    let [red, green, blue] = native_colors(asked.dark).window;
+    let [red, green, blue] = native_colors(asked.dark).pane;
     let mut builder = builder
         .with_bounds(door::bounds(bounds))
         .with_visible(false)

@@ -5789,6 +5789,8 @@ export type WaitingThere = {
 	chat: string,
 	/**  What it waits for: "Codex wants to run a command". */
 	text: string,
+	/**  Since when, as far as this window saw: a chat that asks again has another time. */
+	since: number,
 };
 
 /**  What the window recorded last. */

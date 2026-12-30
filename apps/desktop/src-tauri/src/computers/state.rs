@@ -2,7 +2,7 @@
 //! said. No page, window, database or clock is touched here: each change answers what is to be done
 //! ([`Effect`]), so every rule can be tried alone.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ghost_core::session::SavedComputer;
 use ghost_protocol::Millis;
@@ -103,6 +103,8 @@ pub(super) struct Computer {
     /// The chats that waited when the computer last said so: only another one is news. `None`
     /// until it has said so once, since what waited before Ghost started is no news either.
     known: Option<HashSet<String>>,
+    /// Since when each chat of the last list waits. A connection that comes and goes ends no wait.
+    since: HashMap<String, Millis>,
     /// The chat to show as soon as the page can be told.
     wanted: Option<String>,
     seen_written: Option<Millis>,
@@ -119,6 +121,7 @@ impl Computer {
             forgot: None,
             used: 0,
             known: None,
+            since: HashMap::new(),
             wanted: None,
             seen_written: None,
         }
@@ -165,6 +168,11 @@ impl Computer {
             (Some(standing), true) if standing.link == Link::Ready => &standing.waiting,
             _ => &[],
         }
+    }
+
+    /// Since when a chat there waits, as far as this window saw: another time is another wait.
+    pub(super) fn since(&self, chat: &str) -> Millis {
+        self.since.get(chat).copied().unwrap_or_default()
     }
 
     pub(super) fn chat(&self) -> Option<&str> {
@@ -427,6 +435,14 @@ impl Computer {
                 .map(|waiting| waiting.chat.clone())
                 .collect();
             self.known = Some(known);
+            self.since = standing
+                .waiting
+                .iter()
+                .map(|waiting| {
+                    let since = self.since.get(&waiting.chat).copied().unwrap_or(now);
+                    (waiting.chat.clone(), since)
+                })
+                .collect();
         }
         self.standing = Some(standing);
         effects
@@ -580,6 +596,22 @@ mod tests {
             NOTICES_AT_ONCE
         );
         assert!(tell(Link::Ready, &["1", "2", "3", "4", "5"]).is_empty());
+    }
+
+    #[test]
+    fn a_wait_lasts_through_a_lost_connection_and_ends_with_its_answer() {
+        let (mut computers, opening) = speaking("a");
+        let mut since = |link, chats: &[&str], now| {
+            computers.said("a", opening, stands(link, "a", chats), now);
+            computers.get("a").expect("a").since("x")
+        };
+        assert_eq!(since(Link::Ready, &["x"], 10), 10);
+        assert_eq!(since(Link::Ready, &["x", "y"], 20), 10);
+        assert_eq!(since(Link::Away, &[], 30), 10);
+        assert_eq!(since(Link::Ready, &["x"], 40), 10);
+        // Answered, and asking again: that is another one.
+        since(Link::Ready, &[], 50);
+        assert_eq!(since(Link::Ready, &["x"], 60), 60);
     }
 
     #[test]

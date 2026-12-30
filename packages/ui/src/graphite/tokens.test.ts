@@ -272,7 +272,7 @@ describe("Graphite colour tokens", () => {
       import.meta.url,
     );
     const rust = readFileSync(fileURLToPath(file), "utf8");
-    for (const { name, palette } of LOOKS) {
+    for (const { name, palette, color } of LOOKS) {
       const look = new RegExp(`const ${name.toUpperCase()}: [^{]+\\{([^}]+)\\}`).exec(rust)?.[1];
       const native = (field: string) =>
         `#${(new RegExp(`${field}: \\[([\\d, ]+)\\]`).exec(look ?? "")?.[1] ?? "")
@@ -281,6 +281,7 @@ describe("Graphite colour tokens", () => {
           .join("")}`;
       expect(native("window"), `${name} window`).toBe(palette.window);
       expect(native("text"), `${name} text`).toBe(palette["fg-2"]);
+      expect(native("pane"), `${name} pane`).toBe(color("glass-layer"));
       expect(contrastRatio(palette["fg-2"], palette.window), name).toBeGreaterThanOrEqual(4.5);
     }
   });
