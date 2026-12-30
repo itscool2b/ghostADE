@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use ghost_protocol::Millis;
+
 use crate::session::terminal_import::{Imported, Reading, Vendor};
 
 const BUFFER: usize = 256 * 1024;
@@ -84,8 +86,8 @@ impl Lines {
     }
 }
 
-/// Everything that was said in the session at `path`. `None` when `stop` says so before the end.
-/// What a damaged file still gives is kept, and marked as not whole.
+/// What was said in the session at `path`. `None` when `stop` says so before the end. What a damaged
+/// file still gives is kept, and marked as not whole.
 pub(in crate::session) fn whole(
     vendor: Vendor,
     path: &Path,
@@ -110,14 +112,22 @@ pub(in crate::session) fn whole(
                 break;
             }
         }
-        if reading.full() {
-            cut = true;
-            break;
-        }
     }
     let mut imported = reading.finish();
-    imported.truncated = cut;
+    imported.truncated |= cut;
     Ok(Some(imported))
+}
+
+/// What was said in a session from `at` on, by the times its lines have: for a file that was packed
+/// then, whose length says nothing of the one the agent goes on in.
+pub(in crate::session) fn since(vendor: Vendor, path: &Path, at: Millis) -> Imported {
+    let read = whole(vendor, path, &|| false).ok().flatten();
+    let mut turns = read.unwrap_or_default().turns;
+    turns.retain(|turn| turn.started_at >= at);
+    Imported {
+        turns,
+        ..Imported::default()
+    }
 }
 
 /// The last whole lines of a file, oldest first: what they say of the session's end and name. A
@@ -137,3 +147,6 @@ pub(in crate::session) fn tail(path: &Path, bytes: u64) -> io::Result<Vec<String
     };
     Ok(whole.lines().map(str::to_owned).collect())
 }
+
+#[cfg(test)]
+mod tests;

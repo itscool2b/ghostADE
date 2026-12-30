@@ -381,6 +381,8 @@ pub(crate) struct Shared {
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// Older chats coming in from the agents' own records.
+    pub(crate) chat_import: import::Import,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -578,6 +580,7 @@ impl SessionManager {
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
+                    chat_import: import::Import::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),

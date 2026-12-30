@@ -9,7 +9,7 @@ use ghost_drivers::json_line::read;
 use ghost_protocol::chat_import::ChatImportReason;
 use serde_json::Value;
 
-use super::list::{Found, Listed, Source, first_words};
+use super::list::{Found, Listed, Source, count, first_words};
 use crate::session::terminal_import::{
     Cli, Imported, Reading, Vendor, epoch_millis, hermes_turns, json_in, opencode_export, plain_id,
 };
@@ -54,19 +54,22 @@ pub(super) struct Tool {
 pub(super) type Whole = Result<Imported, ChatImportReason>;
 
 impl Tool {
-    /// The chats it has. `folders` are the ones other chats were found in. `None` when `progress`
-    /// said to stop, and an error when no answer could be read.
+    /// The chats it has; `folders` are the ones other chats were found in, and `progress` hears how
+    /// many sessions it named and how many of them are chats. `None` when `stop` said so before the
+    /// end, and an error when no answer could be read.
     pub fn list(
         &self,
         folders: &[PathBuf],
         known: &dyn Fn(&str, &str) -> bool,
-        progress: &mut dyn FnMut(u32, u32) -> bool,
+        stop: &dyn Fn() -> bool,
+        progress: &mut dyn FnMut(u32, u32),
     ) -> Option<Result<Listed, ()>> {
-        match self.vendor {
-            Vendor::Hermes => self.hermes(known, progress),
-            Vendor::OpenCode => self.opencode(folders, known, progress),
-            _ => Some(Err(())),
-        }
+        let answer = match self.vendor {
+            Vendor::Hermes => self.hermes(known, stop, progress),
+            Vendor::OpenCode => self.opencode(folders, known, stop, progress),
+            _ => Err(()),
+        };
+        (!stop()).then_some(answer)
     }
 
     fn found(&self, session: &Value, title: &Value, first: String, times: (i64, i64)) -> Found {
@@ -89,12 +92,12 @@ impl Tool {
     fn hermes(
         &self,
         known: &dyn Fn(&str, &str) -> bool,
-        progress: &mut dyn FnMut(u32, u32) -> bool,
-    ) -> Option<Result<Listed, ()>> {
+        stop: &dyn Fn() -> bool,
+        progress: &mut dyn FnMut(u32, u32),
+    ) -> Result<Listed, ()> {
         let mut listed = Listed::default();
         let mut seen = 0u32;
-        let mut stopped = false;
-        let ended = self.exported(&|| false, &mut |line| {
+        let ended = self.exported(stop, &mut |line| {
             seen += 1;
             match line.and_then(|line| read(line).ok()) {
                 Some(session) => {
@@ -108,14 +111,10 @@ impl Tool {
                 }
                 None => listed.unreadable += 1,
             }
-            let chats = u32::try_from(listed.found.len()).unwrap_or(u32::MAX);
-            stopped = !progress(seen, chats);
-            !stopped
+            progress(seen, count(&listed.found));
+            true
         });
-        if stopped {
-            return None;
-        }
-        Some(if ended { Ok(listed) } else { Err(()) })
+        if ended { Ok(listed) } else { Err(()) }
     }
 
     /// A session of Hermes a person held about a folder. What was said to it in a messenger stays
@@ -153,16 +152,14 @@ impl Tool {
         &self,
         folders: &[PathBuf],
         known: &dyn Fn(&str, &str) -> bool,
-        progress: &mut dyn FnMut(u32, u32) -> bool,
-    ) -> Option<Result<Listed, ()>> {
+        stop: &dyn Fn() -> bool,
+        progress: &mut dyn FnMut(u32, u32),
+    ) -> Result<Listed, ()> {
         let somewhere = std::env::temp_dir();
         let sessions = |text: String| match json_in(&text) {
             Some(Value::Array(sessions)) => Some(sessions),
             _ => None,
         };
-        if !progress(0, 0) {
-            return None;
-        }
         let all = self
             .cli
             .run(&somewhere, &["db", OPENCODE_SESSIONS, "--format", "json"])
@@ -174,8 +171,8 @@ impl Tool {
                 let mut rows = Vec::new();
                 let mut answered = false;
                 for folder in folders.iter().take(FOLDERS_LIMIT) {
-                    if !progress(0, u32::try_from(rows.len()).unwrap_or(u32::MAX)) {
-                        return None;
+                    if stop() {
+                        break;
                     }
                     let args = ["session", "list", "--format", "json", "-n", "1000"];
                     if let Some(some) = self.cli.run(folder, &args).and_then(sessions) {
@@ -184,7 +181,7 @@ impl Tool {
                     }
                 }
                 if !answered {
-                    return Some(Err(()));
+                    return Err(());
                 }
                 rows
             }
@@ -208,9 +205,9 @@ impl Tool {
         }
         progress(
             u32::try_from(rows.len()).unwrap_or(u32::MAX),
-            u32::try_from(listed.found.len()).unwrap_or(u32::MAX),
-        )
-        .then_some(Ok(listed))
+            count(&listed.found),
+        );
+        Ok(listed)
     }
 
     /// A session of OpenCode, unless it says that nobody said anything in it.

@@ -5,30 +5,7 @@ use std::time::Instant;
 use serde_json::json;
 
 use super::*;
-
-/// A command that answers by its first word: with the text of `<word>.txt` beside it, and fails
-/// when there is none. Each call is written down.
-pub(in crate::session) fn answering(dir: &Path, answers: &[(&str, &str)]) -> PathBuf {
-    for (word, text) in answers {
-        std::fs::write(dir.join(format!("{word}.txt")), text).expect("answer");
-    }
-    script(
-        dir,
-        "@echo off\r\necho %~1 %~2>>\"%~dp0calls\"\r\nif not exist \"%~dp0%~1.txt\" exit /b 1\r\ntype \"%~dp0%~1.txt\"\r\n",
-        "#!/bin/sh\nhere=$(dirname \"$0\")\necho \"$1 $2\" >> \"$here/calls\"\ncat \"$here/$1.txt\"\n",
-    )
-}
-
-pub(in crate::session) fn script(dir: &Path, windows: &str, unix: &str) -> PathBuf {
-    let program = dir.join(if cfg!(windows) { "agent.cmd" } else { "agent" });
-    std::fs::write(&program, if cfg!(windows) { windows } else { unix }).expect("script");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
-    }
-    program
-}
+use crate::session::import::made_up::{EXPORT, answering, calls, hermes, lines, script};
 
 fn tool(vendor: Vendor, program: PathBuf) -> Tool {
     Tool {
@@ -40,6 +17,7 @@ fn tool(vendor: Vendor, program: PathBuf) -> Tool {
         vendor,
         cli: Cli {
             program,
+            args: Vec::new(),
             env: ghost_process::process_env()
                 .into_iter()
                 .map(|(key, value)| (key.as_os_str().to_owned(), value))
@@ -48,63 +26,11 @@ fn tool(vendor: Vendor, program: PathBuf) -> Tool {
     }
 }
 
-fn calls(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("calls"))
-        .unwrap_or_default()
-        .lines()
-        .map(|line| line.trim().to_owned())
-        .collect()
-}
-
 fn listed(tool: &Tool, folders: &[PathBuf]) -> Listed {
-    tool.list(folders, &|_, id| id == "known", &mut |_, _| true)
+    tool.list(folders, &|_, id| id == "known", &|| false, &mut |_, _| {})
         .expect("not stopped")
         .expect("an answer")
 }
-
-/// What `opencode export` printed for a session of two messages.
-const EXPORT: &str = r#"{
-  "info": {
-    "id": "ses_4b1c00001ffeAbCdEfGhIjKlMn",
-    "slug": "quiet-harbor",
-    "projectID": "global",
-    "directory": "/work/app",
-    "path": "work/app",
-    "title": "Mend the parser",
-    "version": "1.19.4",
-    "time": { "created": 1766000000000, "updated": 1766000005000 }
-  },
-  "messages": [
-    {
-      "info": {
-        "role": "user",
-        "time": { "created": 1766000000000 },
-        "agent": "build",
-        "model": { "providerID": "none", "modelID": "none" },
-        "id": "msg_b4e300001001AbCdEfGhIjKlMn",
-        "sessionID": "ses_4b1c00001ffeAbCdEfGhIjKlMn"
-      },
-      "parts": [
-        { "type": "text", "text": "why does an empty line fail", "id": "prt_1", "messageID": "msg_b4e300001001AbCdEfGhIjKlMn" }
-      ]
-    },
-    {
-      "info": {
-        "role": "assistant",
-        "time": { "created": 1766000001000, "completed": 1766000004000 },
-        "parentID": "msg_b4e300001001AbCdEfGhIjKlMn",
-        "modelID": "none",
-        "providerID": "none",
-        "finish": "stop",
-        "id": "msg_b4e300001002AbCdEfGhIjKlMn"
-      },
-      "parts": [
-        { "type": "text", "text": "Because the loop stops at it.", "id": "prt_2", "messageID": "msg_b4e300001002AbCdEfGhIjKlMn" }
-      ]
-    }
-  ]
-}
-"#;
 
 #[test]
 fn opencode_answers_for_all_its_sessions_at_once() {
@@ -185,7 +111,7 @@ fn an_agent_that_gives_no_answer_says_so() {
     for vendor in [Vendor::OpenCode, Vendor::Hermes] {
         for program in [answering(dir.path(), &[]), dir.path().join("missing")] {
             let mut tool = tool(vendor, program);
-            let answer = tool.list(&folders, &|_, _| false, &mut |_, _| true);
+            let answer = tool.list(&folders, &|_, _| false, &|| false, &mut |_, _| {});
             assert!(matches!(answer, Some(Err(()))));
             tool.agent = "x";
             let mut told = Vec::new();
@@ -235,33 +161,11 @@ fn an_opencode_session_is_read_whole() {
     assert_eq!(calls(dir.path()), ["export ses_1"]);
 }
 
-fn hermes(id: &str, change: &Value) -> Value {
-    let mut session = json!({
-        "id": id, "source": "cli", "title": "Mend the parser", "cwd": "/work/app", "chat_id": null,
-        "hidden": 0, "started_at": 1_766_000_000.25, "last_activity_at": 1_766_000_009.5,
-        "messages": [
-            {"role": "user", "content": "why does an empty line fail", "timestamp": 1_766_000_000.5, "active": 1, "compacted": 0},
-            {"role": "assistant", "content": "The loop stops at it.", "timestamp": 1_766_000_004.0, "active": 1, "compacted": 0},
-        ],
-    });
-    for (key, value) in change.as_object().into_iter().flatten() {
-        session[key] = value.clone();
-    }
-    session
-}
-
-fn printed(sessions: &[Value]) -> String {
-    sessions
-        .iter()
-        .map(|session| format!("{session}\n"))
-        .collect()
-}
-
 #[test]
 fn hermes_says_what_a_person_said_about_a_folder() {
     let dir = tempfile::tempdir().expect("tempdir");
     let only = |rows: Value| json!({"messages": rows});
-    let mut text = printed(&[
+    let mut text = lines(&[
         hermes("20260101_a", &json!({})),
         hermes("known", &json!({})),
         // Its own helpers and schedules, a messenger's chat, and what the person hid.
@@ -331,7 +235,7 @@ fn hermes_says_what_a_person_said_about_a_folder() {
 #[test]
 fn hermes_is_asked_once_for_all_that_was_chosen() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let text = printed(&[
+    let text = lines(&[
         hermes("a", &json!({})),
         hermes("b", &json!({"messages": []})),
         hermes("c", &json!({})),
@@ -366,30 +270,20 @@ fn a_silent_command_is_ended() {
     );
     let cli = tool(Vendor::Hermes, program).cli;
     let folder = dir.path();
-    let long = Duration::from_secs(60);
-    let mut lines = Vec::new();
+    let (short, long) = (Duration::from_millis(1500), Duration::from_secs(120));
     let started = Instant::now();
-    let ended = cli.lines(
-        folder,
-        &[],
-        Duration::from_millis(1500),
-        &|| false,
-        &mut |line| {
-            lines.push(line.map(str::to_owned));
-            true
-        },
-    );
-    assert!(!ended);
-    assert_eq!(lines, [Some("one".to_owned())]);
+    assert!(!cli.lines(folder, &[], short, &|| false, &mut |_| true));
+    assert!(started.elapsed() > short);
     // The person stops it.
-    assert!(!cli.lines(
-        folder,
-        &[],
-        long,
-        &|| started.elapsed() > Duration::from_secs(2),
-        &mut |_| true
-    ));
+    let asked = Instant::now();
+    let stop = || asked.elapsed() > Duration::from_millis(200);
+    assert!(!cli.lines(folder, &[], long, &stop, &mut |_| true));
     // Whoever reads has enough.
-    assert!(cli.lines(folder, &[], long, &|| false, &mut |_| false));
+    let mut said = None;
+    assert!(cli.lines(folder, &[], long, &|| false, &mut |line| {
+        said = line.map(str::to_owned);
+        false
+    }));
+    assert_eq!(said.as_deref(), Some("one"));
     assert!(started.elapsed() < long);
 }

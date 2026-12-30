@@ -27,7 +27,7 @@ const NOTE_BYTES: u64 = 16 * 1024;
 const WORKTREES_LIMIT: usize = 4096;
 
 /// What the disk and Ghost's projects say of the folders, read once for all chats.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Ground {
     /// The folders that were asked for ([`named`]). One that did not answer in time is not here, and
     /// counts as there: a drive that sleeps is not a drive that is gone.

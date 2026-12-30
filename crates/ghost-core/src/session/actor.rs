@@ -582,6 +582,8 @@ struct TerminalImport {
     home: PathBuf,
     native_id: Option<String>,
     from: u64,
+    /// The file was packed then: what the terminal added is told by its times instead.
+    packed: bool,
     folder: PathBuf,
     opened_at: Millis,
     /// The agent's own command, for agents read through it (Hermes, OpenCode).
@@ -4472,12 +4474,7 @@ impl ChatActor {
         };
         // The connection's own arguments are its protocol's (after an npm shim's entry script,
         // which stays); an adapter's or another program's are not the interface's at all.
-        let protocol: &[&str] = match &spec.recipe {
-            Recipe::Binary { args, .. }
-            | Recipe::QualifiedBinary { args, .. }
-            | Recipe::NativeBinary { args, .. } => args,
-            Recipe::NpmAdapter { .. } | Recipe::Builtin => &[],
-        };
+        let protocol = super::import::homes::protocol(&spec);
         let replaced = program != prepared.launch.program;
         let mut base = prepared.launch.clone();
         base.args =
@@ -4647,10 +4644,12 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         // Agents read through their own commands run them with the chat's environment, without
         // what the terminal itself added (its shared servers would start for nothing).
-        let cli = super::terminal_import::Cli {
-            program: base.program.clone(),
-            env: super::import::homes::cli_env(&prepared.launch, &prepared.env),
-        };
+        let cli = super::import::homes::cli(
+            base.program.clone(),
+            base.args.clone(),
+            &prepared.launch,
+            &prepared.env,
+        );
         self.terminal_import = Some(terminal_import_plan(home, &session, &self.chat.folder, cli));
         let generation = self.generation;
         self.terminal = Some(generation);
@@ -9716,6 +9715,7 @@ fn terminal_import_plan(
         home: home.base,
         native_id,
         from: file.as_deref().map_or(0, length),
+        packed: file.as_deref().is_some_and(super::import::lines::packed),
         folder: folder.to_path_buf(),
         opened_at: now_millis(),
         cli,
@@ -9732,8 +9732,14 @@ fn read_terminal(plan: &TerminalImport) -> TerminalRead {
     };
     let id = plan.native_id.as_deref();
     let from_file = |file: Option<PathBuf>| {
-        file.map(|path| read_since(plan.vendor, &path, plan.from))
-            .unwrap_or_default()
+        file.map(|path| {
+            if plan.packed {
+                super::import::lines::since(plan.vendor, &path, plan.opened_at)
+            } else {
+                read_since(plan.vendor, &path, plan.from)
+            }
+        })
+        .unwrap_or_default()
     };
     let (imported, learned, unread) = match plan.vendor {
         Vendor::Claude => (

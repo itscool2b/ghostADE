@@ -6,7 +6,9 @@
 //! themselves do not, and neither do the ones Ghost started.
 use std::collections::HashMap;
 use std::io::{self, Read};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ghost_drivers::json_line::read;
 use ghost_protocol::Millis;
@@ -27,6 +29,8 @@ const TAIL_BYTES: u64 = 64 * 1024;
 const RECORD_BYTES: u64 = 1024 * 1024;
 /// Sessions one look goes through, the newest first.
 const SESSIONS_LIMIT: usize = 50_000;
+/// Files read at once.
+const READERS: usize = 8;
 /// The length a chat's name is cut to, as a chat begun in Ghost cuts its own.
 const NAME_CHARS: usize = 80;
 /// Folders gone through in one agent's own folder.
@@ -102,18 +106,19 @@ enum Seen {
 }
 
 /// Goes through every home. `known` says which sessions Ghost has; `progress` hears how many were
-/// looked at and how many are chats, and answers whether to go on. `None` when it said no.
+/// looked at and how many of them are chats. `None` when `stop` said so before the end.
 pub(in crate::session) fn list(
     homes: &[Home],
-    known: &dyn Fn(&str, &str) -> bool,
-    progress: &mut dyn FnMut(u32, u32) -> bool,
+    known: &(dyn Fn(&str, &str) -> bool + Sync),
+    stop: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(u32, u32),
 ) -> Option<Listed> {
     let mut sessions = Vec::new();
     for home in homes {
-        sessions.extend(files(home));
-        if !progress(0, 0) {
+        if stop() {
             return None;
         }
+        sessions.extend(files(home));
     }
     sessions.sort_by_key(|session| std::cmp::Reverse(session.modified));
     let mut listed = Listed {
@@ -123,16 +128,8 @@ pub(in crate::session) fn list(
     sessions.truncate(SESSIONS_LIMIT);
     let names = codex_names(homes);
     let mut seen = 0u32;
-    for session in &sessions {
-        seen += 1;
-        if seen.is_multiple_of(16) && !progress(seen, count(&listed.found)) {
-            return None;
-        }
-        if known(session.agent, &session.id) || own_name(session) {
-            listed.known += 1;
-            continue;
-        }
-        match head(session) {
+    let whole = heads(&sessions, known, &mut |head| {
+        match head {
             Ok(Seen::Chat(mut found)) => {
                 if found.title.is_none() {
                     found.title = names.get(&found.session).cloned();
@@ -143,11 +140,53 @@ pub(in crate::session) fn list(
             Ok(Seen::Nothing) => {}
             Err(_) => listed.unreadable += 1,
         }
+        seen += 1;
+        if seen.is_multiple_of(16) {
+            progress(seen, count(&listed.found));
+        }
+        !stop()
+    });
+    if !whole {
+        return None;
     }
-    progress(seen, count(&listed.found)).then_some(listed)
+    progress(seen, count(&listed.found));
+    Some(listed)
 }
 
-fn count(found: &[Found]) -> u32 {
+/// Reads what the sessions begin and end with, some at a time, and hands each over as it comes. The
+/// first time Windows opens a file it looks it over for viruses, and thousands of files wait for
+/// that in turn. False when `each` ended it.
+fn heads(
+    sessions: &[Session],
+    known: &(dyn Fn(&str, &str) -> bool + Sync),
+    each: &mut dyn FnMut(io::Result<Seen>) -> bool,
+) -> bool {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let (sender, seen) = std::sync::mpsc::sync_channel(READERS);
+        for _ in 0..READERS.min(sessions.len()) {
+            let (sender, next) = (sender.clone(), &next);
+            scope.spawn(move || {
+                while let Some(session) = sessions.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let seen = if known(session.agent, &session.id) || own_name(session) {
+                        Ok(Seen::Ghost)
+                    } else {
+                        // A file no parser has met yet costs itself and no other.
+                        catch_unwind(AssertUnwindSafe(|| head(session)))
+                            .unwrap_or_else(|_| Err(io::ErrorKind::InvalidData.into()))
+                    };
+                    if sender.send(seen).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        seen.into_iter().all(each)
+    })
+}
+
+pub(super) fn count(found: &[Found]) -> u32 {
     u32::try_from(found.len()).unwrap_or(u32::MAX)
 }
 
@@ -491,3 +530,6 @@ pub(in crate::session) fn first_words(text: &str) -> String {
         .unwrap_or_default();
     cap_chars(line.to_owned(), NAME_CHARS)
 }
+
+#[cfg(test)]
+mod tests;

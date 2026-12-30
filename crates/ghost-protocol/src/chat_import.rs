@@ -44,6 +44,11 @@ pub enum ChatImportStep {
     Done {
         result: ChatImportResult,
     },
+    /// The last visit's chats are being taken away again.
+    Removing {
+        done: u32,
+        total: u32,
+    },
 }
 
 /// What was found, without the chats themselves ([`ChatImportPage`]).
@@ -161,7 +166,9 @@ pub struct ChatImportLeft {
     pub chats: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatImportReason {
     /// The agent's file was no longer there.

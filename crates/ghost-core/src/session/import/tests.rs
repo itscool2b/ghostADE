@@ -20,9 +20,8 @@ fn this_computers_own_sessions_in_numbers() {
     let homes = homes::own(&env);
     let started = Instant::now();
     let mut files = 0;
-    let listed = list::list(&homes, &|_, _| false, &mut |seen, _| {
+    let listed = list::list(&homes, &|_, _| false, &|| false, &mut |seen, _| {
         files = seen;
-        true
     })
     .expect("not stopped");
     println!(

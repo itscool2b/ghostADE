@@ -2,10 +2,12 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use ghost_drivers::terminal::TerminalAgent;
+use ghost_agents::{AgentSpec, Recipe};
+use ghost_drivers::terminal::{TerminalAgent, interactive_args};
 use ghost_process::{LaunchSpec, ResolvedEnv};
 
 use super::list::Home;
+use crate::session::terminal_import::Cli;
 
 /// Where an agent keeps its sessions: its config folder or home (an added account's
 /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, else under the person's home).
@@ -66,6 +68,11 @@ pub(in crate::session) fn own(env: &ResolvedEnv) -> Vec<Home> {
         .collect()
 }
 
+/// Where Antigravity keeps what only it can read.
+pub(in crate::session) fn antigravity(env: &ResolvedEnv) -> PathBuf {
+    home(TerminalAgent::Antigravity, &[], env).base
+}
+
 fn home(agent: TerminalAgent, set_env: &[(OsString, OsString)], env: &ResolvedEnv) -> TerminalHome {
     use crate::session::terminal_import::Vendor;
     let variable = |name: &str| -> Option<PathBuf> {
@@ -115,16 +122,38 @@ fn home(agent: TerminalAgent, set_env: &[(OsString, OsString)], env: &ResolvedEn
     TerminalHome { vendor, base }
 }
 
-/// The environment an agent's own command runs with when its sessions are read through it: the
-/// chat's, and the connection's own variables (an added account's), as the agent's Chat start
-/// gets them.
-pub(in crate::session) fn cli_env(
+/// The arguments that make a connection speak its protocol. An adapter's are not the agent's own.
+pub(in crate::session) fn protocol(spec: &AgentSpec) -> &'static [&'static str] {
+    match &spec.recipe {
+        Recipe::Binary { args, .. }
+        | Recipe::QualifiedBinary { args, .. }
+        | Recipe::NativeBinary { args, .. } => args,
+        Recipe::NpmAdapter { .. } | Recipe::Builtin => &[],
+    }
+}
+
+/// An agent's own command, for one whose connection is that command.
+pub(super) fn own_command(spec: &AgentSpec, launch: &LaunchSpec, env: &ResolvedEnv) -> Cli {
+    let args = interactive_args(&launch.args, protocol(spec), false);
+    cli(launch.program.clone(), args, launch, env)
+}
+
+/// `program` as the agent's Chat start would run it: in the chat's environment, with the
+/// connection's own variables (an added account's). `args` stand before each call's own (an npm
+/// shim's entry script).
+pub(in crate::session) fn cli(
+    program: PathBuf,
+    args: Vec<OsString>,
     launch: &LaunchSpec,
     env: &ResolvedEnv,
-) -> Vec<(OsString, OsString)> {
-    ghost_process::child_env(env, &launch.set_env)
-        .0
-        .into_iter()
-        .map(|(key, value)| (key.as_os_str().to_owned(), value))
-        .collect()
+) -> Cli {
+    let env = ghost_process::child_env(env, &launch.set_env).0;
+    Cli {
+        program,
+        args,
+        env: env
+            .into_iter()
+            .map(|(key, value)| (key.as_os_str().to_owned(), value))
+            .collect(),
+    }
 }

@@ -110,7 +110,8 @@ fn a_chat_reads_as_if_it_had_been_said_here_at_its_own_time() {
         }
     ));
 
-    let turns: Vec<(u32, String, Millis, Millis, u32, u32, Option<Millis>)> = db
+    type Turn = (u32, String, Millis, Millis, u32, u32, Option<Millis>);
+    let turns: Vec<Turn> = db
         .conn()
         .prepare(
             "SELECT seq, status, started_at, ended_at, first_event_seq, last_event_seq, compacted_at \
@@ -349,8 +350,9 @@ fn automatic_archiving_counts_from_the_day_a_chat_came_in() {
             .collect()
     };
     // Both were last used a year ago. Only Ghost's own has been here for as long.
-    assert_eq!(archives(TODAY), [own.clone()]);
-    assert_eq!(archives(TODAY + 30 * DAY - 1), [own.clone()]);
+    let only_own = std::slice::from_ref(&own);
+    assert_eq!(archives(TODAY), only_own);
+    assert_eq!(archives(TODAY + 30 * DAY - 1), only_own);
     assert_eq!(archives(TODAY + 30 * DAY), [own, brought.clone()]);
     let candidate = Candidate {
         updated_at: one(&db, "SELECT updated_at FROM chats WHERE id=?1", &brought),
@@ -401,7 +403,7 @@ fn a_visit_is_taken_back_but_for_what_the_person_went_on_with_or_kept() {
             .filter(|candidate| apply(db.conn(), "dev", TODAY + 5, candidate, None).unwrap())
             .map(|candidate| candidate.id.clone())
             .collect::<Vec<_>>(),
-        [plain.clone()]
+        std::slice::from_ref(&plain)
     );
     // Asked for by name, the others stay as well.
     for kept in [&answered, &pinned, &draft] {

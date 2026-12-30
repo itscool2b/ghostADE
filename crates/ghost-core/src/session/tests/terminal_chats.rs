@@ -40,7 +40,7 @@ fn session_arg<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter().find_map(|a| a.strip_prefix(flag))
 }
 
-fn argv(opened: &TerminalOpened) -> Vec<String> {
+pub(super) fn argv(opened: &TerminalOpened) -> Vec<String> {
     opened
         .spec
         .launch
@@ -407,7 +407,7 @@ async fn a_grok_terminal_names_its_session_brings_its_turns_back_and_resumes_it_
 }
 
 /// The chat's user messages and answers, in order, from its saved history.
-async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
+pub(super) async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
     let page = rig.manager.history(chat, u32::MAX, None).await.unwrap();
     page.items
         .iter()
@@ -420,7 +420,7 @@ async fn conversation(rig: &Rig, chat: &str) -> Vec<String> {
 }
 
 /// Waits until the chat can open its terminal again: the last one has finished ending.
-async fn reopened(rig: &Rig, chat: &str) -> TerminalOpened {
+pub(super) async fn reopened(rig: &Rig, chat: &str) -> TerminalOpened {
     for _ in 0..2000 {
         if let Ok(opened) = rig.manager.open_terminal(chat).await {
             return opened;

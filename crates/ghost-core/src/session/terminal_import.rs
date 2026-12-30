@@ -48,7 +48,7 @@ pub(crate) enum Vendor {
 }
 
 /// One exchange from the terminal: what the person typed, and the agent's answer text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ImportedTurn {
     pub prompt: String,
     pub answer: String,
@@ -88,7 +88,8 @@ fn codex_changes(changes: &Value) -> u64 {
 pub(crate) struct Imported {
     pub turns: Vec<ImportedTurn>,
     pub skipped: usize,
-    /// The read stopped at `READ_LIMIT`; the rest of the session stays in the agent's file.
+    /// Not all that was said is here: the read stopped at `READ_LIMIT`, or it was more than one
+    /// session keeps. The rest stays in the agent's file.
     pub truncated: bool,
 }
 
@@ -181,13 +182,18 @@ pub(crate) fn read_since(vendor: Vendor, path: &Path, from: u64) -> Imported {
         bytes.clear();
     }
     let mut imported = parse(vendor, &String::from_utf8_lossy(&bytes));
-    imported.truncated = truncated;
+    imported.truncated |= truncated;
     imported
 }
 
-/// The most of one session's words that is kept. No conversation comes near it; a file that does is
-/// read up to here.
-const WORDS_LIMIT: usize = 32 * 1024 * 1024;
+/// The most of one session's words that is kept, the newest. No conversation comes near it.
+const WORDS_LIMIT: usize = 8 * 1024 * 1024;
+/// What a turn counts for besides its words, so the number of turns has an end too.
+const TURN_COST: usize = 1024;
+/// The longest prompt and the longest answer that are kept. What is longer was pasted, or is a
+/// file.
+const PROMPT_LIMIT: usize = 1024 * 1024;
+const ANSWER_LIMIT: usize = 2 * 1024 * 1024;
 
 /// A session while it is read, a line at a time: the turns so far, the one still open, and the edit
 /// calls that wait for their result (id, when, lines). What was said in a session is small, and the
@@ -200,7 +206,9 @@ pub(crate) struct Reading {
     /// its like are for the program.
     command: bool,
     pending: HashMap<String, (Millis, u64)>,
+    /// What the turns that are kept come to, and how many were let go of for it.
     words: usize,
+    gone: usize,
 }
 
 /// Reads a whole text of lines.
@@ -221,6 +229,7 @@ impl Reading {
             command: false,
             pending: HashMap::new(),
             words: 0,
+            gone: 0,
         }
     }
 
@@ -264,13 +273,9 @@ impl Reading {
         })
     }
 
-    /// Whether as much was said as one session keeps.
-    pub(crate) fn full(&self) -> bool {
-        self.words >= WORDS_LIMIT
-    }
-
     pub(crate) fn finish(mut self) -> Imported {
         self.close();
+        self.out.turns.drain(..self.gone);
         self.out
     }
 
@@ -281,9 +286,10 @@ impl Reading {
             return;
         }
         self.close();
-        self.words += prompt.len();
+        let kept = &prompt[..prompt.floor_char_boundary(PROMPT_LIMIT)];
+        self.out.truncated |= kept.len() < prompt.len();
         self.open = Some(ImportedTurn {
-            prompt: prompt.to_owned(),
+            prompt: kept.to_owned(),
             answer: String::new(),
             started_at: at,
             ended_at: at,
@@ -294,9 +300,16 @@ impl Reading {
     /// The agent said something, in answer to the open turn.
     fn answered(&mut self, text: &str, at: Millis) {
         if let Some(turn) = self.open.as_mut() {
-            let before = turn.answer.len();
-            append(&mut turn.answer, text);
-            self.words += turn.answer.len() - before;
+            if turn.answer.len() < ANSWER_LIMIT {
+                append(&mut turn.answer, text);
+            } else {
+                self.out.truncated |= !text.trim().is_empty();
+            }
+            if turn.answer.len() > ANSWER_LIMIT {
+                let end = turn.answer.floor_char_boundary(ANSWER_LIMIT);
+                turn.answer.truncate(end);
+                self.out.truncated = true;
+            }
             turn.ended_at = turn.ended_at.max(at);
         }
     }
@@ -327,7 +340,16 @@ impl Reading {
         if let Some(turn) = self.open.take()
             && !(self.command && turn.answer.is_empty() && turn.edits.is_empty())
         {
+            self.words += cost(&turn);
             self.out.turns.push(turn);
+            while self.words > WORDS_LIMIT {
+                let Some(oldest) = self.out.turns.get_mut(self.gone) else {
+                    break;
+                };
+                self.words -= cost(&std::mem::take(oldest));
+                self.gone += 1;
+                self.out.truncated = true;
+            }
         }
         self.command = false;
     }
@@ -568,6 +590,10 @@ impl Reading {
             _ => {}
         }
     }
+}
+
+fn cost(turn: &ImportedTurn) -> usize {
+    turn.prompt.len() + turn.answer.len() + TURN_COST
 }
 
 /// When a line was written, 0 when it does not say.
@@ -991,6 +1017,8 @@ fn text_of(content: &Value) -> String {
 #[derive(Debug, Clone)]
 pub(crate) struct Cli {
     pub program: PathBuf,
+    /// What stands before each call's own arguments (an npm shim's entry script).
+    pub args: Vec<std::ffi::OsString>,
     pub env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
 }
 
@@ -1000,6 +1028,7 @@ impl Cli {
         use std::process::{Command, Stdio};
         let mut command = Command::new(&self.program);
         command
+            .args(&self.args)
             .args(args)
             .current_dir(folder)
             .env_clear()
@@ -1733,16 +1762,16 @@ mod tests {
     #[test]
     fn an_agents_own_command_runs_in_the_folder_with_the_chats_environment_and_no_more() {
         let dir = tempfile::tempdir().unwrap();
-        // The agent's command, as a script that prints its folder and one variable.
+        // The agent's command, as a script that prints its folder, one variable and its arguments.
         #[cfg(windows)]
         let (program, body) = (
             dir.path().join("agent.cmd"),
-            "@echo off\r\necho %CD%^|%GHOST_TEST_VALUE%\r\n",
+            "@echo off\r\necho %CD%^|%GHOST_TEST_VALUE%^|%*\r\n",
         );
         #[cfg(not(windows))]
         let (program, body) = (
             dir.path().join("agent.sh"),
-            "#!/bin/sh\necho \"$(pwd)|$GHOST_TEST_VALUE\"\n",
+            "#!/bin/sh\necho \"$(pwd)|$GHOST_TEST_VALUE|$*\"\n",
         );
         std::fs::write(&program, body).unwrap();
         #[cfg(unix)]
@@ -1757,13 +1786,19 @@ mod tests {
             })
             .collect();
         env.push(("GHOST_TEST_VALUE".into(), "seen".into()));
-        let cli = Cli { program, env };
-        let printed = cli.run(dir.path(), &[]).expect("output");
-        let (folder, value) = printed.trim().split_once('|').expect("both");
-        assert!(same_folder(Path::new(folder), dir.path()), "{folder}");
-        assert_eq!(value, "seen");
+        // An npm shim's entry script stands before what is asked.
+        let cli = Cli {
+            program,
+            args: vec!["entry.js".into()],
+            env,
+        };
+        let printed = cli.run(dir.path(), &["export"]).expect("output");
+        let said: Vec<&str> = printed.trim().split('|').collect();
+        assert!(same_folder(Path::new(said[0]), dir.path()), "{}", said[0]);
+        assert_eq!(said[1..], ["seen", "entry.js export"]);
         let missing = Cli {
             program: dir.path().join("missing"),
+            args: Vec::new(),
             env: Vec::new(),
         };
         assert_eq!(missing.run(dir.path(), &[]), None);
