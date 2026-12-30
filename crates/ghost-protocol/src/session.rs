@@ -289,6 +289,10 @@ pub struct ChatSnapshot {
     /// earlier process.
     #[serde(default)]
     pub tasks: Vec<crate::tasks::BackgroundTask>,
+    /// What linked bots ask the person and nobody has answered. It may have been asked long ago,
+    /// before the page of history that comes with this: the agent goes on meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<crate::PermissionRequest>,
 }
 
 /// One page of a chat's stored history, oldest first.
@@ -349,6 +353,9 @@ pub struct QueuedPrompt {
     /// continuation after a usage limit. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that queued it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The complete persisted prompt currently saving its checkpoint before dispatch.
@@ -361,6 +368,9 @@ pub struct SendingPrompt {
     /// Who sent it, when Ghost did, as on [`QueuedPrompt`]. Absent: the person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::PromptOrigin>,
+    /// The linked bot that sent it, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender: Option<crate::PromptSender>,
 }
 
 /// The error a chat last showed, for the snapshot.
@@ -648,6 +658,7 @@ mod tests {
                     held: true,
                     created_at: 5,
                     origin: Some(crate::PromptOrigin::Project),
+                    sender: None,
                 }],
                 open_turn_id: Some("t".into()),
                 usage: Some(UsageInfo::default()),
@@ -673,6 +684,7 @@ mod tests {
                     unsaved_bytes: 1024,
                 },
                 tasks: Vec::new(),
+                asks: Vec::new(),
             },
             history: HistoryPage {
                 chat_id: "c".into(),

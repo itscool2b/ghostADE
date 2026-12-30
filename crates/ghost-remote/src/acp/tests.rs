@@ -452,6 +452,7 @@ fn started(turn: &str, prompt: &str, origin: Option<PromptOrigin>) -> GhostEvent
         turn_id: turn.into(),
         prompt_id: Some(prompt.into()),
         origin,
+        sender: None,
     }
 }
 
@@ -495,6 +496,7 @@ fn prompt_is(prompt: &str, state: PromptState, held: Option<bool>) -> GhostEvent
         preview: None,
         held,
         origin: None,
+        sender: None,
     }
 }
 

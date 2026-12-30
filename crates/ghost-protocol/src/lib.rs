@@ -60,6 +60,11 @@ pub const EVENT_BUDGET: usize = MAX_FRAME_BYTES - 1024;
 /// one: what such a request says of its terminal, and what `text` in it means, are Ghost's words.
 pub const TERMINAL_REQUEST: &str = "ghost-terminal-";
 
+/// How the id of a request begins that a linked bot's act waits on: what would leave the computer,
+/// for the person to see first (docs/remote-sessions.md). Ghost makes these ids and no agent gives
+/// one. Only the person answers such a request: no bot may, whatever its link allows.
+pub const BOT_REQUEST: &str = "ghost-bot-";
+
 /// The longest name of an answer, a choice or a form's field that is shown whole, in characters.
 /// The session's normalizer marks where it cut a longer one, and a driver that would have to give
 /// one back asks nothing instead.
@@ -77,6 +82,9 @@ pub enum GhostEvent {
         /// reads by their text; present, it is the only thing that marks a prompt as Ghost's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<PromptOrigin>,
+        /// The linked bot that sent the prompt, when one did ([`PromptSender`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<PromptSender>,
     },
     TurnEnded {
         turn_id: String,
@@ -96,6 +104,9 @@ pub enum GhostEvent {
         message_id: String,
         state: composer::SteeringState,
         detail: Option<String>,
+        /// The linked bot that sent it, said with the first state ([`PromptSender`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<PromptSender>,
     },
     MessageDelta {
         message_id: String,
@@ -156,6 +167,9 @@ pub enum GhostEvent {
         /// Who sent the prompt, sent with `Queued` when Ghost did ([`PromptOrigin`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         origin: Option<PromptOrigin>,
+        /// The linked bot that sent it, sent with `Queued` ([`PromptSender`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender: Option<PromptSender>,
     },
     Notice {
         level: NoticeLevel,
@@ -285,6 +299,22 @@ impl PromptOrigin {
             .filter(|who| who.is_ghost())
             .unwrap_or(PromptOrigin::Project)
     }
+}
+
+/// The linked bot (or the automation) a message came from, beside its [`PromptOrigin`], which says
+/// the person: a bot writes in their name. Saved with the message, so that whoever reads the chat
+/// later sees who said it even when the link is gone. A message without one was not a bot's, or is
+/// from before December 2026.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PromptSender {
+    /// The link's id, which its page in Settings is opened by. It is no secret: it opens nothing
+    /// without the link's token.
+    pub id: String,
+    /// The name its owner gave the link, as it was when the message was sent.
+    pub name: String,
+    /// The bot of Ghost's list it was linked as, for its mark; empty for one Ghost has no mark of.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
 }
 
 lenient_enum! {
@@ -919,7 +949,7 @@ pub struct SessionInfo {
     /// the transcript, not in the queue. `None` once it went, or when a stop or a failed
     /// checkpoint put it back in the queue, held.
     #[serde(default)]
-    pub sending: Option<session::SendingPrompt>,
+    pub sending: Option<Box<session::SendingPrompt>>,
     /// The added account ([`agents::AgentAccount`]) the current or last start signed in with.
     /// `None`: the agent's own sign-in, or no start yet.
     #[serde(default)]
@@ -1410,6 +1440,7 @@ mod tests {
             turn_id: "t".into(),
             prompt_id: None,
             origin: None,
+            sender: None,
         };
         assert_eq!(
             serde_json::to_value(&person).unwrap(),
@@ -1419,6 +1450,7 @@ mod tests {
             turn_id: "t".into(),
             prompt_id: None,
             origin: Some(PromptOrigin::Continuation),
+            sender: None,
         };
         assert_eq!(
             serde_json::to_value(&ghost).unwrap()["origin"],
@@ -1434,6 +1466,7 @@ mod tests {
                 turn_id: "t".into(),
                 prompt_id: None,
                 origin: Some(PromptOrigin::Person),
+                sender: None,
             }
         );
         assert!(PromptOrigin::Project.is_ghost() && !PromptOrigin::Person.is_ghost());
@@ -1593,16 +1626,19 @@ mod tests {
                 message_id: "steer".into(),
                 state: composer::SteeringState::Accepted,
                 detail: None,
+                sender: None,
             },
             GhostEvent::TurnStarted {
                 turn_id: "t".into(),
                 prompt_id: Some("p".into()),
                 origin: Some(PromptOrigin::Project),
+                sender: None,
             },
             GhostEvent::TurnStarted {
                 turn_id: "t".into(),
                 prompt_id: None,
                 origin: None,
+                sender: None,
             },
             GhostEvent::TurnEnded {
                 turn_id: "t".into(),
@@ -1858,6 +1894,7 @@ mod tests {
                 preview: Some("Fix the build".into()),
                 held: Some(false),
                 origin: Some(PromptOrigin::Continuation),
+                sender: None,
             },
             GhostEvent::Notice {
                 level: NoticeLevel::Error,

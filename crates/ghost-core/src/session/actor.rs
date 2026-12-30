@@ -19,10 +19,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+mod bots;
 mod controls;
 mod options;
 mod rewind;
 mod steering;
+pub(crate) use bots::BotMsg;
+pub use bots::{BotAsked, BotCard};
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
 use futures::FutureExt;
@@ -46,8 +49,8 @@ use ghost_protocol::session::{
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, Capabilities, ErrorKind, GhostEvent, HoldCause,
     LimitWindow, Millis, NoticeLevel, PermissionDecision, PermissionRequest, PromptOrigin,
-    PromptPart, PromptState, QueueWait, ResolvedBy, SessionInfo, SessionStatus, SlashCommand,
-    StopReason, UiAnswer, UiPrompt, UiRequest, UsageInfo,
+    PromptPart, PromptSender, PromptState, QueueWait, ResolvedBy, SessionInfo, SessionStatus,
+    SlashCommand, StopReason, UiAnswer, UiPrompt, UiRequest, UsageInfo,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::{AbortHandle, JoinError, JoinHandle};
@@ -195,8 +198,12 @@ pub(crate) enum ChatMsg {
         parts: Vec<PromptPart>,
         /// Who sends it: the person, or Ghost itself (a Software Factory event).
         origin: PromptOrigin,
+        /// The linked bot that sends it in the person's name.
+        sender: Option<PromptSender>,
         reply: oneshot::Sender<Result<PromptAck, SessionError>>,
     },
+    /// What the linked bots need of the chat.
+    Bots(BotMsg),
     WorkerMessage {
         text: String,
         mode: WorkerMode,
@@ -206,6 +213,7 @@ pub(crate) enum ChatMsg {
         expected_turn_id: String,
         text: String,
         parts: Vec<PromptPart>,
+        sender: Option<PromptSender>,
         reply: oneshot::Sender<Result<ghost_protocol::composer::SteeringAck, SessionError>>,
     },
     /// Restores files from the agent's own checkpoints to before a turn's message.
@@ -372,6 +380,7 @@ impl ChatMsg {
             ChatMsg::FolderContext { reply } => drop(reply.send(Err(error))),
             ChatMsg::McpAction { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Send { reply, .. } => drop(reply.send(Err(error))),
+            ChatMsg::Bots(msg) => msg.refuse(error),
             ChatMsg::WorkerMessage { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Steer { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::RewindFiles { reply, .. } => drop(reply.send(Err(error))),
@@ -503,6 +512,7 @@ struct OpenTurn {
     text: String,
     /// Who sent the prompt, kept when it goes back in the queue.
     origin: PromptOrigin,
+    sender: Option<PromptSender>,
     prompt_created_at: Millis,
     started: Instant,
     timing: PromptTiming,
@@ -797,6 +807,7 @@ struct Prompt {
     text: String,
     created_at: Millis,
     origin: PromptOrigin,
+    sender: Option<PromptSender>,
 }
 
 /// What Ghost sends for the person when a chat goes on after a usage limit, on another account or
@@ -911,6 +922,8 @@ pub(crate) struct ChatActor {
     terminal_grant: Option<crate::terminal_service::TerminalGrant>,
     /// Ghost's own cards for the agent terminal, waiting for the person: what each one answers.
     terminal_asks: HashMap<String, oneshot::Sender<Result<bool, SessionError>>>,
+    /// What bots ask the person, by request, oldest first (ids sort by time).
+    bot_asks: BTreeMap<String, bots::BotAsk>,
     /// A coordinated project's tools for this generation's agent, revoked with the generation.
     coordinator_grant: Option<crate::coordinator_service::CoordinatorGrant>,
     generation: u64,
@@ -1187,6 +1200,7 @@ impl ChatActor {
             game_grant: None,
             terminal_grant: None,
             terminal_asks: HashMap::new(),
+            bot_asks: BTreeMap::new(),
             coordinator_grant: None,
             generation: 0,
             retiring: Vec::new(),
@@ -1316,6 +1330,7 @@ impl ChatActor {
                             break;
                         }
                         self.hold_queue(HoldCause::WorkspaceRemoved);
+                        self.close_bot_asks();
                         self.stop();
                         self.set_detail(Some("This project or folder was removed. Restore it from Removed projects and folders to continue.".into()));
                     }
@@ -1524,6 +1539,7 @@ impl ChatActor {
                 if !self.subscribers.is_empty()
                     || !self.queue.is_empty()
                     || self.normalizer.has_open_requests()
+                    || !self.bot_asks.is_empty()
                     || self.works_in_background()
                 {
                     let _ = reply.send(Err(SessionError::Organization(
@@ -1687,11 +1703,13 @@ impl ChatActor {
                 text,
                 parts,
                 origin,
+                sender,
                 reply,
             } => {
-                let ack = self.send(text, parts, origin);
+                let ack = self.send_by(text, parts, origin, sender);
                 drop(reply.send(ack));
             }
+            ChatMsg::Bots(msg) => self.on_bots(msg),
             ChatMsg::WorkerMessage { text, mode, reply } => {
                 let _ = reply.send(self.worker_message(text, mode));
             }
@@ -1699,8 +1717,16 @@ impl ChatActor {
                 expected_turn_id,
                 text,
                 parts,
+                sender,
                 reply,
-            } => self.steer(expected_turn_id, text, parts, PromptOrigin::Person, reply),
+            } => self.steer(
+                expected_turn_id,
+                text,
+                parts,
+                PromptOrigin::Person,
+                sender,
+                reply,
+            ),
             ChatMsg::RewindFiles {
                 turn_id,
                 dry_run,
@@ -2306,6 +2332,16 @@ impl ChatActor {
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
     ) -> Result<PromptAck, SessionError> {
+        self.send_by(text, parts, origin, None)
+    }
+
+    fn send_by(
+        &mut self,
+        text: String,
+        parts: Vec<PromptPart>,
+        origin: PromptOrigin,
+        sender: Option<PromptSender>,
+    ) -> Result<PromptAck, SessionError> {
         self.require_workspace()?;
         self.require_remote_handoff()?;
         if self.status == SessionStatus::Ready && !self.controls_valid() {
@@ -2365,6 +2401,7 @@ impl ChatActor {
                 text,
                 created_at: now,
                 origin,
+                sender,
             });
             return Ok(PromptAck { prompt_id, queued });
         }
@@ -2387,6 +2424,7 @@ impl ChatActor {
             }),
             created_at: now,
             origin,
+            sender: sender.clone(),
         };
         let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
         let held = row.held;
@@ -2399,6 +2437,7 @@ impl ChatActor {
                 preview: Some(preview),
                 held: Some(held),
                 origin: ghost_origin(origin),
+                sender,
             },
             None,
         );
@@ -2485,6 +2524,7 @@ impl ChatActor {
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             None,
         );
@@ -2536,6 +2576,10 @@ impl ChatActor {
             });
         }
         let row = &mut self.queue[index];
+        // A bot's message says what the person wrote from now on, so it is theirs.
+        if row.text != display {
+            row.sender = None;
+        }
         if let Some(PromptPart::Text { text: typed }) = row.parts.first_mut() {
             *typed = text;
         }
@@ -2714,6 +2758,7 @@ impl ChatActor {
                 parts: row.parts.clone(),
                 created_at: row.created_at,
                 origin: ghost_origin(row.origin),
+                sender: row.sender.clone(),
             })
     }
 
@@ -2774,6 +2819,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    sender: row.sender.clone(),
                 })
             })
             .collect();
@@ -2838,6 +2884,7 @@ impl ChatActor {
             text: row.text,
             created_at: row.created_at,
             origin: row.origin,
+            sender: row.sender,
         });
     }
 
@@ -2863,6 +2910,7 @@ impl ChatActor {
                 held: true,
                 created_at: prompt.created_at,
                 origin: prompt.origin,
+                sender: prompt.sender.clone(),
             };
             let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
             let prompt_id = row.id.clone();
@@ -2876,6 +2924,7 @@ impl ChatActor {
                     preview: Some(preview),
                     held: Some(true),
                     origin: ghost_origin(prompt.origin),
+                    sender: prompt.sender,
                 },
                 None,
             );
@@ -2910,6 +2959,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            sender: prompt.sender.clone(),
         };
         self.queue.insert(0, row.clone());
         self.queue_op(Op::QueuePut(row));
@@ -2920,6 +2970,7 @@ impl ChatActor {
                 preview: Some(cap_chars(prompt.text.clone(), PREVIEW_CHARS)),
                 held: None,
                 origin: ghost_origin(prompt.origin),
+                sender: prompt.sender.clone(),
             },
             None,
         );
@@ -2993,6 +3044,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            sender: prompt.sender.clone(),
         };
         if !self.queue.iter().any(|row| row.id == prompt.id) {
             self.queue.insert(0, row.clone());
@@ -3121,6 +3173,7 @@ impl ChatActor {
             prompt_id: prompt.id.clone(),
             text: prompt.text.clone(),
             origin: prompt.origin,
+            sender: prompt.sender.clone(),
             prompt_created_at: prompt.created_at,
             started: Instant::now(),
             timing,
@@ -3137,6 +3190,7 @@ impl ChatActor {
                 prompt_id: Some(prompt.id.clone()),
                 // Only what Ghost sent names its origin: a typed message can never pass for one.
                 origin: Some(prompt.origin),
+                sender: prompt.sender,
             },
             tagged.clone(),
         );
@@ -3154,6 +3208,7 @@ impl ChatActor {
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             tagged,
         );
@@ -3390,6 +3445,7 @@ impl ChatActor {
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag.clone(),
             );
@@ -3644,6 +3700,7 @@ impl ChatActor {
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(false),
                     origin: ghost_origin(row.origin),
+                    sender: row.sender.clone(),
                 },
                 None,
             );
@@ -3882,6 +3939,7 @@ impl ChatActor {
         row.text = CONTINUE_TEXT.into();
         row.parts = Vec::new();
         row.origin = PromptOrigin::Continuation;
+        row.sender = None;
         let row = row.clone();
         self.queue_op(Op::QueuePut(row.clone()));
         self.push(
@@ -3891,6 +3949,7 @@ impl ChatActor {
                 preview: Some(CONTINUE_TEXT.into()),
                 held: Some(row.held),
                 origin: Some(PromptOrigin::Continuation),
+                sender: None,
             },
             None,
         );
@@ -3920,6 +3979,7 @@ impl ChatActor {
                 preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                 held: Some(row.held),
                 origin: ghost_origin(row.origin),
+                sender: row.sender.clone(),
             },
             None,
         );
@@ -4898,6 +4958,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     prompt_id: Some(prompt_id.clone()),
                     // Typed in the agent's own terminal.
                     origin: Some(PromptOrigin::Person),
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: format!("{turn_id}.u"),
@@ -4909,6 +4970,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
             ];
             for event in events {
@@ -4945,6 +5007,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tagged,
             );
@@ -5352,6 +5415,9 @@ The person continues this conversation here, in your terminal. Reply only that y
         // Ghost's own card for the agent terminal: answered here, never by the agent.
         if self.terminal_asks.contains_key(request_id) {
             return self.answer_terminal_ask(request_id, option_id);
+        }
+        if self.bot_asks.contains_key(request_id) {
+            return self.answer_bot_ask(request_id, option_id);
         }
         let Some(card) = self.normalizer.card(request_id) else {
             return Err(SessionError::RequestNotPending);
@@ -5781,6 +5847,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         self.terminal_grant = None;
         self.coordinator_grant = None;
         self.cancel_checkpoint();
+        self.close_bot_asks();
         self.quitting = true;
         self.pending_start = None;
         if self.room.is_some() {
@@ -5939,8 +6006,11 @@ The person continues this conversation here, in your terminal. Reply only that y
                         }
                         self.dispatch_memory_ready(prompt, turn_id, checkpoint_ref, timing);
                     }
+                    // Called off, or its message taken away meanwhile: the next one goes. One
+                    // that is held waits, and what waits behind it with it.
+                    Ok(Ok(_)) if !eligible => self.dispatch_next(),
                     Ok(Ok(_)) => {}
-                    Err(error) if error.is_cancelled() => {}
+                    Err(error) if error.is_cancelled() => self.dispatch_next(),
                     failed => {
                         self.hold_queue(HoldCause::Error);
                         self.set_detail(Some(format!("Project memory context could not be saved. The prompt is held for retry: {}", match failed { Ok(Err(e))=>e.to_string(),_=>"memory preparation stopped".into() })));
@@ -7023,6 +7093,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 preview: None,
                 held: None,
                 origin: None,
+                sender: None,
             },
             tag,
         );
@@ -7060,6 +7131,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 held: true,
                 created_at: turn.prompt_created_at,
                 origin: turn.origin,
+                sender: turn.sender.clone(),
             };
             let at = self
                 .queue
@@ -7076,6 +7148,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: Some(cap_chars(row.text.clone(), PREVIEW_CHARS)),
                     held: Some(true),
                     origin: ghost_origin(row.origin),
+                    sender: row.sender.clone(),
                 },
                 None,
             );
@@ -7409,6 +7482,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -7490,6 +7564,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -7547,6 +7622,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     preview: None,
                     held: None,
                     origin: None,
+                    sender: None,
                 },
                 tag,
             );
@@ -8341,7 +8417,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
             }
         }
-        let needs = self.normalizer.has_open_requests();
+        let needs = self.normalizer.has_open_requests() || !self.bot_asks.is_empty();
         if needs != self.needs_attention {
             self.needs_attention = needs;
             self.publish();
@@ -8683,7 +8759,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             queue_held: self.queue.iter().any(|row| row.held),
             revision: self.revision,
             queue_wait: self.compute_queue_wait(),
-            sending: self.sending(),
+            sending: self.sending().map(Box::new),
             account_id: self.account.as_ref().map(|(id, _)| id.clone()),
             usage_limit: self.usage_limit.clone().map(Box::new),
             account_switch: self.account_switch().map(Box::new),
@@ -8724,6 +8800,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             auth: self.auth.clone(),
             storage: self.store.status().borrow().clone(),
             tasks: self.normalizer.tasks().to_vec(),
+            asks: self.open_bot_asks(),
         }
     }
 }
@@ -8742,6 +8819,7 @@ fn shown(row: &QueuedRow) -> QueuedPrompt {
         held: row.held,
         created_at: row.created_at,
         origin: ghost_origin(row.origin),
+        sender: row.sender.clone(),
     }
 }
 

@@ -482,6 +482,7 @@ mod tests {
                     turn_id: "T".into(),
                     prompt_id: Some("P".into()),
                     origin: None,
+                    sender: None,
                 },
                 GhostEvent::UserMessageDelta {
                     message_id: "T.u".into(),

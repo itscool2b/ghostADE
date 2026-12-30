@@ -1,7 +1,11 @@
 //! A chat as the program is told it: what happens while it listens, and what was said before it
 //! came. What only Ghost's own window shows (the queue, limits, background work) is left out.
 
-use ghost_protocol::{GhostEvent, NoticeLevel, PromptOrigin, session::HistoryItem};
+use std::collections::HashMap;
+
+use ghost_protocol::{
+    GhostEvent, NoticeLevel, PromptOrigin, PromptSender, session::HistoryItem,
+};
 use serde_json::Value;
 
 use super::updates::{Voice, chunk, notice, plan, tool_call, tool_update, usage};
@@ -34,7 +38,14 @@ impl Shows {
 struct Saying {
     message: String,
     text: String,
-    from: PromptOrigin,
+    from: Author,
+}
+
+/// Who wrote a message: the person, Ghost itself, or a linked bot in the person's name.
+#[derive(Clone, Default)]
+struct Author {
+    origin: PromptOrigin,
+    bot: Option<PromptSender>,
 }
 
 pub(super) struct Story {
@@ -42,7 +53,9 @@ pub(super) struct Story {
     /// Where the chat works.
     folder: String,
     /// The turn under way and who began it.
-    turn: Option<(String, PromptOrigin)>,
+    turn: Option<(String, Author)>,
+    /// The bots that wrote into the turn under way, by their message. It is said before its text.
+    steered: HashMap<String, PromptSender>,
     /// The message that is the program's own, which it is not told again.
     own: Option<String>,
     saying: Option<Saying>,
@@ -59,6 +72,7 @@ impl Story {
             shows,
             folder,
             turn: None,
+            steered: HashMap::new(),
             own: None,
             saying: None,
             trouble: None,
@@ -90,16 +104,31 @@ impl Story {
                 if self.own.as_ref() == Some(message_id) {
                     return told;
                 }
-                let from = match &self.turn {
-                    Some((turn, from)) if *message_id == format!("{turn}.u") => *from,
-                    _ => PromptOrigin::of_message(message_id),
+                let saying = match &mut self.saying {
+                    Some(saying) => saying,
+                    none => none.insert(Saying {
+                        message: message_id.clone(),
+                        text: String::new(),
+                        from: match &self.turn {
+                            Some((turn, from)) if *message_id == format!("{turn}.u") => {
+                                from.clone()
+                            }
+                            _ => Author {
+                                origin: PromptOrigin::of_message(message_id),
+                                bot: self.steered.remove(message_id),
+                            },
+                        },
+                    }),
                 };
-                let saying = self.saying.get_or_insert_with(|| Saying {
-                    message: message_id.clone(),
-                    text: String::new(),
-                    from,
-                });
                 saying.text.push_str(text);
+                return told;
+            }
+            GhostEvent::SteeringStatus {
+                message_id,
+                sender: Some(sender),
+                ..
+            } => {
+                self.steered.insert(message_id.clone(), sender.clone());
                 return told;
             }
             // The chat's state as the window shows it: it may come in the middle of a message.
@@ -116,13 +145,23 @@ impl Story {
                 told.extend(self.shrugged());
                 self.trouble = Some(message.clone());
             }
-            GhostEvent::TurnEnded { .. } => self.turn = None,
+            GhostEvent::TurnEnded { .. } => {
+                self.turn = None;
+                self.steered.clear();
+            }
             GhostEvent::UsageUpdated(info) => told.extend(usage(info)),
             GhostEvent::TurnStarted {
-                turn_id, origin, ..
+                turn_id,
+                origin,
+                sender,
+                ..
             } => {
                 told.extend(self.shrugged());
-                self.turn = Some((turn_id.clone(), origin.unwrap_or_default()));
+                let author = Author {
+                    origin: origin.unwrap_or_default(),
+                    bot: sender.clone(),
+                };
+                self.turn = Some((turn_id.clone(), author));
             }
             GhostEvent::MessageDelta { message_id, text } => {
                 told.extend(self.shrugged());
@@ -172,15 +211,16 @@ impl Story {
     }
 
     /// What somebody said, now that all of it is here, without what Ghost put behind it for the
-    /// agent.
+    /// agent. A program shows it as its person's words, so whose they are otherwise is said first.
     fn said(&mut self) -> Option<Value> {
         let said = self.saying.take()?;
         let words = render::person(&said.text).trim_end();
         if words.is_empty() {
             return None;
         }
-        let words = if said.from.is_ghost() {
-            format!("{}:\n\n{words}", render::sender(said.from))
+        let Author { origin, bot } = &said.from;
+        let words = if origin.is_ghost() || bot.is_some() {
+            format!("{}:\n\n{words}", render::from(*origin, bot.as_ref()))
         } else {
             words.to_owned()
         };
@@ -235,7 +275,16 @@ mod tests {
             turn_id: turn.into(),
             prompt_id: Some(format!("p-{turn}")),
             origin,
+            sender: None,
         }
+    }
+
+    fn bot(name: &str) -> Option<PromptSender> {
+        Some(PromptSender {
+            id: "b1".into(),
+            name: name.into(),
+            kind: String::new(),
+        })
     }
 
     fn user(message: &str, text: &str) -> GhostEvent {
@@ -352,6 +401,51 @@ mod tests {
                     "Ghost, for the Software Factory:\n\nA report"
                 ),
                 pair("agent_message_chunk", "Right."),
+            ]
+        );
+    }
+
+    /// A linked bot writes in the person's name, so its words come to a program as the person's:
+    /// who wrote them is said first, whether they began the turn or came into a running one.
+    #[test]
+    fn a_bots_words_are_not_passed_off_as_the_persons() {
+        let steering = |sender| GhostEvent::SteeringStatus {
+            message_id: "s1".into(),
+            state: ghost_protocol::composer::SteeringState::Pending,
+            detail: None,
+            sender,
+        };
+        let begun = GhostEvent::TurnStarted {
+            turn_id: "t1".into(),
+            prompt_id: Some("p1".into()),
+            origin: None,
+            sender: bot("Hermes"),
+        };
+        let mut story = Story::new(Shows::default(), "/web".into());
+        let told = all(
+            &mut story,
+            &[
+                begun,
+                user("t1.u", "Test it"),
+                agent("Testing."),
+                steering(bot("Grok\u{202e}")),
+                user("s1", "Only the parser"),
+                // What came of it names no one any more.
+                steering(None),
+                agent("Right."),
+                user("s2", "And the rest"),
+                agent("Yes."),
+            ],
+        );
+        assert_eq!(
+            told,
+            [
+                pair("user_message_chunk", "From Hermes:\n\nTest it"),
+                pair("agent_message_chunk", "Testing."),
+                pair("user_message_chunk", "From Grok<U+202E>:\n\nOnly the parser"),
+                pair("agent_message_chunk", "Right."),
+                pair("user_message_chunk", "And the rest"),
+                pair("agent_message_chunk", "Yes."),
             ]
         );
     }
