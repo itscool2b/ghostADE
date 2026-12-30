@@ -394,6 +394,15 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 fn tool_identity(item: &Value) -> (ToolKind, String) {
+    if item["type"] == "mcpToolCall"
+        && item["server"] == crate::mcp::FILES
+        && let Some(reads) = crate::asker::reading(
+            item["tool"].as_str().unwrap_or_default(),
+            item.get("arguments"),
+        )
+    {
+        return reads;
+    }
     match item["type"].as_str() {
         Some("commandExecution") => (
             ToolKind::Execute,
@@ -557,6 +566,20 @@ mod tests {
         }
         let (_, unnamed) = tool_identity(&json!({ "type": "commandExecution" }));
         assert_eq!(unnamed, "Command");
+    }
+
+    /// A side chat reads with Ghost's own tools, and its rows say what was looked at.
+    #[test]
+    fn a_call_of_ghosts_reader_is_named_by_what_it_reads() {
+        let call = |server: &str, tool: &str| {
+            tool_identity(&json!({"type":"mcpToolCall","server":server,"tool":tool,
+                "arguments":{"path":"src/main.rs","pattern":"run"}}))
+        };
+        assert_eq!(call("ghost_files", "read_file").1, "Read main.rs");
+        assert_eq!(call("ghost_files", "search_files").0, ToolKind::Search);
+        for (server, tool) in [("other", "read_file"), ("ghost_files", "somethingelse")] {
+            assert_eq!(call(server, tool), (ToolKind::Other, tool.into()));
+        }
     }
 
     /// Two requests that would do different things never read the same.

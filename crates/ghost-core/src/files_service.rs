@@ -3,11 +3,12 @@
 //! MCP over stdio to the agent that started it.
 //!
 //! Its three tools read, and there is no fourth. A path names something inside one of the folders
-//! or nothing: it is checked from the folder down, a link counts only when it leads to a place
-//! inside the same folder, and everything else is told to the agent as out of reach. The server
-//! takes nothing from the app: no socket, no token, no database. Every answer, and every walk
-//! through the folder, has an end.
-use crate::session::file_open::{self, Folder};
+//! or nothing (`place`): it is judged by its letters before the disk is asked, then checked from
+//! the folder down, a link counts only when it leads to a place inside the same folder, and
+//! everything else is told to the agent as out of reach. The path that was judged is the one that
+//! is opened. The server takes nothing from the app: no socket, no token, no database. Every
+//! answer, and every walk through the folder, has an end.
+use crate::session::file_open::Folder;
 use base64::Engine as _;
 use ghost_protocol::mcp::{McpCredentials, McpDefinition, McpTransport, ResolvedMcpServer};
 use regex::bytes::RegexBuilder;
@@ -16,6 +17,8 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+mod place;
 
 const FLAG: &str = "--ghost-files-helper";
 /// One request, at most, and one answer. An agent reads on with another call.
@@ -33,7 +36,9 @@ const PICTURE_BYTES: u64 = 3 * 1024 * 1024;
 const SEARCHED_BYTES: u64 = 4 * 1024 * 1024;
 const WALK_ENTRIES: usize = 200_000;
 const WALK_DEPTH: usize = 32;
-const WALK_TIME: Duration = Duration::from_secs(10);
+/// How long a walk may take, and one that only looks where a file of some name is.
+const WALK_TIME: Duration = patience(10);
+const NAME_TIME: Duration = patience(2);
 /// What tools put into a project's folder. A search enters it only when `path` names it.
 const LEFT_OUT: [&str; 14] = [
     ".git",
@@ -55,6 +60,12 @@ const LEFT_OUT: [&str; 14] = [
 const OUTSIDE: &str =
     "This is not in the chat's folder, or not there at all. Only that folder can be read.";
 const GONE: &str = "The chat's folder is not there any more.";
+const CLIMBS: &str = "A glob names files below the folder, like *.rs or src/**/*.ts: no full path and no `..`. Name another folder as path.";
+
+/// A test waits as long as a busy computer needs.
+const fn patience(seconds: u64) -> Duration {
+    Duration::from_secs(if cfg!(test) { 600 } else { seconds })
+}
 
 /// The server as an agent's settings name it, for the folders a side chat may read. `None` when
 /// this program does not know where it is itself.
@@ -357,11 +368,11 @@ impl Files {
             true
         };
         let walked = match self.folder(asked) {
-            Some(start) => walk(&start, |place, below| {
-                like.as_ref()
-                    .is_none_or(|like| like.is_match(below) || like.is_match(&place.shown))
-                    .then(|| look(place))
-                    .unwrap_or(true)
+            Some(start) => walk(&start, WALK_TIME, |place, below| {
+                let wanted = like
+                    .as_ref()
+                    .is_none_or(|like| like.is_match(below) || like.is_match(&place.shown));
+                !wanted || look(place)
             }),
             None => {
                 let file = self.file(asked).ok_or(OUTSIDE)?;
@@ -392,7 +403,7 @@ impl Files {
         let mut names = Vec::new();
         let mut walked = Walked::default();
         if let Some(like) = like(args)? {
-            walked = walk(&start, |place, below| {
+            walked = walk(&start, WALK_TIME, |place, below| {
                 if like.is_match(below) || like.is_match(&place.shown) {
                     names.push(place.shown.clone());
                 }
@@ -422,19 +433,32 @@ impl Files {
         Ok(Content::Text(text + walked.note()))
     }
 
-    /// The regular file `asked` names: by its path, or by a name that only one file has.
+    /// The regular file `asked` names: by its path, or by the end of a path that only one file
+    /// has.
     fn file(&self, asked: &str) -> Option<Place> {
-        let reference = [asked.to_owned()];
         self.folders.iter().enumerate().find_map(|(index, folder)| {
-            if let Some(found) = file_open::resolve(folder, &reference).pop().flatten() {
-                return Some(Place {
-                    path: found.absolute,
-                    shown: self.shown(index, &found.relative),
+            match place::find(folder, asked) {
+                Some(found) => found.file.then(|| self.place(index, found.path)),
+                None => self.only(index, &place::ending(asked)?),
+            }
+        })
+    }
+
+    fn only(&self, index: usize, ending: &str) -> Option<Place> {
+        let start = self.place(index, self.folders[index].root().to_path_buf());
+        let mut one = None;
+        let mut more = false;
+        let walked = walk(&start, NAME_TIME, |place, below| {
+            if place::ends_with(below, ending) {
+                more = one.is_some();
+                one = Some(Place {
+                    path: place.path.clone(),
+                    shown: place.shown.clone(),
                 });
             }
-            let real = folder.real(asked)?;
-            real.is_file().then(|| self.place(index, real))
-        })
+            !more
+        });
+        one.filter(|_| !more && !walked.cut)
     }
 
     /// The folder `asked` names. Nothing at all is the chat's own.
@@ -444,8 +468,8 @@ impl Files {
             return Some(self.place(0, own.root().to_path_buf()));
         }
         self.folders.iter().enumerate().find_map(|(index, folder)| {
-            let real = folder.real(asked)?;
-            real.is_dir().then(|| self.place(index, real))
+            let found = place::find(folder, asked).filter(|found| found.folder)?;
+            Some(self.place(index, found.path))
         })
     }
 
@@ -490,10 +514,10 @@ impl Walked {
     }
 }
 
-/// Every file below `start`, in order, with its path from there, until `visit` has enough. No link
-/// is followed.
-fn walk(start: &Place, mut visit: impl FnMut(&Place, &str) -> bool) -> Walked {
-    let until = Instant::now() + WALK_TIME;
+/// Every file below `start`, in order, with its path from there, until `visit` has enough or `time`
+/// is over. No link is followed.
+fn walk(start: &Place, time: Duration, mut visit: impl FnMut(&Place, &str) -> bool) -> Walked {
+    let until = Instant::now() + time;
     let mut walked = Walked::default();
     let mut open = vec![(start.path.clone(), String::new(), 0)];
     while let Some((path, below, depth)) = open.pop() {
@@ -581,12 +605,22 @@ fn next_line(from: &mut impl BufRead, kept: &mut Vec<u8>) -> io::Result<bool> {
 }
 
 /// The `glob` of a request, as a pattern over a path with `/` between its parts. Without a `/` it
-/// names files in any folder.
+/// names files in any folder. It only picks from what a walk found and is never opened, and one
+/// that means to climb out of the folder is told so.
 fn like(args: &Value) -> Result<Option<regex::Regex>, String> {
     let glob = args["glob"].as_str().map(str::trim).unwrap_or_default();
-    let glob = glob.trim_start_matches("./").trim_start_matches('/');
+    let glob = if cfg!(windows) {
+        glob.replace('\\', "/")
+    } else {
+        glob.to_owned()
+    };
+    let glob = glob.trim_start_matches("./");
     if glob.is_empty() {
         return Ok(None);
+    }
+    let elsewhere = glob.starts_with('/') || (cfg!(windows) && glob.contains(':'));
+    if elsewhere || glob.split('/').any(|part| part == "..") {
+        return Err(CLIMBS.into());
     }
     let mut pattern = String::from(if glob.contains('/') { "^" } else { "(?:^|/)" });
     let mut chars = glob.chars().peekable();

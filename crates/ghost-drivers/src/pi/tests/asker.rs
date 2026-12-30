@@ -10,6 +10,7 @@ const SECRET: &str = "an answer nobody may read";
 fn asker() -> SessionSetup {
     let mut settings = setup();
     settings.autonomy = Autonomy::Ask;
+    settings.mcp_servers = vec![crate::mcp::tests::files()];
     settings.native_start = NativeStartOptions {
         read_only: true,
         ..Default::default()
@@ -19,25 +20,27 @@ fn asker() -> SessionSetup {
 
 /// What Ghost's extension says of an asker that holds its lock.
 fn locked() -> Value {
-    json!({"reads":true,"tools":["read","grep","find","ls"]})
+    json!({"reads":true,"tools":["read_file","search_files","list_files"]})
 }
 
 /// Reports that are not the lock, and what the person is told of each.
 fn wrong() -> Vec<(Value, &'static str)> {
     vec![
         (json!({}), "only reads"),
-        (
-            json!({"reads":false,"tools":["read","grep","find","ls"]}),
-            "only reads",
-        ),
+        (json!({"reads":false,"tools":["read_file"]}), "only reads"),
         (json!({"reads":true}), "which tools"),
         (json!({"reads":true,"tools":null}), "which tools"),
-        (json!({"reads":true,"tools":[]}), "which tools"),
+        // Ghost's reading server did not answer.
+        (json!({"reads":true,"tools":[]}), "nothing to read with"),
         (
-            json!({"reads":true,"tools":["read","grep","find","ls","bash"]}),
+            json!({"reads":true,"tools":["read_file","search_files","list_files","bash"]}),
             "the tool bash",
         ),
-        (json!({"reads":true,"tools":["read","write"]}), "write"),
+        // Pi's own tools read a name in more ways than the one that was judged.
+        (
+            json!({"reads":true,"tools":["read_file","read"]}),
+            "the tool read",
+        ),
     ]
 }
 
@@ -288,7 +291,7 @@ async fn an_asker_starts_with_its_reading_and_names_it_before_every_question() {
         "rpc",
         "--no-session",
         "--tools",
-        "read,grep,find,ls",
+        "read_file,search_files,list_files",
         "--no-mcp",
         "--no-extensions",
         "--no-prompt-templates",
@@ -310,7 +313,15 @@ async fn an_asker_starts_with_its_reading_and_names_it_before_every_question() {
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&told).unwrap(),
-        json!({"token":h.token(),"access":"ask","workflow":"execute","reads":true})
+        json!({"token":h.token(),"access":"ask","workflow":"execute",
+            "reads":{"command":"/bin/ghost","args":["--ghost-files-helper","--mcp"]}})
+    );
+    // Its reader is not a server of Pi's: Pi's support for them would start the person's own.
+    assert!(
+        launch
+            .set_env
+            .iter()
+            .all(|(key, _)| key != "GHOST_SHARED_MCP")
     );
 
     let info = ready(&mut h).await;
@@ -508,7 +519,7 @@ async fn work_nobody_asked_for_stops_an_asker() {
 #[tokio::test(start_paused = true)]
 async fn a_start_that_is_not_an_askers_never_becomes_a_process() {
     type Slip = fn(&mut SessionSetup);
-    let slips: [(&str, Slip); 6] = [
+    let slips: [(&str, Slip); 7] = [
         ("a copy of the chat's session", |s| {
             s.resume = Some("main".into());
             s.native_start.fork = true;
@@ -516,8 +527,9 @@ async fn a_start_that_is_not_an_askers_never_becomes_a_process() {
         ("the chat's own session", |s| s.resume = Some("main".into())),
         ("full access", |s| s.autonomy = Autonomy::FullAuto),
         ("a server of its own", |s| {
-            s.mcp_servers = vec![crate::mcp::tests::files()];
+            s.mcp_servers.push(crate::mcp::tests::server());
         }),
+        ("nothing to read with", |s| s.mcp_servers.clear()),
         ("another folder", |s| s.add_dirs = vec!["/other".into()]),
         ("a workflow", |s| {
             s.desired.insert(

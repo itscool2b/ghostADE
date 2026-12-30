@@ -6,16 +6,16 @@
 //   is asked about, and the finished plan goes to the person through `ghost_submit_plan`;
 // - takes Ghost's changes to both through the `ghost-control` command, which only works with
 //   the token Ghost gave this process, and reports its state back as a status entry;
-// - holds a side chat's session to reading (`reads`): every tool but the four that look is
-//   switched off and blocked, the four stay in the chat's folder, and the report names the tools
+// - holds a side chat's session to reading (`reads`): it has the three tools of Ghost's own
+//   reading server and none of Pi's, every other call is blocked, and the report names the tools
 //   that are on, which is what Ghost waits for before each question.
 //
 // It fails closed. A call it cannot ask about is blocked, a question nobody answers is a no, and
 // when this extension throws, Pi blocks the call itself. Settings come from GHOST_PI_CONTROL,
 // which is removed from the environment as soon as it is read.
 
-import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 
 interface ToolCallEvent {
   toolName: string;
@@ -47,10 +47,19 @@ interface ToolInfo {
   annotations?: { readOnlyHint?: boolean };
 }
 
+type ToolPart = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
 interface ToolText {
-  content: { type: "text"; text: string }[];
+  content: ToolPart[];
   details: undefined;
   terminate?: boolean;
+}
+
+/** What Ghost's reading server answers: its tools, or what a call of one gave. */
+interface ReaderReply {
+  tools?: { name: string; description?: string; inputSchema?: unknown; annotations?: object }[];
+  content?: ToolPart[];
+  isError?: boolean;
 }
 
 interface GhostPiApi {
@@ -65,10 +74,11 @@ interface GhostPiApi {
     label: string;
     description: string;
     parameters: unknown;
+    annotations?: object;
     defaultActive?: boolean;
     execute(
       toolCallId: string,
-      params: { plan?: unknown },
+      params: Record<string, unknown>,
       signal: AbortSignal | undefined,
       onUpdate: unknown,
       ctx: GhostContext,
@@ -88,6 +98,10 @@ const PLAN_TOOL = "ghost_submit_plan";
 const ACCESS = ["full_auto", "auto_edit", "ask"];
 /** Pi's own tools that only look. Anything else can change something. */
 const READ_ONLY = new Set(["read", "grep", "find", "ls"]);
+/** The tools of Ghost's reading server, and all a side chat has. */
+const READER = ["read_file", "search_files", "list_files"];
+/** The most its first answer may take. Every later one has an end of its own. */
+const READER_MS = 20_000;
 /** Pi's own tools that change files: off in Plan mode. */
 const EDITS = ["edit", "write"];
 /** The most of one string argument sent with a question; the tool block shows the rest. */
@@ -134,31 +148,94 @@ function shortened(input: unknown): { value: unknown; cut: boolean } {
   return { value, cut };
 }
 
-/** Whether a path a tool was given stays in the chat's folder. No path is the folder itself. */
-function inside(path: unknown): boolean {
-  if (path === undefined || path === null || path === "") return true;
-  // Pi reads `~` as the home folder, drops an `@` before a path, and may take an address.
-  if (typeof path !== "string" || /^\s*@?(~|[a-z][a-z0-9+.-]+:\/\/)/i.test(path)) return false;
-  const folder = process.cwd();
-  const below = (from: string, to: string) => {
-    const way = relative(from, to);
-    return !isAbsolute(way) && way.split(/[\\/]/)[0] !== "..";
-  };
-  // As it is written and as Pi may read it: both must stay inside.
-  return [path, path.trim().replace(/^@/, "")].every((one) => {
-    const asked = resolve(folder, one);
-    try {
-      // Where its links lead is what counts. What is not there is taken as it is written.
-      return existsSync(asked)
-        ? below(realpathSync(folder), realpathSync(asked))
-        : below(folder, asked);
-    } catch {
-      return false;
-    }
-  });
+interface Reader {
+  ask(method: string, params: object, signal?: AbortSignal): Promise<ReaderReply | null>;
+  stop(): void;
 }
 
-export default function (pi: GhostPiApi) {
+/**
+ * Ghost's reading server, asked as an MCP server is: one program beside Pi, a line each way. It
+ * judges a path and opens the very one it judged, so nothing here looks at a path. It starts with
+ * the first request, again when it is gone, and ends when its input closes. No answer is `null`.
+ */
+function reader(command: string, args: string[]): Reader {
+  let now: Reader | null = null;
+  const start = (): Reader => {
+    const child = spawn(command, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    const waiting = new Map<number, (reply: ReaderReply | null) => void>();
+    let last = 0;
+    const gone = () => {
+      if (now === here) now = null;
+      for (const answer of waiting.values()) answer(null);
+      waiting.clear();
+    };
+    child.on("error", gone);
+    child.on("exit", gone);
+    child.stdin.on("error", gone);
+    createInterface({ input: child.stdout }).on("line", (line) => {
+      try {
+        const reply = JSON.parse(line);
+        waiting.get(reply.id)?.(reply.result ?? null);
+        waiting.delete(reply.id);
+      } catch {
+        // Not an answer.
+      }
+    });
+    const here: Reader = {
+      ask: (method, params, signal) =>
+        new Promise((answer) => {
+          last += 1;
+          waiting.set(last, answer);
+          signal?.addEventListener("abort", () => answer(null), { once: true });
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: last, method, params })}\n`);
+        }),
+      stop: () => child.stdin.end(),
+    };
+    return here;
+  };
+  return {
+    ask: (method, params, signal) => {
+      now ??= start();
+      return now.ask(method, params, signal);
+    },
+    stop: () => now?.stop(),
+  };
+}
+
+/**
+ * Gives a side chat's session the tools of Ghost's reading server, which `program` starts. When
+ * it does not answer there are none, the report says so, and Ghost asks this Pi nothing.
+ */
+async function offerReading(pi: GhostPiApi, program: unknown): Promise<void> {
+  const { command, args } = program as { command?: unknown; args?: unknown };
+  if (typeof command !== "string" || !Array.isArray(args) || !pi.registerTool) return;
+  const files = reader(command, args.map(String));
+  pi.on("session_shutdown", () => files.stop());
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), READER_MS);
+  const listed = await files.ask("tools/list", {}, late.signal);
+  clearTimeout(timer);
+  for (const { name, description, inputSchema, annotations } of listed?.tools ?? []) {
+    if (!READER.includes(name)) continue;
+    pi.registerTool({
+      name,
+      label: name.replace("_", " "),
+      description: description ?? name,
+      parameters: inputSchema,
+      annotations,
+      async execute(_id, params, signal) {
+        const reply = await files.ask("tools/call", { name, arguments: params }, signal);
+        if (reply?.content && !reply.isError) return { content: reply.content, details: undefined };
+        const why = reply?.content?.[0];
+        throw new Error(
+          why?.type === "text" ? why.text : "The files could not be read just now. Try once more.",
+        );
+      },
+    });
+  }
+}
+
+export default function (pi: GhostPiApi): Promise<void> | undefined {
   if (typeof pi.on !== "function" || typeof pi.registerCommand !== "function") {
     throw new Error("This Pi version cannot run Ghost's approvals. Pi 1.0.2 or newer is required.");
   }
@@ -175,8 +252,8 @@ export default function (pi: GhostPiApi) {
       : null;
   // Anything Ghost did not say clearly is the strictest level.
   let access = ACCESS.includes(settings.access as string) ? (settings.access as string) : "ask";
-  /** A side chat's session: it reads and changes nothing. */
-  const reads = settings.reads === true;
+  /** A side chat's session: it reads and changes nothing. `settings.reads` is the program for it. */
+  const reads = Boolean(settings.reads);
   const planSupported =
     !reads &&
     typeof pi.registerTool === "function" &&
@@ -197,7 +274,7 @@ export default function (pi: GhostPiApi) {
   const applyTools = () => {
     if (reads) {
       const active = pi.getActiveTools?.() ?? [];
-      const looks = active.filter((name) => READ_ONLY.has(name));
+      const looks = active.filter((name) => READER.includes(name));
       if (looks.length !== active.length) pi.setActiveTools?.(looks);
       return;
     }
@@ -259,13 +336,9 @@ export default function (pi: GhostPiApi) {
   pi.on("tool_call", async (event: ToolCallEvent, ctx: GhostContext) => {
     const name = event.toolName;
     if (reads) {
-      if (READ_ONLY.has(name) && inside(event.input?.path)) return undefined;
-      return {
-        block: true,
-        reason: READ_ONLY.has(name)
-          ? "This side chat reads the files of the chat's folder and nothing outside of it."
-          : "This side chat can read and nothing else.",
-      };
+      return READER.includes(name)
+        ? undefined
+        : { block: true, reason: "This side chat can read and nothing else." };
     }
     if (name === PLAN_TOOL) {
       return workflow === "plan"
@@ -364,4 +437,7 @@ export default function (pi: GhostPiApi) {
       report(ctx, seq);
     },
   });
+
+  // Pi waits for it before the session starts, and so before the first report.
+  return reads ? offerReading(pi, settings.reads) : undefined;
 }

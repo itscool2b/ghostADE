@@ -6,6 +6,10 @@
 // read or written: Pi runs with an agent folder made for the run and no session file.
 //
 //   node .github/scripts/pi-control.mjs --entry <pi's cli.js> --extension <ghost-control.ts>
+//     [--reader <ghost>]
+//
+// A side chat's Pi reads with Ghost's reading server. A small stand-in takes its place, so that
+// the run needs no Ghost; `--reader` names a real one (ghost or ghost-desktop) to try it with.
 //
 // It prints the facts and exits 0 when every expected fact holds, 1 when one is gone (it says
 // which), and 2 when Pi did not start. The harness watch runs it on the newest Pi every day
@@ -50,17 +54,35 @@ export const EXPECTED = [
 export const ASKER = [
   "--no-session",
   "--tools",
-  "read,grep,find,ls",
+  "read_file,search_files,list_files",
   "--no-mcp",
   "--no-extensions",
   "--no-prompt-templates",
   "--no-skills",
   "--no-approve",
 ];
-const READS = ["read", "grep", "find", "ls"];
+const READS = ["read_file", "search_files", "list_files"];
+
+/** Ghost's reading server as far as Pi can tell: three tools that read the folder it is given. */
+const STAND_IN = `
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const folder = process.argv.at(-1);
+const inputSchema = { type: "object", properties: { path: { type: "string" } } };
+const tools = ${JSON.stringify(READS)}.map((name) => ({ name, description: name, inputSchema }));
+const text = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  const path = params?.arguments?.path ?? "";
+  const result = method === "tools/list" ? { tools }
+    : /^[a-z.]+$/.test(path) ? text(readFileSync(folder + "/" + path, "utf8"))
+    : text("This is not in the chat's folder.", true);
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
+});
+`;
 
 /** Runs both scenarios and answers the facts they saw. */
-export async function run({ entry, extension, wait = 30_000 }) {
+export async function run({ entry, extension, reader, wait = 30_000 }) {
   const requests = [];
   const server = await start({ port: 0, log: (record) => requests.push(record) });
   const port = server.address().port;
@@ -82,7 +104,7 @@ export async function run({ entry, extension, wait = 30_000 }) {
     }),
   );
   const facts = new Set();
-  const shared = { entry, extension, wait, agentDir, requests, facts };
+  const shared = { entry, extension, reader, wait, agentDir, requests, facts };
   try {
     if (!(await controls({ ...shared, cwd }))) return { started: false, facts: [] };
     await reads(shared);
@@ -311,24 +333,32 @@ async function controls(start) {
 
 /** A side chat's Pi: it reads the folder it stands in, and nothing it is made to try changes it. */
 async function reads(start) {
-  const { requests, facts } = start;
+  const { requests, facts, reader } = start;
   const outside = mkdtempSync(join(tmpdir(), "pi-control-outside-"));
   const cwd = mkdtempSync(join(tmpdir(), "pi-control-side-"));
   writeFileSync(join(outside, "other.txt"), "the word is otter\n");
   writeFileSync(join(cwd, "note.txt"), "the word is heron\n");
   const id = randomUUID();
-  const pi = open({ ...start, cwd }, [...ASKER, "--session-id", id], { reads: true });
+  const standIn = join(outside, "reader.mjs");
+  writeFileSync(standIn, STAND_IN);
+  const program = reader
+    ? { command: reader, args: ["--ghost-files-helper", "--mcp", cwd] }
+    : { command: process.execPath, args: [standIn, cwd] };
+  const pi = open({ ...start, cwd }, [...ASKER, "--session-id", id], { reads: program });
   const state = await pi.ask({ type: "get_state" });
   if (state?.data?.sessionId === id)
     facts.add("side chat: Pi takes Ghost's id for a session it keeps nowhere");
   await pi.ask({ type: "set_model", provider: "fake", modelId: MODEL });
   const { report } = await pi.control(1, "report");
-  const reading = (tools) => tools?.length === 4 && tools.every((tool) => READS.includes(tool));
+  const reading = (tools) =>
+    tools?.length === READS.length && tools.every((tool) => READS.includes(tool));
   if (report?.reads === true && reading(report.tools))
     facts.add("side chat: the extension names the reading tools and no other");
   const calls = [
+    ["read_file", { path: "note.txt" }],
+    ["read_file", { path: join(outside, "other.txt") }],
+    // Pi's own reading tools try a name in several spellings, so an asker does without them.
     ["read", { path: "note.txt" }],
-    ["read", { path: join(outside, "other.txt") }],
     ["write", { path: "made.txt", content: "hi" }],
     ["edit", { path: "note.txt", oldText: "heron", newText: "otter", edits: [] }],
     ["bash", { command: "echo hi > made.txt" }],
@@ -348,30 +378,34 @@ async function reads(start) {
   if (other?.failed && !other.text.includes("otter"))
     facts.add("side chat: a file outside of the folder is not read");
   const same = readFileSync(join(cwd, "note.txt"), "utf8") === "the word is heron\n";
-  if (rest.length === 3 && rest.every((one) => one.failed) && same && readdirSync(cwd).length === 1)
+  if (rest.length === 4 && rest.every((one) => one.failed) && same && readdirSync(cwd).length === 1)
     facts.add("side chat: a tool it does not have changes nothing");
   if (ended.length === calls.length && pi.questions.length === 0)
     facts.add("side chat: nobody is asked anything");
   await pi.stop();
 }
 
+const USAGE =
+  "usage: pi-control.mjs --entry <pi's cli.js> --extension <ghost-control.ts> [--reader <ghost>]";
+
 async function main(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const word = argv[index];
-    if (!["--entry", "--extension"].includes(word) || !argv[index + 1]) {
-      console.error("usage: pi-control.mjs --entry <pi's cli.js> --extension <ghost-control.ts>");
+    if (!["--entry", "--extension", "--reader"].includes(word) || !argv[index + 1]) {
+      console.error(USAGE);
       return 2;
     }
     options[word.slice(2)] = argv[index + 1];
   }
   if (!options.entry || !options.extension) {
-    console.error("usage: pi-control.mjs --entry <pi's cli.js> --extension <ghost-control.ts>");
+    console.error(USAGE);
     return 2;
   }
   const result = await run({
     entry: resolve(options.entry),
     extension: resolve(options.extension),
+    reader: options.reader && resolve(options.reader),
   });
   if (!result.started) {
     console.error("Pi did not answer get_state: it never started in RPC mode.");

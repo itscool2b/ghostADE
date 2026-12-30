@@ -216,9 +216,9 @@ fn native_id(setup: &SessionSetup) -> Result<String, DriverError> {
     {
         return Err(error("Pi does not support these startup options."));
     }
-    if setup.native_start.read_only && (setup.native_start.fork || !setup.mcp_servers.is_empty()) {
+    if setup.native_start.read_only && setup.native_start.fork {
         return Err(error(
-            "In a side chat Pi has its own reading tools, and it is told the conversation as text.",
+            "In a side chat Pi is told the conversation as text, so none of it stays among your own.",
         ));
     }
     if setup.native_start.fork && setup.resume.is_none() {
@@ -2033,7 +2033,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         mut commands,
         events,
         spawner,
-        setup,
+        mut setup,
     } = ctx;
     if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Pi, &setup) {
         return refused;
@@ -2043,6 +2043,19 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         Err(err) => return DriverExit::StartFailed(err),
     };
     let mut native_launch = launch(&setup, &native_id);
+    // An asker's one server goes to Ghost's control extension, which offers its tools, and not to
+    // Pi: with Pi's support for servers the person's own would start too.
+    let reader = if setup.native_start.read_only {
+        match crate::asker::reader("Pi", &setup) {
+            Ok(program) => {
+                setup.mcp_servers.clear();
+                program
+            }
+            Err(err) => return DriverExit::StartFailed(err),
+        }
+    } else {
+        json!(false)
+    };
     let _mcp_extension = if !setup.mcp_servers.is_empty() {
         use std::io::Write;
         if !setup.mcp_servers.iter().all(super::shared_mcp_supported) {
@@ -2109,7 +2122,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
                 "token": token,
                 "access": access_word(setup.autonomy),
                 "workflow": initial_workflow,
-                "reads": setup.native_start.read_only,
+                "reads": reader,
             })
             .to_string()
             .into(),

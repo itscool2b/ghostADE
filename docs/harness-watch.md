@@ -39,10 +39,10 @@ The same run then starts the newest Pi again with Ghost's control extension
 `pi-control.mjs`: it refuses, allows and dismisses a write under Ask, writes on Full auto without
 a question, checks that a command without the session's secret changes nothing, and walks Plan
 mode (no write tool, the plan reaches Ghost, approval brings the write tool back). Then it starts
-Pi as the asker of a side chat ([side-chat.md](side-chat.md)), has the model call tools that write,
-and looks whether the folder is as it was. Each of its
-facts prints as `ok` or `gone`; a `gone` fact makes the run drift and joins the contract's lines
-in the issue. By hand:
+Pi as the asker of a side chat ([side-chat.md](side-chat.md)), with a small stand-in for Ghost's
+reading server, has the model call tools that write, and looks whether the folder is as it was. Each
+of its facts prints as `ok` or `gone`; a `gone` fact makes the run drift and joins the contract's
+lines in the issue. By hand:
 
 ```sh
 node .github/scripts/pi-control.mjs --entry <path to pi's dist/bundle/cli.js>   --extension crates/ghost-drivers/src/pi/ghost-control.ts

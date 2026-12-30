@@ -68,28 +68,12 @@ impl Folder {
             .into_owned()
     }
 
-    /// Where `reference` leads, links and all, when that is still in this folder: the folder
-    /// itself, or anything below it.
-    pub(crate) fn real(&self, reference: &str) -> Option<PathBuf> {
-        let below = match parts(self, reference) {
-            Some((parts, _)) => parts.iter().collect(),
-            None if self.is_root(reference) => PathBuf::new(),
-            None => return None,
-        };
-        let real = self.canonical.join(below).canonicalize().ok()?;
-        real.starts_with(&self.canonical).then_some(real)
-    }
-
-    fn is_root(&self, reference: &str) -> bool {
-        let reference = drive_spelling(reference);
-        let path = Path::new(reference.as_ref());
-        if path.has_root() {
-            return self
-                .spellings
-                .iter()
-                .any(|root| below(path, root).is_some_and(|rest| rest.is_empty()));
-        }
-        !reference.is_empty() && path.components().all(|part| part == Component::CurDir)
+    /// How a path may name the folder.
+    pub(crate) fn spellings(&self) -> Vec<&str> {
+        self.spellings
+            .iter()
+            .filter_map(|path| path.to_str())
+            .collect()
     }
 }
 
