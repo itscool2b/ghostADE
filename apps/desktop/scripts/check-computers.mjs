@@ -54,7 +54,7 @@ async function visit(browser, label, query, { look = "light", size = USUAL } = {
   // The chats, or Settings over them.
   await page
     .getByRole("complementary", { name: "Sidebar" })
-    .or(page.getByRole("tablist", { name: "Connections" }))
+    .or(page.getByRole("tablist", { name: "What reaches this computer" }))
     .waitFor();
   const what = (words) => `${label}: ${words}`;
   const row = (id) => page.locator(`[data-testid="computer-row"][data-computer="${id}"]`);
