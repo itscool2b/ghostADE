@@ -223,3 +223,32 @@ fn retention_releases_only_unshared_content_after_commit_and_scrubs_search() {
     );
     assert!(available(conn, &kept).unwrap());
 }
+
+#[test]
+fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
+    let db = TestDb::new();
+    let chat = db.chat("/gone");
+    let kept = db.chat("/kept");
+    let conn = db.conn();
+    for id in [&chat, &kept] {
+        for insert in [
+            "INSERT INTO chat_snoozes (chat_id,set_at) VALUES (?1,1)",
+            "INSERT INTO chat_groups (chat_id,group_id,created_at) VALUES (?1,'g',1)",
+            "INSERT INTO chat_issues (chat_id,source,key,title,url,created_at) VALUES (?1,'github','o/r#1','t','u',1)",
+            "INSERT INTO side_chats (chat_id,about_chat_id,created_at) VALUES (?1,?1,1)",
+        ] {
+            conn.execute(insert, [id]).unwrap();
+        }
+    }
+    conn.execute("UPDATE chats SET archived=1 WHERE id=?1", [&chat])
+        .unwrap();
+    assert!(manual(&db, &chat, 1));
+    assert!(super::super::marks::read(conn, &chat).unwrap().none());
+    let marks = super::super::marks::read(conn, &kept).unwrap();
+    assert!(
+        marks.snoozed.is_some()
+            && marks.group.is_some()
+            && marks.issue.is_some()
+            && marks.about.is_some()
+    );
+}

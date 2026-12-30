@@ -1047,6 +1047,9 @@ pub(crate) struct ChatActor {
     quiet_holds: std::collections::HashSet<String>,
     /// A start asked for while it was held back ([`Self::held`]), Start fresh if `true`.
     start_after_hold: Option<bool>,
+    /// What else this chat is: without a folder, a side chat, one of several.
+    #[allow(dead_code, reason = "read by the parts that give a chat a mark")]
+    marks: ghost_protocol::workspace::ChatMarks,
     /// What this chat last reported to the live-agent table, so it reports only changes.
     reported: Option<Reported>,
 }
@@ -1096,6 +1099,7 @@ impl ChatActor {
             replay_check,
             terminal_session,
             chat_account,
+            marks,
         } = load;
         let chat_account = chat_account.unwrap_or_default();
         // A limit whose reset has passed no longer stops the chat; one that applies still holds
@@ -1270,6 +1274,7 @@ impl ChatActor {
             start_after_hold: None,
             shared,
             chat,
+            marks,
         }
     }
 

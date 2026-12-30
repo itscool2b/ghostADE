@@ -247,6 +247,12 @@ lenient_enum! {
         Project = "project",
         /// Ghost, to carry on the turn a usage limit stopped, on another account.
         Continuation = "continuation",
+        /// Ghost, with what the project's own check said was wrong.
+        Check = "check",
+        /// Ghost, with what a pull request still needs.
+        PullRequest = "pull_request",
+        /// Ghost, at the time a schedule names.
+        Schedule = "schedule",
     }
     fallback = Person;
 }

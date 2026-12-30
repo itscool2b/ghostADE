@@ -166,6 +166,7 @@ pub(crate) struct OrganizedChat {
     pub(crate) archived: bool,
     pub(crate) auto_archived_at: Option<i64>,
     pub(crate) roles: ChatRoles,
+    pub(crate) marks: ghost_protocol::workspace::ChatMarks,
 }
 
 #[derive(Debug)]
@@ -422,7 +423,7 @@ fn snapshot(
     device: &str,
     filter: &WorkspaceFilter,
 ) -> rusqlite::Result<Organization> {
-    let mut statement = conn.prepare("SELECT id,name,color,default_agent,default_model,created_at,updated_at FROM projects WHERE deleted=0 ORDER BY sort_key,name,id")?;
+    let mut statement = conn.prepare("SELECT id,name,color,default_agent,default_model,created_at,updated_at,loose FROM projects WHERE deleted=0 ORDER BY sort_key,name,id")?;
     let mut projects = statement
         .query_map([], |row| {
             Ok(ProjectSummary {
@@ -437,6 +438,7 @@ fn snapshot(
                 created_at: row.get(5)?,
                 updated_at: row.get(6)?,
                 folders: Vec::new(),
+                loose: row.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -502,6 +504,7 @@ fn snapshot(
             archived,
             auto_archived_at,
             roles: chat_roles(&mut roles, &id)?,
+            marks: super::marks::read(conn, &id)?,
         });
     }
     Ok(Organization {

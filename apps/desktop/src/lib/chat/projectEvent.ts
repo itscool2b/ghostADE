@@ -38,6 +38,14 @@ export type SentPrompt =
   | { readonly kind: "continuation" }
   | { readonly kind: "person" };
 
+/** What a prompt Ghost sent is called where its own text does not say. */
+const GHOST_SENT: Partial<Record<PromptOrigin, string>> = {
+  project: "Software Factory",
+  check: "A check failed",
+  pull_request: "The pull request needs work",
+  schedule: "On schedule",
+};
+
 /**
  * What a sent prompt is. Its origin decides when its turn named one (from December 2026): only
  * what Ghost sent folds, so a message the person typed with the marker stays theirs. Without one
@@ -49,8 +57,8 @@ export function sentPrompt(text: string, origin: PromptOrigin | null | undefined
   const event = projectEvent(text);
   if (event) return { kind: "event", event };
   // Ghost's own without the marker: still not the person's words.
-  if (origin === "project")
-    return { kind: "event", event: { title: "Software Factory", body: text } };
+  const title = origin ? GHOST_SENT[origin] : undefined;
+  if (title) return { kind: "event", event: { title, body: text } };
   return { kind: "person" };
 }
 
@@ -63,7 +71,7 @@ export function queuedWords(
   origin: PromptOrigin | null | undefined,
 ): string | null {
   if (origin === "continuation") return "Carry on after the usage limit";
-  if (origin !== "project") return null;
+  if (origin !== "project") return (origin && GHOST_SENT[origin]) ?? null;
   const event = projectEvent(preview);
   return event ? `Software Factory: ${event.title}` : "Software Factory";
 }

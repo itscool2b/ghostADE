@@ -167,6 +167,10 @@ pub(crate) fn apply(
         "composer_drafts",
         "chat_roles",
         "worktree_setup_attempts",
+        "chat_groups",
+        "chat_issues",
+        "chat_snoozes",
+        "side_chats",
         "chat_continuations",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE chat_id=?1"), [chat])?;

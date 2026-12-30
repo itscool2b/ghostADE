@@ -41,6 +41,7 @@ pub(crate) mod folder_resolution;
 pub(crate) mod history;
 pub(crate) mod image_refs;
 pub(crate) mod line_edits;
+pub(crate) mod marks;
 pub(crate) mod memory;
 pub(crate) mod memory_notes;
 pub(crate) mod merge;
@@ -1100,6 +1101,8 @@ pub struct ChatLoad {
     pub terminal_session: Option<TerminalSessionRecord>,
     /// The account this chat chose and the usage limit that stopped it: this device's own.
     pub chat_account: Option<ChatAccountRecord>,
+    /// What else this chat is: without a folder, a side chat, one of several.
+    pub marks: ghost_protocol::workspace::ChatMarks,
 }
 
 /// The account a chat continued on after a usage limit, and the limit that stopped it while it

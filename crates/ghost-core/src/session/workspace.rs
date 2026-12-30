@@ -623,6 +623,7 @@ impl SessionManager {
                     archived: record.archived,
                     auto_archived_at: record.auto_archived_at,
                     roles: record.roles,
+                    marks: record.marks,
                 }
             })
             .collect();

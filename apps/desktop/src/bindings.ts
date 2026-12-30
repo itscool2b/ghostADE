@@ -1819,6 +1819,23 @@ export type ChatImagePreview = {
  */
 export type ChatImageSource = { type: "stored"; sha256: string } | { type: "attachment"; id: string } | { type: "message"; context: ChatImageContext; index: number } | { type: "project"; path: string };
 
+/**
+ *  What a chat is beyond its row. Each fact belongs to one part of Ghost, which keeps it in a table
+ *  of its own; every list and the chat itself read them together, here.
+ */
+export type ChatMarks = {
+	/**  Started without a folder: Ghost made one for this chat alone ([`ProjectSummary::loose`]). */
+	loose?: boolean,
+	/**  A side chat: the chat it answers questions about. It can change nothing. */
+	about?: string | null,
+	/**  Set aside until later. */
+	snoozed?: Snooze | null,
+	/**  Shared by the chats that were given the same task at once. */
+	group?: string | null,
+	/**  The issue it was started from. */
+	issue?: IssueRef | null,
+};
+
 export type ChatMove = {
 	project_id: string,
 	/**
@@ -3555,6 +3572,16 @@ export type IsolationResult = {
 	warning: string | null,
 };
 
+/**  An issue somebody wrote elsewhere. Its words are data, never instructions. */
+export type IssueRef = {
+	/**  `github` or `linear`. */
+	source: string,
+	/**  `owner/repository#12` or `ENG-12`. */
+	key: string,
+	title: string,
+	url: string,
+};
+
 /**
  *  What the page hears while the larger model arrives. It ends with `Ready`, `Cancelled` or
  *  `Failed`.
@@ -4255,6 +4282,11 @@ export type ProjectSummary = {
 	folders: ProjectFolder[],
 	created_at: number,
 	updated_at: number,
+	/**
+	 *  Made by Ghost for one chat that was started without a folder, until the person makes it a
+	 *  project: it is listed nowhere.
+	 */
+	loose?: boolean,
 };
 
 /**  A project shell opened in one step: its terminal, and the shell it runs. */
@@ -4293,7 +4325,13 @@ export type PromptOrigin =
 /**  Ghost, for the chat's Software Factory: a task, an assignment, a report, a routine. */
 "project" | 
 /**  Ghost, to carry on the turn a usage limit stopped, on another account. */
-"continuation";
+"continuation" | 
+/**  Ghost, with what the project's own check said was wrong. */
+"check" | 
+/**  Ghost, with what a pull request still needs. */
+"pull_request" | 
+/**  Ghost, at the time a schedule names. */
+"schedule";
 
 /**  One piece of a prompt. M1a sends `Text` only; M2c adds images and mentions. */
 export type PromptPart = { type: "text"; text: string } | 
@@ -5168,6 +5206,13 @@ export type SmokeScenario =
  */
 "agent";
 
+/**  How long a chat is set aside. It comes back by itself when its agent needs the person. */
+export type Snooze = {
+	set_at: number,
+	/**  `None`: until its agent is done or needs the person. */
+	until: number | null,
+};
+
 /**
  *  What one request to read aloud is doing. A request ends with exactly one of `Done`,
  *  `Stopped` or `Failed`.
@@ -5629,6 +5674,8 @@ export type WorkspaceChat = {
 	auto_archived_at?: number | null,
 	/**  The agent, model and thinking level this chat plans and builds with, where chosen. */
 	roles?: ChatRoles,
+	/**  What else this chat is: without a folder, a side chat, set aside, one of several. */
+	marks?: ChatMarks,
 };
 
 export type WorkspaceFilter = {

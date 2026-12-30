@@ -225,6 +225,7 @@ pub(crate) fn load_chat(
         .optional()?
         .and_then(|value| serde_json::from_str(&value).ok());
     Ok(Some(ChatLoad {
+        marks: super::marks::read(conn, chat_id)?,
         terminal_session,
         chat_account,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,
