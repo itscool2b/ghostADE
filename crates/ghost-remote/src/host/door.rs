@@ -215,7 +215,7 @@ fn connect(
     let Some(hash) = command::proven(&registry, bot, token) else {
         return Err(refused(bots::REMOVED));
     };
-    let own = registry.here_only(bot);
+    let own = registry.program_link(bot);
     // A tool goes through answer_call, where a refused call is logged too. Typed commands
     // can complete locally, so they still check here.
     if (!calling || own)

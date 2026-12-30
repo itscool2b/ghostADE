@@ -28,6 +28,9 @@ const site = "https://onghost.dev";
 const sitemapPaths = [
   "",
   "features",
+  "bots",
+  "compare",
+  "from/conductor",
   "download",
   "changelog",
   "privacy",
@@ -670,7 +673,12 @@ test("every picture of the app is in the build, dot for dot as the app draws it"
     .map((entry) =>
       relative(fileURLToPath(folder), join(entry.parentPath, entry.name)).replaceAll("\\", "/"),
     );
-  assert.deepEqual(files.sort(), [...wanted.keys()].sort());
+  const bot = "link-a-bot.png";
+  assert.deepEqual(files.sort(), [...wanted.keys(), bot].sort());
+  const { width, height } = pixels(await readFile(new URL(bot, folder)));
+  assert.deepEqual([width, height], [880, 1118]);
+  assert.ok((await pageHtml("bots")).includes("/product/link-a-bot.png"));
+
   for (const [file, size] of wanted)
     assert.deepEqual(webpSize(await readFile(new URL(file, folder))), size, file);
   // The film tells its story with every one of its parts, and each chapter ends on its still.
@@ -1247,3 +1255,23 @@ function jpegSize(bytes) {
   }
   throw new Error("no frame header");
 }
+
+test("the assistant guide and discovery text link every named assistant and guide", async () => {
+  const text = await readFile(new URL("llms.txt", root), "utf8");
+  const html = await pageHtml("bots");
+  for (const name of [
+    "Grok Bot",
+    "Muse",
+    "Instinct",
+    "Hermes",
+    "OpenClaw",
+    "Poke",
+    "Dots",
+    "Claude",
+  ]) {
+    assert.ok(html.includes(name) && text.includes(name), name);
+  }
+  for (const path of ["/bots", "/compare", "/from/conductor", "/skill.md"]) {
+    assert.ok(text.includes(site + path), path);
+  }
+});

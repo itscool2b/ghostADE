@@ -22,7 +22,7 @@ impl Bot {
 
     /// Whether it is good on this computer only.
     pub fn here_only(&self) -> bool {
-        self.kind == COMMAND || self.extension().is_some()
+        self.local_helper || self.kind == COMMAND || self.extension().is_some()
     }
 }
 

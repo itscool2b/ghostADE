@@ -15,6 +15,7 @@ const product: Directory = {
     ["Switch agents", "/#agents", "flow"],
     ["Software Factory", "/#factory", "fork"],
     ["Remote access", "/#remote", "phone"],
+    ["Link a bot", "/bots", "flow"],
   ],
 };
 const workspace: Directory = {
@@ -25,6 +26,7 @@ const workspace: Directory = {
     ["Project memory", "/#memory"],
     ["Terminal", "/#terminal"],
     ["Preferences", "/#preferences"],
+    ["From Conductor", "/from/conductor"],
   ],
 };
 const development: Directory = {
@@ -50,6 +52,7 @@ const resources: Directory = {
   heading: "Resources",
   links: [
     ["Product tour", "/#tour"],
+    ["Compare apps", "/compare"],
     ["Changelog", "/#changelog"],
     ["FAQ", "/#faq"],
     ["GitHub", REPOSITORY],

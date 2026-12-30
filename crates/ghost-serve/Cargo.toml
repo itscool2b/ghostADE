@@ -1,0 +1,28 @@
+[package]
+name = "ghost-serve"
+description = "Ghost on a Linux server without a desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ghost-host.workspace = true
+ghost-core.workspace = true
+ghost-protocol.workspace = true
+ghost-remote.workspace = true
+qrcodegen = "1.8.0"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.5", features = ["process","fs"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+# Ghost ADE
+
+> Ghost runs coding agents on the user's computer with their existing sign-ins. The user controls access to projects, approvals and publishing.
+
+## Start
+- [Download Ghost](https://onghost.dev/download). Install it, connect an agent and start a chat with or without a project folder.
+- [Features](https://onghost.dev/features). Explore chats, repository worktrees, project checks, agent handoffs, remote access and automation.
+- [Link a bot](https://onghost.dev/bots). In Settings, open Remote access and Bots. Choose Grok Bot, Muse, Instinct, Hermes, OpenClaw, Poke, Dots, Claude or another MCP client. Follow the card and approve only the access you intend to give.
+- [Bot skill](https://onghost.dev/skill.md). Tools, permissions and recipes for a connected assistant.
+- [Compare coding apps](https://onghost.dev/compare). Workflows in Ghost, T3 Code, Orca, Synara and Paseo.
+- [From Conductor](https://onghost.dev/from/conductor). Open a local project and bring in agent history.
+- [Source code](https://github.com/itscool2b/ghostADE). Development and release instructions.

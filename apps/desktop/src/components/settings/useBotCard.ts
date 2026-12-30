@@ -602,7 +602,9 @@ export function useBotCard({
   /** The link of a bot on this computer, made with the press that asks for its command. */
   const linkHere = async (): Promise<HereAt> => {
     if (made?.way === "here") return made.at;
-    await turnOn();
+    // A local link neither needs nor enables Remote access. Retire any unused address the
+    // card opened before its owner chose this computer.
+    if (turnedOn.current && nothing && !seen.current) await end();
     const { bot, program, file } = await api.linkBotHere(kind, coherent(rights), replaces);
     const at = { program, file };
     setMine(true);

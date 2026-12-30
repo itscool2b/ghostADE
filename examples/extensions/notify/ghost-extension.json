@@ -1,0 +1,17 @@
+{
+  "id": "notify",
+  "name": "Notify",
+  "version": "1.0.0",
+  "author": "Ghost",
+  "ghost": ">=0.32",
+  "description": "Send a completion notice without including chat content.",
+  "rights": {},
+  "events": [
+    {
+      "on": "chat_finished",
+      "run": ["node", "notify.mjs"],
+      "output": "log",
+      "seconds": 15
+    }
+  ]
+}

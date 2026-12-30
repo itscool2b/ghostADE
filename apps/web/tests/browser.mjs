@@ -1156,6 +1156,23 @@ async function pages({ open, base, name }) {
       await audit(page, `${what} in ${scheme}`);
     }
   };
+  for (const path of ["bots", "compare", "from/conductor"]) {
+    await page.goto(`${base}/${path}`);
+    await page.locator("main h1").waitFor();
+    await holds(`guide ${path}`);
+    for (const [width, height] of [
+      [844, 390],
+      [1366, 620],
+      [3840, 2160],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await settled(page);
+      assert.ok(await sideways(page), `${path} at ${width}`);
+      if (width === 1366 && name === "chromium")
+        await page.screenshot({ path: join(artifacts, `guide-${path.replace("/", "-")}.png`) });
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
+  }
   // The changelog page is built from CHANGELOG.md: by month, newest first, every change with
   // a link to its pull request, and it holds at the narrowest width.
   await page.goto(base);
@@ -2012,6 +2029,11 @@ async function scriptless({ open, base }) {
     javaScriptEnabled: false,
     colorScheme: "dark",
   });
+  for (const path of ["bots", "compare", "from/conductor"]) {
+    await page.goto(`${base}/${path}`);
+    assert.ok(await page.locator("main h1").isVisible());
+    assert.ok(await sideways(page));
+  }
   await page.goto(base);
   await homeAppearance(page, DARK);
   await page.emulateMedia({ colorScheme: "light" });
