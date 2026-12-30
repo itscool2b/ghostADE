@@ -15,6 +15,9 @@ import { focusPickerChoice } from "./PickerChoices";
  * and a chat that opened drew them all, every model and every agent, for nobody to see. Nothing in
  * one may wait for being drawn to begin its work.
  *
+ * Its button is a pill of words, or with `round` a circle with one glyph in the middle of it, like
+ * the icon buttons beside it.
+ *
  * It opens itself, in the click, and is whole and in its place in its first frame: the browser says
  * that it opened one only a frame later, and what was put right then was seen to jump. Whoever opens
  * one without its button uses `openPopover`.
@@ -24,6 +27,7 @@ export function Popover({
   trigger,
   children,
   className = "",
+  round = false,
   shortcut,
   triggerLabel,
   tip,
@@ -34,6 +38,8 @@ export function Popover({
   readonly trigger: ReactNode;
   readonly children: ReactNode;
   readonly className?: string;
+  /** `trigger` is one glyph, and its button is round. A count may lie over it. */
+  readonly round?: boolean;
   readonly shortcut?: string;
   /** The pill's name; `null` lets its own words name it, so what it shows is what it is called. */
   readonly triggerLabel?: string | null;
@@ -153,6 +159,7 @@ export function Popover({
     <details
       ref={root}
       className={`chat-popover ${className}`}
+      data-round={round ? "" : undefined}
       // Closed, or opened by someone else.
       onToggle={(event) => isNow(event.currentTarget)}
     >

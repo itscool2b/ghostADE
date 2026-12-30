@@ -567,6 +567,7 @@ export function AddMenu({
       label="Add to message"
       tour="attachments"
       className="chat-add-popover"
+      round
       tip={
         variables ? "Add files, images, a drawing or a secret" : "Add files, images or a drawing"
       }

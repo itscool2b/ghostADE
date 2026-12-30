@@ -1737,14 +1737,6 @@ details.setup-install-review[open] > summary::before {
 
 /* ---------- Notifications (Notifications.tsx) ---------- */
 
-/* The bell: an icon button like Settings beside it. */
-.chat-popover.chat-inbox > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  color: var(--g-fg-3);
-}
-
 .chat-inbox-bell {
   position: relative;
   display: inline-flex;
@@ -2438,15 +2430,6 @@ details.setup-install-review[open] > summary::before {
   color: var(--g-fg-1);
 }
 
-/* The menu trigger matches the round ghost icon button beside it. */
-.chat-popover.chat-header-menu > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  border-radius: var(--g-radius-pill);
-  color: var(--g-fg-3);
-}
-
 .chat-header-menu > summary[data-tip]::after {
   top: calc(100% + 6px);
   right: 0;
@@ -2574,7 +2557,6 @@ details.setup-install-review[open] > summary::before {
   align-items: center;
   gap: var(--g-space-6);
   height: var(--g-control);
-  padding: 0 var(--g-space-12);
   border-radius: var(--g-radius-pill);
   color: var(--g-fg-2);
   list-style: none;
@@ -2585,6 +2567,21 @@ details.setup-install-review[open] > summary::before {
     background-color var(--g-dur-micro) var(--g-ease),
     box-shadow var(--g-dur-micro) var(--g-ease),
     color var(--g-dur-micro) var(--g-ease);
+}
+
+/* A pill of words has room at its ends. */
+.chat-popover:where(:not([data-round])) > summary {
+  padding: 0 var(--g-space-12);
+}
+
+/*
+ * A round one has none: its glyph stands in the middle of it, and the same room would push it out to
+ * one side. It looks like the round icon buttons beside it.
+ */
+.chat-popover:where([data-round]) > summary {
+  justify-content: center;
+  width: var(--g-control);
+  color: var(--g-fg-3);
 }
 
 .chat-popover > summary::-webkit-details-marker {

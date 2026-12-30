@@ -363,6 +363,7 @@ export const TerminalPanel = steady(function TerminalPanel({
             label="New terminal with"
             tip="Choose a shell"
             className="terminal-panel-shells"
+            round
             trigger={<ChevronDown size={16} />}
           >
             {panel.shells.map((shell) => (

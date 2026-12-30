@@ -4419,42 +4419,11 @@ ul.chat-user-memory-changed {
 
 /*
  * "+" (owner, 23 November 2026: a simpler message box): files, images and the canvas in one menu,
- * where a paperclip and a pen sat side by side. Bare at rest like its neighbours; open, it holds
- * the pressed step and its plus turns to a cross.
+ * where a paperclip and a pen sat side by side. A round button like every other; open, its plus
+ * turns to a cross.
  */
-.chat-add-popover > summary {
-  display: grid;
-  place-items: center;
-  width: var(--g-control);
-  height: var(--g-control);
-  border-radius: var(--g-radius-pill);
-  background-color: transparent;
-  color: var(--g-fg-3);
-  cursor: pointer;
-  list-style: none;
-  transition:
-    background-color var(--g-dur-micro) var(--g-ease),
-    color var(--g-dur-micro) var(--g-ease);
-}
-
-.chat-add-popover > summary::-webkit-details-marker {
-  display: none;
-}
-
 .chat-add-popover > summary > svg {
   transition: transform var(--g-dur-fast) var(--g-ease);
-}
-
-@media (hover: hover) {
-  .chat-add-popover > summary:hover {
-    background-color: var(--g-glass-control);
-    color: var(--g-fg-1);
-  }
-}
-
-.chat-add-popover[open]:not([data-closing]) > summary {
-  background-color: var(--g-glass-control-hover);
-  color: var(--g-fg-1);
 }
 
 .chat-add-popover[open]:not([data-closing]) > summary > svg {

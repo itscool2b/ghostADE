@@ -81,8 +81,9 @@ export const CHECKS = [
       }),
     ),
   ),
-  // What every surface paints: the engines go by the same sheet, so one of them reads it.
-  ...parts("look", 3, { engines: ["chromium"] }),
+  // What every surface paints, in Chromium: the engines go by the same sheet. Where the glyph of a
+  // round button stands, in both.
+  ...parts("look", 3),
   check("accounts"),
   check("agent-installations"),
   check("agent-updates"),

@@ -450,14 +450,6 @@
 }
 
 /* The menu opens down from its round trigger, as the chat's menu does. */
-.chat-popover.browser-menu > summary {
-  justify-content: center;
-  width: 28px;
-  padding: 0;
-  border-radius: var(--g-radius-pill);
-  color: var(--g-fg-3);
-}
-
 .browser-menu > summary[data-tip]::after {
   top: calc(100% + 6px);
   right: 0;

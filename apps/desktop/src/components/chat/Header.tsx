@@ -439,6 +439,7 @@ function ChatHeader({
           label="Chat details and controls"
           tip="More"
           className="chat-header-menu"
+          round
           trigger={<Ellipsis size={16} data-tour="chat-more" />}
         >
           <div className="chat-session-info">
