@@ -1063,6 +1063,7 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
     }
 }
 
+mod phone;
 mod work;
 
 impl Backend for AppBackend {
@@ -1111,6 +1112,16 @@ impl Backend for AppBackend {
             .map_err(|_| BackendError::new("unavailable", "Ghost could not open the folder."))?;
         }
         Ok(())
+    }
+
+    fn phone_work(
+        &self,
+        choice: ghost_remote::wire::PhoneAction,
+    ) -> BoxFuture<'_, Result<ghost_remote::wire::PhoneReply, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            phone::work(&sessions, choice).await
+        })
     }
 
     fn set_speed<'a>(

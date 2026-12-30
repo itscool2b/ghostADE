@@ -307,6 +307,9 @@ pub enum Op {
         chat_id: String,
         model: String,
     },
+    PhoneWork {
+        choice: PhoneAction,
+    },
     SetSpeed {
         chat_id: String,
         speed: String,
@@ -620,7 +623,11 @@ pub const APP_FEATURES: &[&str] = &[
     MESSAGE_IDS,
     BOT_ASKS,
     SPEED,
+    PHONE_WORK,
 ];
+
+/// Work a paired iPhone can see and act on.
+pub const PHONE_WORK: &str = "phone_work_v1";
 
 /// The longest search, in characters, and the most hits one returns.
 pub const MAX_QUERY: usize = 200;
@@ -658,6 +665,7 @@ impl Op {
     pub fn feature(&self) -> Option<&'static str> {
         match self {
             Self::SetSpeed { .. } => Some(SPEED),
+            Self::PhoneWork { .. } => Some(PHONE_WORK),
             Self::Options { .. }
             | Self::SetModel { .. }
             | Self::SetThinking { .. }
@@ -736,12 +744,89 @@ pub struct BotAsked {
     pub renews: Option<String>,
 }
 
+/// Extra requests from a paired iPhone. No scope, path, shell command or schedule body is
+/// supplied by the phone. A change identifies the exact row the person was looking at.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PhoneAction {
+    Checks {
+        chat_id: String,
+    },
+    CheckOutput {
+        chat_id: String,
+        run_id: String,
+    },
+    SendCheck {
+        chat_id: String,
+        run_id: String,
+    },
+    Limit {
+        chat_id: String,
+        at: i64,
+        now: bool,
+    },
+    Steer {
+        chat_id: String,
+        turn_id: String,
+        text: String,
+    },
+    Schedules,
+    Schedule {
+        id: String,
+        updated_at: i64,
+        run: bool,
+    },
+}
+
+/// A status strip under a turn. Output, already masked on the host, is fetched separately.
+#[derive(Debug, Serialize)]
+pub struct PhoneCheck {
+    pub id: String,
+    pub turn_id: String,
+    pub state: ghost_protocol::checks::CheckState,
+    pub sent: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PhoneSchedule {
+    pub id: String,
+    pub name: String,
+    pub project_id: Option<String>,
+    pub enabled: bool,
+    pub access: &'static str,
+    pub next_at: Option<i64>,
+    pub last: Option<ghost_protocol::schedules::ScheduleRunState>,
+    pub updated_at: i64,
+}
+
+/// Like the request, an answer travels only on a paired session, never as a push.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PhoneReply {
+    Done {},
+    Checks {
+        checks: Vec<PhoneCheck>,
+        steer: bool,
+    },
+    Output {
+        output: String,
+    },
+    Steered(ghost_protocol::composer::SteeringAck),
+    Schedules {
+        schedules: Vec<PhoneSchedule>,
+    },
+    Started {
+        chat_id: String,
+    },
+}
+
 /// What an [`Op`] returns.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Data {
     None {},
     Paired(Paired),
+    Phone(Box<PhoneReply>),
     Overview(Box<Overview>),
     Attach(Box<ChatAttach>),
     History(Box<HistoryPage>),
@@ -1528,7 +1613,8 @@ mod tests {
                 "chat_accounts_v1",
                 "message_ids_v1",
                 "bot_asks_v1",
-                "speed_v1"
+                "speed_v1",
+                "phone_work_v1"
             ]
         );
         assert!(
@@ -1562,6 +1648,14 @@ mod tests {
             (
                 r#"{"id":1,"op":"set_speed","chat_id":"c","speed":"fast"}"#,
                 Some(SPEED),
+            ),
+            (
+                r#"{"id":1,"op":"phone_work","choice":{"action":"schedules"}}"#,
+                Some(PHONE_WORK),
+            ),
+            (
+                r#"{"id":1,"op":"phone_work","choice":{"action":"steer","chat_id":"c","turn_id":"t","text":"x"}}"#,
+                Some(PHONE_WORK),
             ),
             (r#"{"id":1,"op":"options","chat_id":"c"}"#, Some("pickers")),
             (
@@ -1773,7 +1867,7 @@ mod tests {
                 web_push: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1","phone_work_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),
@@ -1817,7 +1911,7 @@ mod tests {
         assert_eq!(paired(None), r#"{"device_id":"d1","device_key":"k1"}"#);
         assert_eq!(
             paired(Some(APP_FEATURES)),
-            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1"]}"#
+            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1","speed_v1","phone_work_v1"]}"#
         );
         assert_eq!(
             serde_json::to_string(&Data::Options(Choices {

@@ -589,6 +589,18 @@ pub trait Backend: Send + Sync + 'static {
             self.send_input(chat_id, text, attachments)
         }
     }
+    /// Extra controls are available only to the paired iPhone app.
+    fn phone_work(
+        &self,
+        _choice: crate::wire::PhoneAction,
+    ) -> BoxFuture<'_, Result<crate::wire::PhoneReply, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer has no phone controls.",
+            ))
+        })
+    }
     /// Sets a speed by its wire value, only from this agent's current list.
     fn set_speed<'a>(
         &'a self,
