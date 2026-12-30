@@ -39,6 +39,8 @@ pub(crate) enum Action {
     Archive,
     Delete,
     Manual,
+    /// The person takes back what they brought in ([`super::import`]).
+    TakeBack,
 }
 
 #[derive(Debug, Clone)]
@@ -54,9 +56,11 @@ pub(crate) fn due(conn: &Connection, now: i64, policy: Policy) -> rusqlite::Resu
     if archive.is_none() && delete.is_none() {
         return Ok(vec![]);
     }
+    // A chat that was brought in has old dates, and counts from the day it came.
     let mut query = conn.prepare(
-        "SELECT id, updated_at, archived FROM chats WHERE deleted=0 AND pinned=0
-         AND updated_at>0 AND ((archived=0 AND updated_at<=?1)
+        "SELECT id, updated_at, archived FROM chats LEFT JOIN chat_imports ON chat_id=id
+         WHERE deleted=0 AND pinned=0
+         AND updated_at>0 AND ((archived=0 AND updated_at<=?1 AND COALESCE(brought_at,0)<=?1)
            OR (archived=1 AND auto_archived_at>0 AND auto_archived_at<=?2 AND updated_at<=?2))
          ORDER BY updated_at,id",
     )?;
@@ -132,13 +136,15 @@ pub(crate) fn apply(
     };
     let eligible = match (candidate.action, policy) {
         (Action::Manual, None) => archived,
+        (Action::TakeBack, None) => super::import::is_untouched(conn, chat)?,
         (Action::Archive, Some(policy)) => {
+            let since = super::import::brought_at(conn, chat)?.unwrap_or(0);
             !archived
                 && candidate.updated_at > 0
                 && policy
                     .thresholds(now)
                     .0
-                    .is_some_and(|cutoff| candidate.updated_at <= cutoff)
+                    .is_some_and(|cutoff| candidate.updated_at.max(since) <= cutoff)
         }
         (Action::Delete, Some(policy)) => {
             archived
@@ -149,13 +155,15 @@ pub(crate) fn apply(
         }
         _ => false,
     };
-    if !eligible || !available(conn, chat)? || protected(conn, chat, archived)? {
+    let deleting = archived || candidate.action == Action::TakeBack;
+    if !eligible || !available(conn, chat)? || protected(conn, chat, deleting)? {
         return Ok(false);
     }
-    if !archived {
+    if !deleting {
         conn.execute("UPDATE chats SET archived=1, auto_archived_at=?2, updated_at=?2, device_id=?3 WHERE id=?1", params![chat,now,device])?;
         return Ok(true);
     }
+    super::import::forget(conn, device, chat, candidate.action)?;
     conn.execute(
         "INSERT OR IGNORE INTO pending_attachment_cleanup(sha256)
                   SELECT sha256 FROM composer_attachments WHERE chat_id=?1",

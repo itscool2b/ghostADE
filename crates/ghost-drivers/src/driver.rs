@@ -120,6 +120,9 @@ pub struct NativeStartOptions {
     /// Explicitly enable the native SDK's file checkpointing.
     #[serde(skip_serializing_if = "is_false")]
     pub file_checkpointing: bool,
+    /// Whoever starts the agent tells the person when `resume` cannot go on, and what is done.
+    #[serde(skip_serializing_if = "is_false")]
+    pub caller_tells: bool,
 }
 
 fn is_false(value: &bool) -> bool {

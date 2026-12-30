@@ -117,6 +117,10 @@ pub struct ChatMarks {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub issue: Option<IssueRef>,
+    /// Brought in from an agent's own records, and nobody went on with it yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[specta(optional)]
+    pub brought_in: bool,
 }
 
 impl ChatMarks {

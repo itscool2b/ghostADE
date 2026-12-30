@@ -168,6 +168,8 @@ pub enum ChatImportReason {
     Gone,
     /// The agent's file is damaged, or of a kind Ghost does not know.
     Unreadable,
+    /// Nobody said anything in it.
+    Empty,
     /// The agent's own command gave no answer.
     NoAnswer,
     /// Ghost could not save it.

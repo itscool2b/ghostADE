@@ -40,6 +40,7 @@ pub(crate) mod files;
 pub(crate) mod folder_resolution;
 pub(crate) mod history;
 pub(crate) mod image_refs;
+pub(crate) mod import;
 pub(crate) mod line_edits;
 pub(crate) mod marks;
 pub(crate) mod memory;
@@ -1103,6 +1104,9 @@ pub struct ChatLoad {
     pub chat_account: Option<ChatAccountRecord>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
+    /// The agent's session this chat was brought in from, until its agent goes on with it
+    /// ([`import::to_go_on`]).
+    pub brought: Option<String>,
 }
 
 /// The account a chat continued on after a usage limit, and the limit that stopped it while it
@@ -1316,6 +1320,7 @@ pub struct StoreClosed;
 
 #[cfg(test)]
 mod tests {
+    mod brought_in;
     mod passes;
 
     use std::path::Path;

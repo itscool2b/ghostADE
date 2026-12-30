@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+mod brought_in;
 mod controls;
 mod options;
 mod rewind;
@@ -621,6 +622,8 @@ struct Prepared {
     account: Option<crate::agent_accounts::AccountLaunch>,
     /// What the start was given of its project's variables.
     project_env: super::project_env::AppliedEnv,
+    /// For a chat that was brought in.
+    brought: Option<brought_in::Found>,
 }
 
 /// Which connection a start uses: a saved session resumes through the connection that made it; a
@@ -922,6 +925,8 @@ pub(crate) struct ChatActor {
     winding_down: watch::Sender<usize>,
     agent_session: Option<AgentSessionRow>,
     continuation: Option<crate::chatstore::conversation::PendingContinuation>,
+    /// The chat came from its agent's own records, and the agent has not gone on with it yet.
+    brought: Option<brought_in::BroughtIn>,
     remote_history: bool,
     autonomy: Autonomy,
     autonomy_state: AutonomyState,
@@ -1100,6 +1105,7 @@ impl ChatActor {
             terminal_session,
             chat_account,
             marks,
+            brought,
         } = load;
         let chat_account = chat_account.unwrap_or_default();
         // A limit whose reset has passed no longer stops the chat; one that applies still holds
@@ -1150,6 +1156,7 @@ impl ChatActor {
         ChatActor {
             remote_history,
             continuation,
+            brought: brought.map(brought_in::BroughtIn::new),
             batcher: FrameBatcher::new(chat_id.clone()).starting_at(next_seq),
             batched_bytes: 0,
             chat_id,
@@ -2121,6 +2128,7 @@ impl ChatActor {
             self.remote_history = load.remote_history;
             self.agent_session = load.agent_session;
             self.continuation = load.continuation;
+            self.brought = load.brought.map(brought_in::BroughtIn::new);
             self.terminal_session = load.terminal_session;
             self.replay_check = load.replay_check.filter(|_| !self.continuation.as_ref().is_some_and(|value| value.force_fresh || value.native_start.fork));
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
@@ -4227,6 +4235,10 @@ impl ChatActor {
                 .load(Ordering::Acquire)
                 .then(|| self.shared.game_bridge())
                 .flatten(),
+            self.brought
+                .as_ref()
+                .filter(|_| !fresh)
+                .map(brought_in::BroughtIn::session),
             progress,
             winding_down,
         ));
@@ -4414,7 +4426,7 @@ impl ChatActor {
     /// The prepared start, as the terminal's launch: the chat's session continues (a new session
     /// of an agent that takes an ID takes one now and is saved, so Chat continues it later), with
     /// the same account, Ghost's tools and project memory a driver would get.
-    fn spawn_terminal(&mut self, prepared: Prepared) {
+    fn spawn_terminal(&mut self, mut prepared: Prepared) {
         use ghost_drivers::terminal::{TerminalAgent, TerminalOptions, TerminalSession};
         let Some(reply) = self.terminal_request.take() else {
             return;
@@ -4477,6 +4489,8 @@ impl ChatActor {
         // conversation). Where the agent's own record can be looked for, it decides; otherwise
         // the turns this chat ran on the session do.
         let home = super::import::homes::terminal_home(agent, &prepared.launch, &prepared.env);
+        // Every agent's terminal takes up the session a chat was brought in from.
+        let brought = self.resume_brought(prepared.brought.take(), true);
         let ran_turns = |id: &str| {
             self.replay_check
                 .as_ref()
@@ -4484,7 +4498,9 @@ impl ChatActor {
         };
         // An agent that keeps its terminal's sessions apart from Chat's resumes the session its
         // terminal last used here, unless the agent's own record shows it gone.
-        let resume = if agent.shares_chat_sessions() {
+        let resume = if brought.is_some() {
+            brought.clone()
+        } else if agent.shares_chat_sessions() {
             self.agent_session
                 .as_ref()
                 .filter(|session| session.agent_id == spec.id)
@@ -4602,7 +4618,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             env: Some(&prepared.env.vars),
         };
         let made = ghost_drivers::terminal::build(agent, &base, &options);
-        if let TerminalSession::Named(native_id) = &session {
+        let own = match (&session, &brought) {
+            (TerminalSession::Named(id), _) => Some(id.clone()),
+            (_, Some(id)) => self.brought_to_terminal(agent, &spec, id),
+            _ => None,
+        };
+        if let Some(native_id) = own {
             let now = now_millis();
             let row = AgentSessionRow {
                 capabilities: None,
@@ -5008,7 +5029,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             .is_none()
     }
 
-    fn spawn_driver(&mut self, prepared: Prepared, fresh: bool) {
+    fn spawn_driver(&mut self, mut prepared: Prepared, fresh: bool) {
         self.mcp_pending = false;
         if !prepared.memory_mcp_available {
             self.push(GhostEvent::Notice{level:NoticeLevel::Info,message:"Project memory remains visible reference context. Optional memory tools were omitted because native MCP configuration needs review or uses Ghost's reserved server name.".into()},None);
@@ -5046,6 +5067,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             Some(source)
         } else if fresh {
             None
+        } else if let Some(session) = self.resume_brought(
+            prepared.brought.take(),
+            ghost_drivers::terminal::TerminalAgent::of(spec.agent)
+                .is_none_or(ghost_drivers::terminal::TerminalAgent::shares_chat_sessions),
+        ) {
+            native_start.caller_tells = true;
+            Some(session)
         } else {
             self.agent_session
                 .as_ref()
@@ -6655,12 +6683,12 @@ The person continues this conversation here, in your terminal. Reply only that y
         let detail = match status {
             DriverStatus::Spawning | DriverStatus::Initializing => format!("Starting {name}"),
             DriverStatus::Opening => {
-                if self
-                    .agent_session
-                    .as_ref()
-                    .is_some_and(|session| session.native_session_id.is_some())
-                    && !self.starting_fresh
-                {
+                let earlier = self.brought.is_some()
+                    || self
+                        .agent_session
+                        .as_ref()
+                        .is_some_and(|session| session.native_session_id.is_some());
+                if earlier && !self.starting_fresh {
                     "Resuming the earlier session".to_owned()
                 } else {
                     format!("Starting {name}")
@@ -6818,6 +6846,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 None,
             );
         }
+        self.brought_ready(&info.resumed);
         self.compare_replay(&info);
         match info.native_session_id.as_ref() {
             Some(native_id)
@@ -7551,6 +7580,13 @@ The person continues this conversation here, in your terminal. Reply only that y
                 tag,
             );
             self.hold_queue(HoldCause::Error);
+        }
+        if self.without_brought(error.kind) {
+            self.release_if_idle();
+            self.set_status(SessionStatus::Stopped, None);
+            let fresh = self.pending_start.take().unwrap_or(false);
+            let _ = self.start(fresh, false);
+            return;
         }
         let mut message = self.redact(&error.message);
         // A failed start's detail is usually the agent's stderr tail (5.3.2).
@@ -9113,6 +9149,7 @@ async fn prepare(
     chosen_account: Option<crate::agent_accounts::ChatAccount>,
     project_env: Option<Arc<crate::project_env::ProjectEnv>>,
     games: Option<Arc<dyn crate::game_service::GameBridge>>,
+    brought: Option<String>,
     progress: mpsc::UnboundedSender<String>,
     mut winding_down: watch::Receiver<usize>,
 ) -> Result<Prepared, StartFailure> {
@@ -9266,6 +9303,10 @@ async fn prepare(
         }
         _ => Vec::new(),
     };
+    let brought = match brought {
+        Some(session) => Some(brought_in::look(&context, session, &spec, &launch, &env).await?),
+        None => None,
+    };
     let folder_context = super::workspace_folders::resolve(
         context,
         super::workspace_folders::supported(Some(&*spec), &agent_host),
@@ -9290,6 +9331,7 @@ async fn prepare(
         folder_key,
         account,
         project_env: applied_env,
+        brought,
     })
 }
 

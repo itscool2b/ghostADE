@@ -282,7 +282,11 @@ pub(crate) fn execute(
                         |row| row.get(0),
                     )?;
                     let has_session: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE chat_id=?1)",
+                        concat!(
+                            "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.id=?1 AND NOT ",
+                            super::import::untouched!(),
+                            ")"
+                        ),
                         [&id],
                         |row| row.get(0),
                     )?;
