@@ -130,6 +130,7 @@ fn retention_keeps_running_queued_pending_and_unsent_work() {
         r#"{"text":"keep","attachments":[],"mentions":[]}"#,
         r#"{"text":"","attachments":["img"],"mentions":[]}"#,
         r#"{"text":"","attachments":[],"mentions":["path"]}"#,
+        r#"{"text":"","attachments":[],"mentions":[],"issues":[{"source":"github","key":"a/b#1"}]}"#,
     ] {
         conn.execute(
             "INSERT OR REPLACE INTO composer_drafts VALUES (?1,?2,1)",

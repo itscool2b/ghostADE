@@ -441,8 +441,16 @@ fn the_profiles_a_cleanup_removes_name_their_agent_accounts_for_their_tokens() {
         r#"{"version":1,"agents":{"claude":{"accounts":[{"id":"c","name":"Spare","added_at":3}]}}}"#,
     );
     write(&folder.join("profiles/broken/agent-accounts.json"), "{");
+    // The key for Linear is in secure storage under a name of its own.
+    write(
+        &folder.join("profiles/second/linear.json"),
+        r#"{"version":1,"key":"0123456789abcdef","workspace":"Acme","person":"Ana","address":"acme"}"#,
+    );
     let plan = plan(&Targets::data_folder(folder.clone()), &GitTool::from_path());
-    assert_eq!(agent_account_ids(&plan), ["a", "b", "c"]);
+    assert_eq!(
+        agent_account_ids(&plan),
+        ["a", "b", "c", "linear-0123456789abcdef"]
+    );
 }
 
 #[tokio::test]

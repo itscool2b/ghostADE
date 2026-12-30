@@ -299,6 +299,8 @@ pub fn agent_account_ids(plan: &Plan) -> Vec<String> {
             let mut ids = crate::agent_accounts::AgentAccountsStore::stored_ids(&entry.path());
             // The key of the profile's project variables is kept the same way.
             ids.extend(crate::project_env::ProjectEnv::stored_id(&entry.path()));
+            // So is the person's key for Linear.
+            ids.extend(crate::pulls::Pulls::stored_id(&entry.path()));
             ids
         })
         .collect();

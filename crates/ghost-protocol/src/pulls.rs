@@ -291,13 +291,6 @@ pub struct IssueText {
     pub cut: bool,
 }
 
-/// A pull request to start a chat on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct PullPick {
-    pub repository: String,
-    pub number: u32,
-}
-
 /// Where a chat on a pull request starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct PullStart {

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use ghost_protocol::Millis;
 use ghost_protocol::pulls::{
-    AskProblem, AskTrouble, AskedRepository, Asking, IssueRow, IssuesPage, LinearState, PullGroup,
-    PullRow, PullsPage, WorkChat,
+    AskProblem, AskTrouble, AskedRepository, Asking, IssueRow, IssuesPage, LinearState, PullRow,
+    PullsPage, WorkChat,
 };
 use ghost_protocol::workspace::IssueRef;
 
@@ -517,19 +517,11 @@ pub(crate) fn issues_page(
     }
 }
 
-/// How many pull requests wait for the person: what a menu or a bot asks for.
-pub(crate) fn waiting(page: &PullsPage) -> usize {
-    page.pulls
-        .iter()
-        .filter(|row| row.group == PullGroup::NeedsYou)
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pulls::facts::{Detail, Merge, Mine};
-    use ghost_protocol::pulls::{PullChecks, PullReason, PullReview};
+    use ghost_protocol::pulls::{PullChecks, PullGroup, PullReason, PullReview};
 
     const NOW: Millis = 1_800_000_000_000;
 
@@ -799,7 +791,8 @@ mod tests {
         );
         let found = page(&kept, &[project("p", &["me/tool"])], &[]);
         assert_eq!(numbers(&found), [5, 6, 4, 3, 1]);
-        assert_eq!(waiting(&found), 2);
+        let needs = |row: &&PullRow| row.group == PullGroup::NeedsYou;
+        assert_eq!(found.pulls.iter().filter(needs).count(), 2);
         assert_eq!(
             (found.repositories[0].open, found.repositories[0].listed),
             (3, 3)

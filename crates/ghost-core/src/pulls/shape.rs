@@ -138,11 +138,6 @@ pub(crate) fn branch_words(key: &str) -> Option<String> {
     linear_key(key).then(|| key.to_ascii_lowercase())
 }
 
-/// A name GitHub gave for a branch, when Ghost can pass it on to Git.
-pub(crate) fn branch(name: &str) -> bool {
-    crate::gitworkspaces::branch_name(name)
-}
-
 /// A commit's full id.
 pub(crate) fn commit(id: &str) -> bool {
     matches!(id.len(), 40 | 64) && id.bytes().all(|byte| byte.is_ascii_hexdigit())

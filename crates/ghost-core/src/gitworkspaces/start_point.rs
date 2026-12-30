@@ -253,14 +253,39 @@ impl GitWorkspaces {
     }
 
     /// Fetches `remote`'s `branch` into its remote-tracking reference, or reuses a recent outcome.
-    async fn fetch_branch(
+    pub(super) async fn fetch_branch(
         &self,
         git: &Git,
         source: &Inspection,
         remote: &str,
         branch: &str,
     ) -> Fetch {
-        let key = (source.common.clone(), remote.to_owned(), branch.to_owned());
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        self.fetch_once(git, source, remote, branch, &refspec).await
+    }
+
+    /// Fetches the commits of a pull request into the name Ghost keeps them under.
+    pub(super) async fn fetch_pull(
+        &self,
+        git: &Git,
+        source: &Inspection,
+        remote: &str,
+        number: u32,
+    ) -> Fetch {
+        let there = format!("refs/pull/{number}/head");
+        let refspec = format!("+{there}:{}", super::pull_chat::pull_reference(number));
+        self.fetch_once(git, source, remote, &there, &refspec).await
+    }
+
+    async fn fetch_once(
+        &self,
+        git: &Git,
+        source: &Inspection,
+        remote: &str,
+        what: &str,
+        refspec: &str,
+    ) -> Fetch {
+        let key = (source.common.clone(), remote.to_owned(), what.to_owned());
         {
             let fetched = self
                 .fetched
@@ -272,7 +297,7 @@ impl GitWorkspaces {
                 return outcome.clone();
             }
         }
-        let outcome = fetch(git, source, remote, branch).await;
+        let outcome = fetch(git, source, remote, refspec).await;
         let mut fetched = self
             .fetched
             .lock()
@@ -285,7 +310,7 @@ impl GitWorkspaces {
     }
 }
 
-async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fetch {
+async fn fetch(git: &Git, source: &Inspection, remote: &str, refspec: &str) -> Fetch {
     let root = &source.root;
     // Before Git reaches the remote, which runs any program the settings name.
     match repository_programs(git, root, REMOTE_PROGRAMS).await {
@@ -327,7 +352,7 @@ async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fe
         "--no-recurse-submodules",
         "--",
         remote,
-        &format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}"),
+        refspec,
     ]));
     for attempt in 0..2 {
         let output = git
@@ -362,7 +387,7 @@ async fn fetch(git: &Git, source: &Inspection, remote: &str, branch: &str) -> Fe
 }
 
 /// The repository's remotes, by name.
-async fn remotes(git: &Git, root: &std::path::Path) -> Result<Vec<String>> {
+pub(super) async fn remotes(git: &Git, root: &std::path::Path) -> Result<Vec<String>> {
     let output = git.output(root, args(&["remote"]), 64 * 1024).await?;
     if exit(&output) != Some(0) {
         return Err(invalid("Git could not list this repository's remotes."));

@@ -40,6 +40,7 @@ pub(crate) mod files;
 pub(crate) mod folder_resolution;
 pub(crate) mod history;
 pub(crate) mod image_refs;
+pub(crate) mod issues;
 pub(crate) mod line_edits;
 pub(crate) mod marks;
 pub(crate) mod memory;
@@ -167,6 +168,22 @@ impl ChatStore {
             answer,
         )
         .await
+    }
+
+    /// Marks a chat with the issue it was started from, unless it has one. Whether it does now.
+    pub(crate) async fn mark_issue(
+        &self,
+        chat_id: &str,
+        issue: ghost_protocol::workspace::IssueRef,
+    ) -> Result<bool, StoreError> {
+        let command = issues::Command {
+            chat_id: chat_id.into(),
+            issue,
+        };
+        let bytes = command.bytes();
+        let (reply, answer) = oneshot::channel();
+        self.write(bytes, Request::Issue { command, reply }, answer)
+            .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.

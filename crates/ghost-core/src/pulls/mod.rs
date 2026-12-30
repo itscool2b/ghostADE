@@ -35,9 +35,11 @@ pub(crate) mod places;
 pub(crate) mod quote;
 pub(crate) mod shape;
 mod sort;
-mod trouble;
+pub(crate) mod trouble;
 pub(crate) mod view;
 mod words;
+
+pub(crate) use words::line;
 
 use facts::{Detail, Listed, State};
 use github::Gh;
@@ -59,6 +61,8 @@ const SETTLED: Millis = 10 * 60 * 1000;
 const LEAVE: u32 = 500;
 /// How long what somebody read of an issue is what an agent is given of it.
 const READ: Duration = Duration::from_secs(5 * 60);
+/// How long an answer about one branch counts, while New chat is being filled in.
+const STANDS: Duration = Duration::from_secs(60);
 /// After so many repositories in a row without an answer in time, the round ends.
 const SLOW_IN_A_ROW: usize = 3;
 
@@ -86,6 +90,7 @@ struct Known {
     /// How many issues of Linear's the person wants listed.
     linear_most: u32,
     threads: HashMap<String, (Instant, Thread)>,
+    branches: HashMap<(String, u32), (Instant, PullBranch)>,
     rounds: u64,
 }
 
@@ -961,16 +966,104 @@ impl Pulls {
         Ok(thread)
     }
 
-    /// Where a pull request's branch is now.
+    /// Where a pull request's branch is now, as GitHub said within the last minute.
     pub(crate) async fn branch(
         &self,
         repository: &Repository,
         number: u32,
     ) -> Result<PullBranch, AskProblem> {
+        let name = (repository.key().to_owned(), number);
+        if let Some((at, pull)) = lock(&self.known).branches.get(&name)
+            && at.elapsed() < STANDS
+        {
+            return Ok(pull.clone());
+        }
         let reply = github::ask(self.gh.as_ref(), &github::branch(repository, number))
             .await
             .map_err(|trouble| trouble.github(Some(repository)))?;
-        PullBranch::read(&reply.data).ok_or_else(|| reply.trouble().github(Some(repository)))
+        let pull = PullBranch::read(&reply.data)
+            .ok_or_else(|| reply.trouble().github(Some(repository)))?;
+        let mut known = lock(&self.known);
+        known.branches.retain(|_, (at, _)| at.elapsed() < STANDS);
+        known.branches.insert(name, (Instant::now(), pull.clone()));
+        Ok(pull)
+    }
+
+    /// The same as the last round heard it, without asking.
+    pub(crate) async fn known_branch(
+        &self,
+        repository: &Repository,
+        number: u32,
+    ) -> Option<PullBranch> {
+        self.ready().await;
+        let known = lock(&self.known);
+        let listed = known
+            .kept
+            .pulls
+            .values()
+            .find(|listed| Repository::parse(&listed.name).as_ref() == Some(repository))
+            .and_then(|listed| listed.rows.iter().find(|pull| pull.number == number));
+        let pull = listed.or_else(|| {
+            known
+                .kept
+                .mine
+                .iter()
+                .find(|mine| {
+                    mine.pull.number == number
+                        && Repository::parse(&mine.repository).as_ref() == Some(repository)
+                })
+                .map(|mine| &mine.pull)
+        })?;
+        Some(PullBranch {
+            repository: repository.clone(),
+            number,
+            open: pull.state == State::Open,
+            branch: pull.branch.clone(),
+            base: pull.base.clone(),
+            home: pull.home.as_deref().and_then(Repository::parse),
+        })
+    }
+
+    /// Every name a repository answers to here: one that was renamed says its new name, while a
+    /// folder's settings still hold the old one.
+    pub(crate) fn names(&self, repository: &Repository) -> Vec<Repository> {
+        let known = lock(&self.known);
+        let mut names = vec![repository.clone()];
+        let lists = known
+            .kept
+            .pulls
+            .iter()
+            .map(|(key, listed)| (key, &listed.name))
+            .chain(
+                known
+                    .kept
+                    .issues
+                    .iter()
+                    .map(|(key, listed)| (key, &listed.name)),
+            );
+        for (key, name) in lists {
+            if let (Some(before), Some(now)) = (Repository::parse(key), Repository::parse(name))
+                && before != now
+                && (before == *repository || now == *repository)
+            {
+                for name in [before, now] {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+        }
+        names
+    }
+
+    /// Ends what is under way when the app or the profile closes.
+    pub(crate) fn close(&self) {
+        let mut known = lock(&self.known);
+        for tab in [PullsTab::Pulls, PullsTab::Issues] {
+            if let Some(round) = known.half(tab).round.take() {
+                round.stop.abort();
+            }
+        }
     }
 
     /// Looks for open issues that hold some words, or for the one a number or an address names.
@@ -1054,39 +1147,30 @@ impl Pulls {
     }
 }
 
-/// Where a pull request's branch is.
+/// Where a pull request's branch is. Its names are as GitHub gives them: they are checked where
+/// they are given to Git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PullBranch {
     pub(crate) repository: Repository,
     pub(crate) number: u32,
-    pub(crate) title: String,
     pub(crate) open: bool,
     pub(crate) branch: String,
     pub(crate) base: String,
-    pub(crate) head: String,
     /// The repository its branch is in, unless that is gone.
     pub(crate) home: Option<Repository>,
-    pub(crate) cross: bool,
 }
 
 impl PullBranch {
     fn read(data: &serde_json::Value) -> Option<Self> {
         let place = data.get("repository").filter(|value| value.is_object())?;
         let value = place.get("pullRequest").filter(|value| value.is_object())?;
-        let head = facts::text(value, "headRefOid");
         Some(Self {
             repository: facts::repository_name(place)?,
             number: facts::number(value, "number").filter(|number| *number > 0)?,
-            title: quote::title(facts::text(value, "title")),
             open: facts::text(value, "state") == "OPEN",
             branch: facts::text(value, "headRefName").into(),
             base: facts::text(value, "baseRefName").into(),
-            head: shape::commit(head).then(|| head.to_owned())?,
             home: value.get("headRepository").and_then(facts::repository_name),
-            cross: value
-                .get("isCrossRepository")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(true),
         })
     }
 }

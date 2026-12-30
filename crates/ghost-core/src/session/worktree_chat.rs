@@ -12,7 +12,7 @@ use super::closing::{Of, Unfinished, WorkKind};
 use super::workspace::{bounded, checked_folder, missing, usable};
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
-use crate::gitworkspaces::{NewChatPlan, NewChatRequest};
+use crate::gitworkspaces::{NewChatPlan, NewChatRequest, PullChatPlan, PullChatRequest, PullFrom};
 
 pub(super) struct Prepared {
     chat_id: String,
@@ -23,6 +23,21 @@ pub(super) struct Prepared {
     bring_changes: bool,
     setup: Option<WorktreeSetupInput>,
     expires: Instant,
+}
+
+/// What a new worktree chat begins with, beyond what its form says.
+pub(super) enum Begin {
+    Form,
+    /// The words of its branch's name, when the person gave neither a name nor a title.
+    Named(String),
+    /// A pull request, found in `repository` by any of its names.
+    Pull {
+        number: u32,
+        repository: Vec<crate::pulls::shape::Repository>,
+        /// Its own branch, when the chat may work on it.
+        branch: Option<String>,
+        base: String,
+    },
 }
 
 fn invalid(message: impl Into<String>) -> SessionError {
@@ -42,6 +57,14 @@ impl SessionManager {
     pub async fn worktree_chat_preview(
         &self,
         input: WorktreeChatInput,
+    ) -> Result<WorktreeChatPreview, SessionError> {
+        self.review_worktree_chat(input, Begin::Form).await
+    }
+
+    pub(super) async fn review_worktree_chat(
+        &self,
+        input: WorktreeChatInput,
+        begin: Begin,
     ) -> Result<WorktreeChatPreview, SessionError> {
         bounded(&input.agent_id, "Agent ID", 128)?;
         if self.deps().detector.agent(&input.agent_id).is_none() {
@@ -75,19 +98,52 @@ impl SessionManager {
             ));
         }
         let chat_id = crate::ids::new_id();
-        let outcome = self
-            .worktrees()?
-            .new_chat_preview(NewChatRequest {
-                chat_id: &chat_id,
-                folder: &source,
-                start_branch: present(&input.start_branch),
-                branch: present(&input.branch),
-                title,
-                bring_changes: input.bring_changes,
-                from_remote: input.from_remote,
-            })
-            .await
-            .map_err(|error| invalid(error.to_string()))?;
+        let outcome = match &begin {
+            Begin::Form | Begin::Named(_) => {
+                self.worktrees()?
+                    .new_chat_preview(NewChatRequest {
+                        chat_id: &chat_id,
+                        folder: &source,
+                        start_branch: present(&input.start_branch),
+                        branch: present(&input.branch),
+                        title: title.or(match &begin {
+                            Begin::Named(words) => Some(words),
+                            _ => None,
+                        }),
+                        bring_changes: input.bring_changes,
+                        from_remote: input.from_remote,
+                    })
+                    .await
+            }
+            Begin::Pull {
+                number,
+                repository,
+                branch,
+                base,
+            } => {
+                let reviewed = self
+                    .worktrees()?
+                    .pull_chat_preview(PullChatRequest {
+                        chat_id: &chat_id,
+                        folder: &source,
+                        number: *number,
+                        repository,
+                        from: match branch {
+                            Some(branch) => PullFrom::Branch(branch),
+                            None => PullFrom::Base(base),
+                        },
+                    })
+                    .await;
+                match reviewed {
+                    Ok(PullChatPlan::Worktree(plan)) => Ok(NewChatPlan::Worktree(plan)),
+                    Ok(PullChatPlan::Taken { branch, path }) => {
+                        return Err(self.taken(&branch, &path, &source).await);
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+        }
+        .map_err(|error| invalid(error.to_string()))?;
         let mut plan = match outcome {
             NewChatPlan::Direct(message) => {
                 return Ok(WorktreeChatPreview::NotGitRepository {

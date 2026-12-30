@@ -15,6 +15,10 @@ pub(crate) use records::unchanged_since_review;
 #[cfg(test)]
 mod new_chat_tests;
 mod publication;
+mod pull_chat;
+#[cfg(test)]
+mod pull_chat_tests;
+pub(crate) use pull_chat::{PullChatPlan, PullChatRequest, PullFrom, pull_reference, same_folder};
 mod pull_request;
 
 pub use branch_diff::{BranchChanges, BranchDiff, BranchFile};
@@ -43,11 +47,6 @@ use ghost_process::{EnvResolver, LeftoverRegistry};
 use ghost_protocol::git::GitWorkspace;
 
 pub type Result<T> = std::result::Result<T, GitError>;
-
-/// Whether a branch may be called this wherever Ghost passes a branch's name on to Git.
-pub(crate) fn branch_name(name: &str) -> bool {
-    publish::validate_branch(name).is_ok()
-}
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -82,6 +81,9 @@ pub struct GitWorkspaces {
     pushes: std::sync::Mutex<HashMap<String, commit::PreparedPush>>,
     /// Recent fetches of a new chat's starting branch, reused while a choice is reviewed again.
     fetched: std::sync::Mutex<start_point::FetchTable>,
+    /// What was here before of the branches that chats on pull requests were given, by worktree,
+    /// for when such a chat cannot be saved.
+    onto: std::sync::Mutex<Vec<(String, pull_chat::Onto)>>,
 }
 
 impl GitWorkspaces {
@@ -108,6 +110,7 @@ impl GitWorkspaces {
             commits: std::sync::Mutex::new(HashMap::new()),
             pushes: std::sync::Mutex::new(HashMap::new()),
             fetched: std::sync::Mutex::new(HashMap::new()),
+            onto: std::sync::Mutex::new(Vec::new()),
         })
     }
 
