@@ -23,6 +23,30 @@ export const GROUPS: Group[] = [
     title: "Choose who takes the next turn.",
     entries: [
       feature(
+        "fast-mode",
+        "Fast mode",
+        "sliders",
+        "Switch speed beside the model when the agent supports it. Check the cost before choosing a faster response.",
+      ),
+      feature(
+        "side-chat",
+        "Side chat",
+        "panel",
+        "Ask about the conversation with a model and thinking level of your choice. The side chat can read the context but cannot edit files.",
+      ),
+      feature(
+        "saved-prompts",
+        "Saved prompts",
+        "compose",
+        "Keep a prompt for one project or use it across chats. Fill in its blanks and read the message before you send it.",
+      ),
+      feature(
+        "added-agents",
+        "Other ACP agents",
+        "terminal",
+        "Add an agent that speaks the Agent Client Protocol. Choose whether Ghost may start it while you’re away.",
+      ),
+      feature(
         "sign-ins",
         "Your agents and subscriptions",
         "key",
@@ -112,6 +136,30 @@ export const GROUPS: Group[] = [
     title: "Work on separate branches.",
     entries: [
       feature(
+        "loose-chats",
+        "Chats without a project",
+        "folder",
+        "Start typing without choosing a folder. Ghost keeps the chat’s files together so you can move the work into a project later.",
+      ),
+      feature(
+        "chat-import",
+        "Import chats",
+        "open",
+        "Choose folders and conversations your agents already keep on this computer. Review what Ghost found before bringing it in.",
+      ),
+      feature(
+        "beside",
+        "Two chats side by side",
+        "panel",
+        "Open a second chat beside the first. Each keeps its own draft and agent.",
+      ),
+      feature(
+        "snooze",
+        "Set a chat aside",
+        "bell",
+        "Choose when to bring a chat back or return to it early from the sidebar.",
+      ),
+      feature(
         "open-project",
         "Open or clone",
         "folder",
@@ -193,6 +241,12 @@ export const GROUPS: Group[] = [
     label: "Automation",
     title: "Give several agents one goal.",
     entries: [
+      feature(
+        "chat-schedules",
+        "Scheduled chats",
+        "replay",
+        "Set a time for a chat to run a prompt. Review its next run or pause it in Automations.",
+      ),
       linked(
         "coordination",
         "fork",
@@ -348,6 +402,24 @@ export const GROUPS: Group[] = [
     label: "Testing and review",
     title: "Check the result.",
     entries: [
+      feature(
+        "project-checks",
+        "Project checks",
+        "check",
+        "Save commands you trust. Run them on request or after an agent changes files. Choose how many times to send a failure back.",
+      ),
+      feature(
+        "pulls",
+        "Pull requests and issues",
+        "changes",
+        "Read pull requests across projects or start a chat from an issue.",
+      ),
+      feature(
+        "until-green",
+        "Fix failing checks",
+        "replay",
+        "Ask Ghost to watch a pull request and let the agent try to fix failed checks on its branch.",
+      ),
       linked(
         "annotate",
         "pick",
@@ -407,6 +479,24 @@ export const GROUPS: Group[] = [
     label: "Remote access",
     title: "Answer from your phone.",
     entries: [
+      feature(
+        "bot-permissions",
+        "Bot permissions",
+        "shield",
+        "Limit each bot to selected projects, pause its access or see what it did. Approving agent requests and publishing work have separate controls.",
+      ),
+      feature(
+        "bot-steering",
+        "Steer from an assistant",
+        "compose",
+        "Ask a linked assistant to steer a running chat, queue a follow-up or stop the work.",
+      ),
+      feature(
+        "computers",
+        "Other computers",
+        "screen",
+        "Connect to another computer running Ghost and open a chat there from this window.",
+      ),
       feature(
         "connections",
         "Ghost account",
@@ -483,7 +573,7 @@ export const GROUPS: Group[] = [
         "assistants",
         "Linked assistants",
         "flow",
-        "Link Grok Bot, Muse, Hermes, OpenClaw or another MCP assistant. Choose its access level and revoke the link at any time.",
+        "Choose Grok Bot, Muse, Instinct, Hermes or OpenClaw. Copy the instructions on its card, then approve the link in Ghost.",
       ),
       feature(
         "local-assistants",
@@ -504,6 +594,12 @@ export const GROUPS: Group[] = [
     label: "Preferences",
     title: "Make Ghost your own.",
     entries: [
+      feature(
+        "disk-space",
+        "Disk space",
+        "gear",
+        "Measure chat storage, clear old agent logs and reclaim room left by deleted chats.",
+      ),
       feature(
         "setup",
         "First launch",
