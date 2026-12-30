@@ -249,10 +249,13 @@ export class RoomSignIn {
     const codes = (await this.#get<Codes>("codes")) ?? {};
     const card = Object.values(codes).some((until) => until !== null && until > now);
     let most: number = ASKS.account;
+    // What was asked while the card was open does not count against the link made through it.
+    let key = "account";
     if (code !== null) {
       const until = Object.hasOwn(codes, code) ? codes[code] : undefined;
       if (until === undefined || (until !== null && until <= now)) return "ended";
       most = until === null ? ASKS.link : ASKS.card;
+      key = `${until === null ? "link" : "card"} ${code}`;
       if (until === null) {
         // The address of a link that is made. It is asked for again only where its person can see
         // the link, and never over a card they have open for another bot.
@@ -267,12 +270,11 @@ export class RoomSignIn {
     }
     const window = this.#times.window;
     const counts = (await this.#get<Record<string, number[]>>("asks")) ?? {};
-    for (const [key, times] of Object.entries(counts)) {
+    for (const [each, times] of Object.entries(counts)) {
       const recent = times.filter((at) => now - at < window);
-      if (recent.length > 0) counts[key] = recent;
-      else delete counts[key];
+      if (recent.length > 0) counts[each] = recent;
+      else delete counts[each];
     }
-    const key = code ?? "account";
     if ((counts[key]?.length ?? 0) >= most) return "limited";
     const numbers = await this.#numbers(now);
     if (numbers.some(([number]) => number === asked.number)) return "number";

@@ -188,7 +188,7 @@ export class Computer {
     });
     this.socket.accept();
     this.does = await within(does, "the relay did not say what it does");
-    if (!quiet) this.declare();
+    if (!quiet) await this.say();
     return this;
   }
 
@@ -212,10 +212,10 @@ export class Computer {
   }
 
   /** The next thing it is told of one kind: `ask`, `gone`, `taken`, `used`, `ended`, `card`. */
-  async hears(kind) {
+  async hears(kind, is = () => true) {
     const deadline = Date.now() + 15_000;
     for (;;) {
-      const at = this.told.findIndex((one) => kind in one);
+      const at = this.told.findIndex((one) => kind in one && is(one[kind]));
       if (at >= 0) return this.told.splice(at, 1)[0][kind];
       const left = deadline - Date.now();
       assert.ok(left > 0, `the computer was not told "${kind}": ${JSON.stringify(this.told)}`);
@@ -259,18 +259,25 @@ export class Computer {
     );
   }
 
+  /** Says what is so now, and waits until the relay took it in: it answers frames in turn. */
+  async say() {
+    this.declare();
+    await this.refuse({ id: id(12), at: `c:${drawCode()}` });
+  }
+
   /** Opens a card and waits until the relay has its code. */
   async open(ms = 600_000) {
     this.card = { code: drawCode(), until: Date.now() + ms };
     this.declare();
-    const card = await this.hears("card");
-    assert.deepEqual(card, { code: this.card.code, ok: true });
-    return this.card.code;
+    const { code } = this.card;
+    const card = await this.hears("card", (one) => one.code === code);
+    assert.deepEqual(card, { code, ok: true });
+    return code;
   }
 
   close() {
     this.card = null;
-    this.declare();
+    return this.say();
   }
 
   /** The question on its screen. */
@@ -293,16 +300,20 @@ export class Computer {
     this.socket.send(
       `q${JSON.stringify({ answer: { ask: ask.id, at: ask.at, ok: true, bot, sealed: seal(ask.key, token, this.host, bot) } })}`,
     );
-    if (taken) assert.deepEqual(await this.hears("taken"), { ask: ask.id, ok: true });
+    if (taken)
+      assert.deepEqual(await this.hears("taken", (one) => one.ask === ask.id), {
+        ask: ask.id,
+        ok: true,
+      });
     return { bot, token };
   }
 
   async refuse(ask, why = undefined) {
-    this.asked = null;
+    if (this.asked === ask.id) this.asked = null;
     this.socket.send(
       `q${JSON.stringify({ answer: { ask: ask.id, at: ask.at, ok: false, ...(why ? { why } : {}) } })}`,
     );
-    return this.hears("taken");
+    return this.hears("taken", (one) => one.ask === ask.id);
   }
 
   /** The computer sleeps, or its lid is closed. */
@@ -572,19 +583,38 @@ export class Bot {
   }
 }
 
-/** The whole walk at a card's address: a computer, its card, a bot that signs in, and its link. */
-export async function linked(relay, computer, options = {}) {
+/** A computer with a card open, and a bot that was given its address and said who it is. */
+export async function atCard(relay, computer, options = {}) {
   const code = await computer.open();
   const bot = new Bot(relay, `${ORIGIN}/mcp/${dashed(code)}`, options);
   await bot.discover();
   await bot.register();
-  const browser = new Browser(relay);
-  const asked = await browser.press(await browser.open(bot.page()));
+  return { bot, code, browser: new Browser(relay) };
+}
+
+/** The page it opens, once it has asked: the page that waits, and the question in Ghost. */
+export async function askedBy(bot, browser, computer, over = {}) {
+  const page = await browser.press(await browser.open(bot.page(over)));
+  assert.equal(page.heading, "Open Ghost and approve", page.words);
   const ask = await computer.question();
-  assert.equal(asked.number, ask.number);
-  const link = await computer.approve(ask, options);
-  const { to } = await browser.listen(asked, "asked");
-  const got = await bot.exchange(bot.back(to).code);
+  assert.equal(page.number, ask.number);
+  return { page, ask };
+}
+
+/** Goes back to the bot once Ghost approved, and takes the bot's keys. */
+export async function finish(bot, browser, page) {
+  const now = await browser.listen(page, "asked");
+  assert.equal(now.stands, "approved", JSON.stringify(now));
+  const got = await bot.exchange(bot.back(now.to).code);
   assert.equal(got.status, 200, JSON.stringify(got));
-  return { bot, browser, code, link, ask };
+  return got;
+}
+
+/** The whole walk at a card's address: a bot that signed in, and its link. */
+export async function linked(relay, computer, options = {}) {
+  const { bot, code, browser } = await atCard(relay, computer, options);
+  const { page, ask } = await askedBy(bot, browser, computer);
+  const link = await computer.approve(ask, options);
+  await finish(bot, browser, page);
+  return { bot, browser, code, link, ask, page };
 }
