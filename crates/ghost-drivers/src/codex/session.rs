@@ -2,7 +2,8 @@
 use super::{options, requests, speed, translate, wire};
 use crate::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    LoggedCommand, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup, SteerResult,
+    LoggedCommand, PermissionOutcome, PromptSpeed, ReadyInfo, ResumeOutcome, SessionSetup,
+    SteerResult,
 };
 use crate::jsonrpc::{self, Incoming, RpcError, RpcOut};
 use futures::future::BoxFuture;
@@ -106,6 +107,8 @@ struct PlanReview {
     turn_id: String,
     usage: Option<TokenUsage>,
     edited: Option<String>,
+    /// How fast its turn may run: an approved plan is carried out at the same.
+    rule: PromptSpeed,
 }
 
 struct ActiveTurn {
@@ -115,6 +118,8 @@ struct ActiveTurn {
     interrupt: bool,
     usage: Option<TokenUsage>,
     model: String,
+    /// How fast it may run, as whoever sent it.
+    rule: PromptSpeed,
     /// The speed this turn was sent with, until Codex says the thread has it.
     asked_tier: Option<String>,
     /// The speed last passed on for it.
@@ -163,6 +168,11 @@ struct Session {
     speed: Option<String>,
     /// The speed Codex says the thread has (its answer to opening, `thread/settings/updated`).
     reported_tier: Option<String>,
+    /// The one it had before a turn named a tier, by the person's own Codex settings. It is what
+    /// the chat is set to while nothing was chosen in Ghost.
+    own_tier: Option<String>,
+    /// A turn named a tier.
+    moved_tier: bool,
     workflow: String,
     collaboration_modes: BTreeSet<String>,
     /// Its MCP servers states as it reported them starting (`mcpServer/startupStatus/updated`).
@@ -263,7 +273,7 @@ impl Session {
             options::Chosen {
                 effort: self.effort.as_deref(),
                 speed: self.speed.as_deref(),
-                reported_tier: self.reported_tier.as_deref(),
+                own_tier: self.own_tier.as_deref(),
             },
         );
         if self.collaboration_modes.contains("plan") && self.collaboration_modes.contains("default")
@@ -701,6 +711,7 @@ impl Session {
                         Some(ConfigValue::Choice { .. }) => None,
                         _ => open.reasoning_effort,
                     };
+                    self.own_tier.clone_from(&open.service_tier);
                     self.reported_tier = open.service_tier;
                     let (expected, _, sandbox) = options::policies(self.setup.autonomy);
                     if open.approval_policy != expected || open.sandbox["type"] != sandbox["type"] {
@@ -906,10 +917,11 @@ impl Session {
                     .get("serviceTier")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                if tier != self.reported_tier {
-                    self.reported_tier = tier;
+                if !self.moved_tier && tier != self.own_tier {
+                    self.own_tier.clone_from(&tier);
                     self.options();
                 }
+                self.reported_tier = tier;
                 self.turn_speed();
             }
             "turn/started" => {
@@ -1029,6 +1041,7 @@ impl Session {
                     turn_id: active.aura_id,
                     usage: active.usage,
                     edited: None,
+                    rule: active.rule,
                 });
                 self.translator.finish_turn();
                 self.refresh_limits();
@@ -1312,6 +1325,7 @@ impl Session {
                 },
                 vec![ghost_protocol::PromptPart::Text { text }],
                 review.request_id,
+                review.rule,
             );
         } else {
             self.outbox.push_back(DriverEvent::TurnEnded {
@@ -1421,9 +1435,9 @@ impl Session {
                     };
                 self.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":native_turn,"clientUserMessageId":message_id,"input":input}), Purpose::Steer { native_turn, reply });
             }
-            DriverCommand::Prompt { turn, parts } => {
+            DriverCommand::Prompt { turn, parts, speed } => {
                 let client_id = turn.turn_id.clone();
-                self.prompt(turn, parts, client_id);
+                self.prompt(turn, parts, client_id, speed);
             }
             DriverCommand::Interrupt => {
                 while let Some(command) = self.held.pop_front() {
@@ -1582,6 +1596,7 @@ impl Session {
         turn: crate::driver::TurnRef,
         parts: Vec<ghost_protocol::PromptPart>,
         client_id: String,
+        rule: PromptSpeed,
     ) {
         if self.active.is_some()
             || self.review.is_some()
@@ -1618,9 +1633,19 @@ impl Session {
         }) {
             params["effort"] = json!(effort);
         }
-        let tier = speed::for_turn(&self.models, &self.model, self.speed.as_deref());
+        let tier = speed::for_turn(
+            &self.models,
+            &self.model,
+            speed::Tiers {
+                chosen: self.speed.as_deref(),
+                own: self.own_tier.as_deref(),
+                moved: self.moved_tier,
+            },
+            &rule,
+        );
         if let Some(tier) = &tier {
             params["serviceTier"] = json!(tier);
+            self.moved_tier = true;
         }
         self.active = Some(ActiveTurn {
             proposal: None,
@@ -1629,6 +1654,7 @@ impl Session {
             interrupt: false,
             usage: None,
             model: self.model.clone(),
+            rule,
             asked_tier: tier,
             speed: None,
         });
@@ -1903,6 +1929,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         effort: None,
         speed,
         reported_tier: None,
+        own_tier: None,
+        moved_tier: false,
         workflow: "execute".into(),
         collaboration_modes: BTreeSet::new(),
         mcp_states: Vec::new(),

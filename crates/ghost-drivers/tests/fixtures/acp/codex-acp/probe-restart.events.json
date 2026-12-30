@@ -175,12 +175,13 @@
           "id": "fast-mode",
           "name": "Fast mode",
           "description": "1.5x speed, increased usage",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         },
         {
           "id": "aura.workflow",
@@ -394,12 +395,13 @@
           "id": "fast-mode",
           "name": "Fast mode",
           "description": "1.5x speed, increased usage",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         },
         {
           "id": "aura.workflow",

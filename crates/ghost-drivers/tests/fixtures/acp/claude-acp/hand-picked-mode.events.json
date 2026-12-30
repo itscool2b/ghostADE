@@ -122,12 +122,13 @@
           "id": "fast",
           "name": "Fast mode",
           "description": "Faster output on supported models",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Up to 2.5 times faster, paid from usage credits instead of your plan. Each switch reads the whole chat again."
         },
         {
           "id": "aura.access",
@@ -293,12 +294,13 @@
           "id": "fast",
           "name": "Fast mode",
           "description": "Faster output on supported models",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Up to 2.5 times faster, paid from usage credits instead of your plan. Each switch reads the whole chat again."
         },
         {
           "id": "aura.access",
@@ -513,12 +515,13 @@
           "id": "fast",
           "name": "Fast mode",
           "description": "Faster output on supported models",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Up to 2.5 times faster, paid from usage credits instead of your plan. Each switch reads the whole chat again."
         },
         {
           "id": "aura.access",
@@ -695,12 +698,13 @@
           "id": "fast",
           "name": "Fast mode",
           "description": "Faster output on supported models",
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Up to 2.5 times faster, paid from usage credits instead of your plan. Each switch reads the whole chat again."
         },
         {
           "id": "aura.access",

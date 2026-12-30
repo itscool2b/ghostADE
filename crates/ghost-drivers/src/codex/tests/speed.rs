@@ -1,7 +1,7 @@
 //! The speeds of a Codex model: offered, chosen, sent with every turn, taken back, and named only
 //! as Codex reports them.
 use super::*;
-use crate::driver::DriverError;
+use crate::driver::{DriverError, PermissionOutcome, PromptSpeed};
 use ghost_protocol::session::{ConfigCategory, ConfigKind, ConfigOption, ConfigValue};
 
 fn choice(value: &str) -> ConfigValue {
@@ -65,13 +65,19 @@ async fn set(h: &Harness, id: &str, value: ConfigValue) -> Result<(), DriverErro
     wait.await.unwrap()
 }
 
-/// Sends a prompt, starts its turn as `native` and returns what went out.
+/// Sends a prompt of the person's, starts its turn as `native` and returns what went out.
 async fn turn(h: &mut Harness, id: &str, native: &str) -> Value {
+    turn_at(h, id, native, PromptSpeed::Chosen).await
+}
+
+/// The same with a prompt that runs at `rule`.
+async fn turn_at(h: &mut Harness, id: &str, native: &str, rule: PromptSpeed) -> Value {
     h.tx.send(DriverCommand::Prompt {
         turn: TurnRef { turn_id: id.into() },
         parts: vec![PromptPart::Text {
             text: "hello".into(),
         }],
+        speed: rule,
     })
     .unwrap();
     let request = h.wire().await;
@@ -211,4 +217,111 @@ async fn an_unknown_speed_is_refused_and_changes_nothing() {
         "nothing was chosen"
     );
     h.stop().await;
+}
+
+/// Every turn of Ghost's names the ordinary speed, whatever the chat is set to, and the person's
+/// next names theirs again: a tier holds for the turns after it.
+#[tokio::test(start_paused = true)]
+async fn a_prompt_of_ghosts_names_the_ordinary_speed_and_the_choice_comes_back() {
+    let mut h = Harness::start().await;
+    opened(&mut h, Value::Null).await;
+    assert!(set(&h, "speed", choice("priority")).await.is_ok());
+    assert_eq!(shown(speeds(&mut h).await).0, "priority");
+    assert_eq!(turn(&mut h, "t1", "n1").await["serviceTier"], "priority");
+    settings(&h, json!("priority"));
+    assert_eq!(finish(&mut h, "n1").await, [Some("Fast".to_owned())]);
+
+    let sent = turn_at(&mut h, "t2", "n2", PromptSpeed::Ordinary).await;
+    assert_eq!(sent["serviceTier"], "default");
+    settings(&h, json!("default"));
+    assert_eq!(finish(&mut h, "n2").await, []);
+
+    // One that was chosen for a single prompt, and one Codex does not have.
+    let sent = turn_at(
+        &mut h,
+        "t3",
+        "n3",
+        PromptSpeed::Exactly(choice("ultrafast")),
+    )
+    .await;
+    assert_eq!(sent["serviceTier"], "ultrafast");
+    settings(&h, json!("ultrafast"));
+    assert_eq!(finish(&mut h, "n3").await, [Some("Ultrafast".to_owned())]);
+    let sent = turn_at(&mut h, "t4", "n4", PromptSpeed::Exactly(choice("warp"))).await;
+    assert_eq!(sent["serviceTier"], "default");
+    settings(&h, json!("default"));
+    assert_eq!(finish(&mut h, "n4").await, []);
+
+    assert_eq!(turn(&mut h, "t5", "n5").await["serviceTier"], "priority");
+    // What the chat is set to never moved.
+    assert!(set(&h, "effort", choice("medium")).await.is_ok());
+    assert_eq!(shown(speeds(&mut h).await).0, "priority");
+    h.stop().await;
+}
+
+/// The person's own Codex settings made the thread fast, and nobody chose anything in Ghost.
+#[tokio::test(start_paused = true)]
+async fn a_threads_own_speed_comes_back_after_a_prompt_of_ghosts() {
+    let mut h = Harness::start().await;
+    opened(&mut h, json!("priority")).await;
+    let sent = turn_at(&mut h, "t1", "n1", PromptSpeed::Ordinary).await;
+    assert_eq!(sent["serviceTier"], "default");
+    settings(&h, json!("default"));
+    assert_eq!(finish(&mut h, "n1").await, []);
+    assert!(set(&h, "effort", choice("medium")).await.is_ok());
+    assert_eq!(
+        shown(speeds(&mut h).await).0,
+        "priority",
+        "it is still the chat's"
+    );
+    assert_eq!(turn(&mut h, "t2", "n2").await["serviceTier"], "priority");
+    h.stop().await;
+
+    // A slower one of theirs costs less, so it stays for Ghost's own prompts too.
+    let mut h = Harness::start().await;
+    opened(&mut h, json!("flex")).await;
+    let sent = turn_at(&mut h, "t1", "n1", PromptSpeed::Ordinary).await;
+    assert_eq!(sent["serviceTier"], "flex");
+    h.stop().await;
+}
+
+/// An approved plan is carried out by a turn that Codex' driver starts itself.
+#[tokio::test(start_paused = true)]
+async fn an_approved_plan_runs_at_the_speed_of_its_prompt() {
+    for (rule, tier) in [
+        (PromptSpeed::Chosen, "priority"),
+        (PromptSpeed::Ordinary, "default"),
+        (PromptSpeed::Exactly(choice("ultrafast")), "ultrafast"),
+    ] {
+        let mut h = Harness::start().await;
+        opened(&mut h, Value::Null).await;
+        assert!(set(&h, "speed", choice("priority")).await.is_ok());
+        // `wire` answers the list of modes, so they are there once the first turn went out.
+        turn(&mut h, "t0", "n0").await;
+        finish(&mut h, "n0").await;
+        assert!(
+            set(&h, crate::controls::WORKFLOW, choice("plan"))
+                .await
+                .is_ok()
+        );
+        let sent = turn_at(&mut h, "t1", "n1", rule).await;
+        assert_eq!(sent["serviceTier"], tier);
+        h.send(json!({"method":"item/completed","params":{"threadId":"thread-1","turnId":"n1","item":{"id":"p","type":"plan","text":"# Plan"}}}));
+        h.send(json!({"method":"thread/status/changed","params":{"threadId":"thread-1","status":{"type":"idle"}}}));
+        h.send(json!({"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"n1","status":"completed"}}}));
+        let request = loop {
+            if let DriverEvent::Permission { request, .. } = h.event().await {
+                break request;
+            }
+        };
+        h.tx.send(DriverCommand::RespondPermission {
+            request_id: request.request_id,
+            outcome: PermissionOutcome::Selected("allow".into()),
+        })
+        .unwrap();
+        let next = h.wire().await;
+        assert_eq!(next["method"], "turn/start");
+        assert_eq!(next["params"]["serviceTier"], tier);
+        h.stop().await;
+    }
 }

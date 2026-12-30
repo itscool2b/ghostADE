@@ -3180,6 +3180,7 @@ impl ChatActor {
             .send(DriverCommand::Prompt {
                 turn: TurnRef { turn_id },
                 parts: prompt.parts,
+                speed: Default::default(),
             })
             .is_ok();
         if let Some(turn) = &mut self.turn {

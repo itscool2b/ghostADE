@@ -3,6 +3,7 @@
 //! ordinary speed is no tier of a list; it is asked for by the word "default".
 
 use super::wire::Model;
+use crate::driver::PromptSpeed;
 use ghost_protocol::session::{
     ConfigCategory, ConfigChoice, ConfigKind, ConfigOption, ConfigValue,
 };
@@ -13,6 +14,9 @@ pub(crate) const STANDARD: &str = "standard";
 
 /// What Codex calls the ordinary speed when it is asked for by name.
 const WIRE_STANDARD: &str = "default";
+
+/// The slower tier, which costs less. No model lists it; the person's own settings can name it.
+const WIRE_SLOWER: &str = "flex";
 
 /// What a faster speed costs, as Codex's own documentation says it.
 const NOTE: &str = "Faster answers can use more of your plan's allowance or credits.";
@@ -128,18 +132,53 @@ pub(crate) fn validate(models: &[Model], model: &str, value: &ConfigValue) -> bo
         })
 }
 
-/// What goes with a turn: the chosen tier by name, "default" for the ordinary speed. A tier holds
-/// for later turns, so a model without the chosen one is told the ordinary speed by name. Nothing
-/// chosen in Ghost sends nothing, and the thread keeps the tier it has.
-pub(crate) fn for_turn(models: &[Model], model: &str, chosen: Option<&str>) -> Option<String> {
-    let chosen = chosen?;
-    let model = models.iter().find(|entry| entry.model == model);
-    Some(
-        model
-            .and_then(|model| current(model, Some(chosen), None))
-            .unwrap_or(WIRE_STANDARD)
-            .to_owned(),
-    )
+/// Whether `tier` is faster than the ordinary speed, which is what costs more. One that no list
+/// places counts as faster.
+fn costs_more(models: &[Model], model: &str, tier: &str) -> bool {
+    tier != WIRE_SLOWER
+        && option(models, model, None, Some(tier)).is_none_or(|option| {
+            option
+                .faster_speed(&ConfigValue::Choice { value: tier.into() })
+                .is_some()
+        })
+}
+
+/// The speeds a thread knows of: the one chosen in Ghost, and the one it had of its own.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Tiers<'a> {
+    pub chosen: Option<&'a str>,
+    pub own: Option<&'a str>,
+    /// A turn already named a tier, so the thread no longer has its own.
+    pub moved: bool,
+}
+
+/// What goes with a turn: a tier by name, "default" for the ordinary speed. A tier holds for later
+/// turns, so once one was named every turn names its own. A prompt that runs as the chat is set
+/// sends nothing while nothing was chosen in Ghost and no turn named a tier: the thread keeps the
+/// one it has.
+pub(crate) fn for_turn(
+    models: &[Model],
+    model: &str,
+    tiers: Tiers<'_>,
+    rule: &PromptSpeed,
+) -> Option<String> {
+    let listed = models.iter().find(|entry| entry.model == model);
+    let set = match (listed, tiers.chosen) {
+        (Some(listed), chosen) => current(listed, chosen, tiers.own),
+        (None, None) => tiers.own.and_then(known),
+        (None, Some(_)) => None,
+    };
+    let tier = match rule {
+        PromptSpeed::Chosen if tiers.chosen.is_none() && !tiers.moved => return None,
+        PromptSpeed::Chosen => set,
+        // A slower one costs less, so it stays.
+        PromptSpeed::Ordinary => set.filter(|tier| !costs_more(models, model, tier)),
+        PromptSpeed::Exactly(ConfigValue::Choice { value }) => {
+            listed.and_then(|listed| known(value).filter(|tier| offers(listed, tier)))
+        }
+        PromptSpeed::Exactly(ConfigValue::Toggle { .. }) => None,
+    };
+    Some(tier.unwrap_or(WIRE_STANDARD).to_owned())
 }
 
 /// The name of the tier Codex says a turn runs at, when it is faster than the ordinary speed.
@@ -238,29 +277,134 @@ mod tests {
         assert_eq!(faster(&models, "two", Some("flex")), None);
     }
 
+    fn chosen(tier: &str) -> Tiers<'_> {
+        Tiers {
+            chosen: Some(tier),
+            ..Tiers::default()
+        }
+    }
+
+    fn own(tier: &str, moved: bool) -> Tiers<'_> {
+        Tiers {
+            chosen: None,
+            own: Some(tier),
+            moved,
+        }
+    }
+
+    fn sent(model: &str, tiers: Tiers<'_>, rule: &PromptSpeed) -> Option<String> {
+        for_turn(&models(), model, tiers, rule)
+    }
+
+    fn exactly(value: &str) -> PromptSpeed {
+        PromptSpeed::Exactly(ConfigValue::Choice {
+            value: value.into(),
+        })
+    }
+
     #[test]
     fn a_turn_names_its_speed_once_one_was_chosen() {
-        let models = models();
-        assert_eq!(for_turn(&models, "two", None), None);
+        let as_set = |model: &str, tiers| sent(model, tiers, &PromptSpeed::Chosen);
+        assert_eq!(as_set("two", Tiers::default()), None);
         assert_eq!(
-            for_turn(&models, "two", Some("priority")).as_deref(),
+            as_set("two", chosen("priority")).as_deref(),
             Some("priority")
         );
         assert_eq!(
-            for_turn(&models, "two", Some("standard")).as_deref(),
+            as_set("two", chosen("standard")).as_deref(),
             Some("default")
         );
         // A tier holds for later turns, so a model without it is told the ordinary speed by name.
         for model in ["one", "gone"] {
             assert_eq!(
-                for_turn(&models, model, Some("priority")).as_deref(),
+                as_set(model, chosen("priority")).as_deref(),
                 Some("default")
             );
         }
         assert_eq!(
-            for_turn(&models, "two", Some("ultrafast")).as_deref(),
+            as_set("two", chosen("ultrafast")).as_deref(),
             Some("default")
         );
+    }
+
+    #[test]
+    fn a_prompt_at_the_ordinary_speed_names_it_whatever_the_chat_is_set_to() {
+        let ordinary = |model: &str, tiers| sent(model, tiers, &PromptSpeed::Ordinary);
+        for tiers in [
+            Tiers::default(),
+            chosen("priority"),
+            chosen("ultrafast"),
+            chosen("standard"),
+            own("priority", false),
+            own("priority", true),
+            own("default", false),
+            // One that no list places is taken for a faster one.
+            own("warp", false),
+        ] {
+            for model in ["one", "two", "three", "quick", "gone"] {
+                assert_eq!(
+                    ordinary(model, tiers).as_deref(),
+                    Some("default"),
+                    "{model} {tiers:?}"
+                );
+            }
+        }
+        // A slower one the person's own settings name costs less, so it stays.
+        for model in ["one", "two", "gone"] {
+            assert_eq!(ordinary(model, own("flex", false)).as_deref(), Some("flex"));
+        }
+    }
+
+    #[test]
+    fn the_threads_own_speed_goes_again_after_a_turn_that_named_another() {
+        let as_set = |model: &str, tiers| sent(model, tiers, &PromptSpeed::Chosen);
+        assert_eq!(as_set("two", own("priority", false)), None);
+        for model in ["two", "gone"] {
+            assert_eq!(
+                as_set(model, own("priority", true)).as_deref(),
+                Some("priority")
+            );
+        }
+        assert_eq!(
+            as_set("two", own("default", true)).as_deref(),
+            Some("default")
+        );
+        // The maker's own default of the model, when the thread named none.
+        let moved = Tiers {
+            moved: true,
+            ..Tiers::default()
+        };
+        assert_eq!(as_set("quick", moved).as_deref(), Some("priority"));
+        assert_eq!(as_set("two", moved).as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn a_speed_chosen_for_one_prompt_goes_with_it_when_the_model_has_it() {
+        for tiers in [Tiers::default(), chosen("standard"), own("default", true)] {
+            assert_eq!(
+                sent("three", tiers, &exactly("ultrafast")).as_deref(),
+                Some("ultrafast")
+            );
+            for model in ["one", "two", "gone"] {
+                assert_eq!(
+                    sent(model, tiers, &exactly("ultrafast")).as_deref(),
+                    Some("default")
+                );
+            }
+            assert_eq!(
+                sent("two", tiers, &exactly("standard")).as_deref(),
+                Some("default")
+            );
+            assert_eq!(
+                sent(
+                    "two",
+                    tiers,
+                    &PromptSpeed::Exactly(ConfigValue::Toggle { value: true })
+                )
+                .as_deref(),
+                Some("default")
+            );
+        }
     }
 
     #[test]

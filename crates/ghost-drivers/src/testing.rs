@@ -908,6 +908,7 @@ mod tests {
                 turn_id: turn_id.into(),
             },
             parts: vec![PromptPart::Text { text: "hi".into() }],
+            speed: Default::default(),
         }
     }
 
@@ -949,7 +950,8 @@ mod tests {
             [
                 LoggedCommand::Prompt {
                     turn_id: "t1".into(),
-                    parts: vec![PromptPart::Text { text: "hi".into() }]
+                    parts: vec![PromptPart::Text { text: "hi".into() }],
+                    speed: Default::default(),
                 },
                 LoggedCommand::Shutdown
             ]
@@ -1184,7 +1186,8 @@ mod tests {
             first,
             LoggedCommand::Prompt {
                 turn_id: "t1".into(),
-                parts: vec![PromptPart::Text { text: "hi".into() }]
+                parts: vec![PromptPart::Text { text: "hi".into() }],
+                speed: Default::default(),
             },
             "a command that arrives while it waits"
         );

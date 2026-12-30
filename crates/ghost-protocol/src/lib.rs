@@ -1104,6 +1104,8 @@ lenient_enum! {
         AuthRequired = "auth_required",
         /// The account the agent runs on reached its usage limit.
         UsageLimit = "usage_limit",
+        /// The prompt was not given to the agent, so it waits in the queue.
+        NotSent = "not_sent",
         AgentError = "agent_error",
         AgentExited = "agent_exited",
         ProtocolError = "protocol_error",

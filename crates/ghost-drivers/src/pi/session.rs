@@ -1679,7 +1679,7 @@ impl Session {
     /// queue and Pi reads it when that work is done, in the same run.
     fn dispatch_as(&mut self, arrived: Instant, command: DriverCommand, follow_up: bool) {
         match command {
-            DriverCommand::Prompt { turn, parts } => {
+            DriverCommand::Prompt { turn, parts, .. } => {
                 if self.turn.is_some() {
                     self.outbox.push_back(DriverEvent::TurnEnded {
                         turn_id: turn.turn_id,

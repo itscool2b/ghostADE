@@ -432,10 +432,15 @@ fn command_for(logged: &LoggedCommand) -> (DriverCommand, Option<ReplyWait>) {
                 Some(ReplyWait::Steer(message_id, wait)),
             )
         }
-        LoggedCommand::Prompt { turn_id, parts } => (
+        LoggedCommand::Prompt {
+            turn_id,
+            parts,
+            speed,
+        } => (
             DriverCommand::Prompt {
                 turn: TurnRef { turn_id },
                 parts,
+                speed,
             },
             None,
         ),

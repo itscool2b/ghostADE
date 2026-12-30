@@ -34,9 +34,9 @@ pub(super) fn autonomy(requested: Autonomy) -> AutonomyState {
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Chosen<'a> {
     pub effort: Option<&'a str>,
-    /// The speed chosen in Ghost, and the one Codex says the thread has.
+    /// The speed chosen in Ghost, and the one the thread has of its own.
     pub speed: Option<&'a str>,
-    pub reported_tier: Option<&'a str>,
+    pub own_tier: Option<&'a str>,
 }
 
 pub(crate) fn options(models: &[Model], model: &str, chosen: Chosen<'_>) -> Vec<ConfigOption> {
@@ -105,12 +105,7 @@ pub(crate) fn options(models: &[Model], model: &str, chosen: Chosen<'_>) -> Vec<
             unavailable: None,
         });
     }
-    result.extend(speed::option(
-        models,
-        model,
-        chosen.speed,
-        chosen.reported_tier,
-    ));
+    result.extend(speed::option(models, model, chosen.speed, chosen.own_tier));
     result
 }
 

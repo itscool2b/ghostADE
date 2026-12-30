@@ -169,6 +169,7 @@ impl Harness {
                 parts: vec![PromptPart::Text {
                     text: "hello".into(),
                 }],
+                speed: Default::default(),
             })
             .unwrap();
     }
@@ -1471,6 +1472,7 @@ async fn compact_runs_pis_compact_command_for_its_turn() {
         parts: vec![PromptPart::Text {
             text: "/compact keep the test plan".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let compact = h.wire().await;
@@ -1514,6 +1516,7 @@ async fn a_failed_compact_ends_its_turn_with_pis_reason() {
         parts: vec![PromptPart::Text {
             text: "/compact".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let compact = h.wire().await;
@@ -1614,6 +1617,7 @@ async fn a_stopped_compacts_late_answer_does_not_end_the_next_turn() {
         parts: vec![PromptPart::Text {
             text: "/compact".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let compact = h.wire().await;

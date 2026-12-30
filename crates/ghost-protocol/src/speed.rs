@@ -16,6 +16,9 @@ const STANDARD: [&str; 8] = [
 /// The words for a speed below the ordinary one, which costs less.
 const SLOWER: [&str; 6] = ["flex", "slow", "slower", "economy", "relaxed", "batch"];
 
+/// The words of a list that is really a switch: its faster choice is called Fast.
+const ON: [&str; 4] = ["on", "true", "yes", "enabled"];
+
 /// `text` as one lower-case word, and its first word alone: "Standard (1x)" is "standard".
 fn words(text: &str) -> (String, String) {
     let lower = text.to_lowercase();
@@ -44,6 +47,17 @@ fn standard(choices: &[ConfigChoice]) -> Option<&ConfigChoice> {
 }
 
 impl ConfigOption {
+    /// Puts `value` in place of what is chosen now, when it has this option's shape.
+    pub fn set_current(&mut self, value: &ConfigValue) {
+        match (&mut self.kind, value) {
+            (ConfigKind::Select { current, .. }, ConfigValue::Choice { value }) => {
+                current.clone_from(value);
+            }
+            (ConfigKind::Toggle { current }, ConfigValue::Toggle { value }) => *current = *value,
+            _ => {}
+        }
+    }
+
     /// What is chosen now.
     pub fn current(&self) -> ConfigValue {
         match &self.kind {
@@ -88,7 +102,12 @@ impl ConfigOption {
                 let choice = choices.iter().find(|choice| choice.value == *value)?;
                 let ordinary = standard(choices).is_some_and(|other| other.value == *value);
                 let slower = SLOWER.iter().any(|word| is_called(choice, word));
-                (!ordinary && !slower).then(|| choice.name.clone())
+                let name = if ON.iter().any(|word| words(&choice.name).0 == *word) {
+                    "Fast".to_owned()
+                } else {
+                    choice.name.clone()
+                };
+                (!ordinary && !slower).then_some(name)
             }
             _ => None,
         }
@@ -201,6 +220,26 @@ mod tests {
             switch.faster_speed(&ConfigValue::Toggle { value: false }),
             None
         );
+        // A list that is really a switch.
+        let listed = list("true", &[("false", "Off"), ("true", "On")]);
+        assert_eq!(
+            listed.faster_speed(&listed.current()).as_deref(),
+            Some("Fast")
+        );
+        assert_eq!(listed.faster_speed(&choice("false")), None);
+    }
+
+    #[test]
+    fn a_value_of_another_shape_changes_nothing() {
+        let mut two = list("a", &[("a", "A"), ("b", "B")]);
+        two.set_current(&choice("b"));
+        assert_eq!(two.current(), choice("b"));
+        two.set_current(&ConfigValue::Toggle { value: true });
+        assert_eq!(two.current(), choice("b"));
+        let mut switch = option(ConfigKind::Toggle { current: false });
+        switch.set_current(&ConfigValue::Toggle { value: true });
+        switch.set_current(&choice("false"));
+        assert_eq!(switch.current(), ConfigValue::Toggle { value: true });
     }
 
     #[test]
