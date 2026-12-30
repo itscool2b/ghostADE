@@ -117,11 +117,24 @@ export const tagFor = (computer: string, chat: string): string => `${computer}:$
 export const tagOf = ({ computer, chat, kind, id }: News): string =>
   tagFor(computer, chat ?? (kind === "test" ? kind : id));
 
+/** Some WebKit registrations support workers but cannot list notifications. */
+export async function notifications(
+  worker: ServiceWorkerRegistration,
+  tag?: string,
+): Promise<Notification[]> {
+  if (typeof worker.getNotifications !== "function") return [];
+  try {
+    return await worker.getNotifications(tag === undefined ? undefined : { tag });
+  } catch {
+    return [];
+  }
+}
+
 /** The number on the page's icon, where a browser draws one: how many chats stand there asking. */
 export async function countAsking(worker: ServiceWorkerRegistration): Promise<void> {
   if (!("setAppBadge" in navigator)) return;
   try {
-    const standing = await worker.getNotifications();
+    const standing = await notifications(worker);
     const asking = standing.filter(({ data }) => newsFrom(data)?.kind === "asking").length;
     await (asking > 0 ? navigator.setAppBadge(asking) : navigator.clearAppBadge());
   } catch {
