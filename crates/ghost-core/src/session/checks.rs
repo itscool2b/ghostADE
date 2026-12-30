@@ -748,7 +748,8 @@ impl SessionManager {
     /// Whether a chat's checks have yet to say something about its work: they run or wait to, or
     /// its last turn is still being looked at.
     pub fn checks_pending(&self, chat_id: &str) -> bool {
-        lock(&self.checks().settling).contains_key(chat_id) || self.chat_checks_run(chat_id)
+        lock(&self.checks().settling).contains_key(chat_id)
+            || lock(&self.checks().runs).pending(chat_id)
     }
 
     /// Waits until a chat's checks have said what they have to say, at most `limit`; false when

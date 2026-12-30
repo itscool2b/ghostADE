@@ -883,7 +883,7 @@ async function headerIsWhole(context, engine) {
     await page.locator(`[data-test-chat-id="${chat}"] .chat-header`).waitFor();
     await page.waitForTimeout(400);
   }
-  const names = "Chat, Terminal, Browser, Device, Game, Terminal panel, Run, Changes";
+  const names = "Chat, Terminal, Side chat, Browser, Device, Game, Terminal panel, Run, Changes";
   assert.deepEqual(
     await page.evaluate(() => window.__header),
     chats.map((chat) => `${chat}: ${names}`),
@@ -3474,7 +3474,7 @@ async function sidebarRail(page, engine, theme) {
   await page.goto(`${url}/?preview=settled&sidebar=busy`);
   const rows = page.getByTestId("chat-row");
   await rows.first().waitFor();
-  assert.equal(await rows.count(), 8, "workers stay inside the coordinator");
+  assert.equal(await rows.count(), 9, "workers stay inside the coordinator");
   assert.equal(await rows.filter({ hasText: "Write the download page copy" }).count(), 0);
   const row = (title) => rows.filter({ hasText: title });
   assert.equal(await row("Fix the flaky sign-in test").getAttribute("data-test-attention"), "true");
