@@ -54,22 +54,15 @@ impl Links {
             path
         };
         // PATH is rebuilt by the extension runner and includes no project variables.
-        let command = std::env::current_exe().ok().and_then(|exe| {
-            let parent = exe.parent()?;
-            let bin = parent.join("bin");
-            Some(
-                if bin
-                    .join(if cfg!(windows) { "ghost.exe" } else { "ghost" })
-                    .is_file()
-                {
-                    bin
-                } else {
-                    parent.to_owned()
-                },
-            )
-        });
+        let executable =
+            crate::command_path::executable().map_err(|_| "Ghost could not locate its command.")?;
+        let command = executable.parent().map(PathBuf::from);
         Ok(ExtensionLink {
-            set: vec![(ghost_door::link::FILE_ENV.into(), file.into_os_string())],
+            set: vec![
+                (ghost_door::link::FILE_ENV.into(), file.into_os_string()),
+                ("GHOST_COMMAND".into(), executable.into_os_string()),
+                ("GHOST_DATA_DIR".into(), self.data.clone().into_os_string()),
+            ],
             command,
         })
     }

@@ -339,6 +339,7 @@ export const commands = {
 	weighChats: () => typedError<Weight, AppError>(__TAURI_INVOKE("weigh_chats")),
 	shrinkChats: () => typedError<Shrunk, AppError>(__TAURI_INVOKE("shrink_chats")),
 	stopShrinking: () => __TAURI_INVOKE<void>("stop_shrinking"),
+	terminalTakeFolder: (profile: string) => __TAURI_INVOKE<string | null>("terminal_take_folder", { profile }),
 	terminalLink: () => typedError<TerminalLink, AppError>(__TAURI_INVOKE("terminal_link")),
 	setTerminalLink: (on: boolean) => typedError<TerminalLink, AppError>(__TAURI_INVOKE("set_terminal_link", { on })),
 	terminalAgents: (on: boolean) => typedError<TerminalLink, AppError>(__TAURI_INVOKE("terminal_agents", { on })),
@@ -7528,6 +7529,8 @@ export type TerminalLink = {
 	paused: boolean,
 	executable: string | null,
 	found: string | null,
+	path_hint: string | null,
+	isolated: boolean,
 };
 
 /**  Chat text size. New profiles and missing or unknown sizes use Comfortable. */
