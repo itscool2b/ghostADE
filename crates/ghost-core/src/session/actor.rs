@@ -9222,7 +9222,8 @@ async fn prepare(
         folder: None,
     })?;
     let account = start_account(accounts, &spec, chosen_account, &progress).await?;
-    let (env, launch) = with_account(env, launch, account.as_ref());
+    let (env, mut launch) = with_account(env, launch, account.as_ref());
+    super::caller::mark(&mut launch.set_env, &env, &chat_id);
     let own_mcp = super::launch_mcp::prepare_launch(
         context.chat.folder_id.as_deref(),
         &context.chat.folder,

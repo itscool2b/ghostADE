@@ -12,23 +12,12 @@
 //! The file is `<data folder>/links/<link id>.link`, the address and a newline. The id is checked
 //! before it names a file, so nothing here can write outside that folder.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const FOLDER: &str = "links";
-const SUFFIX: &str = ".link";
-
-/// The longest address kept or read. One is about 150 bytes.
-pub const MAX_ADDRESS: usize = 2048;
-
-/// A link id or a token: unpadded base64url, as `ghost_remote` makes them.
-fn word(text: &str) -> bool {
-    !text.is_empty()
-        && text.len() <= 128
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
+/// Where the link `id` keeps its address under the data folder.
+pub use ghost_door::link::path;
+use ghost_door::link::{FOLDER, MAX_ADDRESS, SUFFIX, word};
 
 /// Whether `address` is the address of the bot link `id`: an https address, on one line, whose
 /// last part is `<id>.<token>`.
@@ -44,12 +33,6 @@ pub fn is_address_of(id: &str, address: &str) -> bool {
             .next()
             .and_then(|last| last.split_once('.'))
             .is_some_and(|(link, token)| link == id && word(token) && token.len() >= 16)
-}
-
-/// Where the link `id` keeps its address under the data folder, or nothing for an id that could
-/// name anything but a file of its own there.
-pub fn path(data: &Path, id: &str) -> Option<PathBuf> {
-    word(id).then(|| data.join(FOLDER).join(format!("{id}{SUFFIX}")))
 }
 
 fn refused(what: &str) -> io::Error {
@@ -116,21 +99,11 @@ pub fn forget(data: &Path, id: &str) {
 /// The address a link file holds, as the helper reads it at every call. A file that is missing,
 /// empty or longer than an address says so in words for the assistant's owner.
 pub fn read(file: &Path) -> Result<String, String> {
-    let gone = || {
-        "This bot link's file is gone: the link was removed in Ghost. Make a new link in Ghost: Settings, Remote access.".to_owned()
-    };
-    let mut bytes = Vec::new();
-    std::fs::File::open(file)
-        .map_err(|_| gone())?
-        .take(MAX_ADDRESS as u64 + 2)
-        .read_to_end(&mut bytes)
-        .map_err(|_| gone())?;
-    let text = String::from_utf8(bytes).map_err(|_| gone())?;
-    let address = text.trim();
-    if address.is_empty() || address.len() > MAX_ADDRESS {
-        return Err(gone());
-    }
-    Ok(address.to_owned())
+    ghost_door::link::read(file)
+        .map(|address| address.secret().to_owned())
+        .ok_or_else(|| {
+            "This bot link's file is gone: the link was removed in Ghost. Make a new link in Ghost: Settings, Remote access.".to_owned()
+        })
 }
 
 #[cfg(test)]

@@ -18,6 +18,7 @@ pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
+mod caller;
 mod catalogs;
 mod changes;
 mod cloning;

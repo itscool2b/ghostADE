@@ -33,6 +33,7 @@ ghost-agents.workspace = true
 ghost-config.workspace = true
 ghost-core.workspace = true
 ghost-devices.workspace = true
+ghost-door.workspace = true
 ghost-drivers.workspace = true
 ghost-game.workspace = true
 ghost-process.workspace = true

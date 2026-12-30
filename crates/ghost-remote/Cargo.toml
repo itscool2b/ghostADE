@@ -11,6 +11,8 @@ publish.workspace = true
 
 [dependencies]
 ghost-protocol.workspace = true
+# What both ends of the door on this computer share.
+ghost-door.workspace = true
 # AES-256-GCM, because a browser's own WebCrypto seals with it and can hold its key unextractable.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["alloc", "aes"] }
 base64 = "0.22.1"
@@ -20,7 +22,6 @@ hkdf = "0.13.0"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.0"
-subtle = "2.6.1"
 tempfile.workspace = true
 thiserror.workspace = true
 # The door on this computer listens on loopback (`net`, already in the tree through
