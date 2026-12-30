@@ -19,8 +19,8 @@ use std::time::Duration;
 pub fn can_ask(kind: DriverKind) -> bool {
     match kind {
         // The demo agent only tells stories. An asker of it leaves the ones with tools out.
-        DriverKind::Claude | DriverKind::Mock => true,
-        DriverKind::Acp | DriverKind::Codex | DriverKind::Headless | DriverKind::Pi => false,
+        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock => true,
+        DriverKind::Acp | DriverKind::Headless | DriverKind::Pi => false,
     }
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn broken(agent: &str, fault: &str) -> DriverError {
     DriverError {
         kind: ErrorKind::AgentError,
         message: format!(
-            "{agent} did not keep to reading: {fault}. Ghost stopped it. Update {agent}, or choose another agent for this side chat."
+            "{agent} did not keep to reading: {fault}. Ghost stopped it. Ask again, and if this comes back, update {agent} or choose another agent for this side chat."
         ),
         detail: None,
     }
@@ -212,6 +212,7 @@ mod tests {
             if can_ask(kind) {
                 match kind {
                     DriverKind::Claude => crate::claude::silence_is_a_no().await,
+                    DriverKind::Codex => crate::codex::silence_is_a_no().await,
                     DriverKind::Mock => crate::mock_driver::an_asker_only_talks().await,
                     kind => panic!("{kind:?} may answer, and nothing here proves its lock"),
                 }
