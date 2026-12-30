@@ -196,11 +196,16 @@ fn preview(targets: &Targets) -> i32 {
     exit::DONE
 }
 
-/// What opens Ghost at sign-in and is no file (`login_start::recorded`): the installed app's, so
-/// it goes with everything on this computer and never with one data folder.
+/// What opens Ghost at sign-in and is no file (`login_start::recorded`), for a cleanup of `scope`.
 pub(crate) fn registry_starts(scope: Scope) -> Vec<String> {
+    installed_apps(scope, crate::login_start::recorded)
+}
+
+/// What `look` finds or removes where it is the installed app's alone: it goes with everything on
+/// this computer and never with one data folder.
+fn installed_apps<T>(scope: Scope, look: impl FnOnce() -> Vec<T>) -> Vec<T> {
     match scope {
-        Scope::Machine => crate::login_start::recorded(),
+        Scope::Machine => look(),
         Scope::DataFolder => Vec::new(),
     }
 }
@@ -225,17 +230,15 @@ fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
     // Before the folders that name them.
     let kept_secrets = remove_secrets(&secrets(&targets.data_roots));
     let mut report = uninstall::execute(&plan, &choice, &git, &Retry::PATIENT);
-    if targets.scope == Scope::Machine {
-        for (place, removed) in crate::login_start::forget() {
-            let path = PathBuf::from(place);
-            match removed {
-                Ok(()) => report.removed.push(path),
-                Err(error) => report.failed.push(Failure {
-                    path,
-                    error: error.to_string(),
-                    attempts: 1,
-                }),
-            }
+    for (place, removed) in installed_apps(targets.scope, crate::login_start::forget) {
+        let path = PathBuf::from(place);
+        match removed {
+            Ok(()) => report.removed.push(path),
+            Err(error) => report.failed.push(Failure {
+                path,
+                error: error.to_string(),
+                attempts: 1,
+            }),
         }
     }
     if kept_secrets > 0 {
@@ -927,7 +930,10 @@ mod tests {
 
     #[test]
     fn the_start_at_sign_in_is_never_one_data_folders() {
-        assert!(registry_starts(Scope::DataFolder).is_empty());
+        assert_eq!(installed_apps(Scope::Machine, || vec!["Ghost"]), ["Ghost"]);
+        let nothing: Vec<&str> =
+            installed_apps(Scope::DataFolder, || panic!("the registry was asked"));
+        assert!(nothing.is_empty());
     }
 
     /// For the installed app: its own folder, and one a copy had under an earlier name.
