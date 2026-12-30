@@ -125,6 +125,10 @@ fn stopped(run: &CheckRun) -> String {
             Some(note) => format!("The checks could not start. {note}"),
             None => "The checks could not start.".into(),
         },
+        Some(CheckStop::Command) if run.changed.as_ref().is_some_and(|change| change.by_turn && change.more==0 && !change.parts.is_empty() && change.parts.iter().all(|part| part.was.is_some() && part.now.is_some())) => format!(
+            "{}, so the checks wait for the person. Ghost on this computer shows them what it was and what it is now, and only they can run it.",
+            run.note.as_deref().unwrap_or("This turn changed what the checks run.").trim_end_matches('.').replacen("This turn may have changed","This turn changed",1)
+        ),
         Some(CheckStop::Command) => format!(
             "{}, so the checks wait for the person. Ghost on this computer shows them what changed, and only they can allow it.",
             run.note

@@ -306,6 +306,28 @@ export const commands = {
 	factoryRoutes: (projectId: string | null) => typedError<RouteChoice[], AppError>(__TAURI_INVOKE("factory_routes", { projectId })),
 	/**  One change from the project page; answers the project as it reads afterwards. */
 	coordinatorApply: (projectId: string, action: CoordinatorAction) => typedError<CoordinatorSnapshot, AppError>(__TAURI_INVOKE("coordinator_apply", { projectId, action })),
+	projectChecks: (projectId: string) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("project_checks", { projectId })),
+	saveCheck: (projectId: string, input: CheckInput) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("save_check", { projectId, input })),
+	removeCheck: (projectId: string, id: string) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("remove_check", { projectId, id })),
+	orderChecks: (projectId: string, ids: string[]) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("order_checks", { projectId, ids })),
+	setChecksRule: (projectId: string, sendBack: number) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("set_checks_rule", { projectId, sendBack })),
+	chatChecks: (chatId: string) => typedError<CheckRun[], AppError>(__TAURI_INVOKE("chat_checks", { chatId })),
+	checksOutput: (runId: string) => typedError<string[], AppError>(__TAURI_INVOKE("checks_output", { runId })),
+	checksSeen: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("checks_seen", { chatId })),
+	stopChecks: (runId: string) => typedError<null, AppError>(__TAURI_INVOKE("stop_checks", { runId })),
+	runProjectChecks: (projectId: string, check: string | null, again: string | null) => typedError<CheckRun, AppError>(__TAURI_INVOKE("run_project_checks", { projectId, check, again })),
+	runChatChecks: (chatId: string, again: string | null) => typedError<CheckRun, AppError>(__TAURI_INVOKE("run_chat_checks", { chatId, again })),
+	fixChecks: (chatId: string, runId: string) => typedError<CheckRun, AppError>(__TAURI_INVOKE("fix_checks", { chatId, runId })),
+	chatsUntilGreen: () => typedError<ChatUntilGreen[], AppError>(__TAURI_INVOKE("chats_until_green")),
+	keepUntilGreen: (chatId: string, on: boolean) => typedError<UntilGreen | null, AppError>(__TAURI_INVOKE("keep_until_green", { chatId, on })),
+	chatsFullness: () => typedError<Fullness, AppError>(__TAURI_INVOKE("chats_fullness")),
+	clearLogs: () => typedError<Cleared, AppError>(__TAURI_INVOKE("clear_logs")),
+	weighChats: () => typedError<Weight, AppError>(__TAURI_INVOKE("weigh_chats")),
+	shrinkChats: () => typedError<Shrunk, AppError>(__TAURI_INVOKE("shrink_chats")),
+	stopShrinking: () => __TAURI_INVOKE<void>("stop_shrinking"),
+	terminalLink: () => typedError<TerminalLink, AppError>(__TAURI_INVOKE("terminal_link")),
+	setTerminalLink: (on: boolean) => typedError<TerminalLink, AppError>(__TAURI_INVOKE("set_terminal_link", { on })),
+	terminalAgents: (on: boolean) => typedError<TerminalLink, AppError>(__TAURI_INVOKE("terminal_agents", { on })),
 	schedules: () => typedError<ScheduleList, AppError>(__TAURI_INVOKE("schedules")),
 	/**
 	 *  When a schedule would start next and what its place offers, while it is being written. `id`: the
@@ -1749,6 +1771,24 @@ export type AppInfo = {
 /**  Appearance belongs to the active profile on this device, just like motion preferences. */
 export type AppearancePreference = "system" | "light" | "dark";
 
+/**  What Ghost's own archiving and deleting does about it. */
+export type Archiving = {
+	/**
+	 *  The days without use after which it archives a chat; 0 for never. An archived chat takes up
+	 *  what it did before.
+	 */
+	archive_days: number,
+	/**  The days after which it deletes one that it archived; 0 for never. */
+	delete_days: number,
+	/**
+	 *  How many chats deleting them now would take away, after `delete_days`, or after
+	 *  [`Weight::old_days`] where it never does...
+	 */
+	chats: number,
+	/**  ...and how much they are. */
+	bytes: number,
+};
+
 /**  What went wrong and what to do about it, as a sentence to show. */
 export type AskProblem = {
 	kind: AskTrouble,
@@ -2485,6 +2525,12 @@ export type ChatTerminalStarted = {
 	exit_input: string,
 };
 
+/**  A chat and its pull request. */
+export type ChatUntilGreen = {
+	chat_id: string,
+	until_green: UntilGreen,
+};
+
 /**  What stopping several chats did, by chat id. */
 export type ChatsStopped = {
 	/**  Stopped: their agents' processes are gone. */
@@ -2493,6 +2539,144 @@ export type ChatsStopped = {
 	kept: string[],
 	/**  Still stopping when the wait ended. */
 	stopping: string[],
+};
+
+/**  What began a run. */
+export type CheckCause = 
+/**  A turn that changed files. */
+"turn" | 
+/**  The person pressed Run. */
+"person" | 
+/**  An agent, a bot or a phone asked for it. */
+"asked";
+
+/**  The files that can decide what a project's checks run, and are others than the person knows. */
+export type CheckChanged = {
+	/**  Whether these inputs changed during the turn that requested this run. */
+	by_turn?: boolean,
+	/**  None when nobody can say which they are. */
+	parts: CheckPart[],
+	/**  So many more changed than are listed. */
+	more: number,
+};
+
+/**  A check as it is added or changed. */
+export type CheckInput = {
+	/**  The one to change; without it a new one is added. */
+	id: string | null,
+	name: string,
+	command: string,
+	limit_minutes: number,
+	automatic: boolean,
+	/**  The project's folder it runs in; without it the project's first. */
+	folder_id: string | null,
+};
+
+export type CheckLast = {
+	state: CheckState,
+	exit_code: number | null,
+	started_at: number,
+	ended_at: number,
+	/**  The chat it ran for, if any. */
+	chat_id: string | null,
+};
+
+/**  A file, or a part of a package.json or a composer.json. */
+export type CheckPart = {
+	/**  What it is: `Makefile`, `package.json, script test`. */
+	what: string,
+	/**
+	 *  The text of a script as it was and as it is; none where there was none, or is none any more.
+	 *  Of a whole file only its name is told.
+	 */
+	was: string | null,
+	now: string | null,
+};
+
+export type CheckPicture = {
+	width: number,
+	height: number,
+};
+
+/**  One check in a run, with its words as they were then. */
+export type CheckResult = {
+	check_id: string,
+	name: string,
+	command: string,
+	limit_minutes: number,
+	state: CheckState,
+	exit_code: number | null,
+	/**  Its terminal in the chat's terminal pane, while Ghost still has it. */
+	terminal_id: string | null,
+	started_at: number | null,
+	ended_at: number | null,
+};
+
+/**  One run of a project's checks. */
+export type CheckRun = {
+	id: string,
+	project_id: string,
+	/**  The chat it ran for, and the turn it stands under. A run from the project's page has none. */
+	chat_id: string | null,
+	turn_id: string | null,
+	cause: CheckCause,
+	state: CheckState,
+	/**  Why it was stopped. */
+	reason: CheckStop | null,
+	/**  Something the person should know about it, as a sentence. */
+	note: string | null,
+	/**  What changed, for a run that waits for the person because of it ([`Self::asks`]). */
+	changed: CheckChanged | null,
+	results: CheckResult[],
+	/**  How often this failure's line of tries was sent back already, this one included. */
+	tries: number,
+	/**  How often the project sent a failure back when this ran. */
+	most: number,
+	/**  Its failure went back to the agent. */
+	sent: boolean,
+	/**  It failed and nobody else will act on it: the person is needed. */
+	needs: boolean,
+	/**
+	 *  There is a picture of the project's page as it was after the run, this large. The picture
+	 *  itself is asked for by the run.
+	 */
+	picture: CheckPicture | null,
+	started_at: number,
+	ended_at: number | null,
+};
+
+/**  How a check stands, and a whole run of them. */
+export type CheckState = 
+/**  Another run in this folder goes first, or enough run elsewhere. */
+"waiting" | "running" | "passed" | "failed" | 
+/**  It ran longer than it may, so Ghost ended it. */
+"timed_out" | "stopped";
+
+/**  Why a run was stopped. */
+export type CheckStop = 
+/**  The person stopped it, or the chat it belongs to went away. */
+"person" | 
+/**  The files changed again, so what it would have said is worth nothing. */
+"changed" | 
+/**  Ghost closed. */
+"closed" | 
+/**  Its folder was moved, removed or put back. */
+"folder" | 
+/**  It could not begin. */
+"start" | 
+/**  A command of it runs something else than the person knows, so it waits for them. */
+"command";
+
+/**  A command a project's own files name. Nothing runs before the person adds it. */
+export type CheckSuggestion = {
+	name: string,
+	command: string,
+	folder_id: string,
+	folder: string,
+	/**  The file that names it: `package.json`. */
+	from: string,
+	/**  What the command runs, where that file says it: the text of the script it names. */
+	runs: string | null,
 };
 
 export type CheckpointSummary = {
@@ -2511,6 +2695,12 @@ export type ClearData = {
 	cookies: boolean,
 	cache: boolean,
 	passwords: boolean,
+};
+
+/**  What clearing the logs took away. */
+export type Cleared = {
+	files: number,
+	bytes: number,
 };
 
 /**
@@ -3375,6 +3565,20 @@ export type FolderState = "ok" | "missing" |
 /**  The OS refused access (macOS privacy). */
 "not_allowed";
 
+/**  How much of the database's file nothing uses. */
+export type Fullness = {
+	/**  The whole file. */
+	bytes: number,
+	/**  What deleted chats left in it. */
+	empty: number,
+	/**  The room on the disk that shrinking it needs for a while. */
+	needed: number,
+	/**  About how many seconds that takes. */
+	seconds: number,
+	/**  Whether it is worth it. */
+	worth: boolean,
+};
+
 /**  One asset of the project. */
 export type GameAsset = {
 	/**  Its path inside the project, with forward slashes ("art/player/run.png"). */
@@ -3868,6 +4072,11 @@ export type HarnessStatus = { state: "not_installed" } |
 { state: "unknown"; version: string | null; reason: string } | 
 /**  The installed binary did not pass its version check. */
 { state: "failed"; reason: string };
+
+export type HeavyChat = {
+	chat_id: string,
+	bytes: number,
+};
 
 /**  One page in history. */
 export type HistoryEntry = {
@@ -4963,6 +5172,37 @@ export type ProjectChatTurns = {
 	turns: number,
 	/**  When its last turn began, if it ran one. */
 	last_turn_at: number | null,
+};
+
+/**  One check of a project, as the person wrote it. */
+export type ProjectCheck = {
+	id: string,
+	name: string,
+	command: string,
+	limit_minutes: number,
+	/**  It runs by itself after a turn that changed files. Off: only when it is asked for. */
+	automatic: boolean,
+	/**  The project's folder it runs in; a chat in a worktree of that folder runs it there. */
+	folder_id: string,
+	folder: string,
+	/**  What it said the last time it ran to its end, in a chat or from the project's page. */
+	last: CheckLast | null,
+};
+
+/**  A project's checks as its page shows them. */
+export type ProjectChecks = {
+	project_id: string,
+	checks: ProjectCheck[],
+	/**  What the project's files name that is not a check yet. */
+	suggestions: CheckSuggestion[],
+	/**  How often a failure goes back to the agent by itself. None: the person is told. */
+	send_back: number,
+	/**  The newest run from the project's page, in no chat. */
+	run: CheckRun | null,
+	max_checks: number,
+	max_send_back: number,
+	limit_minutes: number,
+	max_limit_minutes: number,
 };
 
 export type ProjectCreate = {
@@ -6590,6 +6830,12 @@ export type SetupSnapshot = {
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
 
+/**  What it came to. */
+export type Shrunk = {
+	before: number,
+	after: number,
+};
+
 /**  What was answered. */
 export type SideAnswer = {
 	side_chat_id: string,
@@ -6958,6 +7204,14 @@ export type TerminalChunk = {
 	truncated: boolean,
 };
 
+export type TerminalLink = {
+	enabled: boolean,
+	agents: boolean,
+	paused: boolean,
+	executable: string | null,
+	found: string | null,
+};
+
 /**  Chat text size. New profiles and missing or unknown sizes use Comfortable. */
 export type TextSizePreference = "compact" | "comfortable";
 
@@ -7251,6 +7505,23 @@ export type WaitingThere = {
 	text: string,
 	/**  Since when, as far as this window saw: a chat that asks again has another time. */
 	since: number,
+};
+
+/**  How large the chats are, as far as they are read. */
+export type Weight = {
+	/**  How much is read, in percent. */
+	read: number,
+	done: boolean,
+	/**  What people and agents wrote. */
+	written: number,
+	/**  What tools were asked and answered. */
+	tools: number,
+	/**  How much of that is in chats nobody used for `old_days`. */
+	old_tools: number,
+	old_days: number,
+	archiving: Archiving,
+	/**  The largest chats. */
+	largest: HeavyChat[],
 };
 
 /**  What the window recorded last. */

@@ -196,3 +196,9 @@
 .added-agent-error {
   margin: var(--g-space-8) 0 0;
 }
+
+@media (forced-colors: active) {
+  .added-agent-rows > .settings-row {
+    border-top: 1px solid CanvasText;
+  }
+}

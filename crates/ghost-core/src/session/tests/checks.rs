@@ -63,7 +63,14 @@ async fn plain_bench(drivers: Vec<ScriptedDriver>, knobs: Knobs, git: bool) -> R
             )
         })
         .collect();
-    RIG_ENV.with(|extra| *extra.borrow_mut() = real);
+    // These are variable inputs, not the scripts the person approved. A literal file
+    // named in a command intentionally triggers review if a turn changes it.
+    RIG_ENV.with(|extra| {
+        *extra.borrow_mut() = real;
+        extra
+            .borrow_mut()
+            .push(("CHECK_INPUT".into(), "state".into()));
+    });
     let mut rig = rig(drivers, WriterConfig::STANDARD, knobs);
     RIG_ENV.with(|extra| extra.borrow_mut().clear());
     if git {
@@ -194,15 +201,15 @@ fn uses(handle: &ScriptHandle, turn_id: &str, kind: ToolKind, path: Option<&Path
     });
 }
 
-/// `state` is what the check `exit $(cat state)` ends with, and a change of a file.
+/// `state` is what the check `exit $(cat \"$CHECK_INPUT\")` ends with, and a change of a file.
 fn write_state(rig: &Rig, code: &str) {
     std::fs::write(rig.folder.join("state"), code).expect("the agent's work");
 }
 
-const STATE: &str = "echo looked at it; exit $(cat state)";
+const STATE: &str = "echo looked at it; exit $(cat \"$CHECK_INPUT\")";
 
 /// The same, once the test says `go`.
-const GATE: &str = "while [ ! -f go ]; do sleep 0.05; done; exit $(cat state)";
+const GATE: &str = "while [ ! -f go ]; do sleep 0.05; done; exit $(cat \"$CHECK_INPUT\")";
 
 /// The chat's runs once there are `count` of them and none goes on.
 async fn runs(rig: &Rig, chat: &str, count: usize) -> Vec<CheckRun> {
@@ -358,7 +365,9 @@ async fn a_failure_is_the_person_s_unless_the_project_says_otherwise() {
     assert_eq!(
         (run.state, run.results[0].exit_code, run.sent, run.needs),
         (CheckState::Failed, Some(3), false, true),
-        "check ended with {:?} and {:?}", run.reason, run.note
+        "check ended with {:?} and {:?}",
+        run.reason,
+        run.note
     );
     assert_eq!(handle.commands().len(), 1, "nothing is sent to the agent");
     let standing = rig.manager.checks_standing();

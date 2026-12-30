@@ -82,7 +82,7 @@ impl Asker {
         before
             .sum
             .clone()
-            .filter(|_| self == Asker::Person && before.run.asks())
+            .filter(|sum| sum != "unknown" && self == Asker::Person && before.run.asks())
     }
 }
 
@@ -566,13 +566,22 @@ impl SessionManager {
                 },
             )
             .await?;
-        if let Some(before) = before
+        if let Some(before) = &before
             && page.checks.iter().any(|check| {
                 check.id == before.id
                     && (check.command != before.command || check.folder_id != before.folder_id)
             })
         {
             self.checks_dropped(&before.id);
+        }
+        // The project page may be used before a chat has ever opened here.
+        // Changing only a label never approves a pending script change.
+        if let [check] = page.checks.as_slice()
+            && before
+                .as_ref()
+                .is_none_or(|old| old.command != check.command || old.folder_id != check.folder_id)
+        {
+            self.checks_first_command(check).await?;
         }
         // Reading a large folder keeps nobody waiting.
         let manager = self.clone();

@@ -258,7 +258,7 @@ async fn a_new_dependency_and_another_script_stop_nothing() {
     add(
         &rig,
         &project,
-        check("Tests", "echo npm run test; exit $(cat state)"),
+        check("Tests", "echo npm run test; exit $(cat \"$CHECK_INPUT\")"),
     )
     .await;
     turn(&rig, &handle, &chat, 1, || {

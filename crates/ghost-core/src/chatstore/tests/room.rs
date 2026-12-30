@@ -202,7 +202,8 @@ fn half_empty() -> Fixture {
     filled(|conn| {
         for id in ["kept", "gone"] {
             chat(conn, id, 0);
-            messages(conn, id, "tool_update", 400, 2000);
+            // Make the chat payload dominate the fixed schema and indexes as they grow.
+            messages(conn, id, "tool_update", 400, 6000);
         }
         conn.execute("DELETE FROM events WHERE chat_id='gone'", [])
             .expect("delete");
