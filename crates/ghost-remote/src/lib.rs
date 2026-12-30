@@ -6,12 +6,14 @@
 //! turns each tool call into one request here ([`bot`]). Ghost for iPhone is told what needs it
 //! through Apple, sealed here for the phone ([`push`]). See `docs/remote-sessions.md`.
 
+mod acp;
 pub mod backend;
 pub mod bot;
 pub mod callback;
 pub mod command;
 pub mod crypto;
 pub mod host;
+mod place;
 pub mod plan;
 pub mod push;
 pub mod registry;

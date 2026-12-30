@@ -423,7 +423,7 @@ async fn send(
 
 /// The project a task is for: the one named (by id or name), else the only one, else the one
 /// worked in most recently.
-fn pick_project<'a>(
+pub(crate) fn pick_project<'a>(
     overview: &'a Overview,
     asked: Option<&str>,
 ) -> Result<&'a ghost_protocol::workspace::ProjectSummary, Answer> {

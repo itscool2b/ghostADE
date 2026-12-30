@@ -2343,10 +2343,12 @@ name = "ghost-remote"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "agent-client-protocol-schema",
  "base64 0.22.1",
  "futures",
  "getrandom 0.4.3",
  "ghost-door",
+ "ghost-drivers",
  "ghost-protocol",
  "hkdf",
  "serde",

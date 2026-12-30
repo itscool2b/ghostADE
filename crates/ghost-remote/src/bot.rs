@@ -8,7 +8,9 @@
 
 mod lean;
 
-pub(crate) use lean::{HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, queue_task, start_task};
+pub(crate) use lean::{
+    HandedBy, Handover, NIGHT_BUDGET, NIGHT_HOURS, pick_project, queue_task, start_task,
+};
 
 use std::{sync::Arc, time::Duration};
 

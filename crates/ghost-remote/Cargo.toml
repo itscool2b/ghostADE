@@ -13,6 +13,8 @@ publish.workspace = true
 ghost-protocol.workspace = true
 # What both ends of the door on this computer share.
 ghost-door.workspace = true
+# How a JSON-RPC line is read, for `ghost acp`: the drivers read theirs the same way.
+ghost-drivers.workspace = true
 # AES-256-GCM, because a browser's own WebCrypto seals with it and can hold its key unextractable.
 aes-gcm = { version = "0.11.1", default-features = false, features = ["alloc", "aes"] }
 base64 = "0.22.1"
@@ -35,6 +37,8 @@ tracing.workspace = true
 zeroize = "1.9.1"
 
 [dev-dependencies]
+# The protocol's own schema, for the tests only: what `ghost acp` says is read by it.
+agent-client-protocol-schema = { version = "=1.12.0", features = ["unstable"] }
 tokio = { workspace = true, features = ["test-util", "net"] }
 
 [lints]
