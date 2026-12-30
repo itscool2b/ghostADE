@@ -196,6 +196,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done in 3 min'")).firstMatch
         let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
+        let check = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Checks failed'")).firstMatch
         var covered: [String] = []
         func look(_ when: String) {
             // The pill's button reaches 8 points above its glass, for the finger.
@@ -205,6 +206,7 @@ final class FlowTests: XCTestCase {
         for opening in 1...6 {
             row.tap()
             XCTAssertTrue(last.waitForExistence(timeout: 10))
+            XCTAssertTrue(check.waitForExistence(timeout: 5))
             XCTAssertTrue(pill.waitForExistence(timeout: 5))
             sleep(1)
             look("opening \(opening)")
@@ -626,8 +628,9 @@ final class FlowTests: XCTestCase {
             if place.minY >= top, place.maxY <= foot { return }
             let middle = (top + foot) / 2, most = foot - top - 40
             let far = max(-most, min(most, middle - place.midY))
+            // A flick runs past the field in both directions when the keyboard leaves little room.
             finger(app, middle - far / 2)
-                .press(forDuration: 0.05, thenDragTo: finger(app, middle + far / 2), withVelocity: .default, thenHoldForDuration: 0.1)
+                .press(forDuration: 0.05, thenDragTo: finger(app, middle + far / 2), withVelocity: .slow, thenHoldForDuration: 0.35)
         }
         XCTFail("\(one) is out of reach", line: row)
     }

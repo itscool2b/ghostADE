@@ -380,6 +380,10 @@ private struct ChatContent: View {
             // Pinned to the newest words while they arrive, unless the person reads elsewhere.
             list.grew(opens: before == nil)
         }
+        .onChange(of: chat.checks) { before, _ in
+            // Results arrive separately from the turn and do not advance its revision.
+            if !list.holds { list.grew(opens: before.isEmpty) }
+        }
         .onChange(of: chat.running, initial: true) { list.working = chat.running }
         .overlay(alignment: .bottomTrailing) {
             ZStack {
