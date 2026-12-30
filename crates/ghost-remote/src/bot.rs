@@ -466,6 +466,11 @@ pub(crate) async fn hold_access(
         })
 }
 
+/// The computer as what the person did not ask for reaches it ([`Backend::for_links`]).
+pub(crate) fn for_links(backend: &Arc<dyn Backend>) -> Arc<dyn Backend> {
+    backend.for_links().unwrap_or_else(|| Arc::clone(backend))
+}
+
 /// A bot link's own queue of work for tonight, as its calls reach it (`task` with
 /// `when: "tonight"` or `cancel`, and `inbox`). The service keeps it.
 pub trait Later: std::marker::Send + Sync {

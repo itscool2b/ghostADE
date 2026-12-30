@@ -40,6 +40,7 @@ fn agent(id: &str, name: &str, models: &[(&str, &str)]) -> Candidate {
         default_model: None,
         efforts,
         windows: Vec::new(),
+        by_rule_only: false,
     }
 }
 
@@ -425,6 +426,73 @@ fn the_demo_agent_tool_less_and_excluded_agents_are_left_out() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn an_added_agent_works_only_where_the_persons_rule_names_it() {
+    let mut preferences = FactoryPreferences::default();
+    // It reports the best model there is, so nothing but the rule holds it back.
+    let mut added = agent("goose", "Goose", &[("fable", "Fable 5.2")]);
+    added.by_rule_only = true;
+    let ready = [added.clone(), codex()];
+    let kinds = [
+        FactoryKind::Design,
+        FactoryKind::Implementation,
+        FactoryKind::Review,
+    ];
+    for kind in kinds {
+        for mode in FactoryMode::ALL {
+            assert_eq!(
+                route_agent(&ask(kind, *mode, &preferences), &ready),
+                "codex"
+            );
+        }
+    }
+    // The coordinator can neither name it nor find it by its model, and is not told of it.
+    let mut wished = ask(FactoryKind::Design, FactoryMode::Balanced, &preferences);
+    wished.agent = Some("goose");
+    let error = route(&wished, &ready).unwrap_err();
+    assert!(error.contains("Codex (codex)"), "{error}");
+    assert!(!error.contains("Goose"), "{error}");
+    let mut by_model = ask(FactoryKind::Design, FactoryMode::Balanced, &preferences);
+    by_model.model = Some("fable");
+    assert!(route(&by_model, &ready).is_err());
+    // Nor is it what is left when it coordinates itself, or when it alone is ready.
+    let mut last = ask(FactoryKind::Design, FactoryMode::Balanced, &preferences);
+    last.fallback = Some("goose");
+    let error = route(&last, std::slice::from_ref(&added)).unwrap_err();
+    assert_eq!(
+        error,
+        "Goose is ready, but may not work here on its own. The person can allow that on the Agents page, or name it in a rule."
+    );
+    // The person's rule is the person's choice.
+    preferences.routes.insert(
+        "design".into(),
+        FactoryRoute {
+            agent: "goose".into(),
+            model: None,
+            effort: None,
+        },
+    );
+    let ruled = ask(FactoryKind::Design, FactoryMode::Balanced, &preferences);
+    let pick = route(&ruled, &ready).unwrap();
+    assert_eq!(
+        (pick.agent.as_str(), pick.source),
+        ("goose", RouteSource::Rule)
+    );
+    // Allowed to work without them, it is one like the others: named, found by its model, and last.
+    added.by_rule_only = false;
+    let none = FactoryPreferences::default();
+    let mut named = ask(FactoryKind::Design, FactoryMode::Balanced, &none);
+    named.agent = Some("goose");
+    let mut by_model = ask(FactoryKind::Design, FactoryMode::Balanced, &none);
+    by_model.model = Some("fable");
+    let mut last = ask(FactoryKind::Design, FactoryMode::Balanced, &none);
+    last.fallback = Some("goose");
+    let ready = [added.clone(), codex()];
+    assert_eq!(route_agent(&named, &ready), "goose");
+    assert_eq!(route_agent(&by_model, &ready), "goose");
+    assert_eq!(route_agent(&last, std::slice::from_ref(&added)), "goose");
 }
 
 #[test]

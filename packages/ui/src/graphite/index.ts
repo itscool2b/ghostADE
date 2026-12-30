@@ -19,6 +19,7 @@ export { glideChosen } from "../glide";
 export { AgentLogo, type AgentLogoProps, LogoSymbol, logoViewBox } from "./AgentLogo";
 export { AgentMark, type AgentMarkProps, agentCode, logoSide } from "./AgentMark";
 export { AGENT_LOGOS, type AgentLogo as AgentLogoData, agentLogo } from "./agentLogos";
+export { type AgentPicture, type LearnedAgent, learnAgentMarks } from "./agentMarks";
 // BotMark has an entry of its own, @ghost/ui/bot-mark: its app icons are files, and only what shows
 // them carries them.
 export { BOTS, type BotId, type BotKind, botNamed } from "./bots";

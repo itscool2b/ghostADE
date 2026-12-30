@@ -283,6 +283,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         backend: Arc::new(AppBackend {
             app: app.clone(),
             profile: String::new(),
+            links: false,
         }),
         changed: Arc::new(move || {
             if let Some(service) = notify.try_state::<Service>() {
@@ -752,6 +753,9 @@ pub fn remote_test_notification(
 struct AppBackend {
     app: tauri::AppHandle,
     profile: String,
+    /// It serves what the person did not ask for themselves: a bot link, an automation, a review.
+    /// An agent they added starts for those only where they allowed it.
+    links: bool,
 }
 
 fn failed(error: AppError) -> BackendError {
@@ -826,11 +830,17 @@ impl AppBackend {
 
     /// The agent a new chat starts with: the one asked for, else the project's, else the one
     /// Settings names, else the first that is ready.
+    ///
+    /// The project's and Settings' are the person's own choice, whoever starts the chat. One they
+    /// removed since counts no more, and one they added is never picked by itself.
     async fn agent_for(&self, folder_id: &str, asked: Option<&str>) -> Result<String, AppError> {
+        let sessions = self.sessions()?;
         if let Some(agent) = asked {
+            if self.links {
+                sessions.refuse_unattended(agent)?;
+            }
             return Ok(agent.to_owned());
         }
-        let sessions = self.sessions()?;
         let snapshot = sessions
             .workspace_snapshot(WorkspaceFilter {
                 include_archived: false,
@@ -842,16 +852,20 @@ impl AppBackend {
             .iter()
             .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
             .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
-        if let Some(agent) = &project.default_agent {
-            return Ok(agent.clone());
-        }
-        if let Some(agent) = default_agent(&self.state()) {
+        let chosen = project
+            .default_agent
+            .clone()
+            .into_iter()
+            .chain(default_agent(&self.state()))
+            .find(|agent| sessions.has_agent(agent));
+        if let Some(agent) = chosen {
             return Ok(agent);
         }
         sessions
             .agents(false)
             .await
             .into_iter()
+            .filter(|agent| agent.added.is_none())
             .find(|agent| matches!(agent.availability, Availability::Ready { .. }))
             .map(|agent| agent.id)
             .ok_or_else(|| {
@@ -1028,7 +1042,16 @@ impl Backend for AppBackend {
         Arc::new(Self {
             app: self.app.clone(),
             profile: profile.to_owned(),
+            links: self.links,
         })
+    }
+
+    fn for_links(&self) -> Option<Arc<dyn Backend>> {
+        Some(Arc::new(Self {
+            app: self.app.clone(),
+            profile: self.profile.clone(),
+            links: true,
+        }))
     }
 
     fn look(&self) -> Option<ghost_remote::Look> {
@@ -1185,6 +1208,11 @@ impl Backend for AppBackend {
                     Ok(Outcome::Done(format!("Access is now {access}.")))
                 }
                 Action::SwitchAgent { chat_id, agent_id } => {
+                    if self.links {
+                        sessions
+                            .refuse_unattended(&agent_id)
+                            .map_err(|error| failed(error.into()))?;
+                    }
                     let result = sessions
                         .switch_idle_agent(&chat_id, agent_id)
                         .await
@@ -1370,6 +1398,9 @@ impl Backend for AppBackend {
                 .agents(false)
                 .await
                 .into_iter()
+                .filter(|agent| {
+                    !self.links || agent.added.as_ref().is_none_or(|added| added.unattended)
+                })
                 .map(|agent| RemoteAgent {
                     available: matches!(agent.availability, Availability::Ready { .. }),
                     id: agent.id,

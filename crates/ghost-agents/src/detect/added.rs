@@ -54,7 +54,9 @@ impl Live {
             .specs
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *specs = added::specs(&specs, &added.records());
+        let records = added.records();
+        added::learn_names(added.removed(), &records);
+        *specs = added::specs(&specs, &records);
     }
 
     fn record(&self, id: &str) -> Option<Arc<Record>> {
@@ -410,6 +412,12 @@ impl Detector {
             read_at: held.read_at,
             notice: added.trouble().or_else(|| held.trouble.clone()),
         })
+    }
+
+    /// What the list calls an agent, as Ghost read it last.
+    pub fn offered_name(&self, id: &str) -> Option<String> {
+        let list = self.added()?.1.shelf.snapshot();
+        Some(list.get(id)?.name.clone())
     }
 
     /// How much there is to fetch for an agent of the list, when its place says so. For an npm
@@ -819,6 +827,16 @@ impl Detector {
             .await?;
         live.bump();
         Ok(())
+    }
+
+    /// The way to sign in that worked last with an added agent, by the agent's own id for it.
+    pub fn signed_in_with(&self, id: &str) -> Option<String> {
+        self.added()?.1.record(id)?.signed_in_with.clone()
+    }
+
+    pub async fn set_signed_in_with(&self, id: &str, method: Option<String>) -> Result<(), String> {
+        self.edit_added(id, move |record| record.signed_in_with = method)
+            .await
     }
 
     /// The names of agents that were removed, by id, for the chats they left.

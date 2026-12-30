@@ -967,7 +967,11 @@ pub(crate) fn replace(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let folder = file
         .parent()
         .ok_or_else(|| std::io::Error::other("a file without a folder"))?;
-    let mut part = tempfile::NamedTempFile::new_in(folder)?;
+    // Named after the file, so that what a write leaves behind is known for Ghost's.
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let mut part = tempfile::Builder::new()
+        .prefix(&format!(".{name}.tmp-"))
+        .tempfile_in(folder)?;
     part.write_all(bytes)?;
     part.as_file().sync_all()?;
     part.persist(file).map_err(|error| error.error)?;

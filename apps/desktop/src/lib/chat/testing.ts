@@ -28,6 +28,7 @@ import type {
   UiAnswer,
 } from "../../bindings";
 import type { AgentAccountsApi } from "../agentAccounts";
+import type { MoreAgentsApi } from "../moreAgents";
 import type { TerminalTransport } from "../terminal";
 import { type EventEntry, UNANNOUNCED_TOOL_TITLE } from "./transcript";
 import type { Transport } from "./transport";
@@ -639,12 +640,15 @@ export class FakeTransport implements Transport {
   handlers: Partial<Transport>;
   /** Added agent accounts; absent unless a test gives some. */
   accounts?: AgentAccountsApi;
+  /** Agents the person adds; absent unless a test gives some. */
+  moreAgents?: MoreAgentsApi;
   /** An agent's update in the terminal sheet; absent unless a test gives one. */
   updateTerminal?: TerminalTransport;
 
   constructor(handlers: Partial<Transport> = {}) {
     this.handlers = handlers;
     this.accounts = handlers.accounts;
+    this.moreAgents = handlers.moreAgents;
     this.updateTerminal = handlers.updateTerminal;
   }
 

@@ -77,6 +77,8 @@ windows-sys = { version = "0.61.2", features = [
 # through feature unification it makes every `--workspace` test and clippy run (CI's included)
 # compile, lint and run ghost-drivers' replay harness and its tests.
 ghost-drivers = { workspace = true, features = ["testing", "replay"] }
+# A client that asks only this computer's own ports, for the tests of the agents a person adds.
+ghost-fetch = { workspace = true, features = ["testing"] }
 ghost-process = { workspace = true, features = ["testing"] }
 # SQLite's own count of the work a statement does, so a bound on it holds on every machine.
 rusqlite = { workspace = true, features = ["trace"] }

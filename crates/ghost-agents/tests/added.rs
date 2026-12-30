@@ -479,6 +479,8 @@ async fn an_update_is_offered_then_taken_and_never_from_another_place() {
         .await
         .unwrap();
     ghost.set_unattended("tool", true).await.unwrap();
+    let way = Some("page".to_owned());
+    ghost.set_signed_in_with("tool", way.clone()).await.unwrap();
     let sealed = vec![SealedVariable {
         name: "KEY".into(),
         secret: true,
@@ -528,6 +530,7 @@ async fn an_update_is_offered_then_taken_and_never_from_another_place() {
         sealed,
         "what the person set stays"
     );
+    assert_eq!(ghost.signed_in_with("tool"), way);
     let started = launch(&ghost, "tool").await.unwrap();
     assert!(
         started
@@ -657,9 +660,20 @@ async fn a_command_of_ones_own_is_kept_changed_and_removed_and_nothing_of_it_is_
     );
     assert!(ghost.update(&id).await.is_err());
 
+    // The way it signed in stays with the command, and not with another one.
+    ghost
+        .set_signed_in_with(&id, Some("page".into()))
+        .await
+        .unwrap();
+    let renamed = own(&id, "Mine", "mine", "acp --key hidden");
+    ghost.save_own_agent(renamed).await.unwrap();
+    assert_eq!(ghost.signed_in_with(&id).as_deref(), Some("page"));
+    assert_eq!(ghost_agents::name_of(&id).as_deref(), Some("Mine"));
+
     // A command that is gone by now says so, and is found again when it is back.
     let moved = own(&id, "My agent", "elsewhere", "acp");
     ghost.save_own_agent(moved).await.unwrap();
+    assert_eq!(ghost.signed_in_with(&id), None);
     assert!(matches!(
         entry(&ghost, &id).unwrap().availability,
         Availability::Missing { reason } if reason == "elsewhere was not found on your PATH."
@@ -676,6 +690,13 @@ async fn a_command_of_ones_own_is_kept_changed_and_removed_and_nothing_of_it_is_
     assert_eq!(ghost.removed_agents()[&id], "My agent");
     // Chats of the removed one name it by its id: a new agent never takes that over by accident.
     assert_eq!(ghost.own_agent_id("My agent"), "own-my-agent-2");
+    // They show its name still, as those of Ghost's own agents do.
+    assert_eq!(ghost_agents::name_of(&id).as_deref(), Some("My agent"));
+    assert_eq!(
+        ghost_agents::name_of("claude").as_deref(),
+        Some("Claude Code")
+    );
+    assert_eq!(ghost_agents::name_of("never-heard-of"), None);
 }
 
 #[tokio::test]

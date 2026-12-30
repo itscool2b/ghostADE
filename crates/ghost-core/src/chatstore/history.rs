@@ -171,8 +171,7 @@ fn turn_agents(
         }
         // A turn names its agent, not the connection its session ran through.
         let agent_id = ghost_agents::agent_of(&agent_id).to_owned();
-        let agent_name = ghost_agents::get(&agent_id)
-            .map_or_else(|| agent_id.clone(), |spec| spec.name.to_owned());
+        let agent_name = ghost_agents::name_of(&agent_id).unwrap_or_else(|| agent_id.clone());
         agents.push(TurnAgent {
             turn_id,
             agent_id,

@@ -325,6 +325,12 @@ pub trait Backend: Send + Sync + 'static {
     /// a bot's token was accepted under. So however a switch of workspace and the service's own
     /// rescoping interleave, what was accepted for one workspace is never served another's chats.
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend>;
+    /// The same computer, for work the person does not ask for themselves: a bot link's, an
+    /// automation's, a review. It knows only the agents that may start without them. None: that
+    /// is all of them.
+    fn for_links(&self) -> Option<Arc<dyn Backend>> {
+        None
+    }
     /// How the desktop looks now, for a page to be light or dark with it. It carries no chat or
     /// workspace content, so it is read once per session, before the browser has proved anything.
     fn look(&self) -> Option<Look> {

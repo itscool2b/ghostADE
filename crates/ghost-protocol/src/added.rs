@@ -195,7 +195,7 @@ pub struct AgentSignIn {
 }
 
 /// Who does what for a sign-in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SignInKind {
     /// The agent signs in itself when it is asked to, usually by opening the browser.
@@ -205,8 +205,29 @@ pub enum SignInKind {
     /// It reads these variables: the person gives their values.
     Variables { names: Vec<String> },
     /// A way this version of Ghost does not know.
-    #[serde(other)]
     Unknown,
+}
+
+impl<'de> Deserialize<'de> for SignInKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Wire {
+            Agent,
+            Terminal,
+            Variables {
+                names: Vec<String>,
+            },
+            #[serde(other)]
+            Unknown,
+        }
+        Ok(match Wire::deserialize(deserializer)? {
+            Wire::Agent => Self::Agent,
+            Wire::Terminal => Self::Terminal,
+            Wire::Variables { names } => Self::Variables { names },
+            Wire::Unknown => Self::Unknown,
+        })
+    }
 }
 
 /// Somebody else's words as one plain line of at most `max` characters: no control characters, and

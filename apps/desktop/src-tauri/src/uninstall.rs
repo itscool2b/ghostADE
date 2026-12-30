@@ -213,6 +213,8 @@ fn execute_cleanup(options: &Options, targets: &Targets) -> i32 {
     let choice = choose(&plan, options);
     // Added agent accounts' tokens go with the profiles that list them, read before those go.
     let kept_tokens = remove_agent_tokens(&uninstall::agent_account_ids(&plan))
+        // And so does the key of the added agents' variables, with the data folder.
+        + remove_agent_tokens(&uninstall::agents_key_ids(&targets.data_roots))
         // A bot link's call-back key goes with the data folder that lists the link.
         + crate::remote_callback::remove_keys(&remote_bot_ids(&targets.data_roots));
     let mut report = uninstall::execute(&plan, &choice, &git, &Retry::PATIENT);

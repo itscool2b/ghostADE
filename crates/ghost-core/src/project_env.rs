@@ -40,6 +40,8 @@ const MAX_NAME_BYTES: usize = 128;
 pub const SHORT_SECRET_CHARS: usize = 6;
 
 const KEY_FILE: &str = "project-env.json";
+/// The same for the agents a person added, beside their records.
+pub(crate) const AGENTS_KEY_FILE: &str = "variables.json";
 const KEY_VERSION: u32 = 1;
 const KEY_BYTES: usize = 32;
 const NONCE_BYTES: usize = 12;
@@ -77,6 +79,18 @@ const REFUSED: &[&str] = &[
     "NODE_OPTIONS",
 ];
 const REFUSED_PREFIXES: &[&str] = &["LD_", "DYLD_", "GHOST_", "O7_", "AURACODE_", "AURA_"];
+
+/// Names an added agent's own variables cannot have: what Windows and the search for programs
+/// stand on, and Ghost's own. Everything else is the person's to set: the program runs as they do.
+const REFUSED_FOR_AGENTS: &[&str] = &[
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "WSLENV",
+];
+const GHOSTS_OWN: &[&str] = &["GHOST_", "O7_", "AURACODE_", "AURA_"];
 
 /// Names agents read to sign in or to choose their provider. A project may hold them, for the
 /// person's own programs, but they reach only the agents' commands, never an agent itself.
@@ -116,8 +130,39 @@ pub enum EnvError {
     Storage(String),
 }
 
+/// Whether `name` can be a variable of an agent the person added; the reason when it cannot.
+pub fn check_agent_name(name: &str) -> Result<(), String> {
+    check_shape(name)?;
+    let upper = name.to_ascii_uppercase();
+    if REFUSED_FOR_AGENTS.contains(&upper.as_str())
+        || GHOSTS_OWN.iter().any(|prefix| upper.starts_with(prefix))
+        || ghost_process::deny_reason(OsStr::new(&upper), OsStr::new("")).is_some()
+    {
+        return Err(format!(
+            "{name} is kept by Ghost, so an agent cannot have a value of its own for it."
+        ));
+    }
+    Ok(())
+}
+
 /// Whether `name` can be a project's variable; the reason when it cannot.
 pub fn check_name(name: &str) -> Result<(), String> {
+    check_shape(name)?;
+    let upper = name.to_ascii_uppercase();
+    if REFUSED.contains(&upper.as_str())
+        || REFUSED_PREFIXES
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+        || ghost_process::deny_reason(OsStr::new(&upper), OsStr::new("")).is_some()
+    {
+        return Err(format!(
+            "{name} is kept by Ghost or by the agents, so a project cannot set it."
+        ));
+    }
+    Ok(())
+}
+
+fn check_shape(name: &str) -> Result<(), String> {
     let mut chars = name.chars();
     let shaped = name.len() <= MAX_NAME_BYTES
         && chars
@@ -133,17 +178,6 @@ pub fn check_name(name: &str) -> Result<(), String> {
                 "“{shown}” is not a variable name. Use letters, digits and underscores, and begin with a letter or an underscore."
             )
         });
-    }
-    let upper = name.to_ascii_uppercase();
-    if REFUSED.contains(&upper.as_str())
-        || REFUSED_PREFIXES
-            .iter()
-            .any(|prefix| upper.starts_with(prefix))
-        || ghost_process::deny_reason(OsStr::new(&upper), OsStr::new("")).is_some()
-    {
-        return Err(format!(
-            "{name} is kept by Ghost or by the agents, so a project cannot set it."
-        ));
     }
     Ok(())
 }
@@ -224,9 +258,12 @@ struct KeyRecord {
     key: String,
 }
 
-/// One profile's key for its projects' variables.
+/// One profile's key for its projects' variables, or this computer's for the variables of the
+/// agents the person added.
 pub struct ProjectEnv {
     path: PathBuf,
+    /// What the key is for, as a sentence begins.
+    what: &'static str,
     /// `Err`: why this device or profile cannot keep the key.
     vault: Result<Arc<dyn TokenVault>, String>,
     key: Mutex<Option<Zeroizing<[u8; KEY_BYTES]>>>,
@@ -249,9 +286,22 @@ impl ProjectEnv {
     pub fn open(profile_dir: &Path, vault: Result<Arc<dyn TokenVault>, String>) -> Self {
         Self {
             path: profile_dir.join(KEY_FILE),
+            what: "Project variables",
             vault,
             key: Mutex::new(None),
             scripts: profile_dir.join("agent-env"),
+        }
+    }
+
+    /// The key for what the agents a person added are started with (docs/more-agents.md). It lies
+    /// in their own `folder`, one for every profile, as they are.
+    pub fn for_agents(folder: &Path, vault: Result<Arc<dyn TokenVault>, String>) -> Self {
+        Self {
+            path: folder.join(AGENTS_KEY_FILE),
+            what: "An agent's variables",
+            vault,
+            key: Mutex::new(None),
+            scripts: folder.join("agent-env"),
         }
     }
 
@@ -260,12 +310,21 @@ impl ProjectEnv {
         self.vault
             .as_ref()
             .err()
-            .map(|reason| format!("{reason} Project variables need it to keep their key."))
+            .map(|reason| format!("{reason} {} need it to keep their key.", self.what))
     }
 
     /// The id of the key `profile_dir` names in secure storage, for removing it with the folder.
     pub fn stored_id(profile_dir: &Path) -> Option<String> {
-        match read_json::<KeyRecord>(&profile_dir.join(KEY_FILE)) {
+        Self::id_in(&profile_dir.join(KEY_FILE))
+    }
+
+    /// The id of the key of the agents in `folder`, for removing it with them.
+    pub fn stored_agents_id(folder: &Path) -> Option<String> {
+        Self::id_in(&folder.join(AGENTS_KEY_FILE))
+    }
+
+    fn id_in(path: &Path) -> Option<String> {
+        match read_json::<KeyRecord>(path) {
             JsonFile::Valid(record) => Some(entry_id(&record.key)),
             _ => None,
         }
@@ -898,6 +957,43 @@ mod tests {
     }
 
     #[test]
+    fn the_agents_a_person_added_have_a_key_of_their_own() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (project, vault) = keys(dir.path());
+        project.seal("p", "A", false, "one", 1).expect("seal");
+        let agents = ProjectEnv::for_agents(dir.path(), Ok(vault.clone() as Arc<dyn TokenVault>));
+        let sealed = agents
+            .seal("agent:tool", "A", true, "two", 1)
+            .expect("seal");
+        // Each is found for taking it out of secure storage again, and neither opens the other's.
+        let ids = [
+            ProjectEnv::stored_id(dir.path()).expect("the project's"),
+            ProjectEnv::stored_agents_id(dir.path()).expect("the agents'"),
+        ];
+        assert_ne!(ids[0], ids[1]);
+        let kept: Vec<String> = lock(&vault.0).keys().cloned().collect();
+        assert!(ids.iter().all(|id| kept.contains(id)) && kept.len() == 2);
+        let opened = project
+            .open_vars("agent:tool", vec![sealed.clone()])
+            .expect("listed");
+        assert!(opened[0].value.is_none());
+        // Nor does a value sealed for one agent open for another.
+        let opened = agents
+            .open_vars("agent:other", vec![sealed.clone()])
+            .expect("listed");
+        assert!(opened[0].value.is_none());
+        let opened = agents
+            .open_vars("agent:tool", vec![sealed])
+            .expect("listed");
+        assert_eq!(opened[0].value.as_deref().map(String::as_str), Some("two"));
+        let none = ProjectEnv::for_agents(dir.path(), Err("No secure storage here.".into()));
+        assert_eq!(
+            none.unavailable().expect("a reason"),
+            "No secure storage here. An agent's variables need it to keep their key."
+        );
+    }
+
+    #[test]
     fn no_secure_storage_says_why() {
         let dir = tempfile::tempdir().expect("tempdir");
         let env = ProjectEnv::open(dir.path(), Err("No secure storage here.".into()));
@@ -948,6 +1044,25 @@ mod tests {
         }
         assert!(check_name(&"A".repeat(129)).is_err());
         assert!(check_value("A", "x\0y").is_err());
+        // An agent the person added may be given a key, and never where Windows or Ghost looks.
+        for good in ["OPENAI_API_KEY", "ANTHROPIC_BASE_URL", "HOME", "_private"] {
+            assert_eq!(check_agent_name(good), Ok(()), "{good}");
+        }
+        for bad in [
+            "",
+            "A-B",
+            "path",
+            "PATHEXT",
+            "ComSpec",
+            "SystemRoot",
+            "WINDIR",
+            "WSLENV",
+            "ghost_x",
+            "O7_X",
+            "CLAUDECODE",
+        ] {
+            assert!(check_agent_name(bad).is_err(), "{bad} is refused");
+        }
         assert!(check_value("A", &"x".repeat(MAX_BYTES)).is_err());
     }
 

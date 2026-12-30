@@ -2055,7 +2055,8 @@ ul.chat-user-memory-changed {
  * answer with Retry beside it. The agent's own commands fold away under a quiet line; where they
  * are all there is, they show.
  */
-.chat-block[data-kind="auth"] {
+.chat-block[data-kind="auth"],
+.chat-block[data-kind="gone"] {
   gap: var(--g-space-8);
 }
 

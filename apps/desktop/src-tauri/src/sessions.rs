@@ -21,11 +21,12 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use ghost_agents::Detector;
 use ghost_core::chatstore::ChatStore;
 use ghost_core::profile::Profile;
+use ghost_core::project_env::ProjectEnv;
 use ghost_core::session::{
     FrameSink, ManagerDeps, ManagerLimits, SessionManager, SessionTimings, SinkGone, StatusSink,
 };
@@ -249,6 +250,8 @@ pub(crate) struct RuntimeServices {
     registry: Arc<LeftoverRegistry>,
     redactor: Arc<Redactor>,
     outside: Outside,
+    /// What seals the variables of the agents a person added, which every profile shares.
+    agent_keys: OnceLock<Arc<ProjectEnv>>,
 }
 
 impl std::fmt::Debug for ChatRuntime {
@@ -297,6 +300,9 @@ impl Outside {
             .enable_release_checks(data_dir.join("catalog-releases.json"));
         outside.detector.enable_own_node(data_dir.join(RUNTIME_DIR));
         outside
+            .detector
+            .enable_added(data_dir.join(AGENTS_DIR), true);
+        outside
     }
 
     /// The real detector, processes and drivers over `env`: the catalog's agents with their
@@ -331,6 +337,8 @@ pub const RUN_DIR: &str = "run";
 
 /// `<data root>/adapters`: the npm adapters, one folder per package version.
 pub const ADAPTERS_DIR: &str = "adapters";
+/// `<data root>/agents`: the agents a person added, with their programs (docs/more-agents.md).
+pub const AGENTS_DIR: &str = "agents";
 /// Ghost's own Node.js (`<data>/runtime/node`) and its npm prefix (`<data>/runtime/npm`), fetched
 /// only when this computer has no usable Node (`ghost_agents::node_runtime`).
 pub const RUNTIME_DIR: &str = "runtime";
@@ -412,6 +420,7 @@ pub(crate) fn start_profile_chats(
             outside: outside(&registry, &redactor, &data_dir, rt),
             registry: registry.clone(),
             redactor,
+            agent_keys: OnceLock::new(),
         })
     });
     let redactor = services.redactor.clone();
@@ -469,10 +478,14 @@ pub(crate) fn start_profile_chats(
     // Project variables are sealed under a key kept the same way (docs/project-environment.md).
     let env_keys = crate::agent_account_commands::ProfileTokens::open()
         .map(|tokens| Arc::new(tokens) as Arc<dyn ghost_core::agent_accounts::TokenVault>);
-    manager.set_project_env_keys(Some(Arc::new(ghost_core::project_env::ProjectEnv::open(
-        &profile.dir,
-        env_keys,
-    ))));
+    let agent_keys = services.agent_keys.get_or_init(|| {
+        Arc::new(ProjectEnv::for_agents(
+            &data_dir.join(AGENTS_DIR),
+            env_keys.clone(),
+        ))
+    });
+    manager.set_agent_variable_keys(Some(Arc::clone(agent_keys)));
+    manager.set_project_env_keys(Some(Arc::new(ProjectEnv::open(&profile.dir, env_keys))));
     // Commands agents run in the agent terminal (docs/agent-terminal.md): owned processes like
     // every agent's, ended with the app.
     manager.set_agent_terminals(Some(ghost_core::agent_terminals::AgentTerminals::new(

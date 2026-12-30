@@ -3,6 +3,7 @@ import { type AgentBrandId, getBrand } from "../brand";
 import { ORB_STATE_LABELS, type OrbState } from "../orb/states";
 import { LogoDrawing } from "./AgentLogo";
 import { agentLogo } from "./agentLogos";
+import { type AgentPicture, useLearnedMark } from "./agentMarks";
 import { LoaderCells, type LoaderTempo, useLoaderSteps } from "./PixelLoader";
 import { centredSquare, checkRects } from "./pixels";
 
@@ -32,14 +33,15 @@ const AGENT_CODES: Readonly<Record<Exclude<AgentBrandId, "generic">, string>> = 
 /**
  * An agent's two-letter code: CC Claude Code, CX Codex, PI Pi, MP oh-my-pi, AG Antigravity,
  * HM Hermes, CU Cursor, GB Grok Build, OC OpenCode, and DE Ghost's own Demo agent, whose id
- * (`mock`) nobody is shown. Any other agent takes the first two letters of its id; an empty or
- * "generic" id is "?".
+ * (`mock`) nobody is shown. Any other agent takes the first two letters of its id, without the
+ * `own-` that a command of the person's own starts with; an empty or "generic" id is "?".
  */
 export function agentCode(agent: string): string {
   const brand = getBrand(agent);
   if (brand.id !== "generic") return AGENT_CODES[brand.id];
   if (agent === "mock") return "DE";
   const letters = (typeof agent === "string" ? agent : "")
+    .replace(/^own-/, "")
     .normalize("NFC")
     .replace(/[^\p{L}\p{N}]/gu, "")
     .toUpperCase();
@@ -84,7 +86,8 @@ function indicatorOf(state: OrbState): Indicator {
 
 /**
  * An agent's identity and live state in one square tile. Idle, it shows the agent's own published
- * logo (agentLogos.ts), or its two-letter code when it has none; any other state takes that place
+ * logo (agentLogos.ts), the picture of one a person added (agentMarks.ts), or its two-letter code
+ * when it has neither; any other state takes that place
  * (the name always sits beside the mark): a walking 2x3 loader while it works, a volt dot while it
  * waits on you, a white pixel check once done, a red dot when it failed. A ghost (not installed)
  * dims the logo or the code in a dashed tile. No canvas. Idle, hidden, offscreen and
@@ -107,14 +110,16 @@ export function AgentMark({
   useLoaderSteps(svg, indicator === "loader", tempo, "neutral");
 
   const logo = agentLogo(agent);
+  const learned = useLearnedMark(agent);
+  const picture = logo ? null : (learned?.picture ?? null);
   const style: CSSProperties = {
     width: `${box}px`,
     height: `${box}px`,
     borderRadius: "22%",
   };
   // The full code at every size: one letter would make Claude Code and Codex both "C".
-  const glyph = logo ? "" : agentCode(agent);
-  if (!logo) {
+  const glyph = logo || picture ? "" : agentCode(agent);
+  if (glyph) {
     const fontSize =
       glyph.length > 1
         ? Math.max(7, Math.round(box * (box < 24 ? 0.5 : 0.38)))
@@ -129,7 +134,10 @@ export function AgentMark({
     <span
       className={names.join(" ")}
       role="img"
-      aria-label={label ?? `${brand.name}, ${ORB_STATE_LABELS[known]}`}
+      aria-label={
+        label ??
+        `${brand.id === "generic" && learned ? learned.name : brand.name}, ${ORB_STATE_LABELS[known]}`
+      }
       data-agent={brand.id}
       data-state={known}
       data-ghost={ghost ? "" : undefined}
@@ -139,6 +147,8 @@ export function AgentMark({
       {indicator === "glyph" ? (
         logo ? (
           <LogoDrawing logo={logo} size={logoSide(box)} className="g-agent-mark-logo" />
+        ) : picture ? (
+          <Picture picture={picture} size={logoSide(box)} />
         ) : (
           // Drawn, not written: as text the letters would be words of a button its label lacks.
           <span className="g-agent-mark-glyph" aria-hidden="true" data-code={glyph} />
@@ -159,6 +169,30 @@ export function AgentMark({
       )}
     </span>
   );
+}
+
+/**
+ * The mark of an agent a person added: a picture of its maker's file. One without colours of its
+ * own is cut out of the ink, so it is dark in light and light in dark.
+ */
+function Picture({ picture, size }: { readonly picture: AgentPicture; readonly size: number }) {
+  if (!picture.plain)
+    return (
+      <img
+        className="g-agent-mark-picture"
+        src={picture.address}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+      />
+    );
+  const style = {
+    width: `${size}px`,
+    height: `${size}px`,
+    "--g-picture": `url("${picture.address}")`,
+  } as CSSProperties;
+  return <span className="g-agent-mark-picture" data-plain="" style={style} aria-hidden="true" />;
 }
 
 function StateShape({ indicator, size }: { readonly indicator: Indicator; readonly size: number }) {

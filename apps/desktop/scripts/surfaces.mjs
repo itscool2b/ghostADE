@@ -36,6 +36,32 @@ const open = (name) => (page) =>
     .first()
     .click();
 
+/** An agent of "More agents", its sheet open, and Add pressed in it where `then` waits for that. */
+const offered = (name, ...steps) =>
+  then(
+    async (page) => {
+      await page.getByRole("searchbox", { name: "Search agents" }).fill(name);
+      await page.getByRole("button", { name: `Add ${name}`, exact: true }).click();
+      await page.getByTestId("add-agent").waitFor();
+    },
+    ...steps,
+  );
+const appears = (testId) => (page) => page.getByTestId(testId).first().waitFor();
+
+/** An agent the person added, opened in the list above. */
+const addedAgent = (name) => async (page) => {
+  await page.locator(".agent-row-toggle").filter({ hasText: name }).click();
+  await page.getByTestId("added-agent").scrollIntoViewIfNeeded();
+};
+
+/** "Add your own" with a command in it, and Try pressed. */
+const ownAgent = (command) =>
+  then(press("Add your own"), async (page) => {
+    await page.getByTestId("own-agent-command").fill(command);
+    await page.getByTestId("own-agent-arguments").fill("--acp");
+    await page.getByTestId("own-agent-try").click();
+  });
+
 /** A picker or menu of the chat, opened by the name its button wears (or the name's end). */
 const picker = (name) => (page) =>
   page
@@ -200,6 +226,111 @@ const OTHER_MODES = [
 
 const REMOTE = "preview=settings&page=remote&remote=on";
 
+/** The Agents page scrolled to the public list, whose part is under the agents there are. */
+const toMoreAgents = async (page) => {
+  await page.locator("#settings-more-agents").scrollIntoViewIfNeeded();
+  await page.locator("#settings-more-agents").evaluate((part) => part.scrollIntoView());
+};
+const MORE_AGENTS = [
+  { name: "agents-more", tall: true, steps: toMoreAgents },
+  {
+    name: "agents-more-all",
+    tall: true,
+    steps: then(toMoreAgents, async (page) => {
+      await page
+        .getByRole("button", { name: /^Show all/, expanded: false })
+        .last()
+        .click();
+    }),
+  },
+  ...["old", "none", "waits", "empty"].map((list) => ({
+    name: `agents-more-${list}`,
+    query: `list=${list}`,
+    steps: toMoreAgents,
+  })),
+  ...[
+    ["found", "kimi"],
+    ["not-found", "a very long name of an agent that nobody has made so far"],
+  ].map(([name, words]) => ({
+    name: `agents-more-${name}`,
+    steps: then(toMoreAgents, (page) =>
+      page.getByRole("searchbox", { name: "Search agents" }).fill(words),
+    ),
+  })),
+  { name: "agents-add", steps: offered("goose") },
+  {
+    name: "agents-adding",
+    query: "adds=slow",
+    steps: offered("goose", inDialog("Add"), (page) => page.getByText("24.2 MB of").waitFor()),
+  },
+  {
+    name: "agents-adding-row",
+    query: "adds=slow",
+    steps: offered("goose", inDialog("Add"), async (page) => {
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Stop adding goose" }).waitFor();
+    }),
+  },
+  {
+    name: "agents-add-failed",
+    query: "adds=fail",
+    steps: offered("goose", inDialog("Add"), (page) => page.getByRole("alert").waitFor()),
+  },
+  { name: "agents-added", steps: offered("Gemini CLI", inDialog("Add"), appears("agent-answer")) },
+  {
+    name: "agents-added-silent",
+    query: "adds=silent",
+    steps: offered("goose", inDialog("Add"), (page) =>
+      page.getByRole("button", { name: "Check again" }).waitFor(),
+    ),
+  },
+  { name: "agents-own", steps: press("Add your own") },
+  { name: "agents-own-tried", steps: then(ownAgent("house-agent"), appears("agent-answer")) },
+  { name: "agents-own-trying", steps: ownAgent("slow-agent") },
+  { name: "agents-own-silent", steps: then(ownAgent("wrong-agent"), appears("own-agent-silent")) },
+  {
+    name: "agents-own-variables",
+    steps: then(press("Add your own"), async (page) => {
+      await page.getByText("Variables it starts with").click();
+      for (const name of ["HOUSE_URL", "HOUSE_API_KEY"]) {
+        await page.getByRole("button", { name: "Add a variable" }).click();
+        await page.getByRole("textbox", { name: "Name", exact: true }).last().fill(name);
+      }
+    }),
+  },
+  ...[
+    ["gemini", "Gemini CLI"],
+    ["own", "House agent"],
+  ].flatMap(([id, name]) => [
+    { name: `agents-${id}-open`, query: "added=gemini,own", tall: true, steps: addedAgent(name) },
+    {
+      name: `agents-${id}-remove`,
+      query: "added=gemini,own",
+      steps: then(addedAgent(name), async (page) => {
+        await page.getByRole("button", { name: `${name} actions` }).click();
+        await page.getByTestId("agent-remove").click();
+        await appears("remove-agent")(page);
+      }),
+    },
+  ]),
+  ...[
+    ["ways", []],
+    ["browser", ["Google account"]],
+    ["key", ["API key"]],
+    ["terminal", ["Its own login"]],
+  ].map(([name, way]) => ({
+    name: `agents-sign-in-${name}`,
+    query: "added=gemini,own&signs=waits",
+    steps: then(addedAgent("Gemini CLI"), press("Sign in to Gemini CLI"), async (page) => {
+      for (const pressed of way)
+        await page.getByTestId("sign-in-ways").getByRole("button", { name: pressed }).click();
+    }),
+  })),
+].map(({ query = "", ...surface }) => ({
+  ...surface,
+  query: ["preview=agents", query].filter(Boolean).join("&"),
+}));
+
 export const SURFACES = [
   ...CHAT_MODES.map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
   {
@@ -293,6 +424,7 @@ export const SURFACES = [
   { name: "quit-saving", query: "preview=settled&quit=saving" },
   { name: "setup-welcome", query: "preview=setup", steps: onboarding(0) },
   { name: "setup-agents", query: "preview=setup", steps: onboarding(1) },
+  ...MORE_AGENTS,
   { name: "setup-project", query: "preview=setup", steps: onboarding(2) },
   { name: "setup-extras", query: "preview=setup", steps: onboarding(3) },
   { name: "setup-assistant", query: "preview=setup", steps: onboarding(3, /^Link an assistant/) },

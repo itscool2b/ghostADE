@@ -45,6 +45,18 @@ pub(crate) mod place;
 const FILE: &str = "agents.json";
 const LOCK: &str = "agents.lock";
 
+/// What Ghost makes in the folder of added agents, for whoever deletes it: the folder's name is
+/// one anybody may use.
+pub const ENTRIES: &[&str] = &[
+    FILE,
+    LOCK,
+    LEFTOVER,
+    "installed",
+    "empty",
+    "registry.json",
+    "marks",
+];
+
 /// How long a change waits for another Ghost's. One takes milliseconds, but on a computer that is
 /// very busy it takes seconds, and what waits may be the end of a long download.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -152,6 +164,10 @@ pub(crate) struct Record {
     pub(crate) trouble: Option<String>,
     #[serde(default)]
     pub(crate) unattended: bool,
+    /// The way to sign in that worked last, by the agent's own id for it: a chat's start asks for
+    /// it again where the agent wants that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) signed_in_with: Option<String>,
     #[serde(default)]
     pub(crate) added_at: Millis,
     /// What a newer Ghost wrote beside this.
@@ -187,6 +203,7 @@ impl Record {
             answer: before.and_then(|b| b.answer.clone()),
             trouble: None,
             unattended: before.is_some_and(|b| b.unattended),
+            signed_in_with: before.and_then(|b| b.signed_in_with.clone()),
             added_at: before.map_or(now, |b| b.added_at),
             rest: before.map(|b| b.rest.clone()).unwrap_or_default(),
         }
@@ -214,6 +231,7 @@ impl Record {
             answer: same.and_then(|before| before.answer.clone()),
             trouble: same.and_then(|before| before.trouble.clone()),
             unattended: before.is_some_and(|before| before.unattended),
+            signed_in_with: same.and_then(|before| before.signed_in_with.clone()),
             added_at: before.map_or(now, |before| before.added_at),
             rest: before.map(|before| before.rest.clone()).unwrap_or_default(),
         }
@@ -278,6 +296,29 @@ impl Record {
             unattended: self.unattended,
         }
     }
+}
+
+/// The names of the agents people added, the removed ones among them: chats keep only an id.
+static NAMES: LazyLock<Mutex<BTreeMap<String, String>>> = LazyLock::new(Mutex::default);
+
+/// What an agent is called, for text about a chat it worked in: one of Ghost's own, one the person
+/// added, or one they removed since.
+pub fn name_of(id: &str) -> Option<String> {
+    match crate::catalog::get(id) {
+        Some(spec) => Some(spec.name.to_owned()),
+        None => lock(&NAMES).get(id).cloned(),
+    }
+}
+
+/// Learns the names of the agents as they are recorded now.
+pub(crate) fn learn_names(removed: BTreeMap<String, String>, records: &[Arc<Record>]) {
+    let mut names = lock(&NAMES);
+    names.extend(removed);
+    names.extend(
+        records
+            .iter()
+            .map(|record| (record.id.clone(), record.name.clone())),
+    );
 }
 
 /// Checks a command as a person typed it, without looking for its program.

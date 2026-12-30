@@ -13,6 +13,7 @@
 
 mod activity;
 mod actor;
+mod added_agents;
 pub use actor::TerminalOpened;
 pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
@@ -349,6 +350,8 @@ pub(crate) struct Shared {
     pub(crate) agent_accounts: Mutex<Option<Arc<crate::agent_accounts::AgentAccountsStore>>>,
     /// The key of the profile's project variables. `None` (tests, the CLI): projects keep none.
     pub(crate) project_env: Mutex<Option<Arc<crate::project_env::ProjectEnv>>>,
+    /// The agents the person added: what is under way with them, and their variables' key.
+    pub(crate) added: added_agents::AddedAgents,
     /// What each agent account last reported about its usage limits.
     pub(crate) agent_usage: crate::agent_usage::UsageBook,
     /// Agents edit project memory directly through their memory grants. Every grant reads this on
@@ -565,6 +568,7 @@ impl SessionManager {
                     worktree_instruction_copies: AtomicBool::new(true),
                     agent_accounts: Mutex::new(None),
                     project_env: Mutex::new(None),
+                    added: added_agents::AddedAgents::default(),
                     agent_usage: crate::agent_usage::UsageBook::default(),
                     agent_memory_writes: Arc::new(AtomicBool::new(true)),
                     browser_tools: Arc::new(AtomicBool::new(true)),
@@ -749,7 +753,12 @@ impl SessionManager {
                             .map_err(|error| error.to_string())
                     })
                     .await
-                    .map_err(|error| SessionError::AgentUnavailable(error.to_string()))
+                    .map_err(|error| SessionError::AgentUnavailable(error.to_string()))?;
+                // Its newer version may be able to do more, or start no longer.
+                if manager.deps().detector.is_added(&agent_id) {
+                    manager.check_behind(&agent_id);
+                }
+                Ok(())
             })
             .await
             .map_err(|_| SessionError::Internal("The vendor update task failed.".into()))?
@@ -774,6 +783,12 @@ impl SessionManager {
         &self,
         agent_id: &str,
     ) -> Result<(), SessionError> {
+        self.refuse_while_working(agent_id, "Update it").await
+    }
+
+    /// Refuses a change of an agent's program while one of its chats works. `then` says what waits,
+    /// as a sentence begins ("Update it").
+    async fn refuse_while_working(&self, agent_id: &str, then: &str) -> Result<(), SessionError> {
         let provider = ghost_agents::installation::provider_namespace(agent_id);
         let records = self
             .deps()
@@ -803,9 +818,9 @@ impl SessionManager {
         }
         let name = self.agent_name(provider);
         Err(SessionError::AgentUnavailable(if working == 1 {
-            format!("{name} has a chat working. Update it once that chat finishes.")
+            format!("{name} has a chat working. {then} once that chat finishes.")
         } else {
-            format!("{name} has {working} chats working. Update it once they finish.")
+            format!("{name} has {working} chats working. {then} once they finish.")
         }))
     }
 
@@ -818,7 +833,9 @@ impl SessionManager {
         ]
         .into_iter()
         .find_map(|id| detector.agent(id))
-        .map_or_else(|| agent_id.to_owned(), |spec| spec.name.to_owned())
+        .map(|spec| spec.name.to_owned())
+        .or_else(|| ghost_agents::name_of(agent_id))
+        .unwrap_or_else(|| agent_id.to_owned())
     }
 
     /// The env agents start with: how it was resolved, and the names the scrub removes.
@@ -945,7 +962,9 @@ impl SessionManager {
             .deps()
             .detector
             .agent(&record.agent_id)
-            .map_or_else(|| record.agent_id.clone(), |spec| spec.name.to_owned());
+            .map(|spec| spec.name.to_owned())
+            .or_else(|| ghost_agents::name_of(&record.agent_id))
+            .unwrap_or_else(|| record.agent_id.clone());
         let agent_name = ghost_agents::hosts::display_name(&agent_name, &record.agent_host);
         // The list never reads a folder (that is what a macOS privacy prompt guards), so a refusal
         // is the one the last start met; whether the folder exists is current, or what the last
@@ -1688,6 +1707,7 @@ impl SessionManager {
         if let Some(terminals) = self.shared().agent_terminals() {
             terminals.stop_all();
         }
+        self.shared().added.stop_all();
         self.shared()
             .plugin_refresh
             .send_modify(|state| state.generation += 1);

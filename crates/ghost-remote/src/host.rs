@@ -850,6 +850,10 @@ async fn later_tick(shared: &Arc<Shared>) {
     if working {
         return;
     }
+    let bound = match next.by {
+        crate::registry::By::Bot => bot::for_links(&bound),
+        crate::registry::By::Device => bound,
+    };
     let handover = match next.by {
         // Started for its link, it may approve no more than the link may, as now.
         crate::registry::By::Bot => {
@@ -2056,7 +2060,7 @@ async fn answer_call(shared: &Arc<Shared>, call: BotCall, automations: bool) -> 
         shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
         return failed("Too many calls are running. Wait for one to finish.");
     }
-    let backend = shared.config.backend.clone().bound(&scope);
+    let backend = bot::for_links(&shared.config.backend.clone().bound(&scope));
     let answer = if let Some(hook) = hook {
         let answer = trigger(shared, &backend, &call.bot, &hook, &call.args).await;
         if answer.error {

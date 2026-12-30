@@ -708,16 +708,19 @@ pub(crate) async fn start_task(
     }
     let builder_agent = made.chat.chat.agent_id.clone();
     // The review: by another agent where one is ready, so a second vendor looks at the work; and
-    // only where the work is on a branch of its own, which the reviewer can read with Git.
-    let reviewer = (review != Some(false) && made.branch.is_some())
-        .then(|| {
-            overview
-                .agents
-                .iter()
-                .filter(|agent| agent.available)
-                .find(|agent| ghost_like(&agent.id) != ghost_like(&builder_agent))
-        })
-        .flatten();
+    // only where the work is on a branch of its own, which the reviewer can read with Git. Nobody
+    // names it, so it is one that may start without the person.
+    let reviewer = if review != Some(false) && made.branch.is_some() {
+        let offered = super::for_links(backend).overview().await;
+        offered
+            .map(|offered| offered.agents)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|agent| agent.available)
+            .find(|agent| ghost_like(&agent.id) != ghost_like(&builder_agent))
+    } else {
+        None
+    };
     let brief = brief(goal, made.branch.as_deref(), handover.by);
     let sent = if handover.images.is_empty() {
         backend.send(&chat_id, brief).await
@@ -739,7 +742,7 @@ pub(crate) async fn start_task(
         None => text
             .push_str(", in the project folder (not a Git repository, so no branch of its own)."),
     }
-    match (reviewer, review) {
+    match (&reviewer, review) {
         (Some(agent), _) => text.push_str(&format!(
             " When the work is done, {} reviews it in a chat of its own.",
             agent.name
@@ -761,7 +764,7 @@ pub(crate) async fn start_task(
             branch: made.branch,
             path: made.path,
             base: made.base,
-            review_agent: reviewer.map(|agent| agent.id.clone()),
+            review_agent: reviewer.map(|agent| agent.id),
             reviewer: None,
             created_at: 0,
             by: crate::registry::By::Bot,

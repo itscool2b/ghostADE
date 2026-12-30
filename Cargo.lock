@@ -2091,6 +2091,7 @@ dependencies = [
  "ghost-agents",
  "ghost-config",
  "ghost-drivers",
+ "ghost-fetch",
  "ghost-process",
  "ghost-protocol",
  "hostname",

@@ -85,6 +85,10 @@ struct App {
     made: Mutex<Vec<(String, SessionStatus)>>,
     /// Codex is ready too: a task's test, for its review.
     second_agent: std::sync::atomic::AtomicBool,
+    /// Goose is ready too: an agent the person added and has not let work without them.
+    added_agent: std::sync::atomic::AtomicBool,
+    /// They have let it.
+    added_alone: std::sync::atomic::AtomicBool,
     /// The hour on the computer's clock, when a test sets one.
     hour: Mutex<Option<u8>>,
     /// The pull request every chat's branch has, when a test sets one.
@@ -161,6 +165,8 @@ fn missing() -> BackendError {
 struct Bound {
     app: Arc<App>,
     profile: String,
+    /// It serves what the person did not ask for themselves.
+    links: bool,
 }
 
 impl Bound {
@@ -222,10 +228,22 @@ impl Backend for Bound {
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         self.app.clone().bound(profile)
     }
+    fn for_links(&self) -> Option<Arc<dyn Backend>> {
+        Some(Arc::new(Bound {
+            app: self.app.clone(),
+            profile: self.profile.clone(),
+            links: true,
+        }))
+    }
     fn overview(&self) -> BoxFuture<'_, Result<Overview, BackendError>> {
         Box::pin(async move {
             self.admitted()?;
-            self.app.overview().await
+            let mut overview = self.app.overview().await?;
+            let alone = self.app.added_alone.load(Ordering::Relaxed);
+            overview
+                .agents
+                .retain(|agent| !self.links || alone || agent.id != "goose");
+            Ok(overview)
         })
     }
     fn watch(&self, owner: &str, statuses: Statuses) -> Result<(), BackendError> {
@@ -448,6 +466,7 @@ impl Backend for App {
         Arc::new(Bound {
             app: self,
             profile: profile.to_owned(),
+            links: false,
         })
     }
 
@@ -493,6 +512,15 @@ impl Backend for App {
                     name: "Claude Code".into(),
                     available: true,
                 })
+                .chain(
+                    self.added_agent
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        .then(|| RemoteAgent {
+                            id: "goose".into(),
+                            name: "Goose".into(),
+                            available: true,
+                        }),
+                )
                 .chain(
                     self.second_agent
                         .load(std::sync::atomic::Ordering::Relaxed)
@@ -2872,6 +2900,137 @@ async fn a_tasks_pull_request_is_told_as_it_changes() {
         before,
         "a merged pull request is no longer looked at"
     );
+}
+
+/// An agent the person added is theirs to start: from the phone it works like the others, and
+/// nothing they did not ask for finds it: no bot, no automation, no work left for tonight, and no
+/// review by itself, whoever handed the work over.
+#[tokio::test]
+async fn an_added_agent_starts_only_for_the_person() {
+    let rig = rig().await;
+    rig.app.keeps.store(true, Ordering::Relaxed);
+    rig.app.added_agent.store(true, Ordering::Relaxed);
+    let mut relay = online(&rig).await;
+    let (mut phone, _, _) = pair_app(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let made = || {
+        rig.app
+            .answered
+            .lock()
+            .expect("answered")
+            .iter()
+            .filter_map(|line| line.strip_prefix("create f1 ").map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+
+    // The person sees it on the phone and starts it there.
+    let overview = phone.request(&mut relay, json!({ "op": "overview" })).await;
+    assert!(
+        overview["data"]["agents"]
+            .as_array()
+            .expect("agents")
+            .iter()
+            .any(|agent| agent["id"] == "goose"),
+        "{overview}"
+    );
+    let started = phone
+        .request(
+            &mut relay,
+            json!({ "op": "task", "goal": "Theirs", "agent_id": "goose" }),
+        )
+        .await;
+    assert_eq!(started["ok"], true, "{started}");
+    assert_eq!(made(), ["Some(\"goose\")"]);
+    // It is the only other agent, and still no review is given to it.
+    assert_eq!(started["data"]["review_agent"], json!(null), "{started}");
+
+    let link = rig
+        .service
+        .create_bot("Grok Bot", ghost_remote::bot::Rights::FULL)
+        .expect("bot");
+    let automation = rig
+        .service
+        .create_automation("CI failures", "p1", "Fix what CI reports.")
+        .expect("automation");
+    let mut call = async |url: &str, rid: &str, tool: &str, args: Value| -> Value {
+        let (bot, token) = url
+            .rsplit_once('/')
+            .and_then(|(_, reference)| reference.split_once('.'))
+            .expect("id.token");
+        relay
+            .send(format!(
+                "b{}",
+                json!({ "rid": rid, "bot": bot, "token": token, "tool": tool, "args": args })
+            ))
+            .await;
+        // The link lists the computer sends when a link is made are not answers.
+        loop {
+            let message = relay.next().await;
+            if let Some(answer) = message.strip_prefix('b') {
+                return serde_json::from_str(answer).expect("json");
+            }
+        }
+    };
+    let text = |answer: &Value| answer["text"].as_str().expect("text").to_owned();
+
+    // A bot is not told of it and cannot start it, now or tonight.
+    let projects = text(&call(&link.url, "g1", "projects", json!({})).await);
+    assert!(
+        projects.contains("Agents ready: claude-code."),
+        "{projects}"
+    );
+    let refused = call(
+        &link.url,
+        "g2",
+        "task",
+        json!({ "goal": "Not theirs", "agent": "goose" }),
+    )
+    .await;
+    assert_eq!(refused["error"], true, "{refused}");
+    assert!(
+        text(&refused).starts_with("No agent \"goose\" is ready here."),
+        "{refused}"
+    );
+    let task = text(&call(&link.url, "g3", "task", json!({ "goal": "Fix it" })).await);
+    assert!(
+        task.starts_with("Started task c3 in app with Claude Code"),
+        "{task}"
+    );
+    assert!(!task.contains("reviews it"), "{task}");
+    // Nor does an automation find it for its review.
+    let sent = call(&automation.url, "g4", "trigger", json!({ "text": "Red" })).await;
+    assert_eq!(text(&sent), "Started a task.");
+
+    // The person lets it work without them: a bot may leave it work for tonight. They take that
+    // back before the night, and it does not start.
+    let tonight = json!({ "goal": "At night", "when": "tonight", "agent": "goose" });
+    let refused = call(&link.url, "g5", "task", tonight.clone()).await;
+    assert_eq!(refused["error"], true, "{refused}");
+    rig.app.added_alone.store(true, Ordering::Relaxed);
+    let queued = call(&link.url, "g6", "task", tonight).await;
+    assert_eq!(queued["error"], false, "{queued}");
+    rig.app.added_alone.store(false, Ordering::Relaxed);
+    *rig.app.hour.lock().expect("hour") = Some(2);
+    rig.service.later_tick().await;
+    let inbox = text(&call(&link.url, "g7", "inbox", json!({})).await);
+    assert!(
+        inbox.contains("could not start: No agent \"goose\" is ready here."),
+        "{inbox}"
+    );
+
+    assert_eq!(
+        made()
+            .iter()
+            .filter(|agent| agent.contains("goose"))
+            .count(),
+        1,
+        "only the person's own"
+    );
+    let tasks = phone.request(&mut relay, json!({ "op": "tasks" })).await;
+    let tasks = tasks["data"]["tasks"].as_array().expect("tasks").clone();
+    assert_eq!(tasks.len(), 3, "{tasks:?}");
+    for task in tasks {
+        assert_eq!(task["review_agent"], json!(null), "{task}");
+    }
 }
 
 /// An automation's address starts a task in its project with its instruction, what was sent

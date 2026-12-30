@@ -9,6 +9,7 @@ import {
 } from "react";
 import type {
   AgentEntry,
+  Autonomy,
   ChatRole,
   ChatRoles,
   ChatSummary,
@@ -43,6 +44,7 @@ import { sameFolder } from "../../lib/gitWorkspace";
 import { useMediaQuery, usePageVisible, useSame } from "../../lib/hooks";
 import { inTauri } from "../../lib/ipc";
 import { devicePanels } from "../../lib/mobile";
+import { agentGone } from "../../lib/moreAgents";
 import type { ProjectTab } from "../../lib/projectTabs";
 import { editorName } from "../../lib/projectTools";
 import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from "../../lib/roles";
@@ -61,6 +63,7 @@ import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
+import { AgentGone } from "./AgentGone";
 import { AgentPill } from "./AgentPill";
 import { BackgroundTasks } from "./BackgroundTasks";
 import { CanvasBridge, CanvasPane } from "./CanvasPane";
@@ -73,6 +76,7 @@ import type { PaletteCommand } from "./CommandPalette";
 import { Composer } from "./Composer";
 import { ConversationDialog, type ConversationIntent } from "./ConversationDialog";
 import { DebugBundleDialog } from "./DebugBundleDialog";
+import { givesFullAccess, useFullAccess } from "./FullAccess";
 import { GitDialog } from "./GitDialog";
 import { Header } from "./Header";
 import { PermissionCard } from "./PermissionCard";
@@ -1329,7 +1333,15 @@ export const ChatView = steady(function ChatView({
   );
 
   const agent = agents?.find((entry) => entry.id === state.chat?.agent_id) ?? null;
-  const autonomy = state.session?.autonomy ?? "full_auto";
+  // One the person added and has removed: the chat is read until another agent takes it over.
+  const gone = state.chat !== null && agentGone(agents, state.chat.agent_id);
+  // Rust starts an agent the person added at Ask, whatever new chats start with.
+  const autonomy = state.session?.autonomy ?? (agent?.added ? "ask" : "full_auto");
+  const { change: changeAccess, question: fullAccess } = useFullAccess(agent);
+  const setAutonomy = useCallback(
+    (value: Autonomy) => changeAccess(value === "full_auto", () => void store.setAutonomy(value)),
+    [changeAccess, store],
+  );
   const queueHeld = state.session?.queue_held === true;
   // The chat's agent, its own pill: in the message box, in Annotate's note and in the Terminal
   // view's bar, so the agent can be changed wherever the chat is shown.
@@ -1381,7 +1393,7 @@ export const ChatView = steady(function ChatView({
         autonomySaving={state.autonomySaving}
         controlSaving={state.controlSaving}
         transitionBlocked={state.queue.length > 0 || pendingRequests.length > 0}
-        onSetAutonomy={(autonomy) => void store.setAutonomy(autonomy)}
+        onSetAutonomy={setAutonomy}
         onSetOption={(optionId, value) => void store.setOption(optionId, value)}
       />
     ),
@@ -1399,6 +1411,7 @@ export const ChatView = steady(function ChatView({
       state.queue.length,
       pendingRequests.length,
       store,
+      setAutonomy,
     ],
   );
   // The pickers hold every agent, model and effort choice. Streamed text changes none of them, so
@@ -1417,8 +1430,13 @@ export const ChatView = steady(function ChatView({
         autonomySaving={state.autonomySaving}
         controlSaving={state.controlSaving}
         transitionBlocked={state.queue.length > 0 || pendingRequests.length > 0}
-        onSetControl={transport.setControl ? (change) => void setControl(change) : undefined}
-        onSetAutonomy={(autonomy) => void store.setAutonomy(autonomy)}
+        onSetControl={
+          transport.setControl
+            ? (change) =>
+                changeAccess(givesFullAccess(change, state.lists), () => void setControl(change))
+            : undefined
+        }
+        onSetAutonomy={setAutonomy}
         onSetOption={(optionId, value) => void store.setOption(optionId, value)}
         roles={rolePicker}
         account={
@@ -1463,6 +1481,8 @@ export const ChatView = steady(function ChatView({
       state.queue.length,
       pendingRequests.length,
       store,
+      setAutonomy,
+      changeAccess,
       setControl,
       rolePicker,
     ],
@@ -1552,6 +1572,7 @@ export const ChatView = steady(function ChatView({
         onSend: async (text, image, selection) => {
           if (pendingRequests.length > 0)
             return `Answer ${agentName}'s ${pendingRequests.length === 1 ? "request" : "requests"} first.`;
+          if (gone) return `${agentName} is not among your agents any more.`;
           if (!handoffLoaded || canContinueHere || handoffError !== null || state.steeringPending)
             return "Sending waits until the chat can take a message.";
           let attachments: string[] = [];
@@ -1927,10 +1948,18 @@ export const ChatView = steady(function ChatView({
                         </button>
                       </p>
                     ) : null}
-                    {state.auth !== null &&
-                    state.session?.account_id &&
-                    takesAccounts(state.chat.agent_id) &&
-                    transport.accounts ? (
+                    {gone ? (
+                      <AgentGone
+                        agentName={agentName}
+                        other={otherAgent}
+                        busy={switching !== null && switching.error === null}
+                        onOther={transport.conversation ? continueWithAgent : undefined}
+                        onOpenAgents={onOpenAgents}
+                      />
+                    ) : state.auth !== null &&
+                      state.session?.account_id &&
+                      takesAccounts(state.chat.agent_id) &&
+                      transport.accounts ? (
                       // An added account's token was refused: the vendor sign-in would sign in the
                       // agent's own account, so the way on is another account.
                       <UsageLimitCard
@@ -1952,6 +1981,7 @@ export const ChatView = steady(function ChatView({
                         auth={state.auth}
                         agentId={state.chat.agent_id}
                         agentName={agent?.name ?? state.chat.agent_name}
+                        added={agent?.added != null}
                         transport={transport}
                         onRetry={() => void (held ? store.resumeQueue() : store.start(false))}
                       />
@@ -2070,6 +2100,7 @@ export const ChatView = steady(function ChatView({
                       <Composer
                         preferSteer={coordinator}
                         blocked={
+                          gone ||
                           firstPending ||
                           pendingRequests.length > 0 ||
                           !handoffLoaded ||
@@ -2222,13 +2253,15 @@ export const ChatView = steady(function ChatView({
                 reviewBlocked={
                   pendingRequests.length > 0
                     ? `Answer ${agent?.name ?? state.chat?.agent_name ?? "the agent"}'s ${pendingRequests.length === 1 ? "request" : "requests"} first`
-                    : !handoffLoaded ||
-                        canContinueHere ||
-                        handoffError !== null ||
-                        state.steeringPending ||
-                        state.controlSaving !== null
-                      ? "Sending waits until the chat can take a message"
-                      : null
+                    : gone
+                      ? `${agentName} is not among your agents any more`
+                      : !handoffLoaded ||
+                          canContinueHere ||
+                          handoffError !== null ||
+                          state.steeringPending ||
+                          state.controlSaving !== null
+                        ? "Sending waits until the chat can take a message"
+                        : null
                 }
                 onEditFrom={
                   transport.conversation
@@ -2299,6 +2332,7 @@ export const ChatView = steady(function ChatView({
           {dialog === "debug" ? (
             <DebugBundleDialog key={chatId} chatId={chatId} onClose={() => setDialog(null)} />
           ) : null}
+          {fullAccess}
           {recreate && transport.git ? (
             <RecreateWorktreeDialog
               chatId={chatId}

@@ -19,11 +19,15 @@
 //! - `node .../npm-cli.js install <package>@<version>`: npm by its own entry, logged as `npm`. It
 //!   installs a fake package with the manifest `npm.manifest` holds (default: one `bin` named after
 //!   the package); `fail` and `hang` as above.
+//! - `<any other name> acp`: an agent that speaks the Agent Client Protocol (`testbin/acp.rs`).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
+
+#[path = "testbin/acp.rs"]
+mod acp;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -116,6 +120,7 @@ fn run(name: &str, args: &[String]) -> Result<ExitCode> {
             global_install(args)
         }
         ("npm", _) => npm(&mode),
+        (_, Some("acp")) => acp::serve(name, args),
         (_, Some("--version")) => version(name, &mode),
         ("node", Some(entry)) => {
             let entry = PathBuf::from(entry);
