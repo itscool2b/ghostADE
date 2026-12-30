@@ -731,9 +731,10 @@ pub async fn remote_test_bot_callback(
     Ok(service.status())
 }
 
-/// Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
-/// "Send test notification" does: at most one every ten seconds, and only through a relay that
-/// sends notifications. The status says when Apple last took one for it.
+/// Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, through the
+/// relay and its push service, as its row's "Send test notification" does: at most one every ten
+/// seconds, and only through a relay that sends notifications to it. The status says when its push
+/// service last took one for it.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn remote_test_notification(

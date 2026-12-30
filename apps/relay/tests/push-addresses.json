@@ -1,0 +1,36 @@
+{
+  "good": [
+    "https://fcm.googleapis.com/fcm/send/abc:DEF_0-9",
+    "https://fcm.googleapis.com/wp/abc:DEF_0-9",
+    "https://jmt17.google.com/fcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/gAAAAAB",
+    "https://web.push.apple.com/QOXbHj0h",
+    "https://wns2-by3p.notify.windows.com/w/?token=BQYAAAD%2f"
+  ],
+  "bad": [
+    "",
+    "fcm.googleapis.com/fcm/send/abc",
+    "http://fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com:8443/fcm/send/abc",
+    "https://fcm.googleapis.com:443/fcm/send/abc",
+    "https://FCM.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com./fcm/send/abc",
+    "https://name:word@fcm.googleapis.com/fcm/send/abc",
+    "https://name@fcm.googleapis.com/fcm/send/abc",
+    "https://fcm.googleapis.com/fcm/send/abc#part",
+    "https://fcm.googleapis.com/fcm/send/abc#",
+    "https://fcm.googleapis.com/fcm/send/a b",
+    "https://fcm.googleapis.com/fcm/send/é",
+    "https://fcm.googleapis.com/fcm/../send/abc",
+    "https://fcm.googleapis.com.example.com/fcm/send/abc",
+    "https://example.com/fcm.googleapis.com",
+    "https://evilpush.apple.com/Q",
+    "https://push.apple.com/Q",
+    "https://.push.apple.com/Q",
+    "https://127.0.0.1/w",
+    "https://localhost/w",
+    "https://onghost.dev/api/remote/v1/health",
+    "wss://fcm.googleapis.com/fcm/send/abc",
+    "javascript:alert(1)"
+  ]
+}

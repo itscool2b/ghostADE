@@ -90,10 +90,11 @@ pub struct RemoteDevice {
     /// The app's version, as Ghost for iPhone gave it when it paired. A browser has none.
     #[serde(default)]
     pub app_version: Option<String>,
-    /// Ghost for iPhone turned notifications on: this computer knows where Apple delivers them.
+    /// It turned notifications on: this computer knows where they go (to Apple for Ghost for
+    /// iPhone, to the browser maker's push service for a browser).
     #[serde(default)]
     pub notifications: bool,
-    /// When Apple last took a notification for it.
+    /// When its push service last took a notification for it.
     #[serde(default)]
     pub last_push: Option<Millis>,
 }

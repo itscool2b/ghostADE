@@ -523,7 +523,10 @@ impl Backend for App {
         frames: Frames,
     ) -> BoxFuture<'a, Result<ChatAttach, BackendError>> {
         Box::pin(async move {
-            if !matches!(chat_id, "c1" | "big" | "slow" | "huge" | "edge" | "wide") {
+            let listed = |(entry, _): &(WorkspaceChat, _)| entry.chat.id == chat_id;
+            if !matches!(chat_id, "c1" | "big" | "slow" | "huge" | "edge" | "wide")
+                && !self.listed.lock().expect("listed").iter().any(listed)
+            {
                 return Err(missing());
             }
             if chat_id == "slow" {
@@ -1700,7 +1703,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
     assert_eq!(
         ready,
         json!({
-            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],
+            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","web_push_v1"],
             "look": { "theme": "aura", "appearance": "dark" },
         })
     );
@@ -4425,7 +4428,8 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
             "attachments",
             "chat_images_v1",
             "chat_accounts_v1",
-            "message_ids_v1"
+            "message_ids_v1",
+            "web_push_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
@@ -4488,7 +4492,8 @@ async fn a_browser_is_offered_what_it_was_whatever_it_says() {
             "attachments",
             "chat_images_v1",
             "chat_accounts_v1",
-            "message_ids_v1"
+            "message_ids_v1",
+            "web_push_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
@@ -7418,6 +7423,749 @@ async fn a_test_notification_goes_at_most_every_ten_seconds() {
     let (off, _) = ask(&mut relay, &mut phone, json!({ "op": "push_unregister" })).await;
     assert_eq!(off["data"], json!({}));
     assert!(!rig.service.status().devices[0].notifications);
+}
+
+/// The key a relay that tells browsers names (`f`), and what one browser gives this computer: its
+/// address by name, and the public half and the secret of RFC 8291's example, whose private half
+/// (`WEB_SECRET`) only that browser has.
+const WEB_RELAY: &str =
+    "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+const WEB_SECRET: &str = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94";
+const WEB_KEY: &str =
+    "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+const WEB_AUTH: &str = "BTBZMqHH6r4Tts7J_aSIgg";
+
+fn web_address(name: &str) -> String {
+    format!("https://web.push.apple.com/{name}")
+}
+
+/// The page's request to be told things at `name`, as it chose with `prefs`.
+fn web_register(name: &str, prefs: Value) -> Value {
+    json!({
+        "op": "web_push_register",
+        "to": { "endpoint": web_address(name), "expirationTime": null, "p256dh": WEB_KEY, "auth": WEB_AUTH },
+        "prefs": prefs,
+    })
+}
+
+/// A browser paired and told things at `name`; its page is closed after.
+async fn notified_browser(
+    rig: &Rig,
+    relay: &mut Relay,
+    cid: &str,
+    name: &str,
+    prefs: Value,
+) -> (String, [u8; 32]) {
+    let (mut tab, device, key) = pair(rig, relay, cid).await;
+    let registered = tab.request(relay, web_register(name, prefs)).await;
+    assert_eq!(registered["ok"], true, "{registered}");
+    relay.send(format!("c{cid}")).await;
+    (device, key)
+}
+
+/// What a browser is told, opened as only it can. Every one has the same length.
+fn web_opened(frame: &Value) -> Value {
+    let body: [u8; 2_503] =
+        crypto::decode(frame["b"].as_str().expect("body")).expect("filled to one length");
+    let secret = crypto::decode(WEB_SECRET).expect("secret");
+    let words =
+        ghost_remote::webpush::open(&secret, WEB_AUTH, &body).expect("it opens for its browser");
+    serde_json::from_slice(&words).expect("payload")
+}
+
+/// What goes out in the next `long`: the notifications for browsers (`w`) as the relay reads
+/// them, and which of the open pages `tabs` was asked whether the person is looking at which
+/// chat. Those whose place is in `shown` say yes, as a page that shows the chat does.
+async fn webs_for(
+    relay: &mut Relay,
+    tabs: &mut [&mut Browser],
+    shown: &[usize],
+    long: Duration,
+) -> (Vec<Value>, Vec<(usize, String)>) {
+    let until = tokio::time::Instant::now() + long;
+    let (mut told, mut asked) = (Vec::new(), Vec::new());
+    while let Ok(message) = tokio::time::timeout_at(until, relay.socket.next()).await {
+        let text = match message {
+            Some(Ok(Message::Text(text))) => text.as_str().to_owned(),
+            other => panic!("the desktop's socket: {other:?}"),
+        };
+        if text == "ping" {
+            relay.send("pong").await;
+        } else if let Some(body) = text.strip_prefix('w') {
+            told.push(serde_json::from_str(body).expect("json"));
+        } else if let Some(at) = tabs
+            .iter()
+            .position(|tab| text.starts_with(&format!("m{} E", tab.cid)))
+        {
+            let event = tabs[at].open(&text);
+            if event["ev"] == "looking" {
+                asked.push((at, event["chat_id"].as_str().expect("chat").to_owned()));
+                if shown.contains(&at) {
+                    let yes = json!({ "op": "looking", "chat_id": event["chat_id"], "ask": event["ask"] });
+                    tabs[at].send(relay, yes).await;
+                }
+            }
+        }
+    }
+    (told, asked)
+}
+
+/// `chat` works, then waits on the person for a permission.
+fn asks(rig: &Rig, chat: &str, request: &str) {
+    rig.app.stands(
+        chat,
+        SessionStatus::Running,
+        false,
+        Some(vec![turn_started(1)]),
+    );
+    rig.app.stands(
+        chat,
+        SessionStatus::Running,
+        true,
+        Some(vec![turn_started(1), permission_asked(2, request)]),
+    );
+}
+
+/// A paired browser hears when a chat needs the person. It goes only to a relay that named the key
+/// it signs with: any other ends the desktop's socket on a `w`, one that tells phones too. What the
+/// relay is given names nothing of what happened, and opens for that browser alone.
+#[tokio::test]
+async fn a_browser_is_told_through_a_relay_that_names_its_key() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, device, key) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let registered = tab
+        .request(&mut relay, web_register("one", json!({})))
+        .await;
+    assert_eq!(
+        registered["data"],
+        json!({ "relay": false }),
+        "{registered}"
+    );
+    relay.send("caaaaaaaaaaaaaaaa").await;
+    let status = rig.service.status();
+    assert!(status.devices[0].notifications);
+    assert_eq!(status.devices[0].last_push, None);
+    watched(&rig).await;
+    let second = Duration::from_secs(1);
+
+    asks(&rig, "a1", "p1");
+    let (told, _) = webs_for(&mut relay, &mut [], &[], 3 * second).await;
+    assert_eq!(told, Vec::<Value>::new(), "this relay said nothing");
+    relay.send(r#"f{"push":1}"#).await;
+    let (told, _) = webs_for(&mut relay, &mut [], &[], second).await;
+    assert_eq!(told, Vec::<Value>::new(), "this one tells phones only");
+    let (_, ready) = Browser::hello(&mut relay, "bbbbbbbbbbbbbbbb", "device", &device, &key).await;
+    assert!(ready.get("web_push").is_none(), "{ready}");
+
+    // It names its key: what waited goes now.
+    relay
+        .send(format!("f{}", json!({ "push": 1, "web": WEB_RELAY })))
+        .await;
+    let (told, _) = webs_for(&mut relay, &mut [], &[], second).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    let frame = &told[0];
+    let mut parts: Vec<&String> = frame.as_object().expect("frame").keys().collect();
+    parts.sort();
+    assert_eq!(parts, ["b", "id", "to", "topic", "ttl", "urgency"]);
+    assert_eq!(
+        (&frame["to"], &frame["ttl"], &frame["urgency"]),
+        (&json!(web_address("one")), &json!(900), &json!("high"))
+    );
+    // One topic per chat, which says nothing of the chat.
+    assert_eq!(frame["topic"], ghost_remote::push::collapse(&key, "a1"));
+    let host = host_id(&rig);
+    let given = frame.to_string();
+    for word in [
+        "Fix the login form",
+        "Studio",
+        "Claude Code",
+        "asking",
+        "rm -rf",
+        &host,
+        &device,
+    ] {
+        assert!(!given.contains(word), "the relay reads {word:?}");
+    }
+    let said = web_opened(frame);
+    assert_eq!(
+        (
+            &said["v"],
+            &said["host"],
+            &said["computer"],
+            &said["kind"],
+            &said["chat"]
+        ),
+        (
+            &json!(1),
+            &json!("Studio"),
+            &json!(host),
+            &json!("asking"),
+            &json!("a1")
+        )
+    );
+    assert_eq!(
+        (
+            &said["title"],
+            &said["project"],
+            &said["agent"],
+            &said["line"]
+        ),
+        (
+            &json!("Fix the login form"),
+            &json!("app"),
+            &json!("Claude Code"),
+            &json!("Clear `a/**/b`\nrm -rf a/**/b\nnpm test")
+        )
+    );
+    assert_eq!(said["asking_count"], 1);
+    // It is answered in its chat: a browser's notification has no answer in it.
+    assert!(said.get("request").is_none(), "{said}");
+
+    // Its push service took it: the device's last notification is now, as Settings shows it.
+    relay
+        .send(format!(
+            "P{}",
+            json!({ "id": frame["id"], "ok": true, "status": 201, "drop": false })
+        ))
+        .await;
+    for _ in 0..1000 {
+        if rig.service.status().devices[0].last_push.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(rig.service.status().devices[0].last_push.is_some());
+
+    // The page learns the relay's key as it connects; the app on its own path does not need it.
+    let (_, ready) = Browser::hello(&mut relay, "cccccccccccccccc", "device", &device, &key).await;
+    assert_eq!(ready["web_push"], WEB_RELAY);
+    assert!(ready.get("notifications").is_none(), "{ready}");
+    let (_, _, _) = pair_app(&rig, &mut relay, "dddddddddddddddd").await;
+    relay.send("cdddddddddddddddd").await;
+
+    // Its push service says the address is gone: it is forgotten, and nothing more goes there.
+    asks(&rig, "a2", "p2");
+    let (told, _) = webs_for(&mut relay, &mut [], &[], 3 * second).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    relay
+        .send(format!(
+            "P{}",
+            json!({ "id": told[0]["id"], "ok": false, "status": 410, "drop": true })
+        ))
+        .await;
+    for _ in 0..1000 {
+        if !rig.service.status().devices[0].notifications {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!rig.service.status().devices[0].notifications);
+    assert!(
+        !std::fs::read_to_string(&rig.path)
+            .expect("saved")
+            .contains("web.push.apple.com")
+    );
+}
+
+/// Nothing is sent to a browser whose page shows the chat now: the pages that follow it are asked,
+/// and one that says yes in time is let be. One that is hidden says nothing and is told. A page
+/// that took a notification away itself is not told later that the chat was answered.
+#[tokio::test]
+async fn a_page_that_shows_the_chat_is_not_told_of_it() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    relay
+        .send(format!("f{}", json!({ "push": 1, "web": WEB_RELAY })))
+        .await;
+    rig.app.stands("a1", SessionStatus::Ready, false, None);
+    rig.app.stands("a2", SessionStatus::Ready, false, None);
+    let (mut first, _, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let (mut second, _, _) = pair(&rig, &mut relay, "bbbbbbbbbbbbbbbb").await;
+    let (mut phone, _, _) = pair_app(&rig, &mut relay, "cccccccccccccccc").await;
+    for (tab, name) in [(&mut first, "one"), (&mut second, "two")] {
+        let registered = tab.request(&mut relay, web_register(name, json!({}))).await;
+        assert_eq!(registered["data"], json!({ "relay": true }), "{registered}");
+    }
+    for tab in [&mut first, &mut second, &mut phone] {
+        let opened = tab
+            .request(&mut relay, json!({ "op": "open", "chat_id": "a1" }))
+            .await;
+        assert_eq!(opened["ok"], true, "{opened}");
+    }
+    watched(&rig).await;
+    let names = |told: &[Value]| {
+        let mut names: Vec<(String, String)> = told
+            .iter()
+            .map(|frame| {
+                (
+                    frame["to"].as_str().expect("to").to_owned(),
+                    web_opened(frame)["kind"].as_str().expect("kind").to_owned(),
+                )
+            })
+            .collect();
+        names.sort();
+        names
+    };
+    let long = Duration::from_secs(4);
+
+    // Both follow it, and the app does: only the pages are asked, and the first shows it.
+    let mut tabs = [&mut first, &mut second, &mut phone];
+    asks(&rig, "a1", "p1");
+    let (told, asked) = webs_for(&mut relay, &mut tabs, &[0], long).await;
+    let mut pages: Vec<(usize, String)> = asked;
+    pages.sort();
+    assert_eq!(pages, [(0, "a1".to_owned()), (1, "a1".to_owned())]);
+    assert_eq!(names(&told), [(web_address("two"), "asking".to_owned())]);
+
+    // Answered on the computer: only the one that was told takes it back, without a hurry.
+    rig.app.stands(
+        "a1",
+        SessionStatus::Running,
+        false,
+        Some(vec![
+            turn_started(1),
+            permission_asked(2, "p1"),
+            permission_resolved(3, "p1"),
+        ]),
+    );
+    let (told, _) = webs_for(&mut relay, &mut tabs, &[0], long).await;
+    assert_eq!(names(&told), [(web_address("two"), "resolved".to_owned())]);
+    assert_eq!(told[0]["urgency"], "normal");
+    assert_eq!(web_opened(&told[0])["line"], "Answered on the computer.");
+
+    // A chat no page follows: nobody is asked, both are told. The first page then opens the chat
+    // and takes its notification away; only the second hears that it was answered.
+    asks(&rig, "a2", "p2");
+    let (told, asked) = webs_for(&mut relay, &mut tabs, &[0, 1], long).await;
+    assert_eq!(asked, Vec::<(usize, String)>::new());
+    assert_eq!(
+        names(&told),
+        [
+            (web_address("one"), "asking".to_owned()),
+            (web_address("two"), "asking".to_owned())
+        ]
+    );
+    tabs[0]
+        .send(&mut relay, json!({ "op": "looking", "chat_id": "a2" }))
+        .await;
+    // A yes to a question nobody asked is no yes to the next one.
+    for ask in 0..8 {
+        tabs[1]
+            .send(
+                &mut relay,
+                json!({ "op": "looking", "chat_id": "a1", "ask": ask }),
+            )
+            .await;
+    }
+    let (told, _) = webs_for(&mut relay, &mut tabs, &[], Duration::from_millis(300)).await;
+    assert!(told.is_empty(), "{told:?}");
+    rig.app.stands(
+        "a2",
+        SessionStatus::Running,
+        false,
+        Some(vec![
+            turn_started(1),
+            permission_asked(2, "p2"),
+            permission_resolved(3, "p2"),
+        ]),
+    );
+    let (told, _) = webs_for(&mut relay, &mut tabs, &[], long).await;
+    assert_eq!(names(&told), [(web_address("two"), "resolved".to_owned())]);
+
+    // The turn ends while neither shows the chat: both are told.
+    rig.app.stands(
+        "a1",
+        SessionStatus::Ready,
+        false,
+        Some(vec![
+            turn_started(1),
+            words(2, "All 12 passed."),
+            turn_ended(3),
+        ]),
+    );
+    let (told, asked) = webs_for(&mut relay, &mut tabs, &[], long).await;
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(
+        names(&told),
+        [
+            (web_address("one"), "finished".to_owned()),
+            (web_address("two"), "finished".to_owned())
+        ]
+    );
+    assert_eq!(web_opened(&told[0])["line"], "All 12 passed.");
+}
+
+/// A browser hears the kinds it chose, of every chat or of its own. Of tasks it hears whoever
+/// started them, a bot or the phone, for it starts none itself: the phone hears of its own only.
+#[tokio::test]
+async fn a_browser_hears_what_it_chose_and_of_everybodys_tasks() {
+    use ghost_remote::{PrChecks, PullRequest};
+    let rig = rig().await;
+    rig.app.keeps.store(true, Ordering::Relaxed);
+    rig.app.second_agent.store(true, Ordering::Relaxed);
+    let mut relay = online(&rig).await;
+    relay
+        .send(format!("f{}", json!({ "push": 1, "web": WEB_RELAY })))
+        .await;
+    let (phone, phone_key) = notified_phone(
+        &rig,
+        &mut relay,
+        "aaaaaaaaaaaaaaaa",
+        &"a1".repeat(32),
+        json!({}),
+    )
+    .await;
+    notified_browser(&rig, &mut relay, "bbbbbbbbbbbbbbbb", "all", json!({})).await;
+    notified_browser(
+        &rig,
+        &mut relay,
+        "cccccccccccccccc",
+        "no-tasks",
+        json!({ "tasks": false }),
+    )
+    .await;
+    let (mine, mine_key) = notified_browser(
+        &rig,
+        &mut relay,
+        "dddddddddddddddd",
+        "mine",
+        json!({ "scope": "mine" }),
+    )
+    .await;
+    let (mut session, _) =
+        Browser::hello(&mut relay, "eeeeeeeeeeeeeeee", "device", &mine, &mine_key).await;
+    let sent = session
+        .request(
+            &mut relay,
+            json!({ "op": "send", "chat_id": "a3", "text": "Run the tests" }),
+        )
+        .await;
+    assert_eq!(sent["ok"], true, "{sent}");
+    relay.send("ceeeeeeeeeeeeeeee").await;
+    let what = |told: &[Value]| {
+        let mut what: Vec<(String, String, String)> = told
+            .iter()
+            .map(|frame| {
+                let to = frame["to"].as_str().expect("to");
+                let said = web_opened(frame);
+                (
+                    to.rsplit('/').next().expect("name").to_owned(),
+                    said["kind"].as_str().expect("kind").to_owned(),
+                    said["chat"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        what.sort();
+        what
+    };
+    let said = |all: &[(&str, &str, &str)]| {
+        all.iter()
+            .map(|(to, kind, chat)| ((*to).to_owned(), (*kind).to_owned(), (*chat).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let long = Duration::from_secs(4);
+
+    // Two chats finish: "mine" hears of the one it sent to.
+    watched(&rig).await;
+    for chat in ["a1", "a3"] {
+        rig.app.stands(
+            chat,
+            SessionStatus::Running,
+            false,
+            Some(vec![turn_started(1)]),
+        );
+        rig.app.stands(
+            chat,
+            SessionStatus::Ready,
+            false,
+            Some(vec![turn_started(1), words(2, "Done."), turn_ended(3)]),
+        );
+    }
+    let (told, _) = webs_for(&mut relay, &mut [], &[], long).await;
+    assert_eq!(
+        what(&told),
+        said(&[
+            ("all", "finished", "a1"),
+            ("all", "finished", "a3"),
+            ("mine", "finished", "a3"),
+            ("no-tasks", "finished", "a1"),
+            ("no-tasks", "finished", "a3"),
+        ])
+    );
+
+    // The phone's task is built and reviewed. The phone and the browser that hears of tasks hear
+    // that the review is in; the one that does not hears that the reviewer's chat finished.
+    let (mut app, _) =
+        Browser::app(&mut relay, "ffffffffffffffff", "device", &phone, &phone_key).await;
+    let started = app
+        .request(
+            &mut relay,
+            json!({ "op": "task", "goal": "Fix the login form" }),
+        )
+        .await;
+    assert_eq!(started["data"]["chat_id"], "c2", "{started}");
+    relay.send("cffffffffffffffff").await;
+    rig.app.made_becomes("c2", SessionStatus::Running);
+    rig.app.made_becomes("c2", SessionStatus::Ready);
+    for _ in 0..100 {
+        if rig.app.sent.lock().expect("sent").len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    rig.app.made_becomes("c3", SessionStatus::Running);
+    rig.app.made_becomes("c3", SessionStatus::Ready);
+    let (told, _) = webs_for(&mut relay, &mut [], &[], long).await;
+    assert_eq!(
+        what(&told),
+        said(&[("all", "reviewed", "c2"), ("no-tasks", "finished", "c3")])
+    );
+    let review = told
+        .iter()
+        .map(web_opened)
+        .find(|said| said["kind"] == "reviewed")
+        .expect("review");
+    assert_eq!(review["review"], "c3");
+
+    // Its pull request passes its checks: the browser that hears of tasks hears it, too.
+    for checks in [PrChecks::Pending, PrChecks::Passed] {
+        *rig.app.pr.lock().expect("pr") = Some(PullRequest {
+            number: 12,
+            url: "https://github.com/o/app/pull/12".into(),
+            state: "open".into(),
+            checks,
+            notes: vec![],
+        });
+        rig.service.pr_tick().await;
+    }
+    let (told, _) = webs_for(&mut relay, &mut [], &[], Duration::from_secs(1)).await;
+    assert_eq!(what(&told), said(&[("all", "pull_request", "c2")]));
+    assert_eq!(
+        web_opened(&told[0])["line"],
+        "Pull request #12. Its checks passed."
+    );
+
+    // A bot's work for tonight that cannot start, for its agent is gone by then: the phone queued
+    // nothing and hears nothing.
+    let made = rig
+        .service
+        .create_bot("Grok Bot", ghost_remote::bot::Rights::CHATS)
+        .expect("bot");
+    let (bot, token) = made
+        .url
+        .rsplit_once('/')
+        .and_then(|(_, reference)| reference.split_once('.'))
+        .expect("id.token");
+    relay
+        .send(format!(
+            "b{}",
+            json!({ "rid": "r1", "bot": bot, "token": token, "tool": "task", "args": { "goal": "Tidy the README", "when": "tonight", "agent": "codex" } })
+        ))
+        .await;
+    let answer = loop {
+        let frame = relay.next().await;
+        if let Some(answer) = frame.strip_prefix('b') {
+            break serde_json::from_str::<Value>(answer).expect("json");
+        }
+    };
+    assert_eq!(answer["error"], false, "{answer}");
+    rig.app.second_agent.store(false, Ordering::Relaxed);
+    *rig.app.hour.lock().expect("hour") = Some(2);
+    rig.service.later_tick().await;
+    let until = tokio::time::Instant::now() + Duration::from_secs(1);
+    let mut frames = Vec::new();
+    while let Ok(Some(Ok(Message::Text(text)))) =
+        tokio::time::timeout_at(until, relay.socket.next()).await
+    {
+        if text.starts_with(['p', 'w']) && text.as_str() != "ping" {
+            frames.push(text.as_str().to_owned());
+        }
+    }
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    let queued = web_opened(
+        &serde_json::from_str(frames[0].strip_prefix('w').expect("a browser's")).expect("json"),
+    );
+    assert_eq!(
+        (&queued["kind"], &queued["title"], &queued["line"]),
+        (
+            &json!("queued_failed"),
+            &json!("Tidy the README"),
+            &json!("No agent \"codex\" is ready here.")
+        )
+    );
+    assert!(queued.get("chat").is_none() && queued["queued"].is_string());
+}
+
+/// More tasks than one look at their pull requests gets through are looked at in turns, so none of
+/// them waits for ever: with a browser that hears of everybody's tasks the list grows long.
+#[tokio::test]
+async fn a_long_list_of_pull_requests_is_looked_at_in_turns() {
+    let rig = rig().await;
+    rig.app.keeps.store(true, Ordering::Relaxed);
+    let mut relay = online(&rig).await;
+    notified_browser(&rig, &mut relay, "aaaaaaaaaaaaaaaa", "all", json!({})).await;
+    let made = rig
+        .service
+        .create_bot("Grok Bot", ghost_remote::bot::Rights::CHATS)
+        .expect("bot");
+    let (bot, token) = made
+        .url
+        .rsplit_once('/')
+        .and_then(|(_, reference)| reference.split_once('.'))
+        .expect("id.token");
+    let mut wanted = std::collections::BTreeSet::new();
+    for n in 0..13 {
+        relay
+            .send(format!(
+                "b{}",
+                json!({ "rid": format!("r{n}"), "bot": bot, "token": token, "tool": "task", "args": { "goal": format!("Task {n}"), "review": false } })
+            ))
+            .await;
+        let answer = loop {
+            let frame = relay.next().await;
+            if let Some(answer) = frame.strip_prefix('b') {
+                break serde_json::from_str::<Value>(answer).expect("json");
+            }
+        };
+        assert_eq!(answer["error"], false, "{answer}");
+        wanted.insert(format!("pull request c{}", n + 2));
+    }
+    let looked = || {
+        let answered = rig.app.answered.lock().expect("answered");
+        answered
+            .iter()
+            .filter(|line| line.starts_with("pull request "))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    rig.service.pr_tick().await;
+    assert_eq!(looked().len(), 10, "ten in one look");
+    rig.service.pr_tick().await;
+    assert_eq!(
+        looked()
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        wanted
+    );
+}
+
+/// The page's own requests: an address at a push service Ghost knows with real keys, or none; a
+/// test at most every ten seconds; and off again, by the page or with the device. The app has
+/// notifications of its own and is offered none of this.
+#[tokio::test]
+async fn a_page_turns_notifications_on_tests_them_and_turns_them_off() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    let (mut tab, device, _) = pair(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let off = tab
+        .request(&mut relay, json!({ "op": "web_push_test" }))
+        .await;
+    assert_eq!(
+        off["error"],
+        json!({
+            "code": "not_found",
+            "message": "Notifications are not on for this device. Turn them on there first.",
+        })
+    );
+    let refused = |message: &str| json!({ "code": "invalid", "message": message });
+    let service = refused(
+        "Ghost does not know this browser's push service, so it cannot send notifications there.",
+    );
+    let keys = refused("This browser's keys for notifications could not be read.");
+    for (key, value, why) in [
+        ("endpoint", "https://example.com/push/one", &service),
+        ("endpoint", "http://web.push.apple.com/one", &service),
+        ("endpoint", "https://web.push.apple.com:8443/one", &service),
+        ("p256dh", WEB_AUTH, &keys),
+        ("auth", "short", &keys),
+    ] {
+        let mut bad = web_register("one", json!({}));
+        bad["to"][key] = json!(value);
+        let answer = tab.request(&mut relay, bad).await;
+        assert_eq!(&answer["error"], why, "{key} {value}");
+    }
+    let starred = tab
+        .request(
+            &mut relay,
+            web_register("one", json!({ "scope": "starred" })),
+        )
+        .await;
+    assert_eq!(starred["error"]["code"], "invalid", "{starred}");
+    assert!(!rig.service.status().devices[0].notifications);
+
+    let on = tab
+        .request(&mut relay, web_register("one", json!({})))
+        .await;
+    assert_eq!(on["data"], json!({ "relay": false }), "{on}");
+    let no_relay = tab
+        .request(&mut relay, json!({ "op": "web_push_test" }))
+        .await;
+    assert_eq!(no_relay["error"]["code"], "unavailable", "{no_relay}");
+    // One that tells phones only does not tell a browser.
+    relay.send(r#"f{"push":1}"#).await;
+    let no_relay = tab
+        .request(&mut relay, json!({ "op": "web_push_test" }))
+        .await;
+    assert_eq!(no_relay["error"]["code"], "unavailable", "{no_relay}");
+    relay
+        .send(format!("f{}", json!({ "web": WEB_RELAY })))
+        .await;
+    tab.send(&mut relay, json!({ "op": "web_push_test" })).await;
+    let (told, _) = webs_for(&mut relay, &mut [&mut tab], &[], Duration::from_millis(500)).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].get("topic").is_none(), "{}", told[0]);
+    assert_eq!(
+        (&told[0]["ttl"], &told[0]["urgency"]),
+        (&json!(3_600), &json!("high"))
+    );
+    let said = web_opened(&told[0]);
+    assert_eq!(
+        (&said["kind"], &said["line"], &said["computer"]),
+        (
+            &json!("test"),
+            &json!("Notifications from Studio arrive here."),
+            &json!(host_id(&rig))
+        )
+    );
+    let again = tab
+        .request(&mut relay, json!({ "op": "web_push_test" }))
+        .await;
+    assert_eq!(again["error"]["code"], "busy", "{again}");
+    assert!(
+        rig.service.test_push(&device).is_err(),
+        "the computer's own button waits as long"
+    );
+
+    // Off, by the page.
+    let done = tab
+        .request(&mut relay, json!({ "op": "web_push_unregister" }))
+        .await;
+    assert_eq!(done["data"], json!({}), "{done}");
+    assert!(!rig.service.status().devices[0].notifications);
+    let saved = || std::fs::read_to_string(&rig.path).expect("saved");
+    assert!(!saved().contains("web.push.apple.com"));
+    // On again, and gone with the pairing.
+    tab.request(&mut relay, web_register("one", json!({})))
+        .await;
+    assert!(saved().contains("web.push.apple.com"));
+    let forgotten = tab.request(&mut relay, json!({ "op": "forget" })).await;
+    assert_eq!(forgotten["ok"], true, "{forgotten}");
+    assert!(!saved().contains("web.push.apple.com"));
+    assert_eq!(relay.next().await, "caaaaaaaaaaaaaaaa");
+
+    // The app's session is offered none of it, and goes on.
+    let (mut phone, _, _) = pair_app(&rig, &mut relay, "bbbbbbbbbbbbbbbb").await;
+    for ask in [
+        web_register("two", json!({})),
+        json!({ "op": "web_push_unregister" }),
+        json!({ "op": "web_push_test" }),
+        json!({ "op": "looking", "chat_id": "c1" }),
+    ] {
+        let refused = phone.request(&mut relay, ask.clone()).await;
+        assert_eq!(refused["error"]["code"], "not_offered", "{ask}: {refused}");
+    }
+    assert!(!saved().contains("web.push.apple.com"));
 }
 
 /// A phone with a Live Activity is sent the computer's counts as they change, sealed as a

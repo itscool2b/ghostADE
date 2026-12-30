@@ -149,15 +149,18 @@ struct Shared {
     bot_calls: Arc<AtomicUsize>,
     /// Bytes promised to photos staged by every session ([`uploads::COMPUTER_BYTES`] at most).
     staged: Arc<AtomicUsize>,
-    /// Notifications to Ghost for iPhone: the socket they go out on, whether its relay sends them,
-    /// what waits for one that does, what was sent and is not yet answered, and what each
-    /// device was sent ([`notify`]).
+    /// Notifications to Ghost for iPhone and to browsers: the socket they go out on, whether its
+    /// relay sends them, what waits for one that does, what was sent and is not yet answered, and
+    /// what each device was sent ([`notify`]).
     push: Mutex<notify::State>,
     /// Wakes the call-back's watch when a device turns notifications on, rather than at its next
     /// look.
     tell_wake: tokio::sync::Notify,
     /// The account's entitlement and what a counting relay last said ([`crate::plan`]).
     plan: Mutex<crate::plan::State>,
+    /// Where the next look at tasks' pull requests begins, in a list one look does not get
+    /// through.
+    pulls_from: AtomicUsize,
     config: Config,
 }
 
@@ -206,6 +209,7 @@ impl Service {
             push: Mutex::new(notify::State::default()),
             tell_wake: tokio::sync::Notify::new(),
             plan: Mutex::new(crate::plan::State::default()),
+            pulls_from: AtomicUsize::new(0),
             config,
         });
         let (control, receiver) = unbounded_channel();
@@ -256,7 +260,7 @@ impl Service {
                     account_switching: device.account_switching,
                     kind: device.kind,
                     app_version: device.app_version.clone(),
-                    notifications: device.push.is_some(),
+                    notifications: device.push.is_some() || device.web_push.is_some(),
                     last_push: device.last_push,
                 })
                 .collect(),
@@ -360,9 +364,9 @@ impl Service {
         crate::plan::room_tag(lock(&self.shared.registry).host_id())
     }
 
-    /// Sends Ghost for iPhone `id` a test notification now, as its Settings' button and the
-    /// computer's do: at most one every ten seconds, through a relay that sends notifications.
-    /// Why not, in a sentence, when it cannot.
+    /// Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, as its own
+    /// button and the computer's do: at most one every ten seconds, through a relay that sends
+    /// notifications to it. Why not, in a sentence, when it cannot.
     pub fn test_push(&self, id: &str) -> Result<(), String> {
         notify::test(&self.shared, id).map_err(|why| why.message().to_owned())
     }
@@ -896,18 +900,9 @@ async fn later_tick(shared: &Arc<Shared>) {
                     crate::registry::By::Device => None,
                 }
             };
-            // The person's phone hears why, if it chose to hear of its tasks; `tasks` lists it
-            // too, for a day.
-            if next.by == crate::registry::By::Device {
-                notify::queued_failed(
-                    shared,
-                    &next.bot,
-                    &next.id,
-                    &next.goal,
-                    &answer.text,
-                    Some(notify::asking(&overview)),
-                );
-            }
+            // The person hears why, on the phone that queued it and in the browsers that hear of
+            // tasks; `tasks` lists it too, for a day.
+            notify::queued_failed(shared, &next, &answer.text, Some(notify::asking(&overview)));
             let title = crate::render::cut(next.goal.lines().next().unwrap_or("Task").trim(), 60);
             if let (Some((bot_name, callback)), Ok(id)) = (callback, crypto::random::<12>()) {
                 (shared.config.deliver)(Delivery {
@@ -937,12 +932,11 @@ async fn pulls(shared: Arc<Shared>) {
     }
 }
 
-/// Looks at each watched task's pull request (a task of the open workspace, younger than a week,
-/// whose link has a call-back or whose phone hears of its tasks) and tells its bot or its phone
-/// what changed: checks that failed or passed, a new review or comment, a merge or a close. What
-/// was seen is kept, so nothing is told twice.
+/// Looks at each watched task's pull request ([`Registry::watched_tasks`]) and tells its bot, its
+/// phone and the browsers that hear of tasks what changed: checks that failed or passed, a new
+/// review or comment, a merge or a close. What was seen is kept, so nothing is told twice.
 async fn pr_tick(shared: &Arc<Shared>) {
-    let (watched, scope) = {
+    let (mut watched, scope) = {
         let registry = lock(&shared.registry);
         if !registry.enabled() || registry.scope().is_empty() {
             return;
@@ -951,6 +945,12 @@ async fn pr_tick(shared: &Arc<Shared>) {
     };
     if watched.is_empty() {
         return;
+    }
+    // A longer list is gone through in turns: every task's comes around.
+    if watched.len() > PR_AT_ONCE {
+        let from = shared.pulls_from.fetch_add(PR_AT_ONCE, Ordering::Relaxed);
+        let from = from % watched.len();
+        watched.rotate_left(from);
     }
     let backend = shared.config.backend.clone().bound(&scope);
     let overview = backend.overview().await.ok();
@@ -971,7 +971,7 @@ async fn pr_tick(shared: &Arc<Shared>) {
             .map_or_else(String::new, |project| project.name.clone());
         let text = callback::pull_request_text(&task.builder, &project, &pr, before.as_ref());
         let news = callback::pull_request_news(&pr, before.as_ref());
-        if task.by == crate::registry::By::Device && !news.is_empty() {
+        if !news.is_empty() {
             let about = overview
                 .as_ref()
                 .and_then(|overview| {
@@ -991,12 +991,8 @@ async fn pr_tick(shared: &Arc<Shared>) {
                     agent: None,
                     asking: overview.as_ref().map(notify::asking),
                 });
-            notify::pull_request(
-                shared,
-                &task.bot,
-                &about,
-                &notify::pull_request_line(pr.number, &news),
-            );
+            let line = notify::pull_request_line(pr.number, &news);
+            notify::pull_request(shared, &task, &about, &line).await;
         }
         let told = {
             let mut registry = lock(&shared.registry);
@@ -1196,7 +1192,18 @@ async fn tell_later(
     bots: bool,
     settled_at: i64,
 ) {
+    // Meanwhile the pages that show the chat say so: nobody is told what is on their screen. A
+    // review tells of the chat whose work it read, so the pages that show that one say so too.
+    let task = lock(&shared.registry).task_of(&chat_id);
+    let mut about = vec![chat_id.as_str()];
+    about.extend(
+        task.as_ref()
+            .map(|task| task.builder.as_str())
+            .filter(|builder| *builder != chat_id),
+    );
+    let ask = notify::ask_looking(&shared, &about);
     tokio::time::sleep(TELL_AFTER).await;
+    let looking = notify::looked(&shared, ask);
     let Ok(overview) = backend.overview().await else {
         return;
     };
@@ -1246,15 +1253,16 @@ async fn tell_later(
         return;
     };
     if phones {
-        tell_phones(
-            &shared,
-            &overview,
+        let news = News {
+            overview: &overview,
             entry,
-            &page.items,
+            items: &page.items,
             event,
-            task.as_ref(),
-            note.as_deref(),
-        );
+            task: task.as_ref(),
+            note: note.as_deref(),
+            looking,
+        };
+        news.tell(&shared);
     }
     if told.is_empty() {
         return;
@@ -1305,86 +1313,103 @@ async fn tell_later(
     }
 }
 
-/// What the phones that chose to hear of it are told of `entry`'s `event`: that it asks (with
-/// what, and the request when the phone can answer it), what its turn came to, or why its agent
-/// stopped. The review of a phone's own task tells that phone `reviewed`, about the task's own
-/// chat; any other phone hears that the review's chat finished.
-fn tell_phones(
-    shared: &Shared,
-    overview: &wire::Overview,
-    entry: &ghost_protocol::workspace::WorkspaceChat,
-    items: &[ghost_protocol::session::HistoryItem],
+/// What happened to a chat, for the phones and browsers that chose to hear of it.
+struct News<'a> {
+    overview: &'a wire::Overview,
+    entry: &'a ghost_protocol::workspace::WorkspaceChat,
+    items: &'a [ghost_protocol::session::HistoryItem],
     event: CallbackEvent,
-    task: Option<&crate::registry::Task>,
-    note: Option<&str>,
-) {
-    use crate::push::Kind;
-    let about = notify::About::of(overview, entry);
-    match event {
-        CallbackEvent::Asking => {
-            let digest = crate::render::digest(items);
-            let (line, request) = digest
-                .waiting
-                .last()
-                .map(notify::request_of)
-                .map_or((None, None), |(line, request)| (Some(line), request));
-            notify::chat_event(shared, &about, Kind::Asking, line.as_deref(), request, None);
-        }
-        CallbackEvent::Finished => {
-            let brief = crate::render::brief_parts(&entry.chat, items);
-            let verdict = brief.said.clone();
-            let line = match (notify::finished_line(brief), note) {
-                (Some(line), Some(note)) => Some(format!("{line} {note}")),
-                (None, Some(note)) => Some(note.to_owned()),
-                (line, None) => line,
-            };
-            let reviewed = task.filter(|task| {
-                task.by == crate::registry::By::Device
-                    && task.reviewer.as_deref() == Some(entry.chat.id.as_str())
-            });
-            if let Some(task) = reviewed {
-                let mut builder = overview
-                    .chats
-                    .iter()
-                    .find(|chat| chat.chat.id == task.builder)
-                    .map_or_else(
-                        || notify::About {
-                            chat: task.builder.clone(),
-                            title: crate::render::cut(
-                                task.goal.lines().next().unwrap_or("Task").trim(),
-                                120,
-                            ),
-                            project: about.project.clone(),
-                            agent: None,
-                            asking: about.asking,
-                        },
-                        |builder| notify::About::of(overview, builder),
-                    );
-                // Who reviewed it.
-                builder.agent.clone_from(&about.agent);
-                notify::reviewed(
+    /// The task the chat works on or reviews.
+    task: Option<&'a crate::registry::Task>,
+    /// Why no review follows a task's work.
+    note: Option<&'a str>,
+    /// The devices the person is looking at it on: they see it, and are not told.
+    looking: std::collections::HashSet<String>,
+}
+
+impl News<'_> {
+    /// Tells them: that the chat asks (with what, and the request when the phone can answer it),
+    /// what its turn came to, or why its agent stopped. Whoever hears of a task hears `reviewed`
+    /// of its review, about the task's own chat; the others hear that the review's chat finished.
+    fn tell(mut self, shared: &Shared) {
+        use crate::push::Kind;
+        let (entry, looking) = (self.entry, &mut self.looking);
+        let about = notify::About::of(self.overview, entry);
+        match self.event {
+            CallbackEvent::Asking => {
+                let digest = crate::render::digest(self.items);
+                let (line, request) = digest
+                    .waiting
+                    .last()
+                    .map(notify::request_of)
+                    .map_or((None, None), |(line, request)| (Some(line), request));
+                notify::chat_event(
                     shared,
-                    &task.bot,
-                    &builder,
-                    &entry.chat.id,
-                    verdict.as_deref(),
+                    &about,
+                    Kind::Asking,
+                    line.as_deref(),
+                    request,
+                    looking,
                 );
             }
-            notify::chat_event(
-                shared,
-                &about,
-                Kind::Finished,
-                line.as_deref(),
-                None,
-                reviewed.map(|task| task.bot.as_str()),
-            );
+            CallbackEvent::Finished => {
+                let brief = crate::render::brief_parts(&entry.chat, self.items);
+                let verdict = brief.said.clone();
+                let line = match (notify::finished_line(brief), self.note) {
+                    (Some(line), Some(note)) => Some(format!("{line} {note}")),
+                    (None, Some(note)) => Some(note.to_owned()),
+                    (line, None) => line,
+                };
+                let reviewed = self
+                    .task
+                    .filter(|task| task.reviewer.as_deref() == Some(entry.chat.id.as_str()));
+                if let Some(task) = reviewed {
+                    let mut builder = self
+                        .overview
+                        .chats
+                        .iter()
+                        .find(|chat| chat.chat.id == task.builder)
+                        .map_or_else(
+                            || notify::About {
+                                chat: task.builder.clone(),
+                                title: crate::render::cut(
+                                    task.goal.lines().next().unwrap_or("Task").trim(),
+                                    120,
+                                ),
+                                project: about.project.clone(),
+                                agent: None,
+                                asking: about.asking,
+                            },
+                            |builder| notify::About::of(self.overview, builder),
+                        );
+                    // Who reviewed it.
+                    builder.agent.clone_from(&about.agent);
+                    let heard = notify::reviewed(
+                        shared,
+                        task,
+                        &builder,
+                        &entry.chat.id,
+                        verdict.as_deref(),
+                        looking,
+                    );
+                    looking.extend(heard);
+                }
+                notify::chat_event(
+                    shared,
+                    &about,
+                    Kind::Finished,
+                    line.as_deref(),
+                    None,
+                    looking,
+                );
+            }
+            CallbackEvent::Failed => {
+                let brief = crate::render::brief_parts(&entry.chat, self.items);
+                let line = notify::failed_line(&entry.chat, brief);
+                notify::chat_event(shared, &about, Kind::Failed, Some(&line), None, looking);
+            }
+            CallbackEvent::Test | CallbackEvent::PullRequest => {}
         }
-        CallbackEvent::Failed => {
-            let line =
-                notify::failed_line(&entry.chat, crate::render::brief_parts(&entry.chat, items));
-            notify::chat_event(shared, &about, Kind::Failed, Some(&line), None, None);
-        }
-        CallbackEvent::Test | CallbackEvent::PullRequest => {}
     }
 }
 
@@ -1511,8 +1536,14 @@ enum Out {
         rid: String,
         answer: bot::Answer,
     },
-    /// A notification for the relay to give Apple (`p`), for a socket whose relay sends them.
+    /// A notification for the relay to send (`p`, `w`), for a socket whose relay does.
     Push(notify::Sending),
+    /// The question `ask` to the browsers named, each about a chat it follows: is the person
+    /// looking at it ([`notify::ask_looking`])?
+    Looking {
+        pages: Vec<(String, String)>,
+        ask: u32,
+    },
 }
 
 enum Ended {
@@ -2331,6 +2362,27 @@ impl Serving {
             Out::Push(sending) => {
                 let frame = notify::written(&self.shared, sending);
                 self.outbox.push(frame);
+            }
+            Out::Looking { pages, ask } => {
+                for (cid, chat_id) in pages {
+                    // Only pages are asked: the app hides by itself what is on its screen.
+                    let page = self
+                        .connections
+                        .get(&cid)
+                        .and_then(|connection| connection.session.as_ref())
+                        .is_some_and(|session| session.features.contains(&wire::WEB_PUSH));
+                    let asked = Event::Looking {
+                        chat_id: &chat_id,
+                        ask,
+                    };
+                    if let (true, Ok(json)) = (page, serde_json::to_string(&asked)) {
+                        self.finished(Out::Sealed {
+                            cid,
+                            json,
+                            backlog: 0,
+                        });
+                    }
+                }
             }
         }
     }
