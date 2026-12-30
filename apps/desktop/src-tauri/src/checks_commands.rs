@@ -112,6 +112,17 @@ pub async fn checks_output(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn checks_picture(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<String, AppError> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let bytes = state.sessions()?.checks_picture(&run_id).await?;
+    Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes)))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn checks_seen(state: State<'_, AppState>, chat_id: String) -> Result<(), AppError> {
     Ok(state.sessions()?.checks_seen(&chat_id).await?)
 }
