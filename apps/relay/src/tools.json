@@ -127,8 +127,7 @@
         "values": {
           "type": "object",
           "additionalProperties": {
-            "type": "string",
-            "description": "Saved prompt name. Fill blanks with values."
+            "type": "string"
           }
         }
       },
@@ -190,16 +189,13 @@
             "type": "object",
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Saved prompt name. Fill blanks with values."
+                "type": "string"
               },
               "type": {
-                "type": "string",
-                "description": "Saved prompt name. Fill blanks with values."
+                "type": "string"
               },
               "base64": {
-                "type": "string",
-                "description": "Saved prompt name. Fill blanks with values."
+                "type": "string"
               }
             },
             "required": ["name", "type", "base64"],
@@ -415,8 +411,7 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -435,12 +430,10 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "switch": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -460,8 +453,7 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -480,16 +472,14 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "action": {
           "type": "string",
           "enum": ["list", "run", "fix"]
         },
         "run": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -508,16 +498,14 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "action": {
           "type": "string",
           "enum": ["read", "changes", "decline", "accept"]
         },
         "text": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -573,12 +561,10 @@
           "minimum": 0
         },
         "project": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "folder": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["chat"],
@@ -630,8 +616,7 @@
           "enum": ["open", "click", "type", "press", "scroll", "tap"]
         },
         "value": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "x": {
           "type": "integer"
@@ -665,16 +650,13 @@
           "type": "boolean"
         },
         "note": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "description": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "revision": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         }
       },
       "required": ["project"],
@@ -746,8 +728,7 @@
       "type": "object",
       "properties": {
         "chat": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "action": {
           "type": "string",
@@ -771,16 +752,14 @@
       "type": "object",
       "properties": {
         "project": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "action": {
           "type": "string",
           "enum": ["board", "goal", "pause", "resume"]
         },
         "goal": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "once": {
           "type": "string",
@@ -804,24 +783,20 @@
       "type": "object",
       "properties": {
         "project": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "action": {
           "type": "string",
           "enum": ["list", "make", "pause", "run"]
         },
         "id": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "message": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "agent": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "minutes": {
           "type": "integer",
@@ -829,8 +804,7 @@
           "maximum": 10080
         },
         "time": {
-          "type": "string",
-          "description": "Saved prompt name. Fill blanks with values."
+          "type": "string"
         },
         "once": {
           "type": "string",
