@@ -7,7 +7,7 @@ use super::{SessionError, SessionManager};
 use crate::chatstore::computers::{Command, Reply};
 use ghost_protocol::Millis;
 
-pub use crate::chatstore::computers::{MAX_COMPUTERS, SavedComputer, computer_name};
+pub use crate::chatstore::computers::{MAX_COMPUTERS, SavedComputer, computer_name, one_line};
 
 fn unexpected() -> SessionError {
     SessionError::Internal("the other computers answered out of turn".into())

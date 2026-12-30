@@ -65,22 +65,28 @@ impl Command {
     }
 }
 
-/// A computer's name as a row shows it: another computer wrote it, so it is held to one short line
-/// without characters that draw nothing or turn the text around.
+/// A computer's name as a row shows it: another computer wrote it.
 pub fn computer_name(name: &str) -> String {
-    let plain: String = name
+    let name = one_line(name, MAX_NAME);
+    if name.is_empty() {
+        "Another computer".into()
+    } else {
+        name
+    }
+}
+
+/// A name another computer wrote, held to one line of at most `most` characters, without those that
+/// draw nothing or turn the text around. Empty when nothing is left of it.
+pub fn one_line(text: &str, most: usize) -> String {
+    let plain: String = text
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|c| !c.is_control() && !unseen(*c))
         .collect();
     let line = plain.split(' ').filter(|word| !word.is_empty());
     let line = line.collect::<Vec<_>>().join(" ");
-    let short: String = line.chars().take(MAX_NAME).collect();
-    if short.trim().is_empty() {
-        "Another computer".into()
-    } else {
-        short.trim().into()
-    }
+    let short: String = line.chars().take(most).collect();
+    short.trim().into()
 }
 
 /// Characters that draw nothing, or change the direction of what follows them.

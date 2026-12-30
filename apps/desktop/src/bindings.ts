@@ -66,6 +66,37 @@ export const commands = {
 	 *  through it. A release build refuses, so the window never acts as an agent there.
 	 */
 	browserAgentCall: (chatId: string, tool: string, input: string) => typedError<BrowserToolCheck, AppError>(__TAURI_INVOKE("browser_agent_call", { chatId, tool, input })),
+	/**  The other computers, in the sidebar's order. */
+	computersList: () => typedError<OtherComputers, AppError>(__TAURI_INVOKE("computers_list")),
+	/**  Adds the computer that `link`, a pairing link made there, is of. Answers once it has. */
+	computersAdd: (link: string) => typedError<OtherComputer, AppError>(__TAURI_INVOKE("computers_add", { link })),
+	/**  Stops adding a computer: nothing is kept of it. */
+	computersAddCancel: () => typedError<null, AppError>(__TAURI_INVOKE("computers_add_cancel")),
+	/**
+	 *  Brings a computer's page up, on `chat` when one is named. With `again` a computer that does not
+	 *  answer is asked once more now.
+	 */
+	computersShow: (id: string, chat: string | null, again: boolean) => typedError<null, AppError>(__TAURI_INVOKE("computers_show", { id, chat, again })),
+	/**
+	 *  Puts a computer's page over the place of a chat (`rect`, in the window's CSS pixels), or hides
+	 *  it (no `rect`, or not `visible`).
+	 */
+	computersPlace: (id: string | null, rect: BrowserRect | null, visible: boolean) => typedError<null, AppError>(__TAURI_INVOKE("computers_place", { id, rect, visible })),
+	/**
+	 *  The page as it shows, as a JPEG data URL, to stand in for it while something of Ghost's opens
+	 *  over it (`None` where the engine cannot take one).
+	 */
+	computersPicture: (id: string) => typedError<string | null, AppError>(__TAURI_INVOKE("computers_picture", { id })),
+	/**  Gives the page over the place of a chat the keyboard. */
+	computersFocus: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("computers_focus", { id })),
+	/**  Ghost opened something of its own over the page: the keyboard comes back to it. */
+	computersTakeKeyboard: () => typedError<null, AppError>(__TAURI_INVOKE("computers_take_keyboard")),
+	/**  Whether Ghost's own window is dark now, for the pages in it. */
+	computersLook: (dark: boolean) => typedError<null, AppError>(__TAURI_INVOKE("computers_look", { dark })),
+	/**  Takes a computer off the list, and has it forget this one if it can be reached. */
+	computersRemove: (id: string) => typedError<RemovedComputer, AppError>(__TAURI_INVOKE("computers_remove", { id })),
+	/**  Where a pressed notification leads, once: it survives a window that was still loading. */
+	computersTakeNavigation: () => typedError<ComputerTarget | null, AppError>(__TAURI_INVOKE("computers_take_navigation")),
 	mobileStatus: () => typedError<MobileStatus, AppError>(__TAURI_INVOKE("mobile_status")),
 	/**  The pane was opened: look again at what is installed, and start watching for phones. */
 	mobileRefresh: () => typedError<MobileStatus, AppError>(__TAURI_INVOKE("mobile_refresh")),
@@ -2145,6 +2176,46 @@ export type ComposerInput = {
 	annotations?: ComposerAnnotation[],
 };
 
+/**  How another computer stands, as the window draws it. */
+export type ComputerState = 
+/**  Its page is not open: it connects when it is opened. */
+"asleep" | 
+/**  Its page is loading. */
+"opening" | "connecting" | "ready" | 
+/**  It is off, asleep, or has Ghost closed. */
+"away" | 
+/**  It is not signed in to its Ghost account. */
+"signed_out" | 
+/**  Its plan has no room for this computer. */
+"paused" | 
+/**  It has another workspace open than the one this computer is paired with. */
+"elsewhere" | 
+/**  It does not know this computer any more. */
+"removed" | 
+/**  The page and the Ghost there do not match. */
+"version" | 
+/**  The page holds no pairing any more. */
+"unpaired" | 
+/**  Its page did not load. */
+"unreached" | 
+/**  Its page stopped working. */
+"stopped" | 
+/**  Its page is open and says nothing about itself: one from before it could. */
+"quiet";
+
+/**  Where a pressed notification leads. */
+export type ComputerTarget = {
+	computer: string,
+	chat: string,
+};
+
+/**  What the window is told. */
+export type ComputersEvent = { type: "changed"; computers: OtherComputer[] } | 
+/**  One of Ghost's own shortcuts was pressed in a computer's page: the key beside Ctrl or Cmd. */
+{ type: "key"; key: string } | 
+/**  A notification was pressed: the window takes where it leads (`computers_take_navigation`). */
+{ type: "open" };
+
 /**  What an option controls, which decides where the UI shows it. */
 export type ConfigCategory = "model" | "effort" | "mode" | "model_config" | "other";
 
@@ -3917,6 +3988,28 @@ export type OpenOutcome =
  */
 { type: "recovered_from_corruption"; quarantined: string; salvage: Salvage };
 
+/**  Another computer, as the window draws it. */
+export type OtherComputer = {
+	id: string,
+	name: string,
+	state: ComputerState,
+	/**  When it last answered. */
+	seen_at: number | null,
+	/**  Its page is loaded, and can be shown. */
+	open: boolean,
+	/**  The chat its page shows. */
+	chat: string | null,
+	/**  The chats there that wait for the person. */
+	waiting: WaitingThere[],
+};
+
+/**  Every other computer. */
+export type OtherComputers = {
+	/**  Why this system cannot show one, when it cannot. */
+	unavailable: string | null,
+	computers: OtherComputer[],
+};
+
 export type PauseReason = "disk_full" | "busy";
 
 export type PendingHandoff = {
@@ -4797,6 +4890,12 @@ export type RemoteTold = {
 	ok: boolean,
 	/**  In words, without the address or the key. */
 	detail: string,
+};
+
+/**  What became of a computer that was removed. */
+export type RemovedComputer = {
+	/**  It was told, and has forgotten this computer. When not, it still lists it. */
+	told: boolean,
 };
 
 export type RemovedWorkspace = {
@@ -5684,6 +5783,13 @@ export type VersionVerification = { state: "verified"; version: string; scope: s
  *  `ArrayBuffer`): a byte of kind, then the payload (`ghost_devices::manager::Viewer`).
  */
 export type VideoPacket = number[];
+
+/**  A chat on another computer that waits for the person. */
+export type WaitingThere = {
+	chat: string,
+	/**  What it waits for: "Codex wants to run a command". */
+	text: string,
+};
 
 /**  What the window recorded last. */
 export type WhatsNewSeen = {

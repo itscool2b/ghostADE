@@ -117,6 +117,7 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
         }
         crate::native_shell::profile_changed(&app);
         crate::remote::profile_changed(&app);
+        crate::computers::profile_changed(&app);
         crate::general_preferences::refresh(&app);
         crate::appearance::refresh(&app);
         let _ = app.emit(PROFILE_CHANGED, &result);
