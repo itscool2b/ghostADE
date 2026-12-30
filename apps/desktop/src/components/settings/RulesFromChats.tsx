@@ -41,7 +41,9 @@ import { Refused, Rules } from "./RuleProposals";
 import { Card, Fold, Notice, Row, Section } from "./SettingsRow";
 import "./rules-from-chats.css";
 
+/** Settings' search finds the section and its first row by these (settingsIndex.ts). */
 const TITLE = "Rules from your chats";
+const READER = "Agent that reads your messages";
 /** "5 minutes ago" is read again this often. */
 const MINUTE = 60_000;
 
@@ -217,10 +219,15 @@ export function RulesFromChats({
     looked.current = looks;
     if (!ended || !mine) return;
     setMine(false);
+    // In it, or around it: WebKit gives a pressed button no focus.
     const at = document.activeElement;
-    const stayed = !at || at === document.body || at.closest("section")?.dataset.setting === TITLE;
-    if (stayed && why === null) bringIntoView(list.current);
-  }, [looks, mine, why]);
+    const here = press.current?.closest("section");
+    const stayed = !at || !here || here.contains(at) || at.contains(here);
+    if (!stayed || why !== null) return;
+    bringIntoView(list.current);
+    // With that many the button is off, so the keyboard goes on at the first of them.
+    if (full) list.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [looks, mine, why, full]);
 
   const change = async (id: string, what: RuleChange) => {
     setWrong(null);
@@ -366,6 +373,7 @@ export function RulesFromChats({
           ) : (
             <Row
               title="Read by"
+              setting={READER}
               detail={
                 <>
                   One question, on {view?.choice?.model ? "the model you chose" : "a small model"}.
@@ -584,7 +592,7 @@ function NoReader({
   return (
     <Row
       title="No agent here can read your messages"
-      setting="Read by"
+      setting={READER}
       detail={`Ghost asks only an agent it can keep from tools, files and the web${which}. ${missing} ready on this computer.`}
     >
       {onAgents ? (

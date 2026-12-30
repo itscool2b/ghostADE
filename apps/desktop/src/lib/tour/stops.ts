@@ -156,6 +156,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage plugins and MCP servers in the agent’s own interface. Edit instructions and project memory here too.",
   },
   {
+    id: "rules-from-chats",
+    topic: "agents",
+    target: "customize",
+    place: "window",
+    side: "right",
+    title: "Rules from your chats",
+    body: "In Settings under Instructions, press Look for rules. An agent finds what you keep repeating, and you choose which rules to add.",
+  },
+  {
     id: "software-factory",
     topic: "agents",
     place: "window",

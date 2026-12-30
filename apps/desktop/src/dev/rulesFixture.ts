@@ -206,7 +206,7 @@ const long = () => [
       (_, at): Wrote => [
         at % 2 === 0 ? `Everything about ${LONG_PATH}` : "",
         at * 2 + 1,
-        `Read the notes first.\n\n${LONG_PATH} has a comment at its top.\nI wrote it for you. ${"Please read it before you touch anything. ".repeat(8)}`,
+        `Read the notes first.\n\n${LONG_PATH} has a comment at its top.\n<img src=x onerror="document.title='read as a page'"> ${"Please read it before you touch anything. ".repeat(8)}`,
       ],
     ),
     { folder_id: "gone" },
@@ -323,7 +323,8 @@ export function createRulesFixture(scenario: RulesScenario = "new", moves = true
       failed,
       // One that failed leaves everything as it was: the next one reads the same.
       ...(failed ? {} : { last: last && { ...last, project_id, at: Date.now() }, since }),
-      proposals: [...view.proposals, ...proposals],
+      // The newest first.
+      proposals: [...proposals, ...view.proposals],
     });
   };
 

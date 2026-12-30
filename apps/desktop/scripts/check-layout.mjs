@@ -250,6 +250,11 @@ export const MODES = [
   "instructions-drift",
   "instructions-large",
   "instructions-review",
+  // Rules from your chats on it: an agent reading, eight that wait for an answer, and words, names
+  // and places as long as they get.
+  "instructions&rules=asked",
+  "instructions&rules=eight",
+  "instructions&rules=long",
   // Settings' "Delete all Ghost data": the review, worktrees with unsaved work, and macOS
   // with the Trash.
   "delete-data",
