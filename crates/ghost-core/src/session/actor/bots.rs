@@ -66,6 +66,12 @@ pub(crate) enum BotMsg {
         hold: bool,
         reply: oneshot::Sender<Result<Vec<QueuedPrompt>, SessionError>>,
     },
+    LinkQueue {
+        sender: String,
+        change: crate::session::BotQueue,
+        masker: crate::project_env::Masker,
+        reply: oneshot::Sender<Result<Vec<QueuedPrompt>, SessionError>>,
+    },
     /// Answers what hides the secrets the chat's agent was given.
     Masker {
         reply: oneshot::Sender<Result<crate::project_env::Masker, SessionError>>,
@@ -78,7 +84,9 @@ impl BotMsg {
             BotMsg::Ask { reply, .. } => drop(reply.send(Err(error))),
             BotMsg::TakeBack { reply, .. } => drop(reply.send(Err(error))),
             BotMsg::Stop { reply, .. } => drop(reply.send(Err(error))),
-            BotMsg::Queue { reply, .. } => drop(reply.send(Err(error))),
+            BotMsg::Queue { reply, .. } | BotMsg::LinkQueue { reply, .. } => {
+                drop(reply.send(Err(error)))
+            }
             BotMsg::Masker { reply } => drop(reply.send(Err(error))),
             BotMsg::Note { .. } => {}
         }
@@ -118,6 +126,14 @@ impl ChatActor {
                 );
                 self.flush();
             }
+            BotMsg::LinkQueue {
+                sender,
+                change,
+                masker,
+                reply,
+            } => {
+                drop(reply.send(self.link_queue(&sender, change, &masker)));
+            }
             BotMsg::Queue { hold, reply } => {
                 if hold {
                     self.hold_queue(HoldCause::Bot);
@@ -129,6 +145,57 @@ impl ChatActor {
                 drop(reply.send(Ok(given.unwrap_or_default())));
             }
         }
+    }
+
+    /// All ownership checks and mutations share one turn. A person's edit changes the
+    /// owner, so a link can never rely on a list obtained before that edit.
+    fn link_queue(
+        &mut self,
+        sender: &str,
+        change: crate::session::BotQueue,
+        masker: &crate::project_env::Masker,
+    ) -> Result<Vec<QueuedPrompt>, SessionError> {
+        use crate::session::BotQueue;
+        let mine = |row: &QueuedRow| row.sender.as_ref().is_some_and(|by| by.id == sender);
+        let refused = || {
+            SessionError::Organization("This bot can change only its own waiting messages.".into())
+        };
+        match &change {
+            BotQueue::List => {}
+            BotQueue::Hold | BotQueue::Resume => {
+                // Both affect every waiting message, including pending steering and
+                // limit continuations. Empty resume must not relaunch an idle chat.
+                if self.queue.is_empty()
+                    || !self.queue.iter().all(mine)
+                    || self.sending_id().is_some()
+                    || !self.steered.is_empty()
+                    || self.limit_holds()
+                {
+                    return Err(refused());
+                }
+            }
+            BotQueue::Edit(id, _) | BotQueue::Move(id, _) | BotQueue::Remove(id) => {
+                if !mine(&self.queue[self.waiting(id)?]) {
+                    return Err(refused());
+                }
+            }
+        }
+        match change {
+            BotQueue::List => {}
+            BotQueue::Hold => self.hold_queue(HoldCause::Bot),
+            BotQueue::Resume => {
+                self.require_workspace()?;
+                self.resume_queue();
+            }
+            BotQueue::Edit(id, text) => {
+                self.edit_queued(&id, text, Some(masker))?;
+            }
+            BotQueue::Move(id, index) => {
+                self.move_queued(&id, index)?;
+            }
+            BotQueue::Remove(id) => self.cancel_queued(&id)?,
+        }
+        Ok(self.queue_previews(Some(masker)))
     }
 
     /// Whether the message waits for something else: a turn, a message before it, or the person.

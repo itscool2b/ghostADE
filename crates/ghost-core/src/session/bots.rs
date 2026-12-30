@@ -20,6 +20,17 @@ use crate::chatstore::bots::{Command, Reply};
 pub use super::actor::{BotAsked, BotCard};
 pub use crate::chatstore::bots::{BotAct, BotAnswer, BotKnown, BotNumber};
 
+/// A linked assistant's changes are authorized against the live queue in one actor turn.
+#[derive(Clone)]
+pub enum BotQueue {
+    List,
+    Hold,
+    Resume,
+    Edit(String, String),
+    Move(String, usize),
+    Remove(String),
+}
+
 impl SessionManager {
     /// [`Self::send`] for a linked bot, in the person's name: `sender` is kept with the message.
     /// It counts as queued only when it waits for something else of the chat's, so a bot that
@@ -122,6 +133,28 @@ impl SessionManager {
         self.ask(chat_id, |reply| {
             ChatMsg::Bots(BotMsg::TakeBack {
                 request_id: request_id.to_owned(),
+                reply,
+            })
+        })
+        .await
+    }
+
+    /// Read or edit a link's waiting work. Redact whole messages before making previews.
+    pub async fn bot_queue(
+        &self,
+        chat_id: &str,
+        sender: &PromptSender,
+        change: BotQueue,
+    ) -> Result<Vec<QueuedPrompt>, SessionError> {
+        if self.shared().is_shutting_down() {
+            return Err(SessionError::ShuttingDown);
+        }
+        let masker = self.chat_masker(chat_id).await?;
+        self.ask(chat_id, |reply| {
+            ChatMsg::Bots(BotMsg::LinkQueue {
+                sender: sender.id.clone(),
+                change: change.clone(),
+                masker: masker.clone(),
                 reply,
             })
         })

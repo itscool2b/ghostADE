@@ -910,3 +910,136 @@ async fn the_books_hold_nothing_up_while_saving_waits() {
     }
     rig.manager.shutdown_all(Duration::from_secs(5)).await;
 }
+
+#[tokio::test]
+async fn link_queue_uses_current_ownership_and_keeps_the_real_sender() {
+    use crate::session::BotQueue;
+    let (rig, handle) = one();
+    let chat = chat(&rig).await;
+    let manager = &rig.manager;
+    assert!(
+        manager
+            .bot_queue(&chat, &grok(), BotQueue::Resume)
+            .await
+            .is_err()
+    );
+    manager.send(&chat, "First".into()).await.unwrap();
+    let _ = sent(&handle).await;
+    let id = manager
+        .send_by(&chat, "Mine".into(), grok())
+        .await
+        .unwrap()
+        .prompt_id;
+    let edit = BotQueue::Edit(id.clone(), "Changed".into());
+    assert!(
+        manager
+            .bot_queue(&chat, &muse(), edit.clone())
+            .await
+            .is_err()
+    );
+    let changed = manager
+        .bot_queue(&chat, &grok(), edit.clone())
+        .await
+        .unwrap();
+    assert_eq!(changed[0].sender, Some(grok()));
+    assert_eq!(changed[0].preview, "Changed");
+    let held = manager
+        .bot_queue(&chat, &grok(), BotQueue::Hold)
+        .await
+        .unwrap();
+    assert!(held[0].held);
+    manager
+        .edit_queued(&chat, &id, "Mine now".into())
+        .await
+        .unwrap();
+    for action in [
+        edit,
+        BotQueue::Remove(id.clone()),
+        BotQueue::Move(id, 0),
+        BotQueue::Hold,
+        BotQueue::Resume,
+    ] {
+        assert!(manager.bot_queue(&chat, &grok(), action).await.is_err());
+    }
+    let rows = manager
+        .bot_queue(&chat, &grok(), BotQueue::List)
+        .await
+        .unwrap();
+    assert_eq!(rows[0].preview, "Mine now");
+    assert!(rows[0].sender.is_none());
+    assert!(rows[0].held);
+    manager.shutdown_all(Duration::from_secs(5)).await;
+}
+
+#[tokio::test]
+async fn link_queue_masks_before_cutting_previews_and_keeps_hidden_words() {
+    use crate::project_env::{MemoryVault, ProjectEnv};
+    use crate::session::BotQueue;
+    use ghost_protocol::{project_env::ProjectEnvInput, workspace::WorkspaceFilter};
+
+    let (rig, handle) = one();
+    let chat = chat(&rig).await;
+    let manager = &rig.manager;
+    manager.send(&chat, "First".into()).await.unwrap();
+    let _ = sent(&handle).await;
+    let text = format!("{}orchid", "x".repeat(253));
+    let id = manager
+        .send_by(&chat, text.clone(), grok())
+        .await
+        .unwrap()
+        .prompt_id;
+    let vault: Arc<dyn crate::agent_accounts::TokenVault> = Arc::new(MemoryVault::default());
+    manager.set_project_env_keys(Some(Arc::new(ProjectEnv::open(
+        &rig.profile.dir,
+        Ok(vault),
+    ))));
+    let project = manager
+        .workspace_snapshot(WorkspaceFilter {
+            project_id: None,
+            include_archived: false,
+        })
+        .await
+        .unwrap()
+        .chats
+        .into_iter()
+        .find(|c| c.chat.id == chat)
+        .unwrap()
+        .project_id;
+    manager
+        .set_project_env(
+            &project,
+            vec![ProjectEnvInput {
+                name: "PRIVATE_WORD".into(),
+                value: "orchid".into(),
+                secret: true,
+            }],
+        )
+        .await
+        .unwrap();
+    let rows = manager
+        .bot_queue(&chat, &grok(), BotQueue::List)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].preview.starts_with("xxx"));
+    assert!(!rows[0].preview.contains("or"));
+    assert!(
+        manager
+            .bot_queue(
+                &chat,
+                &grok(),
+                BotQueue::Edit(id.clone(), "replaced".into())
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(manager.queued_text(&chat, &id).await.unwrap(), text);
+    manager.set_project_env_keys(None);
+    assert!(
+        manager
+            .bot_queue(&chat, &grok(), BotQueue::List)
+            .await
+            .is_err()
+    );
+    manager.shutdown_all(Duration::from_secs(5)).await;
+}

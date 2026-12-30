@@ -1872,7 +1872,7 @@ impl ChatActor {
                 text,
                 reply,
             } => {
-                let result = self.edit_queued(&prompt_id, text);
+                let result = self.edit_queued(&prompt_id, text, None);
                 drop(reply.send(result));
             }
             ChatMsg::MoveQueued {
@@ -2746,9 +2746,19 @@ impl ChatActor {
         &mut self,
         prompt_id: &str,
         text: String,
+        bot: Option<&crate::project_env::Masker>,
     ) -> Result<Vec<QueuedPrompt>, SessionError> {
         let index = self.waiting(prompt_id)?;
         let (_, context) = editable(&self.queue[index])?;
+        if let Some(masker) = bot
+            && (masker.mask_for_reader(&self.queue[index].text).is_some()
+                || text.contains("<SECRET>")
+                || masker.mask_for_reader(&text).is_some())
+        {
+            return Err(SessionError::Organization(
+                "This message contains protected text. Edit it in Ghost.".into(),
+            ));
+        }
         let display = format!("{text}{context}");
         if display.trim().is_empty() {
             return Err(SessionError::PromptEmpty);
@@ -2762,7 +2772,7 @@ impl ChatActor {
         }
         let row = &mut self.queue[index];
         // A bot's message says what the person wrote from now on, so it is theirs.
-        if row.text != display {
+        if bot.is_none() && row.text != display {
             row.sender = None;
         }
         if let Some(PromptPart::Text { text: typed }) = row.parts.first_mut() {
@@ -2917,11 +2927,15 @@ impl ChatActor {
     /// The prompts that wait, as the queue shows them: the one on its way (see [`Self::sending`])
     /// is not waiting, and shows in the transcript instead.
     fn queued_prompts(&self) -> Vec<QueuedPrompt> {
+        self.queue_previews(None)
+    }
+
+    fn queue_previews(&self, masker: Option<&crate::project_env::Masker>) -> Vec<QueuedPrompt> {
         let sending = self.sending_id();
         self.queue
             .iter()
             .filter(|row| Some(row.id.as_str()) != sending)
-            .map(shown)
+            .map(|row| shown(row, masker))
             .collect()
     }
 
@@ -8833,10 +8847,15 @@ impl Drop for ChatActor {
 }
 
 /// A queued row as the queue and the header show it.
-fn shown(row: &QueuedRow) -> QueuedPrompt {
+fn shown(row: &QueuedRow, masker: Option<&crate::project_env::Masker>) -> QueuedPrompt {
     QueuedPrompt {
         prompt_id: row.id.clone(),
-        preview: cap_chars(row.text.clone(), PREVIEW_CHARS),
+        preview: cap_chars(
+            masker
+                .and_then(|m| m.mask_for_reader(&row.text))
+                .unwrap_or_else(|| row.text.clone()),
+            PREVIEW_CHARS,
+        ),
         held: row.held,
         created_at: row.created_at,
         origin: ghost_origin(row.origin),
