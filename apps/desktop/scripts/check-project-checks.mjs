@@ -22,7 +22,7 @@ function checksFixture() {
     send_back: 0,
     max_send_back: 5,
     limit_minutes: 10,
-    max_limit_minutes: 60,
+    max_limit_minutes: 240,
   };
   const run = (id, state) => ({
     id,
@@ -181,6 +181,22 @@ for (const [engine, launcher] of checkEngines()) {
       const errors = [];
       uncaught(page, errors);
       await page.addInitScript(checksFixture);
+      const shot = async (step) => {
+        if (!process.env.GHOST_CHECK_SHOTS) return;
+        await settled(page);
+        for (const [width, height] of [
+          [960, 640],
+          [3840, 2160],
+        ]) {
+          await page.setViewportSize({ width, height });
+          await settled(page);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await page.screenshot({
+            path: `${process.env.GHOST_CHECK_SHOTS}/${engine}-${theme}-${width}-${step}.png`,
+          });
+        }
+        await page.setViewportSize({ width: 960, height: 640 });
+      };
       const button = (name, where = page) => where.getByRole("button", { name, exact: true });
       const toggle = (name) => page.getByRole("switch", { name, exact: true });
       const dialog = page.getByRole("dialog").last();
@@ -201,7 +217,10 @@ for (const [engine, launcher] of checkEngines()) {
         await form.getByLabel("Command", { exact: true }).fill(cmd);
         const after = toggle("Run after changes");
         assert.equal(await after.isChecked(), false);
-        if (automatic) await after.click();
+        if (automatic) {
+          await after.click();
+          await shot("form");
+        }
         await button("Save check", form).click();
         await button(`Options for ${name}`).waitFor();
       };
@@ -223,6 +242,7 @@ for (const [engine, launcher] of checkEngines()) {
       await page.getByText(/Before · node old.mjs/).waitFor();
       await page.getByText(/Now · node new.mjs/).waitFor();
       assert.equal((await calls("run_project_checks")).length, 1);
+      await shot("review");
       await button("Allow and run").click();
       await button("Stop").click();
       await page.getByRole("heading", { name: "Stopped", exact: true }).waitFor();
@@ -240,6 +260,7 @@ for (const [engine, launcher] of checkEngines()) {
       await page.getByTestId("settings-project-checks").click();
       await page.getByRole("option").first().click();
       await page.getByTestId("new-project-check").waitFor();
+      await shot("settings");
       assert.equal((await calls("run_project_checks")).length, 0);
       await page.keyboard.press("Escape");
 
@@ -251,6 +272,8 @@ for (const [engine, launcher] of checkEngines()) {
       await receipt.waitFor();
       assert.equal(await receipt.count(), 1);
       assert.match(await receipt.textContent(), /Checks passed.*14 s/);
+      await button("View page after checks").waitFor();
+      await shot("turn");
       await button("View page after checks").click();
       await dialog.getByRole("img", { name: "Project page after checks" }).waitFor();
       await button("Zoom in", dialog).click();
@@ -262,6 +285,7 @@ for (const [engine, launcher] of checkEngines()) {
       await dialog.getByText("Output for current", { exact: true }).waitFor();
       assert.equal((await calls("checks_seen")).length, 0);
       assert.equal(await button("Run again", dialog).count(), 0);
+      await shot("history");
       await button("Latest checks", dialog).click();
       await button("Ask to fix", dialog).waitFor();
       await page.waitForFunction(() => window.checkCalls.some((c) => c.name === "checks_seen"));
@@ -284,6 +308,7 @@ for (const [engine, launcher] of checkEngines()) {
         (await calls("checks_camera")).find((c) => c.on === true).origin,
         "http://localhost:3100",
       );
+      await shot("pictures");
       await picture.click();
       await page.waitForFunction(() =>
         window.checkCalls.some((c) => c.name === "checks_camera" && c.args.on === false),

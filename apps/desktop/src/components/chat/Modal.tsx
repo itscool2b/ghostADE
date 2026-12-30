@@ -43,8 +43,17 @@ if (typeof window !== "undefined") {
 export function showDialog(node: HTMLDialogElement, byItself = false): void {
   const quiet = byItself || !byKey;
   node.toggleAttribute("data-quiet", quiet);
-  node.showModal();
-  node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)")?.focus();
+  // On WebKit a dialog that is reopened in the same tick can put focus back
+  // on Close after .focus(). Give its native focus step the same destination.
+  const first = node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
+  const set = first && !first.autofocus;
+  if (set) first.autofocus = true;
+  try {
+    node.showModal();
+  } finally {
+    if (set) first.autofocus = false;
+  }
+  if (first && document.activeElement !== first) first.focus();
   if (quiet)
     window.addEventListener("keydown", () => node.removeAttribute("data-quiet"), {
       capture: true,
