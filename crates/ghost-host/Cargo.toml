@@ -20,5 +20,8 @@ ghost-core.workspace = true
 ghost-protocol.workspace = true
 ghost-remote.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

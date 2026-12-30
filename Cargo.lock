@@ -2381,6 +2381,7 @@ dependencies = [
  "ghost-process",
  "ghost-protocol",
  "ghost-remote",
+ "tempfile",
  "tokio",
  "tracing",
 ]

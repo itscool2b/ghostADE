@@ -6,6 +6,7 @@ use ghost_remote::{Frames, Statuses};
 
 pub mod bots;
 pub mod headless;
+pub mod server;
 
 pub struct FrameAdapter {
     pub owner: String,
