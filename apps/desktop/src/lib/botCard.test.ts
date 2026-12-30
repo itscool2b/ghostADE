@@ -25,7 +25,6 @@ import {
   missingFirst,
   saidName,
   soonOver,
-  wantsToLink,
   whereItGoes,
   whoAsks,
 } from "./botCard";
@@ -53,147 +52,480 @@ const card = (state: RemoteBotCardState, left = 600_000, kind = "grok"): RemoteB
 });
 
 describe("who asks to be linked", () => {
-  it("is said without doubt when its address is proven, and by the bot's name", () => {
-    const grok = whoAsks("grok", asks({ name: "Grok", site: "grok.com", proven: true }));
-    expect(grok).toMatchObject({
-      name: "Grok Bot",
-      number: "The sign-in page shows the same number.",
-      known: "It was opened by grok.com.",
-      warning: null,
-    });
-    expect(wantsToLink("grok", asks({ site: "grok.com", proven: true }))).toBe(
+  const PAGE = "The sign-in page shows the same number.";
+  const BOT = "The bot shows the same number.";
+  /** An address of each bot's own service, and one that it answers at beside it. */
+  const HOMES = {
+    grok: ["grok.com", "auth.x.ai"],
+    muse: ["muse.ai", "www.meta.ai"],
+    instinct: ["app.instinct.com", "instinct.com"],
+    poke: ["poke.com", "interaction.co"],
+    dots: ["chatgpt.com", "auth.openai.com"],
+    claude: ["claude.ai", "api.anthropic.com"],
+  } as const;
+
+  /*
+   * The bot of the card, the name that is said, its address with whether it is proven, whether it
+   * signs in with a code; and what comes of it: the title, the mark, the warning, the answer at hand.
+   */
+  type Line = readonly [
+    kind: string,
+    said: string,
+    site: string,
+    proven: "proven" | "not proven",
+    by: "page" | "code",
+    title: string,
+    mark: string | null,
+    warning: string | null,
+    prepared: "approve" | "refuse" | null,
+  ];
+  const says = (what: string) => `Something that calls itself "${what}" wants to link`;
+  const NOTHING = "Something that gives no name wants to link";
+  const same = "Approve only if the number is the same.";
+  const yourself = "Approve only if you gave it this address yourself.";
+  const NOBODY =
+    "Nothing proves who it is. Approve only if you gave it this address and the number is the same.";
+  const TABLE: readonly Line[] = [
+    // The bot itself, at its own address: its name, its mark, no word of doubt.
+    [
+      "grok",
+      "Grok",
+      "grok.com",
+      "proven",
+      "page",
       "Grok Bot wants to link",
-    );
-    // A service answers at more than one address of its own.
-    for (const [kind, site] of [
-      ["grok", "auth.x.ai"],
-      ["muse", "www.meta.ai"],
-      ["instinct", "app.instinct.com"],
-      ["poke", "poke.com"],
-      ["dots", "chatgpt.com"],
-      ["claude", "claude.ai"],
-    ] as const)
-      expect(whoAsks(kind, asks({ site, proven: true })).warning, kind).toBeNull();
-  });
+      "grok",
+      null,
+      "approve",
+    ],
+    [
+      "dots",
+      "ChatGPT",
+      "chatgpt.com",
+      "proven",
+      "page",
+      "Dots wants to link",
+      "dots",
+      null,
+      "approve",
+    ],
+    ["", "Grok", "grok.com", "proven", "page", "Grok Bot wants to link", "grok", null, "approve"],
+    // Its name counts for nothing beside that.
+    [
+      "grok",
+      "Claude",
+      "grok.com",
+      "proven",
+      "page",
+      "Grok Bot wants to link",
+      "grok",
+      null,
+      "approve",
+    ],
+    // The same words and the same address, and nothing proves them.
+    [
+      "grok",
+      "Grok Bot",
+      "grok.com",
+      "not proven",
+      "page",
+      says("Grok Bot"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    [
+      "claude",
+      "Claude",
+      "claude.ai",
+      "not proven",
+      "page",
+      says("Claude"),
+      null,
+      `Nothing proves that this is Claude. ${same}`,
+      null,
+    ],
+    ["", "Grok Bot", "grok.com", "not proven", "page", says("Grok Bot"), null, NOBODY, null],
+    // No address at all, and only its word: the hole this table is here for.
+    [
+      "grok",
+      "Grok Bot",
+      "",
+      "not proven",
+      "page",
+      says("Grok Bot"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    [
+      "grok",
+      "Grok Bot",
+      "",
+      "proven",
+      "page",
+      says("Grok Bot"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    [
+      "grok",
+      "mcp-client",
+      "",
+      "not proven",
+      "page",
+      says("mcp-client"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    [
+      "muse",
+      "",
+      "",
+      "not proven",
+      "page",
+      NOTHING,
+      null,
+      `Nothing proves that this is Muse. ${same}`,
+      null,
+    ],
+    // By a code the answer goes to whoever asked for it, whatever else is said.
+    [
+      "grok",
+      "Grok Bot",
+      "",
+      "not proven",
+      "code",
+      says("Grok Bot"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    [
+      "grok",
+      "Grok Bot",
+      "grok.com",
+      "proven",
+      "code",
+      says("Grok Bot"),
+      null,
+      `Nothing proves that this is Grok Bot. ${same}`,
+      null,
+    ],
+    ["", "Research bot", "", "not proven", "code", says("Research bot"), null, NOBODY, null],
+    // Hermes and OpenClaw run on their person's own computer: there is nothing to prove.
+    [
+      "hermes",
+      "Hermes Agent",
+      "",
+      "not proven",
+      "page",
+      says("Hermes Agent"),
+      null,
+      `Hermes on a computer of yours? Its address cannot be proven. ${same}`,
+      null,
+    ],
+    [
+      "hermes",
+      "Hermes Agent",
+      "",
+      "not proven",
+      "code",
+      says("Hermes Agent"),
+      null,
+      `Hermes on a computer of yours? Its address cannot be proven. ${same}`,
+      null,
+    ],
+    [
+      "openclaw",
+      "",
+      "claw.example.net",
+      "not proven",
+      "page",
+      NOTHING,
+      null,
+      `OpenClaw on a computer of yours? Its address cannot be proven. ${same}`,
+      null,
+    ],
+    [
+      "hermes",
+      "Hermes",
+      "box.example.net",
+      "proven",
+      "page",
+      "box.example.net wants to link",
+      null,
+      "Hermes on a computer of yours? Approve only if box.example.net is yours and the number is the same.",
+      null,
+    ],
+    // Somebody else than the card is for: both by name, and no is at hand.
+    [
+      "grok",
+      "Poke",
+      "poke.com",
+      "proven",
+      "page",
+      "Poke wants to link",
+      "poke",
+      `This card is for Grok Bot, and poke.com asks. ${yourself}`,
+      "refuse",
+    ],
+    [
+      "hermes",
+      "Hermes",
+      "grok.com",
+      "proven",
+      "page",
+      "Grok Bot wants to link",
+      "grok",
+      `This card is for Hermes, and grok.com asks. ${yourself}`,
+      "refuse",
+    ],
+    [
+      "grok",
+      "Grok Bot",
+      "evil.example",
+      "proven",
+      "page",
+      "evil.example wants to link",
+      null,
+      `This card is for Grok Bot, and evil.example asks. ${yourself}`,
+      "refuse",
+    ],
+    [
+      "grok",
+      "Grok Bot",
+      "evil.example",
+      "not proven",
+      "page",
+      says("Grok Bot"),
+      null,
+      `This card is for Grok Bot, and evil.example asks. ${yourself}`,
+      "refuse",
+    ],
+    [
+      "grok",
+      "Claude Code",
+      "",
+      "not proven",
+      "page",
+      says("Claude Code"),
+      null,
+      `This card is for Grok Bot, and something that calls itself "Claude Code" asks. ${yourself}`,
+      "refuse",
+    ],
+    [
+      "hermes",
+      "Claude Code",
+      "",
+      "not proven",
+      "code",
+      says("Claude Code"),
+      null,
+      `This card is for Hermes, and something that calls itself "Claude Code" asks. ${yourself}`,
+      "refuse",
+    ],
+    // A card for any bot compares with none. A proven address is who it is.
+    [
+      "",
+      "Research bot",
+      "bots.example",
+      "proven",
+      "page",
+      "bots.example wants to link",
+      null,
+      null,
+      "approve",
+    ],
+    [
+      "",
+      "Research bot",
+      "bots.example",
+      "not proven",
+      "page",
+      says("Research bot"),
+      null,
+      NOBODY,
+      null,
+    ],
+    ["", "", "", "not proven", "page", NOTHING, null, NOBODY, null],
+  ];
 
-  it("is a name nobody proved, and never more, for a program that only says so", () => {
-    const claude = whoAsks("claude", asks({ name: "Claude", site: "claude.ai" }));
-    expect(claude.name).toBe("Claude");
-    expect(claude.known).toBe(
-      'It calls itself "Claude". That name is not proven. Your answer goes to claude.ai.',
-    );
-    expect(claude.warning).toBeNull();
-    // Proven without an address proves nothing.
-    expect(whoAsks("grok", asks({ name: "Grok", proven: true })).known).toContain("not proven");
-    expect(whoAsks("hermes", asks({})).known).toMatch(/^It gives no name\./);
-  });
-
-  it("names both where the address is not the bot's, and does not lend it the bot's name", () => {
-    const other = whoAsks("grok", asks({ name: "Grok Bot", site: "evil.example" }));
-    expect(other.name).toBe("evil.example");
-    expect(other.bot).toBeNull();
-    expect(other.warning).toBe(
-      "This card is for Grok Bot, and evil.example asks. Approve only if you gave it this address yourself.",
-    );
-    // Proven, it is still not the one the card is for; one Ghost knows is called by its name.
-    const poke = whoAsks("grok", asks({ name: "Poke", site: "poke.com", proven: true }));
-    expect(poke.name).toBe("Poke");
-    expect(poke.warning).toContain("This card is for Grok Bot, and poke.com asks.");
-    // A host that only ends like the bot's is not the bot's.
-    for (const site of ["notgrok.com", "grok.com.evil.example", "x.ai.evil.example"])
-      expect(whoAsks("grok", asks({ site })).warning, site).not.toBeNull();
-  });
-
-  it("names a program by what it says where it has no address, against the bot's name", () => {
-    const code = whoAsks("grok", asks({ name: "Claude Code" }));
-    expect(code.name).toBe('"Claude Code"');
-    expect(code.warning).toContain('a program called "Claude Code" asks');
-    // One that says nothing against it can be the bot.
-    expect(whoAsks("grok", asks({ name: "mcp-client" })).warning).toBeNull();
-  });
-
-  it("takes a bot that runs wherever its person put it at any address but another bot's", () => {
-    expect(whoAsks("hermes", asks({ name: "Hermes", site: "box.example.net" })).warning).toBeNull();
-    expect(whoAsks("openclaw", asks({ site: "claw.example.net" })).warning).toBeNull();
-    expect(whoAsks("hermes", asks({ site: "grok.com" })).warning).not.toBeNull();
-  });
-
-  it("never says that a sign-in without an address was opened on this computer", () => {
-    // It ends on the computer whose browser shows the page, which can be somebody else's.
-    const local = whoAsks("hermes", asks({ name: "Hermes Agent" }));
-    expect(local.known).toBe(
-      'It calls itself "Hermes Agent". That name is not proven. It runs on the computer that shows that page.',
-    );
-    expect(local.known).not.toContain("this computer");
-  });
-
-  it("points a sign-in by code at the bot, which shows the number itself", () => {
-    const coded = whoAsks("hermes", asks({ name: "Hermes" }, { by_code: true }));
-    expect(coded.number).toBe("The bot shows the same number.");
-    expect(coded.known).toContain("with a code");
-  });
-
-  it("compares nothing for a card that is for any bot, and calls a proven one by its name", () => {
-    expect(whoAsks("", asks({ name: "Research bot", site: "bots.example" }))).toMatchObject({
-      name: "bots.example",
-      bot: null,
-      warning: null,
-    });
-    expect(whoAsks("", asks({ name: "Research bot" })).name).toBe('"Research bot"');
-    expect(whoAsks("", asks({})).name).toBe("A program");
-    expect(whoAsks("", asks({ site: "grok.com", proven: true })).name).toBe("Grok Bot");
-    // Unproven, not even at the right address.
-    expect(whoAsks("", asks({ name: "Grok", site: "grok.com" })).name).toBe("grok.com");
-  });
-
-  it("shows a name as one short line, whatever is in it", () => {
-    expect(saidName("  Grok\n\nBot\t ")).toBe("Grok Bot");
-    expect(saidName("a\u202Eb\u200Bc\u0000d")).toBe("a b c d");
-    expect(saidName("\u2066\u2069")).toBe("");
-    const long = saidName("x".repeat(300));
-    expect([...long]).toHaveLength(48);
-    expect(long.endsWith("…")).toBe(true);
-    // An address that is none is not shown at all.
-    expect(whoAsks("", asks({ name: "Bot", site: "grok.com/evil" })).name).toBe('"Bot"');
-    expect(whoAsks("grok", asks({ site: "<b>grok.com</b>", proven: true })).known).toContain(
-      "It gives no name.",
-    );
-  });
-});
-
-describe("a long address", () => {
-  it("shows its end, which says whose it is, and never its beginning alone", () => {
-    const site = `grok.com.${"a".repeat(60)}.evil.example`;
-    const asker = whoAsks("grok", asks({ site }));
-    expect(asker.name).toHaveLength(40);
-    expect(asker.name).toMatch(/^….*\.evil\.example$/);
-    expect(asker.name).not.toContain("grok.com");
-    expect(asker.known).toContain(asker.name);
-    expect(asker.warning).toContain(`and ${asker.name} asks.`);
-  });
-});
-
-describe("an address out of the ordinary", () => {
-  it("is shown with its port, and belongs to whoever has its name", () => {
-    const port = whoAsks("grok", asks({ name: "Grok", site: "auth.grok.com:8443", proven: true }));
-    expect(port.known).toBe("It was opened by auth.grok.com:8443.");
-    expect(port.warning).toBeNull();
-    const other = whoAsks("grok", asks({ name: "Grok", site: "example.com:8443", proven: true }));
-    expect(other.name).toBe("example.com:8443");
-    expect(other.warning).toContain("and example.com:8443 asks.");
-    expect(whoAsks("hermes", asks({ site: "[2001:db8::7]:443" })).known).toContain(
-      "Your answer goes to [2001:db8::7]:443.",
-    );
-  });
-
-  it("never passes for a program on somebody's computer because it cannot be read", () => {
-    for (const site of ["bad host", "grok.com/../evil", "grok.com\u202e", "<b>grok.com</b>"]) {
-      const asker = whoAsks("grok", asks({ name: "Grok", site, proven: true }));
-      expect(asker.known, site).toBe(
-        'It calls itself "Grok". That name is not proven. Your answer goes to an address Ghost cannot read.',
+  it("says what its address proves, and else only what it says of itself", () => {
+    for (const [kind, name, site, proven, by, title, mark, warning, prepared] of TABLE) {
+      const asker = whoAsks(
+        kind,
+        asks({ name, site, proven: proven === "proven" }, { by_code: by === "code" }),
       );
-      expect(asker.name, site).toBe('"Grok"');
-      expect(asker.warning, site).not.toBeNull();
+      const { bot, number } = asker;
+      expect(
+        { title: asker.title, mark: bot?.id ?? null, warning: asker.warning, at: asker.prepared },
+        [kind || "any", name, site, proven, by].join(" / "),
+      ).toEqual({ title, mark, warning, at: prepared });
+      expect(number).toBe(by === "code" ? BOT : PAGE);
+      // Where there is no room, a name nobody proved is not said at all.
+      expect(asker.short).toBe(title.startsWith("Something") ? "A bot wants to link" : title);
+    }
+  });
+
+  it("lends no bot's name, mark or yes to anything but that bot's own proven address", () => {
+    const kinds = ["", ...ASSISTANTS.map((bot) => bot.id)];
+    const names = ["", "mcp-client", "Research bot", ...ASSISTANTS.map((bot) => bot.name)];
+    const places: readonly (readonly [site: string, owner: string | null])[] = [
+      ["", null],
+      ["evil.example", null],
+      ["grok.com.evil.example", null],
+      ["gr\u043ek.com", null],
+      ["grok.com/evil", null],
+      ...Object.entries(HOMES).flatMap(([owner, sites]) =>
+        sites.map((site) => [site, owner] as const),
+      ),
+    ];
+    let asked = 0;
+    for (const kind of kinds)
+      for (const name of names)
+        for (const [site, owner] of places)
+          for (const proven of [true, false])
+            for (const by_code of [true, false]) {
+              asked += 1;
+              const what = JSON.stringify({ kind, name, site, proven, by_code });
+              const asker = whoAsks(kind, asks({ name, site, proven }, { by_code }));
+              const readable = site !== "" && !site.includes("/");
+              const sure = proven && readable && !by_code;
+              const mark = sure ? owner : null;
+              expect(asker.bot?.id ?? null, what).toBe(mark);
+              // The title begins with who it is where that is proven, and with a doubt where not.
+              expect(asker.title.startsWith("Something that "), what).toBe(!sure);
+              if (mark) expect(asker.title, what).toBe(`${asker.bot?.name} wants to link`);
+              // Yes is at hand for the bot of the card, or for whoever is proven where it is for any.
+              const yes = sure && (kind === "" || mark === kind);
+              expect(asker.prepared === "approve", what).toBe(yes);
+              expect(asker.warning === null, what).toBe(yes);
+              // Where its words go is not said of a bot that only calls itself one.
+              expect(whereItGoes(asker.bot).includes("its model's maker"), what).toBe(
+                mark === null,
+              );
+              // A bot's service is known: whoever answers elsewhere is not it.
+              if (kind in HOMES && site !== "" && owner !== kind)
+                expect(asker.prepared, what).toBe("refuse");
+            }
+    expect(asked).toBe(9 * 11 * 17 * 4);
+  });
+
+  it("tells what is known of it, and never that it runs on this computer", () => {
+    const known = (client: Partial<RemoteBotAsk["client"]>, by_code = false) =>
+      whoAsks("hermes", asks(client, { by_code })).known;
+    expect(known({ site: "grok.com", proven: true })).toBe("It was opened by grok.com.");
+    expect(known({ name: "Claude", site: "claude.ai" })).toBe("Your answer goes to claude.ai.");
+    expect(known({ name: "Hermes" }, true)).toBe(
+      "It signs in with a code, from a computer without a browser.",
+    );
+    // It ends on the computer whose browser shows the page, which can be somebody else's.
+    expect(known({ name: "Hermes" })).toBe("It runs on the computer that shows that page.");
+  });
+});
+
+describe("a name from outside", () => {
+  const title = (name: string) => whoAsks("", asks({ name })).title;
+
+  it("is one short line, whatever is in it", () => {
+    expect(saidName("  Grok\n\nBot\t ")).toBe("Grok Bot");
+    // Controls, marks that turn the text around, and what takes no room or looks like none.
+    expect(saidName("a\u202Eb\u200Bc\u0000d")).toBe("a b c d");
+    expect(saidName("\u2066\u2069\u3164\u115f\uffa0\u2800\u034f\ufe0f\u{e0041}")).toBe("");
+    const long = saidName("x".repeat(100_000));
+    expect([...long]).toHaveLength(48);
+    expect(long.endsWith("\u2026")).toBe(true);
+    // Half a letter at the cut is none.
+    expect(saidName(`${"y".repeat(383)}\u{1F600}`)).toMatch(/^y+\u2026$/);
+    // Letters of every alphabet stay, with the marks they are written with.
+    for (const name of ["Агент", "エージェント", "वकील", "Ngôn ngữ", "Sam\u2019s bot"])
+      expect(saidName(name)).toBe(name.normalize("NFC"));
+  });
+
+  it("does not climb out of its line", () => {
+    const zalgo = saidName(`B${"\u0336".repeat(40)}ot`);
+    expect(zalgo).toBe(`B${"\u0336".repeat(3)}ot`);
+    // Nor does it hang its marks on the quotes before it.
+    expect(saidName("\u0336\u0336Bot")).toBe("Bot");
+  });
+
+  it("cannot end the sentence it stands in", () => {
+    for (const quote of ['"', "\u201c", "\u201d", "\u201e", "\u00ab", "\u2033", "\uff02", "\u02ba"])
+      expect(title(`Grok Bot${quote} is proven. It`), quote).toBe(
+        'Something that calls itself "Grok Bot is proven. It" wants to link',
+      );
+    expect(title('""')).toBe("Something that gives no name wants to link");
+  });
+});
+
+describe("an address from outside", () => {
+  const proven = (site: string) => whoAsks("grok", asks({ name: "Grok Bot", site, proven: true }));
+
+  it("shows the letters of another alphabet as the network has them", () => {
+    // A Cyrillic o in the middle, a Greek one, and a whole name in Cyrillic.
+    for (const [site, shown] of [
+      ["gr\u043ek.com", "xn--grk-ted.com"],
+      ["gr\u03bfk.com", "xn--grk-bzc.com"],
+      ["\u0445.\u0430\u0456", "xn--u1a.xn--80a0f"],
+    ] as const) {
+      const asker = proven(site);
+      expect(asker.title.endsWith(" wants to link")).toBe(true);
+      expect(asker.title, site).not.toContain(site);
+      expect(asker.title, site).toMatch(/^[a-z0-9.-]*xn--[a-z0-9.-]+ wants to link$/);
+      expect(asker.title, site).toBe(`${shown} wants to link`);
+      expect(asker.bot, site).toBeNull();
+      expect(asker.prepared, site).toBe("refuse");
+    }
+    // As the network has it already, it is not turned back into what it looks like.
+    expect(proven("xn--grk-ted.com").title).toBe("xn--grk-ted.com wants to link");
+  });
+
+  it("belongs to a bot only as a whole", () => {
+    for (const site of ["notgrok.com", "grok.com.evil.example", "x.ai.evil.example", "grok.co"])
+      expect(proven(site).prepared, site).toBe("refuse");
+    for (const site of ["grok.com", "GROK.com", "grok.com.", "auth.grok.com:8443", "accounts.x.ai"])
+      expect(proven(site).prepared, site).toBe("approve");
+    expect(proven("auth.grok.com:8443").known).toBe("It was opened by auth.grok.com:8443.");
+    expect(proven("example.com:8443").title).toBe("example.com:8443 wants to link");
+    expect(whoAsks("hermes", asks({ site: "[2001:db8::7]:444" })).known).toBe(
+      "Your answer goes to [2001:db8::7]:444.",
+    );
+  });
+
+  it("shows the end of a long one, which says whose it is, and never its beginning alone", () => {
+    const asker = proven(`grok.com.${"a".repeat(60)}.evil.example`);
+    const place = asker.title.replace(" wants to link", "");
+    expect([...place]).toHaveLength(40);
+    expect(place).toMatch(/^\u2026.*\.evil\.example$/);
+    expect(asker.title).not.toContain("grok.com");
+    expect(asker.known).toBe(`It was opened by ${place}.`);
+    expect(asker.warning).toContain(`and ${place} asks.`);
+  });
+
+  it("is said to be unreadable where it is, and is never read halfway", () => {
+    for (const site of [
+      "bad host",
+      "grok.com/../evil",
+      "grok.com\u202e",
+      "gr\u200bok.com",
+      "grok.com@evil.example",
+      "evil.example#grok.com",
+      "grok%2ecom",
+      "<b>grok.com</b>",
+      "a".repeat(301),
+      "..",
+    ]) {
+      const asker = proven(site);
+      expect(asker.title, site).toBe('Something that calls itself "Grok Bot" wants to link');
+      expect(asker.bot, site).toBeNull();
+      expect(asker.known, site).toBe("Your answer goes to an address Ghost cannot read.");
+      expect(asker.warning, site).toContain(
+        "This card is for Grok Bot, and something at an address Ghost cannot read asks.",
+      );
+      expect(asker.prepared, site).toBe("refuse");
     }
   });
 });
@@ -295,6 +627,28 @@ describe("the bot a card is for", () => {
     expect(calledLink({ name: "Research bot", kind: "", client })).toBe("Research bot");
     expect(calledLink({ name: "Bot", kind: "" })).toBe("your bot");
     expect(calledLink({ name: " \u200b ", kind: "muse" })).toBe("Muse");
+  });
+
+  it("does not lend its name and mark to somebody else who was approved on its card", () => {
+    const by = (name: string, site: string, proven = false) => ({
+      name: "Grok Bot",
+      kind: "grok",
+      client: { name, site, proven },
+    });
+    for (const [link, called] of [
+      [by("Grok Bot", "evil.example", true), "evil.example"],
+      [by("Grok Bot", "evil.example"), "evil.example"],
+      [by("Claude Code", ""), "Claude Code"],
+      [by("Grok Bot", "gr ok"), "Grok Bot"],
+    ] as const) {
+      expect(botOf(link), called).toBe("other");
+      expect(calledLink(link)).toBe(called);
+    }
+    // The bot itself, and what its person approved as it though nothing proves it.
+    for (const link of [by("Grok", "grok.com", true), by("Grok", "grok.com"), by("mcp", "")]) {
+      expect(botOf(link)).toBe("grok");
+      expect(calledLink(link)).toBe("Grok Bot");
+    }
   });
 });
 

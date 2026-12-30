@@ -223,6 +223,18 @@ const approve = async (page) => {
   await onCard("approve")(page);
 };
 
+/** Why an answer does not get through, as the computer says it. */
+const AWAY = "The relay did not answer. Check this computer's connection.";
+/** The number is another one while a yes is still on its way. */
+const tooLate = (...between) => [
+  plays("asks"),
+  plays("holdsAnswer", "yes", true),
+  approve,
+  onCard("different"),
+  ...between,
+  plays("holdsAnswer", "yes", false),
+];
+
 /** Every state of that card for a computer nothing reaches yet: its name, the bot, how it comes. */
 const LINK_A_BOT = [
   ["grok", "grok"],
@@ -245,12 +257,50 @@ const LINK_A_BOT = [
   ["asked", "grok", plays("asks")],
   ["asked-unproven", "muse", plays("asks")],
   ["asked-by-code", "openclaw", onCard("where-away"), plays("asks", { by_code: true })],
+  // A program that only says it is Grok Bot: nothing of Grok Bot's stands on its question.
+  [
+    "asked-self-named",
+    "grok",
+    plays("asks", { client: { name: "Grok Bot", site: "", proven: false } }),
+  ],
+  ["asked-any", "other", plays("asks")],
   [
     "asked-stranger",
     "grok",
     plays("asks", { client: { name: "Grok", site: "grok-bots.example.com", proven: true } }),
   ],
   ["different", "grok", plays("asks"), onCard("different")],
+  [
+    "ending",
+    "grok",
+    plays("asks"),
+    plays("holdsAnswer", "close", true),
+    onCard("different"),
+    (page) => page.waitForTimeout(400),
+  ],
+  [
+    "not-ended",
+    "grok",
+    plays("asks"),
+    plays("failsAnswer", "close", AWAY),
+    onCard("different"),
+    (page) => page.getByTestId("bot-not-so").waitFor(),
+  ],
+  [
+    "not-refused",
+    "grok",
+    plays("asks"),
+    plays("failsAnswer", "no", AWAY),
+    onCard("refuse"),
+    (page) => page.getByTestId("bot-not-so").waitFor(),
+  ],
+  [
+    "still-linked",
+    "grok",
+    ...tooLate(plays("failsAnswer", "remove", AWAY)),
+    (page) => page.getByTestId("bot-not-so").waitFor(),
+  ],
+  ["undone", "grok", ...tooLate(), (page) => page.getByTestId("bot-so").waitFor()],
   ["refused", "grok", plays("asks"), onCard("refuse")],
   ["approved", "grok", plays("asks"), approve],
   ["linked", "grok", onCard("give"), plays("asks"), approve, plays("callsFirst")],

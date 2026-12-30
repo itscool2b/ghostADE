@@ -282,6 +282,7 @@ export function remoteFixture(): RemoteApi {
     },
     removeBot: async (id) => {
       calls.push(`remove-bot:${id}`);
+      await card.pass("remove");
       return publish({
         ...status,
         bots: status.bots.filter((bot) => bot.id !== id),

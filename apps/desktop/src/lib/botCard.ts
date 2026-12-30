@@ -4,6 +4,7 @@ import type {
   RemoteBotAsk,
   RemoteBotCard,
   RemoteBotCardState,
+  RemoteBotClient,
   RemoteStatus,
 } from "../bindings";
 import type { AccountStanding } from "./account";
@@ -26,10 +27,14 @@ export const choiceOf = (kind: string | null | undefined): BotChoice =>
 
 /**
  * The bot a link is of. One from before the card records none, and is known by the name its person
- * gave it.
+ * gave it. One that somebody else signed in for, and was approved all the same, is no link of the
+ * bot its card was for.
  */
-export const botOf = (bot: Pick<RemoteBot, "kind" | "name">): BotChoice =>
-  bot.kind ? choiceOf(bot.kind) : (botNamed(bot.name) ?? "other");
+export function botOf(bot: Pick<RemoteBot, "kind" | "name" | "client">): BotChoice {
+  if (!bot.kind) return botNamed(bot.name) ?? "other";
+  const kind = botKind(bot.kind);
+  return kind && bot.client && against(kind, bot.client) ? "other" : choiceOf(bot.kind);
+}
 
 /** What the words call a bot: its name, or whose it is. */
 export const calledBot = (choice: BotChoice): string =>
@@ -37,10 +42,13 @@ export const calledBot = (choice: BotChoice): string =>
 
 /**
  * What the words call the bot of a link. One that nobody signed in for and that is of no bot Ghost
- * names has only the name the computer gave it, which says nothing: it is "your bot" still.
+ * names has only the name the computer gave it, which says nothing: it is "your bot" still. One that
+ * does not fit the bot its card was for goes by what it is itself, and never by that bot's name.
  */
 export function calledLink(bot: Pick<RemoteBot, "kind" | "name" | "client">): string {
   const choice = botOf(bot);
+  if (choice === "other" && botKind(bot.kind) && bot.client)
+    return shownSite(host(bot.client.site)) || saidName(bot.client.name) || calledBot(choice);
   const bare = choice === "other" && !bot.client?.name;
   return (bare ? "" : saidName(bot.name)) || calledBot(choice);
 }
@@ -51,15 +59,31 @@ export const atStart = (name: string): string => `${name.charAt(0).toUpperCase()
 /** The longest name of its own a program is shown with. */
 const NAME = 48;
 
+/** What hides, turns or breaks text, and the blanks that pass for letters. */
+const UNSEEN = /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\s\u2800]+/gu;
+
+/** Double quotes of every kind: a name stands between two, and cannot end them by itself. */
+const QUOTES =
+  /["\u00ab\u00bb\u02ba\u02dd\u02ee\u05f4\u201c-\u201f\u2033\u2036\u2e42\u275d\u275e\u301d-\u301f\uff02]/g;
+
+/** More marks on one letter than a name has, which only climb out of the line. */
+const PILED = /(\p{M}{3})\p{M}+/gu;
+
 /**
  * What a program calls itself, for a line of words: one line, with nothing in it that hides, turns
- * or breaks text, and not longer than a name is. It is what the program says and proves nothing.
+ * or breaks text or ends the quotes around it, and not longer than a name is. It is what the program
+ * says and proves nothing.
  */
 export function saidName(name: string): string {
   const plain = name
+    // No more is read than could be shown.
+    .slice(0, NAME * 8)
     .normalize("NFC")
-    .replace(/[\p{C}\p{Z}\s]+/gu, " ")
-    .trim();
+    .replace(QUOTES, "")
+    .replace(UNSEEN, " ")
+    .replace(PILED, "$1")
+    .replace(/^[\p{M} ]+/u, "")
+    .trimEnd();
   const letters = [...plain];
   return letters.length > NAME
     ? `${letters
@@ -71,13 +95,19 @@ export function saidName(name: string): string {
 
 /**
  * A web address's host as it may be shown, with its port where it names one: letters, digits, dots
- * and dashes, or the numbers of an address without a name. Nothing for anything else.
+ * and dashes, or the numbers of an address without a name. A letter of another alphabet comes out as
+ * the network has it (`xn--...`), so an address that only looks like another one is seen to be
+ * another. Nothing for what is no host at all: not a word is guessed from the rest of it.
  */
 function host(site: string): string {
-  const name = site
-    .trim()
-    .toLowerCase()
-    .replace(/\.(?=$|:\d+$)/, "");
+  const said = site.trim();
+  if (said.length > 300 || /[\p{C}\p{Z}\s/\\@?#%<>"']/u.test(said)) return "";
+  let name: string;
+  try {
+    name = new URL(`https://${said}`).host.replace(/\.(?=$|:\d+$)/, "");
+  } catch {
+    return "";
+  }
   return /^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\])(:\d{1,5})?$/.test(name)
     ? name
     : "";
@@ -113,50 +143,91 @@ function botAt(site: string): BotId | null {
   return null;
 }
 
+/**
+ * What of a program speaks against its being `bot`: where its answer goes, or else, while nothing
+ * proves that address its own, the name it gives itself. A bot that runs wherever its person put it
+ * can be at any address but another bot's.
+ */
+function against(
+  bot: BotKind,
+  client: RemoteBotClient,
+  proven = client.proven,
+): "address" | "name" | null {
+  const at = botAt(host(client.site));
+  const elsewhere = client.site.trim() !== "" && SITES[bot.id] !== undefined;
+  if (at === null ? elsewhere : at !== bot.id) return "address";
+  const named = proven ? null : botNamed(saidName(client.name));
+  return named !== null && named !== bot.id ? "name" : null;
+}
+
 /** Who asks to be linked, as it is told. */
 export interface Asker {
-  /** The one the title names: the bot, where what asks fits it, and else what asks. */
-  readonly name: string;
-  /** The bot it is, as far as anything says so: for its mark, and for where its words go. */
+  /** The question. A bot's own name stands in it only where its address proves it. */
+  readonly title: string;
+  /** The same for a line with no room for what a program calls itself. */
+  readonly short: string;
+  /** The bot it is proven to be, for its mark and for where its words go; else none. */
   readonly bot: BotKind | null;
   /** Where its person finds the same number. */
   readonly number: string;
   /** What is known of it. */
   readonly known: string;
-  /** It does not fit the bot the card was opened for: both, by name. */
+  /** What speaks against it, or that nothing speaks for it. */
   readonly warning: string | null;
-}
-
-/** Whether what asks can be the bot the card is for: by where its answer goes, else by its name. */
-function fits(bot: BotKind, site: string, said: string, somewhere: boolean): boolean {
-  const owner = somewhere ? botAt(site) : botNamed(said);
-  if (owner) return owner === bot.id;
-  // An address of nobody Ghost knows: right for a bot that runs wherever its person put it, and
-  // wrong for one whose own service is known.
-  return !(somewhere && SITES[bot.id]);
+  /**
+   * The answer that is at hand: yes to what is proven and fits, no to what does not fit the bot the
+   * card is for, and neither while nothing proves who it is.
+   */
+  readonly prepared: "approve" | "refuse" | null;
 }
 
 /**
- * Reads who asks. A program proves an address or nothing: a proven one is said without a word of
- * doubt, and a name it gives itself never is. Where the two do not fit the bot the card is for, the
- * warning names both, and the title no longer calls it by the bot's name.
+ * Reads who asks. A program proves an address or nothing, and a name it gives itself proves nothing
+ * at all: only at that bot's own proven address is it called Grok Bot and shown with Grok Bot's
+ * mark. Whatever else asks is said to be something that calls itself so, in the title already.
+ *
+ * | What asks                                  | Title                     | At hand |
+ * | ------------------------------------------ | ------------------------- | ------- |
+ * | The bot at its own proven address          | the bot, with its mark    | yes     |
+ * | A proven address, for a card for any bot   | whoever it is             | yes     |
+ * | Proven, and another one than the card's    | whoever it is, and a warning | no   |
+ * | Not proven, or by a code                   | "Something that calls itself..." | neither |
+ * | Not proven, and not even by its own word   | the same, and a warning   | no      |
  *
  * `site` is empty where the sign-in ends on a computer and not at a service: on the one whose
  * browser shows the page, which need not be this one. So nothing here says "on this computer".
  */
 export function whoAsks(kind: string, ask: Pick<RemoteBotAsk, "client" | "by_code">): Asker {
+  const { client } = ask;
   const bot = botKind(kind);
-  const site = host(ask.client.site);
-  /** Its answer goes to a service, also where the address of that is nothing to show. */
-  const somewhere = ask.client.site.trim() !== "";
-  const said = saidName(ask.client.name);
-  const proven = ask.client.proven && site !== "";
-  const right = bot !== null && fits(bot, site, said, somewhere);
-  const itself = said ? `It calls itself "${said}". That name is not proven.` : "It gives no name.";
-  const is = right ? bot : proven ? botKind(botAt(site)) : null;
-  const place = shownSite(site);
+  const site = host(client.site);
+  const place = site ? shownSite(site) : client.site.trim() ? "an address Ghost cannot read" : null;
+  // Whoever asked for a code gets its answer, so a code proves nobody, whatever comes with it.
+  const proven = client.proven && site !== "" && !ask.by_code;
+  const is = proven ? botKind(botAt(site)) : null;
+  const said = saidName(client.name);
+  const itself = said ? `something that calls itself "${said}"` : "something that gives no name";
+  const title = `${is?.name ?? (proven ? place : atStart(itself))} wants to link`;
+
+  const wrong = bot && against(bot, client, proven);
+  const sure = proven && (bot === null || is?.id === bot.id);
+  const warning = (): string | null => {
+    if (bot && wrong) {
+      const who = wrong === "name" ? itself : site ? place : `something at ${place}`;
+      return `This card is for ${bot.name}, and ${who} asks. Approve only if you gave it this address yourself.`;
+    }
+    if (sure) return null;
+    if (!bot)
+      return "Nothing proves who it is. Approve only if you gave it this address and the number is the same.";
+    if (SITES[bot.id])
+      return `Nothing proves that this is ${bot.name}. Approve only if the number is the same.`;
+    return proven
+      ? `${bot.name} on a computer of yours? Approve only if ${place} is yours and the number is the same.`
+      : `${bot.name} on a computer of yours? Its address cannot be proven. Approve only if the number is the same.`;
+  };
   return {
-    name: is?.name ?? (place || (said ? `"${said}"` : "A program")),
+    title,
+    short: proven ? title : "A bot wants to link",
     bot: is,
     number: ask.by_code
       ? "The bot shows the same number."
@@ -164,16 +235,12 @@ export function whoAsks(kind: string, ask: Pick<RemoteBotAsk, "client" | "by_cod
     known: proven
       ? `It was opened by ${place}.`
       : ask.by_code
-        ? `${itself} It signs in with a code, from a computer without a browser.`
-        : somewhere
-          ? `${itself} Your answer goes to ${place || "an address Ghost cannot read"}.`
-          : `${itself} It runs on the computer that shows that page.`,
-    warning:
-      bot === null || right
-        ? null
-        : `This card is for ${bot.name}, and ${
-            place || (said ? `a program called "${said}"` : "another program")
-          } asks. Approve only if you gave it this address yourself.`,
+        ? "It signs in with a code, from a computer without a browser."
+        : place
+          ? `Your answer goes to ${place}.`
+          : "It runs on the computer that shows that page.",
+    warning: warning(),
+    prepared: wrong ? "refuse" : sure ? "approve" : null,
   };
 }
 
@@ -224,10 +291,6 @@ export function soonOver(card: RemoteBotCard, now: number): number | null {
 export function askOf(card: RemoteBotCard | null | undefined): RemoteBotAsk | null {
   return card?.state.state === "asked" ? card.state.ask : null;
 }
-
-/** "Grok Bot wants to link", for the light, the bell and the card's own title. */
-export const wantsToLink = (kind: string, ask: RemoteBotAsk): string =>
-  `${whoAsks(kind, ask).name} wants to link`;
 
 /** The link a new one of the same bot can take the place of: the one made last. */
 export function linkedBefore(

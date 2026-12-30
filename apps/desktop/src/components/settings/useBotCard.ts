@@ -13,6 +13,7 @@ import {
   linkedBefore,
   soonOver,
 } from "../../lib/botCard";
+import { refusals, useRefusals } from "../../lib/botRefusal";
 import { coherent, USUAL_RIGHTS } from "../../lib/botRights";
 import { copyText } from "../../lib/clipboard";
 import { useClock, useLasting } from "../../lib/hooks";
@@ -125,8 +126,9 @@ export function useBotCard({
   const [made, setMade] = useState<Made | null>(null);
   const [given, setGiven] = useState<Given | null>(null);
   const [instead, setInstead] = useState<Instead | null>(null);
-  /** The question whose number was not the one on the page. */
-  const [strange, setStrange] = useState<string | null>(null);
+  /** The question this card said no to. What becomes of that is in lib/botRefusal.ts. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const nos = useRefusals();
   /** Why there is no address, in a sentence. */
   const [trouble, setTrouble] = useState<string | null>(null);
   /** Why what was just pressed did not happen. The card stays as it is. */
@@ -138,7 +140,8 @@ export function useBotCard({
   const [replace, setReplace] = useState(true);
 
   const opening = useRef(false);
-  const acting = useRef(false);
+  /** What a press set going, until it is over. */
+  const running = useRef<Promise<void> | null>(null);
   const left = useRef(false);
   /** The address stood there to be read, on its own: whoever saw it may have written it down. */
   const seen = useRef(false);
@@ -203,6 +206,7 @@ export function useBotCard({
 
   const card = status?.card ?? null;
   const ask = askOf(card);
+  const asking = ask?.id ?? null;
   // Begun with what is up by then: a card for this bot is shown again, and not drawn anew.
   if (status && start !== null && start !== begun) {
     setBegun(start);
@@ -256,6 +260,20 @@ export function useBotCard({
 
   // -------------------------------------------------------------------------- what it shows
 
+  /**
+   * The no this card is about: to the question that is up, to the one it was said to here, or one
+   * from before that is not so yet, whose address or link is still there.
+   */
+  const no =
+    nos.find((one) => one.ask.id === (asking ?? refused)) ??
+    (mine
+      ? nos.find(
+          (one) =>
+            one.stage !== "ended" &&
+            (one.link !== null || (one.code !== "" && one.code === card?.code)),
+        )
+      : undefined) ??
+    null;
   /** It was opened for a question, and nobody asks any more. */
   const nobody = start === "up" && begun === "up" && !card && asks === null;
   const says: CardView =
@@ -273,10 +291,15 @@ export function useBotCard({
   const view = ((): Shown => {
     // A key is shown once: it stays until its bot has it, whatever comes meanwhile.
     if (made?.way === "key" && says !== "linked") return "key";
+    // A no that is not so yet comes before all the rest. Its question is not offered again, and
+    // stands as it was answered until the computer has said what became of it.
+    if (no?.stage === "ending") return "asked";
+    if (no?.stage === "failed") return "refused";
     // Then a question, before all that only this window knows.
-    if (says === "asked" && ask?.id !== strange) return "asked";
+    if (says === "asked" && !no) return "asked";
     if (start === null || nobody) return "choose";
-    if (strange !== null) return "refused";
+    // A link that is there is said to be there, whatever was refused before it.
+    if (no && says !== "approved" && says !== "linked") return "refused";
     if (instead && says !== "linked") return instead;
     if (trouble !== null) return "failed";
     // What was copied for a bot on this computer stays, to be copied again, until it calls.
@@ -293,21 +316,25 @@ export function useBotCard({
 
   /**
    * Runs what a press asked for. What goes wrong is said under it, and nothing else changes. A second
-   * press meanwhile asks for nothing new.
+   * press meanwhile asks for nothing new. An answer to a question does not come through here as it
+   * is: a yes waits for its turn (`approve`), and a no is never kept back (`refuse`).
    */
-  const act = useCallback(async (action: () => Promise<void>) => {
-    if (acting.current) return;
-    acting.current = true;
+  const act = useCallback((action: () => Promise<void>): Promise<void> => {
+    if (running.current) return running.current;
     setBusy(true);
     setError(null);
-    try {
-      await action();
-    } catch (failure) {
-      if (failure !== DROPPED) setError(message(failure));
-    } finally {
-      acting.current = false;
-      setBusy(false);
-    }
+    const run = (async () => {
+      try {
+        await action();
+      } catch (failure) {
+        if (failure !== DROPPED) setError(message(failure));
+      } finally {
+        running.current = null;
+        setBusy(false);
+      }
+    })();
+    running.current = run;
+    return run;
   }, []);
 
   // -------------------------------------------------------------------------- a question
@@ -319,7 +346,6 @@ export function useBotCard({
   const since = useRef(0);
   const question = useRef<string | null>(null);
   const answered = useRef<string | null>(null);
-  const asking = ask?.id ?? null;
   useEffect(() => {
     const read = question.current;
     question.current = asking;
@@ -333,12 +359,11 @@ export function useBotCard({
     setRights(USUAL_RIGHTS);
     setReplace(true);
     setError(null);
-    setStrange(null);
     setTrouble(null);
   }, [asking]);
 
   /** The bot the card is about by now: a question may be another one's than it was opened for. */
-  const about = ask || (mine && card) ? choiceOf(card?.kind) : choice;
+  const about = no ? choiceOf(no.kind) : ask || (mine && card) ? choiceOf(card?.kind) : choice;
   const older = status
     ? linkedBefore(
         kindOf(about),
@@ -347,37 +372,37 @@ export function useBotCard({
     : null;
   const replaces = replace && older ? older.id : null;
 
-  const answer = (id: string, approve: boolean) =>
-    act(async () => {
-      const next = await api.answerBotAsk(
-        id,
-        approve,
-        approve ? coherent(rights) : USUAL_RIGHTS,
-        approve ? replaces : null,
-      );
-      answered.current = id;
+  /**
+   * Yes to the question on the card: not to one that came under the hand that moment. What was
+   * pressed before it comes first, and a no that is said while it waits is what counts.
+   */
+  const approve = async () => {
+    const yes = asking;
+    if (!yes || performance.now() - since.current < SETTLES_MS) return;
+    while (running.current) await running.current;
+    if (question.current !== yes || answered.current === yes || refusals.has(yes)) return;
+    await act(async () => {
+      const next = await api.answerBotAsk(yes, true, coherent(rights), replaces);
+      answered.current = yes;
       setMine(true);
       setStatus(next);
     });
-
-  /** Yes to the question on the card: not to one that came under the hand that moment. */
-  const approve = () => {
-    if (asking && performance.now() - since.current >= SETTLES_MS) void answer(asking, true);
   };
-  const refuse = () => {
-    if (asking) void answer(asking, false);
-  };
-  /** The number on the page is another one: no, and the address somebody else has is over. */
-  const different = () => {
-    if (!asking) return;
+  /**
+   * No, whatever else is under way. With `strange` the number on the page is another one, and the
+   * address somebody else may have ends with the question.
+   */
+  const refuse = (strange: boolean) => {
+    if (no) {
+      if (strange) refusals.stranger(no.ask.id);
+      return;
+    }
+    if (!status || !asking) return;
     answered.current = asking;
-    setStrange(asking);
+    setRefused(asking);
     setMine(true);
-    void act(async () => {
-      // Its question may be over by now. The address has to be, whatever comes of the no.
-      await api.answerBotAsk(asking, false, USUAL_RIGHTS, null).catch(() => {});
-      setStatus(await api.closeBotCard());
-    });
+    setError(null);
+    refusals.refuse({ api, status, strange, after: running.current, heard: setStatus });
   };
 
   // -------------------------------------------------------------------------- an address
@@ -388,11 +413,19 @@ export function useBotCard({
     setStatus(await api.setEnabled(true));
   }, [api, enabled, nothing]);
 
-  /** Closes the card, and puts remote access back where the card alone turned it on for nothing. */
-  const end = useCallback(async () => {
-    const next = await api.closeBotCard();
-    if (turnedOn.current && added(next) === 0) await api.setEnabled(false);
-  }, [api]);
+  /**
+   * Closes the card, and puts remote access back where the card alone turned it on for nothing. With
+   * a `code` that is some time after it was left: only that card is closed, and not under a question.
+   */
+  const end = useCallback(
+    async (code: string | null = null) => {
+      let next = code === null ? await api.closeBotCard() : await api.status();
+      if (code !== null && next.card?.code === code && !askOf(next.card))
+        next = await api.closeBotCard();
+      if (turnedOn.current && !next.card && added(next) === 0) await api.setEnabled(false);
+    },
+    [api],
+  );
 
   /** The card from its beginning, with an address of its own, which ends the one before. */
   const known = status !== null;
@@ -403,7 +436,7 @@ export function useBotCard({
     // Not a word is left of what became of the one before.
     setTrouble(null);
     setError(null);
-    setStrange(null);
+    setRefused(null);
     setLapsed(false);
     setInstead(null);
     setMine(false);
@@ -541,6 +574,15 @@ export function useBotCard({
 
   const leave = () => {
     left.current = true;
+    if (no && no.stage !== "ended") {
+      // The no goes on by itself. What is left to do here comes after it.
+      const { ask, code } = no;
+      void refusals
+        .ended(ask.id)
+        .then(() => end(code))
+        .catch(() => {});
+      return onClose();
+    }
     const now = cardState(card, Date.now())?.state;
     // A question stays for the bell and the phone, an approved bot is on its way in, and an address
     // somebody has is good until its time is over.
@@ -563,10 +605,12 @@ export function useBotCard({
     choice,
     about,
     nobody,
-    ask,
+    /** The question on the card, also while the no to it is under way, and the bot it is for. */
+    ask: no?.stage === "ending" ? no.ask : ask,
+    askedFor: no?.kind ?? card?.kind ?? "",
     again,
     lapsed,
-    strange: strange !== null,
+    no,
     made,
     given,
     trouble,
@@ -576,7 +620,7 @@ export function useBotCard({
     now,
     program,
     /** The link that was made, once it is on the list. */
-    bot: status?.bots.find((one) => one.id === link) ?? null,
+    bot: status?.bots.find((one) => one.id === (no?.link ?? link)) ?? null,
     plus: who?.plan === "plus",
     signedIn: setWho,
     rights,
@@ -593,9 +637,10 @@ export function useBotCard({
     give,
     open: () => void open(),
     turnOn: () => void act(turnOn),
-    approve,
-    refuse,
-    different,
+    approve: () => void approve(),
+    refuse: () => refuse(false),
+    different: () => refuse(true),
+    endAgain: () => no && refusals.again(no.ask.id),
     linkHere,
     /** The same link for a command that is run by hand: nothing is copied yet. */
     command: () => void act(async () => void (await linkHere())),

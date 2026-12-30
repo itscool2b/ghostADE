@@ -11,6 +11,11 @@
   min-width: 0;
 }
 
+/* A question that has to quote a name takes two lines, and breaks them evenly. */
+.bot-card .g-dialog-title {
+  text-wrap: var(--g-balance);
+}
+
 /* It takes the keyboard by script alone, as what it shows changes: it shows no ring. */
 .bot-card-body:focus {
   outline: 2px solid transparent;
@@ -266,10 +271,18 @@
   overflow-wrap: anywhere;
 }
 
-/* The third answer stands apart from the two, its words on the card's edge. */
-.g-dialog-actions > .bot-different {
+/*
+ * The third answer stands apart from the two, its words on the card's edge. It is bare also where
+ * neither of the two is filled: they are the pair to choose from.
+ */
+.bot-card .g-dialog-actions > .bot-different {
   margin-right: auto;
   margin-left: calc(var(--g-space-12) * -1);
+}
+
+.bot-card .g-dialog-actions > .bot-different:not(:hover, :active) {
+  background-color: transparent;
+  color: var(--g-fg-2);
 }
 
 .bot-projects {

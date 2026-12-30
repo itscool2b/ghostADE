@@ -1,5 +1,6 @@
-import { atStart, digits, whereItGoes, whoAsks } from "../../lib/botCard";
-import { useLasting } from "../../lib/hooks";
+import { atStart, calledBot, choiceOf, digits, whereItGoes, whoAsks } from "../../lib/botCard";
+import { type Refusal, stillThere } from "../../lib/botRefusal";
+import { useLasting, useMediaQuery } from "../../lib/hooks";
 import { FIRST_WORDS } from "./botMessages";
 import { Rights, RightsFold, SayThis, Wrong } from "./RemoteBotCardParts";
 import { Notice, State } from "./SettingsRow";
@@ -10,35 +11,44 @@ import type { BotCard } from "./useBotCard";
  * about who asks is worked out in lib/botCard.ts, from nothing but what the sign-in saw.
  */
 
-/** A program asks: the number, who it is as far as that is known, and what it would be let do. */
+/** Where a question that says a word of doubt still has room for the rows of what it would be let do. */
+const ROOM = "(min-height: 760px)";
+
+/**
+ * A program asks: the number, who it is as far as that is proven, and what it would be let do. The
+ * filled button is the answer that fits what is known of it: neither is, while nothing proves it.
+ */
 export function Asked({ card }: { readonly card: BotCard }) {
-  const { ask, busy } = card;
+  const { ask, no } = card;
+  const room = useMediaQuery(ROOM);
+  // The question stands as it was answered while the no to it is under way.
+  const ending = no?.stage === "ending";
+  const slow = useLasting(ending);
   if (!ask) return null;
-  const asker = whoAsks(card.card?.kind ?? "", ask);
-  const wary = asker.warning !== null;
-  const waits = busy || undefined;
+  const asker = whoAsks(card.askedFor, ask);
+  const { prepared } = asker;
+  // A no is never kept back, not by a yes that is under way either.
   const refuse = (
     <button
       key="refuse"
-      className={wary ? "g-button g-button-primary" : "g-button"}
+      className={prepared === "refuse" ? "g-button g-button-primary" : "g-button"}
       type="button"
       data-testid="bot-refuse"
-      aria-disabled={waits}
       onClick={card.refuse}
     >
-      Refuse
+      {slow && !no?.strange ? "Refusing…" : "Refuse"}
     </button>
   );
   const approve = (
     <button
       key="approve"
-      className={wary ? "g-button" : "g-button g-button-primary"}
+      className={prepared === "approve" ? "g-button g-button-primary" : "g-button"}
       type="button"
       data-testid="bot-approve"
-      aria-disabled={waits}
+      aria-disabled={card.busy || ending || undefined}
       onClick={card.approve}
     >
-      {wary ? "Approve anyway" : "Approve"}
+      {prepared === "refuse" ? "Approve anyway" : "Approve"}
     </button>
   );
   return (
@@ -53,14 +63,18 @@ export function Asked({ card }: { readonly card: BotCard }) {
           {asker.number} {asker.known}
         </p>
       </div>
-      {asker.warning ? <Notice tone="warning">{asker.warning}</Notice> : null}
-      {wary ? (
-        <RightsFold card={card} />
-      ) : (
+      {asker.warning ? (
+        <Notice tone="warning" testId="bot-warning">
+          {asker.warning}
+        </Notice>
+      ) : null}
+      {prepared === "approve" || (prepared === null && room) ? (
         <div>
           <h3>What it can do</h3>
           <Rights card={card} />
         </div>
+      ) : (
+        <RightsFold card={card} />
       )}
       <p className="remote-fine">{whereItGoes(asker.bot)}</p>
       <Wrong card={card} />
@@ -69,12 +83,14 @@ export function Asked({ card }: { readonly card: BotCard }) {
           className="g-button bot-different"
           type="button"
           data-testid="bot-different"
-          aria-disabled={waits}
           onClick={card.different}
         >
-          The number is different
+          {slow && no?.strange ? "Ending the address…" : "The number is different"}
         </button>
-        {wary ? [approve, refuse] : [refuse, approve]}
+        {prepared === "refuse" ? [approve, refuse] : [refuse, approve]}
+        <span className="sr-only" role="status">
+          {slow ? (no?.strange ? "Ending the address…" : "Refusing…") : ""}
+        </span>
       </div>
     </>
   );
@@ -160,9 +176,106 @@ export function Linked({ card }: { readonly card: BotCard }) {
   );
 }
 
-/** No link came of it: refused, or the number was another one. */
-export function Refused({ card }: { readonly card: BotCard }) {
-  const { strange } = card;
+/** What is so after a no that did not work, in the words of the card and of what tells of it. */
+export function notSo(
+  no: Refusal,
+  name: string,
+): { readonly title: string; readonly words: string } {
+  switch (stillThere(no, Date.now())) {
+    case "link":
+      return {
+        title: `${atStart(name)} is still linked`,
+        words:
+          "It was approved before Ghost could stop it, and the link could not be taken back. It works until that is done.",
+      };
+    case "address": {
+      const until = new Date(no.until).toLocaleTimeString(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      return {
+        title: "This address still works",
+        words: `Ghost could not end it. This address works until ${until}. Nothing is linked unless you approve it.`,
+      };
+    }
+    case "question":
+      return {
+        title: "It is not refused yet",
+        words:
+          "Ghost could not refuse it. Nothing is linked unless you approve it, and the question ends by itself soon.",
+      };
+  }
+}
+
+/** The no is not so: what is still there, why, and once more. Ghost goes on trying by itself too. */
+function NotSo({
+  card,
+  no,
+  name,
+  onRemote,
+}: {
+  readonly card: BotCard;
+  readonly no: Refusal;
+  readonly name: string;
+  readonly onRemote?: () => void;
+}) {
+  return (
+    <>
+      <Notice tone="danger" role="alert" testId="bot-not-so">
+        {notSo(no, name).words}
+      </Notice>
+      {no.why ? <p className="remote-fine">{no.why}</p> : null}
+      <div className="g-dialog-actions">
+        {no.link && onRemote ? (
+          <button
+            className="g-button"
+            type="button"
+            onClick={() => {
+              card.leave();
+              onRemote();
+            }}
+          >
+            Open Remote access
+          </button>
+        ) : null}
+        <button
+          className="g-button g-button-primary"
+          type="button"
+          data-autofocus=""
+          data-testid="bot-end-again"
+          aria-disabled={no.again || undefined}
+          onClick={card.endAgain}
+        >
+          {no.again ? "Trying…" : "Try again"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** What went with a no that came after a yes. */
+const gone = (no: Refusal): string =>
+  `${no.undone ? " The link that was made for it is gone again." : " Nothing was linked."}${
+    no.lost ? ` So is the one you had: link ${calledBot(choiceOf(no.kind))} again.` : ""
+  }`;
+
+/**
+ * No link came of it: refused, or the number was another one. It is said only once the computer
+ * said it (lib/botRefusal.ts); until then what is so instead.
+ */
+export function Refused({
+  card,
+  name,
+  onRemote,
+}: {
+  readonly card: BotCard;
+  readonly name: string;
+  readonly onRemote?: () => void;
+}) {
+  const { no } = card;
+  if (no && no.stage !== "ended")
+    return <NotSo card={card} no={no} name={name} onRemote={onRemote} />;
+  const strange = no?.strange ?? false;
   const again = (
     <button
       key="again"
@@ -189,12 +302,15 @@ export function Refused({ card }: { readonly card: BotCard }) {
   );
   return (
     <>
-      {strange ? (
-        <Notice tone="warning">
-          Somebody else may have opened this address, so Ghost ended it. Nothing was linked.
+      {no && strange ? (
+        <Notice tone="warning" testId="bot-so">
+          Somebody else may have opened this address, so Ghost ended it.{gone(no)}
         </Notice>
       ) : (
-        <p className="bot-says">You refused it, and nothing was linked.</p>
+        <p className="bot-says" data-testid="bot-so">
+          {no ? "You refused it." : "It was refused."}
+          {no ? gone(no) : " Nothing was linked."}
+        </p>
       )}
       <Wrong card={card} />
       <div className="g-dialog-actions">{strange ? [done, again] : [again, done]}</div>

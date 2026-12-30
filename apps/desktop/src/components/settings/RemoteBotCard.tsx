@@ -8,12 +8,12 @@ import {
   calledLink,
   digits,
   letIn,
-  wantsToLink,
+  whoAsks,
 } from "../../lib/botCard";
 import { type RemoteApi, remoteApi } from "../../lib/remote";
 import { Modal } from "../chat/Modal";
 import { SignInForm } from "./RemoteAccount";
-import { Approved, Asked, Linked, Refused } from "./RemoteBotAnswer";
+import { Approved, Asked, Linked, notSo, Refused } from "./RemoteBotAnswer";
 import { Pair, WhereSwitch, Wrong } from "./RemoteBotCardParts";
 import { RemoteBotPicks } from "./RemoteBotPicks";
 import { HelperInstead, KeyInstead, Send } from "./RemoteBotSend";
@@ -53,16 +53,19 @@ export function LinkBot({
   // A link that was made says itself what it is; until then it is the bot the card is about.
   const about = bot ? botOf(bot) : card.about;
   const name = bot ? calledLink(bot) : calledBot(about);
-  const title = titleOf(card, name);
+  /** A no that is not so yet: nothing but that is to be looked at. */
+  const notYet = view === "refused" && card.no !== null && card.no.stage !== "ended";
+  const asker = view === "asked" && card.ask ? whoAsks(card.askedFor, card.ask) : null;
+  const title = asker?.title ?? titleOf(card, name);
   const block = useRef<HTMLDivElement>(null);
 
   // The keyboard goes with what is shown: to its next step, or where that is a yes, a key to be
   // kept or nothing at all, to all of it, which says what it is. So nothing that comes by itself
   // puts a button under a hand that was about to press another one.
-  const shown = card.made ? `${view} made` : view;
+  const shown = [view, card.made ? "made" : "", notYet ? "not yet" : ""].join(" ");
   useEffect(() => {
     const node = block.current;
-    if (!node || shown === "reading") return;
+    if (!node || shown.startsWith("reading")) return;
     node.closest(".g-dialog-body")?.scrollTo({ top: 0 });
     const next = node.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)");
     (next ?? node).focus({ preventScroll: true });
@@ -70,13 +73,17 @@ export function LinkBot({
 
   return (
     <Modal title={title} className="bot-card" waits={view === "reading"} onClose={card.leave}>
-      {PAIRED.has(view) ? <Pair bot={about} linked={view === "linked"} /> : null}
+      {PAIRED.has(view) && !notYet ? <Pair bot={about} linked={view === "linked"} /> : null}
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset has a legend, and this has the title. */}
       <div
         ref={block}
         className="bot-card-body"
         role="group"
-        aria-label={card.ask ? `${title}. The number is ${digits(card.ask.number)}.` : title}
+        aria-label={
+          asker && card.ask
+            ? `${title}. The number is ${digits(card.ask.number)}. ${asker.warning ?? ""}`
+            : title
+        }
         tabIndex={-1}
         data-view={view}
       >
@@ -105,18 +112,18 @@ const PAIRED: ReadonlySet<Shown> = new Set<Shown>([
 /** Where it is still asked where the bot runs. */
 const WHERE: ReadonlySet<Shown> = new Set<Shown>(["send", "ended", "failed", "account"]);
 
-function titleOf({ view, card, ask }: BotCard, name: string): string {
+function titleOf({ view, no, older }: BotCard, name: string): string {
   switch (view) {
     case "choose":
       return "Link a bot";
-    case "asked":
-      return ask ? wantsToLink(card?.kind ?? "", ask) : `Link ${name}`;
     case "approved":
       return `Linking ${name}`;
     case "linked":
       return `${atStart(name)} is linked`;
     case "refused":
-      return `${atStart(name)} is not linked`;
+      if (no && no.stage !== "ended") return notSo(no, name).title;
+      // The link it had before is as good as it was.
+      return older ? `${atStart(name)} is linked as before` : `${atStart(name)} is not linked`;
     case "key":
       return `Link ${name} with a key`;
     default:
@@ -180,7 +187,7 @@ function View({
     case "linked":
       return <Linked card={card} />;
     case "refused":
-      return <Refused card={card} />;
+      return <Refused card={card} name={name} onRemote={onRemote} />;
     case "failed":
       return <Failed card={card} />;
   }
