@@ -167,6 +167,7 @@ describe("Settings' General defaults", () => {
       agents: async () => [],
       models: async () => [],
       thinking: async () => [],
+      speeds: async () => null,
       editors: async () => ({ editors: [], opens_in: null }),
     };
     const general = renderToStaticMarkup(
@@ -259,6 +260,7 @@ describe("Settings' General defaults", () => {
       agents: async () => [],
       models: async () => [],
       thinking: async () => [],
+      speeds: async () => null,
       editors: async () => ({ editors: [], opens_in: null }),
     };
     const page = (info: AppInfo) =>

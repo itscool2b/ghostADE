@@ -13,10 +13,11 @@ import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
 import { chatInterfaces } from "../../lib/chatInterface";
 import { useResolvedAppearance } from "../../lib/hooks";
-import { useModelChoices } from "../../lib/modelChoices";
+import { useModelChoices, useSpeedChoices } from "../../lib/modelChoices";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
+import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
@@ -131,8 +132,14 @@ export function GeneralPage({
     agentId,
     general.default_model,
   );
+  const speed = useSpeedChoices(lists, agentId, general.default_model);
+  const savedSpeed = general.default_speed;
   useWhole(
-    (prefs.saved !== null || prefs.error !== null) && agents !== null && modelsKnown && levelsKnown,
+    speed !== undefined &&
+      (prefs.saved !== null || prefs.error !== null) &&
+      agents !== null &&
+      modelsKnown &&
+      levelsKnown,
   );
   // Only loading disables a control: a save in flight never takes keyboard focus away.
   const disabled = !prefs.saved;
@@ -244,6 +251,43 @@ export function GeneralPage({
                   ))}
                 </Select>
               ) : null}
+            </Row>
+          ) : null}
+          {agentId && (speed || savedSpeed) ? (
+            <Row
+              title="Speed"
+              detail={
+                speed
+                  ? (speedLine(speed) ?? "Faster answers may use more of your allowance.")
+                  : "This speed is no longer listed for the model."
+              }
+            >
+              <Select
+                className="g-select settings-control settings-select"
+                aria-label="Default speed"
+                data-testid="settings-default-speed"
+                value={savedSpeed ?? ""}
+                disabled={disabled || speed === undefined}
+                onChange={(event) =>
+                  prefs.change({ type: "default_speed", speed: event.currentTarget.value || null })
+                }
+              >
+                <option value="">The model's default</option>
+                {savedSpeed && !speed?.choices.some((choice) => choice.key === savedSpeed) ? (
+                  <option value={savedSpeed} disabled>
+                    {savedSpeed}
+                  </option>
+                ) : null}
+                {speed?.choices.map((choice) => (
+                  <option
+                    key={choice.key}
+                    value={choice.key}
+                    disabled={choice.faster && !!speed.unavailable}
+                  >
+                    {choice.name}
+                  </option>
+                ))}
+              </Select>
             </Row>
           ) : null}
           <Row

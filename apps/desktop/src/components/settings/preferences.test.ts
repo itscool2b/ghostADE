@@ -20,6 +20,7 @@ const base: SetupPreferences = {
     default_agent: "codex",
     default_model: "gpt-5.5-codex",
     default_effort: "high",
+    default_speed: "priority",
   },
 };
 
@@ -51,8 +52,15 @@ describe("a waiting preference shows as the backend will save it", () => {
       default_agent: "claude",
       default_model: null,
       default_effort: null,
+      default_speed: null,
     });
-    // The same agent again keeps both.
+    expect(
+      withAction(base, { type: "default_model", model: "another" }).general.default_speed,
+    ).toBeNull();
+    expect(
+      withAction(base, { type: "default_speed", speed: "standard" }).general.default_speed,
+    ).toBe("standard");
+    // The same agent again keeps its choices.
     expect(withAction(base, { type: "default_agent", agent_id: "codex" })).toBe(base);
     expect(
       withAction(base, { type: "default_model", model: "gpt-5.5-mini" }).general.default_effort,

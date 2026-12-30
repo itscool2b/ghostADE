@@ -103,6 +103,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
+  {
+    page: "general",
+    title: "Speed",
+    words: "fast ultrafast standard priority service tier default",
+  },
   { page: "general", title: "Thinking", words: "effort reasoning level default" },
   {
     page: "general",

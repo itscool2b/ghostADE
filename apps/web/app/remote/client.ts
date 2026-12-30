@@ -75,6 +75,13 @@ export interface Choices {
   readonly model: string | null;
   readonly thinking: readonly Choice[];
   readonly thinking_level: string | null;
+  readonly speed?: {
+    readonly choices: readonly Choice[];
+    readonly current: string;
+    readonly note: string | null;
+    readonly unavailable: string | null;
+    readonly faster: readonly string[];
+  };
 }
 
 export interface Accounts {
@@ -1303,6 +1310,11 @@ export class RemoteClient {
   async setModel(chatId: string, model: string): Promise<void> {
     this.#require("pickers", chatId);
     await this.#request({ op: "set_model", chat_id: chatId, model }, ACT_MS);
+  }
+
+  async setSpeed(chatId: string, speed: string): Promise<void> {
+    this.#require("speed_v1", chatId);
+    await this.#request({ op: "set_speed", chat_id: chatId, speed }, ACT_MS);
   }
 
   async setThinking(chatId: string, level: string): Promise<void> {

@@ -271,6 +271,9 @@ async function inspect(browser, name, appearance, still) {
     await picker.click();
     await select("Account").waitFor();
     await shot("pickers");
+    await select("Speed").selectOption("fast");
+    await dialog.getByRole("alert").waitFor();
+    assert.equal(await select("Speed").inputValue(), "standard");
     await select("Account").selectOption("own");
     await dialog.getByRole("button", { name: "Switch account" }).click();
     await dialog.getByRole("alert").waitFor();

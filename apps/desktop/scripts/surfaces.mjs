@@ -247,6 +247,9 @@ export const SURFACES = [
   },
   // The bolt beside the model in each of its states, its row in the model's menu, and the mark of a
   // turn that runs fast.
+  { name: "new-speed", query: "preview=new-plain&speed=two" },
+  { name: "new-speed-menu", query: "preview=new-plain&speed=three", steps: modelMenu },
+  { name: "settings-speed", query: "preview=settings&page=general&agent=codex" },
   { name: "speed-off", query: "preview=settled&speed=two" },
   {
     name: "speed-tip",

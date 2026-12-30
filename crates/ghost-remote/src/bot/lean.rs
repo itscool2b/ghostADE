@@ -1585,6 +1585,7 @@ mod tests {
             model: Some("sonnet".into()),
             thinking: Vec::new(),
             thinking_level: None,
+            speed: None,
             access: vec![Choice {
                 value: "ask".into(),
                 name: "Ask".into(),

@@ -592,8 +592,8 @@ describe("the New chat draft", () => {
     const chat = await draft.create();
     expect(chat?.id).toBe("c9");
     expect(fake.callsOf("chatCreate")).toEqual([
-      ["hermes", "/tmp/missing"],
-      ["mock", "/tmp/missing"],
+      ["hermes", "/tmp/missing", null],
+      ["mock", "/tmp/missing", null],
     ]);
     await settled();
   });

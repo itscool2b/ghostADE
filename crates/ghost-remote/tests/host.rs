@@ -38,7 +38,7 @@ use tokio_tungstenite::{
 mod loose;
 
 /// What Ghost for iPhone is offered, by name.
-const APP_FEATURES: [&str; 14] = [
+const APP_FEATURES: [&str; 15] = [
     "pickers",
     "inbox",
     "search",
@@ -53,6 +53,7 @@ const APP_FEATURES: [&str; 14] = [
     "chat_images_v1",
     "chat_accounts_v1",
     "message_ids_v1",
+    "speed_v1",
 ];
 
 /// The links these tests make answer what agents ask, as links did before rights were chosen; the
@@ -827,6 +828,7 @@ impl Backend for App {
                     model: Some("sonnet".into()),
                     thinking: Vec::new(),
                     thinking_level: None,
+                    speed: None,
                     access: vec![Choice {
                         value: "full_auto".into(),
                         name: "Full access".into(),
@@ -1783,7 +1785,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
     assert_eq!(
         ready,
         json!({
-            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],
+            "ev": "ready", "host_name": "Studio", "paired": false, "features": ["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"],
             "look": { "theme": "aura", "appearance": "dark" },
         })
     );
@@ -4517,7 +4519,8 @@ async fn the_iphone_app_pairs_on_its_own_path_and_is_offered_more() {
             "attachments",
             "chat_images_v1",
             "chat_accounts_v1",
-            "message_ids_v1"
+            "message_ids_v1",
+            "speed_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");
@@ -4580,7 +4583,8 @@ async fn a_browser_is_offered_what_it_was_whatever_it_says() {
             "attachments",
             "chat_images_v1",
             "chat_accounts_v1",
-            "message_ids_v1"
+            "message_ids_v1",
+            "speed_v1"
         ])
     );
     assert!(ready.get("site").is_none(), "{ready}");

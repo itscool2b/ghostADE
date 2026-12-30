@@ -270,6 +270,10 @@ pub enum Op {
         chat_id: String,
         model: String,
     },
+    SetSpeed {
+        chat_id: String,
+        speed: String,
+    },
     SetThinking {
         chat_id: String,
         level: String,
@@ -474,6 +478,8 @@ impl Client {
 
 /// A chat's model, thinking level and agent: [`Op::Options`] and the three requests after it.
 pub const PICKERS: &str = "pickers";
+/// A speed row in Options and the corresponding SetSpeed request.
+pub const SPEED: &str = "speed_v1";
 /// [`Op::Inbox`].
 pub const INBOX: &str = "inbox";
 /// [`Op::Search`].
@@ -517,6 +523,7 @@ pub const FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    SPEED,
 ];
 /// What Ghost for iPhone is offered: a session on the app's path (the relay's `k`) with a pairing
 /// link, or with a device recorded as the app. Each later part of the app adds its name here and
@@ -536,6 +543,7 @@ pub const APP_FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    SPEED,
 ];
 
 /// The longest search, in characters, and the most hits one returns.
@@ -573,6 +581,7 @@ impl Op {
     /// session may make. A session is answered `not_offered` for a feature it was not offered.
     pub fn feature(&self) -> Option<&'static str> {
         match self {
+            Self::SetSpeed { .. } => Some(SPEED),
             Self::Options { .. }
             | Self::SetModel { .. }
             | Self::SetThinking { .. }
@@ -708,9 +717,69 @@ pub struct Choices {
     pub model: Option<String>,
     pub thinking: Vec<Choice>,
     pub thinking_level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<Speed>,
     /// Left out for a browser, so its answer is as it was.
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub access: Option<AccessChoices>,
+}
+
+/// What a paired device can choose and what speeding up would cost.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Speed {
+    pub choices: Vec<Choice>,
+    pub current: String,
+    pub note: Option<String>,
+    pub unavailable: Option<String>,
+    pub faster: Vec<String>,
+}
+
+impl From<ghost_protocol::session::ConfigOption> for Speed {
+    fn from(option: ghost_protocol::session::ConfigOption) -> Self {
+        use ghost_protocol::session::ConfigKind;
+        let (current, choices) = match &option.kind {
+            ConfigKind::Select { current, choices } => (
+                current.clone(),
+                choices
+                    .iter()
+                    .map(|c| Choice {
+                        value: c.value.clone(),
+                        name: c.name.clone(),
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            ConfigKind::Toggle { current } => (
+                if *current { "on" } else { "off" }.to_string(),
+                vec![
+                    Choice {
+                        value: "off".into(),
+                        name: "Standard".into(),
+                    },
+                    Choice {
+                        value: "on".into(),
+                        name: "Fast".into(),
+                    },
+                ],
+            ),
+        };
+        let faster = choices
+            .iter()
+            .filter(|choice| {
+                option
+                    .speed_named(&choice.value)
+                    .and_then(|value| option.faster_speed(&value))
+                    .is_some()
+            })
+            .map(|choice| choice.value.clone())
+            .collect();
+        Self {
+            current,
+            choices,
+            faster,
+            note: option.note,
+            unavailable: option.unavailable,
+        }
+    }
 }
 
 /// Deliberately narrower than the desktop account store. Only display names and opaque ids.
@@ -1287,7 +1356,8 @@ mod tests {
                 "attachments",
                 "chat_images_v1",
                 "chat_accounts_v1",
-                "message_ids_v1"
+                "message_ids_v1",
+                "speed_v1"
             ]
         );
         assert_eq!(
@@ -1306,7 +1376,8 @@ mod tests {
                 "activity",
                 "chat_images_v1",
                 "chat_accounts_v1",
-                "message_ids_v1"
+                "message_ids_v1",
+                "speed_v1"
             ]
         );
         assert!(FEATURES.iter().all(|name| APP_FEATURES.contains(name)));
@@ -1332,6 +1403,10 @@ mod tests {
             ),
             (r#"{"id":1,"op":"create","folder_id":"f","text":"x"}"#, None),
             (r#"{"id":1,"op":"forget"}"#, None),
+            (
+                r#"{"id":1,"op":"set_speed","chat_id":"c","speed":"fast"}"#,
+                Some(SPEED),
+            ),
             (r#"{"id":1,"op":"options","chat_id":"c"}"#, Some("pickers")),
             (
                 r#"{"id":1,"op":"set_model","chat_id":"c","model":"m"}"#,
@@ -1480,7 +1555,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"]}"#
         );
         let look = Look {
             theme: THEME.into(),
@@ -1496,7 +1571,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"}}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"}}"#
         );
         // The app's names its features, the site and whether notifications go.
         assert_eq!(
@@ -1509,7 +1584,7 @@ mod tests {
                 notifications: Some(true),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),
@@ -1528,7 +1603,7 @@ mod tests {
         assert_eq!(paired(None), r#"{"device_id":"d1","device_key":"k1"}"#);
         assert_eq!(
             paired(Some(APP_FEATURES)),
-            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
+            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","speed_v1"]}"#
         );
         assert_eq!(
             serde_json::to_string(&Data::Options(Choices {
@@ -1539,6 +1614,7 @@ mod tests {
                 model: Some("opus".into()),
                 thinking: Vec::new(),
                 thinking_level: None,
+                speed: None,
                 access: None,
             }))
             .expect("choices"),
@@ -1886,6 +1962,7 @@ mod tests {
                 model: Some("opus".into()),
                 thinking: Vec::new(),
                 thinking_level: None,
+                speed: None,
                 access: Some(AccessChoices {
                     access: vec![choice("ask", "Ask"), choice("full_auto", "Full access")],
                     access_mode: Some("ask".into()),

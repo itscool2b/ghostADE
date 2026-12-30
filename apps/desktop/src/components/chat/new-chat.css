@@ -108,57 +108,26 @@
 
 /* ---------------------------------------------------------------------------- card */
 
-/* The chat's own message box: the raised layer at its radius, one edge, focus a firmer edge. */
-.new-chat-card {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--ui-composer-radius);
-  background-color: var(--ui-composer-fill);
-  box-shadow: var(--ui-composer-shadow);
-  transition: box-shadow var(--g-dur-fast) var(--g-ease);
+/* The chat's own message box and controls, tall enough for a first thought. */
+/* The short window keeps Speed and its cost visible above the draft.
+   The model list scrolls by itself, as it does in an open chat. */
+.new-chat-card .chat-picker-models {
+  flex: 0 1 auto;
+  min-height: var(--g-control);
 }
 
-.new-chat-card:focus-within {
-  box-shadow: var(--ui-composer-shadow-focus);
+.new-chat-card .chat-picker-models > h3 {
+  position: absolute;
+  clip-path: inset(50%);
 }
 
-/* The words: the chat's text size, growing with them up to a scroll, never resized by hand. */
-.new-chat-message {
-  box-sizing: border-box;
-  width: 100%;
+.new-chat-card .chat-model-scroll {
+  min-height: var(--g-control);
+}
+
+.new-chat-card .new-chat-message {
   min-height: 64px;
-  max-height: 240px;
   margin: 0;
-  padding: var(--g-space-12) var(--g-space-16) var(--g-space-6);
-  border: 0;
-  border-radius: var(--ui-composer-radius) var(--ui-composer-radius) 0 0;
-  background: transparent;
-  color: var(--g-fg-1);
-  font-family: var(--g-sans);
-  font-size: var(--g-text-chat);
-  line-height: var(--g-leading-chat);
-  letter-spacing: var(--g-tracking-chat);
-  field-sizing: content;
-  resize: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--g-line-strong) transparent;
-}
-
-.new-chat-message::placeholder {
-  color: var(--g-fg-3);
-  opacity: 1;
-}
-
-.new-chat-message:focus-visible {
-  outline: none;
-}
-
-/* High contrast draws no shadow: there the field wears a line of its own. */
-@media (forced-colors: active) {
-  .new-chat-message:focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 }
 
 /* A terminal chat takes its words in the agent's own terminal. */
@@ -168,23 +137,6 @@
   color: var(--g-fg-2);
   font-size: var(--g-text-ui);
   line-height: var(--g-leading-ui);
-}
-
-/* Under the words: the chips at the left, Send at the right, as the chat's controls row. */
-.new-chat-controls {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--g-space-8);
-  padding: 0 var(--g-space-8) var(--g-space-8);
-}
-
-.new-chat-chips {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--g-space-2);
-  min-width: 0;
 }
 
 .new-chat-send {
@@ -197,6 +149,7 @@
 .new-chat-agents {
   flex: none;
   min-width: 0;
+  max-width: 160px;
 }
 
 /*
@@ -506,9 +459,11 @@
  * Opens down like a select: above the trigger only the hero sits, so an upward list ran under
  * the title bar. The page scroller grows to hold it in a short window.
  */
-.new-chat-agent-picker > .chat-popover-panel {
+.new-chat-card .chat-pickers-end .new-chat-agent-picker > .chat-popover-panel {
   top: calc(100% + 8px);
   bottom: auto;
+  right: 0;
+  left: auto;
   transform-origin: 0 0;
   /*
    * Its own width, as the composer's other menus have: inside the picker, 100% is the trigger

@@ -635,6 +635,7 @@ impl Backend for Shared {
                         model: Some(chat.model.clone()),
                         thinking: choices(&LEVELS),
                         thinking_level: Some(chat.thinking.clone()),
+                        speed: None,
                         access: choices(&ACCESS),
                         access_mode: Some(chat.access.clone()),
                     }))

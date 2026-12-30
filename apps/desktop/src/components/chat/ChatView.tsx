@@ -48,6 +48,7 @@ import { editorName } from "../../lib/projectTools";
 import { buildOffer, buildPrompt, planRole, type RoleCatalog, roleChoice } from "../../lib/roles";
 import { generalApi } from "../../lib/setup";
 import { speechPlayer } from "../../lib/speech";
+import { speedView } from "../../lib/speed";
 import { steady } from "../../lib/steady";
 import type { TerminalPanels } from "../../lib/terminalPanel";
 import { focusTyping } from "../../lib/typing";
@@ -858,11 +859,33 @@ export const ChatView = steady(function ChatView({
     [store, transport.conversation, canContinueHere],
   );
 
+  const speedName = speedView(state.lists?.options)?.chosen.name;
   // The header menu's actions, by name, for the command palette.
   useEffect(() => {
     if (!onCommands) return;
     const desktop = inTauri();
     const commands: PaletteCommand[] = [
+      ...(speedName
+        ? [
+            {
+              id: "speed",
+              title: `Speed: ${speedName}`,
+              detail: "Choose how fast this model answers",
+              run: () =>
+                requestAnimationFrame(() => {
+                  const menu = document.querySelector<HTMLElement>(
+                    ".chat-composer .chat-model-popover > summary",
+                  );
+                  menu?.focus();
+                  menu?.click();
+                  menu
+                    ?.closest("details")
+                    ?.querySelector<HTMLElement>('.chat-picker-speed [aria-pressed="true"]')
+                    ?.focus();
+                }),
+            },
+          ]
+        : []),
       ...(transport.changes
         ? [
             {
@@ -972,6 +995,7 @@ export const ChatView = steady(function ChatView({
     onCommands(commands);
   }, [
     onCommands,
+    speedName,
     transport,
     changesOpen,
     live,

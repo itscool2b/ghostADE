@@ -28,6 +28,7 @@ import { LATE, late, SITE_MS } from "./late";
 import { oneProfile } from "./profilesFixture";
 import { remoteFixture } from "./remoteFixture";
 import { speechFixture } from "./speechFixture";
+import { speedCase } from "./speedFixture";
 
 // `?media=off`: Linux without GStreamer's plugins, where the window makes no sound.
 const mediaOff = new URLSearchParams(location.search).get("media") === "off";
@@ -191,6 +192,7 @@ const general: GeneralApi = {
           group: null,
         }))
       : [],
+  speeds: async (id) => (id === "codex" ? speedCase("three") : null),
   // Cursor and Zed are installed; files open in Cursor until Settings picks another.
   editors: async () => ({ editors: ["cursor", "zed"], opens_in: "cursor" }),
 };
