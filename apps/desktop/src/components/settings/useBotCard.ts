@@ -322,6 +322,7 @@ export function useBotCard({
           mine,
           link,
           here: way === "here",
+          replace,
           now,
         });
   const view = ((): Shown => {

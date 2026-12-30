@@ -369,6 +369,18 @@ impl Registry {
         self.keep();
     }
 
+    /// Revoke the credential and persist the relay notice in the same write. A restart must
+    /// never see the revoked link without the instruction to end its sign-in.
+    pub fn revoke_sign_in(&mut self, ask: &str, link: Option<&str>, now: i64) {
+        self.together(|registry| {
+            if let Some(link) = link {
+                registry.end_link(link);
+            }
+            registry.settle(ask, Became::Ending, now);
+        });
+        self.keep();
+    }
+
     /// Notes that approved questions are over whose links are gone, however they went, and forgets
     /// the oldest.
     pub fn tidy(&mut self, now: i64) {

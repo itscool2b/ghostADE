@@ -799,8 +799,9 @@ describe("what is missing before an address can be made", () => {
     expect(missingFirst(given(on), signedIn, "muse")).toBe("room");
     expect(missingFirst(given(on), signedIn, "")).toBe("room");
     expect(missingFirst(given(on), signedIn, "grok")).toBe("room");
-    expect(missingFirst(given(on), signedIn, "grok", true)).toBe("room");
-    expect(missingFirst(given(on), signedIn, "hermes", true)).toBeNull();
+    expect(missingFirst(given(on), signedIn, "grok", true)).toBeNull();
+    expect(missingFirst(given(on), signedIn, "hermes", true)).toBe("room");
+    expect(missingFirst(given(on), signedIn, "hermes", false, true)).toBeNull();
     expect(
       missingFirst(given({ ...on, plan: { ...full, settled: false } }), signedIn, "muse"),
     ).toBeNull();
