@@ -331,7 +331,9 @@ impl Session {
                 own_tier: self.own_tier.as_deref(),
             },
         );
-        if !self.asks_only() && self.collaboration_modes.contains("plan") && self.collaboration_modes.contains("default")
+        if !self.asks_only()
+            && self.collaboration_modes.contains("plan")
+            && self.collaboration_modes.contains("default")
         {
             options.push(crate::controls::workflow(&self.workflow));
         }

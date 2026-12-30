@@ -79,6 +79,7 @@ pub mod reveal;
 pub mod rules;
 pub mod search_commands;
 pub mod sessions;
+pub mod side_chat;
 pub mod smoke;
 pub mod speech;
 pub mod state;

@@ -1751,7 +1751,7 @@ impl Session {
     /// queue and Pi reads it when that work is done, in the same run.
     fn dispatch_as(&mut self, arrived: Instant, command: DriverCommand, follow_up: bool) {
         match command {
-            DriverCommand::Prompt { turn, parts, .. } => {
+            DriverCommand::Prompt { turn, parts, speed } => {
                 if self.turn.is_some() {
                     self.outbox.push_back(DriverEvent::TurnEnded {
                         turn_id: turn.turn_id,
@@ -1764,7 +1764,7 @@ impl Session {
                 if self.asks_only() && !std::mem::take(&mut self.proven) {
                     // The question waits until Pi has named its tools for it.
                     self.held
-                        .push_front((arrived, DriverCommand::Prompt { turn, parts }));
+                        .push_front((arrived, DriverCommand::Prompt { turn, parts, speed }));
                     self.control_request(Want::Report, ControlReply::Proof, false, None);
                     return;
                 }

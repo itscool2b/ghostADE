@@ -168,7 +168,7 @@ async fn ready(h: &mut Harness) -> ReadyInfo {
 
 fn ask(h: &Harness, turn: &str) {
     h.tx.send(DriverCommand::Prompt {
-                    speed:crate::driver::PromptSpeed::Chosen,
+        speed: crate::driver::PromptSpeed::Chosen,
         turn: TurnRef {
             turn_id: turn.into(),
         },
@@ -512,9 +512,13 @@ pub(crate) async fn a_tool_is_a_no() {
         assert_eq!(open["params"]["sandbox"], "read-only");
         h.send(json!({"id":open["id"],"result":thread()}));
         let asked = questions(&mut h).await;
-        reply(&h,&asked.features,json!({"result":features()}));
-        reply(&h,&asked.place,json!({"result":place()}));
-        reply(&h,&asked.servers,json!({"result":{"data":rows,"nextCursor":null}}));
+        reply(&h, &asked.features, json!({"result":features()}));
+        reply(&h, &asked.place, json!({"result":place()}));
+        reply(
+            &h,
+            &asked.servers,
+            json!({"result":{"data":rows,"nextCursor":null}}),
+        );
         if holds {
             let start = h.wire().await;
             answered(&mut h, &start, "t1").await;

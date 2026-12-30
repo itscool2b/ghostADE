@@ -263,7 +263,10 @@ pub(crate) enum Request {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
     },
-    SideSave { save: Box<super::side_chat::Save>, reply: oneshot::Sender<Result<(),StoreError>> },
+    SideSave {
+        save: Box<super::side_chat::Save>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     Rules {
         command: super::rules::Command,
         reply: oneshot::Sender<Result<super::rules::Reply, StoreError>>,
@@ -688,7 +691,9 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
-        Work::Request(Request::SideSave { .. }) => "side_save",
+        Work::Request(Request::SideSave { save, .. }) => {
+            save.exchange.question.len() + save.exchange.answer.text.len() + 512
+        }
         Work::Request(Request::Rules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
@@ -978,6 +983,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Memory { .. }) => "memory",
         Work::Request(Request::Coordinator { .. }) => "coordinator",
         Work::Request(Request::ProjectEnv { .. }) => "project_env",
+        Work::Request(Request::SideSave { .. }) => "side_save",
         Work::Request(Request::Rules { .. }) => "rules",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 

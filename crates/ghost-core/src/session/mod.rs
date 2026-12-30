@@ -1840,7 +1840,10 @@ impl SessionManager {
             self.kill_all_now();
         }
         let left = deadline.saturating_sub(started.elapsed());
-        tokio::join!(self.shared().rules.finish(left), self.shared().side.finish(left));
+        tokio::join!(
+            self.shared().rules.finish(left),
+            self.shared().side.finish(left)
+        );
         // The agents' model lists learned since the last save, before the store closes.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),

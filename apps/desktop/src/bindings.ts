@@ -303,6 +303,11 @@ export const commands = {
 	instructionsApply: (id: string) => typedError<InstructionsApplyResult, AppError>(__TAURI_INVOKE("instructions_apply", { id })),
 	instructionsIncludeInWorktrees: (target: InstructionsTarget, path: string) => typedError<WorktreeSetup, AppError>(__TAURI_INVOKE("instructions_include_in_worktrees", { target, path })),
 	instructionsCommit: (target: InstructionsTarget, path: string) => typedError<string, AppError>(__TAURI_INVOKE("instructions_commit", { target, path })),
+	sideChats: (about: string) => typedError<SideChats, AppError>(__TAURI_INVOKE("side_chats", { about })),
+	sideHistory: (about: string, id: string) => typedError<SideExchange[], AppError>(__TAURI_INVOKE("side_history", { about, id })),
+	sideModels: (agentId: string) => typedError<SideAsker, AppError>(__TAURI_INVOKE("side_models", { agentId })),
+	sideAsk: (ask: SideAsk) => typedError<SideAnswer, AppError>(__TAURI_INVOKE("side_ask", { ask })),
+	sideStop: (about: string) => typedError<null, AppError>(__TAURI_INVOKE("side_stop", { about })),
 	/**  The section as it stands for what the page is open on. */
 	rulesView: (target: InstructionsTarget) => typedError<RulesView, AppError>(__TAURI_INVOKE("rules_view", { target })),
 	/**
@@ -5437,6 +5442,90 @@ export type SetupSnapshot = {
 };
 
 export type SetupStep = "welcome" | "agents" | "motion" | "project";
+
+/**  What was answered. */
+export type SideAnswer = {
+	side_chat_id: string,
+	prompt_id: string,
+	agent_id: string,
+	text: string,
+};
+
+/**  One question about a chat. */
+export type SideAsk = {
+	/**  The chat it is about. */
+	about: string,
+	/**  The side chat to go on in. `None` starts another, which exists from this question on. */
+	side_chat_id?: string | null,
+	question: string,
+	/**  Who answers from this question on. `None`: whoever this side chat asks already. */
+	choice?: SideChoice | null,
+	check?: SideCheck | null,
+};
+
+/**  An agent that has a lock and so may answer in side chats (docs/side-chat.md, "The lock"). */
+export type SideAsker = {
+	agent_id: string,
+	name: string,
+	/**  It can answer here and now. */
+	ready: boolean,
+	/**  Why it cannot, as a sentence. */
+	reason: string | null,
+	models: ConfigChoice[],
+	levels: { [key in string]: ConfigChoice[] },
+	speeds: { [key in string]: ConfigChoice[] },
+};
+
+/**  One side chat of a chat, as its small menu lists it. */
+export type SideChat = {
+	chat_id: string,
+	/**  The chat it is about. */
+	about: string,
+	/**  The first line of its first question. */
+	title: string | null,
+	created_at: number,
+	/**  When it was last asked something. */
+	updated_at: number,
+	choice: SideChoice,
+};
+
+/**  What the pane beside a chat shows before anything is asked. */
+export type SideChats = {
+	about: string,
+	/**  The one asked last first. */
+	chats: SideChat[],
+	/**  Every agent with a lock, those that can answer first. */
+	askers: SideAsker[],
+	/**
+	 *  What a new side chat asks: what the person chose last, else Ghost's own pick for this chat.
+	 *  `None` while no agent with a lock can answer on this computer.
+	 */
+	choice: SideChoice | null,
+};
+
+/**
+ *  "Did it do what it said?": Ghost collects what a turn really changed and ran, and the asker
+ *  holds it against what the agent says.
+ */
+export type SideCheck = {
+	/**  The turn to check; `None`: the newest one that ended. */
+	turn_id?: string | null,
+};
+
+/**  Who answers in a side chat, and how. A part that is `None` is as the agent has it by itself. */
+export type SideChoice = {
+	agent_id: string,
+	model?: string | null,
+	/**  The thinking level. */
+	effort?: string | null,
+	speed?: string | null,
+};
+
+/**  A completed question in a private side conversation. */
+export type SideExchange = {
+	question: string,
+	answer: SideAnswer,
+};
 
 export type SlashCommand = {
 	name: string,
