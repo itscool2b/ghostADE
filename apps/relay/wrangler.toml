@@ -5,8 +5,8 @@
 # Its one secret is Apple's push key, APNS_KEY, which is not in this file: the owner sets it with
 # `wrangler secret put APNS_KEY --env <env>`, and APNS_KEY_ID and APNS_TEAM_ID below. Push is off
 # while any of the three is empty.
-# Plans (src/plan.ts): one more Durable Object, Account, keeps which connections each Ghost account
-# is granted. It is off until PLAN_KEYS is set, with `wrangler secret put PLAN_KEYS --env <env>`
+# Plans (src/plan.ts): one more Durable Object, Account, keeps which computers of each Ghost account
+# are served. It is off until PLAN_KEYS is set, with `wrangler secret put PLAN_KEYS --env <env>`
 # (the website's public signing keys: nothing secret, but kept out of this file so a key can be
 # replaced without a deploy). ENFORCE_FROM, a date, is when a computer needs an account to connect
 # at all; leave it unset until the new Terms have been posted for thirty days.

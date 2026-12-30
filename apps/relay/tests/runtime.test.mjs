@@ -189,11 +189,12 @@ function reader(socket) {
   socket.accept();
   const next = () => {
     // Made here, so a timeout names the line that was waiting.
-    const late = new Error("no message within 3s");
+    const late = new Error("no message within 20s");
     return new Promise((resolve, reject) => {
       const item = queue.shift();
       if (item) return resolve(item);
-      const timer = setTimeout(() => reject(late), 3000);
+      // Only so that a test that fails ends: a busy computer may need seconds for its disk.
+      const timer = setTimeout(() => reject(late), 20_000);
       waiting.push((value) => {
         clearTimeout(timer);
         resolve(value);
@@ -267,7 +268,7 @@ test("reports health and hides everything else", async () => {
     first_tools: 8,
     first_full_tools: 21,
     push: false,
-    // Without the website's signing keys no connection is counted (tests/plan.test.mjs).
+    // Without the website's signing keys no computer is counted (tests/plan.test.mjs).
     plans: false,
     enforcing: false,
   });

@@ -1,4 +1,4 @@
-// Plans in the Workers runtime: entitlements, an account's slots, and what is paused over them.
+// Plans in the Workers runtime: entitlements, an account's places, and what waits without one.
 // Real Durable Objects and sockets, no network. The website that signs entitlements is played
 // here with a key made for the run.
 import assert from "node:assert/strict";
@@ -41,7 +41,7 @@ function entitlement(hostId, claims = {}, signer = site) {
       aid: "account-0000000000000001",
       rid: tagOf(hostId),
       plan: "free",
-      limit: 3,
+      limit: 2,
       ver: 1,
       iat: now(),
       exp: now() + 3600,
@@ -54,8 +54,10 @@ function entitlement(hostId, claims = {}, signer = site) {
   return `v1.${payload}.${signature}`;
 }
 
-async function built() {
+/** The relay as it is built. With `entry`, a module of the test's own goes in front of it. */
+async function built(entry) {
   return [
+    ...(entry ? [{ type: "ESModule", path: "entry.js", contents: entry }] : []),
     {
       type: "ESModule",
       path: "index.js",
@@ -67,12 +69,54 @@ async function built() {
   ];
 }
 
-/** A relay that counts connections: it has the website's public key. */
-async function relayWith(bindings = {}, options = {}) {
+/**
+ * In front of the built relay: a test puts records where the relay keeps its own, and asks an
+ * account with a time of its choosing (`/test/<binding>/<name>/<method>`).
+ */
+const HANDS = `
+import relay, { Account as BuiltAccount, Apns, Room as BuiltRoom } from "./index.js";
+export { Apns };
+export class Room extends BuiltRoom {
+  async put(values) { await this.ctx.storage.put(values); }
+  async forget() { await this.alarm(); }
+}
+export class Account extends BuiltAccount {
+  async put(values) { await this.ctx.storage.put(values); }
+}
+export default {
+  async fetch(request, env, ctx) {
+    const [, test, binding, name, method] = new URL(request.url).pathname.split("/");
+    if (test !== "test") return relay.fetch(request, env, ctx);
+    const stub = env[binding].get(env[binding].idFromName(name));
+    return Response.json((await stub[method](await request.json())) ?? null);
+  },
+};`;
+/** In front of the built relay: its accounts are there, and none of them answers. */
+const NO_ANSWER = `
+import { DurableObject } from "cloudflare:workers";
+export { default, Apns, Room } from "./index.js";
+export class Account extends DurableObject {
+  async claim() { throw new Error("not now"); }
+  async release() { throw new Error("not now"); }
+}`;
+
+/** In front of the built relay: every account fails the first time it is asked, then answers. */
+const SECOND_TRY = `
+import { Account as BuiltAccount } from "./index.js";
+export { default, Apns, Room } from "./index.js";
+export class Account extends BuiltAccount {
+  async claim(input) {
+    if (!this.woken) { this.woken = true; throw new Error("not now"); }
+    return super.claim(input);
+  }
+}`;
+
+/** A relay that counts computers: it has the website's public key. */
+async function relayWith(bindings = {}, options = {}, entry = undefined) {
   const relay = new Miniflare(
     convertV4MiniflareOptions({
       ...options,
-      modules: await built(),
+      modules: await built(entry),
       compatibilityDate: "2026-10-26",
       durableObjects: {
         ROOMS: { className: "Room", useSQLite: true },
@@ -128,11 +172,12 @@ function reader(socket) {
   });
   socket.accept();
   const next = () => {
-    const late = new Error("no message within 3s");
+    const late = new Error("no message within 20s");
     return new Promise((resolve, reject) => {
       const item = queue.shift();
       if (item) return resolve(item);
-      const timer = setTimeout(() => reject(late), 3000);
+      // Only so that a test that fails ends: a busy computer may need seconds for its disk.
+      const timer = setTimeout(() => reject(late), 20_000);
       waiting.push((value) => {
         clearTimeout(timer);
         resolve(value);
@@ -222,8 +267,61 @@ const computer = () => {
   return { key, hostId: idOf(key) };
 };
 const account = () => `account-${id(12)}`;
+/** A computer of the account `aid` that connected and listed what it has: its socket, its answer. */
+async function joins({ key, hostId }, aid, list, claims = {}, on = runtime) {
+  const desk = await host(hostId, key, entitlement(hostId, { aid, ...claims }), on);
+  desk.send(slots(list));
+  return { desk, claim: await desk.said("s") };
+}
+/** What a computer is answered when it sends its list again. */
+async function lists(desk, list) {
+  desk.send(slots(list));
+  return desk.said("s");
+}
+/** A bot's call that reaches the computer and is answered there. */
+async function served(hostId, desk, bot, on = runtime) {
+  const answer = call(hostId, bot, toolCall(), on);
+  const asked = await desk.said("b");
+  assert.equal(asked.bot, bot.id);
+  assert.equal(asked.tool, "list_chats");
+  desk.send(`b${JSON.stringify({ rid: asked.rid, text: "No chats.", error: false })}`);
+  const { result } = await (await answer).json();
+  assert.equal(result.isError, false);
+  assert.equal(result.content[0].text, "No chats.");
+}
+/** A bot's call the relay answers itself, as an error: what it says. */
+async function told(hostId, bot, on = runtime) {
+  const { result } = await (await call(hostId, bot, toolCall(), on)).json();
+  assert.equal(result.isError, true);
+  return result.content[0].text;
+}
+/** What a service sends an automation. */
+const fires = (hostId, hook, on = runtime) =>
+  on.dispatchFetch(`${BASE}/hook/${hostId}/${hook.id}.${hook.token}`, {
+    method: "POST",
+    body: "{}",
+  });
+/** A phone the computer accepted as `slot`: it gets what the computer seals for it. */
+async function phone(hostId, desk, slot, on = runtime) {
+  const opened = await browser(hostId, desk, on);
+  desk.send(`a${opened.cid} ${slot}`);
+  await carries(desk, opened);
+  return opened;
+}
+/** What the computer seals still arrives on a phone's socket. */
+async function carries(desk, { page, cid }) {
+  desk.send(`m${cid} sealed`);
+  assert.equal(await page.message(), "msealed");
+}
+/** A phone the relay turns away, whatever the computer accepted it as. */
+async function turnedAway(hostId, desk, named, why = "paused", on = runtime) {
+  const { page, cid } = await browser(hostId, desk, on);
+  desk.send(`a${cid}${named}`);
+  await ended(page, why);
+  assert.equal(await desk.message(), `c${cid}`, named);
+}
 
-test("health says whether connections are counted, and whether an account is required", async () => {
+test("health says whether computers are counted, and whether an account is required", async () => {
   const counted = await (await runtime.dispatchFetch(`${BASE}/health`)).json();
   assert.equal(counted.plans, true);
   assert.equal(counted.enforcing, false);
@@ -244,11 +342,7 @@ test("a computer that shows no entitlement is served as before, until one is req
   const bot = link();
   desk.send(links(bot));
   await desk.quiet(100);
-  const answered = call(hostId, bot, toolCall());
-  const asked = await desk.said("b");
-  assert.equal(asked.tool, "list_chats");
-  desk.send(`b${JSON.stringify({ rid: asked.rid, text: "No chats.", error: false })}`);
-  assert.equal((await (await answered).json()).result.isError, false);
+  await served(hostId, desk, bot);
   // It has nothing to claim with.
   desk.send(slots(["d:one"]));
   assert.deepEqual(await desk.said("s"), { error: "no_entitlement" });
@@ -303,130 +397,171 @@ test("an entitlement that does not check out counts for nothing", async () => {
   assert.equal(taken.status, 401);
 });
 
-test("an account is granted its limit of connections, in the order the computer lists them", async () => {
-  const { key, hostId } = computer();
+test("a connection is a computer: two are served with all their phones and bots, a third is not", async () => {
   const aid = account();
-  const desk = await host(hostId, key, entitlement(hostId, { aid }));
-  const served = link();
-  const over = link();
-  const hook = { ...link(), hook: true };
-  desk.send(links(served, over, hook));
-  desk.send(slots(["d:phone", "d:laptop", `b:${served.id}`, `b:${over.id}`, `b:${hook.id}`]));
-  const claim = await desk.said("s");
-  assert.equal(claim.plan, "free");
-  assert.equal(claim.limit, 3);
-  assert.equal(claim.used, 3);
-  assert.deepEqual(claim.allowed, ["d:phone", "d:laptop", `b:${served.id}`]);
-  assert.deepEqual(claim.over, [`b:${over.id}`, `b:${hook.id}`]);
-  assert.deepEqual(claim.others, []);
-  assert.equal(claim.stale, false);
+  /** More phones, bots and automations on one computer than a plan ever has room for computers. */
+  const plenty = () => {
+    const bots = Array.from({ length: 10 }, link);
+    const hooks = Array.from({ length: 3 }, () => ({ ...link(), hook: true }));
+    const phones = Array.from({ length: 10 }, (_, at) => `d:phone-${at}`);
+    const list = [...phones, "p:next", ...[...bots, ...hooks].map((one) => `b:${one.id}`)];
+    return { ...computer(), bots, hooks, phones, list };
+  };
+  const [home, work, spare] = [plenty(), plenty(), plenty()];
+  for (const [at, one] of [home, work].entries()) {
+    const { desk, claim } = await joins(one, aid, one.list);
+    one.desk = desk;
+    assert.equal(claim.plan, "free");
+    assert.equal(claim.limit, 2);
+    assert.equal(claim.here, true);
+    assert.equal(claim.computers, at + 1);
+    assert.deepEqual(claim.allowed, one.list);
+    assert.deepEqual(claim.over, []);
+    desk.send(links(...one.bots, ...one.hooks));
+    // Every phone is accepted, all of them open at once, and every bot's call gets through.
+    one.open = [];
+    for (const slot of one.phones) one.open.push(await phone(one.hostId, desk, slot));
+    await phone(one.hostId, desk, "p:next");
+    for (const bot of one.bots) await served(one.hostId, desk, bot);
+    for (const hook of one.hooks) {
+      const fired = fires(one.hostId, hook);
+      const asked = await desk.said("b");
+      assert.equal(asked.tool, "trigger");
+      desk.send(`b${JSON.stringify({ rid: asked.rid, text: "Started.", error: false })}`);
+      assert.equal((await fired).status, 202);
+    }
+  }
 
-  // A granted link's call reaches the computer.
-  const answered = call(hostId, served, toolCall());
-  const asked = await desk.said("b");
-  desk.send(`b${JSON.stringify({ rid: asked.rid, text: "No chats.", error: false })}`);
-  assert.equal((await (await answered).json()).result.content[0].text, "No chats.");
-
-  // A link over the limit still says what it is, and is told why nothing is done.
-  const hello = await call(hostId, over, { jsonrpc: "2.0", id: 1, method: "initialize" });
+  // The third computer of the account finds no place, whatever it has.
+  const { desk, claim } = await joins(spare, aid, spare.list);
+  desk.send(links(...spare.bots, ...spare.hooks));
+  assert.equal(claim.here, false);
+  assert.equal(claim.limit, 2);
+  assert.equal(claim.computers, 2);
+  assert.deepEqual(claim.allowed, []);
+  assert.deepEqual(claim.over, spare.list);
+  assert.deepEqual(
+    claim.others.map(({ rid }) => rid),
+    [tagOf(home.hostId), tagOf(work.hostId)],
+  );
+  await turnedAway(spare.hostId, desk, " d:phone-0");
+  await turnedAway(spare.hostId, desk, " p:next");
+  // Its bots still hear what they are linked to, and are told why nothing is done.
+  const [bot] = spare.bots;
+  const hello = await call(spare.hostId, bot, { jsonrpc: "2.0", id: 1, method: "initialize" });
   assert.equal(hello.status, 200);
   assert.equal((await hello.json()).result.serverInfo.name, "ghost");
-  const listed = await call(hostId, over, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.ok((await listed.json()).result.tools.length > 0);
-  const paused = await (await call(hostId, over, toolCall())).json();
-  assert.equal(paused.result.isError, true);
-  assert.match(paused.result.content[0].text, /^Nothing was done: this link is paused\./);
-  assert.match(paused.result.content[0].text, /allows 3 connections at once/);
-  // An automation over the limit starts nothing: 409, with why.
-  const fired = await runtime.dispatchFetch(`${BASE}/hook/${hostId}/${hook.id}.${hook.token}`, {
-    method: "POST",
-    body: "{}",
-  });
+  const tools = await call(spare.hostId, bot, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  assert.ok((await tools.json()).result.tools.length > 0);
+  assert.equal(
+    await told(spare.hostId, bot),
+    "Nothing was done: this link is paused. Its computer's Ghost plan has room for 2 computers at once, and this one is over that. Tell your person: in Ghost, under Settings, Remote access, they can sign out on another computer, or get Ghost Plus.",
+  );
+  // An automation starts nothing: 409, with why. None of it reached the computer.
+  const fired = await fires(spare.hostId, spare.hooks[0]);
   assert.equal(fired.status, 409);
   assert.match((await fired.json()).text, /this link is paused/);
-  // Neither reached the computer.
-  await desk.quiet(150);
+  await desk.quiet();
 
-  // Removing a connection frees its slot at once: the next in the list takes it.
-  desk.send(slots(["d:phone", `b:${served.id}`, `b:${over.id}`, `b:${hook.id}`]));
-  const again = await desk.said("s");
-  assert.deepEqual(again.allowed, ["d:phone", `b:${served.id}`, `b:${over.id}`]);
-  assert.deepEqual(again.over, [`b:${hook.id}`]);
-  const now = call(hostId, over, toolCall());
-  const reached = await desk.said("b");
-  desk.send(`b${JSON.stringify({ rid: reached.rid, text: "No chats.", error: false })}`);
-  assert.equal((await (await now).json()).result.isError, false);
+  // The two that hold a place noticed nothing.
+  for (const one of [home, work]) {
+    for (const opened of one.open) await carries(one.desk, opened);
+    await served(one.hostId, one.desk, one.bots[9]);
+  }
 });
 
-test("a browser is served only as a device the account granted", async () => {
-  const { key, hostId } = computer();
-  const desk = await host(hostId, key, entitlement(hostId, { aid: account(), limit: 1 }));
-  desk.send(slots(["d:phone", "d:tablet"]));
-  assert.deepEqual((await desk.said("s")).allowed, ["d:phone"]);
+test("what is added to a computer costs no place, its own or another's", async () => {
+  const aid = account();
+  const [home, work, spare] = [computer(), computer(), computer()];
+  const one = await joins(home, aid, ["d:phone"]);
+  const two = await joins(work, aid, ["d:tablet"]);
+  assert.equal(two.claim.computers, 2);
+  const open = await phone(home.hostId, one.desk, "d:phone");
+  // Another phone, a bot and a pairing link: the same place, and all of it is served.
+  const list = ["d:phone", "d:second", "b:helper-0001", "p:waiting"];
+  const more = await lists(one.desk, list);
+  assert.deepEqual([more.here, more.computers, more.allowed], [true, 2, list]);
+  await phone(home.hostId, one.desk, "d:second");
+  await carries(one.desk, open);
+  // The other computer kept its own, though it claims after them.
+  assert.equal((await lists(two.desk, ["d:tablet"])).here, true);
+  // And one that is over stays over, however little it has.
+  const three = await joins(spare, aid, ["d:other"]);
+  assert.equal(three.claim.here, false);
+  assert.equal((await lists(one.desk, ["d:phone"])).here, true);
+});
 
-  // The granted device's socket is accepted and carries its sealed traffic.
-  const phone = await browser(hostId, desk);
-  desk.send(`a${phone.cid} d:phone`);
-  desk.send(`m${phone.cid} sealed`);
-  assert.equal(await phone.page.message(), "msealed");
-
-  // A device over the limit, one the computer never listed, and no name at all: each ends.
-  for (const named of [" d:tablet", " d:stranger", "", " b:not-a-socket", " nonsense"]) {
-    const { page, cid } = await browser(hostId, desk);
-    desk.send(`a${cid}${named}`);
-    await ended(page, "paused");
-    assert.equal(await desk.message(), `c${cid}`, named);
+test("a copy of Ghost from before computers were counted can go on pairing", async () => {
+  // It reads four things of the answer: plan, limit, used and over. It pairs and links nothing
+  // more once used has reached the limit, and shows whatever is in over as paused.
+  const list = Array.from({ length: 30 }, (_, at) => `d:phone-${at}`);
+  for (const [limit, computers] of [
+    [25, 1],
+    [2, 2],
+    [2, 1],
+    [1, 1],
+  ]) {
+    const aid = account();
+    for (let at = 1; at <= computers; at += 1) {
+      const { claim } = await joins(computer(), aid, list, { limit });
+      assert.equal(claim.limit, limit);
+      assert.ok(claim.used < claim.limit, `${claim.used} of ${limit}, computer ${at}`);
+      assert.deepEqual(claim.over, []);
+    }
   }
-  // The granted one was not disturbed.
-  desk.send(`m${phone.cid} still`);
-  assert.equal(await phone.page.message(), "mstill");
+  // Over the limit it hears that everything is in use, and that all it has is paused.
+  const aid = account();
+  await joins(computer(), aid, ["d:a"], { limit: 1 });
+  const { claim } = await joins(computer(), aid, ["d:b", "d:c"], { limit: 1 });
+  assert.equal(claim.used, 1);
+  assert.equal(claim.limit, 1);
+  assert.deepEqual(claim.over, ["d:b", "d:c"]);
+});
 
-  // When its slot goes, its socket ends: it is told, not left on a line nobody answers.
-  desk.send(slots(["d:tablet", "d:phone"]));
-  await ended(phone.page, "paused");
+test("a browser is served only as a device its computer lists", async () => {
+  const one = computer();
+  const { desk } = await joins(one, account(), ["d:phone", "d:tablet"]);
+  const kept = await phone(one.hostId, desk, "d:phone");
+  const removed = await phone(one.hostId, desk, "d:tablet");
+  // One the computer never listed, and no device's name at all: each ends.
+  for (const named of [" d:stranger", "", " b:not-a-socket", " nonsense"])
+    await turnedAway(one.hostId, desk, named);
+  await carries(desk, kept);
+  await carries(desk, removed);
+
+  // A device that was removed is told so: its socket ends, on a line nobody would answer.
+  desk.send(slots(["d:phone"]));
+  await ended(removed.page, "paused");
   // The computer hears which socket went, and how its list fared.
   const heard = [await desk.message(), await desk.message()].sort();
-  assert.equal(heard[0], `c${phone.cid}`);
-  assert.deepEqual(JSON.parse(heard[1].slice(1)).allowed, ["d:tablet"]);
+  assert.equal(heard[0], `c${removed.cid}`);
+  assert.deepEqual(JSON.parse(heard[1].slice(1)).allowed, ["d:phone"]);
+  await carries(desk, kept);
 });
 
-test("a pairing link holds a slot, which the device it becomes takes over", async () => {
-  const { key, hostId } = computer();
-  const desk = await host(hostId, key, entitlement(hostId, { aid: account(), limit: 3 }));
-  desk.send(slots(["d:phone", "p:link"]));
-  assert.deepEqual((await desk.said("s")).allowed, ["d:phone", "p:link"]);
-  const { page, cid } = await browser(hostId, desk);
-  desk.send(`a${cid} p:link`);
-  desk.send(`m${cid} paired`);
-  assert.equal(await page.message(), "mpaired");
+test("the socket a pairing link was opened on goes with the device it becomes", async () => {
+  const one = computer();
+  const { hostId } = one;
+  const { desk } = await joins(one, account(), ["d:phone", "p:link"]);
+  const pairing = await phone(hostId, desk, "p:link");
   // Paired: the computer lists the new device in the link's place and says which link it was,
   // so the socket the link was opened on is the device's from here on.
   desk.send(slots(["d:phone", "d:new"], undefined, { "p:link": "d:new" }));
   assert.deepEqual((await desk.said("s")).allowed, ["d:phone", "d:new"]);
-  desk.send(`m${cid} carries-on`);
-  assert.equal(await page.message(), "mcarries-on");
+  await carries(desk, pairing);
   await desk.quiet(100);
   // A list that drops a link without saying what it became ends the link's socket.
-  desk.send(slots(["d:phone", "d:new", "p:other"]));
-  await desk.said("s");
-  const other = await browser(hostId, desk);
-  desk.send(`a${other.cid} p:other`);
-  await desk.quiet(100);
+  await lists(desk, ["d:phone", "d:new", "p:other"]);
+  const other = await phone(hostId, desk, "p:other");
   desk.send(slots(["d:phone", "d:new"]));
   await ended(other.page, "paused");
   assert.equal(await desk.message(), `c${other.cid}`);
   await desk.said("s");
   // Only a pairing link can be said to have become a device: nothing else is carried over.
   desk.send(slots(["d:phone"], undefined, { "d:new": "d:phone" }));
-  await ended(page, "paused");
-  assert.equal(await desk.message(), `c${cid}`);
+  await ended(pairing.page, "paused");
+  assert.equal(await desk.message(), `c${pairing.cid}`);
   await desk.said("s");
-  // With no slot free there is no pairing: a third link is over, so its socket is not served.
-  desk.send(slots(["d:phone", "d:new", "d:third", "p:another"]));
-  assert.deepEqual((await desk.said("s")).over, ["p:another"]);
-  const late = await browser(hostId, desk);
-  desk.send(`a${late.cid} p:another`);
-  await ended(late.page, "paused");
 });
 
 test("one device is served two sockets and no more", async () => {
@@ -453,233 +588,488 @@ test("one device is served two sockets and no more", async () => {
   assert.equal(await third.page.message(), "mthree");
 });
 
-test("the limit is the account's, over every computer signed in to it", async () => {
+test("the last place goes to one of two computers that reach for it, and each account has its own", async () => {
   const aid = account();
-  const home = computer();
-  const work = computer();
-  const homeDesk = await host(home.hostId, home.key, entitlement(home.hostId, { aid }));
-  const workDesk = await host(work.hostId, work.key, entitlement(work.hostId, { aid }));
-  homeDesk.send(slots(["d:a", "d:b"]));
-  assert.equal((await homeDesk.said("s")).used, 2);
-  // The second computer takes what is left, and is told who holds the rest.
-  workDesk.send(slots(["d:c", "d:d", "d:e"]));
-  const second = await workDesk.said("s");
-  assert.deepEqual(second.allowed, ["d:c"]);
-  assert.deepEqual(second.over, ["d:d", "d:e"]);
-  assert.equal(second.used, 3);
-  assert.equal(second.others.length, 1);
-  assert.equal(second.others[0].rid, tagOf(home.hostId));
-  assert.equal(second.others[0].used, 2);
-  // The first drops one: the slot is free for the other, which claims it with its next list.
-  homeDesk.send(slots(["d:a"]));
-  assert.equal((await homeDesk.said("s")).used, 2);
-  workDesk.send(slots(["d:c", "d:d", "d:e"]));
-  assert.deepEqual((await workDesk.said("s")).allowed, ["d:c", "d:d"]);
-
-  // Two computers reaching for the last slot at the same moment: one gets it.
-  const racing = account();
-  const one = computer();
-  const two = computer();
-  const oneDesk = await host(one.hostId, one.key, entitlement(one.hostId, { aid: racing }));
-  const twoDesk = await host(two.hostId, two.key, entitlement(two.hostId, { aid: racing }));
-  oneDesk.send(slots(["d:1", "d:2", "d:3"]));
-  twoDesk.send(slots(["d:4", "d:5", "d:6"]));
-  const [a, b] = await Promise.all([oneDesk.said("s"), twoDesk.said("s")]);
-  assert.equal(a.allowed.length + b.allowed.length, 3);
-
-  // Another account is its own count.
-  const elsewhere = computer();
-  const elseDesk = await host(
-    elsewhere.hostId,
-    elsewhere.key,
-    entitlement(elsewhere.hostId, { aid: account() }),
+  const [one, two] = [computer(), computer()];
+  const desks = await Promise.all(
+    [one, two].map(({ hostId, key }) => host(hostId, key, entitlement(hostId, { aid, limit: 1 }))),
   );
-  elseDesk.send(slots(["d:x", "d:y", "d:z"]));
-  assert.equal((await elseDesk.said("s")).allowed.length, 3);
+  for (const desk of desks) desk.send(slots(["d:a"]));
+  const claims = await Promise.all(desks.map((desk) => desk.said("s")));
+  assert.deepEqual(claims.map((claim) => claim.here).sort(), [false, true]);
+  // Another account has places of its own.
+  const elsewhere = await joins(computer(), account(), ["d:x"], { limit: 1 });
+  assert.equal(elsewhere.claim.here, true);
+  assert.equal(elsewhere.claim.computers, 1);
+  assert.deepEqual(elsewhere.claim.others, []);
 });
 
-test("a reinstalled Ghost can free what its old self still holds", async () => {
+test("a computer that is off keeps its place, and gives it back at once when it signs out", async () => {
   const aid = account();
-  const old = computer();
-  const oldDesk = await host(old.hostId, old.key, entitlement(old.hostId, { aid }));
-  oldDesk.send(slots(["d:a", "d:b", "d:c"]));
-  assert.equal((await oldDesk.said("s")).used, 3);
-  oldDesk.close();
-  await oldDesk.closing();
-  // The same computer after a reinstall: a new key, so a new id, and nothing left to claim.
-  const fresh = computer();
-  const desk = await host(fresh.hostId, fresh.key, entitlement(fresh.hostId, { aid }));
-  desk.send(slots(["d:new"]));
-  const stuck = await desk.said("s");
-  assert.deepEqual(stuck.over, ["d:new"]);
-  assert.equal(stuck.others[0].rid, tagOf(old.hostId));
-  // "Free them": the old computer's slots go, and this one's list fits.
+  const [home, work] = [computer(), computer()];
+  const bot = link();
+  const limit = { limit: 1 };
+  const first = await joins(home, aid, ["d:phone", `b:${bot.id}`], limit, required);
+  assert.equal(first.claim.here, true);
+  first.desk.send(links(bot));
+  // Off for the night: its place is still its own.
+  first.desk.close();
+  await first.desk.closing();
+  const second = await joins(work, aid, ["d:tablet"], limit, required);
+  assert.equal(second.claim.here, false);
+  const back = await joins(home, aid, ["d:phone", `b:${bot.id}`], limit, required);
+  assert.equal(back.claim.here, true);
+  const open = await phone(home.hostId, back.desk, "d:phone", required);
+  await served(home.hostId, back.desk, bot, required);
+
+  // Signed out there. Its phone and its bot are told, and the place is free.
+  back.desk.send(`s{"leave":"signed_out"}`);
+  await ended(open.page, "signed_out");
+  assert.equal(await back.desk.message(), `c${open.cid}`);
+  assert.deepEqual(await back.desk.said("s"), { error: "no_entitlement" });
+  assert.match(
+    await told(home.hostId, bot, required),
+    /this computer's Ghost account is signed out/,
+  );
+  await turnedAway(home.hostId, back.desk, " d:phone", "signed_out", required);
+  // The one that waited gets it by itself, with the entitlement it asks for twice an hour.
+  second.desk.send(`e${entitlement(work.hostId, { aid, limit: 1, exp: now() + 3700 })}`);
+  const taken = await second.desk.said("s");
+  assert.deepEqual([taken.here, taken.computers, taken.allowed], [true, 1, ["d:tablet"]]);
+  // Signed in again there, it is the one that waits.
+  back.desk.send(`e${entitlement(home.hostId, { aid, limit: 1 })}`);
+  assert.equal((await back.desk.said("s")).here, false);
+});
+
+test("one whose remote access is turned off gives its place back, and is away to its phones and bots", async () => {
+  const aid = account();
+  const [home, work] = [computer(), computer()];
+  const bot = link();
+  const limit = { limit: 1 };
+  const list = ["d:phone", `b:${bot.id}`];
+  const plan = entitlement(home.hostId, { aid, ...limit });
+  const desk = await host(home.hostId, home.key, plan, required);
+  assert.equal((await lists(desk, list)).here, true);
+  desk.send(links(bot));
+  const open = await phone(home.hostId, desk, "d:phone", required);
+  const other = await joins(work, aid, ["d:tablet"], limit, required);
+  assert.equal(other.claim.here, false);
+
+  // The relay ends its socket: a copy that gave its place back and stayed is not served.
+  desk.send('s{"leave":"off"}');
+  assert.equal(await desk.closing(), 1000);
+  // Its phone is told the computer is away, as when it sleeps, and nothing of a plan.
+  assert.equal(await open.page.message(), "h0");
+  await open.page.quiet();
+  assert.match(await told(home.hostId, bot, required), /remote access is off/);
+  assert.equal((await lists(other.desk, ["d:tablet"])).here, true);
+
+  // Back with the entitlement it had, it is not served on the strength of the place it gave back,
+  // even if it never sends its list.
+  const back = await host(home.hostId, home.key, plan, required);
+  assert.match(await told(home.hostId, bot, required), /this link is paused/);
+  await ended(open.page, "paused");
+  other.desk.send('s{"leave":"off"}');
+  await other.desk.closing();
+  assert.equal((await lists(back, list)).here, true);
+  back.send(links(bot));
+  await served(home.hostId, back, bot, required);
+});
+
+test("where no account is required, one that signs out is served as before", async () => {
+  const one = computer();
+  const bot = link();
+  const { desk } = await joins(one, account(), ["d:phone", `b:${bot.id}`]);
+  desk.send(links(bot));
+  const open = await phone(one.hostId, desk, "d:phone");
+  desk.send(`s{"leave":"signed_out"}`);
+  assert.deepEqual(await desk.said("s"), { error: "no_entitlement" });
+  await carries(desk, open);
+  await served(one.hostId, desk, bot);
+});
+
+test("a computer with nothing to serve gives way to one that has something", async () => {
+  const aid = account();
+  const [idle, busy, late] = [computer(), computer(), computer()];
+  const limit = { limit: 1 };
+  // Signed in, with nothing paired yet: it counts, and it may pair.
+  const first = await joins(idle, aid, [], limit);
+  assert.deepEqual([first.claim.here, first.claim.computers], [true, 1]);
+  // A second one with nothing to serve has no claim to that place.
+  const waiting = await joins(late, aid, [], limit);
+  assert.equal(waiting.claim.here, false);
+  // One with a phone has.
+  const second = await joins(busy, aid, ["d:phone"], limit);
+  assert.deepEqual([second.claim.here, second.claim.computers], [true, 1]);
+  assert.equal((await lists(first.desk, [])).here, false);
+  // Nothing paired is no reason to lose a place nobody else needs.
+  second.desk.send(`s{"leave":"signed_out"}`);
+  await second.desk.said("s");
+  assert.equal((await lists(first.desk, [])).here, true);
+});
+
+test("a computer taken off the account gives its place back, and stops being served", async () => {
+  const aid = account();
+  const [old, fresh] = [computer(), computer()];
+  const limit = { limit: 1 };
+  const bot = link();
+  const before = await joins(old, aid, ["d:phone", `b:${bot.id}`], limit);
+  before.desk.send(links(bot));
+  // The same computer after a reinstall has a new key, so a new id: its old self is in the way.
+  const { desk, claim } = await joins(fresh, aid, ["d:new"], limit);
+  assert.deepEqual(claim.over, ["d:new"]);
+  assert.equal(claim.others[0].rid, tagOf(old.hostId));
   desk.send(slots(["d:new"], [tagOf(old.hostId)]));
   const freed = await desk.said("s");
-  assert.deepEqual(freed.allowed, ["d:new"]);
-  assert.deepEqual(freed.others, []);
-  // Only a computer of the same account can free them: another account's tag names nothing.
-  const outsider = computer();
-  const outDesk = await host(
-    outsider.hostId,
-    outsider.key,
-    entitlement(outsider.hostId, { aid: account() }),
-  );
-  outDesk.send(slots(["d:x"], [tagOf(fresh.hostId)]));
-  await outDesk.said("s");
-  desk.send(slots(["d:new"]));
-  assert.deepEqual((await desk.said("s")).allowed, ["d:new"]);
+  assert.deepEqual([freed.here, freed.allowed, freed.others], [true, ["d:new"], []]);
+  // The old self may still run somewhere. Its next entitlement finds its place gone, though the
+  // copy never sends its list again.
+  const open = await phone(old.hostId, before.desk, "d:phone");
+  before.desk.send(`e${entitlement(old.hostId, { aid, limit: 1, exp: now() + 3700 })}`);
+  await ended(open.page, "paused");
+  assert.equal((await before.desk.said("s")).here, false);
+  assert.match(await told(old.hostId, bot), /this link is paused/);
+
+  // Only a computer of the same account can do that: another account's tag names nothing.
+  const outsider = await joins(computer(), account(), ["d:x"], limit);
+  outsider.desk.send(slots(["d:x"], [tagOf(fresh.hostId)]));
+  await outsider.desk.said("s");
+  assert.equal((await lists(desk, ["d:new"])).here, true);
 });
 
-test("a change of plan reaches the connections at once, and an old entitlement cannot undo it", async () => {
-  const { key, hostId } = computer();
+test("a change of plan reaches every computer, and an old entitlement cannot undo it", async () => {
   const aid = account();
-  const plus = entitlement(hostId, { aid, plan: "plus", limit: 25, ver: 1 });
-  const desk = await host(hostId, key, plus);
-  desk.send(slots(["d:a", "d:b", "d:c", "d:d", "d:e"]));
-  assert.equal((await desk.said("s")).allowed.length, 5);
-  const kept = await browser(hostId, desk);
-  desk.send(`a${kept.cid} d:a`);
-  const extra = await browser(hostId, desk);
-  desk.send(`a${extra.cid} d:e`);
-  await desk.quiet(100);
+  const plus = { plan: "plus", limit: 25, ver: 1 };
+  const free = { plan: "free", limit: 2, ver: 2 };
+  const all = [computer(), computer(), computer()];
+  for (const one of all) {
+    const { desk, claim } = await joins(one, aid, ["d:phone"], plus);
+    assert.equal(claim.here, true);
+    one.desk = desk;
+    one.open = await phone(one.hostId, desk, "d:phone");
+    // A moment apart, so which has held its place longest is not in doubt.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const [first, second, third] = all;
+  /** The website's next entitlement for a computer, on its open socket. */
+  const shows = (one, claims) => one.desk.send(`e${entitlement(one.hostId, { aid, ...claims })}`);
 
-  // The subscription ended: the website's next entitlement says 3. The relay claims the list it
-  // already has by itself, so a copy that never sends its list again keeps nothing extra.
-  desk.send(`e${entitlement(hostId, { aid, plan: "free", limit: 3, ver: 2 })}`);
-  await ended(extra.page, "paused");
-  const heard = [await desk.message(), await desk.message()].sort();
-  assert.equal(heard[0], `c${extra.cid}`);
-  const down = JSON.parse(heard[1].slice(1));
-  assert.equal(down.plan, "free");
-  assert.equal(down.limit, 3);
-  assert.deepEqual(down.allowed, ["d:a", "d:b", "d:c"]);
-  assert.deepEqual(down.over, ["d:d", "d:e"]);
-  desk.send(`m${kept.cid} still`);
-  assert.equal(await kept.page.message(), "mstill");
+  // The subscription ended: the next entitlement says 2. The one that came last has no place any
+  // more. The relay claims by itself, so a copy that never sends its list again is no exception.
+  shows(third, free);
+  await ended(third.open.page, "paused");
+  assert.equal(await third.desk.message(), `c${third.open.cid}`);
+  const down = await third.desk.said("s");
+  assert.deepEqual([down.plan, down.limit, down.here], ["free", 2, false]);
+  assert.deepEqual(down.over, ["d:phone"]);
+  for (const one of [first, second]) {
+    shows(one, free);
+    assert.equal((await one.desk.said("s")).here, true);
+    await carries(one.desk, one.open);
+  }
 
   // Showing the old entitlement again, which is still within its hour, changes nothing: the
   // account has seen a newer one.
-  desk.send(`e${plus}`);
-  const replayed = await desk.said("s");
-  assert.equal(replayed.stale, true);
-  assert.equal(replayed.limit, 3);
-  assert.deepEqual(replayed.allowed, ["d:a", "d:b", "d:c"]);
+  shows(third, plus);
+  const replayed = await third.desk.said("s");
+  assert.deepEqual([replayed.stale, replayed.limit, replayed.here], [true, 2, false]);
   // And on a new socket.
-  desk.close();
-  await desk.closing();
-  const back = await host(hostId, key, plus);
-  back.send(slots(["d:a", "d:b", "d:c", "d:d", "d:e"]));
-  const still = await back.said("s");
-  assert.equal(still.stale, true);
-  assert.deepEqual(still.over, ["d:d", "d:e"]);
+  third.desk.close();
+  await third.desk.closing();
+  const back = await joins(third, aid, ["d:phone"], plus);
+  assert.deepEqual([back.claim.stale, back.claim.here], [true, false]);
+  // A bot is told what the account has room for now, not what the old entitlement says.
+  const bot = link();
+  back.desk.send(links(bot));
+  await back.desk.quiet(100);
+  assert.match(await told(third.hostId, bot), /has room for 2 computers at once/);
   // Upgrading again is a newer entitlement, and everything resumes.
-  back.send(`e${entitlement(hostId, { aid, plan: "plus", limit: 25, ver: 3 })}`);
-  assert.equal((await back.said("s")).allowed.length, 5);
+  back.desk.send(`e${entitlement(third.hostId, { aid, ...plus, ver: 3 })}`);
+  assert.equal((await back.desk.said("s")).here, true);
+  await phone(third.hostId, back.desk, "d:phone");
 });
 
-test("signing in to another account moves the computer's connections to it", async () => {
-  const { key, hostId } = computer();
-  const first = account();
-  const second = account();
-  const desk = await host(hostId, key, entitlement(hostId, { aid: first }));
-  desk.send(slots(["d:a", "d:b", "d:c"]));
-  assert.equal((await desk.said("s")).used, 3);
-  // The other account starts from nothing granted, until the computer sends its list.
-  desk.send(`e${entitlement(hostId, { aid: second, limit: 2 })}`);
-  await desk.quiet(100);
-  const page = await browser(hostId, desk);
-  desk.send(`a${page.cid} d:a`);
-  await ended(page.page, "paused");
-  assert.equal(await desk.message(), `c${page.cid}`);
-  desk.send(slots(["d:a", "d:b", "d:c"]));
+test("signing in to another account moves the computer to it, with all it has", async () => {
+  const [first, second] = [account(), account()];
+  const one = computer();
+  const bot = link();
+  const list = ["d:phone", `b:${bot.id}`];
+  const { desk } = await joins(one, first, list, { limit: 1 });
+  desk.send(links(bot));
+  const open = await phone(one.hostId, desk, "d:phone");
+  // It has a place in the other account at once, and its phone never noticed.
+  desk.send(`e${entitlement(one.hostId, { aid: second, limit: 1 })}`);
   const moved = await desk.said("s");
-  assert.deepEqual(moved.allowed, ["d:a", "d:b"]);
-  // What it held in the first account is free there for that account's other computers.
-  const other = computer();
-  const otherDesk = await host(other.hostId, other.key, entitlement(other.hostId, { aid: first }));
-  otherDesk.send(slots(["d:x", "d:y", "d:z"]));
-  assert.equal((await otherDesk.said("s")).allowed.length, 3);
+  assert.deepEqual([moved.here, moved.computers, moved.allowed], [true, 1, list]);
+  await carries(desk, open);
+  await served(one.hostId, desk, bot);
+  // The place it held in the first account is free for that account's other computers.
+  const next = await joins(computer(), first, ["d:x"], { limit: 1 });
+  assert.equal(next.claim.here, true);
+  // An account with no place left takes it in, and it waits there like any other.
+  desk.send(`e${entitlement(one.hostId, { aid: first, limit: 1 })}`);
+  await ended(open.page, "paused");
+  assert.equal((await desk.said("s")).here, false);
 });
 
 test("once an account is required, a computer whose entitlement lapsed has its links paused", async () => {
-  // No grace here, so an entitlement that ends in a moment has lapsed after it.
+  // No grace here, so an entitlement has lapsed the moment it ends.
   const strict = await relayWith({ ENFORCE_FROM: "2020-01-01", PLAN_GRACE_MS: "0" });
   try {
-    const { key, hostId } = computer();
-    const desk = await host(
-      hostId,
-      key,
-      entitlement(hostId, { aid: account(), exp: now() + 1 }),
-      strict,
-    );
+    const one = computer();
+    const { hostId } = one;
     const bot = link();
+    const list = [`b:${bot.id}`, "d:phone"];
+    const ends = now() + 4;
+    const { desk, claim } = await joins(one, account(), list, { exp: ends }, strict);
     desk.send(links(bot));
-    desk.send(slots([`b:${bot.id}`, "d:phone"]));
-    assert.equal((await desk.said("s")).allowed.length, 2);
-    await new Promise((resolve) => setTimeout(resolve, 2100));
+    assert.equal(claim.allowed.length, 2);
+    // Asked something meanwhile: a connection left idle for seconds is closed, and the next request
+    // on it would fail.
+    while (Date.now() <= ends * 1000 + 100) {
+      await strict.dispatchFetch(`${BASE}/health`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     // The computer stopped asking the website for a new one: nothing of its is served.
-    const paused = await (await call(hostId, bot, toolCall(), strict)).json();
-    assert.equal(paused.result.isError, true);
-    assert.match(paused.result.content[0].text, /Ghost account is signed out/);
-    const { page, cid } = await browser(hostId, desk, strict);
-    desk.send(`a${cid} d:phone`);
-    await ended(page, "signed_out");
-    assert.equal(await desk.message(), `c${cid}`);
+    assert.match(await told(hostId, bot, strict), /Ghost account is signed out/);
+    await turnedAway(hostId, desk, " d:phone", "signed_out", strict);
     // A new entitlement, and it is all back.
     desk.send(`e${entitlement(hostId, { aid: account() })}`);
-    desk.send(slots([`b:${bot.id}`, "d:phone"]));
     assert.equal((await desk.said("s")).allowed.length, 2);
-    const answered = call(hostId, bot, toolCall(), strict);
-    const asked = await desk.said("b");
-    desk.send(`b${JSON.stringify({ rid: asked.rid, text: "No chats.", error: false })}`);
-    assert.equal((await (await answered).json()).result.isError, false);
+    await served(hostId, desk, bot, strict);
   } finally {
     await strict.dispose();
   }
 });
 
-test("a room that starts again, as after it slept, still knows what it is granted", async () => {
+/** Runs `work` with relays that keep their storage in one folder: `again(entry)` starts one. */
+async function kept(work) {
   const folder = await mkdtemp(join(tmpdir(), "ghost-relay-plan-"));
-  const { key, hostId } = computer();
-  const aid = account();
-  const served = link();
-  const over = link();
-  const run = async (work) => {
-    const relay = await relayWith({}, { resourcePersistencePath: folder });
+  const again = async (entry, part) => {
+    const relay = await relayWith({}, { resourcePersistencePath: folder }, entry);
     try {
-      await work(relay);
+      return await part(relay);
     } finally {
       await relay.dispose();
     }
   };
   try {
-    await run(async (relay) => {
-      const desk = await host(hostId, key, entitlement(hostId, { aid, limit: 1 }), relay);
-      desk.send(links(served, over));
-      desk.send(slots([`b:${served.id}`, `b:${over.id}`]));
-      assert.deepEqual((await desk.said("s")).over, [`b:${over.id}`]);
-      desk.close();
-      await desk.closing();
-    });
-    await run(async (relay) => {
-      // The computer is away. What the room and the account stored still decides.
-      const paused = await (await call(hostId, over, toolCall(), relay)).json();
-      assert.match(paused.result.content[0].text, /this link is paused/);
-      const away = await (await call(hostId, served, toolCall(), relay)).json();
-      assert.match(away.result.content[0].text, /the computer is not reachable/);
-      // And the account still counts the slot, for a second computer of it.
-      const other = computer();
-      const desk = await host(
-        other.hostId,
-        other.key,
-        entitlement(other.hostId, { aid, limit: 1 }),
-        relay,
-      );
-      desk.send(slots(["d:a"]));
-      assert.deepEqual((await desk.said("s")).over, ["d:a"]);
-    });
+    await work(again);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+}
+
+test("a room that starts again, as after it slept, still knows whether it holds a place", async () => {
+  const aid = account();
+  const [home, work] = [computer(), computer()];
+  const [mine, theirs] = [link(), link()];
+  await kept(async (again) => {
+    await again(undefined, async (relay) => {
+      const limit = { limit: 1 };
+      const one = await joins(home, aid, [`b:${mine.id}`], limit, relay);
+      const two = await joins(work, aid, [`b:${theirs.id}`], limit, relay);
+      assert.deepEqual([one.claim.here, two.claim.here], [true, false]);
+      one.desk.send(links(mine));
+      two.desk.send(links(theirs));
+      for (const { desk } of [one, two]) {
+        desk.close();
+        await desk.closing();
+      }
+    });
+    await again(undefined, async (relay) => {
+      // Both computers are away. What the rooms and the account stored still decides.
+      assert.match(await told(work.hostId, theirs, relay), /this link is paused/);
+      assert.match(await told(home.hostId, mine, relay), /the computer is not reachable/);
+      const other = await joins(computer(), aid, ["d:a"], { limit: 1 }, relay);
+      assert.equal(other.claim.here, false);
+      assert.equal(other.claim.others[0].rid, tagOf(home.hostId));
+    });
+  });
+});
+
+test("a computer that is gone keeps its place for thirty days, and those that are here come first", async () => {
+  const relay = await relayWith({}, {}, HANDS);
+  const DAY = 24 * 60 * 60 * 1000;
+  /** One account, asked at times of the test's choosing. */
+  const places = (limit) => {
+    const name = account();
+    let ver = 1;
+    return {
+      changes(to) {
+        limit = to;
+        ver += 1;
+      },
+      async claims(rid, at, list = ["d:phone"]) {
+        const response = await relay.dispatchFetch(`${ORIGIN}/test/ACCOUNTS/${name}/claim`, {
+          method: "POST",
+          body: JSON.stringify({ rid, slots: list, limit, ver, now: at }),
+        });
+        return response.json();
+      },
+    };
+  };
+  try {
+    const one = places(1);
+    assert.equal((await one.claims("old", 0)).here, true);
+    // However often another computer asks, and right up to the thirtieth day.
+    for (const at of [DAY, 29 * DAY, 30 * DAY]) {
+      const asked = await one.claims("new", at);
+      assert.deepEqual([asked.here, asked.computers], [false, 1], `day ${at / DAY}`);
+      assert.deepEqual(asked.others, [{ rid: "old", at: 0 }]);
+    }
+    assert.equal((await one.claims("new", 30 * DAY + 1)).here, true);
+    // Being here once starts the thirty days again.
+    const two = places(1);
+    await two.claims("old", 0);
+    await two.claims("old", 20 * DAY);
+    assert.equal((await two.claims("new", 49 * DAY)).here, false);
+    assert.equal((await two.claims("new", 51 * DAY)).here, true);
+
+    // The limit falls below the places held. One that is away gives way to those that are here,
+    // though it has held its place longest; between those, whoever has held it longest keeps it.
+    const three = places(25);
+    const HOUR = DAY / 24;
+    await three.claims("away", 0);
+    for (const [at, rid] of ["first", "second", "third"].entries())
+      await three.claims(rid, 5 * HOUR + at);
+    three.changes(2);
+    const later = 5 * HOUR + 10;
+    assert.equal((await three.claims("third", later)).here, false);
+    assert.equal((await three.claims("second", later)).here, true);
+    assert.equal((await three.claims("first", later)).here, true);
+    assert.equal((await three.claims("away", later)).here, false);
+  } finally {
+    await relay.dispose();
+  }
+});
+
+test("a room that forgets its links after thirty days gives its computer's place back", async () => {
+  const relay = await relayWith({}, {}, HANDS);
+  try {
+    const aid = account();
+    const [gone, next] = [computer(), computer()];
+    const limit = { limit: 1 };
+    const { desk } = await joins(gone, aid, ["d:phone"], limit, relay);
+    const waiting = await joins(next, aid, ["d:tablet"], limit, relay);
+    assert.equal(waiting.claim.here, false);
+    const forgets = () =>
+      relay.dispatchFetch(`${ORIGIN}/test/ROOMS/${gone.hostId}/forget`, {
+        method: "POST",
+        body: "null",
+      });
+    // Not while the computer is there.
+    await forgets();
+    assert.equal((await lists(waiting.desk, ["d:tablet"])).here, false);
+    desk.close();
+    await desk.closing();
+    await forgets();
+    assert.equal((await lists(waiting.desk, ["d:tablet"])).here, true);
+  } finally {
+    await relay.dispose();
+  }
+});
+
+test("what was granted before computers were counted is served, and counts as one computer", async () => {
+  const relay = await relayWith({}, {}, HANDS);
+  const put = (binding, name, values) =>
+    relay.dispatchFetch(`${ORIGIN}/test/${binding}/${name}/put`, {
+      method: "POST",
+      body: JSON.stringify(values),
+    });
+  try {
+    const aid = account();
+    const [old, second, third] = [computer(), computer(), computer()];
+    const [granted, over] = [link(), link()];
+    // As the relay wrote them: three things of one computer, two of them granted.
+    await put("ACCOUNTS", aid, {
+      rooms: { [tagOf(old.hostId)]: { slots: ["d:phone", `b:${granted.id}`], at: Date.now() } },
+      plan: { ver: 1, limit: 2 },
+    });
+    const shown = {
+      aid,
+      rid: tagOf(old.hostId),
+      plan: "free",
+      limit: 2,
+      ver: 1,
+      exp: now() + 3600,
+    };
+    await put("ROOMS", old.hostId, {
+      host: true,
+      id: old.hostId,
+      bots: { [granted.id]: hash(granted.token), [over.id]: hash(over.token) },
+      plan: {
+        entitlement: shown,
+        allowed: ["d:phone", `b:${granted.id}`],
+        listed: ["d:phone", `b:${granted.id}`, `b:${over.id}`],
+      },
+    });
+    // Its computer connects and has said nothing yet: what it lists is served, all of it.
+    const desk = await host(old.hostId, old.key, entitlement(old.hostId, shown), relay);
+    await served(old.hostId, desk, granted, relay);
+    await served(old.hostId, desk, over, relay);
+    // It is one computer of two, so a second one fits and a third does not.
+    const two = await joins(second, aid, ["d:a"], {}, relay);
+    assert.deepEqual([two.claim.here, two.claim.computers], [true, 2]);
+    assert.equal((await joins(third, aid, ["d:b"], {}, relay)).claim.here, false);
+    assert.equal((await lists(desk, ["d:phone"])).here, true);
+  } finally {
+    await relay.dispose();
+  }
+});
+
+test("an account that fails once is asked again", async () => {
+  const relay = await relayWith({}, {}, SECOND_TRY);
+  try {
+    const one = computer();
+    const { desk, claim } = await joins(one, account(), ["d:phone"], {}, relay);
+    assert.deepEqual([claim.here, claim.computers], [true, 1]);
+    await phone(one.hostId, desk, "d:phone", relay);
+  } finally {
+    await relay.dispose();
+  }
+});
+
+test("while the account does not answer, a computer keeps the place it held and a new one waits", async () => {
+  const aid = account();
+  const [home, fresh] = [computer(), computer()];
+  const [mine, theirs] = [link(), link()];
+  await kept(async (again) => {
+    await again(undefined, async (relay) => {
+      const { desk, claim } = await joins(home, aid, ["d:phone"], {}, relay);
+      assert.equal(claim.here, true);
+      desk.close();
+      await desk.closing();
+    });
+    await again(NO_ANSWER, async (relay) => {
+      // It goes on as it was, with the bot linked since: nobody is cut off by our own fault.
+      const list = ["d:phone", `b:${mine.id}`];
+      const one = await joins(home, aid, list, {}, relay);
+      assert.deepEqual([one.claim.here, one.claim.allowed], [true, list]);
+      // How many computers there are is not known, and is not made up.
+      assert.equal(one.claim.computers, undefined);
+      assert.ok(one.claim.used < one.claim.limit);
+      one.desk.send(links(mine));
+      await phone(home.hostId, one.desk, "d:phone", relay);
+      await served(home.hostId, one.desk, mine, relay);
+      // One that never held a place cannot be given one. It is told that nothing could be checked,
+      // not that the plan is full.
+      const two = await joins(fresh, aid, [`b:${theirs.id}`], {}, relay);
+      assert.deepEqual([two.claim.here, two.claim.computers], [false, undefined]);
+      two.desk.send(links(theirs));
+      await two.desk.quiet(100);
+      assert.match(await told(fresh.hostId, theirs, relay), /could not check this computer's plan/);
+      await turnedAway(fresh.hostId, two.desk, " d:phone", "paused", relay);
+      for (const { desk } of [one, two]) {
+        desk.close();
+        await desk.closing();
+      }
+    });
+    // The account answers again: the new one has its place with its next entitlement.
+    await again(undefined, async (relay) => {
+      const plan = entitlement(fresh.hostId, { aid, exp: now() + 3700 });
+      const desk = await host(fresh.hostId, fresh.key, plan, relay);
+      await served(fresh.hostId, desk, theirs, relay);
+    });
+  });
 });

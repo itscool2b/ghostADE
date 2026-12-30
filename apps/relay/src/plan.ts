@@ -1,24 +1,29 @@
 /**
- * Plans: how many connections through this relay a Ghost account may hold at once.
+ * Plans: how many computers of a Ghost account this relay serves at once.
  *
- * A connection is a paired browser or iPhone, a bot link or an automation's address. Each is a
- * "slot", named by the computer that holds it: `d:<device id>`, `b:<link id>`, and `p:<pairing
- * id>` for a pairing link still waiting to be opened. An account has a limit (3 without a
- * subscription), counted over every computer signed in to it. Removing a connection frees its
- * slot at once.
+ * **A connection is a computer.** What is paired with it or linked to it (browsers, iPhones, bots,
+ * automations) never counts: it is served while its computer is, however much of it there is. An
+ * account has a limit, and that many places. A computer that shows its entitlement takes one and
+ * keeps it until it gives it back: it signs out, its remote access is turned off, another computer
+ * of the account takes it off the account, or it has not been here for thirty days (`PLACE_MS`).
+ * A newcomer never takes a place that is in use, and nothing a computer adds costs it its own.
+ *
+ * What a computer has is still listed, each thing by a name of its own (a "slot"): `d:<device
+ * id>`, `b:<link id>`, and `p:<pairing id>` for a pairing link still waiting to be opened. The
+ * list says what exists, so the socket of a device that was removed ends. It is no count.
  *
  * Who decides what:
  * - The website's Worker says what an account's limit is, in an **entitlement**: a short token it
  *   signs (Ed25519) for one account and one computer, good for an hour. This relay holds only the
  *   public keys, so it needs nothing from the website to check one, and cannot make one.
- * - The `Account` object here, one per account, says which slots are granted. A computer sends
- *   its whole list in the order it wants them kept; what does not fit is "over" and is paused.
+ * - The `Account` object here, one per account, says which of its computers hold a place. One that
+ *   holds none is paused with everything it lists.
  * - The computer is never trusted to count. The app is open source: a limit kept only there is a
  *   limit anyone can patch out. What a patched copy can still do is hand one device's key to
  *   several phones; the relay then serves two sockets for that slot and no more.
  *
- * All of it is off until the owner sets `PLAN_KEYS`. With keys set, a computer that sends an
- * entitlement is counted, and one that sends none is served as before until `ENFORCE_FROM`.
+ * All of it is off until `PLAN_KEYS` is set. With keys set, a computer that sends an entitlement
+ * is counted, and one that sends none is served as before until `ENFORCE_FROM`.
  */
 import { DurableObject } from "cloudflare:workers";
 
@@ -37,7 +42,7 @@ export interface PlanEnv {
   readonly PLAN_GRACE_MS?: string;
 }
 
-/** What the website signed: this account may hold `limit` connections, on this computer too. */
+/** What the website signed: this account may have `limit` computers here at once, this one too. */
 export interface Entitlement {
   /** The account, by an id that says nothing about its owner. */
   readonly aid: string;
@@ -61,6 +66,20 @@ export interface Entitlement {
  * so the grace is the same for both: three days.
  */
 export const GRACE_MS = 72 * 60 * 60 * 1000;
+/**
+ * How long a computer that is away keeps its place. Thirty days, the time after which its room
+ * forgets its links too (`IDLE_ROOM_MS` in index.ts): a place is never given to another computer
+ * while the one that held it could come back to phones and bots that still know it. A holiday or a
+ * repair fits in it, and nobody has to wait for it: signing out there, or taking the computer off
+ * the account from any other one, gives its place back at once.
+ */
+export const PLACE_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * A computer that is here claims with every new entitlement, twice an hour. One that has not for
+ * this long is away, which matters only when an account's limit falls below the places it holds:
+ * the computers that are here keep theirs first.
+ */
+const AWAY_MS = 2 * 60 * 60 * 1000;
 /** Sockets one device's slot is served at once: two tabs, or a page reloading over its old self. */
 export const SOCKETS_PER_SLOT = 2;
 /** The most slots one computer may list: every device and link of several profiles. */
@@ -102,7 +121,7 @@ function keys(env: PlanEnv): Map<string, Uint8Array> {
   return found;
 }
 
-/** Whether this relay counts connections at all: only once it has a key to check with. */
+/** Whether this relay counts computers at all: only once it has a key to check with. */
 export function plansOn(env: PlanEnv): boolean {
   return !!env.ACCOUNTS && !!env.PLAN_ENV && keys(env).size > 0;
 }
@@ -195,80 +214,137 @@ export function slotsOf(value: unknown): string[] {
   return [...seen];
 }
 
-/** What a claim answers: the account's limit and how the computer's list fared against it. */
+/** What a claim answers: the account's limit, and whether this computer holds one of its places. */
 export interface Claim {
   readonly limit: number;
-  /** Slots granted over the whole account, this computer's included. */
-  readonly used: number;
-  /** This computer's slots that are served, in the order it listed them. */
-  readonly allowed: string[];
-  /** This computer's slots over the limit: kept by the computer, paused here. */
-  readonly over: string[];
-  /** Other computers of the account that hold slots: how many each, and when it last claimed. */
-  readonly others: { readonly rid: string; readonly used: number; readonly at: number }[];
+  /** This computer holds a place: everything it lists is served. */
+  readonly here: boolean;
+  /**
+   * How many of the account's computers hold a place, this one with them when it does. Left out
+   * when the account could not be asked.
+   */
+  readonly computers?: number;
+  /** This computer's list while it holds a place, in the order it came. */
+  readonly allowed: readonly string[];
+  /** The same list while it holds none: kept by the computer, paused here. */
+  readonly over: readonly string[];
+  /** The account's other computers that hold a place, and when each last claimed. */
+  readonly others: readonly { readonly rid: string; readonly at: number }[];
   /** The entitlement was from before a change of plan: the account's newer limit was used. */
   readonly stale: boolean;
 }
 
-interface Held {
-  readonly slots: string[];
+/**
+ * What a copy of Ghost from before computers were counted reads as "`used` of `limit` connections":
+ * it lets nothing new be paired or linked once the two are the same. So it hears one less than the
+ * limit at most while its computer is served, and the limit while it is not.
+ */
+export function used(claim: Claim): number {
+  return claim.here ? Math.min(claim.computers ?? 1, Math.max(0, claim.limit - 1)) : claim.limit;
+}
+
+/** A computer's place in its account, as it is stored. */
+interface Place {
+  /**
+   * One entry. A relay from before computers were counted adds up the lengths of these lists, and
+   * finds this record if it ever runs again: the computer is one connection to it too.
+   */
+  readonly slots: readonly string[];
+  /** When this computer last claimed. */
   readonly at: number;
+  /** Since when it has held its place. Not on a record from before computers were counted. */
+  readonly since?: number;
+  /** Nothing is paired with it or linked to it. */
+  readonly idle?: boolean;
+}
+
+/** One of an account's computers, while its places are given out. */
+interface Standing {
+  readonly rid: string;
+  readonly place: Place;
+  /** It holds its place already: not the one that asks for its first. */
+  readonly holds: boolean;
 }
 
 /**
- * One account's granted slots, by computer. Every claim is one call, and a Durable Object runs
- * its calls one at a time, so two computers cannot both take the last slot.
+ * Who comes first when an account has more computers than places. One that something hangs on
+ * comes before one with nothing to serve, which loses nothing by waiting. Then one that holds its
+ * place before one that asks for its first. The rest decides only when the limit fell below the
+ * places held: one that is here before one that is away, then whoever has held it longest.
+ */
+function first(now: number): (a: Standing, b: Standing) => number {
+  const away = ({ place }: Standing) => Number(now - place.at > AWAY_MS);
+  const since = ({ place }: Standing) => place.since ?? place.at;
+  return (a, b) =>
+    Number(a.place.idle === true) - Number(b.place.idle === true) ||
+    Number(b.holds) - Number(a.holds) ||
+    away(a) - away(b) ||
+    since(a) - since(b);
+}
+
+/**
+ * One account's places, by computer. Every claim is one call, and a Durable Object runs its calls
+ * one at a time, so two computers cannot both take the last place.
  */
 export class Account extends DurableObject<PlanEnv> {
   /**
-   * A computer's whole list, in the order it wants its slots kept. The list replaces what that
-   * computer held: a slot it no longer lists is free at once. Other computers keep what they
-   * hold, and this one takes what is left, from the top of its list.
+   * A place for the computer `rid`, which lists what it has (`slots`). It keeps the one it holds,
+   * takes a free one, or takes the place of a computer with nothing to serve; else it holds none.
    *
-   * `free` names other computers of the account whose slots are given up first: a copy of Ghost
-   * that was reinstalled has a new id, and what the old one held would otherwise wait out the
-   * thirty days until its room forgets.
+   * `free` names other computers of the account whose places are given up first: one that was
+   * taken off the account, or the old self of a copy of Ghost that was installed again and has a
+   * new id.
    */
   async claim(input: {
     rid: string;
-    slots: string[];
+    slots: readonly string[];
     limit: number;
     ver: number;
     now: number;
-    free?: string[];
+    free?: readonly string[];
   }): Promise<Claim> {
-    const rooms = (await this.ctx.storage.get<Record<string, Held>>("rooms")) ?? {};
+    const rooms = (await this.ctx.storage.get<Record<string, Place>>("rooms")) ?? {};
     const last = (await this.ctx.storage.get<{ ver: number; limit: number }>("plan")) ?? null;
     // The newest entitlement any computer has shown decides the limit.
     const stale = last !== null && input.ver < last.ver;
     const limit = stale ? last.limit : input.limit;
-    for (const rid of input.free ?? []) if (rid !== input.rid) delete rooms[rid];
-    const others = Object.entries(rooms).filter(([rid]) => rid !== input.rid);
-    const held = others.reduce((sum, [, room]) => sum + room.slots.length, 0);
-    const quota = Math.max(0, limit - held);
-    const allowed = input.slots.slice(0, quota);
-    const over = input.slots.slice(quota);
-    if (allowed.length > 0) rooms[input.rid] = { slots: allowed, at: input.now };
-    else delete rooms[input.rid];
+    const held = Object.hasOwn(rooms, input.rid) ? rooms[input.rid] : undefined;
+    const me: Standing = {
+      rid: input.rid,
+      holds: held !== undefined,
+      place: {
+        slots: [input.rid],
+        at: input.now,
+        since: held ? (held.since ?? held.at) : input.now,
+        ...(input.slots.length === 0 ? { idle: true } : {}),
+      },
+    };
+    const others = Object.entries(rooms)
+      .filter(([rid, place]) => rid !== input.rid && input.now - place.at <= PLACE_MS)
+      .filter(([rid]) => !input.free?.includes(rid))
+      .map(([rid, place]) => ({ rid, place, holds: true }));
+    const holders = [...others, me].sort(first(input.now)).slice(0, limit);
+    const here = holders.includes(me);
     await this.ctx.storage.put({
-      rooms,
+      rooms: Object.fromEntries(holders.map(({ rid, place }) => [rid, place])),
       plan: stale ? last : { ver: input.ver, limit: input.limit },
     });
     return {
       limit,
-      used: held + allowed.length,
-      allowed,
-      over,
-      others: others
-        .filter(([, room]) => room.slots.length > 0)
-        .map(([rid, room]) => ({ rid, used: room.slots.length, at: room.at })),
+      here,
+      computers: holders.length,
+      allowed: here ? input.slots : [],
+      over: here ? [] : input.slots,
+      others: holders
+        .filter((holder) => holder !== me)
+        .map(({ rid, place }) => ({ rid, at: place.at })),
       stale,
     };
   }
 
-  /** A computer's room forgot everything, or its account changed: what it held is free. */
+  /** A computer gave its place back: it signed out, moved to another account, or its room forgot it. */
   async release(rid: string): Promise<void> {
-    const rooms = (await this.ctx.storage.get<Record<string, Held>>("rooms")) ?? {};
+    const rooms = (await this.ctx.storage.get<Record<string, Place>>("rooms")) ?? {};
     if (!Object.hasOwn(rooms, rid)) return;
     delete rooms[rid];
     if (Object.keys(rooms).length === 0) await this.ctx.storage.delete("rooms");
@@ -276,11 +352,20 @@ export class Account extends DurableObject<PlanEnv> {
   }
 }
 
-/** What a paused bot link is told in place of an answer. Nothing was done on the computer. */
-export function pausedText(limit: number): string {
-  return `Nothing was done: this link is paused. The computer's Ghost plan allows ${limit} ${limit === 1 ? "connection" : "connections"} at once, and this one is over that. Tell your person: in Ghost, under Settings, Remote access, they can remove a connection they no longer use or get more.`;
+/**
+ * What a link is told in place of an answer while its computer holds no place. Nothing was done on
+ * the computer.
+ */
+export function pausedText(limit: number, plan: string): string {
+  const room = limit === 1 ? "1 computer" : `${limit} computers`;
+  const more = plan === "plus" ? "" : ", or get Ghost Plus";
+  return `Nothing was done: this link is paused. Its computer's Ghost plan has room for ${room} at once, and this one is over that. Tell your person: in Ghost, under Settings, Remote access, they can sign out on another computer${more}.`;
 }
 
-/** What a link is told while its computer's account is not signed in. */
+/** What a link is told while the relay could not ask the account, and its computer held no place. */
+export const UNCHECKED_TEXT =
+  "Nothing was done: Ghost's relay could not check this computer's plan just now, so its links wait. It checks again by itself: try again in a few minutes.";
+
+/** What a link is told while its computer's Ghost account is not signed in. */
 export const SIGNED_OUT_TEXT =
   "Nothing was done: this computer's Ghost account is signed out, so its links are paused. Tell your person to sign in to Ghost, under Settings, Remote access.";
