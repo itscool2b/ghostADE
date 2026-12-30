@@ -20,6 +20,7 @@ mod agent_installations;
 mod agent_terminal;
 mod catalogs;
 mod changes;
+pub(crate) mod checks;
 mod cloning;
 mod closing;
 mod composer;
@@ -274,6 +275,8 @@ pub(crate) struct Knobs {
     /// An agent that started or ended a turn this recently still makes its folder busy for a new
     /// chat: it is likely to get the next message.
     pub(crate) busy_settle: Duration,
+    /// A minute of a check's time limit.
+    pub(crate) check_minute: Duration,
 }
 
 impl Knobs {
@@ -283,6 +286,7 @@ impl Knobs {
         outbox_bytes: 4 * 1024 * 1024,
         folder_check_wait: Duration::from_secs(1),
         busy_settle: Duration::from_secs(15),
+        check_minute: Duration::from_secs(60),
     };
 }
 
@@ -380,6 +384,8 @@ pub(crate) struct Shared {
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// The project's own checks (docs/checks.md): their engine, and the runs that go on.
+    pub(crate) checks: checks::Checks,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -577,6 +583,7 @@ impl SessionManager {
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
+                    checks: checks::Checks::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),
@@ -1269,11 +1276,13 @@ impl SessionManager {
     }
 
     pub async fn interrupt(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::Interrupt { reply })
             .await
     }
 
     pub async fn force_stop(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::ForceStop { reply })
             .await
     }
@@ -1305,6 +1314,7 @@ impl SessionManager {
     }
 
     pub async fn stop(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::Stop { reply }).await
     }
 
@@ -1684,6 +1694,8 @@ impl SessionManager {
     pub async fn shutdown_all(&self, deadline: Duration) -> ShutdownSummary {
         let started = Instant::now();
         self.shared().shutting_down.store(true, Ordering::Release);
+        // The checks say that Ghost closed, and end with the terminals they run in.
+        self.shared().checks.close();
         // Commands agents run end with Ghost, with everything they started.
         if let Some(terminals) = self.shared().agent_terminals() {
             terminals.stop_all();
@@ -1724,6 +1736,8 @@ impl SessionManager {
             );
             self.kill_all_now();
         }
+        // How far the checks came is saved before the store closes; it never holds a quit up long.
+        self.shared().checks.all_ended(Duration::from_secs(2)).await;
         // The agents' model lists learned since the last save, before the store closes.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),

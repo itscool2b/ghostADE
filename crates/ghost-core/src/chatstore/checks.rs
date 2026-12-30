@@ -7,8 +7,8 @@
 use ghost_protocol::Millis;
 use ghost_protocol::agents::AgentHost;
 use ghost_protocol::checks::{
-    CheckCause, CheckInput, CheckLast, CheckResult, CheckRun, CheckState, CheckStop, MAX_CHECKS,
-    ProjectCheck,
+    CheckCause, CheckInput, CheckLast, CheckPicture, CheckResult, CheckRun, CheckState, CheckStop,
+    MAX_CHECKS, ProjectCheck,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -16,6 +16,9 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 const OUTPUTS_PER_CHAT: u32 = 20;
 /// Runs from a project's page that are kept.
 const RUNS_PER_PROJECT: u32 = 5;
+/// Pictures of a project's page a chat keeps, and all chats together: each is about 100 KB.
+const PICTURES_PER_CHAT: u32 = 5;
+const PICTURES: u32 = 60;
 
 const GONE: &str = "This project is no longer here. Refresh and try again.";
 const CHECK_GONE: &str = "This check is no longer here. Refresh and try again.";
@@ -26,12 +29,22 @@ pub(crate) struct RunRow {
     pub(crate) run: CheckRun,
     /// The folder it ran in.
     pub(crate) folder: String,
-    /// The person sent the failure before it back themselves, once: this one's stays with them.
+    /// The person sent this failure back themselves, or the one before it: what follows stays with
+    /// them, and nothing goes back by itself.
     pub(crate) alone: bool,
     /// The prompt its failure went back to the agent with.
     pub(crate) sent_prompt: Option<String>,
-    /// The end of what each check printed, in the order of the results. Empty in lists.
+    /// The end of what each check printed, in the order of the results. Empty in lists, and a row
+    /// saved without them leaves what is kept as it is.
     pub(crate) outputs: Vec<String>,
+}
+
+/// A picture of the project's page after a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePicture {
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// What a chat's turns are checked with.
@@ -43,6 +56,8 @@ pub(crate) struct Place {
     pub(crate) host: AgentHost,
     /// The chat has no folder of the person's, or is a side chat: neither has checks.
     pub(crate) none: bool,
+    /// The chat's newest turn.
+    pub(crate) turn: Option<String>,
     /// The checks of the whole project, in their order.
     pub(crate) checks: Vec<ProjectCheck>,
     pub(crate) send_back: u32,
@@ -99,10 +114,18 @@ pub(crate) enum Command {
         chat_id: String,
         prompt_id: String,
     },
+    /// Whether a run is about the newest turn of its chat.
+    Current(String),
     /// The person saw what a chat's checks said.
     Seen(String),
     /// Runs a closed Ghost left open are stopped.
     Unfinished,
+    /// Keeps what the project's page looked like after a run, and answers the run with it.
+    Photograph {
+        run_id: String,
+        picture: PagePicture,
+    },
+    Picture(String),
 }
 
 pub(crate) enum Reply {
@@ -111,6 +134,7 @@ pub(crate) enum Reply {
     Run(Option<Box<RunRow>>),
     Runs(Vec<RunRow>),
     Flag(bool),
+    Picture(Option<Vec<u8>>),
     /// The write was refused, and why, said as it can be shown.
     Refused(String),
     Done,
@@ -128,6 +152,8 @@ impl Command {
                 | Self::Newest(_)
                 | Self::Standing
                 | Self::SentAs { .. }
+                | Self::Current(_)
+                | Self::Picture(_)
         )
     }
 
@@ -141,6 +167,7 @@ impl Command {
                 .map(|result| 256 + result.name.len() + result.command.len())
                 .chain(row.outputs.iter().map(String::len))
                 .sum(),
+            Self::Photograph { picture, .. } => picture.jpeg.len(),
             _ => 0,
         }
     }
@@ -286,6 +313,26 @@ pub(crate) fn execute(
                 None => None,
             }))
         }
+        Command::Photograph { run_id, picture } => {
+            photograph(conn, &run_id, &picture)?;
+            Ok(Reply::Run(
+                runs(conn, "id = ?1", &run_id, false)?.pop().map(Box::new),
+            ))
+        }
+        Command::Picture(run_id) => Ok(Reply::Picture(
+            conn.prepare_cached("SELECT jpeg FROM check_pictures WHERE run_id = ?1")?
+                .query_row([&run_id], |row| row.get(0))
+                .optional()?,
+        )),
+        Command::Current(run_id) => Ok(Reply::Flag(
+            conn.prepare_cached(
+                "SELECT 1 FROM check_runs r WHERE r.id = ?1 AND r.turn_id = \
+                 (SELECT t.id FROM turns t WHERE t.chat_id = r.chat_id ORDER BY t.seq DESC LIMIT 1)",
+            )?
+            .query_row([&run_id], |_| Ok(()))
+            .optional()?
+            .is_some(),
+        )),
         Command::Seen(chat_id) => Ok(Reply::Flag(
             conn.prepare_cached(
                 "UPDATE check_runs SET needs = 0 WHERE chat_id = ?1 AND needs = 1",
@@ -397,7 +444,8 @@ fn place(conn: &Connection, device: &str, chat_id: &str) -> rusqlite::Result<Opt
     let row = conn
         .prepare_cached(
             "SELECT c.project_id, c.agent_host, \
-             (SELECT l.path FROM folder_locations l WHERE l.folder_id = c.folder_id AND l.device_id = ?2) \
+             (SELECT l.path FROM folder_locations l WHERE l.folder_id = c.folder_id AND l.device_id = ?2), \
+             (SELECT t.id FROM turns t WHERE t.chat_id = c.id ORDER BY t.seq DESC LIMIT 1) \
              FROM chats c WHERE c.id = ?1 AND c.deleted = 0",
         )?
         .query_row([chat_id, device], |row| {
@@ -405,10 +453,11 @@ fn place(conn: &Connection, device: &str, chat_id: &str) -> rusqlite::Result<Opt
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })
         .optional()?;
-    let Some((project_id, host, folder)) = row else {
+    let Some((project_id, host, folder, turn)) = row else {
         return Ok(None);
     };
     let marks = super::marks::read(conn, chat_id)?;
@@ -416,6 +465,7 @@ fn place(conn: &Connection, device: &str, chat_id: &str) -> rusqlite::Result<Opt
         host: serde_json::from_str(&host).unwrap_or(AgentHost::Unsupported),
         folder,
         none: marks.loose || marks.about.is_some(),
+        turn,
         checks: checks(conn, device, &project_id)?,
         send_back: send_back(conn, &project_id)?,
         project_id,
@@ -517,16 +567,44 @@ fn save(
     Ok(Reply::Done)
 }
 
+/// Keeps a run's picture, and of the older ones the newest few. A run that is gone has none.
+fn photograph(conn: &Connection, run_id: &str, picture: &PagePicture) -> rusqlite::Result<()> {
+    let kept = conn
+        .prepare_cached(
+            "INSERT INTO check_pictures (run_id, width, height, jpeg) \
+             SELECT id, ?2, ?3, ?4 FROM check_runs WHERE id = ?1 \
+             ON CONFLICT (run_id) DO UPDATE SET width = excluded.width, \
+             height = excluded.height, jpeg = excluded.jpeg",
+        )?
+        .execute(params![run_id, picture.width, picture.height, picture.jpeg])?;
+    if kept == 0 {
+        return Ok(());
+    }
+    conn.prepare_cached(
+        "DELETE FROM check_pictures WHERE run_id IN (SELECT p.run_id FROM check_pictures p \
+         JOIN check_runs r ON r.id = p.run_id \
+         WHERE r.chat_id = (SELECT chat_id FROM check_runs WHERE id = ?1) \
+         ORDER BY r.started_at DESC, r.id DESC LIMIT -1 OFFSET ?2)",
+    )?
+    .execute(params![run_id, PICTURES_PER_CHAT])?;
+    conn.prepare_cached(
+        "DELETE FROM check_pictures WHERE run_id IN (SELECT p.run_id FROM check_pictures p \
+         JOIN check_runs r ON r.id = p.run_id \
+         ORDER BY r.started_at DESC, r.id DESC LIMIT -1 OFFSET ?1)",
+    )?
+    .execute([PICTURES])?;
+    Ok(())
+}
+
 fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
     let run = &row.run;
     conn.prepare_cached(
         "INSERT INTO check_runs (id, project_id, chat_id, turn_id, folder, cause, state, reason, \
-         note, tries, most, alone, sent_prompt, needs, picture, started_at, ended_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+         note, tries, most, alone, sent_prompt, needs, started_at, ended_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
          ON CONFLICT (id) DO UPDATE SET state = excluded.state, reason = excluded.reason, \
          note = excluded.note, tries = excluded.tries, alone = excluded.alone, \
-         sent_prompt = excluded.sent_prompt, needs = excluded.needs, picture = excluded.picture, \
-         ended_at = excluded.ended_at",
+         sent_prompt = excluded.sent_prompt, needs = excluded.needs, ended_at = excluded.ended_at",
     )?
     .execute(params![
         run.id,
@@ -543,17 +621,17 @@ fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
         row.alone,
         row.sent_prompt,
         run.needs,
-        run.picture,
         run.started_at,
         run.ended_at,
     ])?;
     let mut result = conn.prepare_cached(
         "INSERT INTO check_results (run_id, position, check_id, name, command, limit_minutes, \
          state, exit_code, terminal_id, output, started_at, ended_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, COALESCE(?10, ''), ?11, ?12) \
          ON CONFLICT (run_id, position) DO UPDATE SET state = excluded.state, \
          exit_code = excluded.exit_code, terminal_id = excluded.terminal_id, \
-         output = excluded.output, started_at = excluded.started_at, ended_at = excluded.ended_at",
+         output = COALESCE(?10, output), started_at = excluded.started_at, \
+         ended_at = excluded.ended_at",
     )?;
     for (position, check) in run.results.iter().enumerate() {
         result.execute(params![
@@ -566,7 +644,7 @@ fn put(conn: &Connection, row: &RunRow) -> rusqlite::Result<()> {
             check.state.word(),
             check.exit_code,
             check.terminal_id,
-            row.outputs.get(position).map_or("", String::as_str),
+            row.outputs.get(position),
             check.started_at,
             check.ended_at,
         ])?;
@@ -606,8 +684,8 @@ fn runs(
     let mut found: Vec<RunRow> = conn
         .prepare_cached(&format!(
             "SELECT id, project_id, chat_id, turn_id, folder, cause, state, reason, note, tries, \
-             most, alone, sent_prompt, needs, picture, started_at, ended_at \
-             FROM check_runs WHERE {filter}"
+             most, alone, sent_prompt, needs, started_at, ended_at, width, height \
+             FROM check_runs LEFT JOIN check_pictures ON run_id = id WHERE {filter}"
         ))?
         .query_map([value], run_row)?
         .collect::<rusqlite::Result<_>>()?;
@@ -663,9 +741,12 @@ fn run_row(row: &Row<'_>) -> rusqlite::Result<RunRow> {
             most: row.get(10)?,
             sent: sent_prompt.is_some(),
             needs: row.get(13)?,
-            picture: row.get(14)?,
-            started_at: row.get(15)?,
-            ended_at: row.get(16)?,
+            started_at: row.get(14)?,
+            ended_at: row.get(15)?,
+            picture: match (row.get(16)?, row.get(17)?) {
+                (Some(width), Some(height)) => Some(CheckPicture { width, height }),
+                _ => None,
+            },
         },
         folder: row.get(4)?,
         alone: row.get(11)?,
@@ -825,6 +906,120 @@ mod tests {
             rows.send_back, 0,
             "the person is told unless they say otherwise"
         );
+    }
+
+    #[test]
+    fn a_run_keeps_what_it_printed_when_it_is_saved_again_from_a_list() {
+        let db = TestDb::new();
+        let chat = db.chat("/work");
+        let (project_id, _) = place_of(&db, &chat);
+        let kept = row("r1", &project_id, Some(&chat), CheckState::Failed, 100);
+        run(&db, Command::Put(Box::new(kept)));
+        let Reply::Runs(mut listed) = run(&db, Command::Runs(chat.clone())) else {
+            panic!("runs");
+        };
+        let mut again = listed.remove(0);
+        assert!(again.outputs.is_empty(), "a list is small");
+        again.run.needs = true;
+        run(&db, Command::Put(Box::new(again)));
+        let Reply::Run(Some(whole)) = run(&db, Command::Newest(chat)) else {
+            panic!("the run");
+        };
+        assert!(whole.run.needs);
+        assert_eq!(whole.outputs, ["printed by r1"]);
+    }
+
+    #[test]
+    fn a_chat_keeps_its_newest_pictures_and_a_list_only_their_size() {
+        let db = TestDb::new();
+        let chat = db.chat("/work");
+        let (project_id, _) = place_of(&db, &chat);
+        let picture = |at: u8| PagePicture {
+            jpeg: vec![at; 3],
+            width: 1280,
+            height: 800,
+        };
+        for at in 0..7_u8 {
+            let id = format!("r{at}");
+            let saved = row(
+                &id,
+                &project_id,
+                Some(&chat),
+                CheckState::Passed,
+                100 + Millis::from(at),
+            );
+            run(&db, Command::Put(Box::new(saved)));
+            let Reply::Run(Some(taken)) = run(
+                &db,
+                Command::Photograph {
+                    run_id: id,
+                    picture: picture(at),
+                },
+            ) else {
+                panic!("the run");
+            };
+            assert_eq!(
+                taken.run.picture,
+                Some(CheckPicture {
+                    width: 1280,
+                    height: 800
+                })
+            );
+        }
+        let Reply::Runs(all) = run(&db, Command::Runs(chat.clone())) else {
+            panic!("runs");
+        };
+        assert_eq!(
+            all.iter()
+                .map(|row| row.run.picture.is_some())
+                .collect::<Vec<_>>(),
+            [false, false, true, true, true, true, true]
+        );
+        let jpeg = |id: &str| match run(&db, Command::Picture(id.into())) {
+            Reply::Picture(jpeg) => jpeg,
+            _ => panic!("a picture or none"),
+        };
+        assert_eq!(jpeg("r1"), None);
+        assert_eq!(jpeg("r6"), Some(vec![6; 3]));
+        // A run that is saved again keeps its picture, and one that is gone gets none.
+        let again = row("r6", &project_id, Some(&chat), CheckState::Passed, 106);
+        run(&db, Command::Put(Box::new(again)));
+        assert_eq!(jpeg("r6"), Some(vec![6; 3]));
+        let gone = run(
+            &db,
+            Command::Photograph {
+                run_id: "gone".into(),
+                picture: picture(9),
+            },
+        );
+        assert!(matches!(gone, Reply::Run(None)));
+        db.conn()
+            .execute("DELETE FROM check_runs WHERE id = 'r6'", [])
+            .unwrap();
+        assert_eq!(jpeg("r6"), None, "it goes with its run");
+    }
+
+    #[test]
+    fn a_run_is_current_until_its_chat_has_a_newer_turn() {
+        let db = TestDb::new();
+        let chat = db.chat("/work");
+        let (project_id, _) = place_of(&db, &chat);
+        let turn = |id: &str, seq: i64| {
+            db.conn()
+                .execute(
+                    "INSERT INTO turns (id, chat_id, seq, status, started_at, device_id) \
+                     VALUES (?1, ?2, ?3, 'completed', 1, 'dev')",
+                    params![id, chat, seq],
+                )
+                .unwrap();
+        };
+        turn("turn", 1);
+        let saved = row("r1", &project_id, Some(&chat), CheckState::Passed, 100);
+        run(&db, Command::Put(Box::new(saved)));
+        let current = || matches!(run(&db, Command::Current("r1".into())), Reply::Flag(true));
+        assert!(current());
+        turn("next", 2);
+        assert!(!current());
     }
 
     #[test]

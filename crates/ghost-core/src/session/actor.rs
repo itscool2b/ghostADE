@@ -7854,6 +7854,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             return;
         }
         self.reported = Some(now);
+        if !matches!(
+            now,
+            Reported::Working | Reported::Starting | Reported::Waiting | Reported::Terminal
+        ) {
+            self.shared.checks.rests(&self.chat_id);
+        }
         let activity = match now {
             Reported::Idle(since) => super::live::Activity::Idle {
                 since,
@@ -8127,6 +8133,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         if matches!(event, GhostEvent::TurnEnded { .. }) {
             self.shared.coordination.turn_ended(&self.chat_id);
         }
+        self.shared.checks.saw(&self.chat_id, &event);
         let flush_now = matches!(
             event,
             GhostEvent::TurnStarted { .. }

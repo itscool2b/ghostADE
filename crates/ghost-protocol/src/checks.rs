@@ -223,10 +223,17 @@ pub struct CheckRun {
     pub sent: bool,
     /// It failed and nobody else will act on it: the person is needed.
     pub needs: bool,
-    /// A picture of the project's page after it ran: the name of an attachment of the chat.
-    pub picture: Option<String>,
+    /// There is a picture of the project's page as it was after the run, this large. The picture
+    /// itself is asked for by the run.
+    pub picture: Option<CheckPicture>,
     pub started_at: Millis,
     pub ended_at: Option<Millis>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CheckPicture {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// One check in a run, with its words as they were then.

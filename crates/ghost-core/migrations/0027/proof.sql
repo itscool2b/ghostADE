@@ -36,7 +36,6 @@ CREATE TABLE check_runs (
   alone       INTEGER NOT NULL DEFAULT 0,
   sent_prompt TEXT,
   needs       INTEGER NOT NULL DEFAULT 0,
-  picture     TEXT,
   started_at  INTEGER NOT NULL,
   ended_at    INTEGER
 );
@@ -59,3 +58,11 @@ CREATE TABLE check_results (
   PRIMARY KEY (run_id, position)
 );
 CREATE INDEX check_results_check ON check_results(check_id, started_at);
+-- What the project's page looked like after a run, as a small JPEG. A chat keeps its newest few.
+-- The picture is the last column: a list reads its size and never the picture.
+CREATE TABLE check_pictures (
+  run_id TEXT PRIMARY KEY REFERENCES check_runs(id) ON DELETE CASCADE,
+  width  INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  jpeg   BLOB NOT NULL
+);

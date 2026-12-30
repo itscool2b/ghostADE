@@ -85,6 +85,7 @@ impl SessionManager {
             .shared()
             .agent_terminals()
             .is_some_and(|t| t.list(&candidate.id).iter().any(|v| v.running))
+            || self.chat_checks_run(&candidate.id)
         {
             return Ok(false);
         }
