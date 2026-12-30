@@ -139,7 +139,7 @@ public struct ChatSnapshot: Codable, Hashable, Sendable {
             } else {
                 queue.append(QueuedPrompt(promptId: id, preview: preview ?? "", held: held ?? false, createdAt: time))
             }
-        case .promptLifecycle(let id, _, _, _), .turnStarted(_, .some(let id), _):
+        case .promptLifecycle(let id, _, _, _), .turnStarted(_, .some(let id), _, _):
             queue.removeAll { $0.promptId == id }
         default: break
         }

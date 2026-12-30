@@ -12,7 +12,7 @@ public actor MockComputer {
     public var look = Look.fallback
     public var features = [
         "pickers", "inbox", "search", "control", "review", "memory", "screens", "tasks", "attachments", "push",
-        "activity", "chat_accounts_v1",
+        "activity", "chat_accounts_v1", "speed_v1", "bot_asks_v1",
     ]
     /// Seconds between the scripted agent's steps.
     public var pace: Duration
@@ -24,6 +24,7 @@ public actor MockComputer {
     private var accountDevices = Set<String>()
     private var accounts: [String: String] = [:]
     private var models: [String: String] = [:]
+    private var speeds: [String: String] = [:]
     private var levels: [String: String] = [:]
     var chats: [MockChat]
     var state = MockState()
@@ -89,6 +90,14 @@ public actor MockComputer {
 
     public func grantAccounts(_ device: String, enabled: Bool) {
         if enabled { accountDevices.insert(device) } else { accountDevices.remove(device) }
+    }
+
+    private var mockBotAsk: JSONValue?
+    public func askToLinkBot() {
+        mockBotAsk = .object(["kind": .string("grok"), "ask": .object([
+            "id": .string("ask-1"), "number": .string("48"),
+            "client": .object(["name": .string("Grok Bot"), "site": .string("grok.com"), "proven": .bool(true)]),
+        ])])
     }
 
     public func setFeatures(_ value: [String]) { features = value }
@@ -285,6 +294,15 @@ public actor MockComputer {
                         .object(["value": .string("high"), "name": .string("High")]),
                     ]),
                     "thinking_level": .string(levels[chatId] ?? "high"),
+                    "speed": features.contains("speed_v1") ? .object([
+                        "choices": .array([
+                            .object(["value": .string("off"), "name": .string("Standard")]),
+                            .object(["value": .string("on"), "name": .string("Fast")]),
+                        ]),
+                        "current": .string(speeds[chatId] ?? "off"),
+                        "note": .string("Fast uses more of your plan."),
+                        "faster": .array([.string("on")]),
+                    ]) : .null,
                     "access": .array([
                         .object(["value": .string("ask"), "name": .string("Ask first")]),
                         .object(["value": .string("auto_edit"), "name": .string("Edit without asking")]),
@@ -292,6 +310,21 @@ public actor MockComputer {
                     ]),
                     "access_mode": .string(state.access[chatId] ?? "ask"),
                 ]), to: id)
+        case "set_speed":
+            guard let speed = request["speed"]?.string, ["on", "off"].contains(speed) else {
+                return refuse(re, "invalid", "Choose a speed this agent offers.", to: id)
+            }
+            speeds[chatId] = speed
+            reply(re, .object([:]), to: id)
+        case "bot_ask":
+            reply(re, mockBotAsk ?? .object([:]), to: id)
+        case "answer_bot_ask":
+            guard case .object(let held)? = mockBotAsk, case .object(let ask)? = held["ask"],
+                  ask["id"] == request["ask"] else {
+                return refuse(re, "gone", "That question is over.", to: id)
+            }
+            mockBotAsk = nil
+            reply(re, .object([:]), to: id)
         case "set_model":
             guard let model = request["model"]?.string, ["opus", "sonnet"].contains(model) else {
                 return refuse(re, "invalid", "That model is unavailable.", to: id)
