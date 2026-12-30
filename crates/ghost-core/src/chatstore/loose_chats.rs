@@ -125,9 +125,9 @@ pub(crate) fn execute(
         } => {
             let project_id = loose_project(conn, &chat_id)?.ok_or_else(|| invalid(IN_A_PROJECT))?;
             // Its next chats start with the agent this one has, as a project made from a folder in
-            // New chat does.
+            // New chat does. It is made now: the newest project stands first.
             conn.execute(
-                "UPDATE projects SET loose=0,name=?2,default_agent=(SELECT active_agent FROM chats WHERE id=?3),updated_at=?4,device_id=?5 WHERE id=?1",
+                "UPDATE projects SET loose=0,name=?2,default_agent=(SELECT active_agent FROM chats WHERE id=?3),created_at=?4,updated_at=?4,device_id=?5 WHERE id=?1",
                 params![project_id, name, chat_id, now, device],
             )?;
             if let Some(folder_id) = conn.query_row(

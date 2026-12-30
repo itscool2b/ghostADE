@@ -400,6 +400,7 @@ fn made_a_project_it_is_one_like_any_other_and_stays_where_it_is() {
     let made = view.projects.iter().find(|p| p.id == project).unwrap();
     assert!(!made.loose);
     assert_eq!(made.name, "Crash log");
+    assert_eq!(made.created_at, 5, "made now, so it stands first");
     assert_eq!(made.default_agent.as_deref(), Some("claude"));
     assert_eq!(made.folders[0].path.as_deref(), Some(own));
     assert_eq!(place(&db, &chat), before);
