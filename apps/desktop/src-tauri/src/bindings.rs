@@ -196,6 +196,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::checks_commands::remove_check,
             crate::checks_commands::order_checks,
             crate::checks_commands::set_checks_rule,
+            crate::checks_commands::checks_standing,
             crate::checks_commands::chat_checks,
             crate::checks_commands::checks_output,
             crate::checks_commands::checks_picture,
