@@ -106,6 +106,40 @@ pub const FAIL_MESSAGE: &str = "The demo agent failed this turn on purpose.";
 /// request and no question.
 pub const ASKER_ANSWER: &str = "I am the demo agent beside your chat. I read nothing and I change nothing.\n\nA real agent would answer here, with `code` where it helps.";
 
+/// What the demo agent answers when it is shown a person's messages and nothing else
+/// (docs/instructions.md, "Rules from your chats"), one line of JSON each: whatever two of them say
+/// in the same words is a rule. None: the question shows none.
+fn said_twice(question: &str) -> Option<String> {
+    let mut said: Vec<(String, Vec<String>)> = Vec::new();
+    for line in question.lines() {
+        let Ok(line) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let word = |name: &str| line.get(name)?.as_str().map(|text| text.trim().to_owned());
+        let (Some(id), Some(text)) = (word("id"), word("text")) else {
+            continue;
+        };
+        match said.iter_mut().find(|(had, _)| *had == text) {
+            Some((_, ids)) => ids.push(id),
+            None => said.push((text, vec![id])),
+        }
+    }
+    if said.is_empty() {
+        return None;
+    }
+    let rules: Vec<_> = said
+        .into_iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .map(|(rule, messages)| {
+            serde_json::json!({
+                "rule": rule, "messages": messages, "where": "project",
+                "opposes": [], "against": null, "widens": false,
+            })
+        })
+        .collect();
+    Some(serde_json::json!({ "rules": rules }).to_string())
+}
+
 /// The stderr tail `/crash` leaves.
 pub const CRASH_TAIL: &str = "thread 'main' panicked at src/agent.rs:42:5:\nthe demo agent crashed on purpose\nnote: run with `RUST_BACKTRACE=1` to display a backtrace\n";
 
@@ -764,7 +798,16 @@ impl Mock {
                 PromptPart::Text { text } => Some(text.as_str()),
                 _ => None,
             });
-            TurnPlan::parse(question.unwrap_or_default()).only_talks()
+            let question = question.unwrap_or_default();
+            match self
+                .setup
+                .native_start
+                .no_tools
+                .then(|| said_twice(question))
+            {
+                Some(Some(rules)) => TurnPlan::Echo(rules),
+                _ => TurnPlan::parse(question).only_talks(),
+            }
         } else {
             TurnPlan::parse(&text)
         };

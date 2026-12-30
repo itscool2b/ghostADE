@@ -921,3 +921,80 @@ fn forgetting_leaves_nothing_but_who_reads() {
     // Another device's choice is its own.
     assert_eq!(shelf(desk.conn(), "other", None).unwrap().choice, None);
 }
+
+#[test]
+fn a_chat_in_a_folder_ghost_made_names_none() {
+    let desk = Desk::new();
+    let chat = desk.chat("/work", TODAY);
+    let loose = desk.chat("/made/by/ghost", TODAY);
+    desk.conn()
+        .execute(
+            "UPDATE projects SET loose = 1 WHERE id = ?1",
+            [desk.project(&loose)],
+        )
+        .unwrap();
+    let one = desk.says(&chat, TODAY - 1, "In a project");
+    let two = desk.says(&loose, TODAY - 2, "In no project");
+    desk.steers(
+        &loose,
+        &two,
+        "sent-1",
+        TODAY - 3,
+        "accepted",
+        "Right away",
+        false,
+    );
+    let folders: Vec<Option<String>> = desk
+        .said(&Whose {
+            since: 0,
+            ..Whose::default()
+        })
+        .into_iter()
+        .map(|said| said.folder_id)
+        .collect();
+    assert_eq!(folders, [Some(desk.folder(&chat)), None, None]);
+    desk.look(vec![found("Be brief.", &[(&chat, &one), (&loose, &two)])]);
+    let quotes = &desk.shelf().open[0].messages;
+    assert_eq!(quotes[0].project, "work");
+    assert_eq!(quotes[0].folder_id, Some(desk.folder(&chat)));
+    assert_eq!(
+        (quotes[1].project.as_str(), &quotes[1].folder_id),
+        ("", &None)
+    );
+    assert_eq!(quotes[1].project_id, desk.project(&loose));
+}
+
+#[test]
+fn a_folder_or_a_chat_stands_for_its_project_while_it_is_here() {
+    let desk = Desk::new();
+    let (shop, garden) = (desk.chat("/shop", TODAY), desk.chat("/garden", TODAY));
+    let conn = desk.conn();
+    let of = |scope: &Scope| project_of(conn, scope).unwrap();
+    let folder = Scope::Folder(desk.folder(&shop));
+    assert_eq!(of(&folder), Some(desk.project(&shop)));
+    assert_eq!(
+        of(&Scope::Chat(garden.clone())),
+        Some(desk.project(&garden))
+    );
+    assert_eq!(of(&Scope::Folder("gone".into())), None);
+
+    let ids = [desk.folder(&garden), "gone".into(), desk.folder(&shop)];
+    let here = |device: &str| -> Vec<String> {
+        folders(conn, device, &ids)
+            .unwrap()
+            .into_iter()
+            .map(|(_, path)| path.replace('\\', "/"))
+            .collect()
+    };
+    let paths = here("dev");
+    assert_eq!(paths.len(), 2);
+    assert!(paths[0].ends_with("garden") && paths[1].ends_with("shop"));
+    assert!(here("another computer").is_empty());
+
+    conn.execute("UPDATE project_folders SET deleted = 1", [])
+        .unwrap();
+    conn.execute("UPDATE chats SET deleted = 1", []).unwrap();
+    assert_eq!(of(&folder), None);
+    assert_eq!(of(&Scope::Chat(garden)), None);
+    assert!(here("dev").is_empty());
+}

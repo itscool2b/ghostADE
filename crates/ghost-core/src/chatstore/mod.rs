@@ -182,6 +182,29 @@ impl ChatStore {
         .await
     }
 
+    /// The project a folder or a chat belongs to.
+    pub(crate) async fn rules_project(
+        &self,
+        scope: rules::Scope,
+    ) -> Result<Option<String>, StoreError> {
+        self.beside("Couldn't read the project", move |conn| {
+            rules::project_of(conn, &scope)
+        })
+        .await
+    }
+
+    /// Where project folders are on this computer.
+    pub(crate) async fn rules_folders(
+        &self,
+        ids: Vec<String>,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let device = self.device_id.clone();
+        self.beside("Couldn't read the project folders", move |conn| {
+            rules::folders(conn, &device, &ids)
+        })
+        .await
+    }
+
     /// What is kept of the rules proposed to the person, for one project or for all of them. Read
     /// beside the writer: the quotes of eight proposals stand in as many as three hundred prompts.
     pub(crate) async fn rules_shelf(

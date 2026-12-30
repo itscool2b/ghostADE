@@ -75,7 +75,7 @@ For each rule, at most {most}, the one said most often first:
     }
     text.push_str(
         r#"The shape:
-{"rules":[{"rule":"Use pnpm, never npm.","messages":["m3","m17"],"where":"project","opposes":[],"against":null,"widens":false}]}
+{"rules":[{"rule":"<one sentence>","messages":["<id>","<id>"],"where":"project","opposes":[],"against":null,"widens":false}]}
 
 "#,
     );

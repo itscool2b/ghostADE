@@ -40,6 +40,8 @@ pub(crate) struct Said {
     pub id: String,
     pub chat_id: String,
     pub project_id: String,
+    /// None for a chat without a folder of the person's: the one Ghost made for it holds no
+    /// instructions of theirs.
     pub folder_id: Option<String>,
     pub at: Millis,
     pub text: String,
@@ -108,6 +110,7 @@ pub(crate) struct Kept {
 /// One of a proposal's messages with where it was said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Quote {
+    pub project_id: String,
     pub chat_id: String,
     pub chat: String,
     pub project: String,
@@ -237,11 +240,13 @@ struct Row {
 fn prompt(conn: &Connection, id: &str) -> rusqlite::Result<Option<Option<Said>>> {
     let row = conn
         .prepare_cached(
-            "SELECT t.chat_id, c.project_id, c.folder_id, t.started_at, \
+            "SELECT t.chat_id, c.project_id, CASE WHEN p.loose = 0 THEN c.folder_id END, \
+             t.started_at, \
              CASE WHEN octet_length(t.prompt_parts_json) <= ?2 THEN t.prompt_parts_json END, \
              t.first_event_seq, t.continuation_prefix, \
              EXISTS(SELECT 1 FROM turns e WHERE e.chat_id = t.chat_id AND e.seq < t.seq) \
-             FROM turns t JOIN chats c ON c.id = t.chat_id WHERE t.id = ?1",
+             FROM turns t JOIN chats c ON c.id = t.chat_id JOIN projects p ON p.id = c.project_id \
+             WHERE t.id = ?1",
         )?
         .query_row(params![id, MOST_PARTS], |row| {
             Ok((
@@ -295,9 +300,11 @@ fn steered(conn: &Connection, id: &str) -> rusqlite::Result<Option<Said>> {
     }
     let row = conn
         .prepare_cached(
-            "SELECT i.chat_id, c.project_id, c.folder_id, i.created_at, \
+            "SELECT i.chat_id, c.project_id, CASE WHEN p.loose = 0 THEN c.folder_id END, \
+             i.created_at, \
              CASE WHEN octet_length(i.parts_json) <= ?2 THEN i.parts_json END, i.turn_id \
-             FROM steering_inputs i JOIN chats c ON c.id = i.chat_id WHERE i.message_id = ?1",
+             FROM steering_inputs i JOIN chats c ON c.id = i.chat_id \
+             JOIN projects p ON p.id = c.project_id WHERE i.message_id = ?1",
         )?
         .query_row(params![id, MOST_PARTS], |row| {
             Ok((
@@ -432,6 +439,53 @@ fn a_bots(event: &Value) -> bool {
     event.get("sender").is_some_and(|sender| !sender.is_null())
 }
 
+/// Something of a project's, as the page names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Folder(String),
+    Chat(String),
+}
+
+/// The project `scope` belongs to. None: it is gone.
+pub(crate) fn project_of(conn: &Connection, scope: &Scope) -> rusqlite::Result<Option<String>> {
+    let (sql, id) = match scope {
+        Scope::Folder(id) => (
+            "SELECT project_id FROM project_folders WHERE id = ?1 AND deleted = 0",
+            id,
+        ),
+        Scope::Chat(id) => (
+            "SELECT project_id FROM chats WHERE id = ?1 AND deleted = 0",
+            id,
+        ),
+    };
+    conn.prepare_cached(sql)?
+        .query_row([id], |row| row.get(0))
+        .optional()
+}
+
+/// Where the folders `ids` are on this computer, in the same order. One that is not here is left
+/// out.
+pub(crate) fn folders(
+    conn: &Connection,
+    device: &str,
+    ids: &[String],
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT l.path FROM folder_locations l JOIN project_folders f ON f.id = l.folder_id \
+         WHERE l.folder_id = ?1 AND l.device_id = ?2 AND f.deleted = 0",
+    )?;
+    let mut here = Vec::new();
+    for id in ids {
+        if let Some(path) = statement
+            .query_row(params![id, device], |row| row.get(0))
+            .optional()?
+        {
+            here.push((id.clone(), path));
+        }
+    }
+    Ok(here)
+}
+
 /// What is kept, for the chats of `project_id` or, without one, of every project.
 pub(crate) fn shelf(
     conn: &Connection,
@@ -554,6 +608,7 @@ fn quotes(conn: &Connection, proposal: &str) -> rusqlite::Result<Vec<Quote>> {
     for (message, chat_id, chat, project) in rows {
         if let Some(said) = one(conn, &message)? {
             quotes.push(Quote {
+                project_id: said.project_id,
                 chat_id,
                 chat,
                 project,
