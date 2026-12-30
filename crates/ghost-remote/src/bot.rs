@@ -209,6 +209,8 @@ pub struct Answer {
     pub why: Option<&'static str>,
     /// What the log says of the call, where the tool's own words would not be true: it only asked.
     pub says: Option<&'static str>,
+    /// The signals it says (`inbox`), by their numbers: its bot has them once it has the answer.
+    pub heard: Vec<i64>,
 }
 
 impl Answer {
@@ -222,6 +224,7 @@ impl Answer {
             image: None,
             why: None,
             says: None,
+            heard: Vec::new(),
         }
     }
 
@@ -506,6 +509,14 @@ pub trait Later: std::marker::Send + Sync {
     /// and what to say of it.
     fn outcomes(&self) -> Vec<(String, String)> {
         Vec::new()
+    }
+    /// What this link has not heard of yet, oldest first, each thing once.
+    fn missed(&self) -> crate::backend::BoxFuture<'_, Vec<crate::signals::Item>> {
+        Box::pin(async { Vec::new() })
+    }
+    /// Whether this link's bot is told by itself when something happens.
+    fn woken(&self) -> bool {
+        false
     }
 }
 
@@ -929,6 +940,7 @@ async fn read(backend: &Arc<dyn Backend>, chat_id: &str, turns: usize) -> Result
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     Ok(render::chat(chat, &page.items, turns))
 }
 

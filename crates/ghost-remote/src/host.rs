@@ -18,10 +18,11 @@ use futures::{SinkExt, StreamExt};
 use ghost_protocol::{
     EventBatch,
     remote::{
-        RemoteBot, RemoteBotCallback, RemoteBotLink, RemoteDevice, RemoteLink, RemotePairing,
-        RemotePlan, RemoteStatus, RemoteTold,
+        RemoteBot, RemoteBotCallback, RemoteBotHears, RemoteBotLink, RemoteDevice, RemoteLink,
+        RemotePairing, RemotePlan, RemoteStatus, RemoteTold,
     },
     session::{ChatStatusUpdate, HistoryPage},
+    signals::NewSignal,
 };
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -30,9 +31,9 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::{
-    backend::{Backend, BackendError, Frames, Statuses},
+    backend::{Backend, BackendError, BoxFuture, Frames, Statuses},
     bot,
-    callback::{self, Callback, CallbackEvent, Delivery},
+    callback::{self, Callback, CallbackEvent, Delivery, Sent},
     crypto::{self, Channel, NONCE_BYTES, Side},
     registry::{DeviceKind, Registry, RegistryError},
     relay,
@@ -47,6 +48,7 @@ mod bots;
 mod card;
 mod notify;
 mod session;
+mod signals;
 mod uploads;
 pub use card::Gone;
 use session::{Received, bot_answer, bot_links, closed, receive, seal};
@@ -89,6 +91,8 @@ const TELLER: &str = "auracode-remote-callbacks";
 const TELL_AFTER: Duration = Duration::from_secs(2);
 /// How often the call-back looks again at whether anything is to be watched at all.
 const TELL_CHECK: Duration = Duration::from_secs(5);
+/// How often chats are looked at that moved without a change of how they stand.
+const CATCH_UP: Duration = Duration::from_secs(60);
 /// How often the queue for tonight is looked at.
 const LATER_CHECK: Duration = Duration::from_secs(60);
 /// How often tasks' pull requests are looked at, and how many in one look.
@@ -110,9 +114,10 @@ pub struct Config {
     pub backend: Arc<dyn Backend>,
     /// Called after anything Settings shows has changed.
     pub changed: Arc<dyn Fn() + Send + Sync>,
-    /// Sends one message to a bot link's call-back address. The app does the sending: the key
-    /// the address takes is in its secure storage. Never called for a link without an address.
-    pub deliver: Arc<dyn Fn(Delivery) + Send + Sync>,
+    /// Sends one message to a bot link's call-back address, once, and says how it went. The app
+    /// does the sending: the key the address takes is in its secure storage. Never called for a link
+    /// without an address, and never twice at once for one link.
+    pub deliver: Arc<dyn Fn(Delivery) -> BoxFuture<'static, Sent> + Send + Sync>,
 }
 
 enum Control {
@@ -140,9 +145,6 @@ struct Shared {
     receipts: Mutex<session::Receipts>,
     /// Browsers whose place in a full chat was given to a newer one, and when ([`SETTLE`]).
     let_go: Mutex<HashMap<String, Instant>>,
-    /// When each link's bot last heard how a chat stands from one of its own calls, by link and
-    /// chat. A state it has heard is not told again.
-    heard: Mutex<HashMap<(String, String), i64>>,
     /// How the last message to each link's call-back address went, by link.
     told: Mutex<HashMap<String, RemoteTold>>,
     /// The service was shut down: the call-back stops watching.
@@ -167,6 +169,8 @@ struct Shared {
     bots: bots::State,
     /// The card that links a bot, and who asks on it.
     card: card::Cards,
+    /// What bots hear by themselves, on its way to them ([`signals`]).
+    signals: signals::State,
     config: Config,
 }
 
@@ -208,7 +212,6 @@ impl Service {
             connected: Mutex::new(HashMap::new()),
             receipts: Mutex::new(session::Receipts::default()),
             let_go: Mutex::new(HashMap::new()),
-            heard: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
             closing: AtomicBool::new(false),
             hook_turns: Mutex::new(HashMap::new()),
@@ -219,10 +222,12 @@ impl Service {
             plan: Mutex::new(crate::plan::State::default()),
             bots: bots::State::default(),
             card: card::Cards::new(control.downgrade(), gone),
+            signals: signals::State::default(),
             config,
         });
         runtime.spawn(run(shared.clone(), receiver));
         runtime.spawn(tell(shared.clone()));
+        runtime.spawn(signals::postman(shared.clone()));
         runtime.spawn(tonight(shared.clone()));
         runtime.spawn(pulls(shared.clone()));
         runtime.spawn(bots::upkeep(shared.clone()));
@@ -252,6 +257,7 @@ impl Service {
 
     pub fn status(&self) -> RemoteStatus {
         let today = bots::date(&self.shared);
+        let waiting = signals::counts(&self.shared);
         let mut registry = lock(&self.shared.registry);
         let connected = lock(&self.shared.connected);
         let told = lock(&self.shared.told);
@@ -345,6 +351,9 @@ impl Service {
                             reason: out.why.sentence().to_owned(),
                         }),
                     approved_on: bot.signin.as_ref().and_then(|signin| signin.on.clone()),
+                    hears: RemoteBotHears {
+                        waiting: waiting.get(&bot.id).copied().unwrap_or_default(),
+                    },
                 })
                 .collect(),
             card,
@@ -559,9 +568,11 @@ impl Service {
         callback: Option<Callback>,
     ) -> Result<bool, RegistryError> {
         let found = lock(&self.shared.registry).set_bot_callback(id, callback)?;
-        // What was said of the address before is not about this one.
-        lock(&self.shared.told).remove(id);
-        self.shared.tell_wake.notify_one();
+        if found {
+            // What was said of the address before is not about this one.
+            lock(&self.shared.told).remove(id);
+            signals::new_way(&self.shared, id);
+        }
         (self.shared.config.changed)();
         Ok(found)
     }
@@ -577,15 +588,7 @@ impl Service {
 
     /// Notes how a message to the bot link `id`'s address went, for Settings to show.
     pub fn note_told(&self, id: &str, ok: bool, detail: String) {
-        lock(&self.shared.told).insert(
-            id.to_owned(),
-            RemoteTold {
-                at: now(),
-                ok,
-                detail,
-            },
-        );
-        (self.shared.config.changed)();
+        note_told(&self.shared, id, ok, detail);
     }
 
     /// The message Settings sends to check a link's address. `None`: no such link or address.
@@ -596,11 +599,14 @@ impl Service {
             bot_id: bot.id.clone(),
             bot_name: bot.name.clone(),
             callback: bot.callback.clone()?,
+            given: false,
             event: CallbackEvent::Test,
             id: crypto::encode(&crypto::random::<12>().ok()?),
             chat_id: String::new(),
             title: String::new(),
             text: callback::test_text(),
+            url: None,
+            parts: Vec::new(),
             at: now(),
         })
     }
@@ -615,6 +621,7 @@ impl Service {
             desk.registry.set_scope(profile);
         });
         let _ = self.control.send(Control::Reset);
+        self.shared.tell_wake.notify_one();
         (self.shared.config.changed)();
     }
 
@@ -626,7 +633,18 @@ impl Service {
     }
 }
 
-/// What a chat's agent does, as far as telling a bot goes.
+fn note_told(shared: &Shared, id: &str, ok: bool, detail: String) {
+    let at = now();
+    lock(&shared.told).insert(id.to_owned(), RemoteTold { at, ok, detail });
+    (shared.config.changed)();
+}
+
+/// Where the person opens `chat` from anywhere.
+fn chat_address(_shared: &Shared, _chat: &str) -> Option<String> {
+    None
+}
+
+/// How a chat stands, as far as telling somebody goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     /// Its agent is working.
@@ -708,23 +726,6 @@ impl ChatNow {
     }
 }
 
-/// Who hears of a change of a chat's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Told {
-    /// The links that follow the chat, and the phones that chose to hear.
-    Everyone,
-    /// The links only: the phones' notification says what waits for the person there.
-    Links,
-    /// The phones only: something waits for the person, which is no news to links.
-    Phones,
-    /// One link, which was paused when it happened. Everybody else heard of it then.
-    Link(String),
-}
-
-/// The call-back's task: watches the open workspace's chats while any of its bot links names an
-/// address, and tells a link's bot when a chat that link acted on stops working: it finished,
-/// failed or asks for an answer. Only a change from working (or from asking) is told, so nothing
-/// is sent for how chats stood when the watching began.
 /// The most of what was sent to an automation that its task is given, in characters.
 const TRIGGER_KEPT: usize = 16_000;
 
@@ -845,6 +846,9 @@ struct LinkLater {
     bot: String,
     /// The workspace its token was accepted under.
     scope: String,
+    /// The call's own way to the app, and the number it runs under.
+    link: Arc<bot::fence::Fence>,
+    ticket: u64,
 }
 
 impl bot::Later for LinkLater {
@@ -880,6 +884,20 @@ impl bot::Later for LinkLater {
 
     fn outcomes(&self) -> Vec<(String, String)> {
         bots::outcomes(&self.shared, &self.bot)
+    }
+
+    fn missed(&self) -> BoxFuture<'_, Vec<crate::signals::Item>> {
+        Box::pin(signals::missed(
+            &self.shared,
+            &self.scope,
+            &self.bot,
+            &self.link,
+            self.ticket,
+        ))
+    }
+
+    fn woken(&self) -> bool {
+        signals::woken(&self.shared, &self.bot)
     }
 }
 
@@ -1017,14 +1035,7 @@ async fn later_tick(shared: &Arc<Shared>) {
             registry.started_queued(&next.id, &started.chat, at);
         }
         Err(answer) => {
-            let callback = {
-                let mut registry = lock(&shared.registry);
-                registry.failed_queued(&next.id, &answer.text, at);
-                match next.by {
-                    crate::registry::By::Bot => registry.callback_of(&next.bot),
-                    crate::registry::By::Device => None,
-                }
-            };
+            lock(&shared.registry).failed_queued(&next.id, &answer.text, at);
             // The person's phone hears why, if it chose to hear of its tasks; `tasks` lists it
             // too, for a day.
             if next.by == crate::registry::By::Device {
@@ -1037,25 +1048,34 @@ async fn later_tick(shared: &Arc<Shared>) {
                     Some(notify::asking(&overview)),
                 );
             }
-            let title = crate::render::cut(next.goal.lines().next().unwrap_or("Task").trim(), 60);
-            if let (Some((bot_name, callback)), Ok(id)) = (callback, crypto::random::<12>()) {
-                (shared.config.deliver)(Delivery {
-                    bot_id: next.bot.clone(),
-                    bot_name,
-                    callback,
-                    event: CallbackEvent::Failed,
-                    id: crypto::encode(&id),
-                    chat_id: String::new(),
-                    title: title.clone(),
-                    text: format!(
-                        "Ghost: the task queued for tonight as {} (\"{title}\") could not start: {}",
-                        next.id, answer.text
-                    ),
+            if next.by == crate::registry::By::Bot {
+                let title = title_of(&next.goal);
+                let line = format!(
+                    "task queued for tonight as {} ({}) could not start: {}",
+                    next.id,
+                    callback::quoted(&title, 60),
+                    answer.text
+                );
+                let failed = NewSignal {
+                    bot: next.bot.clone(),
+                    mark: crate::signals::queued(&next.id),
+                    event: CallbackEvent::Failed.word().into(),
                     at,
-                });
+                    title,
+                    words: format!("Ghost: the {line}"),
+                    line: format!("The {line}"),
+                    next_at: Some(at),
+                    ..NewSignal::default()
+                };
+                signals::post(shared, &bound, &scope, failed).await;
             }
         }
     }
+}
+
+/// What a task is called: its goal's first line.
+fn title_of(goal: &str) -> String {
+    crate::render::cut(goal.lines().next().unwrap_or("Task").trim(), 60)
 }
 
 /// Watches tasks' pull requests until the service closes.
@@ -1067,9 +1087,9 @@ async fn pulls(shared: Arc<Shared>) {
 }
 
 /// Looks at each watched task's pull request (a task of the open workspace, younger than a week,
-/// whose link has a call-back or whose phone hears of its tasks) and tells its bot or its phone
-/// what changed: checks that failed or passed, a new review or comment, a merge or a close. What
-/// was seen is kept, so nothing is told twice.
+/// that a bot started or a phone that hears of its tasks) and tells its bot or its phone what
+/// changed: checks that failed or passed, a new review or comment, a merge or a close. What was
+/// seen is kept once its bot's box has it, so nothing is lost and nothing is told twice.
 async fn pr_tick(shared: &Arc<Shared>) {
     let (watched, scope) = {
         let registry = lock(&shared.registry);
@@ -1130,47 +1150,83 @@ async fn pr_tick(shared: &Arc<Shared>) {
                 &notify::pull_request_line(pr.number, &news),
             );
         }
-        let told = {
-            let mut registry = lock(&shared.registry);
-            registry.saw_pr(crate::registry::PrSeen {
-                chat: task.builder.clone(),
-                number: pr.number,
-                url: pr.url.clone(),
-                state: pr.state.clone(),
-                checks: pr.checks.word().into(),
-                notes: pr.notes.len(),
-            });
-            registry.callback_of(&task.bot)
+        let mut seen = crate::registry::PrSeen {
+            chat: task.builder.clone(),
+            number: pr.number,
+            url: pr.url.clone(),
+            state: pr.state.clone(),
+            checks: pr.checks.word().into(),
+            notes: pr.notes.len(),
+            times: before.as_ref().map_or(0, |before| before.times),
         };
-        if let (Some(text), Some((bot_name, callback)), Ok(id)) =
-            (text, told, crypto::random::<12>())
-        {
-            (shared.config.deliver)(Delivery {
-                bot_id: task.bot.clone(),
-                bot_name,
-                callback,
-                event: CallbackEvent::PullRequest,
-                id: crypto::encode(&id),
-                chat_id: task.builder.clone(),
-                title: crate::render::cut(task.goal.lines().next().unwrap_or("Task").trim(), 60),
-                text,
-                at: now(),
-            });
+        if let Some(words) = text {
+            seen.times = seen.times.wrapping_add(1);
+            if task.by == crate::registry::By::Bot {
+                let which = overview
+                    .as_ref()
+                    .and_then(|overview| {
+                        let entry = overview
+                            .chats
+                            .iter()
+                            .find(|entry| entry.chat.id == task.builder)?;
+                        Some(callback::which(
+                            &entry.chat.id,
+                            &crate::render::title(&entry.chat),
+                            &project,
+                            &entry.chat.agent_name,
+                        ))
+                    })
+                    .unwrap_or_else(|| {
+                        format!("{} {}", task.builder, callback::quoted(&task.goal, 60))
+                    });
+                let at = now();
+                let changed = NewSignal {
+                    bot: task.bot.clone(),
+                    // The same look at the same pull request is the same news. One that looks as it
+                    // did two looks ago changed twice since.
+                    mark: format!(
+                        "pr:{}:{}:{}:{}:{}:{}",
+                        seen.chat, seen.number, seen.times, seen.state, seen.checks, seen.notes
+                    ),
+                    event: CallbackEvent::PullRequest.word().into(),
+                    at,
+                    chat: Some(task.builder.clone()),
+                    title: title_of(&task.goal),
+                    words,
+                    line: callback::pull_request_line(&which, pr.number, news),
+                    next_at: Some(at),
+                    ..NewSignal::default()
+                };
+                if signals::put(shared, &backend, &scope, changed)
+                    .await
+                    .is_err()
+                {
+                    // Not seen, then: the next look finds the same news.
+                    continue;
+                }
+            }
         }
+        lock(&shared.registry).saw_pr(seen);
     }
 }
 
+/// Watches the open workspace's chats while anybody is told of them: a bot that follows one, a
+/// phone, or a task whose review waits for its end. How a chat stands is looked at a moment after it
+/// settled ([`signals::settle`]). A phone hears of the change itself, so nothing is sent to it for
+/// how chats stood when the watching began; a bot hears of whatever it does not know yet.
 async fn tell(shared: Arc<Shared>) {
+    let wanted = |registry: &Registry| {
+        registry.enabled()
+            && !registry.scope().is_empty()
+            && (registry.anybody_hears() || registry.reviews_pending() || registry.any_push())
+    };
     while !shared.closing.load(Ordering::Relaxed) {
         let scope = {
             let registry = lock(&shared.registry);
-            (registry.enabled()
-                && (registry.any_callback() || registry.reviews_pending() || registry.any_push())
-                && !registry.scope().is_empty())
-            .then(|| registry.scope().to_owned())
+            wanted(&registry).then(|| registry.scope().to_owned())
         };
         let Some(scope) = scope else {
-            // A device that turns notifications on wakes it at once.
+            // A device that turns notifications on, and a bot's first chat, wake it at once.
             tokio::select! {
                 () = tokio::time::sleep(TELL_CHECK) => {}
                 () = shared.tell_wake.notified() => {}
@@ -1199,7 +1255,21 @@ async fn tell(shared: Arc<Shared>) {
             tokio::time::sleep(TELL_CHECK).await;
             continue;
         }
+        // What happened while nobody watched, because Ghost was closed.
+        let catch_up = |beginning| {
+            tokio::spawn(signals::catch_up(
+                shared.clone(),
+                backend.clone(),
+                scope.clone(),
+                beginning,
+            ));
+            Instant::now()
+        };
+        let mut caught_up = catch_up(true);
         loop {
+            if caught_up.elapsed() >= CATCH_UP {
+                caught_up = catch_up(false);
+            }
             let update = match tokio::time::timeout(TELL_CHECK, received.recv()).await {
                 Ok(Some(update)) => update,
                 // The watch ended: another workspace opened, or the app is closing.
@@ -1208,10 +1278,7 @@ async fn tell(shared: Arc<Shared>) {
                     {
                         let registry = lock(&shared.registry);
                         if shared.closing.load(Ordering::Relaxed)
-                            || !registry.enabled()
-                            || !(registry.any_callback()
-                                || registry.reviews_pending()
-                                || registry.any_push())
+                            || !wanted(&registry)
                             || registry.scope() != scope
                         {
                             break;
@@ -1253,40 +1320,20 @@ async fn tell(shared: Arc<Shared>) {
                     update.chat_id.clone(),
                 ));
             }
-            // Told to a link that follows the chat, a phone, or a task's work to review.
-            let (links, phones) = {
+            let stage = if stands.asks {Stage::Asking} else {stands.work};
+            let (any_push, listened_to) = {
                 let registry = lock(&shared.registry);
-                let reviewing = links == Some(CallbackEvent::Finished)
-                    && registry.task_of(&update.chat_id).is_some_and(|task| {
-                        task.builder == update.chat_id
-                            && task.review_agent.is_some()
-                            && task.reviewer.is_none()
-                    });
-                let push = registry.any_push();
-                let heard = reviewing || push || !registry.told_of(&update.chat_id).is_empty();
-                (links.filter(|_| heard), phones.filter(|_| push))
+                (
+                    registry.any_push(),
+                    stage != Stage::Busy && registry.listened_to(&update.chat_id),
+                )
             };
-            let later = |event, to| {
-                tokio::spawn(tell_later(
-                    shared.clone(),
-                    backend.clone(),
-                    update.chat_id.clone(),
-                    stands.work,
-                    event,
-                    to,
-                    now(),
-                ));
+            let cause = signals::Cause {
+                phones: phones.filter(|_| any_push).map(|event| (stage, event)),
+                review: links == Some(CallbackEvent::Finished),
             };
-            match (links, phones) {
-                (Some(event), Some(same)) if event == same => later(event, Told::Everyone),
-                (links, phones) => {
-                    if let Some(event) = links {
-                        later(event, Told::Links);
-                    }
-                    if let Some(event) = phones {
-                        later(event, Told::Phones);
-                    }
-                }
+            if cause.phones.is_some() || listened_to {
+                signals::settle(&shared, &backend, &scope, &update.chat_id, cause);
             }
         }
         backend.release(TELLER);
@@ -1329,149 +1376,6 @@ async fn resolve_later(shared: Arc<Shared>, backend: Arc<dyn Backend>, chat_id: 
         },
     };
     notify::resolved(&shared, &about);
-}
-
-/// Tells the links that follow `chat_id` of `event`, a moment after it happened: unless its
-/// agent has moved on from `work` by then (a later change tells of that), and not a link whose
-/// bot has heard of this state from a call of its own meanwhile, that is paused (it is told when
-/// it goes on), or that does not see the chat. The phones that chose to hear of it are told too
-/// ([`notify`]), but not that work is done while something there waits for the person.
-async fn tell_later(
-    shared: Arc<Shared>,
-    backend: Arc<dyn Backend>,
-    chat_id: String,
-    work: Stage,
-    event: CallbackEvent,
-    to: Told,
-    settled_at: i64,
-) {
-    tokio::time::sleep(TELL_AFTER).await;
-    let Ok(overview) = backend.overview().await else {
-        return;
-    };
-    let Some(entry) = overview.chats.iter().find(|entry| entry.chat.id == chat_id) else {
-        return;
-    };
-    let stands = ChatNow::of(
-        &backend,
-        &chat_id,
-        entry.chat.status,
-        entry.chat.needs_attention,
-    );
-    let stays = if to == Told::Phones && event == CallbackEvent::Asking {
-        // Whoever asked it: something there still waits for the person.
-        stands.asks
-    } else {
-        stands.work == work
-    };
-    if !stays {
-        return;
-    }
-    // A task's work is done: its review starts, and its bot (or its phone) is told once, when
-    // that is done too.
-    let task = lock(&shared.registry).task_of(&chat_id);
-    let mut note = None;
-    if let Some(task) = task.as_ref().filter(|task| {
-        event == CallbackEvent::Finished
-            && task.builder == chat_id
-            && task.review_agent.is_some()
-            && task.reviewer.is_none()
-            && !bots::review_waits(&shared, task)
-    }) {
-        match start_review(&shared, &backend, task).await {
-            Ok(()) => return,
-            // The work is told of as it is, with why no review follows.
-            Err(error) => note = Some(format!("The review could not start: {}", error.message)),
-        }
-    }
-    let told: Vec<_> = if to == Told::Phones {
-        Vec::new()
-    } else {
-        let heard = lock(&shared.heard);
-        lock(&shared.registry)
-            .told_of(&chat_id)
-            .into_iter()
-            .filter(|(bot, _, _, _)| match &to {
-                Told::Link(only) => only == bot,
-                Told::Everyone | Told::Links | Told::Phones => true,
-            })
-            .filter(|(bot, _, _, _)| {
-                heard
-                    .get(&(bot.clone(), chat_id.clone()))
-                    // Heard in the same millisecond it settled: told anyway. Twice is harmless;
-                    // never is a bot left waiting.
-                    .is_none_or(|at| *at <= settled_at)
-            })
-            .collect()
-    };
-    let told = bots::listening(&shared, &backend, &chat_id, told, |(bot, _, _, _)| bot).await;
-    let phones = matches!(to, Told::Everyone | Told::Phones)
-        && (event == CallbackEvent::Asking || !stands.asks)
-        && lock(&shared.registry).any_push();
-    if told.is_empty() && !phones {
-        return;
-    }
-    let Ok(page) = backend.history(&chat_id, u32::MAX).await else {
-        return;
-    };
-    if phones {
-        tell_phones(
-            &shared,
-            &overview,
-            entry,
-            &page.items,
-            event,
-            task.as_ref(),
-            note.as_deref(),
-        );
-    }
-    if told.is_empty() {
-        return;
-    }
-    let project = overview
-        .projects
-        .iter()
-        .find(|project| project.id == entry.project_id)
-        .map_or("no project", |project| project.name.as_str());
-    // The review of a task is done: the bot hears of the work and of the review together.
-    let reviewed = match task.filter(|task| {
-        event == CallbackEvent::Finished && task.reviewer.as_deref() == Some(chat_id.as_str())
-    }) {
-        Some(task) => match backend.history(&task.builder, u32::MAX).await {
-            Ok(work) => overview
-                .chats
-                .iter()
-                .find(|entry| entry.chat.id == task.builder)
-                .map(|builder| (builder.chat.clone(), work.items)),
-            Err(_) => None,
-        },
-        None => None,
-    };
-    for (bot_id, bot_name, callback, rights) in told {
-        let mut text = match &reviewed {
-            Some((builder, work)) => {
-                callback::reviewed_text(builder, work, &entry.chat, &page.items, project)
-            }
-            None => callback::text(event, &entry.chat, project, &page.items, rights.approve),
-        };
-        if let Some(note) = &note {
-            text.push_str(&format!("\n{note}"));
-        }
-        let Ok(id) = crypto::random::<12>() else {
-            continue;
-        };
-        (shared.config.deliver)(Delivery {
-            bot_id,
-            bot_name,
-            callback,
-            event,
-            id: crypto::encode(&id),
-            chat_id: chat_id.clone(),
-            title: crate::render::title(&entry.chat),
-            text,
-            at: now(),
-        });
-    }
 }
 
 /// What the phones that chose to hear of it are told of `entry`'s `event`: that it asks (with
@@ -1553,7 +1457,8 @@ fn tell_phones(
                 notify::failed_line(&entry.chat, crate::render::brief_parts(&entry.chat, items));
             notify::chat_event(shared, &about, Kind::Failed, Some(&line), None, None);
         }
-        CallbackEvent::Test | CallbackEvent::PullRequest => {}
+        // Nothing else is how a chat stands.
+        _ => {}
     }
 }
 
@@ -2187,8 +2092,11 @@ impl Serving {
         let (out, shared) = (self.out.clone(), self.shared.clone());
         tokio::spawn(async move {
             let rid = call.rid.clone();
-            let answer = answer_call(&shared, call, true).await;
-            let _ = out.send(Out::Bot { rid, answer });
+            let (answer, attending) = answer_call(&shared, call, true).await;
+            let taken = out.send(Out::Bot { rid, answer }).is_ok();
+            if let Some(attending) = attending {
+                attending.handed_over(taken).await;
+            }
         });
     }
 }
@@ -2196,8 +2104,13 @@ impl Serving {
 /// One bot call, from the relay or from the door on this computer: the link's token, its
 /// workspace and its rights checked here, whatever let it through, then the tool run and what it
 /// did kept. `automations`: an automation's trigger may come this way (the relay's `/hook/`);
-/// the door takes bot links only.
-async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool) -> bot::Answer {
+/// the door takes bot links only. Whoever carries the answer on says when it was handed over
+/// ([`signals::Attending::handed_over`]): what it told the bot is not told again.
+async fn answer_call(
+    shared: &Arc<Shared>,
+    mut call: BotCall,
+    automations: bool,
+) -> (bot::Answer, Option<signals::Attending>) {
     // The token and the workspace it is good for, read together.
     let (verified, expired, scope, rights, first, hook, standing) = {
         let mut registry = lock(&shared.registry);
@@ -2252,7 +2165,7 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
         if logged {
             bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         }
-        return answer;
+        return (answer, None);
     }
     // Counted and checked in one step, so calls arriving together cannot pass the limit together.
     if shared.bot_calls.fetch_add(1, Ordering::AcqRel) >= MAX_BOT_CALLS {
@@ -2264,16 +2177,16 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
         if logged {
             bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         }
-        return answer;
+        return (answer, None);
     }
-    let answer = if let Some(hook) = hook {
+    let answered = if let Some(hook) = hook {
         let answer = trigger(shared, &backend, &scope, &call.bot, &hook, &call.args).await;
         if answer.error {
             lock(&shared.registry).bot_failed(&call.bot);
         }
-        answer
+        (answer, None)
     } else {
-        let answer = linked_call(shared, &backend, scope, rights, &mut call).await;
+        let (answer, mut attending) = linked_call(shared, &backend, scope, rights, &mut call).await;
         bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         if let Some(task) = &answer.task {
             let mut task = (**task).clone();
@@ -2285,18 +2198,25 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
         }
         if answer.error {
             lock(&shared.registry).bot_failed(&call.bot);
-        } else if let Some(chat) = &answer.chat {
-            // The bot has heard how this chat stands, and a chat it acted on is its to hear
-            // about from now on.
-            if answer.acted {
-                lock(&shared.registry).follow(&call.bot, chat);
+        } else if let Some(chat) = answer.chat.as_ref().filter(|_| answer.acted) {
+            // A chat it acted on is its to hear about from now on.
+            let begun = {
+                let mut registry = lock(&shared.registry);
+                let begun = !registry.follows(&call.bot, chat);
+                registry.follow(&call.bot, chat);
+                begun
+            };
+            if begun {
+                shared.tell_wake.notify_one();
+                if let Some(attending) = &mut attending {
+                    attending.begun = Some(chat.clone());
+                }
             }
-            lock(&shared.heard).insert((call.bot.clone(), chat.clone()), now());
         }
-        answer
+        (answer, attending)
     };
     shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
-    answer
+    answered
 }
 
 /// A bot link's call, once it may be made at all: asked twice is done once
@@ -2307,7 +2227,7 @@ async fn linked_call(
     scope: String,
     rights: bot::Rights,
     call: &mut BotCall,
-) -> bot::Answer {
+) -> (bot::Answer, Option<signals::Attending>) {
     let entry = bot::once::enter(
         &shared.bots.numbers,
         backend.books(),
@@ -2318,24 +2238,28 @@ async fn linked_call(
     )
     .await;
     let ticket = match entry {
-        bot::once::Entry::Before(answer) => return answer,
+        bot::once::Entry::Before(answer) => return (answer, None),
         bot::once::Entry::First(ticket) => Some(ticket),
         bot::once::Entry::Free => None,
     };
     let owner = format!("{WATCHER}-bot:{}", call.rid);
     let link = bots::fence(shared, backend, &scope, &call.bot, true);
     let app: Arc<dyn Backend> = link.clone();
+    let mut attending = signals::Attending::begin(shared, backend, &scope, call, &link);
     let later = LinkLater {
         shared: shared.clone(),
         bot: call.bot.clone(),
         scope,
+        link: link.clone(),
+        ticket: attending.ticket,
     };
     let running = bot::call(&app, &owner, &call.tool, &call.args, rights, &later);
-    let answer = bots::run(shared, &link, &owner, running).await;
+    let mut answer = bots::run(shared, &link, &owner, running).await;
     if let Some(ticket) = ticket {
         ticket.over(&answer, link.acted(), now());
     }
-    answer
+    attending.answered(&link, std::mem::take(&mut answer.heard));
+    (answer, Some(attending))
 }
 
 /// The most one request to the door may be: a call's arguments, as the relay takes them.
@@ -2424,8 +2348,11 @@ async fn door_request(shared: Arc<Shared>, key: Arc<[u8; 32]>, stream: tokio::ne
     let Some(line) = next().await else {
         return;
     };
-    let reply = door_answer(&shared, &line).await;
-    let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
+    let (reply, attending) = door_answer(&shared, &line).await;
+    let taken = write.write_all(format!("{reply}\n").as_bytes()).await;
+    if let Some(attending) = attending {
+        attending.handed_over(taken.is_ok()).await;
+    }
 }
 
 /// Writes `bytes` to `file` so that only this account can read it (on Unix: mode 0600; on
@@ -2442,8 +2369,16 @@ fn write_private(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     std::io::Write::write_all(&mut options.open(file)?, bytes)
 }
 
-async fn door_answer(shared: &Arc<Shared>, line: &str) -> serde_json::Value {
-    let refused = |text: &str| serde_json::json!({ "ok": false, "error": true, "text": text });
+async fn door_answer(
+    shared: &Arc<Shared>,
+    line: &str,
+) -> (serde_json::Value, Option<signals::Attending>) {
+    let refused = |text: &str| {
+        (
+            serde_json::json!({ "ok": false, "error": true, "text": text }),
+            None,
+        )
+    };
     let Ok(request) = serde_json::from_str::<DoorRequest>(line) else {
         return refused("Ghost could not read that request.");
     };
@@ -2465,12 +2400,15 @@ async fn door_answer(shared: &Arc<Shared>, line: &str) -> serde_json::Value {
                 return refused("An automation's address cannot be used here.");
             }
             match registry.check_bot(bot, token, now()) {
-                Some(rights) => serde_json::json!({
-                    "ok": true,
-                    "full": rights.full && !rights.read_only,
-                    "read": rights.read_only,
-                    "v": bot::TOOLS_VERSION,
-                }),
+                Some(rights) => (
+                    serde_json::json!({
+                        "ok": true,
+                        "full": rights.full && !rights.read_only,
+                        "read": rights.read_only,
+                        "v": bot::TOOLS_VERSION,
+                    }),
+                    None,
+                ),
                 None => refused(
                     "This bot link was removed or expired. Its owner can make a new one in Ghost: Settings, Remote access.",
                 ),
@@ -2487,13 +2425,14 @@ async fn door_answer(shared: &Arc<Shared>, line: &str) -> serde_json::Value {
                 tool: request.tool,
                 args: request.args,
             };
-            let answer = answer_call(shared, call, false).await;
-            serde_json::json!({
+            let (answer, attending) = answer_call(shared, call, false).await;
+            let reply = serde_json::json!({
                 "ok": !answer.error,
                 "error": answer.error,
                 "text": answer.text,
                 "image": answer.image,
-            })
+            });
+            (reply, attending)
         }
         _ => refused("No such request."),
     }

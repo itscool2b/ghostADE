@@ -181,6 +181,16 @@ pub struct RemoteBot {
     /// The paired device it was approved on, as that was called. None when it was made here.
     #[serde(default)]
     pub approved_on: Option<String>,
+    /// What it hears by itself.
+    #[serde(default)]
+    pub hears: RemoteBotHears,
+}
+
+/// What a bot hears by itself, and how (docs/remote-sessions.md, "What a bot hears by itself").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotHears {
+    /// How much waits for it: it hears of it once it can be reached, or when it looks.
+    pub waiting: u32,
 }
 
 /// Who asked to be linked, as the sign-in saw it. A name is what the program calls itself; only a

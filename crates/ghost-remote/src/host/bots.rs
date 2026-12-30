@@ -5,7 +5,7 @@
 //! is doing asks the registry anew ([`Linked`]). A call that only waits is let go at once
 //! ([`run`]). And what the change leaves to do in chats is done beside it ([`upkeep`]): chats that
 //! are the link's doing are held to what it may still do, requests it may not make any more are
-//! taken back, and a link that goes on is told what it missed.
+//! taken back, and a link that goes on is told what it missed ([`signals::go_on`]).
 
 use std::{
     collections::HashMap,
@@ -16,10 +16,10 @@ use std::{
     time::Duration,
 };
 
-use ghost_protocol::remote::RemoteBotLog;
+use ghost_protocol::{remote::RemoteBotLog, signals::NewSignal};
 use tokio::sync::{Notify, watch};
 
-use super::{ChatNow, Service, Shared, Stage, Told, lock, now, tell_later};
+use super::{Service, Shared, lock, now, signals};
 use crate::{
     backend::{Asked, Backend, BackendError, BoxFuture, LocalDay},
     books::{Act as Noted, Books},
@@ -31,8 +31,7 @@ use crate::{
         preview::{Act, Preview},
         rules,
     },
-    callback::{CallbackEvent, Delivery},
-    crypto,
+    callback::CallbackEvent,
     registry::{Bot, BotRights, By, Registry, RegistryError, Standing, Task},
     render,
 };
@@ -240,6 +239,21 @@ impl Gate for Linked {
             chats
         })
     }
+
+    fn follows(&self, chat: &str) -> bool {
+        lock(&self.shared.registry).follows(&self.bot, chat)
+    }
+
+    fn begin<'a>(&'a self, chat: &'a str, seq: i64) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            // An automation only starts tasks. Nobody hears of them through it.
+            if lock(&self.shared.registry).is_automation(&self.bot) {
+                return;
+            }
+            let backend = self.shared.config.backend.clone().bound(&self.scope);
+            signals::begin(&self.shared, &backend, &self.scope, &self.bot, chat, seq).await;
+        })
+    }
 }
 
 fn linked(shared: &Arc<Shared>, scope: &str, bot: &str, limited: bool) -> Arc<Linked> {
@@ -339,33 +353,6 @@ pub(super) fn note(
     kept(shared, bot, || books.note(act));
 }
 
-/// Of the links that follow `chat`, those that are told of it now: they see the chat and are not
-/// paused. A paused one hears how the chat stands when it goes on.
-pub(super) async fn listening<T>(
-    shared: &Arc<Shared>,
-    backend: &Arc<dyn Backend>,
-    chat: &str,
-    follow: Vec<T>,
-    id: impl Fn(&T) -> &str,
-) -> Vec<T> {
-    let scope = lock(&shared.registry).scope().to_owned();
-    let mut listening = Vec::new();
-    for link in follow {
-        let stands = fence(shared, backend, &scope, id(&link), false)
-            .enter_to(chat, Needs::Reading)
-            .await;
-        match stands {
-            Ok(_) => listening.push(link),
-            Err(error) if error.code == "paused" => {
-                lock(&shared.registry).miss(id(&link), chat);
-            }
-            // It does not see the chat (any more), or is gone.
-            Err(_) => {}
-        }
-    }
-    listening
-}
-
 /// Whether the review of `task` waits because its link is paused. It is remembered for when the
 /// link goes on.
 pub(super) fn review_waits(shared: &Shared, task: &Task) -> bool {
@@ -420,11 +407,11 @@ async fn look_after(shared: &Arc<Shared>) {
     let backend = shared.config.backend.clone().bound(&scope);
     take_back(shared, &backend, &scope).await;
     lower(shared, &backend, &scope).await;
-    tell_missed(shared, &backend).await;
+    signals::go_on(shared, &backend, &scope).await;
     let at = now();
     let due = lock(&shared.bots.tidied).is_none_or(|last| at.saturating_sub(last) >= TIDY_MS);
-    if due && let Some(books) = backend.books() {
-        let known = {
+    if due {
+        let known: Vec<String> = {
             let registry = lock(&shared.registry);
             // Another workspace opened meanwhile: its links are not the ones these books are of.
             if registry.scope() != scope {
@@ -433,7 +420,10 @@ async fn look_after(shared: &Arc<Shared>) {
             registry.bots().iter().map(|bot| bot.id.clone()).collect()
         };
         *lock(&shared.bots.tidied) = Some(at);
-        books.tidy(known, at);
+        if let Some(books) = backend.books() {
+            books.tidy(known.clone(), at);
+        }
+        signals::tidy(shared, &backend, &scope, known, at).await;
     }
 }
 
@@ -499,55 +489,6 @@ async fn hold(backend: &Arc<dyn Backend>, bot: &str, chat: &str, most: Most) -> 
         }
     }
     false
-}
-
-/// Tells links that go on again how the chats stand that they would have heard of while they
-/// were paused: once each, as it is now.
-async fn tell_missed(shared: &Arc<Shared>, backend: &Arc<dyn Backend>) {
-    let missed = lock(&shared.registry).take_missed();
-    if missed.is_empty() {
-        return;
-    }
-    let Ok(overview) = backend.overview().await else {
-        // Not told, so still missed.
-        let mut registry = lock(&shared.registry);
-        for (bot, chats) in missed {
-            for chat in chats {
-                registry.miss(&bot, &chat);
-            }
-        }
-        return;
-    };
-    for (bot, chats) in missed {
-        for chat in chats {
-            let Some(entry) = overview.chats.iter().find(|entry| entry.chat.id == chat) else {
-                continue;
-            };
-            let stage = ChatNow::of(
-                backend,
-                &chat,
-                entry.chat.status,
-                entry.chat.needs_attention,
-            )
-            .work;
-            let event = match stage {
-                // Told when it is done, as of any chat the link follows.
-                Stage::Busy => continue,
-                Stage::Asking => CallbackEvent::Asking,
-                Stage::Failed => CallbackEvent::Failed,
-                Stage::Rest => CallbackEvent::Finished,
-            };
-            tokio::spawn(tell_later(
-                shared.clone(),
-                backend.clone(),
-                chat,
-                stage,
-                event,
-                Told::Link(bot.clone()),
-                now(),
-            ));
-        }
-    }
 }
 
 /// Takes back requests that wait for the person and whose link may not make them any more: it
@@ -628,8 +569,13 @@ pub(super) async fn ask_first(
         why: Some("waits"),
         says: Some(act.asked()),
         ..Answer::ok(format!(
-            "Waiting for the person. They see in chat {chat}, in Ghost and on their phone, exactly what this would do ({}), and nothing happens before they allow it. If this link has a call back, Ghost tells you what comes of it; otherwise inbox says. Do not ask for the same again.",
-            render::cut(&preview.wants, 200)
+            "Waiting for the person. They see in chat {chat}, in Ghost and on their phone, exactly what this would do ({}), and nothing happens before they allow it. {} Do not ask for the same again.",
+            render::cut(&preview.wants, 200),
+            if signals::woken(&shared, &bot) {
+                "Ghost tells you what comes of it."
+            } else {
+                "inbox says what came of it."
+            }
         ))
         .about(&chat, true)
     };
@@ -702,6 +648,7 @@ async fn answered(
     ticket: u64,
     asked: Asked,
 ) {
+    let request = asked.request_id;
     let said = asked.answer.await;
     let waited = {
         let mut waiting = lock(&shared.bots.waiting);
@@ -748,14 +695,9 @@ async fn answered(
         };
         kept(&shared, &bot, || books.note(act));
     }
-    let told = {
-        let registry = lock(&shared.registry);
-        match registry.standing(&bot) {
-            Standing::Gone => return,
-            Standing::Paused => None,
-            Standing::Open { .. } => registry.callback_of(&bot),
-        }
-    };
+    if !lock(&shared.registry).has_link(&bot) {
+        return;
+    }
     if allowed {
         let name = lock(&shared.registry).sender_of(&bot).name;
         backend.note_in_chat(&chat, format!("{}: {text}", render::cut(&name, 60)));
@@ -773,23 +715,26 @@ async fn answered(
         let extra = mine.len().saturating_sub(OUTCOMES);
         mine.drain(..extra);
     }
-    if let (Some((bot_name, callback)), Ok(id)) = (told, crypto::random::<12>()) {
-        (shared.config.deliver)(Delivery {
-            bot_id: bot,
-            bot_name,
-            callback,
-            event: if ok {
-                CallbackEvent::Finished
-            } else {
-                CallbackEvent::Failed
-            },
-            id: crypto::encode(&id),
-            chat_id: chat,
-            title: render::cut(&wants, 60),
-            text: format!("Ghost: {line}"),
-            at: now(),
-        });
-    }
+    let at = now();
+    let came = NewSignal {
+        bot,
+        mark: format!("asked:{request}"),
+        event: if ok {
+            CallbackEvent::Finished
+        } else {
+            CallbackEvent::Failed
+        }
+        .word()
+        .into(),
+        at,
+        chat: Some(chat),
+        title: render::cut(&wants, 60),
+        words: format!("Ghost: {line}"),
+        line,
+        next_at: Some(at),
+        ..NewSignal::default()
+    };
+    signals::post(&shared, &backend, &scope, came).await;
 }
 
 /// Does `act` when it would still do what the person saw.

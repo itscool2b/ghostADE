@@ -55,6 +55,7 @@ pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
+pub(crate) mod signals;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -135,6 +136,17 @@ impl ChatStore {
         let (writes, bytes) = (!command.read_only(), command.bytes());
         let (reply, answer) = oneshot::channel();
         self.call(writes, bytes, Request::Memory { command, reply }, answer)
+            .await
+    }
+
+    /// What the linked bots should hear.
+    pub(crate) async fn signals(
+        &self,
+        command: signals::Command,
+    ) -> Result<signals::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Signals { command, reply }, answer)
             .await
     }
 

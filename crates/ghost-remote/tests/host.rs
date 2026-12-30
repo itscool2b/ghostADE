@@ -116,6 +116,8 @@ struct App {
     room: Mutex<Option<usize>>,
     /// Who follows which chat, in the order they began.
     following: Mutex<Vec<(String, String)>>,
+    /// The turns of the chats that are moved: how many began in each, and whether the last ended.
+    turns: Mutex<HashMap<String, (u32, bool)>>,
 }
 
 fn chat(id: &str, status: SessionStatus) -> WorkspaceChat {
@@ -154,6 +156,49 @@ fn said(seq: u32, text: &str) -> HistoryItem {
             text: text.into(),
         },
     }
+}
+
+/// The turns a chat went through as [`App::turns`] counts them, each with `words`, after its row
+/// `from`.
+fn turns(from: u32, (began, over): (u32, bool), words: &str) -> Vec<HistoryItem> {
+    let row = |seq: u32, turn: u32, event: GhostEvent| HistoryItem {
+        seq: from + seq,
+        turn_id: Some(format!("w{turn}")),
+        at: now_ms(),
+        event,
+    };
+    let of = |turn: u32| {
+        let first = (turn - 1) * 3 + 1;
+        let turn_id = format!("w{turn}");
+        let mut rows = vec![
+            row(
+                first,
+                turn,
+                GhostEvent::TurnStarted {
+                    turn_id: turn_id.clone(),
+                    prompt_id: None,
+                    origin: None,
+                    sender: None,
+                },
+            ),
+            said(from + first + 1, words),
+        ];
+        if turn < began || over {
+            rows.push(row(
+                first + 2,
+                turn,
+                GhostEvent::TurnEnded {
+                    turn_id,
+                    stop_reason: ghost_protocol::StopReason::EndTurn,
+                    usage: None,
+                    duration_ms: None,
+                    recovered: false,
+                },
+            ));
+        }
+        rows
+    };
+    (1..=began).flat_map(of).collect()
 }
 
 fn missing() -> BackendError {
@@ -670,10 +715,12 @@ impl Backend for App {
                 .iter()
                 .any(|(id, _)| id == chat_id)
             {
-                return Ok(page(
-                    chat_id,
-                    vec![said(1, &format!("Finished the work in {chat_id}."))],
-                ));
+                let words = format!("Finished the work in {chat_id}.");
+                let mut items = turns(0, self.turned(chat_id), &words);
+                if items.is_empty() {
+                    items.push(said(1, &words));
+                }
+                return Ok(page(chat_id, items));
             }
             if chat_id != "c1" {
                 return Err(missing());
@@ -708,6 +755,7 @@ impl Backend for App {
                             }),
                         }),
                 )
+                .chain(turns(3, self.turned(chat_id), "All 12 passed."))
                 .collect(),
             ))
         })
@@ -1358,6 +1406,7 @@ async fn rig() -> Rig {
             }),
             deliver: Arc::new(move |delivery| {
                 telling.lock().expect("told").push(delivery);
+                Box::pin(async { ghost_remote::Sent::delivered() })
             }),
         },
         &tokio::runtime::Handle::current(),
@@ -1374,9 +1423,37 @@ async fn rig() -> Rig {
     }
 }
 
+/// Waits until `rig` was asked to send `count` messages, at most five seconds, and says what it
+/// was asked.
+async fn told(rig: &Rig, count: usize) -> Vec<ghost_remote::Delivery> {
+    for _ in 0..250 {
+        if rig.told.lock().expect("told").len() >= count {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    rig.told.lock().expect("told").clone()
+}
+
 impl App {
+    fn turned(&self, id: &str) -> (u32, bool) {
+        let turns = self.turns.lock().expect("turns");
+        turns.get(id).copied().unwrap_or_default()
+    }
+
+    /// Writes the turns down that chat `id` goes through when it comes to stand so.
+    fn turns(&self, id: &str, status: SessionStatus) {
+        let mut turns = self.turns.lock().expect("turns");
+        let (began, over) = turns.entry(id.to_owned()).or_insert((0, true));
+        if *over {
+            *began += 1;
+        }
+        *over = status != SessionStatus::Running;
+    }
+
     /// A chat `create` made changes state, and everything watching is told.
     fn made_becomes(&self, id: &str, status: SessionStatus) {
+        self.turns(id, status);
         for (made, now) in self.made.lock().expect("made").iter_mut() {
             if made == id {
                 *now = status;
@@ -1441,6 +1518,7 @@ impl App {
 
     /// The one chat changes state, and everything watching it is told.
     fn becomes(&self, status: SessionStatus) {
+        self.turns("c1", status);
         *self.status.lock().expect("status") = Some(status);
         let update = ChatStatusUpdate {
             chat_id: "c1".into(),
@@ -2714,7 +2792,7 @@ async fn work_left_for_tonight_starts_at_night_one_at_a_time() {
     *rig.app.hour.lock().expect("hour") = Some(2);
     rig.service.later_tick().await;
     assert!(worktrees().is_empty());
-    let told = rig.told.lock().expect("told").clone();
+    let told = told(&rig, 1).await;
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(
         told[0]
@@ -2766,9 +2844,9 @@ async fn work_left_for_tonight_starts_at_night_one_at_a_time() {
     assert!(inbox.contains("\"Four\" (app)\n"), "{inbox}");
 }
 
-/// A task's pull request is watched for the link that started it, when that link has a
-/// call-back: its bot is told when the checks fail or pass, of a new review, and of the merge,
-/// once each; after the merge it is no longer looked at.
+/// A task's pull request is watched for the link that started it: its bot is told when the checks
+/// fail or pass, of a new review, and of the merge, once each; after the merge it is no longer
+/// looked at. A bot nobody can wake hears of it when it looks.
 #[tokio::test]
 async fn a_tasks_pull_request_is_told_as_it_changes() {
     use ghost_remote::{PrChecks, PrNote, PullRequest};
@@ -2813,9 +2891,9 @@ async fn a_tasks_pull_request_is_told_as_it_changes() {
     };
     *rig.app.pr.lock().expect("pr") = Some(pr(PrChecks::Pending, "open", vec![]));
 
-    // Without a call-back nobody would hear it: it is not looked at.
+    // That checks run is no news.
     rig.service.pr_tick().await;
-    assert_eq!(looked(), 0);
+    assert_eq!(looked(), 1);
     let place = ghost_remote::Callback {
         kind: ghost_remote::CallbackKind::Webhook,
         url: "https://assistant.example/hook".into(),
@@ -2826,28 +2904,27 @@ async fn a_tasks_pull_request_is_told_as_it_changes() {
         rig.service.set_bot_callback(&bot, Some(place)),
         Ok(true)
     ));
-    let told = || {
-        rig.told
-            .lock()
-            .expect("told")
-            .iter()
-            .filter(|delivery| delivery.event == ghost_remote::CallbackEvent::PullRequest)
-            .map(|delivery| delivery.text.clone())
-            .collect::<Vec<_>>()
+    let told = async |count: usize| {
+        let told = told(&rig, count).await;
+        let of_it =
+            |told: &ghost_remote::Delivery| told.event == ghost_remote::CallbackEvent::PullRequest;
+        assert!(told.iter().all(of_it), "{told:?}");
+        told.into_iter().map(|told| told.text).collect::<Vec<_>>()
     };
     rig.service.pr_tick().await;
-    assert_eq!(looked(), 1);
-    assert!(told().is_empty(), "checks running is no news");
+    assert_eq!(looked(), 2);
+    assert!(told(0).await.is_empty(), "checks running is no news");
 
     *rig.app.pr.lock().expect("pr") =
         Some(pr(PrChecks::Failed(vec!["test".into()]), "open", vec![]));
     rig.service.pr_tick().await;
     rig.service.pr_tick().await;
-    assert_eq!(told().len(), 1, "told once: {:?}", told());
+    let heard = told(1).await;
+    assert_eq!(heard.len(), 1, "told once: {heard:?}");
     assert!(
-        told()[0].starts_with("Ghost: the pull request for task chat c2 (#12, https://github.com/o/app/pull/12, in project \"app\") changed.\nIts checks failed: \"test\"."),
+        heard[0].starts_with("Ghost: the pull request for task chat c2 (#12, https://github.com/o/app/pull/12, in project \"app\") changed.\nIts checks failed: \"test\"."),
         "{}",
-        told()[0]
+        heard[0]
     );
 
     let review = PrNote {
@@ -2858,17 +2935,19 @@ async fn a_tasks_pull_request_is_told_as_it_changes() {
     };
     *rig.app.pr.lock().expect("pr") = Some(pr(PrChecks::Passed, "open", vec![review.clone()]));
     rig.service.pr_tick().await;
-    assert_eq!(told().len(), 2);
+    let heard = told(2).await;
+    assert_eq!(heard.len(), 2);
     assert!(
-        told()[1].contains("Its checks passed.\nA new review (approved) by \"ana\""),
+        heard[1].contains("Its checks passed.\nA new review (approved) by \"ana\""),
         "{}",
-        told()[1]
+        heard[1]
     );
 
     *rig.app.pr.lock().expect("pr") = Some(pr(PrChecks::Passed, "merged", vec![review]));
     rig.service.pr_tick().await;
-    assert_eq!(told().len(), 3);
-    assert!(told()[2].contains("\nIt was merged.\n"), "{}", told()[2]);
+    let heard = told(3).await;
+    assert_eq!(heard.len(), 3);
+    assert!(heard[2].contains("\nIt was merged.\n"), "{}", heard[2]);
     let before = looked();
     rig.service.pr_tick().await;
     assert_eq!(

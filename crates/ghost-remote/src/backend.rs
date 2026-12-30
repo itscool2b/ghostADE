@@ -8,12 +8,13 @@ use ghost_protocol::{
     EventBatch, PromptSender, UiAnswer,
     composer::ChatImageSource,
     search::ChatSearchHit,
-    session::{ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
+    session::{ChatAttach, ChatStatusUpdate, ChatSummary, HistoryItem, HistoryPage, PromptAck},
     workspace::WorkspaceChat,
 };
 
 use crate::{
     books::Books,
+    signals::Postbox,
     wire::{Look, Overview},
 };
 
@@ -467,6 +468,14 @@ pub trait Backend: Send + Sync + 'static {
     fn books(&self) -> Option<Arc<dyn Books>> {
         None
     }
+    /// Where this workspace keeps what its links should hear ([`crate::signals`]). None: nowhere,
+    /// and it is kept as long as Ghost runs. An error: another workspace is open.
+    fn postbox(&self) -> Result<Option<Arc<dyn Postbox>>, BackendError> {
+        Ok(None)
+    }
+    /// `items`, the newest of `chat`, go into an answer: whoever asked for it knows how the chat
+    /// stands from then on. For everybody but a link nothing follows from it.
+    fn shown(&self, _chat: &ChatSummary, _items: &[HistoryItem]) {}
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.
     fn permission<'a>(

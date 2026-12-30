@@ -165,6 +165,8 @@ pub(crate) fn apply(
     for table in [
         "composer_attachments",
         "composer_drafts",
+        "bot_signals",
+        "bot_knows",
         "chat_roles",
         "worktree_setup_attempts",
         "chat_groups",

@@ -17,8 +17,10 @@ use super::{
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
+    callback::CallbackEvent,
     command::seen,
     render::{self, Limits, Waiting},
+    signals::{self, Item},
     wire::Overview,
 };
 
@@ -254,9 +256,7 @@ async fn run_tool(
         }
         "inbox" => {
             arguments::<Nothing>(args)?;
-            Ok(Answer::ok(
-                inbox(backend, &later.queued(), later.outcomes()).await?,
-            ))
+            inbox(backend, later).await
         }
         "projects" => {
             arguments::<Nothing>(args)?;
@@ -544,9 +544,11 @@ async fn task(
     )
     .await?;
     let mut text = started.text;
-    text.push_str(
-        " Ghost tells you when it is all done if this link has a call back; otherwise call wait with this chat.",
-    );
+    text.push_str(if later.woken() {
+        " Ghost tells you when it is all done."
+    } else {
+        " Call wait with this chat, or inbox later: it says first what finished since you last looked."
+    });
     let seconds = args.wait.unwrap_or(0).min(WAIT_MAX);
     if seconds > 0
         && let Ok(result) = wait(backend, owner, &started.chat, seconds, true).await
@@ -577,10 +579,15 @@ async fn queue(
     )
     .await?;
     Ok(Answer::ok(format!(
-        "Queued for tonight as {id}: \"{}\" in {project}. Ghost starts it between {} and {} in the morning, computer time, as a task now starts (its own branch, then a review), one at a time and at most {NIGHT_BUDGET} a night. If this link has a call back, Ghost tells you when each is done. inbox lists the queue; task with cancel {id} takes it off.",
+        "Queued for tonight as {id}: \"{}\" in {project}. Ghost starts it between {} and {} in the morning, computer time, as a task now starts (its own branch, then a review), one at a time and at most {NIGHT_BUDGET} a night. {} inbox lists the queue; task with cancel {id} takes it off.",
         render::cut(goal.lines().next().unwrap_or("Task").trim(), 60),
         NIGHT_HOURS.start,
         NIGHT_HOURS.end,
+        if later.woken() {
+            "Ghost tells you when each is done."
+        } else {
+            "inbox says when each is done."
+        },
     )))
 }
 
@@ -1132,6 +1139,7 @@ async fn read(
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     let mut text = render::chat_with(chat, &page.items, turns, limits);
     // The current tools' readings end with what the chat stands on.
     if limits.lean
@@ -1211,6 +1219,7 @@ async fn waited(
     let overview = backend.overview().await?;
     let chat = find(&overview, chat_id)?;
     let page = backend.history(chat_id, u32::MAX).await?;
+    backend.shown(chat, &page.items);
     Ok(format!(
         "{} Not done after {} seconds: call wait again.",
         render::progress(chat, &page.items),
@@ -1218,19 +1227,21 @@ async fn waited(
     ))
 }
 
-/// What needs the bot or its person across every open chat, in one reading: the chats asking for
-/// an answer with what each asks, the chats still working, and the chats that finished in the
-/// last day with what each came to. A bot that is woken, or comes back after a while, starts
-/// here instead of listing the chats and reading them one by one.
-async fn inbox(
-    backend: &Arc<dyn Backend>,
-    queued: &[crate::registry::Queued],
-    outcomes: Vec<(String, String)>,
-) -> Result<String, Answer> {
+/// What needs the bot or its person across every open chat, in one reading: first what the bot has
+/// not heard of yet, once; then the chats asking for an answer with what each asks, the chats still
+/// working, and the chats that finished in the last day with what each came to. A bot that is
+/// woken, or comes back after a while, starts here instead of listing the chats and reading them
+/// one by one.
+async fn inbox(backend: &Arc<dyn Backend>, later: &dyn super::Later) -> Result<Answer, Answer> {
+    let missed = later.missed().await;
+    let (mut queued, outcomes) = (later.queued(), later.outcomes());
     let overview = backend.overview().await?;
     // Only of chats the link still sees: an archived one is not in the overview, and answers.
     let mut told = Vec::new();
     for (chat, outcome) in outcomes {
+        if missed.iter().any(|item| item.signal.line == outcome) {
+            continue;
+        }
         if overview.chats.iter().any(|entry| entry.chat.id == chat)
             || backend.history(&chat, 0).await.is_ok()
         {
@@ -1262,23 +1273,52 @@ async fn inbox(
     let render::Sorted {
         asking,
         working,
-        finished: done,
+        finished: mut done,
     } = render::sorted(&overview.chats, now);
-    if asking.is_empty()
+    let heard = missed.iter().flat_map(|item| item.ids.clone()).collect();
+    // What is said further down, and with more, is not said first as well.
+    let news: Vec<Item> = missed
+        .into_iter()
+        .filter(|item| {
+            signals::kind(&item.signal) != Some(CallbackEvent::Asking)
+                || !asking
+                    .iter()
+                    .take(INBOX_ASKING)
+                    .any(|entry| item.signal.chat.as_ref() == Some(&entry.chat.id))
+        })
+        .collect();
+    let said = |chat: &str| {
+        news.iter()
+            .any(|item| item.signal.seq.is_some() && item.signal.chat.as_deref() == Some(chat))
+    };
+    done.retain(|entry| !said(&entry.chat.id));
+    queued.retain(|task| {
+        task.failed.is_none()
+            || !news
+                .iter()
+                .any(|item| item.signal.mark == signals::queued(&task.id))
+    });
+    if news.is_empty()
+        && asking.is_empty()
         && working.is_empty()
         && done.is_empty()
         && queued.is_empty()
         && told.is_empty()
     {
-        return Ok(
-            "Nothing needs you: no chat is asking, working or finished in the last day.".into(),
-        );
+        return Ok(Answer::ok(
+            "Nothing needs you: no chat is asking, working or finished in the last day.",
+        ));
     }
     let mut out = String::new();
+    if !news.is_empty() {
+        out.push_str(&format!("New since you last looked ({}):\n", news.len()));
+        out.push_str(&signals::lines(&news));
+    }
     if !asking.is_empty() {
-        out.push_str(&format!("Asking ({}):\n", asking.len()));
+        out.push_str(&format!("\nAsking ({}):\n", asking.len()));
         for entry in asking.iter().take(INBOX_ASKING) {
             let page = backend.history(&entry.chat.id, u32::MAX).await?;
+            backend.shown(&entry.chat, &page.items);
             out.push_str(&format!("{}\n", line(entry)));
             let asks = render::asking(&page.items);
             if asks.is_empty() {
@@ -1301,9 +1341,14 @@ async fn inbox(
         }
     }
     if !done.is_empty() {
-        out.push_str(&format!("\nFinished in the last day ({}):\n", done.len()));
+        out.push_str(&format!(
+            "\nFinished{} in the last day ({}):\n",
+            if news.is_empty() { "" } else { " besides" },
+            done.len()
+        ));
         for entry in done.iter().take(INBOX_DONE) {
             let page = backend.history(&entry.chat.id, u32::MAX).await?;
+            backend.shown(&entry.chat, &page.items);
             out.push_str(&format!(
                 "{}, {}: {}\n",
                 line(entry),
@@ -1329,7 +1374,7 @@ async fn inbox(
     }
     if !queued.is_empty() {
         out.push_str(&format!("\nQueued for tonight ({}):\n", queued.len()));
-        for item in queued {
+        for item in &queued {
             let project = item.project.as_deref().map_or("no project", project);
             let goal = render::cut(item.goal.lines().next().unwrap_or("Task").trim(), 60);
             match &item.failed {
@@ -1341,7 +1386,10 @@ async fn inbox(
             }
         }
     }
-    Ok(out.trim_start().to_owned())
+    Ok(Answer {
+        heard,
+        ..Answer::ok(out.trim_start())
+    })
 }
 
 /// How long ago, in the largest unit that fits: "just now", "12 min ago", "3 h ago".

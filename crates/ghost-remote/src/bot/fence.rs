@@ -22,7 +22,7 @@ use ghost_protocol::{
     PromptSender, UiAnswer,
     composer::{ChatImageContext, ChatImageSource},
     search::ChatSearchHit,
-    session::{ChatAttach, HistoryPage, PromptAck},
+    session::{ChatAttach, ChatSummary, HistoryItem, HistoryPage, PromptAck},
     workspace::WorkspaceChat,
 };
 
@@ -33,6 +33,7 @@ use crate::{
         ImagePreview, LocalDay, Outcome, Picture, PictureOf, PreparedImage, PullRequest, Statuses,
         TaskChat,
     },
+    signals::{self, Postbox},
     wire::{ChatAccounts, Look, MessageAttachments, Overview},
 };
 
@@ -106,6 +107,11 @@ pub(crate) trait Gate: Send + Sync + 'static {
     fn made(&self, chat: &str);
     /// The chats that are the link's doing.
     fn made_by(&self) -> BoxFuture<'_, Vec<String>>;
+    /// Whether the link is told of `chat` already.
+    fn follows(&self, chat: &str) -> bool;
+    /// The link is about to do something in `chat`, which it is not told of yet. What happens after
+    /// the row `seq` of the chat's history is news for it, once it follows the chat.
+    fn begin<'a>(&'a self, chat: &'a str, seq: i64) -> BoxFuture<'a, ()>;
 }
 
 pub(crate) fn refused(text: &str) -> BackendError {
@@ -136,6 +142,13 @@ struct Learned {
     /// request is answered, a project is made. A chat it made and sent nothing to is not one: its
     /// bot hears that nothing was sent, and is right to try again.
     acted: bool,
+    /// The chats it sent something to, or answered something in.
+    touched: Vec<String>,
+    /// What its answer shows, by chat: up to which row its bot knows how the chat stands, and the
+    /// newest row there was ([`signals::shown`]).
+    shown: HashMap<String, (i64, i64)>,
+    /// The chats whose checks and pull request it was given.
+    facts: Vec<String>,
 }
 
 impl Learned {
@@ -241,6 +254,52 @@ impl Fence {
         lock(&self.learned).acted = true;
     }
 
+    /// The chats this call made or did something in.
+    pub(crate) fn touched(&self) -> Vec<String> {
+        let learned = lock(&self.learned);
+        learned
+            .made
+            .iter()
+            .chain(&learned.touched)
+            .cloned()
+            .collect()
+    }
+
+    /// What the call's answer shows of chats.
+    pub(crate) fn shows(&self) -> HashMap<String, (i64, i64)> {
+        lock(&self.learned).shown.clone()
+    }
+
+    /// The chats whose checks and pull request it says.
+    pub(crate) fn facts_shown(&self) -> Vec<String> {
+        lock(&self.learned).facts.clone()
+    }
+
+    /// The call is about to do something in `chat`. Where the link was not told of it before, what
+    /// is there already is none of its news.
+    async fn begin(&self, chat: &str) {
+        {
+            let mut learned = lock(&self.learned);
+            if learned
+                .made
+                .iter()
+                .chain(&learned.touched)
+                .any(|kept| kept == chat)
+            {
+                return;
+            }
+            learned.touched.push(chat.to_owned());
+        }
+        if self.gate.follows(chat) {
+            return;
+        }
+        let page = self.inner.history(chat, u32::MAX).await;
+        let last = page
+            .ok()
+            .and_then(|page| page.items.last().map(|item| i64::from(item.seq)));
+        self.gate.begin(chat, last.unwrap_or(-1)).await;
+    }
+
     /// Finds out where `chat` belongs, for a link that does not see everything.
     async fn look_up(&self, chat: &str) -> Result<(), BackendError> {
         let known = lock(&self.learned).homes.contains_key(chat);
@@ -304,9 +363,9 @@ impl Fence {
         self.gate.stands()
     }
 
-    /// Keeps a chat this call made: it is the link's from here on, and its first message is the
-    /// start already counted.
-    fn keep(&self, made: &WorkspaceChat, start: Start<'_>) {
+    /// Keeps a chat this call made: it is the link's from here on, all that happens in it is news,
+    /// and its first message is the start already counted.
+    async fn keep(&self, made: &WorkspaceChat, start: Start<'_>) {
         start.spent();
         {
             let mut learned = lock(&self.learned);
@@ -315,6 +374,7 @@ impl Fence {
             learned.paid.push(made.chat.id.clone());
         }
         self.gate.made(&made.chat.id);
+        self.gate.begin(&made.chat.id, -1).await;
     }
 
     /// Sends `text` for the link: counted, unless the chat was made for this very message.
@@ -338,6 +398,7 @@ impl Fence {
         } else {
             Start::count(&*self.gate)?
         };
+        self.begin(chat).await;
         let ack = self
             .inner
             .send_from(chat, text, attachments, &self.sender)
@@ -471,6 +532,7 @@ impl Backend for Fence {
                     learned.made.push(id.clone());
                 }
                 self.gate.made(id);
+                self.gate.begin(id, -1).await;
                 let inner = &self.inner;
                 hold_access(inner, id, Most::of(stands.rights))
                     .await
@@ -593,6 +655,18 @@ impl Backend for Fence {
         })
     }
 
+    fn postbox(&self) -> Result<Option<Arc<dyn Postbox>>, BackendError> {
+        // What waits for a link is read for it, not by it.
+        Err(refused(NEVER))
+    }
+
+    fn shown(&self, chat: &ChatSummary, items: &[HistoryItem]) {
+        let (seq, seen) = signals::shown(chat.status, chat.needs_attention, items);
+        let mut learned = lock(&self.learned);
+        let kept = learned.shown.entry(chat.id.clone()).or_insert((-1, -1));
+        *kept = (kept.0.max(seq), kept.1.max(seen));
+    }
+
     fn send<'a>(
         &'a self,
         chat_id: &'a str,
@@ -635,6 +709,7 @@ impl Backend for Fence {
                     return Err(refused(NO_APPROVAL));
                 }
             }
+            self.begin(chat_id).await;
             self.inner
                 .permission(chat_id, request_id, option_id)
                 .await?;
@@ -654,6 +729,7 @@ impl Backend for Fence {
             if answer.is_some() && !stands.rights.approve {
                 return Err(refused(NO_APPROVAL));
             }
+            self.begin(chat_id).await;
             self.inner.answer(chat_id, request_id, answer).await?;
             self.did();
             Ok(())
@@ -669,7 +745,7 @@ impl Backend for Fence {
             self.enter_folder(folder_id).await?.may(Needs::Chats)?;
             let start = Start::count(&*self.gate)?;
             let made = self.inner.create(folder_id, agent_id).await?;
-            self.keep(&made, start);
+            self.keep(&made, start).await;
             Ok(made)
         })
     }
@@ -687,7 +763,7 @@ impl Backend for Fence {
                 .inner
                 .create_task_chat(folder_id, agent_id, title)
                 .await?;
-            self.keep(&made.chat, start);
+            self.keep(&made.chat, start).await;
             Ok(made)
         })
     }
@@ -750,7 +826,9 @@ impl Backend for Fence {
     ) -> BoxFuture<'a, Result<ChatFacts, BackendError>> {
         Box::pin(async move {
             self.enter(chat_id).await?;
-            self.inner.facts(chat_id, agent_id).await
+            let facts = self.inner.facts(chat_id, agent_id).await?;
+            lock(&self.learned).facts.push(chat_id.to_owned());
+            Ok(facts)
         })
     }
 
