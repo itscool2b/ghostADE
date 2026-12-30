@@ -343,7 +343,7 @@ export function ProjectChecks({ project }: { readonly project: ProjectSummary })
                     void act(() => settle(commands.setChecksRule(project.id, attempts)));
                   }}
                 >
-                  {Array.from({ length: page.max_send_back + 1 }, (_, i) => (
+                  {Array.from({ length: page.max_send_back + 1 }, (_, i) => i).map((i) => (
                     <option key={i} value={i}>
                       {i === 0 ? "Never" : i === 1 ? "Once" : `${i} times`}
                     </option>
