@@ -17,7 +17,7 @@ mod answer;
 mod ask;
 mod clean;
 mod pick;
-mod run;
+pub(super) mod run;
 mod widens;
 mod words;
 
@@ -684,6 +684,7 @@ impl SessionManager {
         let answer = run::ask(
             self.shared(),
             run::Reader {
+                controls: None,
                 spec: &reader.spec,
                 model: model.map(|model| (reader.option.clone(), model)),
                 folder: state_dir.join(EMPTY_FOLDER),
@@ -827,7 +828,7 @@ fn chosen(readers: &[Reader], saved: Option<&RulesChoice>) -> Option<RulesChoice
 }
 
 /// The smallest of an agent's models: this asks for reading and a few sentences.
-fn light(models: &[ConfigChoice]) -> Option<&ConfigChoice> {
+pub(super) fn light(models: &[ConfigChoice]) -> Option<&ConfigChoice> {
     models.iter().min_by_key(|model| {
         let profile = ghost_agents::profiles::profile(&format!(
             "{} {} {}",
@@ -896,7 +897,7 @@ fn proposal(kept: Kept, clean: impl Fn(&str) -> String) -> RuleProposal {
     let chats = u32::try_from(chats.len()).unwrap_or(u32::MAX);
     RuleProposal {
         widens: widening(&kept),
-        against: kept.against,
+        against: if words::Sense::of(&kept.rule).same(&words::Sense::of(&kept.proposed)) {kept.against} else {None},
         id: kept.id,
         rule: kept.rule,
         chosen: kept.chosen,

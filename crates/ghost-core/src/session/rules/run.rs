@@ -1,13 +1,5 @@
-//! One question to an agent that has nothing but the question, and its answer.
-//!
-//! The agent is started for it alone: as an asker without tools (`ghost_drivers::asker`), in a
-//! folder of Ghost's own with nothing in it, without a server, without project memory and without a
-//! project's variables. Its connection proves that before a word of an answer is taken in. Whatever
-//! it asks for is refused, and a call of any tool ends it. When it has answered, is stopped or takes
-//! too long, it ends.
-//!
-//! Nothing of it is written down: there is no chat, its agent saves no session, and this one start
-//! keeps no protocol log, which would hold the person's messages after they press "Forget these".
+//! One question with no tools for rule suggestions, or only reading tools for a side chat.
+//! Every start proves its lock independently. It leaves no session or protocol log.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +13,8 @@ use ghost_drivers::driver::{
 };
 use ghost_process::ShutdownPlan;
 use ghost_protocol::session::{Availability, ConfigValue};
-use ghost_protocol::{Autonomy, ErrorKind, GhostEvent, PromptPart, StopReason};
+use ghost_protocol::side_chat::SideChoice;
+use ghost_protocol::{DriverKind, ToolKind, Autonomy, ErrorKind, GhostEvent, PromptPart, StopReason};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -38,9 +31,10 @@ const MOST_ANSWER: usize = 128 * 1024;
 const TO_END: Duration = Duration::from_secs(8);
 
 /// Who is asked, and where.
-pub(super) struct Reader<'a> {
+pub(in crate::session) struct Reader<'a> {
     pub spec: &'a AgentSpec,
     /// The id of its model choice and the model. None: whatever it starts on.
+    pub controls: Option<SideChoice>,
     pub model: Option<(String, String)>,
     pub folder: PathBuf,
     /// The look's own number, by which its processes are found.
@@ -49,7 +43,7 @@ pub(super) struct Reader<'a> {
 }
 
 /// Asks `question` and gives the whole answer, or says in words why there is none.
-pub(super) async fn ask(
+pub(in crate::session) async fn ask(
     shared: &Shared,
     reader: Reader<'_>,
     question: String,
@@ -68,6 +62,7 @@ pub(super) async fn ask(
 async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result<String, String> {
     let Reader {
         spec,
+        controls,
         model,
         folder,
         number,
@@ -97,13 +92,36 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
         deps.redactor.set_secrets(vec![account.token.clone()]);
     }
     let (env, launch) = with_account(deps.env.get().await, launch, account.as_ref());
-    let at = folder.clone();
-    tokio::task::spawn_blocking(move || std::fs::create_dir_all(at))
-        .await
-        .map_err(|_| "Ghost could not make an empty folder for it.".to_owned())?
-        .map_err(|error| format!("Ghost could not make an empty folder for it: {error}"))?;
+    let files = controls.is_some();
+    let server = if files && matches!(spec.kind, DriverKind::Codex | DriverKind::Pi) {
+        Some(crate::files_service::server(&[folder.to_string_lossy().into_owned()])
+            .ok_or_else(|| "Ghost could not start its file reader. Restart Ghost and try again.".to_owned())?)
+    } else {
+        None
+    };
+    if files {
+        if !folder.is_absolute() || !tokio::fs::metadata(&folder).await.is_ok_and(|path| path.is_dir()) {
+            return Err("The chat's folder is unavailable on this computer.".into());
+        }
+    } else {
+        let at = folder.clone();
+        tokio::task::spawn_blocking(move || std::fs::create_dir_all(at))
+            .await
+            .map_err(|_| "Ghost could not make an empty folder for it.".to_owned())?
+            .map_err(|error| format!("Ghost could not make an empty folder for it: {error}"))?;
+    }
+    let mut desired: std::collections::BTreeMap<String,ConfigValue> = model
+        .into_iter().map(|(option, value)| (option,ConfigValue::Choice{value})).collect();
+    if let Some(choice)=controls {
+        if let Some(effort)=choice.effort {
+            desired.insert("effort".into(),ConfigValue::Choice{value:effort});
+        }
+        if matches!(spec.kind, DriverKind::Claude | DriverKind::Codex) {
+            desired.insert("speed".into(),ConfigValue::Choice{value:choice.speed.unwrap_or_else(||"standard".into())});
+        }
+    }
     let setup = SessionSetup {
-        mcp_servers: Vec::new(),
+        mcp_servers: server.into_iter().collect(),
         attachment_dir: None,
         attachment_writer: None,
         chat_id: new_id(),
@@ -117,14 +135,11 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
         resume: None,
         native_start: NativeStartOptions {
             read_only: true,
-            no_tools: true,
+            no_tools: !files,
             ..NativeStartOptions::default()
         },
         autonomy: Autonomy::Ask,
-        desired: model
-            .into_iter()
-            .map(|(option, value)| (option, ConfigValue::Choice { value }))
-            .collect(),
+        desired,
         expected_model: None,
         timings: DriverTimings::STANDARD,
         client_version: deps.app_version.clone(),
@@ -148,7 +163,7 @@ async fn answer(shared: &Shared, reader: Reader<'_>, question: String) -> Result
         number,
         rt: deps.rt.clone(),
     };
-    let said = heard(agent, from_agent, question).await;
+    let said = heard(agent, from_agent, question, files).await;
     said.map_err(|fault| {
         // Its own words can hold what the redactor knows.
         let words = |text: &str| cut(deps.redactor.redact_text(text.trim()).trim(), 300);
@@ -196,12 +211,12 @@ impl Fault {
             Fault::Limit => format!(
                 "{name} has reached its usage limit. Look again once it resets, or choose another agent."
             ),
-            Fault::Declined => format!("{name} declined to read the messages."),
+            Fault::Declined => format!("{name} declined to answer."),
             Fault::Tool => format!(
-                "{name} tried to use a tool, which it may not do here. Ghost stopped it and took nothing from it."
+                "{name} tried to use a tool that is unavailable here. Ghost stopped it and took nothing from it."
             ),
             Fault::TooLong => format!(
-                "{name} answered with far more than a few rules, so Ghost stopped it. Look again, or choose another model."
+                "{name} answered with more text than Ghost can accept, so Ghost stopped it. Look again, or choose another model."
             ),
             Fault::Failed(said) => with(format!("{name} could not answer."), &said),
             Fault::NotStarted(said) => with(format!("{name} did not start."), &said),
@@ -251,6 +266,7 @@ async fn heard(
     mut agent: Agent,
     mut events: EventReceiver,
     question: String,
+    files: bool,
 ) -> Result<String, Fault> {
     let turn = new_id();
     let mut question = Some(question);
@@ -276,6 +292,14 @@ async fn heard(
                     return Err(Fault::TooLong);
                 }
             }
+            DriverEvent::Event {
+                event: GhostEvent::ToolCall(call),
+                ..
+            } if files && matches!(call.kind, ToolKind::Read | ToolKind::Search) => {}
+            DriverEvent::Event {
+                event: GhostEvent::ToolUpdate(update),
+                ..
+            } if files && matches!(update.kind, None | Some(ToolKind::Read | ToolKind::Search)) => {}
             DriverEvent::Event {
                 event: GhostEvent::ToolCall(_) | GhostEvent::ToolUpdate(_),
                 ..
@@ -361,7 +385,7 @@ async fn heard(
 }
 
 /// Nothing is left of any look's agent: for the end of Ghost.
-pub(super) async fn ended(book: &ProcessBook, within: Duration) -> bool {
+pub(in crate::session) async fn ended(book: &ProcessBook, within: Duration) -> bool {
     tokio::time::timeout(within, async {
         while !book.is_empty() {
             tokio::time::sleep(Duration::from_millis(20)).await;

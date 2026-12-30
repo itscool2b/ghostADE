@@ -642,7 +642,7 @@ async fn a_look_that_comes_to_nothing_says_why_and_the_next_reads_the_same() {
         ),
         (
             turn(vec![ends(StopReason::Refusal, None)]),
-            "declined to read the messages",
+            "declined to answer",
         ),
         (
             turn(vec![
@@ -682,7 +682,7 @@ async fn a_look_that_comes_to_nothing_says_why_and_the_next_reads_the_same() {
         ),
         (
             turn(vec![delta(&flood), delta(&flood), delta(&flood)]),
-            "answered with far more than a few rules",
+            "answered with more text than Ghost can accept",
         ),
     ];
     let (mut drivers, mut wanted) = (Vec::new(), Vec::new());

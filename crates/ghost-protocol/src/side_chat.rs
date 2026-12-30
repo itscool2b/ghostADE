@@ -1,6 +1,5 @@
-//! Side chats (docs/side-chat.md): a small chat beside a chat. It knows that chat and can change
-//! nothing: its agent reads files and answers. [`ChatMarks::about`](crate::workspace::ChatMarks)
-//! marks one, and it stands in no list but its own chat's.
+//! Side chats are private question threads owned by an ordinary chat. Their ids cannot be used
+//! to open regular sessions or grant extra permissions.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -43,6 +42,9 @@ pub struct SideAsker {
     pub ready: bool,
     /// Why it cannot, as a sentence.
     pub reason: Option<String>,
+    pub models: Vec<crate::session::ConfigChoice>,
+    pub levels: std::collections::BTreeMap<String, Vec<crate::session::ConfigChoice>>,
+    pub speeds: std::collections::BTreeMap<String, Vec<crate::session::ConfigChoice>>,
 }
 
 /// What the pane beside a chat shows before anything is asked.
@@ -83,11 +85,11 @@ pub struct SideAsk {
     pub check: Option<SideCheck>,
 }
 
-/// A question that is on its way.
+/// A completed question in a private side conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct SideAsked {
-    pub side_chat_id: String,
-    pub prompt_id: String,
+pub struct SideExchange {
+    pub question: String,
+    pub answer: SideAnswer,
 }
 
 /// What was answered.

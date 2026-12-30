@@ -8,42 +8,6 @@ use ghost_protocol::{
 use super::*;
 use crate::chatstore::test_support::queries::watched;
 use crate::chatstore::test_support::{TestDb, event_row};
-use crate::side_chat::{Heard, RECORD_BYTES};
-
-fn choice(agent: &str, model: Option<&str>) -> SideChoice {
-    SideChoice {
-        agent_id: agent.into(),
-        model: model.map(str::to_owned),
-        ..SideChoice::default()
-    }
-}
-
-fn aside(db: &TestDb, id: &str, about: &str, now: i64) -> rusqlite::Result<ChatRecord> {
-    let made = execute(
-        db.conn(),
-        "dev",
-        now,
-        Command::Create {
-            id: id.into(),
-            about: about.into(),
-            choice: choice("mock", Some("small")),
-        },
-    )?;
-    match made {
-        Reply::Created(chat) => Ok(chat),
-        _ => panic!("a chat"),
-    }
-}
-
-fn list(db: &TestDb, about: &str) -> (Vec<SideChat>, Option<SideChoice>) {
-    let command = Command::List {
-        about: about.into(),
-    };
-    match execute(db.conn(), "dev", 9, command).unwrap() {
-        Reply::List { chats, remembered } => (chats, remembered),
-        _ => panic!("a list"),
-    }
-}
 
 /// A chat of one turn, row by row.
 struct Script<'a> {
@@ -132,84 +96,39 @@ fn text(telling: &Telling) -> String {
 }
 
 #[test]
-fn a_side_chat_is_made_where_its_chat_is_and_belongs_to_it() {
-    let db = TestDb::new();
-    let chat = db.chat("/work");
-    let one = aside(&db, "s1", &chat, 10).unwrap();
-    let source = rows::chat(db.conn(), "dev", &chat).unwrap().unwrap();
-    assert_eq!(
-        (one.folder, one.folder_id, one.agent_id.as_str()),
-        (source.folder, source.folder_id, "mock")
-    );
-    let marks = super::super::marks::read(db.conn(), "s1").unwrap();
-    assert_eq!(marks.about.as_deref(), Some(chat.as_str()));
-    assert_eq!(
-        super::choice(db.conn(), "s1").unwrap(),
-        Some(choice("mock", Some("small")))
-    );
-    assert_eq!(super::choice(db.conn(), &chat).unwrap(), None);
-
-    // One about a side chat, or about a chat that is not there, is not made.
-    assert!(aside(&db, "s2", "s1", 11).is_err());
-    assert!(aside(&db, "s2", "nobody", 11).is_err());
-    db.conn()
-        .execute("UPDATE chats SET deleted=1 WHERE id=?1", [&chat])
-        .unwrap();
-    assert!(aside(&db, "s2", &chat, 11).is_err());
-}
-
-#[test]
-fn the_menu_lists_a_chat_s_own_side_chats_and_who_answers_in_each() {
-    let db = TestDb::new();
-    let chat = db.chat("/work");
-    let other = db.chat("/work");
-    aside(&db, "s1", &chat, 10).unwrap();
-    aside(&db, "s2", &chat, 11).unwrap();
-    aside(&db, "s3", &other, 12).unwrap();
-    assert_eq!(list(&db, &chat).1, None);
-
-    // The one asked last comes first.
-    rows::touch_chat(db.conn(), "s1", 50).unwrap();
-    let luna = choice("codex", Some("luna"));
-    execute(
-        db.conn(),
-        "dev",
-        51,
-        Command::Choose {
-            id: "s2".into(),
-            choice: luna.clone(),
-        },
-    )
-    .unwrap();
-    execute(db.conn(), "dev", 52, Command::Remember(luna.clone())).unwrap();
-    let (chats, remembered) = list(&db, &chat);
-    let shown: Vec<(&str, &SideChoice)> = chats
-        .iter()
-        .map(|side| (side.chat_id.as_str(), &side.choice))
-        .collect();
-    let small = choice("mock", Some("small"));
-    assert_eq!(shown, [("s1", &small), ("s2", &luna)]);
-    assert_eq!(remembered, Some(luna));
-    assert_eq!(
-        rows::chat(db.conn(), "dev", "s2").unwrap().unwrap().agent_id,
-        "codex",
-        "the chat's own agent follows"
-    );
-    assert_eq!(of(db.conn(), &chat).unwrap().len(), 2);
-
-    // What another device remembers is its own, and an ordinary chat chooses nobody.
-    let elsewhere = Command::List {
-        about: chat.clone(),
-    };
-    let Reply::List { remembered, .. } = execute(db.conn(), "else", 53, elsewhere).unwrap() else {
-        panic!("a list")
-    };
-    assert_eq!(remembered, None);
-    let ordinary = Command::Choose {
-        id: chat,
-        choice: small,
-    };
-    assert!(execute(db.conn(), "dev", 54, ordinary).is_err());
+fn side_ids_never_address_an_ordinary_chat_and_questions_are_private_to_the_parent() {
+    let db=TestDb::new();
+    let chat=db.chat("/work");
+    let other=db.chat("/work");
+    let conn=db.conn();
+    let ask=|about:&str,id:&str,now:i64,new_thread:bool| save(conn,"dev",now,Save{
+        about:about.into(),new_thread,choice:SideChoice{agent_id:"mock".into(),model:Some("light".into()),..Default::default()},
+        exchange:SideExchange{question:format!("Question {now}"),answer:SideAnswer{side_chat_id:id.into(),prompt_id:now.to_string(),agent_id:"mock".into(),text:"Answer".into()}}
+    });
+    ask(&chat,"s1",1,true).unwrap();
+    ask(&chat,"s2",2,true).unwrap();
+    ask(&chat,"s1",3,false).unwrap();
+    assert!(rows::chat(conn,"dev","s1").unwrap().is_none());
+    assert_eq!(rows::chats(conn,"dev").unwrap().len(),2);
+    let found=context(conn,"dev",&chat).unwrap();
+    assert_eq!(found.chats.len(),2);
+    assert_eq!(found.chats[0].title.as_deref(),Some("Question 1"));
+    assert_eq!(found.remembered,Some(found.chats[0].choice.clone()));
+    assert!(context(conn,"another",&chat).unwrap().remembered.is_none());
+    assert!(context(conn,"dev",&other).unwrap().chats.is_empty());
+    assert!(context(conn,"dev","s1").is_err());
+    assert!(history(conn,&other,"s1").is_err());
+    assert!(ask(&other,"s1",4,false).is_err());
+    assert!(ask("s1","s3",5,true).is_err());
+    let items=history(conn,&chat,"s1").unwrap();
+    assert_eq!(items.len(),2);
+    assert_eq!(items[1].question,"Question 3");
+    conn.execute("UPDATE chats SET archived=1 WHERE id=?1",[&chat]).unwrap();
+    assert!(ask(&chat,"s1",6,false).is_err());
+    assert!(history(conn,&chat,"s1").is_err());
+    let candidate=super::super::retention::Candidate{id:chat,updated_at:1,action:super::super::retention::Action::Manual};
+    assert!(super::super::retention::apply(conn,"dev",12,&candidate,None).unwrap());
+    assert_eq!(conn.query_row("SELECT count(*) FROM side_answers",[],|r|r.get::<_,u32>(0)).unwrap(),0);
 }
 
 #[test]
@@ -506,44 +425,6 @@ fn a_turn_with_too_many_rows_keeps_its_question_and_its_end() {
 }
 
 #[test]
-fn merging_a_finished_turn_makes_nothing_in_it_new() {
-    let db = TestDb::new();
-    let chat = db.chat("/work");
-    let mut script = Script::new(&db, &chat);
-    script.begin(1, "Go").say("a", "One ").say("b", "Two");
-    let mut heard = Heard::default();
-    assert_eq!(heard.news(whole(&db, &chat).turns).len(), 1);
-    script.say("a", "more").say("b", "").end("completed");
-    // What the store keeps of it: one row for each text, where its first one stood.
-    db.conn()
-        .execute("DELETE FROM events WHERE kind='message_delta'", [])
-        .unwrap();
-    for (seq, id, words) in [(2, "a", "One more"), (3, "b", "Two")] {
-        db.append(
-            &chat,
-            &[event_row(
-                seq,
-                Some("turn-1"),
-                &GhostEvent::MessageDelta {
-                    message_id: id.into(),
-                    text: words.into(),
-                },
-            )],
-        );
-    }
-    let news = heard.news(whole(&db, &chat).turns);
-    assert_eq!(news.len(), 1);
-    assert_eq!(
-        news[0].items,
-        [ToldItem {
-            key: "a".into(),
-            what: Told::Said("One more".into())
-        }],
-        "the text that grew after the last question, and not the one that did not"
-    );
-}
-
-#[test]
 fn ghost_s_own_words_around_a_prompt_are_not_the_person_s() {
     let db = TestDb::new();
     let chat = db.chat("/work");
@@ -559,63 +440,6 @@ fn ghost_s_own_words_around_a_prompt_are_not_the_person_s() {
         )
         .unwrap();
     assert!(text(&whole(&db, &chat)).contains("The person:\nMend it\n\n"));
-}
-
-#[test]
-fn a_copy_begins_from_a_session_that_holds_all_of_the_chat() {
-    let db = TestDb::new();
-    let chat = db.chat("/work");
-    assert_eq!(origin(db.conn(), &chat).unwrap(), None);
-    let session = |id: &str, native: &str, at: i64| AgentSessionRow {
-        capabilities: None,
-        host: Default::default(),
-        id: id.into(),
-        chat_id: chat.clone(),
-        agent_id: "mock".into(),
-        native_session_id: Some(native.into()),
-        model: None,
-        effort: None,
-        autonomy: Default::default(),
-        config_json: None,
-        controls_json: None,
-        cwd: "/work".into(),
-        created_at: at,
-        updated_at: at,
-    };
-    rows::insert_agent_session(db.conn(), "dev", &session("a", "native-1", 1)).unwrap();
-    let mut script = Script::new(&db, &chat);
-    script.begin(1, "One").end("completed");
-    let ran_in = |turn: &str, session: &str| {
-        db.conn()
-            .execute(
-                "UPDATE turns SET agent_session_id=?2 WHERE id=?1",
-                [turn, session],
-            )
-            .unwrap();
-    };
-    ran_in("turn-1", "a");
-    script.add(GhostEvent::UsageUpdated(UsageInfo {
-        context_used: Some(1234),
-        context_size: Some(200_000),
-        cost: None,
-    }));
-    let from = origin(db.conn(), &chat).unwrap().unwrap();
-    assert!(from.whole);
-    assert_eq!(from.usage.unwrap().context_used, Some(1234));
-
-    // The same session after a restart of its agent is the same conversation...
-    rows::insert_agent_session(db.conn(), "dev", &session("b", "native-1", 2)).unwrap();
-    script.begin(2, "Two").end("completed");
-    ran_in("turn-2", "b");
-    assert!(origin(db.conn(), &chat).unwrap().unwrap().whole);
-    // ...and another one holds only its own part.
-    rows::insert_agent_session(db.conn(), "dev", &session("c", "native-2", 3)).unwrap();
-    script.begin(3, "Three").end("completed");
-    ran_in("turn-3", "c");
-    assert!(!origin(db.conn(), &chat).unwrap().unwrap().whole);
-    assert_eq!(last_ended(db.conn(), &chat).unwrap(), Some(3));
-    assert_eq!(ordinal_of(db.conn(), &chat, "turn-2").unwrap(), Some(2));
-    assert_eq!(ordinal_of(db.conn(), "another", "turn-2").unwrap(), None);
 }
 
 /// None of it walks over all messages: a chat's stretch is found by its index.

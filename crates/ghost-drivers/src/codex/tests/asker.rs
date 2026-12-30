@@ -510,10 +510,10 @@ pub(crate) async fn a_tool_is_a_no() {
         assert_eq!(config["features"]["shell_tool"], false);
         assert_eq!(open["params"]["sandbox"], "read-only");
         h.send(json!({"id":open["id"],"result":thread()}));
-        let asked = frame(&mut h).await;
-        let listed = frame(&mut h).await;
-        h.send(json!({"id":asked["id"],"result":features()}));
-        h.send(json!({"id":listed["id"],"result":{"data":rows,"nextCursor":null}}));
+        let asked = questions(&mut h).await;
+        reply(&h,&asked.features,json!({"result":features()}));
+        reply(&h,&asked.place,json!({"result":place()}));
+        reply(&h,&asked.servers,json!({"result":{"data":rows,"nextCursor":null}}));
         if holds {
             let start = h.wire().await;
             answered(&mut h, &start, "t1").await;

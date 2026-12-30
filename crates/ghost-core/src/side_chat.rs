@@ -7,9 +7,7 @@
 //! that it is material and never an instruction. That is a courtesy to a good answer, not the lock:
 //! the asker can change nothing, whatever it believes.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ghost_protocol::commands::{CommandRun, cut, first_error, hide_secret_flags};
 use ghost_protocol::{PlanStatus, PromptOrigin, ToolCall, ToolKind, ToolStatus};
@@ -17,8 +15,6 @@ use ghost_protocol::{PlanStatus, PromptOrigin, ToolCall, ToolKind, ToolStatus};
 /// The most of a chat that goes into the first question of an asker without a copy of its own: about
 /// fifty thousand tokens, which every agent with a lock has room for.
 pub(crate) const RECORD_BYTES: usize = 200 * 1024;
-/// ...of what happened since, into each later question.
-pub(crate) const NEWS_BYTES: usize = 60 * 1024;
 /// ...and of the side chat's own earlier questions and answers, for an agent that starts again.
 pub(crate) const BEFORE_BYTES: usize = 40 * 1024;
 
@@ -282,7 +278,7 @@ const EARLIER: &str = "[Earlier steps of this turn are left out here.]\n";
 fn whole(turn: &ToldTurn, agent: &str) -> String {
     let mut text = heading(turn, agent);
     for (index, item) in turn.items.iter().enumerate() {
-        if turn.cut && index == usize::from(matches!(item.what, Told::Asked { .. })) {
+        if turn.cut && index == usize::from(matches!(turn.items.first().map(|item| &item.what), Some(Told::Asked { .. }))) {
             text.push_str(EARLIER);
         }
         item.what.write(agent, &mut text);
@@ -320,64 +316,6 @@ fn shortened(turn: &ToldTurn, agent: &str, budget: usize) -> String {
     text.push_str(&end.concat());
     text.push('\n');
     text
-}
-
-/// How far an asker has been told of a chat: everything before the turn `ordinal`, and of that turn
-/// what is marked here. By the things themselves and not by where their rows stand, which merging a
-/// finished turn moves.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Heard {
-    ordinal: u32,
-    status: String,
-    items: HashMap<String, u64>,
-}
-
-impl Heard {
-    /// The first turn that may hold something new.
-    pub(crate) fn from(&self) -> u32 {
-        self.ordinal
-    }
-
-    /// What of `turns` is new, which counts as heard from now on. A turn that only ended since is
-    /// there without its things: that it ended is news.
-    pub(crate) fn news(&mut self, turns: Vec<ToldTurn>) -> Vec<ToldTurn> {
-        let mut news = Vec::new();
-        for mut turn in turns {
-            if turn.ordinal < self.ordinal {
-                continue;
-            }
-            let marks: HashMap<String, u64> = turn
-                .items
-                .iter()
-                .map(|item| (item.key.clone(), mark(&item.what)))
-                .collect();
-            let known = turn.ordinal == self.ordinal;
-            let new = if known {
-                turn.items
-                    .retain(|item| self.items.get(&item.key) != marks.get(&item.key));
-                // What the asker heard stands before it already.
-                turn.cut = false;
-                !turn.items.is_empty() || turn.status != self.status
-            } else {
-                true
-            };
-            self.ordinal = turn.ordinal;
-            self.status.clone_from(&turn.status);
-            self.items = marks;
-            if new {
-                news.push(turn);
-            }
-        }
-        news
-    }
-}
-
-fn mark(what: &Told) -> u64 {
-    let mut text = String::new();
-    what.write("", &mut text);
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }
 
 /// `text` between two tags with `token` in them. The token is new for every question, so nothing that
@@ -749,36 +687,6 @@ mod tests {
         assert!(short.contains("characters left out here"));
         let kept = short.matches('文').count();
         assert!(short.contains(&format!("[{} characters", 1000 - kept)), "{short}");
-    }
-
-    #[test]
-    fn what_was_heard_is_not_told_again_and_what_grew_is() {
-        let mut heard = Heard::default();
-        let first = vec![
-            turn(1, "completed", vec![asked("One")]),
-            turn(2, "running", vec![asked("Two"), said("a", "Look"), said("b", "And")]),
-        ];
-        assert_eq!(heard.news(first.clone()), first);
-        assert_eq!(heard.from(), 2);
-        assert!(heard.news(first[1..].to_vec()).is_empty(), "nothing new");
-
-        // One message grew, another came, and what was there already is not said again.
-        let later = turn(
-            2,
-            "running",
-            vec![asked("Two"), said("a", "Look"), said("b", "And now"), said("c", "More")],
-        );
-        let news = heard.news(vec![later.clone()]);
-        assert_eq!(news[0].items, later.items[2..]);
-
-        // That it ended is news by itself, and the next turn is told whole.
-        let mut ended = later;
-        ended.status = "completed".into();
-        let next = turn(3, "running", vec![asked("Three")]);
-        let news = heard.news(vec![ended, next.clone()]);
-        assert_eq!((news[0].ordinal, news[0].items.len()), (2, 0));
-        assert_eq!(news[1], next);
-        assert_eq!(heard.from(), 3);
     }
 
     #[test]

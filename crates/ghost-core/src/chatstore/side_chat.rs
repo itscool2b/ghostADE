@@ -1,206 +1,125 @@
-//! Side chats in the store (docs/side-chat.md): which chat each is about, who answers in it, and the
-//! reading of the chat it is about.
-//!
-//! A side chat is a chat like any other, so its questions and answers, its agent's sessions, its
-//! search for damage and its deletion are those of every chat. Its row in `side_chats` says what
-//! else it is, and keeps it out of every list: whatever lists, finds or counts chats leaves out what
-//! [`ASIDE`] matches. What its agents used still counts where usage is counted.
+//! Side questions stay in a separate namespace. No ordinary chat exists at the side id, so
+//! providing it to a regular chat command cannot start a writable process.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 
 use ghost_protocol::composer::SteeringState;
-use ghost_protocol::side_chat::{SideChat, SideChoice};
+use ghost_protocol::side_chat::{SideAnswer, SideChat, SideChoice, SideExchange};
 use ghost_protocol::tasks::{BackgroundTask, TaskKind, TaskStatus};
-use ghost_protocol::{
-    GhostEvent, PromptOrigin, ToolCall, UiAnswer, UiPrompt, UiRequest, UsageInfo,
-};
+use ghost_protocol::{GhostEvent, PromptOrigin, ToolCall, UiAnswer, UiPrompt, UiRequest};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::compact::{apply_update, default_tool};
-use super::{AgentSessionRow, ChatRecord, rows};
-use crate::side_chat::{Act, Told, ToldItem, ToldTurn, clip};
+use super::{ChatRecord, ChatStore, Request, StoreError, rows};
+use crate::side_chat::{Act, Told, ToldItem, ToldTurn, clip, RECORD_BYTES};
 
-/// A condition true of a side chat's row, for a query that names its `chats` row `c`.
-pub(crate) const ASIDE: &str = "EXISTS(SELECT 1 FROM side_chats aside WHERE aside.chat_id=c.id)";
-
-/// The side chats of one chat its menu lists.
-const LISTED: i64 = 100;
-
-pub(crate) enum Command {
-    /// Another side chat about `about`, in the same project and folder and on the same host.
-    Create {
-        id: String,
-        about: String,
-        choice: SideChoice,
-    },
-    /// Who answers in a side chat from now on.
-    Choose {
-        id: String,
-        choice: SideChoice,
-    },
-    /// What the person chose last, on this device: another one has other agents and models.
-    Remember(SideChoice),
-    /// A chat's side chats, the one asked last first, and what the person chose last.
-    List {
-        about: String,
-    },
-    /// The side chats of a chat, for what ends with it.
-    Of {
-        about: String,
-    },
+pub(crate) struct Context {
+    pub source: ChatRecord,
+    pub chats: Vec<SideChat>,
+    pub remembered: Option<SideChoice>,
 }
 
-pub(crate) enum Reply {
-    Created(ChatRecord),
-    Done,
-    List {
-        chats: Vec<SideChat>,
-        remembered: Option<SideChoice>,
-    },
-    Of(Vec<String>),
-}
-
-impl Command {
-    pub(crate) fn writes(&self) -> bool {
-        matches!(
-            self,
-            Self::Create { .. } | Self::Choose { .. } | Self::Remember(_)
-        )
-    }
-
-    pub(crate) fn bytes(&self) -> usize {
-        512
-    }
-}
-
-fn invalid(message: &str) -> rusqlite::Error {
-    rusqlite::Error::InvalidParameterName(message.into())
+pub(crate) struct Save {
+    pub about: String,
+    pub new_thread: bool,
+    pub choice: SideChoice,
+    pub exchange: SideExchange,
 }
 
 fn remembered_key(device: &str) -> String {
     format!("device/{device}/side-chat-choice")
 }
 
-fn json(choice: &SideChoice) -> rusqlite::Result<String> {
-    serde_json::to_string(choice)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+fn active(conn: &Connection, about: &str) -> rusqlite::Result<()> {
+    conn.query_row(
+        "SELECT 1 FROM chats c JOIN projects p ON p.id=c.project_id \
+         WHERE c.id=?1 AND c.deleted=0 AND c.archived=0 AND p.deleted=0 \
+         AND NOT EXISTS (SELECT 1 FROM side_chats WHERE chat_id=?1) \
+         AND (c.folder_id IS NULL OR EXISTS (SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0))",
+        [about], |_| Ok(()))
 }
 
-/// Who answers in the side chat `chat_id`, as saved; `None` for a chat that is none, or one whose
-/// row does not say (then its agent answers as it starts by itself).
-pub(crate) fn choice(conn: &Connection, chat_id: &str) -> rusqlite::Result<Option<SideChoice>> {
-    let saved: Option<String> = conn
-        .prepare_cached("SELECT choice FROM side_chats WHERE chat_id=?1")?
-        .query_row([chat_id], |row| row.get(0))
-        .optional()?;
-    Ok(saved.and_then(|json| serde_json::from_str(&json).ok()))
+fn context(conn: &Connection, device: &str, about: &str) -> rusqlite::Result<Context> {
+    active(conn, about)?;
+    let source = rows::chat(conn, device, about)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+    let chats = conn.prepare_cached(
+        "SELECT chat_id,title,created_at,updated_at,choice FROM side_chats WHERE about_chat_id=?1 \
+         ORDER BY updated_at DESC, chat_id DESC LIMIT 100",
+    )?.query_map([about], |row| {
+        let saved:String=row.get(4)?;
+        Ok(SideChat {
+            chat_id: row.get(0)?,
+            about: about.into(),
+            title: row.get(1)?,
+            created_at: row.get(2)?,
+            updated_at: row.get(3)?,
+            choice: serde_json::from_str(&saved).unwrap_or_default(),
+        })
+    })?.collect::<rusqlite::Result<_>>()?;
+    let remembered: Option<String> = conn.query_row("SELECT value FROM settings WHERE key=?1",
+        [remembered_key(device)], |row| row.get(0)).optional()?;
+    Ok(Context { source, chats, remembered: remembered.and_then(|json| serde_json::from_str(&json).ok()) })
 }
 
-pub(crate) fn execute(
-    conn: &Connection,
-    device: &str,
-    now: i64,
-    command: Command,
-) -> rusqlite::Result<Reply> {
-    match command {
-        Command::Create { id, about, choice } => {
-            let marks = super::marks::read(conn, &about)?;
-            if marks.about.is_some() {
-                return Err(invalid("A side chat has no side chats of its own."));
-            }
-            let made = conn.execute(
-                "INSERT INTO chats (id,project_id,folder_id,active_agent,created_at,updated_at,device_id,agent_host) \
-                 SELECT ?2,project_id,folder_id,?3,?4,?4,?5,agent_host FROM chats WHERE id=?1 AND deleted=0",
-                params![about, id, choice.agent_id, now, device],
-            )?;
-            if made != 1 {
-                return Err(rusqlite::Error::QueryReturnedNoRows);
-            }
-            conn.execute(
-                "INSERT INTO side_chats (chat_id,about_chat_id,created_at,choice) VALUES (?1,?2,?3,?4)",
-                params![id, about, now, json(&choice)?],
-            )?;
-            rows::chat(conn, device, &id)?
-                .map(Reply::Created)
-                .ok_or(rusqlite::Error::QueryReturnedNoRows)
-        }
-        Command::Choose { id, choice } => {
-            let known = conn.execute(
-                "UPDATE side_chats SET choice=?2 WHERE chat_id=?1",
-                params![id, json(&choice)?],
-            )?;
-            if known != 1 {
-                return Err(rusqlite::Error::QueryReturnedNoRows);
-            }
-            conn.execute(
-                "UPDATE chats SET active_agent=?2 WHERE id=?1 AND deleted=0",
-                params![id, choice.agent_id],
-            )?;
-            Ok(Reply::Done)
-        }
-        Command::Remember(choice) => {
-            conn.execute(
-                "INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3) \
-                 ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
-                params![remembered_key(device), json(&choice)?, now],
-            )?;
-            Ok(Reply::Done)
-        }
-        Command::List { about } => {
-            let _: i64 = conn.query_row(
-                "SELECT 1 FROM chats WHERE id=?1 AND deleted=0",
-                [&about],
-                |row| row.get(0),
-            )?;
-            let chats = conn
-                .prepare_cached(
-                    "SELECT c.id,c.title,s.created_at,c.updated_at,c.active_agent,s.choice \
-                     FROM side_chats s JOIN chats c ON c.id=s.chat_id \
-                     WHERE s.about_chat_id=?1 AND c.deleted=0 \
-                     ORDER BY c.updated_at DESC, c.id DESC LIMIT ?2",
-                )?
-                .query_map(params![about, LISTED], |row| {
-                    let agent: Option<String> = row.get(4)?;
-                    let saved: String = row.get(5)?;
-                    Ok(SideChat {
-                        chat_id: row.get(0)?,
-                        about: about.clone(),
-                        title: row.get(1)?,
-                        created_at: row.get(2)?,
-                        updated_at: row.get(3)?,
-                        choice: serde_json::from_str(&saved).unwrap_or_else(|_| SideChoice {
-                            agent_id: ghost_agents::agent_of(&agent.unwrap_or_default()).to_owned(),
-                            ..SideChoice::default()
-                        }),
-                    })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            let remembered: Option<String> = conn
-                .query_row(
-                    "SELECT value FROM settings WHERE key=?1",
-                    [remembered_key(device)],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            Ok(Reply::List {
-                chats,
-                remembered: remembered.and_then(|json| serde_json::from_str(&json).ok()),
-            })
-        }
-        Command::Of { about } => of(conn, &about).map(Reply::Of),
+fn history(conn:&Connection, about:&str, id:&str) -> rusqlite::Result<Vec<SideExchange>> {
+    active(conn,about)?;
+    conn.query_row("SELECT 1 FROM side_chats WHERE chat_id=?1 AND about_chat_id=?2", [id,about], |_| Ok(()))?;
+    let mut entries:Vec<_>=conn.prepare_cached(
+        "SELECT prompt_id, agent_id, question, answer FROM side_answers WHERE side_chat_id=?1 ORDER BY rowid DESC LIMIT 100"
+    )?.query_map([id], |row| Ok(SideExchange {
+        question: row.get(2)?,
+        answer: SideAnswer { side_chat_id:id.into(), prompt_id:row.get(0)?,agent_id:row.get(1)?,text:row.get(3)? },
+    }))?.collect::<rusqlite::Result<_>>()?;
+    entries.reverse();
+    Ok(entries)
+}
+
+/// Only a completed exchange is saved. Repeat the ownership and deletion checks in the transaction.
+pub(crate) fn save(conn:&Connection,device:&str,now:i64,save:Save)->rusqlite::Result<()> {
+    let Save{about,new_thread,choice,exchange:SideExchange{question,answer}}=save;
+    active(conn,&about)?;
+    let choice=serde_json::to_string(&choice).map_err(|e|rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let id=&answer.side_chat_id;
+    if new_thread {
+        let title=question.lines().next().unwrap_or_default().chars().take(90).collect::<String>();
+        conn.execute("INSERT INTO side_chats(chat_id,about_chat_id,title,choice,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?5)",
+             params![id,about,title,choice,now])?;
+    } else if conn.execute("UPDATE side_chats SET choice=?3, updated_at=?4 WHERE chat_id=?1 AND about_chat_id=?2",
+                 params![id,about,choice,now])? != 1 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
     }
+    conn.execute("INSERT INTO side_answers(side_chat_id,prompt_id,agent_id,question,answer) VALUES(?1,?2,?3,?4,?5)",
+        params![id,answer.prompt_id,answer.agent_id,question,answer.text])?;
+    conn.execute("INSERT INTO settings(key,value,updated_at) VALUES(?1,?2,?3) \
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+        params![remembered_key(device),choice,now])?;
+    Ok(())
 }
 
-/// The side chats about `about` that are not deleted.
-pub(crate) fn of(conn: &Connection, about: &str) -> rusqlite::Result<Vec<String>> {
-    conn.prepare_cached(
-        "SELECT s.chat_id FROM side_chats s JOIN chats c ON c.id=s.chat_id \
-         WHERE s.about_chat_id=?1 AND c.deleted=0",
-    )?
-    .query_map([about], |row| row.get(0))?
-    .collect()
+impl ChatStore {
+    pub(crate) async fn side_context(&self, about:String) -> Result<Context,StoreError> {
+        let device = self.device_id.clone();
+        self.beside("Couldn't open the side chat",move |conn| context(conn,&device,&about)).await
+    }
+
+    pub(crate) async fn side_history(&self,about:String,id:String) -> Result<Vec<SideExchange>,StoreError> {
+        self.beside("Couldn't read the side chat",move |conn|history(conn,&about,&id)).await
+    }
+
+    pub(crate) async fn side_record(&self,chat_id:String) -> Result<Telling,StoreError> {
+        self.beside("Couldn't read this chat",move |conn|{
+            active(conn, &chat_id)?;
+            read(conn,&Read{chat_id,from:0,budget:RECORD_BYTES,words_only:false})
+        }).await
+    }
+
+    pub(crate) async fn side_save(&self,save:Save) -> Result<(),StoreError> {
+        let bytes = save.exchange.question.len()+save.exchange.answer.text.len()+512;
+        let (reply,answer)=tokio::sync::oneshot::channel();
+        self.write(bytes,Request::SideSave{save:Box::new(save),reply},answer).await
+    }
 }
 
 /// What to read of a chat.
@@ -712,67 +631,6 @@ fn answered(prompt: &UiPrompt, answer: Option<&UiAnswer>) -> String {
         _ => "it was answered".into(),
     };
     clip(&words, 1200)
-}
-
-/// The session a copy of a chat could begin from.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Origin {
-    pub session: AgentSessionRow,
-    /// Everything said in the chat was said in it: a copy of it leaves nothing out.
-    pub whole: bool,
-    /// How full it was when its agent last said so.
-    pub usage: Option<UsageInfo>,
-}
-
-/// The newest session of the chat's agent, and whether all of the chat is in it.
-pub(crate) fn origin(conn: &Connection, chat_id: &str) -> rusqlite::Result<Option<Origin>> {
-    let Some(session) = rows::latest_agent_session(conn, chat_id)? else {
-        return Ok(None);
-    };
-    let elsewhere: bool = conn
-        .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM turns t LEFT JOIN agent_sessions s ON s.id=t.agent_session_id \
-             WHERE t.chat_id=?1 AND (t.source_agent IS NOT NULL OR s.native_session_id IS NOT ?2))",
-        )?
-        .query_row(params![chat_id, session.native_session_id], |row| {
-            row.get(0)
-        })?;
-    let usage: Option<String> = conn
-        .prepare_cached(
-            "SELECT payload FROM events WHERE chat_id=?1 AND kind='usage_updated' \
-             AND seq>(SELECT MAX(seq) FROM events WHERE chat_id=?1)-20000 \
-             ORDER BY seq DESC LIMIT 1",
-        )?
-        .query_row([chat_id], |row| row.get(0))
-        .optional()?;
-    Ok(Some(Origin {
-        whole: !elsewhere,
-        usage: usage.and_then(|payload| match serde_json::from_str(&payload) {
-            Ok(GhostEvent::UsageUpdated(usage)) => Some(usage),
-            _ => None,
-        }),
-        session,
-    }))
-}
-
-/// The newest turn of a chat that ended, by its number.
-pub(crate) fn last_ended(conn: &Connection, chat_id: &str) -> rusqlite::Result<Option<u32>> {
-    conn.prepare_cached(
-        "SELECT seq FROM turns WHERE chat_id=?1 AND status<>'running' ORDER BY seq DESC LIMIT 1",
-    )?
-    .query_row([chat_id], |row| row.get(0))
-    .optional()
-}
-
-/// The number of a chat's turn.
-pub(crate) fn ordinal_of(
-    conn: &Connection,
-    chat_id: &str,
-    turn_id: &str,
-) -> rusqlite::Result<Option<u32>> {
-    conn.prepare_cached("SELECT seq FROM turns WHERE id=?2 AND chat_id=?1")?
-        .query_row(params![chat_id, turn_id], |row| row.get(0))
-        .optional()
 }
 
 #[cfg(test)]

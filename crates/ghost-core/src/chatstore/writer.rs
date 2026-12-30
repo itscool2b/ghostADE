@@ -263,6 +263,7 @@ pub(crate) enum Request {
         command: super::project_env::Command,
         reply: oneshot::Sender<Result<super::project_env::Reply, StoreError>>,
     },
+    SideSave { save: Box<super::side_chat::Save>, reply: oneshot::Sender<Result<(),StoreError>> },
     Rules {
         command: super::rules::Command,
         reply: oneshot::Sender<Result<super::rules::Reply, StoreError>>,
@@ -680,6 +681,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Memory { command, .. }) => command.bytes(),
         Work::Request(Request::Coordinator { command, .. }) => command.bytes(),
         Work::Request(Request::ProjectEnv { command, .. }) => command.bytes(),
+        Work::Request(Request::SideSave { .. }) => "side_save",
         Work::Request(Request::Rules { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
@@ -1827,6 +1829,15 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::project_env::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::SideSave { save, reply } => {
+                let device = self.device_id.clone();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::side_chat::save(conn, &device, now_millis(), *save))
                 };
                 let _ = reply.send(result);
             }
