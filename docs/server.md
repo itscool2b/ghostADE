@@ -99,6 +99,31 @@ To remove the unit, first unlink bots and devices you no longer want, then run
 for Ghost, you can turn it off with `loginctl disable-linger`. Removing the service leaves
 the profile and executable in place.
 
+## Update an installed server
+
+When the current jobs finish, use the same Linux account to run the installer again.
+It fetches the latest published release for your architecture. The release workflow
+verifies the archive signature before publishing. The installer compares the file against
+the site and GitHub checksums over HTTPS, then checks the program version. If any check
+fails, it leaves the installed executable in place.
+
+```sh
+sh ghost-install.sh
+~/.local/bin/ghost serve --version
+```
+
+The current process keeps running its previous version until you restart it. For the
+user service, run the following commands once the installer succeeds.
+
+```sh
+systemctl --user restart ghost.service
+~/.local/bin/ghost serve status
+```
+
+If you started Ghost in the foreground, press Ctrl+C in that terminal, then run
+`~/.local/bin/ghost serve`. The profile, project registrations, chats, devices and
+bot links stay in place. Reconnect any local MCP clients to load the updated helper.
+
 ## Scope
 
 New chats start in Ask mode. Only projects added by the server owner can be chosen remotely.

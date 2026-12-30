@@ -69,8 +69,13 @@ test("a verified native archive installs once, updates, and survives rejected re
     assert.equal((await run(executable, ["serve", "--version"])).stdout.trim(), `Ghost ${version}`);
   await install();
   await installed();
+  const profile = join(home, ".local/share/ghost-serve");
+  await mkdir(profile, { recursive: true, mode: 0o700 });
+  const saved = join(profile, "preserved");
+  await writeFile(saved, "keep");
   await install();
   await installed();
+  assert.equal(await readFile(saved, "utf8"), "keep");
   resources.set(archivePath, Buffer.from("corrupt"));
   await assert.rejects(install(), /integrity check/u);
   await installed();
