@@ -85,14 +85,15 @@ async function tab(browser, url, engine, given = {}) {
     calls,
     plays,
     link,
-    /** What has the keyboard: a control by its test id, or the card itself. */
-    focused: () =>
-      page.evaluate(() => {
+    /**
+     * Waits for the keyboard, which goes with what is drawn, a moment after its words: to a control,
+     * by its test id, or to the card itself.
+     */
+    keyboard: (id) =>
+      page.waitForFunction((id) => {
         const at = document.activeElement;
-        return (
-          at?.dataset.testid ?? (at?.classList.contains("bot-card-body") ? "card" : at?.tagName)
-        );
-      }),
+        return id === "card" ? at?.classList.contains("bot-card-body") : at?.dataset.testid === id;
+      }, id),
     /** Every word on the card, for what must not stand there. */
     words: () => page.locator("dialog[open]").textContent(),
     says: (text) =>
@@ -124,7 +125,7 @@ async function tab(browser, url, engine, given = {}) {
 async function walk(browser, url, out, engine) {
   for (const theme of ["light", "dark"]) {
     const on = await tab(browser, url, engine, { theme });
-    const { page, bot, dialog, calls, plays, focused, copied, says, audit } = on;
+    const { page, bot, dialog, calls, plays, keyboard, copied, says, audit } = on;
     const picture = async (name) => {
       await settled(page);
       await page.screenshot({ path: resolve(out, `${engine}-${theme}-${name}.png`) });
@@ -138,7 +139,7 @@ async function walk(browser, url, out, engine) {
     // It opens on the message, with nothing to choose, and the keyboard on its one filled button.
     await bot("message").getByText(FIRST, { exact: true }).waitFor();
     await says("Send this to Grok Bot. Nothing is linked until you approve it here.");
-    assert.equal(await focused(), "bot-give");
+    await keyboard("bot-give");
     assert.equal(await page.locator("dialog[open] .g-button-primary").count(), 1);
     assert.equal(await bot("give").textContent(), "Copy and open Grok Bot");
     // The address names this computer and opens nothing, so making it links nothing.
@@ -156,13 +157,13 @@ async function walk(browser, url, out, engine) {
       assert.equal(message.split(FIRST).length, 2, "the address stands in it once");
     }
     // The next step is the bot's: the button steps down, and is there to do the same again.
-    assert.equal(await focused(), "bot-give");
+    await keyboard("bot-give");
     assert.equal(await page.locator("dialog[open] .g-button-primary").count(), 0);
 
     // The bot asks, and the card turns to its question by itself. No button is under the hand.
     await plays("asks");
     await dialog("Grok Bot wants to link").waitFor();
-    assert.equal(await focused(), "card");
+    await keyboard("card");
     // Said with its title, and digit by digit, as it stands on the page.
     await page
       .getByRole("group", { name: "Grok Bot wants to link. The number is 4 8.", exact: true })
@@ -209,7 +210,9 @@ async function walk(browser, url, out, engine) {
     await says("It just asked what needs you.");
     assert.equal(await page.locator(".bot-pair-whole").count(), 1);
     assert.equal(await page.locator(".bot-pair-dots").count(), 0);
-    const line = page.getByRole("button", { name: 'Copy "What needs me in Ghost?"', exact: true });
+    const line = bot("first-words").getByRole("button", {
+      name: /^Copy: What needs me in Ghost\?/,
+    });
     assert.equal(await bot("first-words").getByRole("button").count(), 4);
     await line.focus();
     await page.keyboard.press("Enter");
@@ -234,7 +237,7 @@ async function walk(browser, url, out, engine) {
 /** Who asks: a name, a mark and a yes at hand only where an address proves them. */
 async function who(browser, url, _out, engine) {
   const on = await tab(browser, url, engine);
-  const { page, bot, dialog, calls, plays, link, focused, approve, says, audit, words } = on;
+  const { page, bot, dialog, calls, plays, link, keyboard, approve, says, audit, words } = on;
   const itself = (name) => `Something that calls itself "${name}" wants to link`;
   await link("grok");
   await bot("give").click();
@@ -290,7 +293,7 @@ async function who(browser, url, _out, engine) {
       .getByRole("group", { name: `${title}. The number is 0 7. ${warning}`, exact: true })
       .waitFor();
     assert.equal(await bot("warning").textContent(), warning);
-    assert.equal(await focused(), "card", title);
+    await keyboard("card");
     for (const answer of ["approve", "refuse"])
       assert.equal(
         /g-button-primary/.test(await bot(answer).getAttribute("class")),
@@ -340,7 +343,7 @@ async function who(browser, url, _out, engine) {
 /** A no: at once, whatever is under way; said to be done only by the computer; never lost. */
 async function no(browser, url, out, engine) {
   const on = await tab(browser, url, engine);
-  const { page, bot, dialog, calls, plays, link, focused, approve, says, words, audit } = on;
+  const { page, bot, dialog, calls, plays, link, keyboard, approve, says, words, audit } = on;
   const closed = () => page.waitForFunction(() => !document.querySelector("dialog[open]"));
   const nothingYet = async () => {
     const text = (await words()).replace("Nothing is linked unless you approve it", "");
@@ -387,7 +390,7 @@ async function no(browser, url, out, engine) {
     "Somebody else may have opened this address. It was approved before Ghost could stop it, so Ghost ended that link as well. Nothing is left of it.",
   );
   assert.deepEqual(await calls(), ["close-card"]);
-  assert.equal(await focused(), "bot-again");
+  await keyboard("bot-again");
   await audit("the address was ended");
   // Another address, and nothing is left of the one before.
   await bot("again").click();
@@ -428,7 +431,7 @@ async function no(browser, url, out, engine) {
   );
   await says(AWAY);
   await nothingYet();
-  assert.equal(await focused(), "bot-end-again");
+  await keyboard("bot-end-again");
   await page.screenshot({ path: resolve(out, `${engine}-not-ended.png`) });
   await audit("the address still works");
   // The same call once more, and it stays what it is until that is answered.
@@ -530,7 +533,7 @@ async function no(browser, url, out, engine) {
   await bot("refuse").click();
   await dialog("Grok Bot is not linked").waitFor();
   assert.equal(await bot("so").textContent(), "You refused it. Nothing was linked.");
-  assert.equal(await focused(), "bot-done");
+  await keyboard("bot-done");
   await bot("again").click();
   await dialog("Link Grok Bot").waitFor();
   await plays("asks");
@@ -662,7 +665,7 @@ async function yes(browser, url, _out, engine) {
 /** Each bot's own way in: what it is given, what is opened, and what is made without a question. */
 async function bots(browser, url, _out, engine) {
   const on = await tab(browser, url, engine);
-  const { page, bot, dialog, calls, plays, link, says, copied, audit, focused } = on;
+  const { page, bot, dialog, calls, plays, link, says, copied, audit, keyboard } = on;
   const opened = async (id, name) => {
     await link(id);
     await dialog(`Link ${name}`).waitFor();
@@ -767,13 +770,13 @@ async function bots(browser, url, _out, engine) {
   await bot("by-hand").locator("summary").click();
   await bot("use-key").click();
   await dialog("Link your bot with a key").waitFor();
-  assert.equal(await focused(), "bot-make-key");
+  await keyboard("bot-make-key");
   await calls();
   await bot("make-key").click();
   await page.getByText("Key, shown once", { exact: true }).waitFor();
   assert.deepEqual(await calls(), ["make-key:any:chats"]);
   // Nothing takes the keyboard to a button here: the key is there to be kept first.
-  assert.equal(await focused(), "card");
+  await keyboard("card");
   await audit("the key");
   await shut();
   // And Ghost's helper, for a program on this computer that Ghost does not name.
@@ -795,9 +798,9 @@ async function missing(browser, url, _out, engine) {
   assert.deepEqual(await on.calls(), [], "nothing is asked for before that");
   const email = on.page.locator("dialog[open]").getByLabel("Email", { exact: false }).first();
   await email.waitFor();
-  assert.equal(
-    await on.focused(),
-    await email.evaluate((node) => node.dataset.testid ?? node.tagName),
+  await on.page.waitForFunction(
+    (field) => document.activeElement === field,
+    await email.elementHandle(),
   );
   await email.fill("you@example.com");
   await on.page.keyboard.press("Enter");
@@ -805,7 +808,7 @@ async function missing(browser, url, _out, engine) {
   await code.fill("123456");
   await on.page.keyboard.press("Enter");
   await on.bot("message").getByText(FIRST, { exact: true }).waitFor();
-  assert.equal(await on.focused(), "bot-give");
+  await on.keyboard("bot-give");
   await on.close();
 
   // Remote access is off and would let others back in: its person decides that.
@@ -836,7 +839,7 @@ async function missing(browser, url, _out, engine) {
 /** How a card ends that nothing came of, and what is left behind when it is closed. */
 async function ends(browser, url, _out, engine) {
   const on = await tab(browser, url, engine);
-  const { page, bot, calls, plays, link, says, focused, audit } = on;
+  const { page, bot, calls, plays, link, says, keyboard, audit } = on;
   const closed = () => page.waitForFunction(() => !document.querySelector("dialog[open]"));
   const access = page.getByRole("switch", { name: "Remote access", exact: true });
   // Closed before anybody had the address: it ends, and remote access is off again as it was.
@@ -872,7 +875,7 @@ async function ends(browser, url, _out, engine) {
     .waitFor();
   await plays("cardLasts", 900);
   await says("This address ended. Make another.");
-  assert.equal(await focused(), "bot-again");
+  await keyboard("bot-again");
   await audit("an address that is over");
   await calls();
   await page.keyboard.press("Enter");
@@ -887,7 +890,7 @@ async function ends(browser, url, _out, engine) {
   // It broke: why, and once more.
   await plays("cardFails", "The relay is busy. Try again in a minute.");
   await says("The relay is busy. Try again in a minute.");
-  assert.equal(await focused(), "bot-again");
+  await keyboard("bot-again");
   await audit("no address");
   await plays("refusesCard", "This computer asked for too many addresses. Wait a minute.");
   await bot("again").click();

@@ -285,11 +285,13 @@ export function SayThis({ words }: { readonly words: string }) {
     <button
       type="button"
       className="bot-say"
-      aria-label={`Copy "${words}"`}
       data-state={state === "ready" ? undefined : state}
       onClick={() => void copy()}
     >
-      <span>{words}</span>
+      <span>
+        <span className="sr-only">Copy: </span>
+        {words}
+      </span>
       <span className="bot-say-end">
         <span aria-live="polite">
           {state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : ""}
