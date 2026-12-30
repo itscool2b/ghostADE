@@ -1184,6 +1184,43 @@ impl SessionManager {
             text: text.clone(),
             parts: vec![ghost_protocol::PromptPart::Text { text: text.clone() }],
             origin,
+            speed: None,
+            reply,
+        })
+        .await
+    }
+
+    /// Sends what nobody is watching in the person's name: a bot's message, a task, a review. It
+    /// runs at the agent's ordinary speed whatever the chat is set to, unless its sender was
+    /// allowed to choose another for it (`speed`, a value of the chat's speed option).
+    pub async fn send_unattended(
+        &self,
+        chat_id: &str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ConfigValue>,
+    ) -> Result<PromptAck, SessionError> {
+        use ghost_drivers::driver::PromptSpeed;
+        if self.shared().is_shutting_down() {
+            return Err(SessionError::ShuttingDown);
+        }
+        let (text, parts) = if attachments.is_empty() {
+            let parts = vec![ghost_protocol::PromptPart::Text { text: text.clone() }];
+            (text, parts)
+        } else {
+            let input = ghost_protocol::composer::ComposerInput {
+                text,
+                attachments,
+                ..Default::default()
+            };
+            self.prepare_composer_input(chat_id, input).await?
+        };
+        let speed = speed.map_or(PromptSpeed::Ordinary, PromptSpeed::Exactly);
+        self.ask(chat_id, |reply| ChatMsg::Send {
+            text: text.clone(),
+            parts: parts.clone(),
+            origin: ghost_protocol::PromptOrigin::Person,
+            speed: Some(speed.clone()),
             reply,
         })
         .await

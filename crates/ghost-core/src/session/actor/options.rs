@@ -350,6 +350,7 @@ impl ChatActor {
             }
         }
         self.options = options;
+        self.follow_speed(first);
         self.save_running_model();
     }
 

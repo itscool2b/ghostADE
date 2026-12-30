@@ -33,8 +33,8 @@ use ghost_agents::{AgentSpec, LaunchError, Recipe};
 use ghost_drivers::batch::{FrameBatcher, TurnTag};
 use ghost_drivers::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    DriverTimings, EventReceiver, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup,
-    StopPlan, TurnRef, event_channel,
+    DriverTimings, EventReceiver, PermissionOutcome, PromptSpeed, ReadyInfo, ResumeOutcome,
+    SessionSetup, StopPlan, TurnRef, event_channel,
 };
 use ghost_process::{
     ExitInfo, LaunchSpec, ProcessControl, ResolvedEnv, STDERR_TAIL_SHOWN_BYTES, ShutdownPlan,
@@ -196,6 +196,8 @@ pub(crate) enum ChatMsg {
         parts: Vec<PromptPart>,
         /// Who sends it: the person, or Ghost itself (a Software Factory event).
         origin: PromptOrigin,
+        /// What its sender says of its speed; nothing leaves that to who sent it (`actor/speed.rs`).
+        speed: Option<PromptSpeed>,
         reply: oneshot::Sender<Result<PromptAck, SessionError>>,
     },
     WorkerMessage {
@@ -509,8 +511,8 @@ struct OpenTurn {
     timing: PromptTiming,
     interrupt_requested: bool,
     reply: ReplyHasher,
-    /// The speed the agent said it runs at, when that is faster than the ordinary one.
-    speed: Option<String>,
+    /// How fast it may run, and runs.
+    pace: speed::Pace,
 }
 
 /// How a driver is being stopped.
@@ -800,6 +802,8 @@ struct Prompt {
     text: String,
     created_at: Millis,
     origin: PromptOrigin,
+    /// See [`QueuedRow::speed`].
+    speed: Option<PromptSpeed>,
 }
 
 /// What Ghost sends for the person when a chat goes on after a usage limit, on another account or
@@ -950,6 +954,8 @@ pub(crate) struct ChatActor {
     /// A model change sent to the driver (generation, option, model): the lists that show that
     /// model decide the thinking level the next start restores.
     model_change: Option<(u64, String, String)>,
+    /// The faster speed chosen for the chat, once the running agent's lists have shown it.
+    speed_shown: Option<(String, ConfigValue)>,
     commands: Vec<SlashCommand>,
     /// What the running session loaded, as its agent reported it after starting.
     loaded: Option<ghost_protocol::session::SessionLoaded>,
@@ -1210,6 +1216,7 @@ impl ChatActor {
             default_shown: false,
             expected_model: None,
             model_change: None,
+            speed_shown: None,
             commands: Vec::new(),
             loaded: None,
             capabilities: None,
@@ -1690,9 +1697,10 @@ impl ChatActor {
                 text,
                 parts,
                 origin,
+                speed,
                 reply,
             } => {
-                let ack = self.send(text, parts, origin);
+                let ack = self.send(text, parts, origin, speed);
                 drop(reply.send(ack));
             }
             ChatMsg::WorkerMessage { text, mode, reply } => {
@@ -1703,7 +1711,14 @@ impl ChatActor {
                 text,
                 parts,
                 reply,
-            } => self.steer(expected_turn_id, text, parts, PromptOrigin::Person, reply),
+            } => self.steer(
+                expected_turn_id,
+                text,
+                parts,
+                PromptOrigin::Person,
+                None,
+                reply,
+            ),
             ChatMsg::RewindFiles {
                 turn_id,
                 dry_run,
@@ -2172,7 +2187,7 @@ impl ChatActor {
             // with the handoff: the person chose to take it along ("Take them to Codex", or
             // "Continue with Codex" on a usage limit's card), so it goes now, starting the agent.
             self.release_holds();
-            let ack = prompt.map(|(text,parts)| self.send(text,parts,PromptOrigin::Person)).transpose()?;
+            let ack = prompt.map(|(text,parts)| self.send(text,parts,PromptOrigin::Person,None)).transpose()?;
             self.advance();
             Ok(ghost_protocol::conversation::ContinuationResult { chat_id: id, prompt: ack })
         });
@@ -2308,6 +2323,7 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
+        speed: Option<PromptSpeed>,
     ) -> Result<PromptAck, SessionError> {
         self.require_workspace()?;
         self.require_remote_handoff()?;
@@ -2368,6 +2384,7 @@ impl ChatActor {
                 text,
                 created_at: now,
                 origin,
+                speed,
             });
             return Ok(PromptAck { prompt_id, queued });
         }
@@ -2390,6 +2407,7 @@ impl ChatActor {
             }),
             created_at: now,
             origin,
+            speed,
         };
         let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
         let held = row.held;
@@ -2841,6 +2859,7 @@ impl ChatActor {
             text: row.text,
             created_at: row.created_at,
             origin: row.origin,
+            speed: row.speed,
         });
     }
 
@@ -2866,6 +2885,7 @@ impl ChatActor {
                 held: true,
                 created_at: prompt.created_at,
                 origin: prompt.origin,
+                speed: prompt.speed,
             };
             let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
             let prompt_id = row.id.clone();
@@ -2913,6 +2933,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            speed: prompt.speed.clone(),
         };
         self.queue.insert(0, row.clone());
         self.queue_op(Op::QueuePut(row));
@@ -2996,6 +3017,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            speed: prompt.speed.clone(),
         };
         if !self.queue.iter().any(|row| row.id == prompt.id) {
             self.queue.insert(0, row.clone());
@@ -3095,6 +3117,9 @@ impl ChatActor {
             driver.run_idle = Some(false);
         }
         driver.idle_assumed = false;
+        // Every prompt leaves here, and takes along how fast it may run.
+        let pace = self.pace_of(prompt.origin, prompt.speed.take());
+        let speed = pace.rule().clone();
         self.idle_wait = None;
         self.queue.retain(|row| row.id != prompt.id);
         self.prompt_accepted.remove(&prompt.id);
@@ -3129,7 +3154,7 @@ impl ChatActor {
             timing,
             interrupt_requested: false,
             reply: ReplyHasher::default(),
-            speed: None,
+            pace,
         });
         // From here on the agent may move to another model for reasons of its own.
         self.default_shown = false;
@@ -3180,7 +3205,7 @@ impl ChatActor {
             .send(DriverCommand::Prompt {
                 turn: TurnRef { turn_id },
                 parts: prompt.parts,
-                speed: Default::default(),
+                speed,
             })
             .is_ok();
         if let Some(turn) = &mut self.turn {
@@ -3385,7 +3410,7 @@ impl ChatActor {
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
-                    speed: turn.speed.clone(),
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -3888,6 +3913,8 @@ impl ChatActor {
         row.text = CONTINUE_TEXT.into();
         row.parts = Vec::new();
         row.origin = PromptOrigin::Continuation;
+        // These are Ghost's words: what the stopped prompt's sender chose for it is not for them.
+        row.speed = None;
         let row = row.clone();
         self.queue_op(Op::QueuePut(row.clone()));
         self.push(
@@ -6199,6 +6226,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                         } else {
                             // The driver's lists follow its answer: the answer shows the choice.
                             self.show_applied(&option_id, &value);
+                            self.speed_shown.take_if(|(id, _)| *id == option_id);
                             self.desired.insert(option_id.clone(), value);
                             self.persist_desired();
                         }
@@ -6966,6 +6994,10 @@ The person continues this conversation here, in your terminal. Reply only that y
         let limited = error
             .as_ref()
             .is_some_and(|error| error.kind == ErrorKind::UsageLimit);
+        // The agent did not come down to the speed this prompt has to run at (`actor/speed.rs`).
+        let not_sent = error
+            .as_ref()
+            .is_some_and(|error| error.kind == ErrorKind::NotSent);
         if let Some(error) = error
             .as_ref()
             .filter(|_| limited && self.usage_limit.is_none())
@@ -7008,7 +7040,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 usage,
                 duration_ms: Some(elapsed_ms(turn.started)),
                 recovered: false,
-                speed: turn.speed.clone(),
+                speed: turn.pace.ran(),
             },
             tag.clone(),
         );
@@ -7054,9 +7086,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             );
         }
         self.refresh_attention();
-        if auth || limited {
+        if auth || limited || not_sent {
             // The prompt goes back into the queue, held, keeping its place. After a sign-in the
-            // process stops; at a usage limit it keeps running, for an account switch or the reset.
+            // process stops; at a usage limit it keeps running, for an account switch or the reset;
+            // a prompt that was not sent waits for the person, who reads why above it.
             if let Some(accepted) = turn.timing.accepted {
                 self.prompt_accepted
                     .insert(turn.prompt_id.clone(), accepted);
@@ -7069,6 +7102,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 held: true,
                 created_at: turn.prompt_created_at,
                 origin: turn.origin,
+                speed: turn.pace.said(),
             };
             let at = self
                 .queue
@@ -7091,8 +7125,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             self.queue_op(Op::QueuePut(row));
             let cause = if auth {
                 HoldCause::SignIn
-            } else {
+            } else if limited {
                 HoldCause::UsageLimit
+            } else {
+                HoldCause::Error
             };
             self.hold_queue(cause);
             self.hold_cause = cause;
@@ -7408,7 +7444,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
-                    speed: turn.speed.clone(),
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -7490,7 +7526,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
-                    speed: turn.speed.clone(),
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -7548,7 +7584,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
-                    speed: turn.speed.clone(),
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -8699,7 +8735,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             account_id: self.account.as_ref().map(|(id, _)| id.clone()),
             usage_limit: self.usage_limit.clone().map(Box::new),
             account_switch: self.account_switch().map(Box::new),
-            speed: self.turn.as_ref().and_then(|turn| turn.speed.clone()),
+            speed: self.turn.as_ref().and_then(|turn| turn.pace.now()),
         }
     }
 

@@ -18,6 +18,7 @@ mod project_variables;
 mod queue_changes;
 mod retention;
 mod rewind;
+mod speed;
 mod steering;
 mod stop_many;
 mod terminal_chats;

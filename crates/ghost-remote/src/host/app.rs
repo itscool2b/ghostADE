@@ -17,7 +17,7 @@ use crate::{
 };
 use ghost_protocol::composer::ChatImageSource;
 use session::{Context, name_ok, text_ok, unexpected};
-use uploads::{Held, Uploads, prepare};
+use uploads::{Held, Uploads, prepare, send_with};
 
 /// What needs the person, as the app's Inbox shows it ([`wire::Op::Inbox`]): the requests chats
 /// wait on, with what each asks and its choices; the chats working, with what each does now; and

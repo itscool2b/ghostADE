@@ -1460,6 +1460,22 @@ impl Backend for AppBackend {
         })
     }
 
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .send_unattended(chat_id, text, attachments, speed)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;

@@ -1243,6 +1243,9 @@ pub struct QueuedRow {
     pub created_at: Millis,
     /// Who queued it: the person, or Ghost itself ([`ghost_protocol::PromptOrigin`]).
     pub origin: ghost_protocol::PromptOrigin,
+    /// What its sender said of its speed. Nothing leaves that to who sent it: only what the person
+    /// sends themselves runs at the speed they chose (`session/actor/speed.rs`).
+    pub speed: Option<ghost_drivers::driver::PromptSpeed>,
 }
 
 /// `chats.title_source`.
@@ -1879,6 +1882,7 @@ mod tests {
             held: false,
             created_at: 1,
             origin: ghost_protocol::PromptOrigin::Person,
+            speed: None,
         })
     }
 
@@ -2291,6 +2295,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             }),
         )
         .await;
@@ -3158,6 +3163,7 @@ mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 },
             )
             .expect("queue");
@@ -3198,6 +3204,7 @@ mod tests {
                     held: false,
                     created_at,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 }),
             )
             .await;

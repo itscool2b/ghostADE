@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ghost_drivers::driver::PromptSpeed;
 use ghost_protocol::{Autonomy, Millis, StopReason};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -314,7 +315,7 @@ fn parse_session_host(value: &str) -> ghost_protocol::agents::AgentHost {
 /// The chat's queued prompts, oldest first.
 pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<QueuedRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, chat_id, text, held, created_at, parts_json, origin FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
+        "SELECT id, chat_id, text, held, created_at, parts_json, origin, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
     )?;
     let rows = stmt.query_map(params![chat_id], |row| {
         Ok(QueuedRow {
@@ -335,6 +336,10 @@ pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Q
                 .map_or(ghost_protocol::PromptOrigin::Person, |origin| {
                     ghost_protocol::PromptOrigin::from_wire(&origin)
                 }),
+            // Words that cannot be read never make a prompt faster.
+            speed: row
+                .get::<_, Option<String>>(7)?
+                .map(|speed| serde_json::from_str(&speed).unwrap_or(PromptSpeed::Ordinary)),
         })
     })?;
     rows.collect()
@@ -631,8 +636,8 @@ pub(crate) fn queue_put(
     row: &QueuedRow,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, speed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
     .execute(params![
         row.id,
@@ -643,6 +648,11 @@ pub(crate) fn queue_put(
         device_id,
         serde_json::to_string(&row.parts).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
         row.origin.is_ghost().then(|| row.origin.as_str()),
+        row.speed
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
     ])?;
     Ok(())
 }
@@ -997,6 +1007,7 @@ pub(crate) mod tests {
                 held: false,
                 created_at: 9,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1011,6 +1022,7 @@ pub(crate) mod tests {
                 held: true,
                 created_at: 8,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1184,9 +1196,26 @@ pub(crate) mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 },
             )
             .expect("put");
+        }
+        // Nothing said of its speed leaves it to who sent it. Words nobody can read (a newer copy's)
+        // never make a prompt faster than the ordinary speed.
+        let speed = |chat: &str| queued(conn, chat).expect("read")[0].speed.clone();
+        assert_eq!(speed(&a), None);
+        for (word, read) in [
+            (
+                r#"{"speed":"exactly","value":{"type":"toggle","value":true}}"#,
+                PromptSpeed::Exactly(ghost_protocol::session::ConfigValue::Toggle { value: true }),
+            ),
+            (r#"{"speed":"warp"}"#, PromptSpeed::Ordinary),
+            ("chosen", PromptSpeed::Ordinary),
+        ] {
+            conn.execute("UPDATE queued_prompts SET speed=?1 WHERE id='1'", [word])
+                .expect("speed");
+            assert_eq!(speed(&a), Some(read), "{word}");
         }
         assert_eq!(queue_hold(conn, Some(&a), true).expect("hold"), 1);
         assert!(queued(conn, &a).expect("a")[0].held);

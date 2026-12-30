@@ -719,10 +719,9 @@ pub(crate) async fn start_task(
         })
         .flatten();
     let brief = brief(goal, made.branch.as_deref(), handover.by);
-    let sent = if handover.images.is_empty() {
-        backend.send(&chat_id, brief).await
-    } else {
-        crate::host::send_with(backend, &chat_id, brief, handover.images).await
+    let sent = match crate::host::attached(backend, &chat_id, handover.images).await {
+        Ok(images) => backend.send_unattended(&chat_id, brief, images, None).await,
+        Err(error) => Err(error),
     };
     sent.map_err(|error| {
         Answer::failed(format!(
@@ -820,7 +819,10 @@ async fn sent(
             ))));
         }
     }
-    let ack = match backend.send(&chat_id, args.text).await {
+    let ack = match backend
+        .send_unattended(&chat_id, args.text, Vec::new(), None)
+        .await
+    {
         Ok(ack) => ack,
         Err(error) => {
             return Err(Answer::failed(begun(format!(

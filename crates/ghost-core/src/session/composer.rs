@@ -420,6 +420,7 @@ impl SessionManager {
             text: text.clone(),
             parts: parts.clone(),
             origin: ghost_protocol::PromptOrigin::Person,
+            speed: None,
             reply,
         })
         .await
@@ -441,7 +442,7 @@ impl SessionManager {
         .await
     }
 
-    async fn prepare_composer_input(
+    pub(super) async fn prepare_composer_input(
         &self,
         chat_id: &str,
         input: ComposerInput,

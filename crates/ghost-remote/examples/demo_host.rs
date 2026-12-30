@@ -1204,6 +1204,21 @@ impl Backend for Shared {
         Box::pin(async move { self.start(chat_id, text, TurnImages::default()) })
     }
 
+    /// The demo's agent has one speed.
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        _speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        if attachments.is_empty() {
+            self.send(chat_id, text)
+        } else {
+            self.send_input(chat_id, text, attachments)
+        }
+    }
+
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let chats = self.0.chats.lock().unwrap();
