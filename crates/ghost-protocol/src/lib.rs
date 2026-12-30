@@ -35,6 +35,7 @@ pub mod repository_publication;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod side_chat;
 pub mod tasks;
 pub mod workspace;
 pub mod workspace_removal;

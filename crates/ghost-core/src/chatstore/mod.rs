@@ -54,6 +54,7 @@ pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
+pub(crate) mod side_chat;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;

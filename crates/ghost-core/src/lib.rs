@@ -56,6 +56,7 @@ pub mod paths;
 pub mod profile;
 pub mod project_env;
 pub mod session;
+mod side_chat;
 pub mod store;
 pub mod terminal;
 pub mod terminal_service;
