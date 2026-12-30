@@ -502,6 +502,14 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+    /// Identifies the program using Ghost's command socket. An unidentified caller receives no extra rights.
+    fn command_caller(
+        &self,
+        _local: std::net::SocketAddrV4,
+        _peer: std::net::SocketAddrV4,
+    ) -> BoxFuture<'_, crate::bot::Caller> {
+        Box::pin(async { crate::bot::Caller::Unknown })
+    }
     fn command_open(&self, _folder: Option<String>) -> Result<(), BackendError> {
         Err(BackendError::new(
             "unavailable",
@@ -518,7 +526,21 @@ pub trait Backend: Send + Sync + 'static {
         text: String,
         attachments: Vec<String>,
         speed: Option<ConfigValue>,
-    ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        if speed.is_some() {
+            return Box::pin(async {
+                Err(BackendError::new(
+                    "unavailable",
+                    "This connection cannot choose a speed.",
+                ))
+            });
+        }
+        if attachments.is_empty() {
+            self.send(chat_id, text)
+        } else {
+            self.send_input(chat_id, text, attachments)
+        }
+    }
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.
     fn permission<'a>(

@@ -144,6 +144,7 @@ impl Room {
             });
         }
         self.adds(GhostEvent::TurnEnded {
+            speed: None,
             turn_id: self.turn_id(),
             stop_reason: if said.is_some() {
                 StopReason::EndTurn
@@ -448,6 +449,8 @@ impl App {
                     chat_id: chat.id.clone(),
                     status: chat.status,
                     needs_attention: chat.needs_attention,
+                    snoozed: chat.snoozed.clone(),
+                    goes_on_at: chat.goes_on_at,
                     title: None,
                     updated_at: chat.updated_at,
                 };

@@ -47,6 +47,7 @@ mod app;
 mod bots;
 mod card;
 mod command;
+mod door;
 mod notify;
 mod session;
 mod signals;
@@ -249,7 +250,7 @@ impl Service {
         runtime.spawn(tonight(shared.clone()));
         runtime.spawn(pulls(shared.clone()));
         runtime.spawn(bots::upkeep(shared.clone()));
-        runtime.spawn(door(shared.clone()));
+        runtime.spawn(door::run(shared.clone()));
         runtime.spawn(card::clock(shared.clone()));
         Ok(Self { shared, control })
     }
@@ -1147,14 +1148,7 @@ async fn later_tick(shared: &Arc<Shared>) {
             // The person's phone hears why, if it chose to hear of its tasks; `tasks` lists it
             // too, for a day.
             if next.by == crate::registry::By::Device {
-                notify::queued_failed(
-                    shared,
-                    &next.bot,
-                    &next.id,
-                    &next.goal,
-                    &answer.text,
-                    Some(notify::asking(&overview)),
-                );
+                notify::queued_failed(shared, &next, &answer.text, Some(notify::asking(&overview)));
             }
             if next.by == crate::registry::By::Bot {
                 let title = title_of(&next.goal);
@@ -1335,8 +1329,7 @@ async fn pr_tick(shared: &Arc<Shared>) {
 /// how chats stood when the watching began; a bot hears of whatever it does not know yet.
 async fn tell(shared: Arc<Shared>) {
     let wanted = |registry: &Registry| {
-        registry.enabled()
-            && !registry.scope().is_empty()
+        !registry.scope().is_empty()
             && (registry.anybody_hears() || registry.reviews_pending() || registry.any_push())
     };
     while !shared.closing.load(Ordering::Relaxed) {
@@ -1597,7 +1590,7 @@ impl News<'_> {
                 let line = notify::failed_line(&entry.chat, brief);
                 notify::chat_event(shared, &about, Kind::Failed, Some(&line), None, looking);
             }
-            CallbackEvent::Test | CallbackEvent::PullRequest => {}
+            _ => {}
         }
     }
 }
@@ -1918,7 +1911,7 @@ async fn serve(
         asked: std::time::Instant::now(),
         freeing: Vec::new(),
         accepting: Vec::new(),
-        asked: None,
+        asked_bot: None,
     };
     let mut ping = tokio::time::interval(PING_EVERY);
     let mut sweep = tokio::time::interval(SWEEP_EVERY);
@@ -1990,6 +1983,7 @@ async fn serve(
                 }
                 Some(Control::Card) => {
                     state.card();
+                    None
                 }
                 Some(Control::Ask) => {
                     state.ask();
@@ -2125,7 +2119,7 @@ struct Serving {
     /// the relay once it answered every list sent so far, never before.
     accepting: Vec<String>,
     /// The bot's question the devices on this socket were last told of.
-    asked: Option<wire::BotAsked>,
+    asked_bot: Option<wire::BotAsked>,
 }
 
 impl Serving {
@@ -2463,6 +2457,7 @@ async fn linked_call(
     let mut attending = signals::Attending::begin(shared, backend, &scope, call, &link);
     let later = LinkLater {
         shared: shared.clone(),
+        here: call.here,
         command: lock(&shared.registry).here_only(&call.bot),
         bot: call.bot.clone(),
         scope,
@@ -2477,183 +2472,6 @@ async fn linked_call(
     }
     attending.answered(&link, std::mem::take(&mut answer.heard));
     (answer, Some(attending))
-}
-
-/// The most one request to the door may be: a call's arguments, as the relay takes them.
-const DOOR_REQUEST_BYTES: u64 = 256 * 1024;
-
-/// The door on this computer: Ghost's bot tools for an assistant that runs here too (Hermes,
-/// OpenClaw), through `ghost --ghost-bot-helper`, without the relay. It listens on loopback only, at a
-/// port written to `door.json` beside `remote.json` (readable by its person's account only, and
-/// removed when the service closes), with a key new each run. A connection is first challenged:
-/// the door proves it holds the key ([`crypto::door_proof`]) before the helper sends a token, so
-/// whatever else holds the port when Ghost is not running learns nothing. Then one request: a bot
-/// link's address and a tool call, checked and answered exactly as the relay's are. An
-/// automation's address is not taken here.
-///
-/// It needs no relay and no account, and answers with remote access off too: only a program of
-/// this person's own account on this computer gets this far, and nothing of it leaves the computer.
-/// Turning remote access off ends what is reached from outside, which this is not.
-async fn door(shared: Arc<Shared>) {
-    let Ok(listener) = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await else {
-        return;
-    };
-    let (Ok(address), Ok(key)) = (listener.local_addr(), crypto::random::<32>()) else {
-        return;
-    };
-    let file = shared.config.path.with_file_name("door.json");
-    let body = serde_json::json!({ "port": address.port(), "key": crypto::encode(&key) });
-    if write_private(&file, body.to_string().as_bytes()).is_err() {
-        return;
-    }
-    let key = Arc::new(key);
-    while !shared.closing.load(Ordering::Relaxed) {
-        tokio::select! {
-            accepted = listener.accept() => {
-                let Ok((stream, peer)) = accepted else {
-                    continue;
-                };
-                if !peer.ip().is_loopback() {
-                    continue;
-                }
-                tokio::spawn(door_request(shared.clone(), key.clone(), stream));
-            }
-            () = tokio::time::sleep(Duration::from_secs(1)) => {}
-        }
-    }
-    let _ = std::fs::remove_file(&file);
-}
-
-/// What the door is asked: a bot link's address (as Ghost shows it, or its last part), and either
-/// `rights` (what the link may do, for listing its tools) or `call` with a tool and arguments.
-#[derive(serde::Deserialize)]
-struct DoorRequest {
-    link: String,
-    op: String,
-    #[serde(default)]
-    tool: String,
-    #[serde(default)]
-    args: serde_json::Value,
-}
-
-async fn door_request(shared: Arc<Shared>, key: Arc<[u8; 32]>, stream: tokio::net::TcpStream) {
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    let (read, mut write) = stream.into_split();
-    let mut reader = BufReader::new(read.take(DOOR_REQUEST_BYTES));
-    let mut next = async || {
-        let mut line = String::new();
-        match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line)).await {
-            Ok(Ok(read)) if read > 0 => Some(line),
-            _ => None,
-        }
-    };
-    // First the challenge: the door proves it is this run's Ghost before anything secret is sent.
-    let Some(hello) = next().await else {
-        return;
-    };
-    let challenge = serde_json::from_str::<serde_json::Value>(&hello)
-        .ok()
-        .filter(|hello| hello["op"] == "hello")
-        .and_then(|hello| hello["challenge"].as_str().and_then(crypto::decode::<16>));
-    let Some(challenge) = challenge else {
-        return;
-    };
-    let proof = serde_json::json!({ "proof": crypto::door_proof(&key[..], &challenge) });
-    if write
-        .write_all(format!("{proof}\n").as_bytes())
-        .await
-        .is_err()
-    {
-        return;
-    }
-    let Some(line) = next().await else {
-        return;
-    };
-    let (reply, attending) = door_answer(&shared, &line).await;
-    let taken = write.write_all(format!("{reply}\n").as_bytes()).await;
-    if let Some(attending) = attending {
-        attending.handed_over(taken.is_ok()).await;
-    }
-}
-
-/// Writes `bytes` to `file` so that only this account can read it (on Unix: mode 0600; on
-/// Windows the file is in the account's own app data folder).
-fn write_private(file: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(file);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    std::io::Write::write_all(&mut options.open(file)?, bytes)
-}
-
-async fn door_answer(
-    shared: &Arc<Shared>,
-    line: &str,
-) -> (serde_json::Value, Option<signals::Attending>) {
-    let refused = |text: &str| {
-        (
-            serde_json::json!({ "ok": false, "error": true, "text": text }),
-            None,
-        )
-    };
-    let Ok(request) = serde_json::from_str::<DoorRequest>(line) else {
-        return refused("Ghost could not read that request.");
-    };
-    let reference = request.link.trim().rsplit('/').next().unwrap_or_default();
-    let Some((bot, token)) = reference.split_once('.') else {
-        return refused(
-            "That is not a bot link's address. Copy it from Ghost: Settings, Remote access.",
-        );
-    };
-    match request.op.as_str() {
-        "rights" => {
-            let registry = lock(&shared.registry);
-            if registry.hook_of(bot).is_some() {
-                return refused("An automation's address cannot be used here.");
-            }
-            match registry.check_bot(bot, token, now()) {
-                Some(rights) => (
-                    serde_json::json!({
-                        "ok": true,
-                        "full": rights.full && !rights.read_only,
-                        "read": rights.read_only,
-                        "v": bot::TOOLS_VERSION,
-                    }),
-                    None,
-                ),
-                None => refused(
-                    "This bot link was removed or expired. Its owner can make a new one in Ghost: Settings, Remote access.",
-                ),
-            }
-        }
-        "call" => {
-            let Ok(rid) = crypto::random::<6>() else {
-                return refused("The system's random source is unavailable.");
-            };
-            let call = BotCall {
-                from: bot::Caller::Elsewhere,
-                rid: format!("door-{}", crypto::encode(&rid)),
-                bot: bot.to_owned(),
-                token: token.to_owned(),
-                tool: request.tool,
-                args: request.args,
-                here: true,
-            };
-            let (answer, attending) = answer_call(shared, call, false).await;
-            let reply = serde_json::json!({
-                "ok": !answer.error,
-                "error": answer.error,
-                "text": answer.text,
-                "image": answer.image,
-            });
-            (reply, attending)
-        }
-        _ => refused("No such request."),
-    }
 }
 
 impl Serving {

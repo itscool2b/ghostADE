@@ -341,6 +341,7 @@ export class Account extends DurableObject<PlanEnv> {
    * new id. Whoever loses a place is told so (`#tell`).
    */
   async claim(input: {
+    host?: string;
     rid: string;
     slots: readonly string[];
     limit: number;
@@ -357,7 +358,6 @@ export class Account extends DurableObject<PlanEnv> {
     const hosts = await this.#hosts();
     for (const rid of input.free ?? [])
       if (rid !== input.rid) {
-        delete rooms[rid];
         delete hosts[rid];
       }
     if (input.host !== undefined && HOST_ID.test(input.host)) hosts[input.rid] = input.host;

@@ -198,6 +198,7 @@ fn turns(from: u32, (began, over): (u32, bool), words: &str) -> Vec<HistoryItem>
                 first + 2,
                 turn,
                 GhostEvent::TurnEnded {
+                    speed: None,
                     turn_id,
                     stop_reason: ghost_protocol::StopReason::EndTurn,
                     usage: None,

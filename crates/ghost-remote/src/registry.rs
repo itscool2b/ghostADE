@@ -221,6 +221,7 @@ impl PushTarget {
             web: device.web_push.clone(),
             activity: device.activity.clone(),
             following: device.following.clone(),
+            bot_asks: device.bot_asks,
         })
     }
 
@@ -961,7 +962,11 @@ impl Registry {
             // Nobody else would be told, so nothing is looked at for anyone else.
             .filter(|task| {
                 let own = match task.by {
-                    By::Bot => links.iter().any(|bot| bot.id == task.bot),
+                    By::Bot => links.iter().any(|bot| {
+                        bot.id == task.bot
+                            && (bot.callback.as_ref().is_some_and(|to| self.reaches(to))
+                                || (self.stored.enabled && bot.following.contains(&task.builder)))
+                    }),
                     By::Device => phones.iter().any(|device| device.id == task.bot),
                 };
                 own || (self.stored.enabled && in_a_browser(&task.builder))
@@ -2523,6 +2528,7 @@ mod tests {
     #[test]
     fn a_browsers_notifications_are_kept_moved_and_dropped() {
         let (folder, mut registry) = fresh();
+        registry.set_enabled(true).expect("on");
         let path = folder.path().join("remote.json");
         let pair = |registry: &mut Registry, name: &str| {
             let pairing = registry.start_pairing(1).expect("pairing");
@@ -2639,6 +2645,8 @@ mod tests {
             reviewer: None,
             created_at: 1,
             by: By::Bot,
+            asks: false,
+            here: false,
             access: None,
         });
         assert!(registry.watched_tasks(2).is_empty());
@@ -2871,6 +2879,7 @@ mod tests {
             reviewer: None,
             created_at: 1,
             by,
+            asks: false,
             access: None,
             here,
         };

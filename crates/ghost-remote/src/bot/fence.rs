@@ -808,6 +808,23 @@ impl Backend for Fence {
         })
     }
 
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let stands = self.gate.stands()?;
+            stands.may(Needs::Chats)?;
+            if !stands.everywhere() {
+                return Err(refused(NO_NEW_PROJECT));
+            }
+            let start = Start::count(&*self.gate)?;
+            let made = self.inner.create_loose(agent_id).await?;
+            self.keep(&made, start).await;
+            Ok(made)
+        })
+    }
+
     fn create_task_chat<'a>(
         &'a self,
         folder_id: &'a str,

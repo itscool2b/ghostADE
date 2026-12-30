@@ -13,8 +13,7 @@ use serde_json::Value;
 
 use super::{
     Answer, MAX_DIFF, MAX_MEMORY, NO_APPROVAL, NO_FULL_ACCESS, Rights, act, arguments, count, find,
-    message,
-    place::{self, Place},
+    message, place,
 };
 use crate::{
     backend::{Action, Backend, ChatOptions, Choice, Outcome, PictureOf, Statuses},
@@ -498,6 +497,9 @@ impl HandedBy {
             Self::Assistant => {
                 "This is a task handed to you through Ghost by the person's assistant."
             }
+            Self::Terminal => {
+                "This task was handed to you with the Ghost command on this computer."
+            }
             Self::Phone => "This is a task the person handed to you from Ghost on their phone.",
         }
     }
@@ -672,8 +674,11 @@ pub(crate) async fn queue_task(
     message(goal)?;
     let overview = backend.overview().await?;
     let (project, name) = match place::pick(&overview, place.project)? {
-        Place::Project(project) => (project.id.clone(), Some(project.name.clone())),
-        Place::NoFolder => (crate::loose::CHATS.to_owned(), None),
+        place::Place::Project(project) => {
+            pick_folder(project, place.folder)?;
+            (project.id.clone(), Some(project.name.clone()))
+        }
+        place::Place::NoFolder => (crate::loose::CHATS.to_owned(), None),
     };
     if let Some(agent) = agent
         && !overview.agents.iter().any(|known| known.id == agent)
@@ -766,8 +771,8 @@ pub(crate) async fn start_task(
     let overview = backend.overview().await?;
     let place = place::pick(&overview, project)?;
     let folder = match place {
-        Place::Project(project) => pick_folder(project, handover.folder)?,
-        Place::NoFolder => crate::loose::CHATS.to_owned(),
+        place::Place::Project(project) => pick_folder(project, handover.folder)?.id.clone(),
+        place::Place::NoFolder => crate::loose::CHATS.to_owned(),
     };
     if let Some(agent) = agent
         && !overview
@@ -781,8 +786,8 @@ pub(crate) async fn start_task(
     }
     let title: String = render::cut(goal.lines().next().unwrap_or("Task").trim(), 60);
     let made = match place {
-        Place::Project(_) => backend.create_task_chat(&folder, agent, &title).await?,
-        Place::NoFolder => crate::backend::TaskChat {
+        place::Place::Project(_) => backend.create_task_chat(&folder, agent, &title).await?,
+        place::Place::NoFolder => crate::backend::TaskChat {
             chat: backend.create_loose(agent).await?,
             branch: None,
             path: None,
@@ -831,12 +836,15 @@ pub(crate) async fn start_task(
     } else {
         None
     };
-    let brief = brief(goal, made.branch.as_deref(), handover.by);
-    let sent = if handover.images.is_empty() {
-        backend.send(&chat_id, brief).await
-    } else {
-        crate::host::send_with(backend, &chat_id, brief, handover.images).await
+    let brief = match place {
+        place::Place::Project(_) => brief(goal, made.branch.as_deref(), handover.by),
+        place::Place::NoFolder => place::brief(goal, handover.by),
     };
+    let sent = async {
+        let ids = crate::host::attached(backend, &chat_id, handover.images).await?;
+        backend.send_unattended(&chat_id, brief, ids, None).await
+    }
+    .await;
     sent.map_err(|error| {
         Answer::failed_for(
             error.code,
@@ -849,16 +857,16 @@ pub(crate) async fn start_task(
     let mut text = format!(
         "Started task {chat_id} in {} with {}",
         match place {
-            Place::Project(project) => project.name.as_str(),
-            Place::NoFolder => place::NO_FOLDER,
+            place::Place::Project(project) => project.name.as_str(),
+            place::Place::NoFolder => place::NO_FOLDER,
         },
         made.chat.chat.agent_name
     );
     match (&made.branch, place) {
         (Some(branch), _) => text.push_str(&format!(", on its own branch {branch}.")),
-        (None, Place::Project(_)) => text
+        (None, place::Place::Project(_)) => text
             .push_str(", in the project folder (not a Git repository, so no branch of its own)."),
-        (None, Place::NoFolder) => {
+        (None, place::Place::NoFolder) => {
             text.push_str(". Its files go in a new folder Ghost made for it on the computer.")
         }
     }
