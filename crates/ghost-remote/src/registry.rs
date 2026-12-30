@@ -169,6 +169,7 @@ pub struct PushTarget {
     pub push: Option<Push>,
     pub activity: Option<ActivityToken>,
     pub following: Vec<String>,
+    pub bot_asks: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -443,6 +444,8 @@ pub struct Registry {
     site: String,
     /// Why something that is so in this run is not saved yet.
     unsaved: Option<String>,
+    /// Several changes are being made that are saved together at their end.
+    holding: bool,
 }
 
 impl Registry {
@@ -493,6 +496,7 @@ impl Registry {
             scope: String::new(),
             site: String::new(),
             unsaved: None,
+            holding: false,
         })
     }
 
@@ -542,6 +546,9 @@ impl Registry {
     }
 
     fn save(&self) -> Result<(), RegistryError> {
+        if self.holding {
+            return Ok(());
+        }
         let save = |error: std::io::Error| RegistryError::Save(error.to_string());
         let folder = self
             .path
@@ -1308,6 +1315,7 @@ impl Registry {
                     push: device.push.clone(),
                     activity: device.activity.clone(),
                     following: device.following.clone(),
+                    bot_asks: device.bot_asks,
                 })
             })
             .collect()
@@ -1322,7 +1330,19 @@ impl Registry {
             push: device.push.clone(),
             activity: device.activity.clone(),
             following: device.following.clone(),
+            bot_asks: device.bot_asks,
         })
+    }
+
+    /// What runs on the open workspace's device `id` can show a bot's question: it asked for one.
+    /// Written once.
+    pub fn shows_bot_asks(&mut self, id: &str) {
+        if let Some(device) = self.device_here(id)
+            && !device.bot_asks
+        {
+            device.bot_asks = true;
+            let _ = self.save();
+        }
     }
 
     /// Notes that the app on the open workspace's device `id` started, sent to or answered

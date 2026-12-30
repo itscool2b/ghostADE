@@ -53,6 +53,8 @@ pub struct Up {
     pub kind: String,
     /// What the link is called that a yes renews.
     pub renews: Option<String>,
+    /// When it is over.
+    pub until: i64,
 }
 
 /// The links and the card, both at hand.
@@ -610,8 +612,10 @@ impl State {
     pub fn up(&self, registry: &Registry) -> Option<Up> {
         let card = self.card()?;
         let link = card.renews.as_ref();
+        let ask = card.asked()?;
         Some(Up {
-            ask: shown_client(card.asked()?),
+            ask: shown_client(ask),
+            until: ask.until,
             kind: card.kind.clone(),
             renews: link.and_then(|id| {
                 let link = registry.bots().into_iter().find(|bot| &bot.id == id)?;

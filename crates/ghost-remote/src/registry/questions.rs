@@ -245,10 +245,12 @@ impl Registry {
             .filter_map(|bot| bot.signin.as_ref().filter(|signin| signin.pending))
             .map(|signin| signin.ask.clone())
             .collect();
-        for ask in &lost {
-            self.came_to_nothing(ask, now);
-        }
-        if changed {
+        self.together(|registry| {
+            for ask in &lost {
+                registry.came_to_nothing(ask, now);
+            }
+        });
+        if changed || !lost.is_empty() {
             self.keep();
         }
         self.tidy(now);
@@ -257,7 +259,18 @@ impl Registry {
     /// Saves what changed. What cannot be is so in this run all the same, and is tried again
     /// ([`Registry::save_again`]).
     fn keep(&mut self) {
-        self.unsaved = self.save().err().map(|error| error.to_string());
+        if !self.holding {
+            self.unsaved = self.save().err().map(|error| error.to_string());
+        }
+    }
+
+    /// Makes several changes that the caller then saves together: what they save on their own way
+    /// waits for that.
+    fn together<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let held = std::mem::replace(&mut self.holding, true);
+        let done = change(self);
+        self.holding = held;
+        done
     }
 
     /// Why something that is so in this run is not on the disk yet.
@@ -273,6 +286,11 @@ impl Registry {
             saved?;
         }
         Ok(())
+    }
+
+    /// Every link, of whatever workspace, automations too.
+    pub fn links(&self) -> &[Bot] {
+        &self.stored.bots
     }
 
     /// Whether the link `id` is here, of whatever workspace.
@@ -396,15 +414,11 @@ impl Registry {
     pub fn link(&mut self, new: NewLink<'_>, now: i64) -> Result<NewBot, RegistryError> {
         let before = self.stored.clone();
         let made = self
-            .link_unsaved(new, now)
+            .together(|registry| registry.link_unsaved(new, now))
             .and_then(|made| self.save().map(|()| made));
         match &made {
             Ok(_) => self.unsaved = None,
-            Err(_) => {
-                self.stored = before;
-                // Part of it may have been written on the way.
-                self.keep();
-            }
+            Err(_) => self.stored = before,
         }
         made
     }
@@ -511,15 +525,12 @@ impl Registry {
         else {
             return false;
         };
-        // As the person removes one, in the workspace it is of.
+        // As the person removes one, in the workspace it is of, with all that goes with it.
         let scope = std::mem::replace(&mut self.scope, profile);
-        let removed = self.remove_bot(id);
+        let removed = self.together(|registry| registry.remove_bot(id));
         self.scope = scope;
-        if !matches!(removed, Ok(true)) {
-            self.stored.bots.retain(|bot| bot.id != id);
-            self.keep();
-        }
-        true
+        self.keep();
+        matches!(removed, Ok(true))
     }
 
     /// The yes to the question `ask` reached nobody, or its bot never fetched its keys. A link that
@@ -552,7 +563,7 @@ impl Registry {
             });
             self.settle(ask, Became::Ended, now);
         } else {
-            self.end_link(&id);
+            self.together(|registry| registry.end_link(&id));
             self.settle(ask, Became::Ending, now);
         }
         true

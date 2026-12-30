@@ -11,6 +11,9 @@
 //! A relay that counts connections against a Ghost account says `f{"plan":1}`; to that one the
 //! desktop sends `e<entitlement>` and `s<json>`, its list, which the relay answers `s<json>`,
 //! and `a<cid> <slot>` names the connection an accepted socket belongs to ([`crate::plan`]).
+//! A relay that signs bots in says `f{"card":1}`; to that one the desktop says in `q<json>` which
+//! address its card shows and what the person answered, and hears in the same letter who asks
+//! ([`crate::card`]).
 //!
 //! A browser's payload is one letter and a body: `H` its hello, `W` the desktop's welcome, `R` a
 //! refusal, all three in the clear and carrying no secret; and `E`, a message sealed by
@@ -19,6 +22,7 @@
 
 use ghost_protocol::{
     EventBatch, PermissionOption, UiAnswer, UiPrompt,
+    remote::{RemoteBotAsk, RemoteBotQuestion},
     session::{ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
     workspace::{ProjectSummary, WorkspaceChat},
 };
@@ -47,6 +51,8 @@ pub enum FromRelay<'a> {
     Pushed(&'a str),
     /// How this computer's list of connections fared against its account's plan (`s`).
     Plan(&'a str),
+    /// Signing a bot in: who asks, and what became of an answer (`q`).
+    SignIn(&'a str),
     Replaced,
     Pong,
 }
@@ -80,6 +86,7 @@ pub fn from_relay(frame: &str) -> Option<FromRelay<'_>> {
         "f" => Some(FromRelay::Features(rest)),
         "P" => Some(FromRelay::Pushed(rest)),
         "s" => Some(FromRelay::Plan(rest)),
+        "q" => Some(FromRelay::SignIn(rest)),
         _ => None,
     }
 }
@@ -427,6 +434,16 @@ pub enum Op {
         token: String,
         env: String,
     },
+    /// Whether a bot waits to be linked, and who it is ([`BotAsked`], or nothing). From then on
+    /// this session is told when that changes ([`Event::BotAsk`]), and the device when a bot asks
+    /// while it is not connected.
+    BotAsk,
+    /// The person's answer to that bot: a yes gives it the usual rights and no more, which are
+    /// chosen on the computer. Answers what became of the question.
+    AnswerBotAsk {
+        ask: String,
+        approve: bool,
+    },
 }
 
 fn yes() -> bool {
@@ -506,6 +523,8 @@ pub const MESSAGE_IDS: &str = "message_ids_v1";
 pub const PUSH: &str = "push";
 /// The Live Activity's updates through Apple: [`Op::Activity`].
 pub const ACTIVITY: &str = "activity";
+/// A bot that asks to be linked: [`Op::BotAsk`], [`Op::AnswerBotAsk`].
+pub const BOT_ASKS: &str = "bot_asks_v1";
 
 /// What this build offers a paired browser beyond the first version's requests, named in
 /// [`Event::Ready`] so a page shows only the controls this desktop answers. A request the build
@@ -517,6 +536,7 @@ pub const FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    BOT_ASKS,
 ];
 /// What Ghost for iPhone is offered: a session on the app's path (the relay's `k`) with a pairing
 /// link, or with a device recorded as the app. Each later part of the app adds its name here and
@@ -536,6 +556,7 @@ pub const APP_FEATURES: &[&str] = &[
     CHAT_IMAGES,
     CHAT_ACCOUNTS,
     MESSAGE_IDS,
+    BOT_ASKS,
 ];
 
 /// The longest search, in characters, and the most hits one returns.
@@ -596,6 +617,7 @@ impl Op {
             | Self::Image { .. } => Some(ATTACHMENTS),
             Self::PushRegister { .. } | Self::PushUnregister | Self::PushTest => Some(PUSH),
             Self::Activity { .. } => Some(ACTIVITY),
+            Self::BotAsk | Self::AnswerBotAsk { .. } => Some(BOT_ASKS),
             Self::Pair { .. }
             | Self::Overview
             | Self::Open { .. }
@@ -633,6 +655,17 @@ pub struct MessageAttachments {
     pub typed_units: Option<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ghost_protocol::composer::MessageFile>,
+}
+
+/// A bot that waits to be linked, for a paired device to show and answer ([`Op::BotAsk`]).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BotAsked {
+    pub ask: RemoteBotAsk,
+    /// Which bot of Ghost's list the card is for; empty for any other.
+    pub kind: String,
+    /// What its link is called, where it had one and signs in again: a yes renews that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renews: Option<String>,
 }
 
 /// What an [`Op`] returns.
@@ -698,6 +731,8 @@ pub enum Data {
     Registered {
         relay: bool,
     },
+    BotAsked(Box<BotAsked>),
+    BotAnswered(RemoteBotQuestion),
 }
 
 /// What a chat lets a person choose from a paired device: its model and its thinking level, and
@@ -1079,6 +1114,12 @@ pub enum Event<'a> {
     Lost { chat_id: &'a str },
     /// Everything changed (another profile was opened): start over from the overview.
     Reset,
+    /// A bot waits to be linked, or none does any more (nothing beside `ev`). Only to a session
+    /// that asked ([`Op::BotAsk`]).
+    BotAsk {
+        #[serde(flatten)]
+        asked: Option<&'a BotAsked>,
+    },
 }
 
 /// A bot's tool call, as the relay hands it over.
@@ -1145,6 +1186,10 @@ mod tests {
         assert_eq!(from_relay("b{}"), Some(FromRelay::Bot("{}")));
         assert_eq!(from_relay("x"), Some(FromRelay::Replaced));
         assert_eq!(from_relay("pong"), Some(FromRelay::Pong));
+        assert_eq!(
+            from_relay(r#"q{"heard":1}"#),
+            Some(FromRelay::SignIn(r#"{"heard":1}"#))
+        );
         // What the relay does, and how a notification went.
         assert_eq!(
             from_relay(r#"f{"push":1}"#),
@@ -1287,7 +1332,8 @@ mod tests {
                 "attachments",
                 "chat_images_v1",
                 "chat_accounts_v1",
-                "message_ids_v1"
+                "message_ids_v1",
+                "bot_asks_v1"
             ]
         );
         assert_eq!(
@@ -1306,7 +1352,8 @@ mod tests {
                 "activity",
                 "chat_images_v1",
                 "chat_accounts_v1",
-                "message_ids_v1"
+                "message_ids_v1",
+                "bot_asks_v1"
             ]
         );
         assert!(FEATURES.iter().all(|name| APP_FEATURES.contains(name)));
@@ -1423,6 +1470,11 @@ mod tests {
                 r#"{"id":1,"op":"activity","token":"ab","env":"sandbox"}"#,
                 Some("activity"),
             ),
+            (r#"{"id":1,"op":"bot_ask"}"#, Some("bot_asks_v1")),
+            (
+                r#"{"id":1,"op":"answer_bot_ask","ask":"a","approve":true}"#,
+                Some("bot_asks_v1"),
+            ),
             // Photos ride on the first version's requests, honored by feature.
             (
                 r#"{"id":1,"op":"send","chat_id":"c","text":"","attachments":["u"]}"#,
@@ -1480,7 +1532,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1"]}"#
         );
         let look = Look {
             theme: THEME.into(),
@@ -1496,7 +1548,7 @@ mod tests {
                 notifications: None,
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"}}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1"],"look":{"theme":"aura","appearance":"system"}}"#
         );
         // The app's names its features, the site and whether notifications go.
         assert_eq!(
@@ -1509,11 +1561,36 @@ mod tests {
                 notifications: Some(true),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1"],"look":{"theme":"aura","appearance":"system"},"site":"https://onghost.dev","notifications":true}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Reset).expect("event"),
             r#"{"ev":"reset"}"#
+        );
+        // A bot's question reads the same as an answer and as an event, and as nothing when none
+        // waits.
+        let asked = BotAsked {
+            ask: RemoteBotAsk {
+                id: "a1".into(),
+                number: "48".into(),
+                client: ghost_protocol::remote::RemoteBotClient {
+                    name: "Grok".into(),
+                    site: "grok.com".into(),
+                    proven: true,
+                },
+                by_code: false,
+                asked_at: 5,
+            },
+            kind: "grok".into(),
+            renews: None,
+        };
+        let text = r#""ask":{"id":"a1","number":"48","client":{"name":"Grok","site":"grok.com","proven":true},"by_code":false,"asked_at":5},"kind":"grok""#;
+        let event = |asked| serde_json::to_string(&Event::BotAsk { asked }).expect("event");
+        assert_eq!(event(Some(&asked)), format!(r#"{{"ev":"bot_ask",{text}}}"#));
+        assert_eq!(event(None), r#"{"ev":"bot_ask"}"#);
+        assert_eq!(
+            serde_json::to_string(&Data::BotAsked(Box::new(asked))).expect("data"),
+            format!("{{{text}}}")
         );
         // A browser's pairing answer and its pickers are what they were; the app's pairing
         // answer adds its features.
@@ -1528,7 +1605,7 @@ mod tests {
         assert_eq!(paired(None), r#"{"device_id":"d1","device_key":"k1"}"#);
         assert_eq!(
             paired(Some(APP_FEATURES)),
-            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1"]}"#
+            r#"{"device_id":"d1","device_key":"k1","features":["pickers","inbox","search","control","review","memory","screens","tasks","attachments","push","activity","chat_images_v1","chat_accounts_v1","message_ids_v1","bot_asks_v1"]}"#
         );
         assert_eq!(
             serde_json::to_string(&Data::Options(Choices {
