@@ -1842,6 +1842,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-popover > summary[data-tip]::after,
+.chat-speed-button[data-tip]::after,
 .chat-sidebar-settings[data-tip]::after,
 .chat-remote-light[data-tip]::after,
 .chat-nav-search[data-tip]::after,
@@ -1873,6 +1874,7 @@ details.setup-install-review[open] > summary::before {
 
 @media (hover: hover) {
   .chat-popover:not([open]) > summary[data-tip]:hover::after,
+  .chat-speed-button[data-tip]:hover::after,
   .chat-sidebar-settings[data-tip]:hover::after,
   .chat-remote-light[data-tip]:hover::after,
   .chat-nav-search[data-tip]:hover::after,
@@ -4021,6 +4023,7 @@ details.setup-install-review[open] > summary::before {
       .chat-kv,
       .chat-other-options,
       .chat-picker-roles,
+      .chat-picker-speed,
       .chat-picker-thinking,
       .chat-plan-beside,
       .chat-plan-foot,

@@ -344,6 +344,7 @@ export function isStartFailure(kind: ErrorKind): boolean {
     case "protocol_error":
     case "storage":
     case "internal":
+    case "not_sent":
     case "other":
       return false;
   }
@@ -435,12 +436,13 @@ export function costLabel(usage: UsageInfo | null): string | null {
 const CATEGORY_ORDER: readonly ConfigCategory[] = [
   "model",
   "effort",
+  "speed",
   "mode",
   "model_config",
   "other",
 ];
 
-/** Options in the pickers' order: model, effort, mode, model config, other; stable within each. */
+/** Options in the pickers' order: model, effort, speed, mode, model config, other; stable within each. */
 export function orderedOptions(options: readonly ConfigOption[]): ConfigOption[] {
   return [...options].sort(
     (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category),

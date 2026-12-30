@@ -2129,7 +2129,9 @@ export type ComposerInput = {
 };
 
 /**  What an option controls, which decides where the UI shows it. */
-export type ConfigCategory = "model" | "effort" | "mode" | "model_config" | "other";
+export type ConfigCategory = "model" | "effort" | 
+/**  How fast the model answers. The faster choices cost more, by the maker's own terms. */
+"speed" | "mode" | "model_config" | "other";
 
 export type ConfigChoice = {
 	value: string,
@@ -2151,6 +2153,13 @@ export type ConfigOption = {
 	kind: ConfigKind,
 	/**  A change waiting for the turn to end (Hermes changes mode only while idle). */
 	pending: ConfigValue | null,
+	/**
+	 *  One line for the person about what choosing it means, such as what it costs, from what the
+	 *  maker says.
+	 */
+	note?: string | null,
+	/**  Why it cannot be chosen now, in a sentence. With it, a speed that is still chosen is paused. */
+	unavailable?: string | null,
 };
 
 /**  A value for a [`ConfigOption`]: a choice for a select, a flag for a toggle. */
@@ -2611,7 +2620,9 @@ export type ErrorInfo = {
 /**  What kind of failure an [`GhostEvent::Error`] reports, which decides the error card's actions. */
 export type ErrorKind = "agent_unavailable" | "folder_missing" | "folder_not_allowed" | "spawn_failed" | "start_timeout" | "protocol_mismatch" | "auth_required" | 
 /**  The account the agent runs on reached its usage limit. */
-"usage_limit" | "agent_error" | "agent_exited" | "protocol_error" | "storage" | "internal" | "other";
+"usage_limit" | 
+/**  The prompt was not given to the agent, so it waits in the queue. */
+"not_sent" | "agent_error" | "agent_exited" | "protocol_error" | "storage" | "internal" | "other";
 
 /**
  *  A frame of events for one chat, sent from the core to the UI over a Tauri channel.
@@ -3121,29 +3132,31 @@ export type GhostEvent =
  *  Who sent the prompt. Absent in rows written before December 2026, which the UI still
  *  reads by their text; present, it is the only thing that marks a prompt as Ghost's own.
  */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
+origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; preview?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; usage?: never; windows?: never } | ({ type: "turn_ended"; turn_id: string; stop_reason: StopReason; usage: TokenUsage | null; duration_ms: number | null; 
 /**  Ended by recovery at startup: Ghost quit or crashed while the turn ran. */
-recovered: boolean }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
+recovered: boolean; 
+/**  The speed the agent said the turn ran at ("Fast"), when it was faster than standard. */
+speed?: string | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; request_id?: never; state?: never; step?: never; task_id?: never; text?: never; thought_id?: never; windows?: never } | 
 /**  The user's prompt text, as sent. The session actor emits it; drivers never do. */
-({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "user_message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "steering_status"; message_id: string; state: SteeringState; detail: string | null }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_delta"; message_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "message_completed"; message_id: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_delta"; thought_id: string; text: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "thought_completed"; thought_id: string; duration_ms: number | null }) & { answer?: never; by?: never; decision?: never; detail?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "tool_call",
 } & ToolCall | {
 	type: "tool_update",
 } & ToolUpdate | {
 	type: "permission_requested",
-} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+} & PermissionRequest | ({ type: "permission_resolved"; request_id: string; decision: PermissionDecision; by: ResolvedBy }) & { answer?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "ui_request",
 } & UiRequest | 
 /**  The answer to a [`UiRequest`]; `None` when it was dismissed, withdrawn or closed. */
-({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
+({ type: "ui_resolved"; request_id: string; answer: UiAnswer | null; by: ResolvedBy }) & { decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "plan_updated"; entries: PlanEntry[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | 
 /**  A background task's record: a subagent or a background command ([`tasks`]). */
 {
 	type: "task_updated",
 } & BackgroundTask | 
 /**  One step of a background task's work, added or replaced by its `step_id`. */
-({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
+({ type: "task_step"; task_id: string; step: TaskStep }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; stop_reason?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | {
 	type: "usage_updated",
-} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
+} & UsageInfo | ({ type: "limits_updated"; windows: LimitWindow[] }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; level?: never; message?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never } | 
 /**  Live header state; never stored. */
 {
 	type: "session_updated",
@@ -3158,9 +3171,9 @@ preview: string | null;
  */
 held?: boolean | null; 
 /**  Who sent the prompt, sent with `Queued` when Ghost did ([`PromptOrigin`]). */
-origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
+origin?: PromptOrigin | null }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; kind?: never; level?: never; message?: never; message_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "notice"; level: NoticeLevel; message: string }) & { answer?: never; by?: never; decision?: never; detail?: never; duration_ms?: never; entries?: never; held?: never; kind?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recoverable?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never } | ({ type: "error"; kind: ErrorKind; message: string; 
 /**  More context, such as the agent's redacted stderr tail. */
-detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
+detail: string | null; recoverable: boolean }) & { answer?: never; by?: never; decision?: never; duration_ms?: never; entries?: never; held?: never; level?: never; message_id?: never; origin?: never; preview?: never; prompt_id?: never; recovered?: never; request_id?: never; speed?: never; state?: never; step?: never; stop_reason?: never; task_id?: never; text?: never; thought_id?: never; turn_id?: never; usage?: never; windows?: never };
 
 export type GitFileState = {
 	path: string,
@@ -5001,6 +5014,11 @@ export type SessionInfo = {
 	 *  while it is stopped, since its next start signs in with it.
 	 */
 	account_switch?: AccountSwitch | null,
+	/**
+	 *  The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+	 *  standard. What the chat chose is in its options; this is what happens.
+	 */
+	speed?: string | null,
 };
 
 /**

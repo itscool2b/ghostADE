@@ -55,6 +55,7 @@ import { remoteFixture } from "./remoteFixture";
 import { CUT_REQUEST } from "./requests";
 import { LAYOUT_REQUEST, layoutTurn, outcomesTurn, sidebarTurn } from "./sidebarChat";
 import { speechFixture } from "./speechFixture";
+import { chosen, ranAt, SPEED_CASE, SPEED_MODEL, speedNow, withSpeed } from "./speedFixture";
 import { taskPreviewEvents, taskPreviewRecords } from "./tasksPreview";
 import { agentTerminalFixture, runFixture, terminalPanelFixture } from "./terminalPanelFixture";
 
@@ -200,7 +201,9 @@ const PREVIEW_MODELS: readonly (readonly [string, string, string])[] = [
   ["claude-opus-4-7", "Opus 4.7", "For complex work and everyday tasks"],
   ["claude-opus-4-6", "Opus 4.6", "For complex work and everyday tasks"],
 ];
-const requestedModel = new URLSearchParams(location.search).get("model");
+// With speeds to show (`&speed=`, speedFixture.ts) the chat opens on a model that has them.
+const requestedModel =
+  new URLSearchParams(location.search).get("model") ?? (SPEED_CASE ? SPEED_MODEL : null);
 const previewModel = PREVIEW_MODELS.find(([value]) => value === requestedModel)?.[0] ?? "sonnet";
 
 /**
@@ -1522,12 +1525,13 @@ function Preview() {
     };
   }, []);
   const transport = useMemo(() => {
-    const events =
+    const events = ranAt(
       mode === "recorded-thinking"
         ? recorded(thinking)
         : mode === "recorded-tools"
           ? recorded(fullAuto)
-          : synthetic(mode === "terminal-panel" ? "settled" : shown);
+          : synthetic(mode === "terminal-panel" ? "settled" : shown),
+    );
     let seq = events.length;
     // A queue case: two messages waiting, and the session's word on why.
     let queue: QueuedPrompt[] = queued
@@ -1556,6 +1560,7 @@ function Preview() {
         queue_wait: queue.length > 0 ? wait : null,
         revision: choices.revision,
         usage_limit: limited ? PREVIEW_LIMIT : null,
+        speed: currentStatus === "running" ? speedNow(choices) : null,
       });
     const history = items(numbered(events.map((event) => [null, event] as const)));
     const before =
@@ -1695,7 +1700,7 @@ function Preview() {
         },
       ],
     });
-    choices = connectionLists(choices);
+    choices = withSpeed(connectionLists(choices));
     const publish = (updates: GhostEvent[]) => {
       receive?.(frame("preview", seq, updates));
       seq += updates.length;
@@ -1755,25 +1760,12 @@ function Preview() {
         setOption: async (_chatId, id, value) => {
           if (new URLSearchParams(location.search).get("refuse") === id)
             throw new Error("The agent refused this model.");
-          const option = choices.options.find((option) => option.id === id);
-          if (option?.kind.type !== "select" || value.type !== "choice")
-            throw new Error(`This agent has no option "${id}".`);
-          if (!option.kind.choices.some((choice) => choice.value === value.value))
-            throw new Error(`"${value.value}" isn't one of the choices for ${option.name}.`);
           if (currentStatus === "starting" || currentStatus === "stopping")
             throw new Error(
               "Wait for the agent to finish starting or stopping, then choose again.",
             );
           const before = choices;
-          choices = {
-            ...before,
-            revision: before.revision + 1,
-            options: before.options.map((option) =>
-              option.id === id && option.kind.type === "select"
-                ? { ...option, kind: { ...option.kind, current: value.value } }
-                : option,
-            ),
-          };
+          choices = chosen(before, id, value);
           // A stopped chat keeps the choice for its next start and answers with it.
           if (currentStatus === "stopped" || currentStatus === "failed") return choices;
           // A running agent answers first and sends the lists that show the change after it,

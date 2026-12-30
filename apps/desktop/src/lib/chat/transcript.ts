@@ -183,6 +183,8 @@ export interface TurnEnd {
   readonly durationMs: number | null;
   /** Ended by recovery at startup: Ghost quit or crashed while the turn ran. */
   readonly recovered: boolean;
+  /** The speed above the ordinary one it ran at, by what the agent reported. */
+  readonly speed?: string;
 }
 
 /** A turn, or the events between two turns. */
@@ -433,6 +435,7 @@ class Draft {
           usage: event.usage,
           durationMs: event.duration_ms,
           recovered: event.recovered,
+          ...(event.speed ? { speed: event.speed } : {}),
         };
         const open = this.#openTurn();
         if (open === null) {

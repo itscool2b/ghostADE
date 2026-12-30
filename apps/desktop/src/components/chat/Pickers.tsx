@@ -12,10 +12,12 @@ import type {
 } from "../../bindings";
 import { levelName, levelShortName, orderedOptions, pendingLabel } from "../../lib/chat/present";
 import { useMediaQuery } from "../../lib/hooks";
+import { speedView } from "../../lib/speed";
 import { Select } from "../Select";
 import { AccessPicker } from "./AccessPicker";
 import { focusPickerChoice, PickerChoices } from "./PickerChoices";
 import { Popover } from "./Popover";
+import { SpeedButton, SpeedRow } from "./SpeedButton";
 
 /**
  * The autonomy level as three square ticks, 4, 6 and 8px tall (6.11): Ask fills one, Auto-edit
@@ -111,9 +113,9 @@ export function foldedModels<T extends { readonly value: string }>(
  *
  * The menu reads top down (owner, 4 November 2026: "model and thinking mode"): search, the model
  * list (the first few and the chosen one, then "More models"; it scrolls on its own once opened),
- * the thinking level, More options, and the chat's Plan and build. The agents left this menu for
- * their own pill in December 2026. The pill names the model an alias stands for and a chosen
- * thinking level.
+ * the thinking level, the speed where the model has more than one, More options, and the chat's
+ * Plan and build. The agents left this menu for their own pill in December 2026. The pill names
+ * the model an alias stands for and a chosen thinking level; the bolt beside it says the speed.
  *
  * Keys: Ctrl or Cmd + . opens it on the current model; up and down move within a part, left and
  * right move between parts, Enter chooses, digits set the thinking level.
@@ -194,8 +196,18 @@ export function Pickers({
   // control finds the pill by its visible words.
   const narrow = useMediaQuery("(max-width: 1100px)");
   const namedLevel = pillLevel && narrow ? levelShortName(pillLevel) : level;
+  const speed = speedView(options, optionsSaving);
+  // What else the agent lets one set. A speed with nothing to choose between is not a choice.
   const others = options.filter(
-    (option) => option.category !== "model" && option.category !== "effort",
+    (option) =>
+      option.category !== "model" &&
+      option.category !== "effort" &&
+      option !== speed?.option &&
+      !(
+        option.category === "speed" &&
+        option.kind.type === "select" &&
+        option.kind.choices.length < 2
+      ),
   );
   const note = lists?.agent_updated
     ? lists.capabilities?.resume
@@ -205,7 +217,7 @@ export function Pickers({
       ? status === "starting"
         ? "Changes open once the agent has started."
         : "Changes open once the agent has stopped."
-      : target === "next-start" && (model || effort || others.length)
+      : target === "next-start" && (model || effort || speed || others.length)
         ? "Applies when the agent starts."
         : null;
   const thinkingEmpty =
@@ -381,6 +393,7 @@ export function Pickers({
                 </p>
               )}
             </section>
+            <SpeedRow view={speed} enabled={choicesEnabled} onSet={onSetOption} />
             {others.length ? (
               <details className="chat-other-options">
                 <summary>More options</summary>
@@ -399,6 +412,7 @@ export function Pickers({
             {compact ? null : <Fragment key={closings}>{roles}</Fragment>}
           </div>
         </Popover>
+        <SpeedButton view={speed} enabled={choicesEnabled} onSet={onSetOption} keys={!compact} />
       </div>
       {error !== null || optionError !== null ? (
         <span
@@ -462,6 +476,8 @@ function OptionPicker({
   const pending = option.pending === null ? null : pendingLabel(option, option.pending);
   // Whatever the agent calls its level, the menu calls it Thinking.
   const name = option.category === "effort" ? "Thinking" : option.name;
+  // One plain line under a choice of "More options": why it cannot be had, or what it does.
+  const line = option.unavailable ?? option.description ?? option.note ?? null;
   const label = (
     <>
       {name}
@@ -475,7 +491,7 @@ function OptionPicker({
   if (option.kind.type === "toggle") {
     return (
       <div className="ui-field chat-picker-toggle">
-        <label htmlFor={id} title={option.description ?? undefined}>
+        <label htmlFor={id}>
           <input
             id={id}
             type="checkbox"
@@ -485,12 +501,18 @@ function OptionPicker({
             data-test-saving={String(saving !== null)}
             checked={saving?.type === "toggle" ? saving.value : option.kind.current}
             disabled={!enabled}
+            aria-describedby={line ? `${id}-line` : undefined}
             onChange={(event) =>
               onSet(option.id, { type: "toggle", value: event.currentTarget.checked })
             }
           />{" "}
           {label}
         </label>
+        {line ? (
+          <p id={`${id}-line`} className="chat-picker-line">
+            {line}
+          </p>
+        ) : null}
       </div>
     );
   }
@@ -575,11 +597,7 @@ function OptionPicker({
       ));
   return (
     <div className="ui-field chat-picker-field">
-      <label
-        htmlFor={id}
-        className="chat-picker-field-label"
-        title={option.description ?? undefined}
-      >
+      <label htmlFor={id} className="chat-picker-field-label">
         {label}
       </label>
       <Select
@@ -590,6 +608,7 @@ function OptionPicker({
         data-test-saving={String(saving !== null)}
         value={saving?.type === "choice" ? saving.value : current}
         disabled={!enabled}
+        aria-describedby={line ? `${id}-line` : undefined}
         onChange={(event) => onSet(option.id, { type: "choice", value: event.currentTarget.value })}
       >
         {groups.length <= 1
@@ -604,6 +623,11 @@ function OptionPicker({
               ),
             )}
       </Select>
+      {line ? (
+        <p id={`${id}-line`} className="chat-picker-line">
+          {line}
+        </p>
+      ) : null}
     </div>
   );
 }

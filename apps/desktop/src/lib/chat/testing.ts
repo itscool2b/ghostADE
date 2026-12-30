@@ -211,7 +211,7 @@ export const ev = {
   turnEnded: (
     turnId: string,
     stopReason: Extract<GhostEvent, { type: "turn_ended" }>["stop_reason"] = "end_turn",
-    extra: { recovered?: boolean; durationMs?: number | null } = {},
+    extra: { recovered?: boolean; durationMs?: number | null; speed?: string } = {},
   ): GhostEvent => ({
     type: "turn_ended",
     turn_id: turnId,
@@ -219,6 +219,7 @@ export const ev = {
     usage: null,
     duration_ms: extra.durationMs ?? null,
     recovered: extra.recovered ?? false,
+    ...(extra.speed === undefined ? {} : { speed: extra.speed }),
   }),
   user: (messageId: string, text: string): GhostEvent => ({
     type: "user_message_delta",

@@ -664,8 +664,12 @@ ul.chat-user-memory-changed {
   }
 }
 
-.chat-working-time {
+/* The time and, on a turn that runs fast, its small bolt: they glide together after the verb. */
+.chat-working-facts {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: var(--g-space-8);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
   line-height: var(--g-leading-meta);
