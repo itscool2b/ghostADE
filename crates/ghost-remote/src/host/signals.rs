@@ -831,10 +831,7 @@ impl Round<'_> {
         }
         let at = self.clock.at;
         let fence = bots::fence(self.shared, self.backend, self.scope, &link.id, false);
-        if crate::brief::build(fence.as_ref(), link, at)
-            .await?
-            .is_some()
-        {
+        if let Some(daily) = crate::brief::build(fence.as_ref(), link, at).await? {
             let signal = NewSignal {
                 bot: link.id.clone(),
                 event: CallbackEvent::Brief.word().into(),
@@ -846,7 +843,11 @@ impl Round<'_> {
                 words: "Call inbox with brief set to true to read the daily brief.".into(),
                 ..NewSignal::default()
             };
-            arrived(self.shared, self.boxes.put(vec![signal], Vec::new()).await?);
+            let added = self.boxes.put(vec![signal], Vec::new()).await?;
+            if !added.is_empty() {
+                notify::brief(self.shared, self.scope, day.date, &daily.notification);
+            }
+            arrived(self.shared, added);
         }
         lock(&self.shared.signals.mail)
             .entry(link.id.clone())
@@ -1000,7 +1001,8 @@ async fn pick(
         } else {
             None
         };
-        if let Some(words) = brief {
+        if let Some(daily) = brief {
+            let words = daily.text;
             let item = &mut picked.tell[index];
             item.signal.words.clone_from(&words);
             item.signal.line = words;

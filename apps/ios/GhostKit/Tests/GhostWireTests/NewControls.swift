@@ -95,3 +95,17 @@ import Testing
     #expect(answer.params == ["ask": .string("a1"), "approve": .bool(false)])
     #expect(RemoteOp.botAsk.feature == answer.feature)
 }
+
+@Test func dailyBriefsRequireAllChatsAndASeparateOptIn() throws {
+    let old = Data(#"{"asking":true,"finished":true,"failed":false,"tasks":true,"scope":"all"}"#.utf8)
+    var prefs = try JSONDecoder().decode(PushPrefs.self, from: old)
+    #expect(!prefs.wantsBrief)
+    func included(_ prefs: PushPrefs) -> Bool {
+        RemoteOp.pushRegister(token: "", env: "sandbox", prefs: prefs).params["prefs"]?["briefs"]?.bool == true
+    }
+    #expect(!included(prefs))
+    prefs.wantsBrief = true
+    #expect(included(prefs))
+    prefs.scope = "mine"
+    #expect(!included(prefs))
+}

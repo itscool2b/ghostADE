@@ -157,6 +157,8 @@ pub enum Kind {
     PullRequest,
     /// A task the phone queued for tonight could not start.
     QueuedFailed,
+    /// The first daily brief of a workspace, explicitly enabled on the phone.
+    Brief,
     /// A bot waits to be linked. Only to a device that can show it (`Device::bot_asks`).
     BotAsk,
     /// What a chat or a bot asked was answered elsewhere: the notification goes quietly.
@@ -173,6 +175,7 @@ impl Kind {
             Self::Finished => prefs.finished,
             Self::Failed => prefs.failed,
             Self::Reviewed | Self::PullRequest | Self::QueuedFailed => prefs.tasks,
+            Self::Brief => prefs.briefs && prefs.scope == Scope::All,
             Self::Test => true,
         }
     }
@@ -414,6 +417,8 @@ pub struct Prefs {
     /// The device's tasks: a review is in, queued work could not start, a pull request changed.
     #[serde(default = "on")]
     pub tasks: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub briefs: bool,
     #[serde(default)]
     pub scope: Scope,
 }
@@ -434,6 +439,7 @@ impl Default for Prefs {
             finished: true,
             failed: true,
             tasks: true,
+            briefs: false,
             scope: Scope::All,
         }
     }
@@ -646,6 +652,7 @@ mod tests {
             (Kind::Reviewed, "reviewed"),
             (Kind::PullRequest, "pull_request"),
             (Kind::QueuedFailed, "queued_failed"),
+            (Kind::Brief, "brief"),
             (Kind::Resolved, "resolved"),
         ] {
             assert_eq!(serde_json::to_value(kind).expect("kind"), word);
@@ -745,6 +752,7 @@ mod tests {
             finished: false,
             failed: true,
             tasks: false,
+            briefs: false,
             scope: Scope::Mine,
         };
         for kind in [
@@ -764,6 +772,15 @@ mod tests {
         assert!(Kind::Failed.wanted(&quiet));
         assert!(!Kind::Reviewed.wanted(&quiet) && !Kind::QueuedFailed.wanted(&quiet));
         assert!(!Kind::PullRequest.wanted(&quiet));
+        assert!(!Kind::Brief.wanted(&all));
+        assert!(Kind::Brief.wanted(&Prefs {
+            briefs: true,
+            ..all.clone()
+        }));
+        assert!(!Kind::Brief.wanted(&Prefs {
+            briefs: true,
+            ..quiet.clone()
+        }));
         assert!(Kind::Test.wanted(&quiet), "a test was asked for");
         // As kept: every part, read back; a missing part is on, and a scope a newer build wrote
         // tells least.
