@@ -275,6 +275,10 @@ pub struct Bot {
     /// never here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub callback: Option<crate::callback::Callback>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub callback_given: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub callback_declined: bool,
     /// The chats this link started, sent to or answered, newest last: the ones it is told
     /// about. A link is never told of a chat it did not touch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -292,6 +296,10 @@ pub struct Bot {
     /// May show its person a form in its own chat for what an agent asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forms: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brief_hour: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask_assistant: bool,
     /// The projects it sees, by id. None: all of them, new ones too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projects: Option<Vec<String>>,
@@ -1630,11 +1638,15 @@ impl Registry {
             calls: 0,
             failed: 0,
             callback: None,
+            callback_given: false,
+            callback_declined: false,
             following: Vec::new(),
             hook: None,
             ship: rights.ship,
             ship_unasked: rights.ship_unasked,
             forms: rights.forms,
+            brief_hour: None,
+            ask_assistant: false,
             projects: None,
             day_limit: Some(ghost_protocol::remote::DAY_LIMIT),
             day: None,
@@ -1751,12 +1763,36 @@ impl Registry {
         else {
             return Ok(false);
         };
-        let before = self.stored.bots[index].callback.clone();
-        self.stored.bots[index].callback = callback;
-        if let Err(error) = self.save() {
-            self.stored.bots[index].callback = before;
-            return Err(error);
+        self.change_callback(index, callback, false)
+    }
+
+    pub fn set_given_callback(
+        &mut self,
+        id: &str,
+        callback: crate::callback::Callback,
+    ) -> Result<bool, RegistryError> {
+        let Some(index) = self.index_of(id) else {
+            return Ok(false);
+        };
+        let item = &self.stored.bots[index];
+        if item.callback.is_some() || item.callback_declined {
+            return Ok(false);
         }
+        self.change_callback(index, Some(callback), true)
+    }
+
+    fn change_callback(
+        &mut self,
+        index: usize,
+        callback: Option<crate::callback::Callback>,
+        given: bool,
+    ) -> Result<bool, RegistryError> {
+        let item = &mut self.stored.bots[index];
+        let before = item.clone();
+        item.callback_given = given;
+        item.callback_declined = callback.is_none();
+        item.callback = callback;
+        self.save_bot(index, before)?;
         Ok(true)
     }
 

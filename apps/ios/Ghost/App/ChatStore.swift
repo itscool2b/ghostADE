@@ -274,6 +274,7 @@ final class ChatStore {
         guard update.chatId == chatId, update.updatedAt >= (snapshot?.chat.updatedAt ?? 0) else { return }
         snapshot?.chat.updatedAt = update.updatedAt
         snapshot?.chat.status = update.status
+        snapshot?.chat.goesOnAt = update.goesOnAt
         snapshot?.chat.needsAttention = update.needsAttention
         if let title = update.title { snapshot?.chat.title = title }
     }
@@ -299,6 +300,90 @@ final class ChatStore {
             settleSending()
         } catch {
             problem = (error as? LocalizedError)?.errorDescription
+        }
+    }
+
+    // MARK: Turn controls
+
+    private(set) var checks: [PhoneCheck] = []
+    private(set) var supportsSteering = false
+    private(set) var changingLimit = false
+    private var checksRead = 0
+
+    var activeTurn: String? {
+        guard supportsSteering, ready, computer.offersPhoneWork, summary?.status == .running,
+              !waiting, !stopping, let last = segments.last, last.end == nil else { return nil }
+        return last.turnId
+    }
+
+    func readChecks() async {
+        guard ready, computer.offersPhoneWork else { return }
+        checksRead += 1
+        let revision = checksRead
+        do {
+            let result = try await computer.connection.send(.checks(chatId), as: PhoneChecks.self)
+            guard revision == checksRead, !Task.isCancelled, ready else { return }
+            supportsSteering = result.steer
+            checks = result.checks
+        } catch {
+            if revision == checksRead { supportsSteering = false }
+        }
+    }
+
+    func followChecks() async {
+        guard ready, computer.offersPhoneWork else { return }
+        await readChecks()
+        guard !running, segments.last?.end != nil else { return }
+        // Automatic checks can start briefly after the turn ends. Stop asking when settled.
+        for delay in [2, 5] {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, ready else { return }
+            await readChecks()
+        }
+        while ready, checks.contains(where: { $0.state == "running" || $0.state == "waiting" }) {
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            await readChecks()
+        }
+    }
+
+    func answerLimit(_ at: Int64, now: Bool) async {
+        guard ready, !changingLimit, computer.offersPhoneWork, summary?.goesOnAt == at else { return }
+        changingLimit = true
+        defer { changingLimit = false }
+        do {
+            try await computer.connection.perform(.limit(chatId, at: at, now: now), timeout: .act)
+        } catch {
+            problem = (error as? LocalizedError)?.errorDescription ?? "The computer did not confirm the change."
+        }
+        await computer.refresh()
+    }
+
+    /// A separate action from Queue. Its turn id can never silently follow a later turn.
+    func steer(_ turn: String) async -> Bool {
+        guard turn == activeTurn, !draft.sending, draft.photos.isEmpty else { return false }
+        let written = draft.text
+        let words = written.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return false }
+        draft.sent = SentWords(written)
+        draft.sending = true
+        draft.problem = nil
+        defer {
+            draft.sending = false
+            draft.sent = nil
+        }
+        do {
+            let ack = try await computer.connection.send(
+                .steer(chatId, turn: turn, text: words), as: PhoneSteering.self, timeout: .act)
+            guard ack.state == .accepted || ack.state == .pending else {
+                draft.problem = ack.detail ?? "Check the chat before trying again."
+                return false
+            }
+            if let sent = draft.sent { draft.text = sent.remains(of: draft.text) }
+            return true
+        } catch {
+            draft.problem = (error as? LocalizedError)?.errorDescription ?? "Delivery wasn’t confirmed. Check the chat before trying again."
+            return false
         }
     }
 

@@ -23,6 +23,8 @@ pub struct Listener {
     /// Unused for so long that its address is refused: nothing is sent to it either.
     pub expired: bool,
     pub following: Vec<String>,
+    pub brief_hour: Option<u8>,
+    pub ask_assistant: bool,
 }
 
 impl Listener {
@@ -35,6 +37,8 @@ impl Listener {
             paused: bot.paused,
             expired: expired(bot, now),
             following: bot.following.clone(),
+            brief_hour: bot.brief_hour,
+            ask_assistant: bot.ask_assistant && !bot.read_only,
         }
     }
 
@@ -53,7 +57,7 @@ impl Bot {
     pub fn way(&self) -> Option<Way> {
         self.callback.clone().map(|callback| Way {
             callback,
-            given: false,
+            given: self.callback_given,
         })
     }
 }

@@ -2,6 +2,60 @@ import Foundation
 import GhostWire
 import Testing
 
+@Test func phoneControlsAreNegotiatedOnlyWithAComputerThatOffersThem() throws {
+    func ready(_ file: String) throws -> [String] {
+        let url = try #require(Bundle.module.url(forResource: file, withExtension: "json", subdirectory: "Fixtures"))
+        let line = try String(contentsOf: url, encoding: .utf8)
+        guard case .ready(let message) = try HostMessage.parse(line) else {
+            Issue.record("Expected ready")
+            return []
+        }
+        return message.features
+    }
+    let older = try ready("ready-031")
+    let current = try ready("ready-032")
+    for operation in [RemoteOp.schedules, .checks("c1"), .limit("c1", at: 5, now: false),
+                      .steer("c1", turn: "turn", text: "Keep the tests"), .checkOutput("c1", run: "r"),
+                      .sendCheck("c1", run: "r"), .botAsk, .setSpeed("c1", speed: "off")] {
+        let feature = try #require(operation.feature)
+        #expect(!older.contains(feature))
+        #expect(current.contains(feature))
+    }
+    let op = RemoteOp.steer("c1", turn: "t2", text: "Keep testing")
+    #expect(op.params["choice"]?["turn_id"]?.string == "t2")
+    #expect(op.params["choice"]?["action"]?.string == "steer")
+    let data = Data(#"{"checks":[{"id":"r","turn_id":"t2","state":"future","sent":false}],"steer":true}"#.utf8)
+    let read = try JSONDecoder().decode(PhoneChecks.self, from: data)
+    #expect(read.checks.first?.state == "future")
+    #expect(read.steer)
+}
+
+@Test func schedulesAndLimitChangesIdentifyTheVersionShown() throws {
+    let json = #"{"schedules":[{"id":"s1","name":"Daily","access":"ask","updated_at":43,"enabled":true}]}"#
+    let read = try JSONDecoder().decode(PhoneSchedules.self, from: Data(json.utf8))
+    let item = try #require(read.schedules.first)
+    let off = RemoteOp.schedule(item, run: false)
+    #expect(off.params["choice"]?["updated_at"]?.number == 43)
+    #expect(off.params["choice"]?["run"]?.bool == false)
+    let cancel = RemoteOp.limit("c", at: 80, now: false)
+    #expect(cancel.params["choice"]?["at"]?.number == 80)
+    #expect(cancel.params["choice"]?["now"]?.bool == false)
+}
+
+@Test func transcriptSenderIsOptionalAndUnrecognizedOriginsFallBack() throws {
+    let json = #"{"type":"turn_started","turn_id":"t","prompt_id":null,"origin":"schedule","sender":{"id":"b","name":"Helper"}}"#
+    let value = try JSONDecoder().decode(GhostEvent.self, from: Data(json.utf8))
+    guard case .turnStarted(_, _, let origin, let sender) = value else {
+        Issue.record("Expected turn start")
+        return
+    }
+    #expect(origin == .schedule)
+    #expect(sender?.name == "Helper")
+    let unknown = #"{"type":"turn_started","turn_id":"t","prompt_id":null,"origin":"future"}"#
+    let old = try JSONDecoder().decode(GhostEvent.self, from: Data(unknown.utf8))
+    #expect(old == .turnStarted(turnId: "t", promptId: nil))
+}
+
 @Test func olderComputersOmitSpeedAndCurrentComputersSupplyThePriceAndChoices() throws {
     let older = #"{"models":[],"thinking":[]}"#
     let current = #"""

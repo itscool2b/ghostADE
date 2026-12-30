@@ -42,12 +42,13 @@ public struct ChatSummary: Codable, Hashable, Sendable, Identifiable {
     public var needsAttention: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
+    public var goesOnAt: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id, title, folder, status
         case agentId = "agent_id", agentHost = "agent_host", agentName = "agent_name"
         case folderState = "folder_state", needsAttention = "needs_attention"
-        case createdAt = "created_at", updatedAt = "updated_at"
+        case createdAt = "created_at", updatedAt = "updated_at", goesOnAt = "goes_on_at"
     }
 
     public init(
@@ -147,6 +148,7 @@ public struct ProjectSummary: Codable, Hashable, Sendable, Identifiable {
     public var folders: [ProjectFolder]
     public var createdAt: Int64
     public var updatedAt: Int64
+    public var goesOnAt: Int64?
     /// Where the computer lists every chat without a folder. No project: they share no brief.
     public var loose: Bool?
 
@@ -223,6 +225,7 @@ public struct ChatStatusUpdate: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case status, title
         case chatId = "chat_id", needsAttention = "needs_attention", updatedAt = "updated_at"
+        case goesOnAt = "goes_on_at"
     }
 
     public init(

@@ -18,6 +18,7 @@ ghost serve link <kind>             Give a bot an address for sign-in
 ghost serve approve <id> [--read-only]  Approve a matching sign-in request
 ghost serve refuse <id>             Decline a sign-in request
 ghost serve bot <name> [--read-only]  Create a chat-only bot link
+ghost serve local-bot <name> [--read-only]  Save a private link file for a local client
 ghost serve unlink <bot-id>         Remove a linked bot";
 
 fn main() -> ExitCode {

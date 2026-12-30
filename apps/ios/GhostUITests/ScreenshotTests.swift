@@ -41,6 +41,49 @@ final class ScreenshotTests: XCTestCase {
         let look = ["-appearance", appearance, "-UIPreferredContentSizeCategoryName", category]
         firstRun(name, look)
         mainScreens(name, look)
+        phoneControls(name, look)
+    }
+
+    private func phoneControls(_ name: String, _ look: [String]) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-GhostBackend", "mock", "-GhostMockPaired", "-GhostMockControls"] + look
+        app.launch()
+        defer { app.terminate() }
+        guard app.staticTexts["Sign-in number 48"].waitForExistence(timeout: 15) else {
+            XCTFail("No sign-in in the Inbox")
+            return
+        }
+        shoot(app, "\(name): sign in a bot")
+        let deny = app.buttons["Deny"].firstMatch
+        reach(deny, in: app) { $0.swipeUp() }
+        deny.tap()
+        app.buttons["Projects"].firstMatch.tap()
+        let project = app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Ghost,'")).firstMatch
+        reach(project, in: app) { $0.swipeUp() }
+        project.tap()
+        let schedules = app.buttons["Schedules"].firstMatch
+        guard schedules.waitForExistence(timeout: 5) else { return XCTFail("Missing Schedules") }
+        schedules.tap()
+        guard app.staticTexts["Daily checks"].waitForExistence(timeout: 10) else { return XCTFail("No schedule") }
+        shoot(app, "\(name): schedules")
+        app.buttons["Done"].firstMatch.tap()
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Fix the login form'")).firstMatch
+        reach(row, in: app) { $0.swipeUp() }
+        row.tap()
+        let checks = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Checks failed'")).firstMatch
+        guard checks.waitForExistence(timeout: 10) else { return XCTFail("No checks") }
+        checks.tap()
+        guard app.buttons["Send to the agent"].firstMatch.waitForExistence(timeout: 10) else {
+            return XCTFail("No check tail")
+        }
+        shoot(app, "\(name): check output")
+        app.buttons["Done"].firstMatch.tap()
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model and agent:'")).firstMatch
+        guard pill.waitForExistence(timeout: 10) else { return XCTFail("Missing options") }
+        pill.tap()
+        let cost = app.staticTexts["Fast uses more of your plan."].firstMatch
+        reach(cost, in: app) { $0.swipeUp() }
+        shoot(app, "\(name): speed")
     }
 
     /// Scrolls until a row can be pressed: the larger the text, the further it stands, and a list has no row it

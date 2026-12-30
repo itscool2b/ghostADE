@@ -4,6 +4,7 @@ import { calledLink } from "../../lib/botCard";
 import { coherent, rightsOf } from "../../lib/botRights";
 import type { RemoteApi, RemoteProject } from "../../lib/remote";
 import { Modal } from "../chat/Modal";
+import { Select } from "../Select";
 import { message, StepDots } from "./RemoteParts";
 import { RemoteRights, RightRow } from "./RemoteRights";
 
@@ -13,6 +14,7 @@ interface DialogProps {
   readonly onClose: () => void;
 }
 
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const steps = ["Access", "Limits"];
 
 /** Changes belong to one link, even when the bot was linked more than once. */
@@ -93,9 +95,37 @@ export function RemoteBotManage({
             <RemoteRights
               rights={rights}
               projects={[]}
-              ids={["ship_unasked", "full_access"]}
+              ids={
+                bot.client?.proven && !rights.full_access
+                  ? ["ship_unasked", "full_access", "forms"]
+                  : ["ship_unasked", "full_access"]
+              }
               onChange={setRights}
-            />
+            >
+              <RightRow name="Daily brief" line="Summarize the chats this bot follows.">
+                <Select
+                  aria-label="Daily brief"
+                  data-testid="bot-brief"
+                  className="g-button g-button-28"
+                  value={String(rights.brief_hour ?? "")}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setRights({ ...rights, brief_hour: value === "" ? null : Number(value) });
+                  }}
+                >
+                  <option value="">Off</option>
+                  {HOURS.map((hour) => (
+                    <option key={hour} value={String(hour)}>
+                      {new Date(2025, 0, 1, hour).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </option>
+                  ))}
+                </Select>
+              </RightRow>
+            </RemoteRights>
             <label className="settings-field">
               Starts per day
               <input

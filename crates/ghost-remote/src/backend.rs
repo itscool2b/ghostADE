@@ -356,6 +356,11 @@ pub enum Publication {
 }
 
 pub trait Backend: Send + Sync + 'static {
+    /// Only the live link fence can permit a choice in the linked app.
+    fn bot_form_allowed<'a>(&'a self, _chat: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
     /// Separate from Action. No bot, even with full control, can ask for these.
     fn chat_accounts<'a>(
         &'a self,
@@ -598,6 +603,22 @@ pub trait Backend: Send + Sync + 'static {
             self.send_input(chat_id, text, attachments)
         }
     }
+    /// Send a challenge only, with no chat data. The address is validated and pinned per attempt.
+    fn probe_wake(
+        &self,
+        _test: crate::Delivery,
+        _key: zeroize::Zeroizing<String>,
+    ) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+    /// Keys for verified automatic callbacks have a separate secure-storage entry.
+    fn keep_wake_key<'a>(
+        &'a self,
+        _bot: &'a str,
+        _key: Option<zeroize::Zeroizing<String>>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
     /// Extra controls are available only to the paired iPhone app.
     fn phone_work(
         &self,
@@ -688,6 +709,10 @@ pub trait Backend: Send + Sync + 'static {
     /// has not looked lately, has none.
     fn known_pull_request(&self, _chat_id: &str) -> Option<PullRequest> {
         None
+    }
+    /// Last known usage by account number, without account labels or identifiers.
+    fn brief_usage(&self, _chat_id: &str, _agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        Vec::new()
     }
     /// The hour on the computer's own clock (0 to 23), for the night's queue. A backend that
     /// cannot say starts nothing at night.

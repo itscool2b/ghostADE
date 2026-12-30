@@ -530,6 +530,24 @@ fn adds_up(action: &Action) -> bool {
 }
 
 impl Backend for Fence {
+    fn bot_form_allowed<'a>(&'a self, chat: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(stands) = self.enter(chat).await else {
+                return false;
+            };
+            if stands.within.is_some()
+                || !stands.rights.forms
+                || stands.rights.full_access
+                || stands.rights.read_only
+                || stands.may_answer(chat).is_err()
+            {
+                return false;
+            }
+            // Inspect just the access level here. A chat-only link still cannot query options.
+            matches!(self.inner.act(Action::Options{chat_id:chat.to_owned()}).await,Ok(Outcome::Options(options)) if matches!(options.access_mode.as_deref(),Some("ask" | "auto_edit")))
+        })
+    }
+
     fn act(&self, action: Action) -> BoxFuture<'_, Result<Outcome, BackendError>> {
         Box::pin(async move {
             let stands = match about(&action) {
@@ -970,6 +988,12 @@ impl Backend for Fence {
             .flatten()
     }
 
+    fn brief_usage(&self, chat_id: &str, agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        if !self.has(chat_id) {
+            return Vec::new();
+        }
+        self.inner.brief_usage(chat_id, agent_id)
+    }
     fn local_hour(&self) -> Option<u8> {
         self.inner.local_hour()
     }
@@ -1075,41 +1099,68 @@ impl Backend for Fence {
         })
     }
 
-    fn turn_history<'a>(&'a self, chat: &'a str, turn: &'a str, action: crate::backend::HistoryAction, confirm: bool) -> BoxFuture<'a,Result<crate::backend::HistoryResult, BackendError>> {
-Box::pin(async move {
-    let stands=self.enter_to(chat, Needs::Full).await?;
-    let start = if confirm && action == crate::backend::HistoryAction::Fork { Some(Start::count(&*self.gate)?) } else {None};
-    let result = self.inner.turn_history(chat,turn,action,confirm).await?;
-    if let Some(id) = result.fork.as_ref() {
-        if let Some(start)=start { start.spent(); }
-        {
-            let mut learned=lock(&self.learned);
-            if let Some(home)=learned.homes.get(chat).cloned() {learned.homes.insert(id.clone(),home);}
-            learned.made.push(id.clone());
-        }
-        self.gate.made(id);
-        self.gate.begin(id,-1).await;
-        hold_access(&self.inner,id, Most::of(stands.rights)).await.map_err(|reason|BackendError::new("failed",reason.text))?;
-    }
-    if confirm {self.did();}
-    Ok(result)
-})
+    fn turn_history<'a>(
+        &'a self,
+        chat: &'a str,
+        turn: &'a str,
+        action: crate::backend::HistoryAction,
+        confirm: bool,
+    ) -> BoxFuture<'a, Result<crate::backend::HistoryResult, BackendError>> {
+        Box::pin(async move {
+            let stands = self.enter_to(chat, Needs::Full).await?;
+            let start = if confirm && action == crate::backend::HistoryAction::Fork {
+                Some(Start::count(&*self.gate)?)
+            } else {
+                None
+            };
+            let result = self.inner.turn_history(chat, turn, action, confirm).await?;
+            if let Some(id) = result.fork.as_ref() {
+                if let Some(start) = start {
+                    start.spent();
+                }
+                {
+                    let mut learned = lock(&self.learned);
+                    if let Some(home) = learned.homes.get(chat).cloned() {
+                        learned.homes.insert(id.clone(), home);
+                    }
+                    learned.made.push(id.clone());
+                }
+                self.gate.made(id);
+                self.gate.begin(id, -1).await;
+                hold_access(&self.inner, id, Most::of(stands.rights))
+                    .await
+                    .map_err(|reason| BackendError::new("failed", reason.text))?;
+            }
+            if confirm {
+                self.did();
+            }
+            Ok(result)
+        })
     }
 
-    fn review_publication<'a>(&'a self, chat: &'a str, what: &'a crate::backend::Publication) -> BoxFuture<'a,Result<(crate::bot::preview::Preview,String), BackendError>> {
-Box::pin(async move {
-    self.enter_to(chat,Needs::Ship).await?;
-    self.inner.review_publication(chat,what).await
-})
+    fn review_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a crate::backend::Publication,
+    ) -> BoxFuture<'a, Result<(crate::bot::preview::Preview, String), BackendError>> {
+        Box::pin(async move {
+            self.enter_to(chat, Needs::Ship).await?;
+            self.inner.review_publication(chat, what).await
+        })
     }
 
-    fn apply_publication<'a>(&'a self, chat: &'a str, what: &'a crate::backend::Publication, token:&'a str) -> BoxFuture<'a,Result<String, BackendError>> {
-Box::pin(async move {
-    self.enter_to(chat,Needs::Ship).await?;
-    let result=self.inner.apply_publication(chat,what,token).await?;
-    self.did();
-    Ok(result)
-})
+    fn apply_publication<'a>(
+        &'a self,
+        chat: &'a str,
+        what: &'a crate::backend::Publication,
+        token: &'a str,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async move {
+            self.enter_to(chat, Needs::Ship).await?;
+            let result = self.inner.apply_publication(chat, what, token).await?;
+            self.did();
+            Ok(result)
+        })
     }
 
     fn branch_diff<'a>(

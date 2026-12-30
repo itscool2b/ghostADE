@@ -16,6 +16,10 @@ const NAMES = [
   "Ghost_0.2.0_amd64.deb.sig",
   "Ghost-0.2.0-1.x86_64.rpm",
   "Ghost-0.2.0-1.x86_64.rpm.sig",
+  "ghost-serve_0.2.0_linux_x64.tar.gz",
+  "ghost-serve_0.2.0_linux_x64.tar.gz.sig",
+  "ghost-serve_0.2.0_linux_arm64.tar.gz",
+  "ghost-serve_0.2.0_linux_arm64.tar.gz.sig",
 ];
 const CARGO = `[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.2.0"\nedition = "2024"\n\n[workspace.dependencies]\nserde = "1"\n`;
 
@@ -31,6 +35,16 @@ test("every role gets its one package, and every updater package its signature",
       ["linux_x64_appimage", "Ghost_0.2.0_amd64.AppImage", "Ghost_0.2.0_amd64.AppImage.sig"],
       ["linux_x64_deb", "Ghost_0.2.0_amd64.deb", "Ghost_0.2.0_amd64.deb.sig"],
       ["linux_x64_rpm", "Ghost-0.2.0-1.x86_64.rpm", "Ghost-0.2.0-1.x86_64.rpm.sig"],
+      [
+        "linux_x64_server",
+        "ghost-serve_0.2.0_linux_x64.tar.gz",
+        "ghost-serve_0.2.0_linux_x64.tar.gz.sig",
+      ],
+      [
+        "linux_arm64_server",
+        "ghost-serve_0.2.0_linux_arm64.tar.gz",
+        "ghost-serve_0.2.0_linux_arm64.tar.gz.sig",
+      ],
     ],
   );
 });
@@ -41,6 +55,14 @@ test("a missing, doubled, unsigned or unexpected file stops the plan", () => {
   assert.throws(
     () => artifacts(NAMES.filter((name) => name !== "Ghost_0.2.0_x64-setup.exe.sig")),
     /no updater signature/u,
+  );
+  assert.throws(
+    () => artifacts(NAMES.filter((f) => !f.endsWith("_linux_arm64.tar.gz.sig"))),
+    /no updater signature/u,
+  );
+  assert.throws(
+    () => artifacts(NAMES.filter((f) => !f.endsWith("_linux_x64.tar.gz"))),
+    /linux_x64_server/u,
   );
   assert.throws(() => artifacts([...NAMES, "notes.txt"]), /Unexpected files/u);
 });
@@ -63,7 +85,7 @@ test("the plan carries the channel, trimmed notes and the trusted key", () => {
   assert.equal(result.version, "0.2.0");
   assert.equal(result.notes, "Linux packages.");
   assert.equal(result.public_key, "public-key-text");
-  assert.equal(result.artifacts.length, 7);
+  assert.equal(result.artifacts.length, 9);
   const base = { names: NAMES, cargoToml: CARGO, notes: "n", publicKey: "k", date: "d" };
   assert.throws(() => plan({ ...base, channel: "beta" }), /staging or stable/u);
   assert.throws(() => plan({ ...base, channel: "stable", notes: " " }), /notes/u);

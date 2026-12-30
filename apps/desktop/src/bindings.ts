@@ -325,8 +325,11 @@ export const commands = {
 	removeCheck: (projectId: string, id: string) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("remove_check", { projectId, id })),
 	orderChecks: (projectId: string, ids: string[]) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("order_checks", { projectId, ids })),
 	setChecksRule: (projectId: string, sendBack: number) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("set_checks_rule", { projectId, sendBack })),
+	checksStanding: () => typedError<ChatCheckStatus[], AppError>(__TAURI_INVOKE("checks_standing")),
 	chatChecks: (chatId: string) => typedError<CheckRun[], AppError>(__TAURI_INVOKE("chat_checks", { chatId })),
 	checksOutput: (runId: string) => typedError<string[], AppError>(__TAURI_INVOKE("checks_output", { runId })),
+	checksPicture: (runId: string) => typedError<string, AppError>(__TAURI_INVOKE("checks_picture", { runId })),
+	checksCamera: (chatId: string, on: boolean | null, tabId: string | null, origin: string | null) => typedError<CheckPage | null, AppError>(__TAURI_INVOKE("checks_camera", { chatId, on, tabId, origin })),
 	checksSeen: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("checks_seen", { chatId })),
 	stopChecks: (runId: string) => typedError<null, AppError>(__TAURI_INVOKE("stop_checks", { runId })),
 	runProjectChecks: (projectId: string, check: string | null, again: string | null) => typedError<CheckRun, AppError>(__TAURI_INVOKE("run_project_checks", { projectId, check, again })),
@@ -876,8 +879,8 @@ export const commands = {
 	 *  Sets where the bot link `id` is told that a chat it acted on finished or asks for an answer:
 	 *  which assistant the address is, the address, and the key it takes. The key goes to this
 	 *  computer's secure storage and is never returned; without a new one the kept one stays, so
-	 *  an address can be corrected without typing the key again. Only the window calls this: a bot
-	 *  has no tool that reads or changes its own link.
+	 *  an address can be corrected without typing the key again. These manual settings take
+	 *  precedence over a verified routine.
 	 */
 	remoteSetBotCallback: (id: string, kind: string, url: string, key: string | null, channel: string | null, to: string | null) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_set_bot_callback", { id, kind, url, key, channel, to })),
 	/**  Stops telling the bot link `id` anything, and forgets its key. */
@@ -2144,6 +2147,13 @@ export type ChatBrowser = {
 	active: string | null,
 };
 
+/**  The sidebar needs only state and whether a person is needed. No commands or output. */
+export type ChatCheckStatus = {
+	chat_id: string,
+	state: CheckState,
+	needs: boolean,
+};
+
 export type ChatCreatePreview = {
 	folder: ProjectFolder,
 	/**
@@ -2611,6 +2621,12 @@ export type CheckLast = {
 	ended_at: number,
 	/**  The chat it ran for, if any. */
 	chat_id: string | null,
+};
+
+export type CheckPage = {
+	tab_id: string,
+	origin: string,
+	on: boolean,
 };
 
 /**  A file, or a part of a package.json or a composer.json. */
@@ -6012,6 +6028,10 @@ export type RemoteBot = {
 	ship_unasked?: boolean,
 	/**  May show its person a form in its own chat for what an agent asks. Never for full access. */
 	forms?: boolean,
+	/**  A daily summary in the computer's local time. None turns it off. */
+	brief_hour?: number | null,
+	/**  Agents in chats this link follows may ask it a question. */
+	ask_assistant?: boolean,
 	/**  The projects it sees, by id. None: all of them, new ones too. */
 	projects?: string[] | null,
 	/**
@@ -6222,6 +6242,10 @@ export type RemoteBotRights = {
 	ship_unasked: boolean,
 	approve: boolean,
 	forms: boolean,
+	/**  A daily summary in the computer's local time. None turns it off. */
+	brief_hour?: number | null,
+	/**  Agents in chats this link follows may ask it a question. */
+	ask_assistant?: boolean,
 	/**  Only with `full` and `approve`. */
 	full_access: boolean,
 	/**  None: all projects, new ones too. */

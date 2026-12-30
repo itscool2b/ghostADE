@@ -1373,6 +1373,8 @@ pub struct BotCall {
 
 #[derive(Debug, Serialize)]
 pub struct BotAnswer<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat: Option<&'a str>,
     pub rid: &'a str,
     pub text: &'a str,
     pub error: bool,

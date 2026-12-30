@@ -53,6 +53,7 @@ mod session;
 mod signals;
 mod typed;
 mod uploads;
+mod wake;
 pub use card::Gone;
 use session::{Received, bot_answer, bot_links, closed, receive, seal};
 pub(crate) use uploads::attached;
@@ -159,6 +160,7 @@ struct Shared {
     let_go: Mutex<HashMap<String, Instant>>,
     /// How the last message to each link's call-back address went, by link.
     told: Mutex<HashMap<String, RemoteTold>>,
+    wake_tests: wake::Tests,
     /// The service was shut down: the call-back stops watching.
     closing: AtomicBool,
     /// One turn per automation: what is sent to one is checked against its limits and started
@@ -230,6 +232,7 @@ impl Service {
             receipts: Mutex::new(session::Receipts::default()),
             let_go: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
+            wake_tests: wake::Tests::default(),
             closing: AtomicBool::new(false),
             hook_turns: Mutex::new(HashMap::new()),
             bot_calls: Arc::new(AtomicUsize::new(0)),
@@ -362,6 +365,8 @@ impl Service {
                     ship: bot.ship,
                     ship_unasked: bot.ship_unasked,
                     forms: bot.forms,
+                    brief_hour: bot.brief_hour,
+                    ask_assistant: bot.ask_assistant,
                     projects: bot.projects.clone(),
                     day_limit: bot.day_limit,
                     started_today: bot.started_on(today),
@@ -652,6 +657,7 @@ impl Service {
         id: &str,
         callback: Option<Callback>,
     ) -> Result<bool, RegistryError> {
+        self.shared.wake_tests.cancel(id);
         let found = lock(&self.shared.registry).set_bot_callback(id, callback)?;
         if found {
             // What was said of the address before is not about this one.
@@ -684,7 +690,7 @@ impl Service {
             bot_id: bot.id.clone(),
             bot_name: bot.name.clone(),
             callback: bot.callback.clone()?,
-            given: false,
+            given: bot.callback_given,
             event: CallbackEvent::Test,
             id: crypto::encode(&crypto::random::<12>().ok()?),
             chat_id: String::new(),
@@ -701,6 +707,7 @@ impl Service {
         // A bot is linked with the workspace its question came to, or not at all.
         card::turn(&self.shared, None, |desk| {
             if desk.registry.scope() != profile {
+                self.shared.wake_tests.clear();
                 desk.close("elsewhere");
             }
             desk.registry.set_scope(profile);
@@ -998,6 +1005,31 @@ impl bot::Later for LinkLater {
 
     fn outcomes(&self) -> Vec<(String, String)> {
         bots::outcomes(&self.shared, &self.bot)
+    }
+
+    fn daily_brief(&self) -> BoxFuture<'_, Result<bot::Answer, BackendError>> {
+        Box::pin(async move {
+            let link = lock(&self.shared.registry)
+                .listener(&self.bot, now())
+                .filter(|link| !link.paused && !link.expired)
+                .ok_or_else(|| BackendError::new("gone", "This link is no longer active."))?;
+            let mut answer = bot::Answer::ok(
+                crate::brief::build(self.link.as_ref(), &link, now())
+                    .await?
+                    .unwrap_or_else(|| "No news in the chats this bot follows.".into()),
+            );
+            answer.heard = self
+                .missed()
+                .await
+                .into_iter()
+                .filter(|item| crate::signals::kind(&item.signal) == Some(CallbackEvent::Brief))
+                .flat_map(|item| item.ids)
+                .collect();
+            Ok(answer)
+        })
+    }
+    fn wake(&self, request: bot::Wake) -> BoxFuture<'_, bot::Answer> {
+        Box::pin(wake::wake(self, request))
     }
 
     fn missed(&self) -> BoxFuture<'_, Vec<crate::signals::Item>> {
@@ -2610,6 +2642,7 @@ impl Serving {
             }
             Out::Bot { rid, answer } => {
                 self.outbox.push(bot_answer(
+                    answer.chat.as_deref(),
                     &rid,
                     &answer.text,
                     answer.error,

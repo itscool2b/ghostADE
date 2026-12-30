@@ -63,8 +63,9 @@ export const RIGHTS: readonly Right[] = [
   {
     id: "forms",
     name: "Approve in its own chat",
-    on: "You can approve on a card in the bot's chat.",
-    needs: "chats",
+    on: "Ghost trusts this app to show your choice. It can’t see who pressed the button.",
+    off: "Keep questions in Ghost. Full access always excludes forms.",
+    needs: "approve",
   },
   {
     id: "full_access",
@@ -85,6 +86,8 @@ export const USUAL_RIGHTS: RemoteBotRights = {
   ship_unasked: false,
   approve: false,
   forms: false,
+  brief_hour: null,
+  ask_assistant: false,
   full_access: false,
   projects: null,
   day_limit: null,
@@ -98,6 +101,8 @@ export const rightsOf = (link: RemoteBot): RemoteBotRights => ({
   ship_unasked: link.ship_unasked ?? false,
   approve: link.approve,
   forms: link.forms ?? false,
+  brief_hour: link.brief_hour ?? null,
+  ask_assistant: link.ask_assistant ?? false,
   full_access: link.full_access,
   projects: link.projects ?? null,
   // A link without a limit has none. A choice without one takes Ghost's own, and says none with 0.
@@ -141,6 +146,7 @@ export function coherent(rights: RemoteBotRights): RemoteBotRights {
     ship_unasked: has(rights, "ship_unasked"),
     approve: has(rights, "approve"),
     forms: has(rights, "forms"),
+    ask_assistant: !rights.read_only && !!rights.ask_assistant,
     full_access: has(rights, "full_access"),
   };
 }

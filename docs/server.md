@@ -6,6 +6,26 @@ no window and needs neither GTK nor WebKit. Use a separate Linux account if peop
 you do not trust have access to your usual account. Agents run as that account, with its files,
 network access and command-line credentials.
 
+## Install on a Linux server
+
+Use a regular Linux account on x64 or ARM64 with system CA certificates, curl, GNU tar,
+gzip and sha256sum. Save and inspect the script, then run it without sudo.
+
+```sh
+curl -q --proto '=https' --proto-redir '=https' -fsSL https://onghost.dev/install.sh -o ghost-install.sh
+less ghost-install.sh
+sh ghost-install.sh
+~/.local/bin/ghost serve
+```
+
+The installer selects an archive for your system. It checks the archive against the SHA-256
+published by the site from the signature-verified release and against GitHub's checksum list.
+It checks that the archive contains one program with the requested version before putting it
+in `~/.local/lib/ghost-serve/ghost` and linking `~/.local/bin/ghost`. A different existing
+command is left alone. Run the installer again to update the program and restart the service
+when you are ready. You can also download an archive and its detached signature from the
+[release](https://github.com/itscool2b/ghostADE/releases/latest).
+
 ## Start from source
 
 From the repository with Rust installed, build and run the server in a terminal. The examples
@@ -50,6 +70,15 @@ Remote traffic starts with an outbound connection. The local bot helper uses onl
 The owner commands use a Unix socket inside `~/.local/share/ghost-serve`, check the peer's
 user ID in both directions, and refuse an unowned or publicly readable server directory.
 
+### Connect a local MCP client
+
+Use `ghost serve local-bot my-assistant --read-only` for a client on the same Linux account.
+The command prints the path to a private link file. In the client's MCP settings choose stdio,
+set the executable to the full path to `ghost`, and pass `--ghost-bot-helper`, `--link-file`
+and that path as three separate arguments. The helper reads the file at each call and reaches
+the running server on loopback. Only the file path goes in the client settings. Removing the
+bot with `ghost serve unlink <bot-id>` also removes the file.
+
 ## Run as a user service
 
 Install the executable at a stable location before writing the unit. Never use sudo.
@@ -75,4 +104,4 @@ the profile and executable in place.
 New chats start in Ask mode. Only projects added by the server owner can be chosen remotely.
 A chat without a project uses a private folder. The server runs stored schedules. The desktop's
 browser, device previews, provider-account switching, settings pages and bot callback delivery
-are unavailable. Build and update from source. This build has no automatic updater.
+are unavailable. To update a build from source, rebuild it. The service does not update itself automatically.

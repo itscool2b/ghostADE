@@ -1,8 +1,8 @@
-import {CommandSettings} from "./LocalTools";
 import { Terminal } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { TERMINAL_SIZES, terminalFonts } from "../../lib/terminalFont";
 import { Select } from "../Select";
+import { CommandSettings } from "./LocalTools";
 import type { Preferences } from "./preferences";
 import { Card, Row, Section, Switch } from "./SettingsRow";
 import { type AgentTools, ToolPage } from "./ToolPage";
@@ -66,12 +66,14 @@ export function TerminalSettings({ prefs }: { readonly prefs: Preferences }) {
         </Row>
       }
       always={
-        <><CommandSettings />
-        <Section title="Text" note="Your own terminals and terminal chats, on this device.">
-          <Card>
-            <TerminalFontRows />
-          </Card>
-        </Section></>
+        <>
+          <CommandSettings />
+          <Section title="Text" note="Your own terminals and terminal chats, on this device.">
+            <Card>
+              <TerminalFontRows />
+            </Card>
+          </Section>
+        </>
       }
     />
   );

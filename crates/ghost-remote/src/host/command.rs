@@ -117,6 +117,7 @@ fn grant(given: &ghost_protocol::extensions::ExtensionGiven) -> crate::registry:
         forms: false,
         projects: given.projects.clone(),
         day_limit: given.day_limit,
+        ..Default::default()
     }
     .into()
 }
@@ -220,6 +221,7 @@ impl Service {
                 full_access: rights.full_access,
                 projects: link.projects.clone(),
                 day_limit: Some(link.day_limit.unwrap_or(0)),
+                ..Default::default()
             },
         })
     }

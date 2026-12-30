@@ -59,53 +59,53 @@ plan ("Plans" below), the glyph in ink while a device is connected, and its tip 
 access. It reads only what this computer already knows (the status Settings reads, and its change
 event), so it adds no request to the relay; with remote access off it is not drawn at all.
 
-For a bot: **Settings > Remote access** names four assistants (Grok Bot, Muse, Hermes and
-OpenClaw) where its list of bots is empty, and **Link a bot** asks which one, what it can do and
-its name, then shows one MCP address, once, the way that assistant takes it:
+### Signing a bot in
 
-| Assistant | What is copied | Where it goes |
-|---|---|---|
-| Grok Bot | the address | in the Grok Bot app: Connect apps > Add a custom connector > Remote HTTPS, as the Server URL, then Add plugin |
-| Muse | the address | Muse is asked to add a custom connector, and takes it as the server's URL |
-| Hermes, on this computer | one command, `hermes mcp add ghost --command "<Ghost's program>" --args --ghost-bot-helper --link-file "<the link's file>"` | a terminal on this computer; Hermes lists the tools and asks which to turn on (Enter for all). See "On this computer" below |
-| Hermes, on another computer | four lines of YAML (`mcp_servers: ghost: url, timeout: 300`) | `~/.hermes/config.yaml`, then `/reload-mcp` |
-| OpenClaw | `openclaw mcp add ghost --url ... --transport streamable-http --timeout 300` | a terminal on the computer OpenClaw runs on |
-| Another | the address | wherever it takes a remote MCP server (streamable HTTP) |
+In **Settings > Remote access > Link a bot**, choose Grok Bot, Muse, Instinct,
+Hermes, OpenClaw or another MCP client. Choose what it can do, then copy the
+message on its card into the assistant. Keep Ghost open. Check the client and
+the computer in the sign-in request before approving. Check the link's activity
+for its first successful call. A name supplied by an app is a claim. A verified
+client has published matching details at its HTTPS address.
 
-Setup offers the same four on a page of its own (docs/onboarding.md). Hermes' and OpenClaw's
-entries set a five minute tool timeout, so a call may wait for an agent's turn (below) whatever
-their defaults are (Hermes documents 300 seconds; OpenClaw's default is not published). The Hermes and OpenClaw steps come from their
-published documentation and Grok Bot's from xAI's (read again on 23 November 2026); Muse's come from secondary sources, and none of
-the four has been tried with the real assistant, with one exception: Hermes' command is run every day against the newest Hermes by the
-Hermes watch (docs/hermes.md), with a stand-in for Ghost's helper of the same shape, and what Hermes then keeps in its settings is
-checked to be the program and its arguments unchanged. A real Hermes calling a real Ghost through the door has not been run.
+The general server is `https://onghost.dev/mcp`. Each card also has its own
+`/mcp/<code>` address. It selects a computer and grants no rights by itself.
+The relay exposes protected resource and authorization server metadata for
+each issuer. It supports authorization code with PKCE and a device flow for a
+client that cannot take a redirect. The computer approves the request. The
+relay issues access and refresh credentials for that link. An old refresh key
+cannot stand in for a new one. Closing the card prevents a new sign-in with its
+code. Removing a link ends access, including for a client that kept its keys.
 
-Once the link is made, its dialog says "Waiting for <name>'s first call" and changes to
-"Connected" when that call arrives, so the person knows the assistant reached this computer
-before closing it. Each link's row then shows when it was last used and how many calls it has
-made and how many of them failed. Those counts stay on this computer (`remote.json`); nothing
-about a link's use is sent anywhere.
+For Hermes or OpenClaw on this computer, the card offers a local helper.
+Keep its link file private. This route works with remote access off and does
+not register that local credential with the relay. See [Hermes](hermes.md)
+for setup and reload instructions. An existing remote address with a key in
+it remains usable. Treat it like a password and renew it if exposed.
 
-What a link may do is chosen when it is made and never changed after (a wider link is a new
-link). The computer checks it on every call, whatever the relay listed (`bot::Rights`):
+### What a link may do
 
-- **Read only** (five tools): `inbox`, `chats`, `projects`, `read`, `wait`. It sends,
-  answers, stops and changes nothing.
-- **Chats** (nine tools): those, and `task`, `send`, `answer`, `stop`.
-- **Full control** (those, and five more): `set`, `changes`, `look`, `memory`,
-  `new_project`, and in `send` the model, thinking level and access a chat runs with. This is
-  what a person does with chats and projects in the app's window.
+Change a bot's rights, projects and daily starts on its page. Pause a link to
+stop calls without deleting it. The computer checks its current rights on every
+operation, including a retry or a call from an older client. Activity records
+the kind of operation and its outcome. Tool descriptions and schemas live in
+`apps/relay/src/tools.json`. Older computers still get their own tool lists.
 
-Two more choices are off unless the person turns them on for the link (23 November 2026):
-
-- **Answer what agents ask.** A permission request (run this command, edit that file) or a
-  question. Without it a bot may only decline what an agent asks, and loosen no chat's access
-  past `ask`: its person answers, in Ghost or on their phone, and the call-back says so. Any answer
-  may approve something (a yes, an "Allow" picked from a list, words that say go ahead), and an
-  automated security review of #187 and #188 found every list of such words could be dodged,
-  so there is no word list: no answer at all. The bot reads what agents write, and what it reads
-  must not be able to approve what an agent does unless its person chose that.
-- **Full access in a chat** (full control only): switching a chat to `full_auto`.
+- **Read only** allows `inbox`, `chats`, `projects`, `read`, `wait` and `find`.
+- **Chats** adds `task`, `send`, `answer`, `stop`, `ask`, `queue` and `wake_me`.
+  A normal message queues behind work. Set `now` to steer. Supply `once`
+  where the tool offers it to retry without starting the same work twice.
+- **Full control** adds `set`, `changes`, `look`, `memory`, `new_project`
+  and `history`. It lets a bot choose a model and thinking level when starting a chat.
+- **Ship** allows a bot to prepare a commit, push or pull request. Ghost asks
+  before publishing unless the owner also chose to let that link ship on its own.
+  The confirmation is tied to the repository, branch and revision being published.
+- **Answer for you** allows the assistant itself to answer questions and
+  permissions. Without it an assistant can only decline. An assistant that
+  can approve also reads untrusted output from agents. Give this right only
+  to an assistant you trust with that decision.
+- **Full access** requires full control and permission to answer. It allows
+  the bot to run a chat without asking first.
 
 A chat a link starts (`send` to a folder, `task`, work queued for tonight, the first set's
 `start_chat`) may approve no more than the link may: a new chat takes its project's default
@@ -117,7 +117,7 @@ An automated security review of #195 found this for automations, whose tasks alw
 chat that reviews a task is held the same way before its brief is sent (a later review, #199):
 the brief carries the task's goal, and an automation's goal carries what a service sent.
 
-Links made before then approve nothing until they are made again. A link unused for 90 days
+A link unused for 90 days
 stops working (a call is told it expired); **Renew** in its row gives it a new address, shown
 once, and the old address stops working at once, with what the link may do unchanged.
 
@@ -396,9 +396,51 @@ a file instead of the environment:
   and sends the link's token only after the door proves it holds the key (`crypto::door_proof`,
   an HMAC under the challenge), so a program that took the port while Ghost was not running learns
   nothing (an automated security review of #197 asked for this).
-- **Not done:** OAuth 2.1 for directory listings, and MCP's events and tasks. A bot link's
-  address already is the credential its assistant pastes, every assistant we link takes one,
-  and neither is needed for anything above; they wait until a directory or an assistant asks.
+### What an MCP client can ask for
+
+Clients that initialize with an earlier protocol version keep their ordinary
+tool calls. A client using [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+sends its version and capabilities with each request. The relay checks the
+HTTP method, name and version headers against the message before it reaches
+the computer. Ask `server/discover` for the capabilities of this link.
+The local helper supports discovery, tools, the skill and polling. The relay
+also provides these optional features.
+
+- **Activity.** Use `events/list` and `events/poll` with the activity cursor.
+  Save the returned cursor after processing the page. The computer applies
+  the link's project and chat permissions. A polling client must call back
+  to hear about finished work. Callbacks are configured separately.
+- **Tasks.** A client that declares the [tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks)
+  can receive a handle to a running turn from `task` or `wait`. Poll
+  `tasks/get` at the suggested interval. The computer supplies the answer
+  and checks permission again. The relay reports that it is waiting while
+  the computer is offline. `tasks/cancel` requests a stop for that turn.
+  A later turn is separate. Side questions return their answer directly.
+- **Questions.** A verified client with form support can show a confirmation
+  or a choice in its own chat when the owner enables **Answer for you** and
+  **Approve in its own chat**. Ghost cannot verify who pressed the button.
+  Full access, free text, sign-in links and permanent approvals are excluded.
+  For a tool, repeat the request with the returned state and response. For
+  a task, send `tasks/update` with the response. A random, single-use reference
+  names the link, chat and question for five minutes. The computer then
+  checks the pending request and the option against the current choices.
+- **Chat cards.** An [MCP Apps](https://apps.extensions.modelcontextprotocol.io/api/documents/Overview.html)
+  host can display `ui://ghost/chat`. The document receives the title, status
+  and latest message as data. It cannot fetch network resources. Refresh,
+  Stop and Send call the normal tools through the host. Open in Ghost goes
+  to the paired remote page. A chat URL conveys no credentials.
+
+The room keeps opaque pointers for up to 32 outstanding items per link and
+128 per computer. A pointer contains identifiers and a creation time. No
+prompts, choices, tool arguments or replies are saved with it. A task pointer
+expires after one day. Expired pointers are discarded on the next registration
+or issue. Removing a link invalidates its pointers. At capacity, callers still
+get ordinary tool results.
+
+The MCP endpoint is listed in `/.well-known/poppy.json` for discovery. Ghost
+uses its own MCP sign-in and does not offer a Poppy session. The registry's
+domain proof is served only when `MCP_REGISTRY_AUTH` is configured.
+`packaging/mcp/server.json` describes the public endpoint.
 
 ### Ghost's skill
 
@@ -1226,10 +1268,6 @@ The computer pushes `chat` (a status changed), `frame` (live events of the follo
     reads the chat back from a new session.
 
 ## Not done
-
-What comes next for bots (Ghost telling a bot when a chat finishes or needs it, results that carry
-proof, a whole task in one call, approval rules per link) is planned in
-[superpowers/plans/2026-11-23-bots-manage-tasks.md](superpowers/plans/2026-11-23-bots-manage-tasks.md).
 
 - **A relay that notices a browser is gone.** The relay ends a computer that is silent for 75
   seconds, but not a browser: a phone that slept keeps its place at the relay, and at the

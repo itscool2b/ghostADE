@@ -1255,3 +1255,100 @@ mod tests {
         assert_eq!(lines[2], command::PARTIAL);
     }
 }
+
+/// A bot may offer only a provider's HTTPS webhook. Personal servers, local tools and
+/// arbitrary domains can be set up by the owner in Settings, never by a tool call.
+pub fn given_url(input: &str) -> Result<String, BadAddress> {
+    let url = check_url(input)?;
+    let parsed = url::Url::parse(&url).map_err(|_| BadAddress("Invalid webhook address."))?;
+    let provider = parsed.domain().is_some_and(|host| {
+        ["grok.com", "x.ai"].into_iter().any(|root| {
+            host == root
+                || host
+                    .strip_suffix(root)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+    });
+    let route = parsed.path().to_ascii_lowercase();
+    if !provider
+        || parsed.scheme() != "https"
+        || parsed.port().is_some()
+        || parsed.query().is_some()
+        || !route.contains("webhook")
+    {
+        return Err(BadAddress(
+            "Use the HTTPS webhook URL shown in the Grok routine.",
+        ));
+    }
+    Ok(url)
+}
+
+/// DNS must be resolved again before every request, and the checked answers pinned to the
+/// client that sends it. Reject the whole answer if it contains even one special-use address.
+pub fn public_destination(address: std::net::IpAddr) -> bool {
+    match address {
+        std::net::IpAddr::V4(v4) => {
+            let [a, b, c, _] = v4.octets();
+            !(v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_documentation()
+                || a == 0
+                || a >= 224
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 192 && ((b == 0 && c == 0) || (b == 88 && c == 99)))
+                || (a == 198 && matches!(b, 18 | 19)))
+        }
+        std::net::IpAddr::V6(v6) => {
+            let [a, b, ..] = v6.segments();
+            (a & 0xe000) == 0x2000
+                && a != 0x2002
+                && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
+                && !(a == 0x3fff && b < 0x1000)
+        }
+    }
+}
+
+#[cfg(test)]
+mod bot_destinations {
+    use super::*;
+
+    #[test]
+    fn the_owner_can_choose_a_local_route_but_a_bot_cannot() {
+        assert!(given_url("https://grok.com/routines/one/webhook").is_ok());
+        for url in [
+            "http://grok.com/webhook",
+            "https://grok.com:444/webhook",
+            "https://notgrok.com/webhook",
+            "https://grok.com.example.org/webhook",
+            "https://onghost.dev/webhook",
+            "https://[::1]/webhook",
+            "https://grok.com@localhost/webhook",
+            "https://api.x.ai/routine?webhook",
+            "https://grok.com/webhook?token=sample",
+            "https://grok.com/webhook#part",
+        ] {
+            assert!(given_url(url).is_err());
+        }
+        assert!(check_url("http://127.0.0.1:8644/webhooks/ghost").is_ok());
+        for ip in [
+            "127.0.0.1",
+            "0.0.0.0",
+            "169.254.169.254",
+            "10.0.1.2",
+            "198.18.0.1",
+            "192.168.1.1",
+            "100.64.1.2",
+            "224.0.0.1",
+            "::1",
+            "::ffff:10.0.0.1",
+            "fd00::1",
+            "2001:db8::1",
+            "2002:7f00::1",
+        ] {
+            assert!(!public_destination(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(public_destination("1.1.1.1".parse().unwrap()));
+        assert!(public_destination("2606:4700:4700::1111".parse().unwrap()));
+    }
+}

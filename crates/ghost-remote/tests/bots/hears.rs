@@ -544,6 +544,7 @@ async fn activity_polls_are_scoped_and_can_replay_the_last_page() {
                 rights: Rights::CHATS,
                 projects: Some(vec![]),
                 day_limit: None,
+                ..Default::default()
             },
         )
         .expect("save");
@@ -552,4 +553,30 @@ async fn activity_polls_are_scoped_and_can_replay_the_last_page() {
     assert_eq!(hidden["events"], json!([]));
     rig.service.pause_bots(Some(&bot.id), true).expect("pause");
     rig.refused(&bot, "inbox", first).await;
+}
+
+#[tokio::test]
+async fn a_brief_shows_only_followed_visible_chats_and_keeps_the_questions_in_the_box() {
+    let rig = Rig::new().await;
+    let bot = rig.bot("Muse", Rights::CHATS);
+    let other = rig.bot("Instinct", Rights::CHATS);
+    let chat = rig.begun(&bot).await;
+    let sibling = rig.begun(&other).await;
+    rig.asks(&chat, "q7", "Which color?");
+    rig.asks(&sibling, "q8", "Which size?");
+    rig.waiting(&bot, 1).await;
+    let query = json!({"brief":true});
+    let brief = rig.done(&bot, "inbox", query.clone()).await;
+    assert!(
+        brief.contains("Needs you (1)") && brief.contains(&chat),
+        "{brief}"
+    );
+    assert!(
+        !brief.contains(&sibling) && !brief.contains("Which"),
+        "{brief}"
+    );
+    assert_eq!(rig.waits(&bot).await.len(), 1);
+    rig.set(&bot, Rights::CHATS, Some(&[]), None);
+    let brief = rig.done(&bot, "inbox", query).await;
+    assert!(!brief.contains(&chat), "{brief}");
 }

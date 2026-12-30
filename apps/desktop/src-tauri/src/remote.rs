@@ -647,8 +647,8 @@ fn short_field(value: Option<String>, what: &str) -> Result<Option<String>, AppE
 /// Sets where the bot link `id` is told that a chat it acted on finished or asks for an answer:
 /// which assistant the address is, the address, and the key it takes. The key goes to this
 /// computer's secure storage and is never returned; without a new one the kept one stays, so
-/// an address can be corrected without typing the key again. Only the window calls this: a bot
-/// has no tool that reads or changes its own link.
+/// an address can be corrected without typing the key again. These manual settings take
+/// precedence over a verified routine.
 #[tauri::command]
 #[specta::specta]
 pub async fn remote_set_bot_callback(
@@ -714,6 +714,8 @@ pub async fn remote_set_bot_callback(
             }),
         )
         .map_err(refused)?;
+    let _ =
+        tokio::task::spawn_blocking(move || crate::remote_callback::keep_given(&id, None)).await;
     Ok(service.status())
 }
 
@@ -1087,6 +1089,32 @@ impl Backend for AppBackend {
         }
         crate::window::show_and_focus(app).map_err(failed)?;
         Ok(())
+    }
+
+    fn probe_wake(
+        &self,
+        test: ghost_remote::Delivery,
+        key: zeroize::Zeroizing<String>,
+    ) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            self.sessions().is_ok() && crate::remote_callback::probe(test, key).await
+        })
+    }
+
+    fn keep_wake_key<'a>(
+        &'a self,
+        bot: &'a str,
+        key: Option<zeroize::Zeroizing<String>>,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            if key.is_some() && self.sessions().is_err() {
+                return false;
+            }
+            let bot = bot.to_owned();
+            tokio::task::spawn_blocking(move || crate::remote_callback::keep_given(&bot, key))
+                .await
+                .unwrap_or(false)
+        })
     }
 
     fn phone_work(
@@ -1897,6 +1925,25 @@ impl Backend for AppBackend {
         local_hour()
     }
 
+    fn brief_usage(&self, _chat_id: &str, agent_id: &str) -> Vec<Vec<(String, f64)>> {
+        let Ok(sessions) = self.sessions() else {
+            return Vec::new();
+        };
+        sessions
+            .agent_usage(agent_id)
+            .accounts
+            .iter()
+            .take(8)
+            .map(|account| {
+                account
+                    .windows
+                    .iter()
+                    .take(4)
+                    .map(|window| (window.label.clone(), window.used_percent))
+                    .collect()
+            })
+            .collect()
+    }
     fn local_day(&self) -> Option<ghost_remote::LocalDay> {
         local_day()
     }

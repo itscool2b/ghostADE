@@ -124,7 +124,17 @@ test("the app is local-only: no account crate, feature, encrypted store or API b
     read("apps/desktop/src-tauri/Cargo.toml"),
     /account-sync|aura-sync|deep-link/u,
   );
-  assert.doesNotMatch(read("Cargo.lock"), /name = "openssl-src"/u);
+  // Only the static Linux server needs its own build of OpenSSL.
+  assert.doesNotMatch(
+    read("apps/desktop/src-tauri/Cargo.toml"),
+    /openssl-src|native-tls.*vendored/u,
+  );
+  const server = read("crates/ghost-serve/Cargo.toml");
+  assert.match(
+    server,
+    /\[target\.'cfg\(target_env = "musl"\)'\.dependencies\]\s+native-tls = .*"vendored"/u,
+  );
+  assert.doesNotMatch(server.split("[target.")[0], /vendored/u);
   assert.doesNotMatch(ci, /sqlcipher|account-sync|@ghost\/api|@auracode\/api|encrypted_storage/u);
   for (const workflow of [ci, build, read(".github/workflows/publish.yml")])
     assert.doesNotMatch(workflow, /select-native-perl|vendored OpenSSL/u);
@@ -230,6 +240,27 @@ test("the Linux packages are installed on a fresh Linux before anybody gets them
   assert.match(read(".cargo/config.toml"), /-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF/u);
 });
 
+test("Publish tests, signs and uploads both standalone server architectures", () => {
+  const publish = read(".github/workflows/publish.yml");
+  const [server, rest] = publish.split("\n  server:\n")[1].split("\n  macos:\n");
+  for (const target of ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]) {
+    assert.ok(server.includes("target: " + target));
+  }
+  const build = server.indexOf("cargo build --locked --release");
+  const pack = server.indexOf("bash .github/scripts/package-server.sh");
+  const test = server.indexOf("node --test .github/scripts/server-install.test.mjs");
+  const secrets = server.indexOf("TAURI_SIGNING_PRIVATE_KEY:");
+  const sign = server.indexOf('tauri signer sign --app-version "$BUILD_VERSION"');
+  const upload = server.indexOf("uses: actions/upload-artifact@");
+  assert.ok(
+    build > 0 && pack > build && test > pack && secrets > test && sign > secrets && upload > sign,
+  );
+  assert.ok(server.includes("path: target/server/ghost-serve_*.tar.gz*"));
+  assert.ok(rest.includes("needs: [plan, bundle, server, macos]"));
+  assert.ok(rest.includes("apps/web/public/server-release.txt"));
+  assert.match(rest, /ghost-release -- verify.*?gh release create/su);
+});
+
 test("only the main Mac release job can request Apple credentials and attest notarization", () => {
   const publish = read(".github/workflows/publish.yml");
   const [before, rest] = publish.split("\n  macos:\n");
@@ -247,7 +278,7 @@ test("only the main Mac release job can request Apple credentials and attest not
   const verify = mac.indexOf("bash .github/scripts/verify-macos.sh");
   assert.ok(compile > 0 && credential > compile && bundle > credential);
   assert.ok(verify > bundle && mac.indexOf("*upload") > verify);
-  assert.match(after, /needs: \[plan, bundle, macos\]/u);
+  assert.match(after, /needs: \[plan, bundle, server, macos\]/u);
   assert.match(after, /RELEASE_MACOS_NOTARIZED: "true"/u);
 });
 

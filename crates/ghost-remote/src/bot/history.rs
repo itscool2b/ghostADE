@@ -25,7 +25,12 @@ pub(super) async fn run(
     if !super::allowed("history", rights) {
         return Err(Answer::refused(super::refusal("history", rights)));
     }
-    let Request {chat, turn, action, confirm} = super::arguments(args)?;
+    let Request {
+        chat,
+        turn,
+        action,
+        confirm,
+    } = super::arguments(args)?;
     if turn.trim().is_empty() || turn.len() > 512 {
         return Err(Answer::failed_for("invalid", "Give the saved turn's id."));
     }
@@ -42,7 +47,11 @@ mod tests {
     #[test]
     fn a_turn_is_only_reviewed_by_default() {
         let mut request = json!({"chat":"c","turn":"t","action":"undo"});
-        assert!(!serde_json::from_value::<Request>(request.clone()).unwrap().confirm);
+        assert!(
+            !serde_json::from_value::<Request>(request.clone())
+                .unwrap()
+                .confirm
+        );
         request["confirm"] = json!("true");
         assert!(serde_json::from_value::<Request>(request.clone()).is_err());
         request["confirm"] = json!(true);

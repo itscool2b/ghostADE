@@ -55,11 +55,12 @@ The update includes everything merged since the last release.
    workspace version in `Cargo.toml` stays as it is. People see the number as it is, "Ghost 0.2.1".
    Until 23 November 2026 the number was `0.1.N`, N the count of commits on main (the last was
    0.1.1787); the first chosen version, 0.2.0, is newer than all of those.
-3. **Four targets build with their updater signatures** including the
+3. **Four desktop targets build with their updater signatures** including the
    universal macOS app and DMG, Windows x64 and ARM64 NSIS installers, and the Linux AppImage, deb
    and rpm. The Mac job signs with Developer ID and verifies notarization for both the disk
    image and the updater app. On Windows, Tauri calls the Azure signing hook on the app
    before packaging and on the installer before it generates the updater signature.
+   Two more jobs build and sign the [standalone Linux server](#standalone-linux-server).
 4. **`ghost-release prepare` and `verify` check every byte.** They refuse a missing or doubled
    package, a package without its signature, a signature that does not verify against the trusted
    public key or is bound to another version, and a package built as another version. They write
@@ -394,12 +395,29 @@ brew audit --cask --strict --os=all --arch=all itscool2b/ghost/ghost-ade
 winget validate packaging/winget
 ```
 
+## Standalone Linux server
+
+Publish builds `ghost-serve_<version>_linux_x64.tar.gz` and
+`ghost-serve_<version>_linux_arm64.tar.gz` on native Linux runners. The musl targets link
+TLS statically. The desktop keeps using its system libraries. Each archive holds one executable
+named `ghost`. The packaging step checks the ELF architecture, rejects a dynamic loader,
+compares the reported version to `VERSION` and compares the archived bytes to the input.
+The [installer test](../.github/scripts/server-install.test.mjs) uses a private home and
+loopback HTTP fixture before any signing credential is provided. Tauri's signer binds the
+version to each archive. The release tool verifies both signatures with the trusted public key.
+
+The download page and the two server hashes in `apps/web/public/server-release.txt` are
+published together. The [installer](../apps/web/public/install.sh) accepts only the native
+archive whose bytes match both that list and GitHub's SHA256SUMS. See the
+[server guide](server.md) for installation, pairing, updates and removal.
+
 ## The release tool
 
 `ghost-release` (`crates/ghost-release`) is offline and fail-closed: no network, no private key, no
-platform signing. It accepts an explicit plan and a directory containing exactly the seven named
+platform signing. It accepts an explicit plan and a directory containing exactly the nine named
 package roles: a universal DMG, a universal `.app.tar.gz` updater, Windows x64 NSIS, Windows ARM64
-NSIS, and the Linux x64 AppImage, deb and rpm. The six updater packages (all but the DMG) need
+NSIS, the Linux x64 AppImage, deb and rpm, plus the two Linux server archives.
+The eight signed packages (all but the DMG) need
 their Tauri `.sig` files. The tool cannot tell whether a file's declared architecture matches the
 executable inside it; installing each package remains a separate check.
 
@@ -422,6 +440,7 @@ version. It streams the exact verified bytes into the new stage. Missing or inva
   architecture entries including the NSIS-specific target keys, and Linux entries for the AppImage
   (`linux-x86_64-appimage` and the plain `linux-x86_64`, which the updater reads for an AppImage),
   the deb (`linux-x86_64-deb`) and the rpm (`linux-x86_64-rpm`).
+  Separate linux-x86_64-serve and linux-aarch64-serve entries are reserved for server archives.
 - `downloads.json`, the website's catalog: the version, notes, each installer's link, size and
   hash, `signed` (updater signatures), `windows_signed` (both Windows targets), `macos_notarized`
   (both Mac packages) and `publisher_signed` (all platforms). Earlier catalogs keep warnings

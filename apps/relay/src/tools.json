@@ -5,7 +5,9 @@
     "description": "New results, missed events, pending requests and tasks.",
     "inputSchema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "brief": { "type": "boolean", "description": "Daily summary of followed chats." }
+      },
       "additionalProperties": false
     },
     "annotations": {
@@ -358,6 +360,30 @@
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false
+    }
+  },
+  {
+    "name": "wake_me",
+    "since": 7,
+    "description": "Grok routine webhook: offer kind grok, url and key privately. Only the routine returns proof. No arguments checks status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["grok"]
+        },
+        "url": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "proof": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
     }
   },
   {

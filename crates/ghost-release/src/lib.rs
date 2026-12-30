@@ -89,6 +89,8 @@ pub enum ArtifactKind {
     LinuxX64Appimage,
     LinuxX64Deb,
     LinuxX64Rpm,
+    LinuxX64Server,
+    LinuxArm64Server,
 }
 
 impl ArtifactKind {
@@ -100,6 +102,7 @@ impl ArtifactKind {
             Self::LinuxX64Appimage => ".AppImage",
             Self::LinuxX64Deb => ".deb",
             Self::LinuxX64Rpm => ".rpm",
+            Self::LinuxX64Server | Self::LinuxArm64Server => ".tar.gz",
         }
     }
     fn targets(self) -> &'static [&'static str] {
@@ -113,6 +116,8 @@ impl ArtifactKind {
             Self::LinuxX64Appimage => &["linux-x86_64-appimage", "linux-x86_64"],
             Self::LinuxX64Deb => &["linux-x86_64-deb"],
             Self::LinuxX64Rpm => &["linux-x86_64-rpm"],
+            Self::LinuxX64Server => &["linux-x86_64-serve"],
+            Self::LinuxArm64Server => &["linux-aarch64-serve"],
         }
     }
     fn label(self) -> &'static str {
@@ -124,6 +129,8 @@ impl ArtifactKind {
             Self::LinuxX64Appimage => "Linux · AppImage",
             Self::LinuxX64Deb => "Linux · Debian and Ubuntu",
             Self::LinuxX64Rpm => "Linux · Fedora and other RPM systems",
+            Self::LinuxX64Server => "Linux · Server x64",
+            Self::LinuxArm64Server => "Linux · Server ARM64",
         }
     }
     fn requirements(self) -> &'static str {
@@ -131,6 +138,9 @@ impl ArtifactKind {
             Self::MacosUniversalDmg | Self::MacosUniversalUpdater => "macOS 13.3 or newer",
             Self::WindowsX64Nsis | Self::WindowsArm64Nsis => {
                 "Windows 10 or newer, with Microsoft Edge WebView2"
+            }
+            Self::LinuxX64Server | Self::LinuxArm64Server => {
+                "Linux with a regular user account and system CA certificates"
             }
             Self::LinuxX64Appimage | Self::LinuxX64Deb | Self::LinuxX64Rpm => {
                 "x64 Linux with glibc 2.35 or newer and WebKitGTK 4.1: Ubuntu 22.04, Debian 12, Fedora 36 or newer"
@@ -232,12 +242,22 @@ fn validate_description(version: &str, pub_date: &str, notes: &str) -> Result<()
 fn validate(plan: &ReleasePlan) -> Result<PublicKey> {
     validate_description(&plan.version, &plan.pub_date, &plan.notes)?;
     ensure!(
-        plan.artifacts.len() == 7,
-        "Exactly seven artifacts are required: universal DMG and updater, x64 NSIS, ARM64 NSIS, and the Linux AppImage, deb and rpm"
+        plan.artifacts.len() == 9,
+        "Exactly nine artifacts are required: universal DMG and updater, x64 NSIS, ARM64 NSIS, Linux AppImage, deb and rpm, and Linux x64 and ARM64 server archives"
     );
     let mut kinds = BTreeSet::new();
     let mut names = BTreeSet::new();
     for artifact in &plan.artifacts {
+        if let Some(arch) = match artifact.kind {
+            ArtifactKind::LinuxX64Server => Some("x64"),
+            ArtifactKind::LinuxArm64Server => Some("arm64"),
+            _ => None,
+        } {
+            ensure!(
+                artifact.file == format!("ghost-serve_{}_linux_{arch}.tar.gz", plan.version),
+                "Server archive does not match its version and architecture"
+            );
+        }
         ensure!(kinds.insert(artifact.kind), "Duplicate artifact kind");
         ensure!(
             portable_name(&artifact.file) && artifact.file.ends_with(artifact.kind.extension()),
