@@ -153,11 +153,28 @@ impl SessionManager {
             .filter(|chat| matches!(live.doing(chat), Some(doing) if doing != Doing::Idle))
             .cloned()
             .collect();
-        if !blocking.is_empty() || live.terminals_in(&spellings) > 0 || live.mutation_in(&spellings)
+        if !blocking.is_empty()
+            || self.terminals_open_in(&spellings) > 0
+            || live.mutation_in(&spellings)
         {
             return Err(self.busy_naming(&spellings, blocking).await);
         }
+        // Checks run by themselves, so they are never in the way of what the person asked for.
+        self.checks_make_way(&spellings).await;
+        if live.terminals_in(&spellings) > 0 {
+            return Err(self.busy_naming(&spellings, blocking).await);
+        }
         Ok(holders)
+    }
+
+    /// How many terminals somebody opened in `folders`. The project's checks hold a folder as a
+    /// terminal does, and are nobody's.
+    fn terminals_open_in(&self, folders: &[PathBuf]) -> usize {
+        let shared = self.shared();
+        shared
+            .live
+            .terminals_in(folders)
+            .saturating_sub(shared.checks.holding_in(folders))
     }
 
     /// The chats saved in `folders` (by their resolved folder) and the folders resolved.
@@ -220,7 +237,7 @@ impl SessionManager {
         let live = &self.shared().live;
         let blockers = FolderBlockers {
             chats: self.blockers(chats).await,
-            terminals: u32::try_from(live.terminals_in(spellings)).unwrap_or(u32::MAX),
+            terminals: u32::try_from(self.terminals_open_in(spellings)).unwrap_or(u32::MAX),
         };
         let message = busy_message(&blockers, live.mutation_in(spellings));
         SessionError::FolderBusy { message, blockers }

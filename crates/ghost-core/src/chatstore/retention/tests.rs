@@ -236,6 +236,8 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             "INSERT INTO chat_groups (chat_id,group_id,created_at) VALUES (?1,'g',1)",
             "INSERT INTO chat_issues (chat_id,source,key,title,url,created_at) VALUES (?1,'github','o/r#1','t','u',1)",
             "INSERT INTO side_chats (chat_id,about_chat_id,created_at) VALUES (?1,?1,1)",
+            "INSERT INTO check_runs (id,project_id,chat_id,folder,cause,state,started_at) SELECT id,project_id,id,'/','turn','failed',1 FROM chats WHERE id=?1",
+            "INSERT INTO check_results (run_id,position,check_id,name,command,limit_minutes,state,output) VALUES (?1,0,'c','Tests','npm test',10,'failed','private')",
         ] {
             conn.execute(insert, [id]).unwrap();
         }
@@ -251,4 +253,13 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             && marks.issue.is_some()
             && marks.about.is_some()
     );
+    // What the project's checks printed is the chat's too.
+    let left: Vec<String> = conn
+        .prepare("SELECT run_id FROM check_results")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(left, [kept]);
 }

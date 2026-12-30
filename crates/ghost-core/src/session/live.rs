@@ -291,7 +291,7 @@ struct Inner {
 }
 
 /// Whether two paths overlap: one is the other or inside it.
-fn overlap(a: &Path, b: &Path) -> bool {
+pub(super) fn overlap(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 

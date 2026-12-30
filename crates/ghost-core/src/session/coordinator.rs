@@ -1378,8 +1378,14 @@ impl SessionManager {
         } else {
             text.push_str("Workers:\n");
             for worker in open.iter().take(if full { usize::MAX } else { 40 }) {
+                // What Ghost saw itself, beside what the worker says it did.
+                let checks = self
+                    .last_checks(&worker.chat_id)
+                    .await
+                    .map(|checks| format!("; checks: {}", checks.said))
+                    .unwrap_or_default();
                 text.push_str(&format!(
-                    "- {} ({}{}; turns finished: {})\n",
+                    "- {} ({}{}; turns finished: {}{checks})\n",
                     worker.name,
                     self.worker_state(&worker.chat_id),
                     worker
@@ -2014,6 +2020,61 @@ impl SessionManager {
                 }
             }
         }
+    }
+
+    /// Tells a worker's coordinator what the project's own checks found in the worker's work, once
+    /// nobody else acts on it, or that they wait for the person (`waits`). False when nobody is
+    /// there to tell, or was told enough this hour: then it is the person's.
+    pub(super) async fn coordinator_told_of_checks(
+        &self,
+        chat_id: &str,
+        said: &str,
+        waits: bool,
+    ) -> bool {
+        if !self.coordination() {
+            return false;
+        }
+        let Some(member) = self
+            .coordination_member(chat_id)
+            .await
+            .filter(|member| member.role == CoordinationRole::Worker)
+        else {
+            return false;
+        };
+        let Ok(snapshot) = self.coordinator_snapshot(&member.project_id).await else {
+            return false;
+        };
+        let Some(coordinator) = snapshot
+            .coordinator_chat_id
+            .filter(|_| !snapshot.paused && self.shared().coordination.room(&member.project_id))
+        else {
+            return false;
+        };
+        let task = snapshot
+            .workers
+            .iter()
+            .find(|worker| worker.chat_id == chat_id)
+            .and_then(|worker| worker.task)
+            .map(|number| format!(" on T-{number}"))
+            .unwrap_or_default();
+        let work = format!("the work of worker \"{}\"{task}", member.name);
+        let prompt = if waits {
+            format!(
+                "{EVENT_PREFIX}Checks wait for the person\n\nGhost did not run the project's own checks on {work}. {said}\n\nNeither you nor the worker can change that, and the worker was not told. Go on with the rest of the plan, and do not call this work checked."
+            )
+        } else {
+            format!(
+                "{EVENT_PREFIX}Checks failed\n\nGhost ran the project's own checks on {work}. {said}\n\nCall project_overview, then decide what follows: send the worker back to it with what is wrong, or tell the person when it needs them. A task whose checks fail is not done."
+            )
+        };
+        let sent = self
+            .send_from(&coordinator, prompt, ghost_protocol::PromptOrigin::Project)
+            .await
+            .is_ok();
+        if sent {
+            self.shared().coordination.spend(&member.project_id);
+        }
+        sent
     }
 
     /// Reports that are waiting, then routines whose time has come. A routine waits while its

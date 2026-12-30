@@ -487,6 +487,34 @@ impl SessionManager {
             .await
             .map_err(SessionError::OptionInvalid)
     }
+
+    /// A project's variables for one command that runs for no chat.
+    pub(super) async fn project_command_env(
+        &self,
+        project_id: &str,
+    ) -> Result<ChatEnv, SessionError> {
+        let Some(keys) = self.shared().project_env() else {
+            return Ok(ChatEnv::default());
+        };
+        let sealed = match self
+            .deps()
+            .store
+            .project_env(Command::List(project_id.to_owned()))
+            .await
+            .map_err(|error| storage_error(&error))?
+        {
+            Reply::Vars(vars) => vars.unwrap_or_default(),
+            _ => return Err(unexpected()),
+        };
+        let vars = if sealed.is_empty() {
+            Vec::new()
+        } else {
+            open(keys, project_id.to_owned(), sealed)
+                .await
+                .map_err(env_error)?
+        };
+        Ok(ChatEnv::new(Some(project_id.to_owned()), vars))
+    }
 }
 
 #[cfg(test)]

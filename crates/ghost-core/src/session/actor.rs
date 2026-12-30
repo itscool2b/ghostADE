@@ -7991,6 +7991,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             tracing::info!(chat_id = %self.chat_id, "stopping an idle agent to make room for a chat waiting to start");
             self.stop();
         }
+        // The table knows by now that it is no longer at work.
+        if !matches!(
+            now,
+            Reported::Working | Reported::Starting | Reported::Waiting | Reported::Terminal
+        ) {
+            self.shared.checks.rests(&self.chat_id);
+        }
     }
 
     /// A start at the limit chose this agent, idle longest, to make room. It stops if it still
@@ -8246,6 +8253,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         if matches!(event, GhostEvent::TurnEnded { .. }) {
             self.shared.coordination.turn_ended(&self.chat_id);
         }
+        self.shared.checks.saw(&self.chat_id, &event);
         let flush_now = matches!(
             event,
             GhostEvent::TurnStarted { .. }

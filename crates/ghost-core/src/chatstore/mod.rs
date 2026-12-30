@@ -31,6 +31,7 @@
 pub(crate) mod agent_catalogs;
 pub(crate) mod background;
 pub(crate) mod blobs;
+pub(crate) mod checks;
 pub(crate) mod compact;
 pub(crate) mod composer;
 pub(crate) mod conversation;
@@ -167,6 +168,17 @@ impl ChatStore {
             answer,
         )
         .await
+    }
+
+    /// A project's own checks and what they said.
+    pub(crate) async fn checks(
+        &self,
+        command: checks::Command,
+    ) -> Result<checks::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Checks { command, reply }, answer)
+            .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.
