@@ -86,6 +86,7 @@ use ghost_protocol::session::{
     ConfigValue, EnvState, EnvStatus, FolderState, HistoryPage, PromptAck, SessionLists,
     StorageState, StorageStatus,
 };
+use ghost_protocol::start::StartChoices;
 use ghost_protocol::{Autonomy, EventBatch, Millis, SessionStatus, UiAnswer};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
@@ -151,6 +152,9 @@ pub struct NewChatDefaults {
     pub model: Option<String>,
     /// The thinking level, chosen for `model` (`None`: the agent's own default model).
     pub effort: Option<String>,
+    /// The speed, chosen for `model` too. `None`: the ordinary one, or what the agent's own
+    /// settings have.
+    pub speed: Option<String>,
 }
 
 impl NewChatDefaults {
@@ -163,6 +167,14 @@ impl NewChatDefaults {
     /// the level was chosen for the default model, so another one (a project's) leaves it out.
     pub(crate) fn effort_for(&self, agent_id: &str, model: Option<&str>) -> Option<String> {
         self.effort
+            .clone()
+            .filter(|_| self.applies_to(agent_id) && model == self.model.as_deref())
+    }
+
+    /// The speed a never-started chat of `agent_id` starts at when it starts on `model`, by the
+    /// same rule as its thinking level.
+    pub(crate) fn speed_for(&self, agent_id: &str, model: Option<&str>) -> Option<String> {
+        self.speed
             .clone()
             .filter(|_| self.applies_to(agent_id) && model == self.model.as_deref())
     }
@@ -983,8 +995,24 @@ impl SessionManager {
         agent_id: &str,
         folder: &Path,
     ) -> Result<ChatSummary, SessionError> {
-        self.create_chat_on_host(agent_id, ghost_protocol::agents::AgentHost::Native, folder)
+        self.create_chat_with(agent_id, folder, StartChoices::default())
             .await
+    }
+
+    /// [`create_chat`](Self::create_chat) with what was chosen for the chat before there was one.
+    pub async fn create_chat_with(
+        &self,
+        agent_id: &str,
+        folder: &Path,
+        choices: StartChoices,
+    ) -> Result<ChatSummary, SessionError> {
+        self.create_chat_begun(
+            agent_id,
+            ghost_protocol::agents::AgentHost::Native,
+            folder,
+            choices,
+        )
+        .await
     }
 
     /// Creates a chat on the explicitly selected host. The folder is this device's local path;
@@ -995,6 +1023,18 @@ impl SessionManager {
         agent_host: ghost_protocol::agents::AgentHost,
         folder: &Path,
     ) -> Result<ChatSummary, SessionError> {
+        self.create_chat_begun(agent_id, agent_host, folder, StartChoices::default())
+            .await
+    }
+
+    async fn create_chat_begun(
+        &self,
+        agent_id: &str,
+        agent_host: ghost_protocol::agents::AgentHost,
+        folder: &Path,
+        choices: StartChoices,
+    ) -> Result<ChatSummary, SessionError> {
+        actor::check_choices(&choices)?;
         if self.shared().is_shutting_down() {
             return Err(SessionError::ShuttingDown);
         }
@@ -1040,14 +1080,7 @@ impl SessionManager {
             .await
             .map_err(|error| storage_error(&error))?;
         let chat_id = record.id.clone();
-        // A full slot or a failed start shows as a card in the new chat.
-        let _ = self
-            .ask(&chat_id, |reply| ChatMsg::Start {
-                fresh: false,
-                explicit: false,
-                reply,
-            })
-            .await;
+        self.begin_chat(&chat_id, choices).await;
         let state = self.shared().state(&chat_id);
         Ok(self.summary(record, state, Some(FolderState::Ok)))
     }
@@ -1684,6 +1717,18 @@ impl SessionManager {
             Some(ghost_protocol::session::ConfigKind::Select { choices, .. }) => choices.clone(),
             _ => Vec::new(),
         }
+    }
+
+    /// The speeds `model` of `agent_id` has (`None`: the model the agent starts on). `None` when
+    /// that is not known, or when it has only one.
+    pub fn reported_speed(
+        &self,
+        agent_id: &str,
+        model: Option<&str>,
+    ) -> Option<ghost_protocol::session::ConfigOption> {
+        let catalog = self.agent_catalog(agent_id)?;
+        let model = model.or_else(|| catalog.default_model())?;
+        catalog.speed(model).cloned()
     }
 
     fn agent_catalog(&self, agent_id: &str) -> Option<catalogs::Catalog> {

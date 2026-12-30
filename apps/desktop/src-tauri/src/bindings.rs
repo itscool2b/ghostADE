@@ -390,6 +390,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::workspace_commands::folder_blockers,
             commands::chat_create,
             commands::chat_create_on_host,
+            commands::new_chat_lists,
             commands::chat_attach,
             commands::chat_detach,
             commands::chat_history,
@@ -398,6 +399,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::chat_send,
             commands::agent_models,
             commands::agent_thinking_levels,
+            commands::agent_speeds,
             commands::chat_cancel_queued,
             commands::chat_queued_text,
             commands::chat_edit_queued,
@@ -918,7 +920,7 @@ mod tests {
         ),
         (
             "chatCreate",
-            "(agentId: string, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE(\"chat_create\", { agentId, folder }))",
+            "(agentId: string, folder: string, start: StartChoices | null) => typedError<ChatSummary, AppError>(__TAURI_INVOKE(\"chat_create\", { agentId, folder, start }))",
         ),
         (
             "chatAttach",

@@ -210,14 +210,75 @@ fn notification(frame: &Value) -> Option<(&str, &str)> {
     (named && !text.is_empty()).then_some((key, text))
 }
 
+/// Whether `model` has Fast, by the list in the answer to `initialize`.
+fn has_fast(init: &Value, model: &str) -> bool {
+    model_metadata(init, model).is_some_and(|model| {
+        model["supportsFastMode"] == true
+            && !["value", "resolvedModel"]
+                .iter()
+                .any(|key| model[*key].as_str().is_some_and(|id| id.contains(ENDED)))
+    })
+}
+
+/// Standard and Fast, with a model that has both.
+fn option(
+    init: &Value,
+    model: &str,
+    on: bool,
+    unavailable: Option<String>,
+) -> Option<ConfigOption> {
+    if !has_fast(init, model) {
+        return None;
+    }
+    let choice = |value: &str, name: &str, description: &str| ConfigChoice {
+        value: value.into(),
+        name: name.into(),
+        description: Some(description.into()),
+        group: None,
+    };
+    let account = &init["account"];
+    let paid = if account["subscriptionType"].is_string() || !account["apiKeySource"].is_string() {
+        "paid from usage credits instead of your plan"
+    } else {
+        "at a higher price for each token"
+    };
+    Some(ConfigOption {
+        id: SPEED.into(),
+        name: "Speed".into(),
+        description: Some("How fast Claude answers, from the next turn.".into()),
+        category: ConfigCategory::Speed,
+        kind: ConfigKind::Select {
+            current: if on { FAST } else { STANDARD }.into(),
+            choices: vec![
+                choice(STANDARD, "Standard", "The model's ordinary speed"),
+                choice(FAST, "Fast", "The same model, up to 2.5 times faster"),
+            ],
+        },
+        pending: None,
+        note: Some(format!(
+            "Up to 2.5 times faster, {paid}. Each switch reads the whole chat again."
+        )),
+        unavailable,
+    })
+}
+
+/// The speeds of `model` as a chat that chose none would start with, read from the answer to
+/// `initialize` without a conversation.
+pub(crate) fn offered_speed(init: &Value, model: &str) -> Option<ConfigOption> {
+    let state = init["fast_mode_state"].as_str().unwrap_or("off");
+    let reason = init["fast_mode_disabled_reason"].as_str().unwrap_or("");
+    let blocked = state == "off" && blocks(reason);
+    option(
+        init,
+        model,
+        matches!(state, "on" | "cooldown"),
+        blocked.then(|| explained(reason)),
+    )
+}
+
 impl Session {
     fn has_fast(&self) -> bool {
-        model_metadata(&self.init, &self.model).is_some_and(|model| {
-            model["supportsFastMode"] == true
-                && !["value", "resolvedModel"]
-                    .iter()
-                    .any(|key| model[*key].as_str().is_some_and(|id| id.contains(ENDED)))
-        })
+        has_fast(&self.init, &self.model)
     }
 
     /// Whether Claude stands at Fast (`on`), or at its ordinary speed, for certain.
@@ -244,44 +305,12 @@ impl Session {
 
     /// Standard and Fast, with a model that has both.
     pub(super) fn speed_option(&self) -> Option<ConfigOption> {
-        if !self.has_fast() {
-            return None;
-        }
-        let choice = |value: &str, name: &str, description: &str| ConfigChoice {
-            value: value.into(),
-            name: name.into(),
-            description: Some(description.into()),
-            group: None,
-        };
-        let subscription = self.init["account"]["subscriptionType"].is_string();
-        let paid = if subscription || !self.init["account"]["apiKeySource"].is_string() {
-            "paid from usage credits instead of your plan"
-        } else {
-            "at a higher price for each token"
-        };
         let unavailable = match (&self.speed.block, self.speed.state) {
             (Some(block), _) => Some(explained(&block.reason)),
             (None, State::Cooldown) => Some(PAUSED.into()),
             (None, State::Off | State::On) => None,
         };
-        Some(ConfigOption {
-            id: SPEED.into(),
-            name: "Speed".into(),
-            description: Some("How fast Claude answers, from the next turn.".into()),
-            category: ConfigCategory::Speed,
-            kind: ConfigKind::Select {
-                current: if self.speed.set() { FAST } else { STANDARD }.into(),
-                choices: vec![
-                    choice(STANDARD, "Standard", "The model's ordinary speed"),
-                    choice(FAST, "Fast", "The same model, up to 2.5 times faster"),
-                ],
-            },
-            pending: None,
-            note: Some(format!(
-                "Up to 2.5 times faster, {paid}. Each switch reads the whole chat again."
-            )),
-            unavailable,
-        })
+        option(&self.init, &self.model, self.speed.set(), unavailable)
     }
 
     /// Whether a prompt waits for an answer about the speed, or for the name of the model.

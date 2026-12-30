@@ -772,7 +772,7 @@ export const commands = {
 	worktreePrPreview: (chatId: string, worktreeId: string, input: PullRequestInput) => typedError<PullRequestPreview, AppError>(__TAURI_INVOKE("worktree_pr_preview", { chatId, worktreeId, input })),
 	worktreePrApply: (chatId: string, token: string) => typedError<PullRequestResult, AppError>(__TAURI_INVOKE("worktree_pr_apply", { chatId, token })),
 	worktreeChatPreview: (input: WorktreeChatInput) => typedError<WorktreeChatPreview, AppError>(__TAURI_INVOKE("worktree_chat_preview", { input })),
-	worktreeChatApply: (token: string) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token })),
+	worktreeChatApply: (token: string, start: StartChoices | null) => typedError<WorktreeChatResult, AppError>(__TAURI_INVOKE("worktree_chat_apply", { token, start })),
 	worktreeRecreatePreview: (chatId: string, worktreeId: string) => typedError<WorktreeRecreatePreview, AppError>(__TAURI_INVOKE("worktree_recreate_preview", { chatId, worktreeId })),
 	worktreeRecreateApply: (chatId: string, worktreeId: string, token: string) => typedError<WorktreeActionResult, AppError>(__TAURI_INVOKE("worktree_recreate_apply", { chatId, worktreeId, token })),
 	/**  Every chat, newest activity first. */
@@ -807,7 +807,7 @@ export const commands = {
 	 *  another spelling of the same folder finds them) and whether Ghost manages it as a worktree.
 	 */
 	workspaceFolderMatches: (path: string) => typedError<FolderMatches, AppError>(__TAURI_INVOKE("workspace_folder_matches", { path })),
-	chatProjectCreate: (request: ProjectChatCreate) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_project_create", { request })),
+	chatProjectCreate: (request: ProjectChatCreate, start: StartChoices | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_project_create", { request, start })),
 	/**
 	 *  Stops these chats, a turn in progress included, and answers once their agents' processes
 	 *  are gone: an action that waited for them can then go at once.
@@ -824,15 +824,22 @@ export const commands = {
 	 */
 	folderBlockers: (scope: FolderScope) => typedError<FolderBlockers, AppError>(__TAURI_INVOKE("folder_blockers", { scope })),
 	/**
-	 *  Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent. Creating a
-	 *  chat whose agent `needs_download` is the consent to download its adapter.
+	 *  Creates a chat with `agent_id` in `folder` (an absolute path) and starts its agent with what was
+	 *  chosen for it (`start`). Creating a chat whose agent `needs_download` is the consent to download
+	 *  its adapter.
 	 */
-	chatCreate: (agentId: string, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create", { agentId, folder })),
+	chatCreate: (agentId: string, folder: string, start: StartChoices | null) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create", { agentId, folder, start })),
 	/**
 	 *  Creates a chat on an explicitly selected execution host. Unsupported hosts are refused before
 	 *  writing the chat or starting any native process.
 	 */
 	chatCreateOnHost: (agentId: string, agentHost: AgentHost, folder: string) => typedError<ChatSummary, AppError>(__TAURI_INVOKE("chat_create_on_host", { agentId, agentHost, folder })),
+	/**
+	 *  What a new chat of `agent_id` in a project's folder would show and start with, once `choices` are
+	 *  made for it: New chat's controls, before there is a chat. `wait`: first ask an agent that can say
+	 *  what it offers without a conversation, when that is not known here yet.
+	 */
+	newChatLists: (agentId: string, folderId: string | null, choices: StartChoices, wait: boolean) => typedError<NewChatLists, AppError>(__TAURI_INVOKE("new_chat_lists", { agentId, folderId, choices, wait })),
 	/**
 	 *  Opens a view of a chat: the snapshot and the newest history page, consistent with the frames
 	 *  `channel` carries from `next_seq` on. Opening a chat never starts its agent. A webview has one
@@ -866,6 +873,11 @@ export const commands = {
 	 *  when the model offers none.
 	 */
 	agentThinkingLevels: (agentId: string, model: string | null) => typedError<ConfigChoice[], AppError>(__TAURI_INVOKE("agent_thinking_levels", { agentId, model })),
+	/**
+	 *  The speeds `model` of `agent_id` has (`None`: the model the agent starts on), for Settings'
+	 *  default speed. Nothing when unknown or when the model has only one.
+	 */
+	agentSpeeds: (agentId: string, model: string | null) => typedError<ConfigOption | null, AppError>(__TAURI_INVOKE("agent_speeds", { agentId, model })),
 	/**  Removes a queued prompt. */
 	chatCancelQueued: (chatId: string, promptId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_cancel_queued", { chatId, promptId })),
 	/**  The words of a queued prompt as typed, for editing it in place. */
@@ -3016,6 +3028,12 @@ export type GeneralPreferences = {
 	 *  `None`: the model's own default.
 	 */
 	default_effort: string | null,
+	/**
+	 *  The speed new chats with `default_agent` start at, chosen for `default_model`: a value of
+	 *  the agent's list, or `on` and `off` where it has a switch. `None`: the ordinary one. A
+	 *  faster one costs more, so only the person puts it here (docs/speed.md).
+	 */
+	default_speed: string | null,
 	default_autonomy: Autonomy,
 	/**  Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled. */
 	automatic_checkpoints: boolean,
@@ -3893,6 +3911,16 @@ export type NativeRewind = {
 	insertions: number | null,
 	deletions: number | null,
 	skipped_links: number | null,
+};
+
+/**  What a new chat of one agent would show and start with. */
+export type NewChatLists = {
+	/**  The lists an open chat has, standing at what this one would start with. */
+	lists: SessionLists,
+	/**  Whether the agent's models are known. Until then the lists have no options. */
+	known: boolean,
+	/**  Whether the agent can say what it offers before it ever had a chat. */
+	can_ask: boolean,
 };
 
 export type NoticeLevel = "info" | "warning" | "error";
@@ -5084,12 +5112,15 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
 /**  Records tour stops as seen. Names already listed are kept once; the list only grows. */
 { type: "tour_seen"; stops: string[] } | 
 /**
- *  Changing the agent clears the default model and thinking level, which belong to the
+ *  Changing the agent clears the default model, thinking level and speed, which belong to the
  *  previous agent.
  */
 { type: "default_agent"; agent_id: string | null } | 
-/**  Changing the model clears the default thinking level, which was chosen for the old one. */
-{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
+/**
+ *  Changing the model clears the default thinking level and speed, which were chosen for the
+ *  old one.
+ */
+{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
 /**  Turns on or off copying Git-ignored instruction files into new worktree chats. */
 { type: "copy_instructions_to_worktrees"; enabled: boolean } | 
 /**  Turns on or off agents' edits to project memory. Off leaves it read-only for them. */
@@ -5277,6 +5308,19 @@ export type SpeechVoice = {
 	gender: string | null,
 	/**  One line on how it sounds, from the catalogue. */
 	description: string,
+};
+
+/**
+ *  What somebody chose for a chat that does not exist yet, or whose agent never started. What is not
+ *  here follows the project's and Settings' defaults, and after those the agent's own.
+ */
+export type StartChoices = {
+	/**  By option id: the model, the thinking level, the speed and the agent's other options. */
+	options?: { [key in string]: ConfigValue },
+	/**  One of the access choices the lists showed. */
+	access?: string | null,
+	/**  One of the working modes the lists showed (Plan). */
+	workflow?: string | null,
 };
 
 /**  The projects Ghost can start. */

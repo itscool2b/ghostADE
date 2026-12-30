@@ -1,4 +1,9 @@
-import type { WorktreeChatPlan, WorktreeChatPreview, WorktreeChatResult } from "../../bindings";
+import type {
+  StartChoices,
+  WorktreeChatPlan,
+  WorktreeChatPreview,
+  WorktreeChatResult,
+} from "../../bindings";
 import { errorMessage } from "../errors";
 import type { WorktreeChatApi } from "../worktreeChat";
 
@@ -208,10 +213,13 @@ export class WorktreeChoice {
   }
 
   /** Applies a reviewed plan. A failure reviews the same options again for the next Create. */
-  async create(plan: WorktreeChatPlan): Promise<WorktreeChatResult> {
+  async create(
+    plan: WorktreeChatPlan,
+    start: StartChoices | null = null,
+  ): Promise<WorktreeChatResult> {
     this.#publish({ ...this.#view, creating: true, error: null });
     try {
-      const result = await this.#api.apply(plan.token);
+      const result = await this.#api.apply(plan.token, start);
       this.#cache.clear();
       return result;
     } catch (error) {

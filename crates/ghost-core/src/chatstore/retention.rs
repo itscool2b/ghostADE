@@ -176,10 +176,11 @@ pub(crate) fn apply(
         conn.execute(&format!("DELETE FROM {table} WHERE chat_id=?1"), [chat])?;
     }
     conn.execute(
-        "DELETE FROM settings WHERE key IN (?1,?2)",
+        "DELETE FROM settings WHERE key IN (?1,?2,?3)",
         params![
             super::chat_account_key(device, chat),
-            super::terminal_session_key(device, chat)
+            super::terminal_session_key(device, chat),
+            super::chat_start::key(device, chat)
         ],
     )?;
     // Preserve the identity tombstone. Project memory, agent-owned history and working folders

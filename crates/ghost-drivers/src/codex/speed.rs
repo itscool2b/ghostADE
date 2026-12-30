@@ -56,6 +56,17 @@ fn offers(model: &Model, tier: &str) -> bool {
     model.service_tiers.iter().any(|offered| offered.id == tier)
 }
 
+/// The tier a new thread of `model` starts at when the person's own Codex settings name
+/// `configured`: Codex leaves out one the model does not have.
+pub(crate) fn from_settings<'a>(
+    models: &[Model],
+    model: &str,
+    configured: Option<&'a str>,
+) -> Option<&'a str> {
+    let listed = models.iter().find(|entry| entry.model == model)?;
+    configured.filter(|tier| known(tier).is_none() || *tier == WIRE_SLOWER || offers(listed, tier))
+}
+
 /// The speeds of the chosen model, the ordinary one first. A model with no other has none.
 pub(crate) fn option(
     models: &[Model],

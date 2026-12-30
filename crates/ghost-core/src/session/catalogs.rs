@@ -1,9 +1,9 @@
-//! The model catalog each agent connection last reported: its models, the thinking levels each
-//! model offered while it was current, the model it starts on when nothing is chosen, and its
-//! access: the native access and workflow controls it listed and the access levels it supports. A
-//! chat whose agent is not running offers these, so a model, a thinking level or an access level
-//! can be chosen before the agent starts (a new chat's is still starting); the choice applies when
-//! it does.
+//! The model catalog each agent connection last reported: its models, the thinking levels, the
+//! speeds and the other options each model offered while it was current, what it starts with when
+//! nothing is chosen, and its access: the native access and workflow controls it listed and the
+//! access levels it supports. A chat whose agent is not running offers these, and so does New
+//! chat before there is a chat at all: a model, a thinking level, a speed or an access level can be
+//! chosen before the agent starts, and the choice applies when it does.
 //!
 //! Every list a running agent reports refreshes its connection's catalog, and the profile's
 //! database keeps the catalogs across restarts as one device-only setting (another device runs
@@ -15,8 +15,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use ghost_drivers::model_discovery::Offered;
 use ghost_protocol::session::{
-    AgentEntry, Availability, ConfigCategory, ConfigChoice, ConfigKind, ConfigOption,
+    AgentEntry, Availability, ConfigCategory, ConfigChoice, ConfigKind, ConfigOption, ConfigValue,
 };
 use ghost_protocol::{Autonomy, Millis};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,14 @@ const MAX_CATALOGS: usize = 64;
 
 /// Models kept per connection at most (the drivers' own choice limit).
 const MAX_MODELS: usize = 500;
+
+/// Options kept beside each model at most, and the choices of each.
+const MAX_OTHERS: usize = 16;
+const MAX_CHOICES: usize = 100;
+
+/// What the options beside the models of one connection may take in the saved record. Past it only
+/// those of the model reported last stay.
+const MAX_OTHERS_BYTES: usize = 256 * 1024;
 
 /// A save waits this long for more changes.
 const SAVE_DELAY: Duration = Duration::from_millis(300);
@@ -89,9 +98,15 @@ pub(crate) struct Catalog {
     /// The Model option as last reported. Its `current` is the model the agent starts on when
     /// nothing is chosen, empty until a start without a chosen model showed it.
     pub(crate) model: ConfigOption,
-    /// By model value: the thinking level option the agent offered while that model was current
-    /// (its `current` means nothing), or `None` when that model offered none.
+    /// By model value: the thinking level option the agent offered while that model was current, or
+    /// `None` when that model offered none. It stands at the level a chat starts with when nobody
+    /// chose, or at none while that is not known.
     pub(crate) efforts: BTreeMap<String, Option<ConfigOption>>,
+    /// By model value: the speeds and the agent's other options while that model was current, its
+    /// mode and the native controls apart. Each stands at what a chat starts with when nobody
+    /// chose; an option of which that is not known yet is left out. Older records have none.
+    #[serde(default)]
+    others: BTreeMap<String, Vec<ConfigOption>>,
     /// The native access and workflow controls (`aura.access`, `aura.workflow`) as last listed,
     /// their choices only: which one is chosen belongs to each chat. Older records have none.
     #[serde(default)]
@@ -105,6 +120,58 @@ impl Catalog {
     /// The thinking level option of `model`: `None` when unknown, `Some(None)` when it has none.
     pub(crate) fn effort(&self, model: &str) -> Option<Option<&ConfigOption>> {
         self.efforts.get(model).map(Option::as_ref)
+    }
+
+    /// The speeds and the other options of `model`, each as a chat starts with it when nobody
+    /// chose. `None` when unknown.
+    pub(crate) fn others(&self, model: &str) -> Option<&[ConfigOption]> {
+        self.others.get(model).map(Vec::as_slice)
+    }
+
+    /// The speeds of `model`, when it is known to have more than one.
+    pub(crate) fn speed(&self, model: &str) -> Option<&ConfigOption> {
+        self.others(model)?
+            .iter()
+            .find(|option| option.category == ConfigCategory::Speed)
+    }
+
+    /// Whether it is known which model the agent starts on, and of every model what it offers.
+    fn complete(&self) -> bool {
+        self.default_model().is_some()
+            && self.models().iter().all(|model| {
+                self.efforts.contains_key(&model.value) && self.others.contains_key(&model.value)
+            })
+    }
+
+    /// With what a query says of the models nothing was known of yet.
+    fn completed(&self, offered: &Offered) -> Catalog {
+        let mut next = self.clone();
+        for (model, options) in &offered.by_model {
+            if !self.models().iter().any(|choice| choice.value == *model) {
+                continue;
+            }
+            next.efforts
+                .entry(model.clone())
+                .or_insert_with(|| effort_of(options, offered.own_settings, None));
+            next.others
+                .entry(model.clone())
+                .or_insert_with(|| others_of(options, |_| offered.own_settings, None));
+        }
+        if next.controls.is_empty() {
+            next.controls = offered.controls.iter().map(levels_only).collect();
+        }
+        let named = offered
+            .options
+            .iter()
+            .find(|option| option.category == ConfigCategory::Model)
+            .map(ConfigOption::current)
+            .filter(|model| {
+                offered.names_model && next.default_model().is_none() && next.model.offers(model)
+            });
+        if let Some(model) = named {
+            next.model.set_current(&model);
+        }
+        next
     }
 
     /// The model the agent starts on when nothing is chosen, when known.
@@ -154,6 +221,17 @@ struct State {
 #[derive(Debug, Default)]
 struct Probe {
     failed: Option<(Installation, tokio::time::Instant)>,
+    /// The last query that was answered. It said all it can of every model.
+    answered: Option<(Installation, tokio::time::Instant)>,
+}
+
+/// Whether `last` was an attempt with the installation `source` less than `within` ago.
+fn tried(
+    last: Option<&(Installation, tokio::time::Instant)>,
+    source: &Installation,
+    within: Duration,
+) -> bool {
+    last.is_some_and(|(key, at)| key == source && at.elapsed() < within)
 }
 
 impl SessionManager {
@@ -179,12 +257,14 @@ impl SessionManager {
         let mut probe = gate.lock().await;
         let source = installation(&detector.detect(&spec).await)?;
         book.refresh(detector);
-        if lock(&book.state).recent(spec.id)
-            || probe
-                .failed
-                .as_ref()
-                .is_some_and(|(key, at)| key == &source && at.elapsed() < Duration::from_secs(15))
-        {
+        // A chat that ran lately told what its own model has. The others are still asked for, once.
+        let known = {
+            let state = lock(&book.state);
+            state.recent(spec.id)
+                && (state.current(spec.id).is_some_and(Catalog::complete)
+                    || tried(probe.answered.as_ref(), &source, MODEL_FRESHNESS))
+        };
+        if known || tried(probe.failed.as_ref(), &source, Duration::from_secs(15)) {
             return None;
         }
         // Concurrent model and thinking reads share this attempt, including timeout/failure.
@@ -207,11 +287,10 @@ impl SessionManager {
             spec.agent,
             &offered.options,
             Some(&source),
-            Report::Discovery {
-                names_model: offered.names_model,
-            },
+            Report::Discovery(&offered),
         );
         probe.failed = None;
+        probe.answered = Some((source, tokio::time::Instant::now()));
         Some(())
     }
 
@@ -221,14 +300,9 @@ impl SessionManager {
     }
 }
 
-enum Report {
-    Session {
-        shows_default: bool,
-    },
-    /// `names_model`: the agent said which model it starts on (`Offered::names_model`).
-    Discovery {
-        names_model: bool,
-    },
+enum Report<'a> {
+    Session { shows_default: bool },
+    Discovery(&'a Offered),
 }
 
 impl State {
@@ -412,13 +486,65 @@ impl Catalogs {
         );
     }
 
+    /// Records what a running agent of `connection` listed beside its model: the thinking level, the
+    /// speeds and the other options. `own` says of an option whether it stands where the agent
+    /// itself starts a new chat: nobody chose it, and nothing ran yet that could have changed it.
+    pub(super) fn learn_beside(
+        &self,
+        connection: &str,
+        options: &[ConfigOption],
+        own: impl Fn(&str) -> bool,
+        source: Option<&Installation>,
+    ) {
+        let Some(model) = options
+            .iter()
+            .find(|option| option.category == ConfigCategory::Model)
+            .and_then(|option| match &option.kind {
+                ConfigKind::Select { current, .. } => Some(current),
+                ConfigKind::Toggle { .. } => None,
+            })
+            .filter(|model| !model.is_empty())
+        else {
+            return;
+        };
+        let mut state = lock(&self.state);
+        if !state.matches(connection, source) {
+            return;
+        }
+        let Some(catalog) = state
+            .catalogs
+            .get_mut(connection)
+            .filter(|catalog| catalog.installation.as_ref() == source)
+            .filter(|catalog| catalog.models().iter().any(|entry| entry.value == *model))
+        else {
+            return;
+        };
+        let known = catalog.effort(model).flatten();
+        let own_level = options
+            .iter()
+            .any(|option| option.category == ConfigCategory::Effort && own(&option.id));
+        let effort = effort_of(options, own_level, known);
+        let others = others_of(options, own, catalog.others(model));
+        if known == effort.as_ref() && catalog.others(model) == Some(others.as_slice()) {
+            return;
+        }
+        catalog.efforts.insert(model.clone(), effort);
+        catalog.others.insert(model.clone(), others);
+        bound_others(&mut catalog.others, model);
+        catalog.updated_at = now_millis();
+        state.dirty = true;
+        drop(state);
+        self.changes
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
     fn record(
         &self,
         connection: &str,
         agent: &str,
         options: &[ConfigOption],
         source: Option<&Installation>,
-        report: Report,
+        report: Report<'_>,
     ) {
         let Some(model) = options.iter().find(|option| {
             option.category == ConfigCategory::Model
@@ -429,16 +555,21 @@ impl Catalogs {
         let ConfigKind::Select { current, choices } = &model.kind else {
             return;
         };
-        let effort = options
-            .iter()
-            .find(|option| option.category == ConfigCategory::Effort)
-            .map(levels_only);
         let mut state = lock(&self.state);
         if !state.matches(connection, source) {
             return;
         }
-        // A live chat may have won the race. It knows the actual account and native controls.
-        if matches!(report, Report::Discovery { .. }) && state.recent(connection) {
+        // A live chat may have won the race. It knows the actual account and native controls; only
+        // what it did not say of the other models is taken from the query.
+        if let Report::Discovery(offered) = report
+            && state.recent(connection)
+        {
+            if let Some(next) = state
+                .current(connection)
+                .map(|known| known.completed(offered))
+            {
+                self.keep_if_changed(state, connection, next);
+            }
             return;
         }
         state
@@ -451,7 +582,7 @@ impl Catalogs {
         let shows_default = match report {
             Report::Session { shows_default } => shows_default,
             // The list alone does not say which model that is, and a chat may have.
-            Report::Discovery { names_model } => names_model || kept.is_none(),
+            Report::Discovery(offered) => offered.names_model || kept.is_none(),
         };
         let default = if shows_default && !current.is_empty() {
             current.clone()
@@ -459,16 +590,31 @@ impl Catalogs {
             kept.unwrap_or_default().to_owned()
         };
         let mut efforts = known.map(|known| known.efforts.clone()).unwrap_or_default();
+        let level = |model: &str| known.and_then(|known| known.effort(model).flatten());
         if !current.is_empty() {
+            let effort = effort_of(options, false, level(current));
             efforts.insert(current.clone(), effort);
         }
-        // A model the agent no longer lists keeps no levels.
+        let mut others = known.map(|known| known.others.clone()).unwrap_or_default();
+        if let Report::Discovery(offered) = report {
+            for (model, options) in &offered.by_model {
+                let effort = effort_of(options, offered.own_settings, level(model));
+                efforts.insert(model.clone(), effort);
+                let before = others.get(model).map(Vec::as_slice);
+                let next = others_of(options, |_| offered.own_settings, before);
+                others.insert(model.clone(), next);
+            }
+            bound_others(&mut others, current);
+        }
+        // A model the agent no longer lists keeps no levels and no options.
         efforts.retain(|value, _| choices.iter().any(|choice| choice.value == *value));
-        // A metadata query reports models only. A live session supplies all controls.
+        others.retain(|value, _| choices.iter().any(|choice| choice.value == *value));
+        // A live session supplies all controls; a query only what is the same in every chat.
         let controls = match report {
-            Report::Discovery { .. } => known
+            Report::Discovery(offered) => known
                 .map(|catalog| catalog.controls.clone())
-                .unwrap_or_default(),
+                .filter(|controls| !controls.is_empty())
+                .unwrap_or_else(|| offered.controls.iter().map(levels_only).collect()),
             Report::Session { .. } => options
                 .iter()
                 .filter(|option| is_control(&option.id))
@@ -488,12 +634,27 @@ impl Catalogs {
                 ..model.clone()
             },
             efforts,
+            others,
             controls,
             autonomy_levels: known
                 .map(|known| known.autonomy_levels.clone())
                 .unwrap_or_default(),
         };
-        if known.is_some_and(|known| same_but_time(known, &next)) {
+        self.keep_if_changed(state, connection, next);
+    }
+
+    /// Keeps `next` as the connection's catalog and tells who shows it, unless it says what the
+    /// one before it said.
+    fn keep_if_changed(
+        &self,
+        mut state: std::sync::MutexGuard<'_, State>,
+        connection: &str,
+        next: Catalog,
+    ) {
+        if state
+            .current(connection)
+            .is_some_and(|known| same_but_time(known, &next))
+        {
             return;
         }
         state.catalogs.insert(connection.to_owned(), next);
@@ -678,6 +839,96 @@ async fn load(catalogs: &Weak<Catalogs>, store: &ChatStore) -> bool {
     }
 }
 
+/// The thinking levels in `options`, when there are any, standing at the one a chat starts with when
+/// nobody chose, or at none while that is not known. `before` is what was known until now.
+fn effort_of(
+    options: &[ConfigOption],
+    own: bool,
+    before: Option<&ConfigOption>,
+) -> Option<ConfigOption> {
+    let option = options
+        .iter()
+        .find(|option| option.category == ConfigCategory::Effort)?;
+    let mut next = levels_only(option);
+    if let Some(start) = starts_at(option, own, before) {
+        next.set_current(&start);
+    }
+    Some(next)
+}
+
+/// The speeds and the other options in `options`, each standing at what a chat starts with when
+/// nobody chose. `before` is what was known of them until now.
+fn others_of(
+    options: &[ConfigOption],
+    own: impl Fn(&str) -> bool,
+    before: Option<&[ConfigOption]>,
+) -> Vec<ConfigOption> {
+    options
+        .iter()
+        .filter(|option| {
+            !matches!(
+                option.category,
+                ConfigCategory::Model | ConfigCategory::Effort | ConfigCategory::Mode
+            ) && !is_control(&option.id)
+                && !matches!(&option.kind, ConfigKind::Select { choices, .. } if choices.len() < 2)
+        })
+        .take(MAX_OTHERS)
+        .filter_map(|option| {
+            let before = before.and_then(|known| known.iter().find(|entry| entry.id == option.id));
+            let mut next = ConfigOption {
+                pending: None,
+                ..option.clone()
+            };
+            if let ConfigKind::Select { choices, .. } = &mut next.kind {
+                choices.truncate(MAX_CHOICES);
+            }
+            next.set_current(&starts_at(option, own(&option.id), before)?);
+            // Why a faster speed is not to be had is said here of every chat. What the agent says
+            // of a chat that is set to it may be a pause of that moment.
+            let set_fast = option.category == ConfigCategory::Speed
+                && option.faster_speed(&option.current()).is_some();
+            if set_fast {
+                next.unavailable = before.and_then(|known| known.unavailable.clone());
+            }
+            Some(next)
+        })
+        .collect()
+}
+
+/// What a chat starts with when nobody chose: where the agent itself has it (`own`), else what was
+/// known until now, else the choice that leaves it to the agent, or a speed's ordinary one.
+fn starts_at(
+    option: &ConfigOption,
+    own: bool,
+    before: Option<&ConfigOption>,
+) -> Option<ConfigValue> {
+    let own = own.then(|| option.current());
+    if let Some(start) = own.filter(|value| option.offers(value)) {
+        return Some(start);
+    }
+    let left_to_it = ConfigValue::Choice {
+        value: "default".into(),
+    };
+    before
+        .map(ConfigOption::current)
+        .filter(|value| option.offers(value))
+        .or_else(|| option.offers(&left_to_it).then_some(left_to_it))
+        .or_else(|| {
+            (option.category == ConfigCategory::Speed)
+                .then(|| option.standard_speed())
+                .flatten()
+        })
+}
+
+/// Keeps the options beside the models within what one connection may save: past it only those of
+/// `newest` stay.
+fn bound_others(others: &mut BTreeMap<String, Vec<ConfigOption>>, newest: &str) {
+    let size = serde_json::to_string(others).map_or(usize::MAX, |json| json.len());
+    if size > MAX_OTHERS_BYTES {
+        others.retain(|model, _| model == newest);
+    }
+}
+
 /// The option with its levels only: which one is chosen belongs to each chat.
 fn levels_only(option: &ConfigOption) -> ConfigOption {
     ConfigOption {
@@ -698,6 +949,7 @@ fn same_but_time(a: &Catalog, b: &Catalog) -> bool {
         && a.installation == b.installation
         && a.model == b.model
         && a.efforts == b.efforts
+        && a.others == b.others
         && a.controls == b.controls
         && a.autonomy_levels == b.autonomy_levels
 }
@@ -772,7 +1024,10 @@ mod tests {
                 "agent",
                 &lists("tiny", None),
                 None,
-                Report::Discovery { names_model: true },
+                Report::Discovery(&Offered {
+                    names_model: true,
+                    ..Offered::default()
+                }),
             )
         };
         discover();
@@ -801,7 +1056,10 @@ mod tests {
                 "agent",
                 &models("default", values),
                 None,
-                Report::Discovery { names_model },
+                Report::Discovery(&Offered {
+                    names_model,
+                    ..Offered::default()
+                }),
             );
         };
         let default = || {
@@ -1026,6 +1284,297 @@ mod tests {
         restarted.merge_saved(&older.to_string());
         let catalog = restarted.get("mock").expect("an older record still loads");
         assert!(catalog.controls.is_empty() && catalog.autonomy_levels.is_empty());
+    }
+
+    fn speeds(current: &str) -> ConfigOption {
+        select(
+            "speed",
+            ConfigCategory::Speed,
+            current,
+            &["standard", "fast"],
+        )
+    }
+
+    /// The model's lists with these beside it.
+    fn beside(model: &str, others: &[ConfigOption]) -> Vec<ConfigOption> {
+        let mut options = lists(model, None);
+        options.extend(others.iter().cloned());
+        options
+    }
+
+    fn value(value: &str) -> ConfigValue {
+        ConfigValue::Choice {
+            value: value.into(),
+        }
+    }
+
+    /// Where a chat starts on `option` of `model`, as far as it is known.
+    fn starts(book: &Catalogs, model: &str, option: &str) -> Option<ConfigValue> {
+        book.get("mock")?
+            .others(model)?
+            .iter()
+            .find(|entry| entry.id == option)
+            .map(ConfigOption::current)
+    }
+
+    /// Fast in one chat is that chat's: another one starts where the agent starts by itself.
+    #[test]
+    fn learns_each_models_speeds_and_what_a_chat_starts_with() {
+        let book = read();
+        let learn = |options: &[ConfigOption], own: bool| {
+            book.learn("mock", "mock", options, false, None);
+            book.learn_beside("mock", options, |_| own, None);
+        };
+        // The person had chosen Fast there, so what it starts with is the ordinary speed.
+        learn(&beside("smart", &[speeds("fast")]), false);
+        assert_eq!(starts(&book, "smart", "speed"), Some(value("standard")));
+        assert_eq!(starts(&book, "tiny", "speed"), None, "unknown");
+        assert!(book.get("mock").unwrap().others("tiny").is_none());
+        // A new session nobody chose anything for says where the agent has it.
+        learn(&beside("smart", &[speeds("fast")]), true);
+        assert_eq!(starts(&book, "smart", "speed"), Some(value("fast")));
+        learn(&beside("smart", &[speeds("standard")]), false);
+        assert_eq!(
+            starts(&book, "smart", "speed"),
+            Some(value("fast")),
+            "a chat that changed it says nothing of others"
+        );
+        // A model without speeds is known to have none.
+        learn(&beside("tiny", &[]), true);
+        let catalog = book.get("mock").unwrap();
+        assert_eq!(catalog.others("tiny"), Some(&[][..]));
+        assert!(catalog.speed("tiny").is_none() && catalog.speed("smart").is_some());
+        // An option of which nobody knows yet where it starts is not shown at a guess; one that
+        // can be left to the agent starts there.
+        let verbosity = |current| {
+            select(
+                "verbosity",
+                ConfigCategory::Other,
+                current,
+                &["low", "high"],
+            )
+        };
+        learn(&beside("fast", &[verbosity("low")]), false);
+        assert_eq!(starts(&book, "fast", "verbosity"), None);
+        learn(&beside("fast", &[verbosity("high")]), true);
+        assert_eq!(starts(&book, "fast", "verbosity"), Some(value("high")));
+        let left = select(
+            "summary",
+            ConfigCategory::Other,
+            "detailed",
+            &["default", "detailed"],
+        );
+        learn(&beside("fast", &[left]), false);
+        assert_eq!(starts(&book, "fast", "summary"), Some(value("default")));
+        // The mode and the native controls have their own places, one choice is no choice.
+        let catalog = book.get("mock").unwrap();
+        assert!(
+            catalog
+                .others
+                .values()
+                .flatten()
+                .all(|option| option.id != "mode")
+        );
+        learn(
+            &beside("fast", &[select("one", ConfigCategory::Other, "a", &["a"])]),
+            true,
+        );
+        assert_eq!(starts(&book, "fast", "one"), None);
+        // They are saved, and a record from before them still reads.
+        let saved = book.take_dirty().expect("saved");
+        let restarted = read();
+        restarted.merge_saved(&saved);
+        assert_eq!(restarted.get("mock"), book.get("mock"));
+        let mut older: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        older["catalogs"]["mock"]
+            .as_object_mut()
+            .unwrap()
+            .remove("others");
+        let restarted = read();
+        restarted.merge_saved(&older.to_string());
+        assert!(restarted.get("mock").unwrap().others("smart").is_none());
+    }
+
+    /// An agent with no choice that leaves the level to it (Pi, the ACP agents) starts on one of
+    /// them: New chat names it once a chat nobody chose a level for has shown it, and none before.
+    #[test]
+    fn learns_the_level_a_chat_starts_on() {
+        let book = read();
+        let level = |current: &str| {
+            select(
+                "effort",
+                ConfigCategory::Effort,
+                current,
+                &["low", "medium", "high"],
+            )
+        };
+        let learn = |model: &str, current: &str, own: bool| {
+            let options = beside(model, &[level(current)]);
+            book.learn("mock", "mock", &options, false, None);
+            book.learn_beside("mock", &options, |_| own, None);
+            let catalog = book.get("mock").unwrap();
+            catalog.effort(model).flatten().unwrap().current()
+        };
+        assert_eq!(
+            learn("smart", "high", false),
+            value(""),
+            "chosen by someone"
+        );
+        assert_eq!(learn("smart", "medium", true), value("medium"));
+        assert_eq!(learn("smart", "high", false), value("medium"));
+        assert_eq!(learn("tiny", "low", true), value("low"));
+        assert_eq!(learn("smart", "unlisted", true), value("medium"));
+        // A list with a choice of its own for that starts there.
+        let left = select(
+            "effort",
+            ConfigCategory::Effort,
+            "high",
+            &["default", "high"],
+        );
+        let options = beside("fast", &[left]);
+        book.learn("mock", "mock", &options, false, None);
+        let catalog = book.get("mock").unwrap();
+        assert_eq!(
+            catalog.effort("fast").flatten().unwrap().current(),
+            value("default")
+        );
+    }
+
+    /// Why Fast cannot be had is said to every chat; that it is paused in one, only there.
+    #[test]
+    fn a_pause_in_one_chat_is_not_told_to_the_next() {
+        let book = read();
+        let told = |current: &str, why: Option<&str>| {
+            let options = beside(
+                "smart",
+                &[ConfigOption {
+                    unavailable: why.map(str::to_owned),
+                    ..speeds(current)
+                }],
+            );
+            book.learn("mock", "mock", &options, false, None);
+            book.learn_beside("mock", &options, |_| false, None);
+            let catalog = book.get("mock").unwrap();
+            catalog.speed("smart").unwrap().unavailable.clone()
+        };
+        assert_eq!(told("standard", None), None);
+        assert_eq!(told("fast", Some("paused")), None);
+        assert_eq!(
+            told("standard", Some("no credits")),
+            Some("no credits".into())
+        );
+        assert_eq!(told("fast", Some("paused")), Some("no credits".into()));
+        assert_eq!(told("standard", None), None);
+    }
+
+    /// A chat knows its own model only. A query says it of all, and takes nothing back that a chat
+    /// that ran meanwhile knows better.
+    #[tokio::test(start_paused = true)]
+    async fn a_query_fills_in_the_models_no_chat_has_run() {
+        let book = read();
+        let effort = |levels: &[&str]| select("effort", ConfigCategory::Effort, "default", levels);
+        let offered = Offered {
+            options: lists("tiny", None),
+            by_model: BTreeMap::from([
+                ("fast".into(), vec![speeds("fast")]),
+                (
+                    "smart".into(),
+                    vec![effort(&["default", "high"]), speeds("standard")],
+                ),
+                ("tiny".into(), Vec::new()),
+                ("gone".into(), vec![speeds("fast")]),
+            ]),
+            controls: vec![select(
+                ghost_drivers::controls::WORKFLOW,
+                ConfigCategory::Other,
+                "",
+                &["execute", "plan"],
+            )],
+            names_model: true,
+            own_settings: false,
+        };
+        let discover = |offered: &Offered| {
+            book.record(
+                "mock",
+                "mock",
+                &offered.options,
+                None,
+                Report::Discovery(offered),
+            );
+        };
+        // A chat ran with a chosen model: the list and its levels are known, the rest is not.
+        let ran = {
+            let mut options = beside("smart", &[speeds("fast")]);
+            options.push(effort(&["default", "low"]));
+            options
+        };
+        book.learn("mock", "mock", &ran, false, None);
+        book.learn_beside("mock", &ran, |_| true, None);
+        assert!(!book.get("mock").unwrap().complete());
+        discover(&offered);
+        let catalog = book.get("mock").unwrap();
+        assert!(catalog.complete());
+        assert_eq!(catalog.default_model(), Some("tiny"), "nobody had said it");
+        assert_eq!(starts(&book, "smart", "speed"), Some(value("fast")));
+        let levels = catalog.effort("smart").flatten().unwrap();
+        assert!(levels.offers(&value("low")) && !levels.offers(&value("high")));
+        // The query ran without the person's settings, so its own word on where Fast stands counts
+        // for nothing.
+        assert_eq!(starts(&book, "fast", "speed"), Some(value("standard")));
+        assert!(catalog.others("gone").is_none());
+        assert!(catalog.control(ghost_drivers::controls::WORKFLOW).is_some());
+        // Later the query is the newest word: on the levels, not on where a chat starts.
+        tokio::time::advance(MODEL_FRESHNESS).await;
+        discover(&offered);
+        let catalog = book.get("mock").unwrap();
+        assert!(
+            catalog
+                .effort("smart")
+                .flatten()
+                .unwrap()
+                .offers(&value("high"))
+        );
+        assert_eq!(starts(&book, "smart", "speed"), Some(value("fast")));
+        // An agent that was asked with the person's settings names that too.
+        tokio::time::advance(MODEL_FRESHNESS).await;
+        discover(&Offered {
+            own_settings: true,
+            ..offered
+        });
+        assert_eq!(starts(&book, "smart", "speed"), Some(value("standard")));
+        assert_eq!(starts(&book, "fast", "speed"), Some(value("fast")));
+    }
+
+    #[test]
+    fn what_is_kept_beside_the_models_is_bounded() {
+        let long = "x".repeat(200);
+        let names: Vec<String> = (0..300).map(|index| format!("{index}{long}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let options: Vec<ConfigOption> = (0..40)
+            .map(|index| {
+                select(
+                    &format!("option{index}"),
+                    ConfigCategory::Other,
+                    names[0],
+                    &names,
+                )
+            })
+            .collect();
+        let book = read();
+        for model in ["fast", "smart", "tiny"] {
+            let options = beside(model, &options);
+            book.learn("mock", "mock", &options, true, None);
+            book.learn_beside("mock", &options, |_| true, None);
+        }
+        let catalog = book.get("mock").unwrap();
+        let kept = catalog.others("tiny").unwrap();
+        assert_eq!(kept.len(), MAX_OTHERS);
+        assert!(kept.iter().all(|option| matches!(
+            &option.kind,
+            ConfigKind::Select { choices, .. } if choices.len() == MAX_CHOICES
+        )));
+        assert!(catalog.others("fast").is_none(), "only the newest fits");
+        assert!(book.take_dirty().is_some(), "and the record is still saved");
     }
 
     /// A book whose saved record was read.

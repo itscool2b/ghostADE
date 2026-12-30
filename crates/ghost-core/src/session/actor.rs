@@ -23,7 +23,9 @@ mod controls;
 mod options;
 mod rewind;
 mod speed;
+mod start;
 mod steering;
+pub(super) use start::check_choices;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
 use futures::FutureExt;
@@ -337,6 +339,11 @@ pub(crate) enum ChatMsg {
         value: String,
         reply: oneshot::Sender<Result<(), SessionError>>,
     },
+    /// What was chosen for a chat before there was one, for its agent's first start.
+    BeginWith {
+        choices: ghost_protocol::start::StartChoices,
+        reply: oneshot::Sender<Result<(), SessionError>>,
+    },
     /// Before a blob read: a barrier to wait for when this chat's own `PutBlob` for the blob has not
     /// reached the store yet, `BlobMissing` when it waits on a paused store, `ChatNotFound` for a
     /// chat that does not exist.
@@ -383,7 +390,9 @@ impl ChatMsg {
             | ChatMsg::SetAutonomy { reply, .. } => {
                 drop(reply.send(Err(error)));
             }
-            ChatMsg::FirstStartChoice { reply, .. } => drop(reply.send(Err(error))),
+            ChatMsg::FirstStartChoice { reply, .. } | ChatMsg::BeginWith { reply, .. } => {
+                drop(reply.send(Err(error)));
+            }
             ChatMsg::Blob { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::QueuedText { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::EditQueued { reply, .. }
@@ -948,6 +957,9 @@ pub(crate) struct ChatActor {
     /// The current start chose no model and no turn has begun, so its lists show the model the
     /// agent starts on.
     default_shown: bool,
+    /// The agent has a new session and no turn has begun, so an option nobody chose stands where
+    /// the agent itself starts a new chat.
+    own_options: bool,
     /// The model the current start was told the chat shows (`SessionSetup::expected_model`). Its
     /// first lists may only repeat it.
     expected_model: Option<String>,
@@ -1108,6 +1120,7 @@ impl ChatActor {
             replay_check,
             terminal_session,
             chat_account,
+            start,
             marks,
         } = load;
         let chat_account = chat_account.unwrap_or_default();
@@ -1138,18 +1151,26 @@ impl ChatActor {
         }
         let spec = chat_connection(&shared.deps.detector, &chat, agent_session.as_ref());
         let defaults = lock(&shared.new_chat_defaults).clone();
-        let autonomy = agent_session
-            .as_ref()
-            .map_or(defaults.autonomy, |session| session.autonomy);
-        let initial_model = initial_model.or_else(|| defaults.model_for(&chat.agent_id));
-        let initial_effort = defaults
-            .effort_for(&chat.agent_id, initial_model.as_deref())
-            .map(|value| {
+        // What was chosen before the agent's first start stands in for the session it has not got.
+        let (autonomy, controls, desired) = match start.filter(|_| agent_session.is_none()) {
+            Some(start) => (start.autonomy, start.controls, start.options),
+            None => {
                 let catalog = spec.as_ref().and_then(|spec| shared.catalogs.get(spec.id));
-                (effort_option_id(catalog.as_ref()), value)
-            });
-        let controls = controls::preferences(agent_session.as_ref());
-        let desired = initial_options(agent_session.as_ref(), initial_model, initial_effort);
+                (
+                    agent_session
+                        .as_ref()
+                        .map_or(defaults.autonomy, |session| session.autonomy),
+                    controls::preferences(agent_session.as_ref()),
+                    initial_options(
+                        agent_session.as_ref(),
+                        &defaults,
+                        &chat.agent_id,
+                        initial_model,
+                        catalog.as_ref(),
+                    ),
+                )
+            }
+        };
         let store = Arc::clone(&shared.deps.store);
         let replay_check = replay_check.filter(|_| {
             !continuation
@@ -1214,6 +1235,7 @@ impl ChatActor {
             agent_updated: false,
             options_generation: 0,
             default_shown: false,
+            own_options: false,
             expected_model: None,
             model_change: None,
             speed_shown: None,
@@ -1856,6 +1878,9 @@ impl ChatActor {
                 value,
                 reply,
             } => drop(reply.send(self.first_start_choice(category, value))),
+            ChatMsg::BeginWith { choices, reply } => {
+                drop(reply.send(self.begin_with(choices)));
+            }
             ChatMsg::Blob { sha256, reply } => {
                 let barrier = self.blob_barrier(&sha256);
                 drop(reply.send(barrier));
@@ -2142,11 +2167,10 @@ impl ChatActor {
             self.terminal_session = load.terminal_session;
             self.replay_check = load.replay_check.filter(|_| !self.continuation.as_ref().is_some_and(|value| value.force_fresh || value.native_start.fork));
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
-            let defaults = lock(&self.shared.new_chat_defaults).clone();
+            // A faster speed is the person's choice for new chats, never for one that moves here.
+            let defaults = super::NewChatDefaults { speed: None, ..lock(&self.shared.new_chat_defaults).clone() };
             self.autonomy = self.agent_session.as_ref().map_or(defaults.autonomy, |session| session.autonomy);
-            let initial_model = load.initial_model.or_else(|| defaults.model_for(&self.chat.agent_id));
-            let initial_effort = defaults.effort_for(&self.chat.agent_id, initial_model.as_deref()).map(|value| (effort_option_id(self.catalog().as_ref()), value));
-            self.desired = initial_options(self.agent_session.as_ref(), initial_model, initial_effort);
+            self.desired = initial_options(self.agent_session.as_ref(), &defaults, &self.chat.agent_id, load.initial_model, self.catalog().as_ref());
             self.controls = controls::preferences(self.agent_session.as_ref());
             self.control_pending = None;
             self.autonomy_state = stopped_autonomy(self.autonomy, None);
@@ -3158,6 +3182,7 @@ impl ChatActor {
         });
         // From here on the agent may move to another model for reasons of its own.
         self.default_shown = false;
+        self.own_options = false;
         let tagged = Some(tag);
         self.normalizer.begin_turn();
         self.push_normalized(
@@ -5139,6 +5164,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             .map_or_else(|| "model".to_owned(), |catalog| catalog.model.id);
         // Without a chosen model, the lists before the first turn show the one the agent starts on.
         self.default_shown = !desired.contains_key(&model_id);
+        self.own_options = resume.is_none();
         self.expected_model = self.default_shown.then(|| self.waiting_model()).flatten();
         let deps = &self.shared.deps;
         let (commands, command_rx) = mpsc::unbounded_channel();
@@ -5743,6 +5769,9 @@ The person continues this conversation here, in your terminal. Reply only that y
     fn store_autonomy(&mut self, autonomy: Autonomy, state: AutonomyState) {
         self.autonomy = autonomy;
         self.controls.access = None;
+        if self.agent_session.is_none() {
+            self.keep_start();
+        }
         let controls_json = serde_json::to_string(&self.controls).ok();
         if let Some(session) = &mut self.agent_session {
             session.autonomy = autonomy;
@@ -6322,6 +6351,7 @@ The person continues this conversation here, in your terminal. Reply only that y
 
     fn persist_desired(&mut self) {
         let Some(session) = &mut self.agent_session else {
+            self.keep_start();
             return;
         };
         let json = serde_json::to_string(&self.desired).unwrap_or_else(|_| "{}".into());
@@ -8821,23 +8851,31 @@ fn uneditable() -> SessionError {
 }
 
 /// What a chat asks its agent for at start: its saved session's choices, or for a chat whose agent
-/// never started, the project's or Settings' model and Settings' thinking level (`(option, level)`).
+/// never started, the project's or Settings' model, and Settings' thinking level and speed.
 fn initial_options(
     session: Option<&AgentSessionRow>,
-    initial_model: Option<String>,
-    initial_effort: Option<(String, String)>,
+    defaults: &super::NewChatDefaults,
+    agent_id: &str,
+    project_model: Option<String>,
+    catalog: Option<&super::catalogs::Catalog>,
 ) -> BTreeMap<String, ConfigValue> {
-    let mut desired: BTreeMap<String, ConfigValue> = session
-        .and_then(|session| session.config_json.as_deref())
-        .and_then(|json| serde_json::from_str(json).ok())
-        .unwrap_or_default();
-    if session.is_none() {
-        if let Some(value) = initial_model {
-            desired.insert("model".into(), ConfigValue::Choice { value });
-        }
-        if let Some((id, value)) = initial_effort {
-            desired.insert(id, ConfigValue::Choice { value });
-        }
+    if let Some(session) = session {
+        return session
+            .config_json
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+    }
+    let mut desired = BTreeMap::new();
+    let model = project_model.or_else(|| defaults.model_for(agent_id));
+    if let Some(value) = defaults.effort_for(agent_id, model.as_deref()) {
+        desired.insert(effort_option_id(catalog), ConfigValue::Choice { value });
+    }
+    if let Some(speed) = defaults.speed_for(agent_id, model.as_deref()) {
+        desired.extend(start::saved_speed(catalog, model.as_deref(), &speed));
+    }
+    if let Some(value) = model {
+        desired.insert("model".into(), ConfigValue::Choice { value });
     }
     desired
 }

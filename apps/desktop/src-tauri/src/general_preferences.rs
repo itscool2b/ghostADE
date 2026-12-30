@@ -83,6 +83,7 @@ fn defaults(general: &GeneralPreferences) -> NewChatDefaults {
         agent: general.default_agent.clone(),
         model: general.default_model.clone(),
         effort: general.default_effort.clone(),
+        speed: general.default_speed.clone(),
     }
 }
 
@@ -102,6 +103,7 @@ mod tests {
             default_agent: Some("codex".into()),
             default_model: Some("gpt-5.5-codex".into()),
             default_effort: Some("high".into()),
+            default_speed: Some("priority".into()),
             default_autonomy: Autonomy::AutoEdit,
             ..GeneralPreferences::default()
         });
@@ -109,6 +111,7 @@ mod tests {
         assert_eq!(chosen.agent.as_deref(), Some("codex"));
         assert_eq!(chosen.model.as_deref(), Some("gpt-5.5-codex"));
         assert_eq!(chosen.effort.as_deref(), Some("high"));
+        assert_eq!(chosen.speed.as_deref(), Some("priority"));
     }
 
     #[tokio::test]

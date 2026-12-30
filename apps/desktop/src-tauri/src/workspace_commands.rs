@@ -216,8 +216,12 @@ pub async fn chat_create_preview(
 pub async fn chat_project_create(
     state: State<'_, AppState>,
     request: ProjectChatCreate,
+    start: Option<ghost_protocol::start::StartChoices>,
 ) -> Result<WorkspaceChat, AppError> {
-    Ok(state.sessions()?.chat_project_create(request).await?)
+    Ok(state
+        .sessions()?
+        .chat_project_create_with(request, start.unwrap_or_default())
+        .await?)
 }
 
 /// Only this desktop window can request maintenance. Keep the profile leased until the

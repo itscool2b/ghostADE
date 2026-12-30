@@ -10,7 +10,7 @@ use ghost_process::{
     LineSink, LogNote, MAX_LINE_BYTES, PIPE_EOF_GRACE, ProtocolLog, STDERR_TAIL_BYTES,
     ShutdownPlan, SpawnSpec, StdoutItem,
 };
-use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigValue};
+use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigOption, ConfigValue};
 use ghost_protocol::tasks::TaskKind;
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, CHOICE_CHARS, Capabilities, ErrorKind, GhostEvent,
@@ -29,6 +29,7 @@ use tokio::{sync::oneshot, time::Instant};
 
 #[path = "speed.rs"]
 mod speed;
+pub(crate) use speed::offered_speed;
 
 fn error(kind: ErrorKind, message: impl Into<String>) -> DriverError {
     DriverError {
@@ -269,6 +270,22 @@ fn autonomy(requested: Autonomy, native: &str) -> AutonomyState {
             "Claude is using a different permission mode from the requested setting.".into()
         }),
     }
+}
+/// Claude Code's permission modes as Ghost offers them: the access, and Plan apart from it.
+pub(crate) fn native_controls(access: &str, workflow: &str) -> [ConfigOption; 2] {
+    [
+        crate::controls::select(
+            crate::controls::ACCESS,
+            "Access",
+            access,
+            vec![
+                crate::controls::choice("default", "Ask for approval"),
+                crate::controls::choice("acceptEdits", "Allow edits"),
+                crate::controls::choice("bypassPermissions", "Full access"),
+            ],
+        ),
+        crate::controls::workflow(workflow),
+    ]
 }
 fn model_metadata<'a>(init: &'a Value, model: &str) -> Option<&'a Value> {
     let models = init["models"].as_array()?;
@@ -562,21 +579,12 @@ impl Session {
     fn options(&mut self) {
         let mut options = translate::options(&self.init, &self.model, self.effort.as_deref());
         options.extend(self.speed_option());
-        options.push(crate::controls::select(
-            crate::controls::ACCESS,
-            "Access",
-            &self.execution_mode,
-            vec![
-                crate::controls::choice("default", "Ask for approval"),
-                crate::controls::choice("acceptEdits", "Allow edits"),
-                crate::controls::choice("bypassPermissions", "Full access"),
-            ],
-        ));
-        options.push(crate::controls::workflow(if self.mode == "plan" {
+        let workflow = if self.mode == "plan" {
             "plan"
         } else {
             "execute"
-        }));
+        };
+        options.extend(native_controls(&self.execution_mode, workflow));
         self.outbox.push_back(DriverEvent::Options(options));
     }
     fn startup_mode(&self) -> Result<String, DriverError> {

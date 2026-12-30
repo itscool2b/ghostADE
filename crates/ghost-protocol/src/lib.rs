@@ -36,6 +36,7 @@ pub mod search;
 pub mod session;
 pub mod setup_actions;
 pub mod speed;
+pub mod start;
 pub mod tasks;
 pub mod workspace;
 pub mod workspace_removal;

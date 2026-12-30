@@ -60,6 +60,7 @@ async fn a_new_chat_starts_with_the_default_autonomy_and_its_agents_default_mode
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: None,
+        speed: None,
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
@@ -96,6 +97,7 @@ async fn another_agents_default_model_never_reaches_a_chat() {
         agent: Some("codex".into()),
         model: Some("gpt-5.5-codex".into()),
         effort: Some("high".into()),
+        speed: Some("priority".into()),
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;
@@ -111,6 +113,7 @@ fn a_default_model_follows_the_agent_whichever_connection_named_it() {
         agent: Some("codex-acp".into()),
         model: Some("gpt-6".into()),
         effort: Some("xhigh".into()),
+        speed: Some("priority".into()),
     };
     assert_eq!(defaults.model_for("codex").as_deref(), Some("gpt-6"));
     assert_eq!(defaults.model_for("codex-acp").as_deref(), Some("gpt-6"));
@@ -123,6 +126,12 @@ fn a_default_model_follows_the_agent_whichever_connection_named_it() {
     assert_eq!(defaults.effort_for("codex", Some("gpt-5")), None);
     assert_eq!(defaults.effort_for("codex", None), None);
     assert_eq!(defaults.effort_for("claude", Some("gpt-6")), None);
+    // And so was the speed, which costs more: only that agent on that model starts fast.
+    let speed = |agent, model| defaults.speed_for(agent, model);
+    assert_eq!(speed("codex", Some("gpt-6")).as_deref(), Some("priority"));
+    assert_eq!(speed("codex", Some("gpt-5")), None);
+    assert_eq!(speed("codex", None), None);
+    assert_eq!(speed("claude", Some("gpt-6")), None);
     let agent_default = NewChatDefaults {
         model: None,
         ..defaults
@@ -144,6 +153,7 @@ async fn a_new_chat_starts_on_the_default_thinking_level_with_the_default_model(
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: Some("high".into()),
+        speed: None,
     });
     let chat = rig.manager.create_chat("mock", &rig.folder).await.unwrap();
     status(&rig, &chat.id, SessionStatus::Ready).await;

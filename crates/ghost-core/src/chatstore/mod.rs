@@ -31,6 +31,7 @@
 pub(crate) mod agent_catalogs;
 pub(crate) mod background;
 pub(crate) mod blobs;
+mod chat_start;
 pub(crate) mod compact;
 pub(crate) mod composer;
 pub(crate) mod conversation;
@@ -77,6 +78,7 @@ use serde::Serialize;
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 
+pub use self::chat_start::ChatStartRecord;
 use crate::error::CoreError;
 use crate::owner::ProfileOwner;
 use crate::profile::Profile;
@@ -631,6 +633,19 @@ impl ChatStore {
         self.request(Request::Chats { reply }, answer).await?
     }
 
+    /// The model the project of `folder_id` gives a new chat of `agent_id`.
+    pub(crate) async fn folder_model(
+        &self,
+        folder_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let (folder, agent) = (folder_id.to_owned(), agent_id.to_owned());
+        self.beside("Couldn't read the project", move |conn| {
+            chat_start::folder_model(conn, &folder, &agent)
+        })
+        .await
+    }
+
     /// Per-chat recovery of turns left `running` (an actor that died), then everything an actor
     /// needs. Every queued row comes back held: none was queued by the actor that loads it.
     pub async fn load_chat(&self, chat_id: &str) -> Result<ChatLoad, StoreError> {
@@ -962,6 +977,12 @@ pub enum Op {
         chat_id: String,
         record: Option<ChatAccountRecord>,
     },
+    /// Keeps (or with `None`, forgets) what was chosen for a chat whose agent has no session yet.
+    /// The first session forgets it by itself.
+    SaveChatStart {
+        chat_id: String,
+        record: Option<ChatStartRecord>,
+    },
     UpdateAgentSession {
         id: String,
         patch: AgentSessionPatch,
@@ -1101,6 +1122,8 @@ pub struct ChatLoad {
     pub terminal_session: Option<TerminalSessionRecord>,
     /// The account this chat chose and the usage limit that stopped it: this device's own.
     pub chat_account: Option<ChatAccountRecord>,
+    /// What was chosen for a chat whose agent has no session yet: this device's own.
+    pub start: Option<ChatStartRecord>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
 }

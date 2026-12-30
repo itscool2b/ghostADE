@@ -8,6 +8,7 @@ use ghost_protocol::workspace::{
 
 use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
+use ghost_protocol::start::StartChoices;
 
 impl SessionManager {
     async fn portable_folder_identity(
@@ -454,6 +455,16 @@ impl SessionManager {
         self.create_project_chat(request, true).await
     }
 
+    /// [`chat_project_create`](Self::chat_project_create) with what was chosen for the chat before
+    /// there was one.
+    pub async fn chat_project_create_with(
+        &self,
+        request: ProjectChatCreate,
+        choices: StartChoices,
+    ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, Some(choices)).await
+    }
+
     /// [`chat_project_create`](Self::chat_project_create), starting the agent or not. A project's
     /// coordinator and workers are recorded as such before their agent starts, so the session
     /// that starts has their tools.
@@ -462,7 +473,20 @@ impl SessionManager {
         request: ProjectChatCreate,
         start: bool,
     ) -> Result<WorkspaceChat, SessionError> {
+        self.create_project_chat_begun(request, start.then(StartChoices::default))
+            .await
+    }
+
+    /// Saves the chat and, given what was chosen for it, starts its agent with that.
+    async fn create_project_chat_begun(
+        &self,
+        request: ProjectChatCreate,
+        start: Option<StartChoices>,
+    ) -> Result<WorkspaceChat, SessionError> {
         bounded(&request.agent_id, "Agent ID", 128)?;
+        if let Some(choices) = &start {
+            actor::check_choices(choices)?;
+        }
         if self.deps().detector.agent(&request.agent_id).is_none() {
             return Err(SessionError::UnknownAgent(request.agent_id));
         }
@@ -493,14 +517,8 @@ impl SessionManager {
                 agent_id: ghost_agents::agent_of(&request.agent_id).to_owned(),
             })
             .await?;
-        if start {
-            let _ = self
-                .ask(&chat_id, |reply| ChatMsg::Start {
-                    fresh: false,
-                    explicit: false,
-                    reply,
-                })
-                .await;
+        if let Some(choices) = start {
+            self.begin_chat(&chat_id, choices).await;
         }
         self.workspace_view(organization)
             .await

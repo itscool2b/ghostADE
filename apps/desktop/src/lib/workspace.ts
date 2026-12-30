@@ -6,6 +6,7 @@ import {
   type ProjectCreate,
   type ProjectInput,
   type RoleModel,
+  type StartChoices,
   type WorkspaceChat,
   type WorkspaceSnapshot,
 } from "../bindings";
@@ -40,7 +41,9 @@ export const workspaceApi = {
   /** What a picked folder already is: its projects (Rust compares canonical folders) and
    * whether it is a managed worktree. */
   folderMatches: (path: string) => settle(commands.workspaceFolderMatches(path)),
-  createChat: (request: ProjectChatCreate) => settle(commands.chatProjectCreate(request)),
+  /** `start` is what was chosen for the chat before it was made. */
+  createChat: (request: ProjectChatCreate, start: StartChoices | null = null) =>
+    settle(commands.chatProjectCreate(request, start)),
 };
 type Cleanup = "maintain" | "deleteArchived";
 export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup> &

@@ -198,9 +198,13 @@ pub(crate) fn load_chat(
     let initial_model = if agent_session.is_none() {
         // The project's model applies to its default agent's chats, however either id is stored.
         conn.query_row("SELECT p.default_model,p.default_agent,c.active_agent FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?1 AND p.deleted=0",[chat_id],|row| Ok((row.get::<_,Option<String>>(0)?,row.get::<_,Option<String>>(1)?,row.get::<_,Option<String>>(2)?))).optional()?.and_then(|(model,default,active)| {
-            let same = default.as_deref().is_none_or(|default| ghost_agents::agent_of(default) == ghost_agents::agent_of(active.as_deref().unwrap_or("")));
-            model.filter(|_| same)
+            super::chat_start::project_model(model, default.as_deref(), active.as_deref().unwrap_or(""))
         })
+    } else {
+        None
+    };
+    let start = if agent_session.is_none() {
+        super::chat_start::load(conn, device_id, chat_id, &chat.agent_id)?
     } else {
         None
     };
@@ -229,6 +233,7 @@ pub(crate) fn load_chat(
         marks: super::marks::read(conn, chat_id)?,
         terminal_session,
         chat_account,
+        start,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,
         initial_model,
         remote_history: remote_history(conn, chat_id)?,
@@ -467,7 +472,8 @@ pub(crate) fn insert_agent_session(
         row.controls_json,
     ])?;
     conn.execute("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.force_fresh',json('false'),'$.resume_source',NULL,'$.connection',NULL,'$.native_start',json('{}')) WHERE chat_id=?1", [&row.chat_id])?;
-    Ok(())
+    // The session keeps from here on what was chosen before it.
+    super::chat_start::save(conn, device_id, &row.chat_id, None)
 }
 
 /// Sets the patch's `Some` fields; `None` keeps a field.

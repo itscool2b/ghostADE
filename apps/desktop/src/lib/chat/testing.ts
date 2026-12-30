@@ -16,11 +16,13 @@ import type {
   GhostEvent,
   HistoryItem,
   HistoryPage,
+  NewChatLists,
   PromptAck,
   QueuedPrompt,
   SessionControlChange,
   SessionInfo,
   SessionLists,
+  StartChoices,
   StorageStatus,
   TaskStep,
   ToolCall,
@@ -747,11 +749,28 @@ export class FakeTransport implements Transport {
     return this.handlers.chatsList?.() ?? Promise.resolve([]);
   }
 
-  chatCreate(agentId: string, folder: string): Promise<ChatSummary> {
-    this.#record("chatCreate", [agentId, folder]);
+  chatCreate(
+    agentId: string,
+    folder: string,
+    start: StartChoices | null = null,
+  ): Promise<ChatSummary> {
+    this.#record("chatCreate", [agentId, folder, start]);
     return (
-      this.handlers.chatCreate?.(agentId, folder) ??
+      this.handlers.chatCreate?.(agentId, folder, start) ??
       Promise.resolve(chatSummary("new-chat", { agent_id: agentId, folder, status: "starting" }))
+    );
+  }
+
+  newChatLists(
+    agentId: string,
+    folderId: string | null,
+    choices: StartChoices,
+    wait: boolean,
+  ): Promise<NewChatLists> {
+    this.#record("newChatLists", [agentId, folderId, choices, wait]);
+    return (
+      this.handlers.newChatLists?.(agentId, folderId, choices, wait) ??
+      Promise.resolve({ lists: lists(1), known: false, can_ask: false })
     );
   }
 

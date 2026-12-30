@@ -96,6 +96,10 @@ pub struct GeneralPreferences {
     /// The thinking level new chats with `default_agent` start on, chosen for `default_model`.
     /// `None`: the model's own default.
     pub default_effort: Option<String>,
+    /// The speed new chats with `default_agent` start at, chosen for `default_model`: a value of
+    /// the agent's list, or `on` and `off` where it has a switch. `None`: the ordinary one. A
+    /// faster one costs more, so only the person puts it here (docs/speed.md).
+    pub default_speed: Option<String>,
     pub default_autonomy: Autonomy,
     /// Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled.
     pub automatic_checkpoints: bool,
@@ -178,6 +182,7 @@ impl Default for GeneralPreferences {
             default_agent: None,
             default_model: None,
             default_effort: None,
+            default_speed: None,
             default_autonomy: Autonomy::FullAuto,
             automatic_checkpoints: false,
             auto_archive_days: 10,
@@ -237,17 +242,21 @@ pub enum SetupAction {
     TourSeen {
         stops: Vec<String>,
     },
-    /// Changing the agent clears the default model and thinking level, which belong to the
+    /// Changing the agent clears the default model, thinking level and speed, which belong to the
     /// previous agent.
     DefaultAgent {
         agent_id: Option<String>,
     },
-    /// Changing the model clears the default thinking level, which was chosen for the old one.
+    /// Changing the model clears the default thinking level and speed, which were chosen for the
+    /// old one.
     DefaultModel {
         model: Option<String>,
     },
     DefaultEffort {
         effort: Option<String>,
+    },
+    DefaultSpeed {
+        speed: Option<String>,
     },
     DefaultAutonomy {
         value: Autonomy,
@@ -539,6 +548,7 @@ impl OnboardingStore {
                 if general.default_agent != agent_id {
                     general.default_model = None;
                     general.default_effort = None;
+                    general.default_speed = None;
                 }
                 general.default_agent = agent_id;
             }
@@ -554,6 +564,7 @@ impl OnboardingStore {
                 let general = &mut next.preferences.general;
                 if general.default_model != model {
                     general.default_effort = None;
+                    general.default_speed = None;
                 }
                 general.default_model = model;
             }
@@ -567,6 +578,17 @@ impl OnboardingStore {
                     }
                 }
                 next.preferences.general.default_effort = effort;
+            }
+            SetupAction::DefaultSpeed { speed } => {
+                if let Some(speed) = &speed {
+                    identifier(speed, 128, "The speed is invalid.")?;
+                    if next.preferences.general.default_agent.is_none() {
+                        return Err(SetupError::Invalid(
+                            "Choose a default agent before its speed.",
+                        ));
+                    }
+                }
+                next.preferences.general.default_speed = speed;
             }
             SetupAction::DefaultAutonomy { value } => {
                 next.preferences.general.default_autonomy = value;
@@ -1728,6 +1750,7 @@ mod tests {
                 default_agent: Some("codex".into()),
                 default_model: Some("gpt-5.5-codex".into()),
                 default_effort: None,
+                default_speed: None,
                 default_autonomy: Autonomy::Ask,
                 auto_archive_days: 10,
                 auto_delete_days: 0,
@@ -1865,6 +1888,71 @@ mod tests {
             .apply(6, SetupAction::DefaultEffort { effort: None })
             .unwrap();
         assert_eq!(cleared.preferences.general.default_effort, None);
+    }
+
+    /// Fast costs more, so a default of it holds for the model it was chosen for and for no other.
+    #[test]
+    fn a_default_speed_follows_its_agent_and_model() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file from before there were speeds has none.
+        std::fs::write(
+            dir.path().join("onboarding.json"),
+            br#"{"version":1,"boot_seen":true,"preferences":{"revision":0,"step":"project","motion":"full","completed":true,"first_project_id":null,"general":{"default_agent":"codex","default_effort":"high"}}}"#,
+        )
+        .unwrap();
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let general = store.preferences().general;
+        assert_eq!(general.default_effort.as_deref(), Some("high"));
+        assert_eq!(general.default_speed, None);
+        let speed = |speed: &str| SetupAction::DefaultSpeed {
+            speed: Some(speed.into()),
+        };
+        let agent = |id: Option<&str>| SetupAction::DefaultAgent {
+            agent_id: id.map(str::to_owned),
+        };
+        store.apply(0, agent(None)).unwrap();
+        assert!(matches!(
+            store.apply(1, speed("priority")),
+            Err(SetupError::Invalid(_))
+        ));
+        store.apply(1, agent(Some("codex"))).unwrap();
+        let set = store.apply(2, speed("priority")).unwrap();
+        assert_eq!(
+            set.preferences.general.default_speed.as_deref(),
+            Some("priority")
+        );
+        // The thinking level of the same model leaves it, and it is kept over a restart.
+        let effort = SetupAction::DefaultEffort {
+            effort: Some("low".into()),
+        };
+        store.apply(3, effort).unwrap();
+        drop(store);
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let kept = || store.preferences().general.default_speed;
+        assert_eq!(kept().as_deref(), Some("priority"));
+        store
+            .apply(
+                4,
+                SetupAction::DefaultModel {
+                    model: Some("other".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(kept(), None, "another model costs something else");
+        store.apply(5, speed("priority")).unwrap();
+        store.apply(6, agent(Some("claude"))).unwrap();
+        assert_eq!(kept(), None, "and another agent");
+        for bad in [String::new(), "x".repeat(129), "line\nbreak".into()] {
+            assert!(matches!(
+                store.apply(7, SetupAction::DefaultSpeed { speed: Some(bad) }),
+                Err(SetupError::Invalid(_))
+            ));
+        }
+        store.apply(7, speed("on")).unwrap();
+        store
+            .apply(8, SetupAction::DefaultSpeed { speed: None })
+            .unwrap();
+        assert_eq!(kept(), None);
     }
 
     fn model_none() -> SetupAction {

@@ -294,8 +294,12 @@ pub async fn worktree_chat_preview(
 pub async fn worktree_chat_apply(
     state: State<'_, AppState>,
     token: String,
+    start: Option<ghost_protocol::start::StartChoices>,
 ) -> Result<ghost_protocol::git::WorktreeChatResult, AppError> {
-    Ok(state.sessions()?.worktree_chat_apply(&token).await?)
+    Ok(state
+        .sessions()?
+        .worktree_chat_apply_with(&token, start.unwrap_or_default())
+        .await?)
 }
 
 #[tauri::command]

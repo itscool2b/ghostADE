@@ -79,6 +79,24 @@ impl ConfigOption {
         }
     }
 
+    /// Of a speed option: the value a saved default names, when this option has it. A switch's are
+    /// "on" and "off", a list's are its own values. `speedKey` in `speed.ts` writes them.
+    pub fn speed_named(&self, saved: &str) -> Option<ConfigValue> {
+        let value = match &self.kind {
+            ConfigKind::Toggle { .. } => ConfigValue::Toggle {
+                value: match saved {
+                    "on" => true,
+                    "off" => false,
+                    _ => return None,
+                },
+            },
+            ConfigKind::Select { .. } => ConfigValue::Choice {
+                value: saved.to_owned(),
+            },
+        };
+        self.offers(&value).then_some(value)
+    }
+
     /// Of a speed option: the value that stands for the maker's ordinary speed.
     pub fn standard_speed(&self) -> Option<ConfigValue> {
         match &self.kind {
@@ -227,6 +245,21 @@ mod tests {
             Some("Fast")
         );
         assert_eq!(listed.faster_speed(&choice("false")), None);
+    }
+
+    /// A saved default is a word, whatever shape the agent's option has by then.
+    #[test]
+    fn a_saved_name_finds_its_value_or_none() {
+        let two = list("a", &[("a", "A"), ("on", "On")]);
+        assert_eq!(two.speed_named("a"), Some(choice("a")));
+        assert_eq!(two.speed_named("on"), Some(choice("on")));
+        assert_eq!(two.speed_named("off"), None);
+        assert_eq!(two.speed_named(""), None);
+        let switch = option(ConfigKind::Toggle { current: false });
+        let toggle = |value| Some(ConfigValue::Toggle { value });
+        assert_eq!(switch.speed_named("on"), toggle(true));
+        assert_eq!(switch.speed_named("off"), toggle(false));
+        assert_eq!(switch.speed_named("fast"), None);
     }
 
     #[test]
