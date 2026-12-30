@@ -322,6 +322,11 @@ pub(crate) enum Request {
         include_archived: bool,
         reply: oneshot::Sender<Result<ghost_protocol::search::SearchResults, StoreError>>,
     },
+    /// Writes one older chat, or tidies up after a visit ([`super::import`]).
+    ChatImport {
+        command: super::import::Command,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
+    },
     /// Saves the line edits a pass counted off the writer ([`super::line_edits::save`]).
     SaveLineEdits {
         counted: Vec<super::line_edits::Counted>,
@@ -714,6 +719,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::GoesOn { command, .. }) => command.bytes(),
         Work::Request(Request::Issue { command, .. }) => command.bytes(),
         Work::Request(Request::Schedules { command, .. }) => command.bytes(),
+        Work::Request(Request::ChatImport { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -1012,6 +1018,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Conversation { .. }) => "conversation",
         Work::Request(Request::Chats { .. }) => "chats",
         Work::Request(Request::Search { .. }) => "search",
+        Work::Request(Request::ChatImport { .. }) => "chat_import",
         Work::Request(Request::SaveLineEdits { .. }) => "save_line_edits",
         Work::Request(Request::EnsureIndexes) => "ensure_indexes",
         Work::Request(Request::Merge { step, .. }) => step.name(),
@@ -1778,6 +1785,20 @@ impl Writer {
             } => {
                 let _ = reply
                     .send(self.read(|conn| super::search::execute(conn, &query, include_archived)));
+            }
+            Request::ChatImport { command, reply } => {
+                let device = self.device_id.clone();
+                let now = now_millis();
+                let result = if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::import::execute(conn, &device, now, &command))
+                };
+                if matches!(result, Ok(true)) {
+                    // Its turns wait to be merged, and then they are found.
+                    self.shared.merging.notify_one();
+                }
+                let _ = reply.send(result);
             }
             Request::SaveLineEdits { counted, reply } => {
                 let now = now_millis();

@@ -161,7 +161,7 @@ pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<
 }
 
 /// The folder's own name, for a new project; the whole path when it has none (a drive root).
-fn folder_name(folder: &Path) -> String {
+pub(crate) fn folder_name(folder: &Path) -> String {
     folder
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -193,7 +193,14 @@ pub(crate) fn load_chat(
         Some(max) => u32::try_from(max).map_or(u32::MAX, |max| max.saturating_add(1)),
         None => 1,
     };
+    let continuation = super::conversation::pending(conn, chat_id)?;
     let agent_session = latest_agent_session(conn, chat_id)?;
+    let brought = match &continuation {
+        None => super::import::to_go_on(conn, chat_id, agent_session.as_ref())?,
+        Some(_) => None,
+    };
+    // Until its agent goes on with it, a chat that was brought in has no session of its own.
+    let agent_session = agent_session.filter(|_| brought.is_none());
     let initial_model = if agent_session.is_none() {
         // The project's model applies to its default agent's chats, however either id is stored.
         conn.query_row("SELECT p.default_model,p.default_agent,c.active_agent FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?1 AND p.deleted=0",[chat_id],|row| Ok((row.get::<_,Option<String>>(0)?,row.get::<_,Option<String>>(1)?,row.get::<_,Option<String>>(2)?))).optional()?.and_then(|(model,default,active)| {
@@ -228,12 +235,13 @@ pub(crate) fn load_chat(
         marks: super::marks::read(conn, chat_id)?,
         goes_on: super::goes_on::read(conn, chat_id)?,
         until_green: super::until_green::read(conn, chat_id)?,
+        brought,
         terminal_session,
         chat_account,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,
         initial_model,
         remote_history: remote_history(conn, chat_id)?,
-        continuation: super::conversation::pending(conn, chat_id)?,
+        continuation,
         chat,
         next_seq,
         next_turn_ordinal,
@@ -536,8 +544,10 @@ pub(crate) fn begin_turn(
         turn.checkpoint_ref,
         turn.continuation_prefix,
     ])?;
-    conn.execute("UPDATE turns SET parent_turn_id=(SELECT p.id FROM turns p WHERE p.chat_id=?2 AND p.seq<?3 ORDER BY p.seq DESC LIMIT 1) WHERE id=?1", params![turn.id,turn.chat_id,turn.ordinal])?;
-    conn.execute("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.handoff','') WHERE chat_id=?1", [&turn.chat_id])?;
+    conn.prepare_cached("UPDATE turns SET parent_turn_id=(SELECT p.id FROM turns p WHERE p.chat_id=?2 AND p.seq<?3 ORDER BY p.seq DESC LIMIT 1) WHERE id=?1")?
+        .execute(params![turn.id, turn.chat_id, turn.ordinal])?;
+    conn.prepare_cached("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.handoff','') WHERE chat_id=?1")?
+        .execute([&turn.chat_id])?;
     append_events(conn, device_id, &turn.chat_id, rows)?;
     conn.prepare_cached("DELETE FROM queued_prompts WHERE id = ?1")?
         .execute(params![turn.prompt_id])?;

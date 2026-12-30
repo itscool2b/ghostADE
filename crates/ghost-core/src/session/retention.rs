@@ -73,7 +73,7 @@ impl SessionManager {
         }).await.map_err(|_| stopped())?
     }
 
-    async fn retain_chat(
+    pub(super) async fn retain_chat(
         &self,
         candidate: Candidate,
         policy: Option<Policy>,

@@ -1358,9 +1358,16 @@ impl Session {
         } = &kind
         {
             let notice = fresh_notice(reason);
-            self.push_notice(NoticeLevel::Info, notice);
+            self.push_fresh(notice);
         }
         self.send_open(kind);
+    }
+
+    /// Says that a new session was started in place of the one asked for.
+    fn push_fresh(&mut self, notice: String) {
+        if !self.setup.native_start.caller_tells {
+            self.push_notice(NoticeLevel::Info, notice);
+        }
     }
 
     fn send_open(&mut self, kind: OpenKind) {
@@ -1450,7 +1457,7 @@ impl Session {
             {
                 self.replay = None;
                 let reason = self.not_found_reason(&error).unwrap_or_default();
-                self.push_notice(NoticeLevel::Info, fresh_notice(&reason));
+                self.push_fresh(fresh_notice(&reason));
                 self.send_open(OpenKind::New {
                     fresh: Some(reason),
                 });

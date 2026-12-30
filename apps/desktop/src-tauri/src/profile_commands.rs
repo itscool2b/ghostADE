@@ -108,6 +108,7 @@ async fn run(app: tauri::AppHandle, profile_id: String) -> Result<AppInfo, AppEr
         crate::coordinator_commands::forward_changes(&app);
         crate::pulls_commands::forward_changes(&app);
         crate::schedule_commands::forward_changes(&app);
+        crate::chat_import::forward_changes(&app);
         crate::commands::forward_agent_changes(&app);
         if let Some(instructions) =
             app.try_state::<Arc<crate::instructions_commands::InstructionsService>>()

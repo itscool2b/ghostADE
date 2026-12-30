@@ -126,6 +126,11 @@ impl GitWorkspaces {
         })
     }
 
+    /// Where the worktrees Ghost makes stand.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     async fn git(&self) -> Result<git::Git> {
         crate::fsutil::ensure_private_dir(&self.root)?;
         let hooks = self.root.join("empty-hooks");

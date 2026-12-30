@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+mod brought_in;
 mod controls;
 mod limits;
 mod options;
@@ -607,6 +608,8 @@ struct TerminalImport {
     home: PathBuf,
     native_id: Option<String>,
     from: u64,
+    /// The file was packed then: what the terminal added is told by its times instead.
+    packed: bool,
     folder: PathBuf,
     opened_at: Millis,
     /// The agent's own command, for agents read through it (Hermes, OpenCode).
@@ -647,6 +650,8 @@ struct Prepared {
     account: Option<crate::agent_accounts::AccountLaunch>,
     /// What the start was given of its project's variables.
     project_env: super::project_env::AppliedEnv,
+    /// For a chat that was brought in.
+    brought: Option<brought_in::Found>,
 }
 
 /// Which connection a start uses: a saved session resumes through the connection that made it; a
@@ -947,6 +952,8 @@ pub(crate) struct ChatActor {
     winding_down: watch::Sender<usize>,
     agent_session: Option<AgentSessionRow>,
     continuation: Option<crate::chatstore::conversation::PendingContinuation>,
+    /// The chat came from its agent's own records, and the agent has not gone on with it yet.
+    brought: Option<brought_in::BroughtIn>,
     remote_history: bool,
     autonomy: Autonomy,
     autonomy_state: AutonomyState,
@@ -1132,6 +1139,7 @@ impl ChatActor {
             goes_on,
             until_green,
             marks,
+            brought,
         } = load;
         let chat_account = chat_account.unwrap_or_default();
         // The prompt a limit stopped still waits, whether or not its reset has passed since: the
@@ -1186,6 +1194,7 @@ impl ChatActor {
         ChatActor {
             remote_history,
             continuation,
+            brought: brought.map(brought_in::BroughtIn::new),
             batcher: FrameBatcher::new(chat_id.clone()).starting_at(next_seq),
             batched_bytes: 0,
             chat_id,
@@ -2218,6 +2227,7 @@ impl ChatActor {
             self.remote_history = load.remote_history;
             self.agent_session = load.agent_session;
             self.continuation = load.continuation;
+            self.brought = load.brought.map(brought_in::BroughtIn::new);
             self.terminal_session = load.terminal_session;
             self.replay_check = load.replay_check.filter(|_| !self.continuation.as_ref().is_some_and(|value| value.force_fresh || value.native_start.fork));
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
@@ -4024,6 +4034,10 @@ impl ChatActor {
                 .load(Ordering::Acquire)
                 .then(|| self.shared.game_bridge())
                 .flatten(),
+            self.brought
+                .as_ref()
+                .filter(|_| !fresh)
+                .map(brought_in::BroughtIn::session),
             progress,
             winding_down,
         ));
@@ -4211,7 +4225,7 @@ impl ChatActor {
     /// The prepared start, as the terminal's launch: the chat's session continues (a new session
     /// of an agent that takes an ID takes one now and is saved, so Chat continues it later), with
     /// the same account, Ghost's tools and project memory a driver would get.
-    fn spawn_terminal(&mut self, prepared: Prepared) {
+    fn spawn_terminal(&mut self, mut prepared: Prepared) {
         use ghost_drivers::terminal::{TerminalAgent, TerminalOptions, TerminalSession};
         let Some(reply) = self.terminal_request.take() else {
             return;
@@ -4257,12 +4271,7 @@ impl ChatActor {
         };
         // The connection's own arguments are its protocol's (after an npm shim's entry script,
         // which stays); an adapter's or another program's are not the interface's at all.
-        let protocol: &[&str] = match &spec.recipe {
-            Recipe::Binary { args, .. }
-            | Recipe::QualifiedBinary { args, .. }
-            | Recipe::NativeBinary { args, .. } => args,
-            Recipe::NpmAdapter { .. } | Recipe::Builtin => &[],
-        };
+        let protocol = super::import::homes::protocol(&spec);
         let replaced = program != prepared.launch.program;
         let mut base = prepared.launch.clone();
         base.args =
@@ -4273,7 +4282,9 @@ impl ChatActor {
         // wrote down, so the terminal starts a new session instead (nothing is lost: it had no
         // conversation). Where the agent's own record can be looked for, it decides; otherwise
         // the turns this chat ran on the session do.
-        let home = terminal_home(agent, &prepared.launch, &prepared.env);
+        let home = super::import::homes::terminal_home(agent, &prepared.launch, &prepared.env);
+        // Every agent's terminal takes up the session a chat was brought in from.
+        let brought = self.resume_brought(prepared.brought.take(), true);
         let ran_turns = |id: &str| {
             self.replay_check
                 .as_ref()
@@ -4281,7 +4292,9 @@ impl ChatActor {
         };
         // An agent that keeps its terminal's sessions apart from Chat's resumes the session its
         // terminal last used here, unless the agent's own record shows it gone.
-        let resume = if agent.shares_chat_sessions() {
+        let resume = if brought.is_some() {
+            brought.clone()
+        } else if agent.shares_chat_sessions() {
             self.agent_session
                 .as_ref()
                 .filter(|session| session.agent_id == spec.id)
@@ -4399,7 +4412,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             env: Some(&prepared.env.vars),
         };
         let made = ghost_drivers::terminal::build(agent, &base, &options);
-        if let TerminalSession::Named(native_id) = &session {
+        let own = match (&session, &brought) {
+            (TerminalSession::Named(id), _) => Some(id.clone()),
+            (_, Some(id)) => self.brought_to_terminal(agent, &spec, id),
+            _ => None,
+        };
+        if let Some(native_id) = own {
             let now = now_millis();
             let row = AgentSessionRow {
                 capabilities: None,
@@ -4423,10 +4441,12 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         // Agents read through their own commands run them with the chat's environment, without
         // what the terminal itself added (its shared servers would start for nothing).
-        let cli = super::terminal_import::Cli {
-            program: base.program.clone(),
-            env: cli_env(&prepared.launch, &prepared.env),
-        };
+        let cli = super::import::homes::cli(
+            base.program.clone(),
+            base.args.clone(),
+            &prepared.launch,
+            &prepared.env,
+        );
         self.terminal_import = Some(terminal_import_plan(home, &session, &self.chat.folder, cli));
         let generation = self.generation;
         self.terminal = Some(generation);
@@ -4798,7 +4818,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 .as_ref()
                 .is_some_and(|check| check.native_session_id == id && check.turns == 0)
             && uuid::Uuid::parse_str(id).is_ok()
-            && terminal_home(
+            && super::import::homes::terminal_home(
                 ghost_drivers::terminal::TerminalAgent::Claude,
                 &prepared.launch,
                 &prepared.env,
@@ -4807,7 +4827,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             .is_none()
     }
 
-    fn spawn_driver(&mut self, prepared: Prepared, fresh: bool) {
+    fn spawn_driver(&mut self, mut prepared: Prepared, fresh: bool) {
         self.mcp_pending = false;
         if !prepared.memory_mcp_available {
             self.push(GhostEvent::Notice{level:NoticeLevel::Info,message:"Project memory remains visible reference context. Optional memory tools were omitted because native MCP configuration needs review or uses Ghost's reserved server name.".into()},None);
@@ -4845,6 +4865,13 @@ The person continues this conversation here, in your terminal. Reply only that y
             Some(source)
         } else if fresh {
             None
+        } else if let Some(session) = self.resume_brought(
+            prepared.brought.take(),
+            ghost_drivers::terminal::TerminalAgent::of(spec.agent)
+                .is_none_or(ghost_drivers::terminal::TerminalAgent::shares_chat_sessions),
+        ) {
+            native_start.caller_tells = true;
+            Some(session)
         } else {
             self.agent_session
                 .as_ref()
@@ -6456,12 +6483,12 @@ The person continues this conversation here, in your terminal. Reply only that y
         let detail = match status {
             DriverStatus::Spawning | DriverStatus::Initializing => format!("Starting {name}"),
             DriverStatus::Opening => {
-                if self
-                    .agent_session
-                    .as_ref()
-                    .is_some_and(|session| session.native_session_id.is_some())
-                    && !self.starting_fresh
-                {
+                let earlier = self.brought.is_some()
+                    || self
+                        .agent_session
+                        .as_ref()
+                        .is_some_and(|session| session.native_session_id.is_some());
+                if earlier && !self.starting_fresh {
                     "Resuming the earlier session".to_owned()
                 } else {
                     format!("Starting {name}")
@@ -6619,6 +6646,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 None,
             );
         }
+        self.brought_ready(&info.resumed);
         self.compare_replay(&info);
         match info.native_session_id.as_ref() {
             Some(native_id)
@@ -7374,6 +7402,13 @@ The person continues this conversation here, in your terminal. Reply only that y
                 tag,
             );
             self.hold_queue(HoldCause::Error);
+        }
+        if self.without_brought(error.kind) {
+            self.release_if_idle();
+            self.set_status(SessionStatus::Stopped, None);
+            let fresh = self.pending_start.take().unwrap_or(false);
+            let _ = self.start(fresh, false);
+            return;
         }
         let mut message = self.redact(&error.message);
         // A failed start's detail is usually the agent's stderr tail (5.3.2).
@@ -8954,6 +8989,7 @@ async fn prepare(
     chosen_account: Option<crate::agent_accounts::ChatAccount>,
     project_env: Option<Arc<crate::project_env::ProjectEnv>>,
     games: Option<Arc<dyn crate::game_service::GameBridge>>,
+    brought: Option<String>,
     progress: mpsc::UnboundedSender<String>,
     mut winding_down: watch::Receiver<usize>,
 ) -> Result<Prepared, StartFailure> {
@@ -9107,6 +9143,10 @@ async fn prepare(
         }
         _ => Vec::new(),
     };
+    let brought = match brought {
+        Some(session) => Some(brought_in::look(&context, session, &spec, &launch, &env).await?),
+        None => None,
+    };
     let folder_context = super::workspace_folders::resolve(
         context,
         super::workspace_folders::supported(Some(&*spec), &agent_host),
@@ -9131,6 +9171,7 @@ async fn prepare(
         folder_key,
         account,
         project_env: applied_env,
+        brought,
     })
 }
 
@@ -9495,121 +9536,10 @@ mod question_validation_tests {
     }
 }
 
-/// Where an agent keeps its sessions: its config folder or home (an added account's
-/// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, else under the person's home).
-struct TerminalHome {
-    vendor: super::terminal_import::Vendor,
-    base: PathBuf,
-}
-
-impl TerminalHome {
-    /// The session's file, when the agent keeps one and has written it.
-    fn session_file(&self, id: &str) -> Option<PathBuf> {
-        use super::terminal_import::{
-            Vendor, antigravity_conversation, claude_session, codex_session, cursor_transcript,
-            grok_session, pi_session,
-        };
-        match self.vendor {
-            Vendor::Claude => claude_session(&self.base, id),
-            Vendor::Codex => codex_session(&self.base, id),
-            Vendor::Grok => grok_session(&self.base, id),
-            Vendor::Pi => pi_session(&self.base, id),
-            Vendor::Cursor => cursor_transcript(&self.base, id),
-            Vendor::Antigravity => antigravity_conversation(&self.base, id),
-            Vendor::Hermes | Vendor::OpenCode => None,
-        }
-    }
-
-    /// Whether the agent wrote the session down, where its record can be looked for here (its
-    /// session files); `None` where it cannot (a database, an undocumented store).
-    fn recorded(&self, id: &str) -> Option<bool> {
-        use super::terminal_import::Vendor;
-        match self.vendor {
-            Vendor::Hermes | Vendor::OpenCode => None,
-            _ => Some(self.session_file(id).is_some()),
-        }
-    }
-}
-
-fn terminal_home(
-    agent: ghost_drivers::terminal::TerminalAgent,
-    launch: &LaunchSpec,
-    env: &ResolvedEnv,
-) -> TerminalHome {
-    use super::terminal_import::Vendor;
-    use ghost_drivers::terminal::TerminalAgent;
-    let variable = |name: &str| -> Option<PathBuf> {
-        launch
-            .set_env
-            .iter()
-            .rev()
-            .find(|(key, _)| {
-                ghost_process::EnvKey::new(key.clone()) == ghost_process::EnvKey::from(name)
-            })
-            .map(|(_, value)| PathBuf::from(value))
-            .or_else(|| {
-                env.vars
-                    .get(&ghost_process::EnvKey::from(name))
-                    .map(PathBuf::from)
-            })
-            .filter(|path| path.is_absolute())
-    };
-    let home = variable(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .or_else(|| variable("HOME"))
-        .unwrap_or_default();
-    let (vendor, base) = match agent {
-        TerminalAgent::Claude => (
-            Vendor::Claude,
-            variable("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
-        ),
-        TerminalAgent::Codex => (
-            Vendor::Codex,
-            variable("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
-        ),
-        TerminalAgent::Grok => (
-            Vendor::Grok,
-            variable("GROK_HOME").unwrap_or_else(|| home.join(".grok")),
-        ),
-        TerminalAgent::Pi => (
-            Vendor::Pi,
-            variable("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi").join("agent")),
-        ),
-        TerminalAgent::OhMyPi => (Vendor::Pi, home.join(".omp").join("agent")),
-        TerminalAgent::Hermes => (Vendor::Hermes, home),
-        TerminalAgent::OpenCode => (Vendor::OpenCode, home),
-        TerminalAgent::Antigravity => (
-            Vendor::Antigravity,
-            home.join(".gemini").join("antigravity-cli"),
-        ),
-        TerminalAgent::Cursor => (Vendor::Cursor, home),
-    };
-    TerminalHome { vendor, base }
-}
-
-/// The environment an agent's own command runs with when its sessions are read through it: the
-/// chat's, and the connection's own variables (an added account's), as the agent's Chat start
-/// gets them.
-fn cli_env(
-    launch: &LaunchSpec,
-    env: &ResolvedEnv,
-) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
-    let mut vars: std::collections::BTreeMap<ghost_process::EnvKey, std::ffi::OsString> = env
-        .vars
-        .iter()
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect();
-    for (key, value) in &launch.set_env {
-        vars.insert(ghost_process::EnvKey::new(key.clone()), value.clone());
-    }
-    vars.into_iter()
-        .map(|(key, value)| (key.as_os_str().to_owned(), value))
-        .collect()
-}
-
 /// Where a terminal's conversation will be read from, and how much of its session file is
 /// already there.
 fn terminal_import_plan(
-    home: TerminalHome,
+    home: super::import::homes::TerminalHome,
     session: &ghost_drivers::terminal::TerminalSession,
     folder: &std::path::Path,
     cli: super::terminal_import::Cli,
@@ -9626,6 +9556,7 @@ fn terminal_import_plan(
         home: home.base,
         native_id,
         from: file.as_deref().map_or(0, length),
+        packed: file.as_deref().is_some_and(super::import::lines::packed),
         folder: folder.to_path_buf(),
         opened_at: now_millis(),
         cli,
@@ -9642,8 +9573,14 @@ fn read_terminal(plan: &TerminalImport) -> TerminalRead {
     };
     let id = plan.native_id.as_deref();
     let from_file = |file: Option<PathBuf>| {
-        file.map(|path| read_since(plan.vendor, &path, plan.from))
-            .unwrap_or_default()
+        file.map(|path| {
+            if plan.packed {
+                super::import::lines::since(plan.vendor, &path, plan.opened_at)
+            } else {
+                read_since(plan.vendor, &path, plan.from)
+            }
+        })
+        .unwrap_or_default()
     };
     let (imported, learned, unread) = match plan.vendor {
         Vendor::Claude => (

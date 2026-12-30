@@ -810,6 +810,37 @@ async fn open_resume_variants() {
     ));
 }
 
+/// Whoever says it themselves is told what became of the session, and the chat is not told twice.
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_tells_the_person_hears_of_a_new_session_alone() {
+    for init in [json!({"protocolVersion": 1}), init_result()] {
+        let mut setup = setup("generic");
+        setup.resume = Some("old-1".into());
+        setup.native_start.caller_tells = true;
+        let mut harness = Harness::start(setup).await;
+        let (id, _) = harness.request("initialize").await;
+        harness.reply(&id, init.clone());
+        if init == init_result() {
+            let (id, _) = harness.request("session/resume").await;
+            harness.reply_error(&id, -32002, "Session not found");
+        }
+        let (id, _) = harness.request("session/new").await;
+        harness.reply(&id, json!({"sessionId": "new-1"}));
+        let events = harness
+            .events_until(|event| matches!(event, DriverEvent::Ready(_)))
+            .await;
+        assert!(matches!(
+            ready_info(&events).resumed,
+            ResumeOutcome::Fresh { .. }
+        ));
+        assert!(
+            !transcript(&events)
+                .iter()
+                .any(|(_, event)| matches!(event, GhostEvent::Notice { .. }))
+        );
+    }
+}
+
 /// codex-acp answers the resume of a thread that has no rollout yet (Codex writes one at a
 /// thread's first turn, so every session never prompted) with -32603 "Internal error" and the
 /// reason in `data.details`, as the real-agent probe showed (spec 10.2 step 7). The codex-acp

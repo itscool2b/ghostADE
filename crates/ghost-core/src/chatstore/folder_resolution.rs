@@ -67,8 +67,13 @@ fn may_locate(
     if previous == Some(path) {
         return Ok(());
     }
+    // A chat that came from the agent's own records and was not gone on with did not work there yet.
     let native: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.folder_id=?1 AND s.device_id=?2)",
+        concat!(
+            "SELECT EXISTS(SELECT 1 FROM agent_sessions s JOIN chats c ON c.id=s.chat_id WHERE c.folder_id=?1 AND s.device_id=?2 AND NOT ",
+            super::import::untouched!(),
+            ")"
+        ),
         params![folder_id, device],
         |row| row.get(0),
     )?;

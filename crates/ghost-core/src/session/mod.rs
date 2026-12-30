@@ -36,6 +36,7 @@ mod folder_locks;
 mod folder_resolution;
 mod gitworkspaces;
 mod images;
+mod import;
 mod installer;
 mod instructions;
 mod launch_mcp;
@@ -406,6 +407,8 @@ pub(crate) struct Shared {
     ahead: std::sync::atomic::AtomicI64,
     /// Work that starts by itself at a time.
     schedules: schedules::Schedules,
+    /// Older chats coming in from the agents' own records.
+    pub(crate) chat_import: import::Import,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -618,6 +621,7 @@ impl SessionManager {
                     until_green: until_green::Engine::default(),
                     ahead: std::sync::atomic::AtomicI64::new(0),
                     schedules: schedules::Schedules::default(),
+                    chat_import: import::Import::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),
