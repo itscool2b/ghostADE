@@ -64,6 +64,7 @@ use crate::fsutil::{self, SQLITE_SIDECARS};
 use crate::profile::Profile;
 use crate::time::now_millis;
 
+pub use copies::Copies;
 use copies::{Rules, Safe};
 use lock::OpenLock;
 use recovery::Recovery;
@@ -321,6 +322,23 @@ impl Store {
     pub fn acknowledge_recovery(&self, quarantined: &str) -> Result<bool> {
         recovery::acknowledge(&self.path, &self.backups_dir, quarantined)
     }
+}
+
+/// The copies of the database at `db_path` in its backups folder, and how much of them is old.
+pub fn copies(db_path: &Path, backups_dir: &Path) -> Copies {
+    copies::count(backups_dir, &db_file_name(db_path), SCHEMA_VERSION)
+}
+
+/// Removes every copy of the database but the newest good one, and says what went. Works beside an
+/// open store. Fails only while a Ghost process is just opening the database, which may be making a
+/// copy: holding the lock keeps any other from starting to.
+pub fn remove_old_copies(db_path: &Path, backups_dir: &Path) -> Result<Copies> {
+    let _held = OpenLock::acquire(db_path, BUSY_TIMEOUT)?;
+    Ok(copies::remove_old(
+        backups_dir,
+        &db_file_name(db_path),
+        SCHEMA_VERSION,
+    ))
 }
 
 /// Runs `PRAGMA quick_check` on a separate read-only connection and records any damage it finds, so

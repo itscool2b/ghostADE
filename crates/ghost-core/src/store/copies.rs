@@ -20,10 +20,12 @@ use std::cmp::Reverse;
 use std::fmt::Write as _;
 use std::fs;
 use std::io;
+use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, ErrorCode, OpenFlags};
+use serde::Serialize;
 
 use super::{Ctx, Failure, db_file_name, is_damage, read_user_version, remove_with_sidecars, sql};
 use crate::disk::room;
@@ -296,6 +298,52 @@ fn held(error: &io::Error) -> bool {
             error.raw_os_error(),
             Some(ACCESS_DENIED | SHARING_VIOLATION)
         )
+}
+
+/// The copies of a database, or some of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, specta::Type)]
+pub struct Copies {
+    /// Whole copies of it.
+    pub count: u32,
+    /// What removing the old ones would take away, or took: every whole one but the newest, and
+    /// what is left of broken ones.
+    pub old: u32,
+    #[specta(type = specta_typescript::Number)]
+    pub old_bytes: u64,
+}
+
+impl AddAssign for Copies {
+    fn add_assign(&mut self, other: Copies) {
+        self.count = self.count.saturating_add(other.count);
+        self.old = self.old.saturating_add(other.old);
+        self.old_bytes = self.old_bytes.saturating_add(other.old_bytes);
+    }
+}
+
+/// The copies of the database there are.
+pub(super) fn count(folder: &Path, name: &str, supported: u32) -> Copies {
+    let earlier = list(folder, name, supported, now_millis());
+    let good = earlier.iter().filter(|copy| copy.worth == Worth::Good);
+    let old = surplus(&earlier, 1, false);
+    Copies {
+        count: u32::try_from(good.count()).unwrap_or(u32::MAX),
+        old: u32::try_from(old.len()).unwrap_or(u32::MAX),
+        old_bytes: old.iter().map(|copy| copy.bytes).sum(),
+    }
+}
+
+/// Removes every copy but the newest good one, by the rule that also holds before an update
+/// ([`surplus`]): without a good one, none goes. Says what went, and what is left in `count`.
+pub(super) fn remove_old(folder: &Path, name: &str, supported: u32) -> Copies {
+    let before = count(folder, name, supported);
+    let earlier = list(folder, name, supported, now_millis());
+    let old_bytes = remove(&surplus(&earlier, 1, false));
+    let left = count(folder, name, supported);
+    Copies {
+        count: left.count,
+        old: before.old.saturating_sub(left.old),
+        old_bytes,
+    }
 }
 
 /// What an earlier copy is worth.
