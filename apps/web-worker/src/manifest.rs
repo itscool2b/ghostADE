@@ -105,6 +105,7 @@ fn mime(path: &str) -> Option<&'static str> {
         "json" => "application/json",
         // What the remote page is as an app (`/remote.webmanifest`).
         "webmanifest" => "application/manifest+json",
+        "sh" if path == "/install.sh" => "text/plain; charset=utf-8",
         "txt" => "text/plain; charset=utf-8",
         // The skill assistants read (`/skill.md`).
         "md" => "text/markdown; charset=utf-8",
@@ -287,6 +288,13 @@ mod tests {
         let first = generate(dir.path()).unwrap();
         assert_eq!(first, generate(dir.path()).unwrap());
         assert!(!first.contains("_headers") && !first.contains("__spa-fallback"));
+        fs::write(dir.path().join("install.sh"), "#!/bin/sh").unwrap();
+        assert!(
+            generate(dir.path())
+                .unwrap()
+                .contains("path:\"/install.sh\", route:None, mime:\"text/plain; charset=utf-8\"")
+        );
+        assert!(mime("/other.sh").is_none());
         // The sitemap is served as XML.
         fs::write(dir.path().join("sitemap.xml"), "<urlset/>").unwrap();
         assert!(

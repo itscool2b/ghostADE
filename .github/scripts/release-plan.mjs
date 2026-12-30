@@ -30,6 +30,16 @@ export const ROLES = [
   { kind: "linux_x64_appimage", matches: (name) => name.endsWith(".AppImage"), signed: true },
   { kind: "linux_x64_deb", matches: (name) => name.endsWith(".deb"), signed: true },
   { kind: "linux_x64_rpm", matches: (name) => name.endsWith(".rpm"), signed: true },
+  {
+    kind: "linux_x64_server",
+    matches: (name) => /^ghost-serve_\d+\.\d+\.\d+_linux_x64\.tar\.gz$/u.test(name),
+    signed: true,
+  },
+  {
+    kind: "linux_arm64_server",
+    matches: (name) => /^ghost-serve_\d+\.\d+\.\d+_linux_arm64\.tar\.gz$/u.test(name),
+    signed: true,
+  },
 ];
 
 /** The release's artifacts from a directory listing; throws on anything missing or ambiguous. */
@@ -88,6 +98,9 @@ export function plan({
   // A package built as another version is another build's: every named file carries the version,
   // except the macOS updater archive, whose name is fixed.
   for (const { kind, file } of found) {
+    if (kind.endsWith("_server") && !file.startsWith("ghost-serve_" + built + "_")) {
+      throw new Error(file + " was not built as version " + built);
+    }
     if (kind !== "macos_universal_updater" && !file.includes(built)) {
       throw new Error(`${file} was not built as version ${built}`);
     }
