@@ -445,13 +445,13 @@ async function states(browser, label, look) {
   assert.equal((await said.textContent()).trim(), "", what("ready says nothing"));
 
   // On its way for longer than a moment, and one that could not be opened at all.
-  await t.set("takes", 1500);
+  await t.fixture("holdOpening");
   await t.say("studio", { state: "asleep", open: false });
   await page.getByTestId("computer-opening").getByText("Opening studio…").waitFor();
   await t.away();
+  await t.fixture("finishOpening");
   await t.laid("studio");
   await t.ready("studio");
-  await t.set("takes", 60);
   await t.set("refuses", "Ghost could not open a page. Restart Ghost, then try again.");
   await t.say("studio", { state: "asleep", open: false });
   await halted.getByRole("heading").waitFor();

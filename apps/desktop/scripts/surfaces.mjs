@@ -29,7 +29,8 @@ const then =
 const tab = (name) => (page) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 /** A row that opens, by the name it wears. */
-const open = (name) => (page) => page.getByRole("button", { name, expanded: false }).first().click();
+const open = (name) => (page) =>
+  page.getByRole("button", { name, expanded: false }).first().click();
 
 /** An agent of "More agents", its sheet open, and Add pressed in it where `then` waits for that. */
 const offered = (name, ...steps) =>
@@ -270,7 +271,13 @@ const plays =
 const link = (bot, ...steps) =>
   then(
     tab("Bots"),
-    (page) => page.context().grantPermissions(["clipboard-read", "clipboard-write"]),
+    async (page) => {
+      // WebKit handles the click's own clipboard access. Its context rejects
+      // Chromium's permission names on every subsequent page.
+      const context = page.context();
+      if (context.browser()?.browserType().name() === "chromium")
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    },
     (page) => page.getByTestId(`remote-link-${bot}`).click(),
     ...steps,
   );
