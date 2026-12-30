@@ -816,6 +816,21 @@ export const commands = {
 	 *  writer has finished, even if the invoking webview goes away.
 	 */
 	chatMaintenance: () => typedError<number, AppError>(__TAURI_INVOKE("chat_maintenance")),
+	chatImportStatus: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_status")),
+	/**  Looks for older chats in the agents' own folders. */
+	chatImportLook: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_look")),
+	/**  What was found, folder by folder. */
+	chatImportFound: () => typedError<ChatImportFound, AppError>(__TAURI_INVOKE("chat_import_found")),
+	/**  Some chats of one folder, from the `offset`th on. */
+	chatImportChats: (folder: string, offset: number) => typedError<ChatImportPage, AppError>(__TAURI_INVOKE("chat_import_chats", { folder, offset })),
+	/**  Asks an agent for its chats with its own command. */
+	chatImportAsk: (agent: string) => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_ask", { agent })),
+	/**  Brings the chosen chats in. It goes on when the page is left. */
+	chatImportBring: (picks: ChatImportPick[]) => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_bring", { picks })),
+	/**  Ends what goes on, or forgets what was found. */
+	chatImportStop: () => typedError<ChatImportStatus, AppError>(__TAURI_INVOKE("chat_import_stop")),
+	/**  Takes the last visit's chats away again, but for those somebody went on with. */
+	chatImportRemove: (visit: string) => typedError<ChatImportRemoved, AppError>(__TAURI_INVOKE("chat_import_remove", { visit })),
 	chatDelete: (chatId: string, updatedAt: number) => typedError<null, AppError>(__TAURI_INVOKE("chat_delete", { chatId, updatedAt })),
 	chatMove: (chatId: string, request: ChatMove) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_move", { chatId, request })),
 	chatCreatePreview: (folderId: string) => typedError<ChatCreatePreview, AppError>(__TAURI_INVOKE("chat_create_preview", { folderId })),
@@ -1836,6 +1851,161 @@ export type ChatImagePreview = {
  */
 export type ChatImageSource = { type: "stored"; sha256: string } | { type: "attachment"; id: string } | { type: "message"; context: ChatImageContext; index: number } | { type: "project"; path: string };
 
+export type ChatImportAnswer = "not_asked" | 
+/**  It answered; its chats are among the folders. */
+"asked" | 
+/**  It gave no answer that could be read. */
+"failed";
+
+/**  An agent that keeps its chats where only its own command can read them. */
+export type ChatImportAsk = {
+	/**  By agent id. */
+	agent: string,
+	answer: ChatImportAnswer,
+};
+
+export type ChatImportChat = {
+	/**  Names the chat in a pick: the agent and its session. */
+	key: string,
+	/**  By agent id. */
+	agent: string,
+	/**  The agent's own title, else the first words. */
+	title: string,
+	last_at: number,
+	/**  The worktree it ran in, by name, when that is not the folder itself. */
+	worktree: string | null,
+};
+
+/**
+ *  One folder agents were used in, with every chat that belongs to it (a repository's worktrees
+ *  belong to the repository).
+ */
+export type ChatImportFolder = {
+	/**  Names the folder in the other commands. The path as it is stored. */
+	key: string,
+	name: string,
+	path: string,
+	place: ChatImportPlace,
+	chats: number,
+	first_at: number,
+	last_at: number,
+	/**  The agents that worked in it, by agent id, the busiest first. */
+	agents: string[],
+	/**  The project in Ghost that has this folder already, by name. */
+	project: string | null,
+};
+
+/**  What was found, without the chats themselves ([`ChatImportPage`]). */
+export type ChatImportFound = {
+	/**  The folders with the newest chat first; the gone and the temporary ones come last. */
+	folders: ChatImportFolder[],
+	/**  Agents that only answer for their chats themselves: each is asked when the person says so. */
+	ask: ChatImportAsk[],
+	/**  Agents on this computer whose chats nobody but they can read, by agent id. */
+	closed: string[],
+	/**  Sessions left out because Ghost has them or started them itself. */
+	known: number,
+	/**  Session files that could not be read. */
+	unreadable: number,
+	/**  There were more sessions than one look goes through: the newest are here. */
+	more: boolean,
+};
+
+export type ChatImportLeft = {
+	reason: ChatImportReason,
+	chats: number,
+};
+
+/**  Some of a folder's chats, the newest first. */
+export type ChatImportPage = {
+	chats: ChatImportChat[],
+	/**  How many the folder has. */
+	total: number,
+};
+
+/**  What to bring in from one folder. */
+export type ChatImportPick = {
+	folder: string,
+	/**  Every chat but those in `chats`; otherwise only those in `chats`. */
+	all: boolean,
+	chats: string[],
+};
+
+export type ChatImportPlace = "here" | 
+/**  The folder is no longer on this computer. */
+"gone" | 
+/**  In a folder the system empties by itself. */
+"temporary";
+
+export type ChatImportReason = 
+/**  The agent's file was no longer there. */
+"gone" | 
+/**  The agent's file is damaged, or of a kind Ghost does not know. */
+"unreadable" | 
+/**  Nobody said anything in it. */
+"empty" | 
+/**  The agent's own command gave no answer. */
+"no_answer" | 
+/**  Ghost could not save it. */
+"not_saved";
+
+/**  What removing the last visit's chats did. */
+export type ChatImportRemoved = {
+	removed: number,
+	/**  Chats somebody went on with, or that are in use: they stay. */
+	kept: number,
+};
+
+/**  How bringing them in ended. */
+export type ChatImportResult = {
+	/**  Chats that are in Ghost now. */
+	brought: number,
+	/**  Those of them with something their file held that could not be read. */
+	partly: number,
+	/**  Chats that did not come, by reason. */
+	left: ChatImportLeft[],
+	/**  The person stopped it: chats that were not reached. */
+	stopped: number,
+};
+
+/**
+ *  Where it stands. Sent to the window whenever it changes, so it stays small: what was found is
+ *  asked for ([`ChatImportFound`]).
+ */
+export type ChatImportStatus = {
+	/**  Grows with every change: a late answer never replaces a newer one. */
+	revision: number,
+	step: ChatImportStep,
+	/**  The last chats that came in, while they can still be removed together. */
+	last: ChatImportVisit | null,
+};
+
+export type ChatImportStep = 
+/**  Nothing was looked at yet. Nothing is, before the person asks. */
+{ type: "idle" } | 
+/**  Going through the agents' folders. */
+{ type: "looking"; 
+/**  Sessions looked at so far. */
+files: number; 
+/**  Chats found among them. */
+chats: number; 
+/**  The agent whose own command is being asked, by agent id. */
+asking: string | null } | 
+/**  Looked through; [`ChatImportFound`] says what there is. */
+{ type: "ready"; chats: number } | { type: "bringing"; done: number; total: number; 
+/**  The person stopped it, and the chat in hand is still being finished. */
+stopping: boolean } | { type: "done"; result: ChatImportResult } | 
+/**  The last visit's chats are being taken away again. */
+{ type: "removing"; done: number; total: number };
+
+/**  One time chats were brought in. */
+export type ChatImportVisit = {
+	id: string,
+	at: number,
+	/**  Its chats that nobody went on with: what removing them takes away. */
+	chats: number,
+};
+
 /**
  *  What a chat is beyond its row. Each fact belongs to one part of Ghost, which keeps it in a table
  *  of its own; every list and the chat itself read them together, here.
@@ -1851,6 +2021,8 @@ export type ChatMarks = {
 	group?: string | null,
 	/**  The issue it was started from. */
 	issue?: IssueRef | null,
+	/**  Brought in from an agent's own records, and nobody went on with it yet. */
+	brought_in?: boolean,
 };
 
 export type ChatMove = {

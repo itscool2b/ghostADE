@@ -20,7 +20,7 @@ const STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// Stopping and listing other chats is for this window's current page only, never for a page
 /// that is closing or replaced (and never for remote access, which has no such command).
-fn current(webview: &Webview, state: &AppState) -> Result<(), AppError> {
+pub(crate) fn current(webview: &Webview, state: &AppState) -> Result<(), AppError> {
     if state.quit.is_quitting() || !state.pages.for_view(webview.label()).is_current() {
         return Err(AppError::new(
             AppErrorCode::SessionNotReady,

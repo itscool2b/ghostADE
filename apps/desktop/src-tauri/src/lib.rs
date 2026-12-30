@@ -30,6 +30,7 @@ pub mod browser;
 pub mod catalog_refresh;
 pub mod changes_commands;
 pub mod chat_export;
+pub mod chat_import;
 pub mod clone_commands;
 pub mod commands;
 pub mod composer_commands;
@@ -306,6 +307,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     appearance::refresh(app.handle());
     memory_commands::forward_changes(app.handle());
     coordinator_commands::forward_changes(app.handle());
+    chat_import::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());
     watchdog::start(app.handle().clone());
 
