@@ -147,7 +147,7 @@ impl Extensions {
     ) -> Result<ExtensionPreview, String> {
         self.0.open()?;
         let (package, origin) = match kind {
-            ExtensionSourceKind::Folder => self.0.from_folder(address).await?,
+            ExtensionSourceKind::Folder => self.0.read_folder(address).await?,
             ExtensionSourceKind::Github => {
                 let address = Address::read(address)?;
                 let git = self.0.git().await?;
@@ -164,7 +164,7 @@ impl Extensions {
         self.0.open()?;
         let origin = self.0.known(id).await?.origin;
         let (package, origin) = match &origin {
-            Origin::Folder { path } => self.0.from_folder(path).await?,
+            Origin::Folder { path } => self.0.read_folder(path).await?,
             Origin::Github {
                 repository,
                 folder,
@@ -452,7 +452,7 @@ impl Inner {
 
     // ---------- Looking ----------
 
-    async fn from_folder(&self, path: &str) -> Result<(Package, Origin), String> {
+    async fn read_folder(&self, path: &str) -> Result<(Package, Origin), String> {
         let folder = PathBuf::from(path.trim());
         if !folder.is_absolute() {
             return Err("Choose the folder that holds the extension.".into());
@@ -498,7 +498,7 @@ impl Inner {
     /// What is newer than `kept` where it came from, asked with as little as it takes.
     async fn newer(&self, kept: &Kept) -> Result<Option<ExtensionUpdate>, String> {
         let (package, origin) = match &kept.origin {
-            Origin::Folder { path } => self.from_folder(path).await?,
+            Origin::Folder { path } => self.read_folder(path).await?,
             Origin::Github {
                 repository,
                 folder,

@@ -704,11 +704,9 @@ fn version_like(text: &str) -> bool {
 /// One to three numbers with dots between them; missing ones are zero.
 fn numbers(text: &str) -> Option<[u32; 3]> {
     let mut read = [0; 3];
-    let mut count = 0;
-    for part in text.split('.') {
+    for (count, part) in text.split('.').enumerate() {
         let digits = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
         *read.get_mut(count)? = part.parse().ok().filter(|_| digits && part.len() <= 6)?;
-        count += 1;
     }
     Some(read)
 }

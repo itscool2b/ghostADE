@@ -446,7 +446,9 @@ fn read_back(
 }
 
 /// The version, every entry of the schema, and how many rows each table holds.
-fn contents(conn: &Connection) -> rusqlite::Result<(i64, Vec<(String, String, i64)>)> {
+type Contents = (i64, Vec<(String, String, i64)>);
+
+fn contents(conn: &Connection) -> rusqlite::Result<Contents> {
     let entries: Vec<(String, String, bool)> = conn
         .prepare(
             "SELECT name, coalesce(sql,''), type='table' AND rootpage>0 FROM sqlite_schema \

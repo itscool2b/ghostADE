@@ -799,7 +799,7 @@ fn hash(word: &str) -> bool {
 /// How long something took: `12ms`, `3.4s`, `1m`, `1m12s`.
 fn spent(word: &str) -> bool {
     word.starts_with(|c: char| c.is_ascii_digit())
-        && word.ends_with(|c: char| matches!(c, 's' | 'm' | 'h'))
+        && word.ends_with(['s', 'm', 'h'])
         && word
             .chars()
             .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'm' | 's' | 'h' | 'u' | 'n' | 'µ'))

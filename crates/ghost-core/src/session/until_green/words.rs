@@ -70,7 +70,7 @@ pub(super) fn flat(name: &str, most: usize) -> String {
 /// Words of somebody else, each line behind `> `, at most `bytes` of them.
 fn quoted(text: &str, bytes: usize) -> String {
     let mut out = String::new();
-    for line in text.split(|c| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')) {
+    for line in text.split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
         let line: String = line.chars().filter(|c| !unseen(*c)).collect();
         let line = cut(line.trim_end(), LINE);
         if out.len() + line.len() > bytes {
