@@ -466,6 +466,9 @@ impl Fence {
     /// chat this call made, which is held to what the link may approve whatever its level.
     fn may_act(stands: &Stands, action: &Action, made: bool) -> Result<(), BackendError> {
         match action {
+            Action::WriteMemory { markdown, .. } if markdown.trim().is_empty() => {
+                Err(refused("Only the person can clear project memory."))
+            }
             Action::Options { .. } if made => stands.may(Needs::Chats),
             Action::SetAccess { access, .. } => {
                 stands.may(if made { Needs::Chats } else { Needs::Full })?;

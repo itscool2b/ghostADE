@@ -88,6 +88,14 @@ async fn notes_obey_the_project_grant_and_pause() {
         .await;
     rig.refused(&link, "memory", json!({"project":"p2","note":"setup"}))
         .await;
+    rig.refused(&link, "memory", json!({"project":"p1","markdown":" "}))
+        .await;
+    rig.refused(
+        &link,
+        "write_memory",
+        json!({"project_id":"p1","markdown":""}),
+    )
+    .await;
     rig.done(&link, "memory", save.clone()).await;
     rig.done(&link, "memory", read).await;
     rig.service.pause_bots(Some(&link.id), true).expect("saved");
