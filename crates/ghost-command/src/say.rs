@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(read, answer);
         // What is left out of words and what is escaped are one rule.
         for letter in (0..=0x10ffff).filter_map(char::from_u32) {
-            let kept = clean(&letter.to_string()).chars().next() == Some(letter);
+            let kept = clean(&letter.to_string()).starts_with(letter);
             assert_eq!(kept, !acts(letter), "{letter:?}");
         }
         assert!(matches!(

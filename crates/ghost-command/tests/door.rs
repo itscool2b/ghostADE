@@ -6,6 +6,7 @@
 //!
 //! All tests share one copy of the program. A system looks a new program over before it starts it
 //! for the first time, and with a copy for each test that took up to a minute on a busy computer.
+#![allow(clippy::expect_used)]
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
