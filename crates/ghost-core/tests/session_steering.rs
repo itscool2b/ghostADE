@@ -148,6 +148,19 @@ mod helpers {
                 .await;
         }
 
+        /// The words that were sent into a turn, in the order the agent got them.
+        pub fn steered(&self) -> Vec<String> {
+            let sent = self.agent.commands().into_iter();
+            sent.filter_map(|command| match command {
+                LoggedCommand::Steer { parts, .. } => match parts.as_slice() {
+                    [PromptPart::Text { text }] => Some(text.clone()),
+                    other => panic!("one text part, got {other:?}"),
+                },
+                _ => None,
+            })
+            .collect()
+        }
+
         /// How many messages went into a turn, and how often the agent was interrupted.
         pub fn steers(&self) -> usize {
             self.count(|command| matches!(command, LoggedCommand::Steer { .. }))
@@ -503,19 +516,7 @@ async fn two_messages_in_a_row_stand_in_the_turn_that_read_them() {
     let turn = c.turn("first").await;
     let one = c.steer(&turn, "one", SteerResult::Waiting).await;
     let two = c.steer(&turn, "two", SteerResult::Waiting).await;
-    let words: Vec<String> = c
-        .agent
-        .commands()
-        .into_iter()
-        .filter_map(|command| match command {
-            LoggedCommand::Steer { parts, .. } => match parts.as_slice() {
-                [PromptPart::Text { text }] => Some(text.clone()),
-                other => panic!("one text part, got {other:?}"),
-            },
-            _ => None,
-        })
-        .collect();
-    assert_eq!(words, ["one", "two"]);
+    assert_eq!(c.steered(), ["one", "two"]);
     c.end(&turn, StopReason::EndTurn);
     let own = one.message_id.clone();
     c.fate(
@@ -536,6 +537,90 @@ async fn two_messages_in_a_row_stand_in_the_turn_that_read_them() {
         at([(&turn, "first"), (&own, "one"), (&own, "two")])
     );
     assert_eq!(c.queue().await, []);
+}
+
+/// Two at once, and an agent that takes its time: the second waits for the answer to the first, so
+/// each goes once, in the order they were sent.
+#[tokio::test(start_paused = true)]
+async fn a_message_waits_for_the_answer_to_the_one_before_it() {
+    let c = Chat::new().await;
+    c.turn("first").await;
+    let (one, two) = (c.send("one").await, c.send("two").await);
+    c.agent.hold_steer_replies();
+    let answer = async {
+        command(&c.agent, CommandMatch::Steer).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(c.steered(), ["one"], "the second waits");
+        c.agent.set_steer_reply(SteerResult::Waiting);
+    };
+    let (one, two, ()) = tokio::join!(
+        c.h.manager.send_now(&c.id, &one),
+        c.h.manager.send_now(&c.id, &two),
+        answer,
+    );
+    one.expect("the first");
+    two.expect("the second");
+    assert_eq!(c.steered(), ["one", "two"]);
+    assert_eq!(c.queue().await, []);
+}
+
+/// The turn ends before the agent has answered for the message. Nothing goes before it, and an
+/// agent that did not take it gets it next, once.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_comes_after_the_turn_is_waited_for() {
+    let c = Chat::new().await;
+    let turn = c.turn("first").await;
+    c.send("later").await;
+    let second = c.send("second").await;
+    c.agent.hold_steer_replies();
+    let answer = async {
+        command(&c.agent, CommandMatch::Steer).await;
+        c.end(&turn, StopReason::EndTurn);
+        c.rest();
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(prompts(&c.agent), ["first"], "nothing goes before it");
+        c.agent.set_steer_reply(SteerResult::Rejected {
+            message: "The turn is over.".into(),
+        });
+    };
+    let (sent, ()) = tokio::join!(c.h.manager.send_now(&c.id, &second), answer);
+    sent.expect("it goes next, as they asked");
+    let next = prompt_turn(&c.agent).await;
+    assert_eq!(prompts(&c.agent), ["first", "second"]);
+    c.end(&next, StopReason::EndTurn);
+    c.rest();
+    prompt_turn(&c.agent).await;
+    assert_eq!(prompts(&c.agent), ["first", "second", "later"]);
+    assert_eq!((c.steers(), c.interrupts()), (1, 0));
+}
+
+/// The same with a Stop: what the agent then refuses waits in the queue, held like the rest.
+#[tokio::test(start_paused = true)]
+async fn a_message_without_an_answer_yet_is_held_by_a_stop() {
+    let c = Chat::new().await;
+    let turn = c.turn("first").await;
+    c.send("later").await;
+    let second = c.send("second").await;
+    c.agent.hold_steer_replies();
+    let stop = async {
+        command(&c.agent, CommandMatch::Steer).await;
+        c.h.manager.interrupt(&c.id).await.expect("Stop");
+        command(&c.agent, CommandMatch::Interrupt).await;
+        c.agent.set_steer_reply(SteerResult::Rejected {
+            message: "The turn is being stopped.".into(),
+        });
+    };
+    let (sent, ()) = tokio::join!(c.h.manager.send_now(&c.id, &second), stop);
+    sent.expect("it waits in the queue");
+    c.end(&turn, StopReason::Cancelled);
+    c.rest();
+    c.h.status(&c.id, SessionStatus::Ready).await;
+    a_while().await;
+    assert_eq!(prompts(&c.agent), ["first"], "a Stop sends nothing");
+    assert_eq!(
+        c.queue().await,
+        waiting([("second", true), ("later", true)])
+    );
 }
 
 /// What the agent gives back unread goes next, in the order it was written, whichever came back
@@ -630,6 +715,31 @@ async fn a_turn_that_opens_under_a_stop_is_stopped_too() {
     a_while().await;
     assert_eq!(prompts(&c.agent), ["first"]);
     assert_eq!(c.queue().await, waiting([("later", true)]));
+}
+
+/// An agent may call the turn it stopped a failed one. That holds nothing more: what the person
+/// wrote after the Stop goes.
+#[tokio::test(start_paused = true)]
+async fn a_stopped_turn_that_fails_does_not_hold_what_was_written_after_the_stop() {
+    let c = Chat::new().await;
+    let turn = c.turn("first").await;
+    let ack = c.steer(&turn, "aside", SteerResult::Waiting).await;
+    c.end(&turn, StopReason::EndTurn);
+    c.h.manager.interrupt(&c.id).await.expect("Stop");
+    c.h.status(&c.id, SessionStatus::Cancelling).await;
+    let own = ack.message_id.clone();
+    c.fate(
+        &ack,
+        SteerFate::Opens {
+            turn_id: own.clone(),
+        },
+    );
+    c.shows(SteeringState::Rejected, true).await;
+    c.send("instead").await;
+    c.fail(&own, ErrorKind::AgentError);
+    c.rest();
+    prompt_turn(&c.agent).await;
+    assert_eq!(prompts(&c.agent), ["first", "instead"]);
 }
 
 /// The agent dies with a message: nobody can say whether it read it, so it is held, the first of
