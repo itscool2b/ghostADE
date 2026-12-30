@@ -98,8 +98,10 @@ enum Purpose {
     Limits,
     /// What an asker's lock is built from and proven with (`asker`).
     OwnServers,
+    Unplaced,
     Features,
     Servers,
+    Place,
 }
 struct Pending {
     purpose: Purpose,
@@ -256,6 +258,16 @@ impl Session {
             options::policies(self.setup.autonomy)
         }
     }
+    /// What the thread says of itself before a question may go to it. What it was asked to switch
+    /// off stays off, so that is proven once.
+    fn prove(&mut self, first: bool) {
+        if first {
+            self.prove_features(None);
+        }
+        self.prove_servers(None);
+        let params = super::asker::Proof::place_request(self.thread.as_deref());
+        self.request("thread/read", params, Purpose::Place);
+    }
     fn prove_features(&mut self, cursor: Option<&str>) {
         let params = super::asker::Proof::feature_request(self.thread.as_deref(), cursor);
         self.request("experimentalFeature/list", params, Purpose::Features);
@@ -400,6 +412,9 @@ impl Session {
         }
         if let Some(ConfigValue::Choice { value }) = self.setup.desired.get("model") {
             params["model"] = json!(value);
+        }
+        if self.asks_only() && self.setup.resume.is_none() {
+            params["environments"] = super::asker::nowhere();
         }
         let method = if let Some(thread) = &self.setup.resume {
             params["threadId"] = json!(thread);
@@ -623,7 +638,11 @@ impl Session {
                     return;
                 }
                 match pending.purpose {
-                    Purpose::OwnServers | Purpose::Features | Purpose::Servers => {
+                    Purpose::OwnServers
+                    | Purpose::Unplaced
+                    | Purpose::Features
+                    | Purpose::Servers
+                    | Purpose::Place => {
                         self.break_lock(&format!(
                             "it could not say what it may do ({})",
                             err.message.chars().take(512).collect::<String>()
@@ -724,6 +743,11 @@ impl Session {
                 }
                 Err(fault) => self.break_lock(&fault),
             },
+            Purpose::Unplaced => self.prove(true),
+            Purpose::Place => match self.proof.place(&value) {
+                Ok(()) => self.proven(),
+                Err(fault) => self.break_lock(&fault),
+            },
             Purpose::Features => match self.proof.features(&value) {
                 Ok(Some(cursor)) => self.prove_features(Some(&cursor)),
                 Ok(None) => self.proven(),
@@ -775,9 +799,13 @@ impl Session {
                         Some(ConfigValue::Choice { .. }) => None,
                         _ => open.reasoning_effort,
                     };
+                    if asks_only && self.setup.resume.is_some() {
+                        let params = super::asker::unplaced(self.thread.as_deref());
+                        self.request("thread/settings/update", params, Purpose::Unplaced);
+                        return;
+                    }
                     if asks_only {
-                        self.prove_features(None);
-                        self.prove_servers(None);
+                        self.prove(true);
                         return;
                     }
                     let (expected, _, sandbox) = options::policies(self.setup.autonomy);
@@ -1414,14 +1442,14 @@ impl Session {
             self.held.push_back(command);
             return;
         }
-        // Each question to an asker needs its servers named again before it goes.
+        // Each question to an asker needs its lock proven again before it goes.
         if self.asks_only()
             && !self.proof.holds()
             && matches!(command, DriverCommand::Prompt { .. })
         {
             self.proving = true;
             self.held.push_front(command);
-            self.prove_servers(None);
+            self.prove(false);
             return;
         }
         match command {
@@ -1713,6 +1741,9 @@ impl Session {
         }) {
             params["effort"] = json!(effort);
         }
+        if self.asks_only() {
+            params["environments"] = super::asker::nowhere();
+        }
         self.active = Some(ActiveTurn {
             proposal: None,
             aura_id: turn.turn_id.clone(),
@@ -1939,11 +1970,11 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
             "Native startup overrides are not supported by the Codex driver yet.",
         ));
     }
-    let reads = start.read_only && !start.no_tools;
-    if reads && !setup.mcp_servers.iter().any(crate::mcp::managed_files) {
-        return DriverExit::StartFailed(protocol_error(
-            "Ghost's reading tools are missing, so Codex could not read the project's files.",
-        ));
+    if start.read_only
+        && !start.no_tools
+        && let Err(missing) = crate::asker::reader("Codex", &setup)
+    {
+        return DriverExit::StartFailed(missing);
     }
     if !setup.add_dirs.is_empty() {
         return DriverExit::StartFailed(protocol_error(

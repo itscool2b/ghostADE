@@ -160,6 +160,29 @@ fn a_file_is_read_with_its_line_numbers_and_in_parts() {
     refused(&project.files, "read_file", json!({}));
 }
 
+/// An answer often names a file by the end of its path. That counts when only one file has it.
+#[test]
+fn a_file_is_found_by_the_end_of_its_path() {
+    let project = project();
+    let first = |path: &str| {
+        let text = said(&project.files, "read_file", json!({"path":path}));
+        text.lines().next().unwrap_or_default().to_owned()
+    };
+    for path in ["run.rs", "deep/run.rs", "src/deep/run.rs"] {
+        assert_eq!(first(path), "     1\tpub fn run() {}", "{path}");
+    }
+    // It names another place, or no file at all.
+    for path in ["./run.rs", "/run.rs", "src/run.rs", "n.rs", "deep"] {
+        refused(&project.files, "read_file", json!({"path":path}));
+    }
+    // Two have it now.
+    fs::write(project.root.join("web/run.rs"), "other").unwrap();
+    refused(&project.files, "read_file", json!({"path":"run.rs"}));
+    assert_eq!(first("web/run.rs"), "     1\tother");
+    // What tools put there is not looked through.
+    refused(&project.files, "read_file", json!({"path":"index.js"}));
+}
+
 #[test]
 fn a_long_file_ends_an_answer_and_says_where_to_read_on() {
     let project = project();
@@ -312,7 +335,8 @@ fn a_folder_lists_what_it_holds() {
     );
 }
 
-/// Everything outside of the folder is out of reach, however it is asked for.
+/// Everything outside of the folder is out of reach, however it is asked for. That another computer
+/// is not even asked is `place`'s own test.
 #[test]
 fn nothing_outside_the_folder_is_ever_read() {
     let project = project();
@@ -325,7 +349,19 @@ fn nothing_outside_the_folder_is_ever_read() {
         "~/.ssh/id_rsa".to_owned(),
         "C:\\Windows\\win.ini".to_owned(),
         "C:win.ini".to_owned(),
-        "\\\\server\\share\\file".to_owned(),
+        r"\\192.0.2.1\share\x".to_owned(),
+        "//192.0.2.1/share/x".to_owned(),
+        r"\\?\UNC\192.0.2.1\share\x".to_owned(),
+        r"\\.\UNC\192.0.2.1\share\x".to_owned(),
+        r"\??\UNC\192.0.2.1\share\x".to_owned(),
+        "file://192.0.2.1/share/x".to_owned(),
+        // Names that Windows reads as something other than a file of that name.
+        "NUL".to_owned(),
+        "src/CON".to_owned(),
+        "src/main.rs:hidden".to_owned(),
+        "src/main.rs::$DATA".to_owned(),
+        "src/main.rs.".to_owned(),
+        "@src/main.rs".to_owned(),
         "src/main.rs\0".to_owned(),
         // The folder's name begins like it.
         format!("{}-more/x", project.root.display()),
@@ -365,6 +401,44 @@ fn nothing_outside_the_folder_is_ever_read() {
     assert_eq!(found, "Nothing found.");
     let listed = said(&project.files, "list_files", json!({"glob":"*.md"}));
     assert_eq!(listed, "Nothing there.");
+}
+
+/// A glob only picks from what a walk found below the folder. One that means to climb out finds
+/// nothing there, and the agent is told why.
+#[test]
+fn a_glob_never_climbs_out_of_the_folder() {
+    let project = project();
+    for glob in [
+        "../**",
+        "src/../../beside/*.md",
+        "..",
+        "/etc/*",
+        "//192.0.2.1/share/*",
+        "./../beside/*",
+    ] {
+        for (tool, args) in [
+            ("list_files", json!({"glob":glob})),
+            ("list_files", json!({"glob":glob,"path":"src"})),
+            ("search_files", json!({"pattern":"away","glob":glob})),
+        ] {
+            assert_eq!(refused(&project.files, tool, args), CLIMBS, "{glob}");
+        }
+    }
+    // Two dots inside a name are a name.
+    fs::write(project.root.join("a..b.md"), "x").unwrap();
+    let listed = said(&project.files, "list_files", json!({"glob":"a..*"}));
+    assert_eq!(listed, "a..b.md");
+    // How Windows writes a full path is only a name elsewhere.
+    for glob in [
+        r"C:\Windows\*",
+        "C:*",
+        r"..\beside\*",
+        r"\\192.0.2.1\share\*",
+    ] {
+        let climbs = like(&json!({"glob":glob})).is_err();
+        assert_eq!(climbs, cfg!(windows), "{glob}");
+    }
+    assert!(like(&json!({"glob":r"src\**\*.rs"})).is_ok());
 }
 
 /// A link that stays in the folder is a way like any other.

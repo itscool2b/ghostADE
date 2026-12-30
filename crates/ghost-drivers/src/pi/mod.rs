@@ -1,8 +1,11 @@
 //! Native Pi 1.x RPC adapter.
+mod asker;
 pub(crate) mod metadata;
 mod session;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::asker::silence_is_a_no;
 pub mod translate;
 mod ui;
 pub mod wire;

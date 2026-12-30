@@ -4,15 +4,20 @@
 //! files that every account may delete, and reach servers on this computer. So an asker has no
 //! shell at all: whatever in Codex runs something, goes online, starts other agents or brings tools
 //! along is switched off for its thread ([`OFF`]), and so is every MCP server of the person's own.
-//! Files come from Ghost's reading server (`mcp::managed_files`). The sandbox and the refusal of
-//! every approval stay on behind that, and they stop `apply_patch`, the one writing tool Codex
-//! cannot be asked to leave out.
+//! Files come from Ghost's reading server (`mcp::managed_files`).
+//!
+//! One writing tool cannot be switched off. The sandbox stops what `apply_patch` would write, but
+//! before that the tool reads the file it means to change, wherever it lies: that tells whether a
+//! line stands in a file far outside the folder, and on Windows a name on a share makes this
+//! computer sign in there. So an asker's thread also has no environment, which is the place where
+//! Codex' own tools work ([`nowhere`]). Without one the tool is refused before it looks at anything.
+//! The sandbox and the refusal of every approval stay on behind that.
 //!
 //! That is what Codex is asked for. What counts is what it answers ([`Proof`]). Before the first
-//! question its thread must report the policies, the shell and everything beside it as off, and
-//! every other server as disabled. Before each later one it reports its servers again, because a
-//! Codex that reloads them takes in what the person has added since; it also says so when it
-//! happens ([`joined`]). What it leaves out counts as not locked.
+//! question its thread must report the policies, the shell and everything beside it as off, no
+//! environment, and every other server as disabled. Before each later one it reports its environment
+//! and its servers again, because a Codex that reloads them takes in what the person has added since;
+//! it also says so when it happens ([`joined`]). What it leaves out counts as not locked.
 //!
 //! An asker that only answers (`NativeStartOptions::no_tools`) has the same lock without Ghost's
 //! reading server, and must not name one.
@@ -94,6 +99,18 @@ pub(super) fn config(own: &[String], reader: Option<&Value>) -> Value {
     })
 }
 
+/// No environment, for its thread and for every turn. A turn that names the folder and leaves this
+/// out would get the folder's own again.
+pub(super) fn nowhere() -> Value {
+    json!([])
+}
+
+/// A copy has an environment until `thread/settings/update` takes it away. A Codex that does not know
+/// how reports it in the proof, and then there is no copy.
+pub(super) fn unplaced(thread: Option<&str>) -> Value {
+    json!({"threadId":thread,"environments":nowhere()})
+}
+
 /// The policies of its thread and of every turn: nothing is asked, nothing is written, and nothing
 /// goes online.
 pub(super) fn policies() -> (&'static str, &'static str, Value) {
@@ -169,6 +186,7 @@ pub(super) struct Proof {
     servers: Page,
     shell: bool,
     reader: bool,
+    nowhere: bool,
     /// It has no reading server and must name none.
     no_tools: bool,
 }
@@ -206,13 +224,35 @@ impl Proof {
 
     /// Whether a question may go to it.
     pub(super) fn holds(&self) -> bool {
-        self.features.done && self.shell && self.servers.done && (self.reader || self.no_tools)
+        self.features.done
+            && self.shell
+            && self.nowhere
+            && self.servers.done
+            && (self.reader || self.no_tools)
     }
 
-    /// The next question needs its servers named again. The features of a thread do not change.
+    /// The next question needs its environment and its servers named again. The features of a thread
+    /// do not change.
     pub(super) fn spend(&mut self) {
         self.servers = Page::default();
         self.reader = false;
+        self.nowhere = false;
+    }
+
+    pub(super) fn place_request(thread: Option<&str>) -> Value {
+        json!({"threadId":thread,"includeTurns":false})
+    }
+
+    /// Takes in the answer to `thread/read` about this thread.
+    pub(super) fn place(&mut self, answer: &Value) -> Result<(), String> {
+        match answer["thread"]["environments"].as_array() {
+            Some(none) if none.is_empty() => {
+                self.nowhere = true;
+                Ok(())
+            }
+            Some(_) => Err("its own tools still reach this computer's files".into()),
+            None => Err("it did not say whether its own tools reach this computer's files".into()),
+        }
     }
 
     pub(super) fn feature_request(thread: Option<&str>, cursor: Option<&str>) -> Value {
@@ -382,18 +422,66 @@ mod tests {
         ],"nextCursor":null})
     }
 
+    fn place() -> Value {
+        json!({"thread":{"id":"copy","environments":[]}})
+    }
+
     #[test]
-    fn the_proof_needs_both_answers_and_the_servers_again_for_each_question() {
+    fn the_proof_needs_every_answer_and_two_of_them_again_for_each_question() {
+        for missing in 0..3 {
+            let mut proof = Proof::default();
+            for (at, answered) in [
+                |proof: &mut Proof| proof.features(&features()).map(drop),
+                |proof: &mut Proof| proof.servers(&servers()).map(drop),
+                |proof: &mut Proof| proof.place(&place()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if at != missing {
+                    assert_eq!(answered(&mut proof), Ok(()));
+                }
+                assert!(!proof.holds(), "{missing} {at}");
+            }
+        }
         let mut proof = Proof::default();
-        assert!(!proof.holds());
         assert_eq!(proof.features(&features()), Ok(None));
-        assert!(!proof.holds());
+        for _ in 0..2 {
+            assert_eq!(proof.servers(&servers()), Ok(None));
+            assert_eq!(proof.place(&place()), Ok(()));
+            assert!(proof.holds());
+            proof.spend();
+            assert!(!proof.holds());
+        }
         assert_eq!(proof.servers(&servers()), Ok(None));
-        assert!(proof.holds());
+        assert!(!proof.holds());
         proof.spend();
+        assert_eq!(proof.place(&place()), Ok(()));
         assert!(!proof.holds());
-        assert_eq!(proof.servers(&servers()), Ok(None));
-        assert!(proof.holds());
+    }
+
+    #[test]
+    fn an_environment_or_none_mentioned_is_a_no() {
+        for (environments, says) in [
+            (
+                json!([{"environmentId":"local","cwd":"/work","runtimeWorkspaceRoots":["/work"]}]),
+                "still reach",
+            ),
+            (json!([null]), "still reach"),
+            // Codex' own word for not saying it.
+            (Value::Null, "did not say"),
+            (json!({}), "did not say"),
+            (json!("none"), "did not say"),
+        ] {
+            let mut proof = Proof::default();
+            let answer = json!({"thread":{"id":"copy","environments":environments}});
+            let fault = proof.place(&answer).unwrap_err();
+            assert!(fault.contains(says), "{answer}: {fault}");
+            assert!(!proof.nowhere);
+        }
+        for silent in [json!({}), json!({"thread":{"id":"copy"}}), Value::Null] {
+            assert!(Proof::default().place(&silent).is_err(), "{silent}");
+        }
     }
 
     #[test]

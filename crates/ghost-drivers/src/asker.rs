@@ -10,7 +10,9 @@
 
 use crate::driver::{DriverError, DriverExit, SessionSetup};
 use ghost_process::ShutdownPlan;
-use ghost_protocol::{Autonomy, DriverKind, ErrorKind};
+use ghost_protocol::mcp::McpTransport;
+use ghost_protocol::{Autonomy, DriverKind, ErrorKind, ToolKind};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Whether Ghost can hold this connection's agent to reading: only where its driver enforces a
@@ -19,8 +21,8 @@ use std::time::Duration;
 pub fn can_ask(kind: DriverKind) -> bool {
     match kind {
         // The demo agent only tells stories. An asker of it leaves the ones with tools out.
-        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock => true,
-        DriverKind::Acp | DriverKind::Headless | DriverKind::Pi => false,
+        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock | DriverKind::Pi => true,
+        DriverKind::Acp | DriverKind::Headless => false,
     }
 }
 
@@ -53,6 +55,56 @@ pub(crate) fn admit(kind: DriverKind, setup: &SessionSetup) -> Result<(), Driver
         )));
     }
     check(setup).map_err(DriverExit::StartFailed)
+}
+
+/// The program of Ghost's reading server, for an agent that reads with nothing else. Without it
+/// there is no asker.
+pub(crate) fn reader(agent: &str, setup: &SessionSetup) -> Result<Value, DriverError> {
+    let server = setup
+        .mcp_servers
+        .iter()
+        .find(|server| crate::mcp::managed_files(server));
+    match server.map(|server| &server.definition.transport) {
+        Some(McpTransport::Stdio { command, args }) => Ok(json!({"command":command,"args":args})),
+        _ => Err(error(&format!(
+            "Ghost's reading tools are missing, so {agent} could not read the project's files."
+        ))),
+    }
+}
+
+/// How a call of a tool of Ghost's reading server reads in the chat. `None` for any other tool.
+pub(crate) fn reading(tool: &str, input: Option<&Value>) -> Option<(ToolKind, String)> {
+    let said = |key: &str| {
+        let said = input?[key].as_str()?.trim();
+        (!said.is_empty()).then(|| said.chars().take(120).collect::<String>())
+    };
+    let name = |path: String| {
+        let end = path.trim_end_matches(['/', '\\']);
+        end.rsplit(['/', '\\']).next().unwrap_or(end).to_owned()
+    };
+    let (kind, words) = match tool {
+        "read_file" => (
+            ToolKind::Read,
+            said("path").map(|path| format!("Read {}", name(path))),
+        ),
+        "search_files" => (
+            ToolKind::Search,
+            said("pattern").map(|pattern| format!("Search for {pattern}")),
+        ),
+        "list_files" => (
+            ToolKind::Search,
+            said("glob")
+                .map(|glob| format!("Find {glob}"))
+                .or_else(|| said("path").map(|path| format!("List {}", name(path)))),
+        ),
+        _ => return None,
+    };
+    let plain = match tool {
+        "read_file" => "Read a file",
+        "search_files" => "Search the files",
+        _ => "List the folder",
+    };
+    Some((kind, words.unwrap_or_else(|| plain.into())))
 }
 
 /// What an asker is told when what its agent says of itself is not the lock.
@@ -147,6 +199,64 @@ mod tests {
             ..Default::default()
         };
         setup
+    }
+
+    #[test]
+    fn a_call_of_the_reader_says_what_it_looks_at() {
+        for (tool, input, kind, says) in [
+            (
+                "read_file",
+                json!({"path":"src/deep/main.rs"}),
+                ToolKind::Read,
+                "Read main.rs",
+            ),
+            (
+                "read_file",
+                json!({"path":r"C:\work\src\"}),
+                ToolKind::Read,
+                "Read src",
+            ),
+            ("read_file", json!({}), ToolKind::Read, "Read a file"),
+            (
+                "search_files",
+                json!({"pattern":"fn run","path":"src"}),
+                ToolKind::Search,
+                "Search for fn run",
+            ),
+            (
+                "search_files",
+                json!({"pattern":7}),
+                ToolKind::Search,
+                "Search the files",
+            ),
+            (
+                "list_files",
+                json!({"glob":"**/*.rs","path":"src"}),
+                ToolKind::Search,
+                "Find **/*.rs",
+            ),
+            (
+                "list_files",
+                json!({"path":"src/deep"}),
+                ToolKind::Search,
+                "List deep",
+            ),
+            (
+                "list_files",
+                json!({"path":" "}),
+                ToolKind::Search,
+                "List the folder",
+            ),
+        ] {
+            let read = reading(tool, Some(&input)).unwrap();
+            assert_eq!(read, (kind, says.to_owned()), "{tool} {input}");
+        }
+        assert_eq!(reading("read_file", None).unwrap().1, "Read a file");
+        let long = json!({"pattern":"x".repeat(5_000)});
+        assert!(reading("search_files", Some(&long)).unwrap().1.len() < 200);
+        for other in ["read", "bash", "write_file", ""] {
+            assert!(reading(other, Some(&json!({"path":"a"}))).is_none());
+        }
     }
 
     #[test]
@@ -289,6 +399,7 @@ mod tests {
                 match kind {
                     DriverKind::Claude => crate::claude::silence_is_a_no().await,
                     DriverKind::Codex => crate::codex::silence_is_a_no().await,
+                    DriverKind::Pi => crate::pi::silence_is_a_no().await,
                     DriverKind::Mock => crate::mock_driver::an_asker_only_talks().await,
                     kind => panic!("{kind:?} may answer, and nothing here proves its lock"),
                 }

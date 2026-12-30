@@ -41,7 +41,7 @@ async fn opening(h: &mut Harness) -> Value {
     let open = frame(h).await;
     let models = frame(h).await;
     assert_eq!(models["method"], "model/list");
-    h.send(json!({"id":models["id"],"result":{"data":[{"id":"m","model":"model-a","displayName":"Model A",
+    h.send(json!({"id":models["id"],"result":{"data":[{"id":"m","model":"model-a","displayName":"Model A","description":"A model","hidden":false,"isDefault":true,
         "defaultReasoningEffort":"medium","supportedReasoningEfforts":[
             {"reasoningEffort":"low","description":"Fast"},{"reasoningEffort":"medium","description":"Balanced"}]}],
         "nextCursor":null}}));
@@ -61,25 +61,88 @@ fn servers() -> Value {
         {"name":"own","runtimeStatus":"disabled","tools":{}}],"nextCursor":null})
 }
 
-/// The thread is open and is asked what it holds.
-async fn asked_to_prove(h: &mut Harness) -> (Value, Value) {
-    let open = opening(h).await;
-    h.send(json!({"id":open["id"],"result":thread()}));
-    let features = frame(h).await;
-    let servers = frame(h).await;
-    assert_eq!(features["method"], "experimentalFeature/list");
-    assert_eq!(features["params"]["threadId"], COPY);
+fn place() -> Value {
+    json!({"thread":{"id":COPY,"environments":[]}})
+}
+
+/// `answer` is a whole answer without its number: a result or an error.
+fn reply(h: &Harness, to: &Value, mut answer: Value) {
+    answer["id"] = to["id"].clone();
+    h.send(answer);
+}
+
+/// What the thread is asked about itself before a question may go to it.
+struct Asked {
+    features: Value,
+    servers: Value,
+    place: Value,
+}
+
+impl Asked {
+    fn hold(&self, h: &Harness) {
+        reply(h, &self.features, json!({"result":features()}));
+        reply(h, &self.servers, json!({"result":servers()}));
+        reply(h, &self.place, json!({"result":place()}));
+    }
+}
+
+/// The two that are asked again before each later question.
+async fn asked_again(h: &mut Harness) -> (Value, Value) {
+    let servers = h.wire().await;
+    let place = h.wire().await;
     assert_eq!(servers["method"], "mcpServerStatus/list");
     assert_eq!(servers["params"]["threadId"], COPY);
-    (features, servers)
+    assert_eq!(place["method"], "thread/read");
+    assert_eq!(
+        place["params"],
+        json!({"threadId":COPY,"includeTurns":false})
+    );
+    (servers, place)
+}
+
+async fn holds_again(h: &mut Harness) {
+    let (listed, placed) = asked_again(h).await;
+    assert!(h.end.from_client.try_recv().is_err());
+    reply(h, &listed, json!({"result":servers()}));
+    reply(h, &placed, json!({"result":place()}));
+}
+
+/// A copy is open and is told that it has no environment.
+async fn told_to_let_go(h: &mut Harness) -> Value {
+    let open = opening(h).await;
+    assert_eq!(open["method"], "thread/fork");
+    h.send(json!({"id":open["id"],"result":thread()}));
+    let told = frame(h).await;
+    assert_eq!(told["method"], "thread/settings/update");
+    assert_eq!(told["params"], json!({"threadId":COPY,"environments":[]}));
+    // Nothing is asked before that is done: the answer would be about the time before.
+    assert!(h.end.from_client.try_recv().is_err());
+    told
+}
+
+/// The thread is asked what it holds.
+async fn questions(h: &mut Harness) -> Asked {
+    let features = frame(h).await;
+    assert_eq!(features["method"], "experimentalFeature/list");
+    assert_eq!(features["params"]["threadId"], COPY);
+    let (servers, place) = asked_again(h).await;
+    Asked {
+        features,
+        servers,
+        place,
+    }
+}
+
+async fn asked_to_prove(h: &mut Harness) -> Asked {
+    let told = told_to_let_go(h).await;
+    reply(h, &told, json!({"result":{}}));
+    questions(h).await
 }
 
 /// The lock is proven and the asker says it is ready.
 async fn ready(h: &mut Harness) -> ReadyInfo {
-    let (asked, listed) = asked_to_prove(h).await;
-    h.send(json!({"id":asked["id"],"result":features()}));
-    assert!(h.end.from_client.try_recv().is_err());
-    h.send(json!({"id":listed["id"],"result":servers()}));
+    let asked = asked_to_prove(h).await;
+    asked.hold(h);
     let modes = frame(h).await;
     assert_eq!(modes["method"], "collaborationMode/list");
     h.send(json!({"id":modes["id"],"result":{"data":[{"mode":"plan","name":"Plan"},{"mode":"default","name":"Default"}]}}));
@@ -210,77 +273,102 @@ pub(crate) async fn silence_is_a_no() {
         let mut answer = thread();
         *answer.pointer_mut(path).unwrap() = value.clone();
         h.send(json!({"id":open["id"],"result":answer}));
-        never_opened(h, &format!("{path} {value}")).await;
+        let why = format!("{path} {value}");
+        let told = never_opened(h, &why).await;
+        assert!(told.contains("did not keep to reading"), "{why}: {told}");
     }
-    // What it says of its tools and servers: an error, nothing, too little, too much, no answer.
     let no = || json!({"error":{"code":-32600,"message":"unknown method"}});
     let nothing = || json!({"result":{}});
-    let wrong = [
-        (Some(no()), None),
-        (Some(nothing()), None),
-        (Some(json!({"result":{"data":[],"nextCursor":null}})), None),
-        (
-            Some(
-                json!({"result":{"data":[{"name":"shell_tool","enabled":true}],"nextCursor":null}}),
-            ),
-            None,
-        ),
-        (None, Some(no())),
-        (None, Some(nothing())),
-        (None, Some(json!({"result":{"data":[],"nextCursor":null}}))),
-        (
-            None,
-            Some(json!({"result":{"data":[
-                {"name":"ghost_files","runtimeStatus":"connected","tools":{"read_file":{}}},
-                {"name":"own","runtimeStatus":null,"tools":{}}],"nextCursor":null}})),
-        ),
-        // The other list is right and this one never comes.
-        (None, None),
-    ];
-    for (tools, listed) in wrong {
-        let why = format!("{tools:?} {listed:?}");
+    // A copy that cannot let go of the chat's environment, or never says whether it did.
+    for answer in [Some(no()), None] {
+        let why = format!("let go {answer:?}");
         let mut h = Harness::start_with(asker(true)).await;
         ask(&h, "t1");
-        let (asked, list) = asked_to_prove(&mut h).await;
-        let reply = |to: &Value, answer: Value| {
-            let mut answer = answer;
-            answer["id"] = to["id"].clone();
-            h.send(answer);
-        };
-        match (tools, listed) {
-            (None, None) => reply(&asked, json!({"result":features()})),
-            (tools, listed) => {
-                reply(
-                    &asked,
-                    tools.unwrap_or_else(|| json!({"result":features()})),
-                );
-                reply(&list, listed.unwrap_or_else(|| json!({"result":servers()})));
+        let told = told_to_let_go(&mut h).await;
+        if let Some(answer) = answer {
+            reply(&h, &told, answer);
+        }
+        never_opened(h, &why).await;
+    }
+    // What it says of its tools, its servers and its environment: an error, nothing, too little, too
+    // much, no answer. The two others are right.
+    let added = json!({"result":{"data":[
+        {"name":"ghost_files","runtimeStatus":"connected","tools":{"read_file":{}}},
+        {"name":"added","runtimeStatus":null,"tools":{"put":{}}}],"nextCursor":null}});
+    let placed =
+        |environments: Value| json!({"result":{"thread":{"id":COPY,"environments":environments}}});
+    let local =
+        || placed(json!([{"environmentId":"local","cwd":"/work","runtimeWorkspaceRoots":[]}]));
+    let empty = || json!({"result":{"data":[],"nextCursor":null}});
+    let shell = json!({"result":{"data":[{"name":"shell_tool","enabled":true}],"nextCursor":null}});
+    let about_servers = [
+        Some(no()),
+        Some(nothing()),
+        Some(empty()),
+        Some(added),
+        None,
+    ];
+    let about_place = [
+        Some(no()),
+        Some(nothing()),
+        Some(placed(Value::Null)),
+        Some(local()),
+        None,
+    ];
+    let first = [
+        Some(no()),
+        Some(nothing()),
+        Some(empty()),
+        Some(shell),
+        None,
+    ]
+    .into_iter()
+    .map(|wrong| (0, wrong))
+    .chain(about_servers.iter().cloned().map(|wrong| (1, wrong)))
+    .chain(about_place.iter().cloned().map(|wrong| (2, wrong)));
+    for (which, wrong) in first {
+        let why = format!("{which} {wrong:?}");
+        let mut h = Harness::start_with(asker(true)).await;
+        ask(&h, "t1");
+        let asked = asked_to_prove(&mut h).await;
+        for (at, (to, right)) in [
+            (&asked.features, features()),
+            (&asked.servers, servers()),
+            (&asked.place, place()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if at != which {
+                reply(&h, to, json!({"result":right}));
+            } else if let Some(wrong) = &wrong {
+                reply(&h, to, wrong.clone());
             }
         }
         never_opened(h, &why).await;
     }
     // Before a later question.
-    for wrong in [
-        Some(no()),
-        Some(nothing()),
-        Some(json!({"result":{"data":[
-            {"name":"ghost_files","runtimeStatus":"connected","tools":{"read_file":{}}},
-            {"name":"added","runtimeStatus":null,"tools":{"put":{}}}],"nextCursor":null}})),
-        None,
-    ] {
-        let why = format!("later {wrong:?}");
+    let later = about_servers
+        .into_iter()
+        .map(|wrong| (0, wrong))
+        .chain(about_place.into_iter().map(|wrong| (1, wrong)));
+    for (which, wrong) in later {
+        let why = format!("later {which} {wrong:?}");
         let mut h = Harness::start_with(asker(true)).await;
         ready(&mut h).await;
         ask(&h, "t1");
         let start = h.wire().await;
         answered(&mut h, &start, "t1").await;
         ask(&h, "t2");
-        let list = h.wire().await;
-        assert_eq!(list["method"], "mcpServerStatus/list", "{why}");
-        let silent = wrong.is_none();
-        if let Some(mut wrong) = wrong {
-            wrong["id"] = list["id"].clone();
-            h.send(wrong);
+        let (listed, read) = asked_again(&mut h).await;
+        let (wrong_one, right_one, right) = if which == 0 {
+            (&listed, &read, place())
+        } else {
+            (&read, &listed, servers())
+        };
+        reply(&h, right_one, json!({"result":right}));
+        if let Some(wrong) = wrong {
+            reply(&h, wrong_one, wrong);
             stopped(h, &why).await;
         } else {
             // Codex never answers: the question is not sent, and the session ends.
@@ -290,7 +378,10 @@ pub(crate) async fn silence_is_a_no() {
             while let Ok(line) = h.end.from_client.try_recv() {
                 assert!(!line.contains("turn/start"), "{why}: {line}");
             }
-            assert!(silent && matches!(h.run.await.unwrap(), DriverExit::Crashed { .. }));
+            assert!(
+                matches!(h.run.await.unwrap(), DriverExit::Crashed { .. }),
+                "{why}"
+            );
         }
     }
 }
@@ -342,20 +433,25 @@ async fn an_asker_is_a_locked_copy_and_every_question_says_so_again() {
         if fork {
             wanted["threadId"] = json!(SOURCE);
             wanted["excludeTurns"] = json!(true);
+        } else {
+            wanted["environments"] = json!([]);
         }
         assert_eq!(params, wanted);
         h.send(json!({"id":open["id"],"result":thread()}));
-        let asked = frame(&mut h).await;
-        let listed = frame(&mut h).await;
-        h.send(json!({"id":listed["id"],"result":servers()}));
-        h.send(json!({"id":asked["id"],"result":features()}));
+        if fork {
+            // Codex' copy takes no environment in its opening.
+            let told = frame(&mut h).await;
+            assert_eq!(told["method"], "thread/settings/update");
+            reply(&h, &told, json!({"result":{}}));
+        }
+        questions(&mut h).await.hold(&h);
         // The question was there from the beginning. It goes only now.
         let start = h.wire().await;
         assert_eq!(start["method"], "turn/start");
         assert_eq!(
             start["params"],
             json!({"threadId":COPY,"input":[{"type":"text","text":"Why?"}],"model":"model-a","cwd":"/work",
-                "approvalPolicy":"never","approvalsReviewer":"user",
+                "approvalPolicy":"never","approvalsReviewer":"user","environments":[],
                 "sandboxPolicy":{"type":"readOnly","networkAccess":false},"clientUserMessageId":"t1","effort":"low",
                 "collaborationMode":{"mode":"default","settings":{"model":"model-a","reasoning_effort":"low",
                     "developer_instructions":null}}})
@@ -372,13 +468,11 @@ async fn an_asker_is_a_locked_copy_and_every_question_says_so_again() {
         assert!(can.set_model && can.set_effort && can.interrupt);
         answered(&mut h, &start, "t1").await;
 
-        // The next question waits until its servers are named again.
+        // The next question waits until its environment and its servers are named again.
         ask(&h, "t2");
-        let list = h.wire().await;
-        assert_eq!(list["method"], "mcpServerStatus/list");
-        assert!(h.end.from_client.try_recv().is_err());
-        h.send(json!({"id":list["id"],"result":servers()}));
+        holds_again(&mut h).await;
         let start = h.wire().await;
+        assert_eq!(start["params"]["environments"], json!([]));
         assert_eq!(start["params"]["approvalPolicy"], "never");
         assert_eq!(
             start["params"]["sandboxPolicy"],
@@ -453,7 +547,7 @@ async fn a_stop_while_the_lock_is_proven_leaves_the_question_unsent() {
     let start = h.wire().await;
     answered(&mut h, &start, "t1").await;
     ask(&h, "t2");
-    let list = h.wire().await;
+    let (listed, read) = asked_again(&mut h).await;
     h.tx.send(DriverCommand::Interrupt).unwrap();
     loop {
         if let DriverEvent::TurnEnded {
@@ -469,7 +563,8 @@ async fn a_stop_while_the_lock_is_proven_leaves_the_question_unsent() {
             break;
         }
     }
-    h.send(json!({"id":list["id"],"result":servers()}));
+    reply(&h, &listed, json!({"result":servers()}));
+    reply(&h, &read, json!({"result":place()}));
     // The proof that came late serves the next question, and only that one.
     ask(&h, "t3");
     let start = h.wire().await;
@@ -614,7 +709,15 @@ async fn nothing_can_loosen_a_running_asker() {
 
 #[tokio::test(start_paused = true)]
 async fn a_copy_that_cannot_be_made_ends_the_start_and_asks_nobody() {
-    let mut h = Harness::start_with(asker(true)).await;
+    // An ordinary chat would offer Codex' own model in place of this one.
+    let mut settings = asker(true);
+    settings.desired.insert(
+        "model".into(),
+        ConfigValue::Choice {
+            value: "retired".into(),
+        },
+    );
+    let mut h = Harness::start_with(settings).await;
     ask(&h, "t1");
     let open = opening(&mut h).await;
     h.send(json!({"id":open["id"],"error":{"code":-32600,"message":"no rollout found"}}));
