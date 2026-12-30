@@ -197,6 +197,10 @@ void appearanceReady.then((setUp) => {
         void import("./dev/dashboardPreview").then(({ mountDashboardPreview }) =>
           mountDashboardPreview(container),
         );
+      else if (mode === "automations")
+        void import("./dev/automationsPreview").then(({ mountAutomationsPreview }) =>
+          mountAutomationsPreview(container),
+        );
       else if (mode === "project" || mode === "project-settings")
         void import("./dev/projectPreview").then(({ mountProjectPreview }) =>
           mountProjectPreview(container),

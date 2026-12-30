@@ -1,0 +1,98 @@
+/*
+ * Automations (docs/design/visual-language.md, Desktop composition): over the window in the shared
+ * frame (overlay-panel.css), two sections of cards and rows, and the dialogs that make and change a
+ * schedule. It is built from Settings' rows, fields and choices; what is here is only what a
+ * schedule has that nothing else does.
+ */
+
+/* ------------------------------------------------------------------------------- the rows */
+
+/* What asks for a look stands under the row's line, a step apart, its dot on the first line. */
+.automation-remark {
+  margin-top: var(--g-space-2);
+}
+
+.automation-remark > .g-state[data-tone="red"] {
+  color: var(--g-red);
+}
+
+/* How the last run went, in the row's small size. */
+.automation-last {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+/* Where it opens no chat its words stand where the button's would. */
+.automation-last:where(:not(.g-button)) {
+  padding: 0 calc(var(--g-space-12) - 1px);
+}
+
+/* The sign of work is taller than a dot: it stands in the middle of its words. */
+.automation-working {
+  align-items: center;
+}
+
+/* The word beside remote access' switch, at the size of the section's note. */
+.automations-remote {
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+/* ------------------------------------------------------------------------------- the form */
+
+/* Two short fields to a line. */
+.automation-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--g-space-16) var(--g-space-12);
+}
+
+.automation-pair:empty {
+  display: none;
+}
+
+.automation-span {
+  grid-column: 1 / -1;
+  margin-top: calc(var(--g-space-8) * -1);
+}
+
+/* The line under a choice: a line, not another name of its field. */
+.automation-line {
+  font-weight: var(--g-weight-regular);
+}
+
+/* The app's own field: the browser's picker beside it would be a second way to say the same. */
+.automation-time::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+/* What will happen, over the dialog's foot. */
+.automation-next {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--g-space-8);
+  margin: 0;
+  min-height: var(--g-leading-ui);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+.automation-next > svg {
+  flex: none;
+  margin-top: var(--g-space-2);
+  color: var(--g-fg-3);
+}
+
+.automation-next[data-wrong] {
+  color: var(--g-red);
+}
+
+.automation-next[data-wrong] > svg {
+  color: var(--g-red-line);
+}

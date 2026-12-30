@@ -1,21 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Schedule, ScheduleList, ScheduleRun, ScheduleWhen } from "../bindings";
+import type {
+  AgentEntry,
+  ProjectFolder,
+  ProjectSummary,
+  Schedule,
+  ScheduleList,
+  ScheduleRun,
+  ScheduleWhen,
+} from "../bindings";
 import {
   clockWords,
   draftOf,
   EVERY_DAY,
+  going,
   inputOf,
   lastWords,
   momentWords,
   NEW_SCHEDULE,
   nameFrom,
   nextWords,
+  placeOf,
+  placesOf,
   previewWords,
   remark,
+  rowWords,
   type SchedulesApi,
   SchedulesStore,
   skipWords,
+  standsWords,
   startingAccess,
+  startingAgent,
+  startingFolder,
   switchedOff,
   timeOf,
   WEEKDAYS,
@@ -177,6 +192,51 @@ describe("how one stands", () => {
   });
 });
 
+describe("the row and the page's head", () => {
+  it("says when, where and when that is next", () => {
+    expect(rowWords(schedule(), false, NOW, false)).toBe(
+      "Weekdays at 09:00 · Ghost · next tomorrow at 09:00",
+    );
+    expect(rowWords(schedule({ next_at: on(11, 9) }), true, NOW, false)).toBe(
+      "Weekdays at 09:00 · Ghost / ghost · next on Monday at 09:00",
+    );
+    // Off, it has no next time; one whose project is gone has no place.
+    expect(rowWords(schedule({ enabled: false, next_at: null }), false, NOW, false)).toBe(
+      "Weekdays at 09:00 · Ghost",
+    );
+    const gone = { project_name: null, folder_name: null, next_at: null };
+    expect(rowWords(schedule(gone), true, NOW, false)).toBe("Weekdays at 09:00");
+    // One that is due and waits says so in its remark, not as a time gone by.
+    expect(
+      rowWords(schedule({ next_at: NOW - 60_000, waiting: "others" }), false, NOW, false),
+    ).toBe("Weekdays at 09:00 · Ghost");
+  });
+
+  it("knows which run is still going", () => {
+    expect(going(schedule())).toBe(false);
+    for (const state of ["starting", "queued", "working", "needs_you"] as const)
+      expect(going(schedule({ last: run({ state, ended_at: null }) })), state).toBe(true);
+    for (const state of ["done", "failed", "stopped"] as const)
+      expect(going(schedule({ last: run({ state }) })), state).toBe(false);
+  });
+
+  it("names the one that starts next", () => {
+    const later = schedule({ id: "later", name: "Later", next_at: on(8, 9) });
+    expect(standsWords(listOf(later, schedule()), NOW, false)).toBe(
+      "Next: tomorrow at 09:00, Morning triage",
+    );
+    // One that is due and waits for another to be done does not start next at a time.
+    const waits = schedule({ id: "waits", name: "Waits", next_at: on(6, 10), waiting: "others" });
+    expect(standsWords(listOf(waits, later), NOW, false)).toBe("Next: Friday at 09:00, Later");
+    const off = schedule({ enabled: false, next_at: null });
+    expect(standsWords(listOf(off), NOW)).toBe("Every schedule is off.");
+    const none = "Work that starts by itself: at a time, or when something is sent.";
+    expect(standsWords(listOf(waits, off), NOW)).toBe(none);
+    expect(standsWords(listOf(), NOW)).toBe(none);
+    expect(standsWords(null, NOW)).toBe(none);
+  });
+});
+
 describe("the form", () => {
   it("reads a time as the field gives it and as a person types it", () => {
     expect(timeOf("09:00")).toEqual({ hour: 9, minute: 0 });
@@ -264,12 +324,76 @@ describe("the form", () => {
   });
 
   it("says what will happen", () => {
-    expect(previewWords({ next_at: on(7, 9), rests: false }, 20, "Claude Code", NOW, false)).toBe(
+    const morning = { next_at: on(7, 9), rests: false };
+    const about = { agentName: "Claude Code", runsADay: 20 };
+    expect(previewWords(morning, about, NOW, false)).toBe(
       "Next: tomorrow at 09:00. Uses your Claude Code account.",
     );
-    expect(previewWords({ next_at: NOW + 15 * 60_000, rests: true }, 20, "Codex", NOW, false)).toBe(
-      "Next: in 15 minutes. Uses your Codex account. It rests after 20 runs in 24 hours.",
+    expect(
+      previewWords(
+        { next_at: NOW + 15 * 60_000, rests: true },
+        { ...about, agentName: "Codex" },
+        NOW,
+        false,
+      ),
+    ).toBe("Next: in 15 minutes. Uses your Codex account. It rests after 20 runs in 24 hours.");
+    // One the person switched off stays off when it is saved, and the line does not promise a start.
+    expect(
+      previewWords({ ...morning, next_at: on(11, 9) }, { ...about, off: true }, NOW, false),
+    ).toBe(
+      "It is off. Switched on now, it would start on Monday at 09:00. Uses your Claude Code account.",
     );
+    // The demo has no account.
+    expect(previewWords(morning, { ...about, agentName: null }, NOW, false)).toBe(
+      "Next: tomorrow at 09:00.",
+    );
+  });
+});
+
+describe("where a new one works, and who does it", () => {
+  const folder = (id: string, project: string, change: Partial<ProjectFolder> = {}) =>
+    ({ id, project_id: project, display_name: id, folder_state: "ok", ...change }) as ProjectFolder;
+  const project = (id: string, folders: ProjectFolder[], change: Partial<ProjectSummary> = {}) =>
+    ({ id, name: id, folders, ...change }) as ProjectSummary;
+  const projects = [
+    project("loose", [folder("alone", "loose")], { loose: true }),
+    project("ghost", [
+      folder("gone", "ghost", { folder_state: "missing" }),
+      folder("app", "ghost"),
+      folder("tree", "ghost", { worktree_of: "app" }),
+    ]),
+    project("notes", [folder("notes-folder", "notes")]),
+    project("empty", []),
+  ];
+
+  it("offers projects, and no worktree Ghost made", () => {
+    const places = placesOf(projects);
+    expect(places.map((place) => place.project.id)).toEqual(["ghost", "notes"]);
+    expect(places[0]?.folders.map((one) => one.id)).toEqual(["gone", "app"]);
+    expect(placeOf(places, "notes-folder")?.project.id).toBe("notes");
+    expect(placeOf(places, "tree")).toBeNull();
+    expect(placeOf(places, null)).toBeNull();
+  });
+
+  it("starts in the project looked at, else in the first that is there", () => {
+    const places = placesOf(projects);
+    expect(startingFolder(places, "notes")).toBe("notes-folder");
+    expect(startingFolder(places, null)).toBe("app");
+    expect(startingFolder(places, "a project of another profile")).toBe("app");
+    expect(startingFolder([], "ghost")).toBeNull();
+  });
+
+  it("goes to the agent chosen for it that can work", () => {
+    const agent = (id: string, state = "ready") =>
+      ({ id, name: id, availability: { state } }) as AgentEntry;
+    const agents = [agent("mock"), agent("claude-code"), agent("codex"), agent("grok", "missing")];
+    expect(startingAgent(agents, ["codex", "claude-code"])).toBe("codex");
+    expect(startingAgent(agents, [null, "codex"])).toBe("codex");
+    expect(startingAgent(agents, ["grok", null])).toBe("claude-code");
+    // The demo only where nothing real can work.
+    expect(startingAgent(agents, ["mock"])).toBe("claude-code");
+    expect(startingAgent([agent("mock"), agent("codex", "missing")], ["codex"])).toBe("mock");
+    expect(startingAgent([agent("codex", "missing")], ["codex"])).toBeNull();
   });
 });
 

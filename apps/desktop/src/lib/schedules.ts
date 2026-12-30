@@ -1,7 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import {
+  type AgentEntry,
   type Autonomy,
   commands,
+  type ProjectFolder,
+  type ProjectSummary,
   type Schedule,
   type ScheduleChat,
   type ScheduleInput,
@@ -12,6 +15,7 @@ import {
   type ScheduleWait,
   type ScheduleWhen,
 } from "../bindings";
+import { agentLineup } from "./chat/agentLineup";
 import { errorMessage } from "./errors";
 import { cutAt } from "./format";
 import { inTauri, settle } from "./ipc";
@@ -190,8 +194,16 @@ export function switchedOff(list: ScheduleList | null): readonly Schedule[] {
 
 // Words for a time.
 
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** 0 is Monday, as the core counts them. */
+export const DAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
 export const DAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 export const EVERY_DAY: readonly number[] = [0, 1, 2, 3, 4, 5, 6];
 export const WEEKDAYS: readonly number[] = [0, 1, 2, 3, 4];
@@ -312,6 +324,50 @@ export function remark(
   return null;
 }
 
+/** Whether a run of it goes on now: another one cannot start beside it. */
+export function going(schedule: Schedule): boolean {
+  const state = schedule.last?.state;
+  return state !== undefined && state !== "done" && state !== "failed" && state !== "stopped";
+}
+
+/** When it starts, where it works and when that is next, in its row's one line. */
+export function rowWords(
+  schedule: Schedule,
+  /** Its project has more than one folder it could be. */
+  several: boolean,
+  now: number,
+  twelve = TWELVE,
+): string {
+  const { project_name: project, folder_name: folder } = schedule;
+  const next =
+    schedule.next_at === null || schedule.waiting !== null
+      ? null
+      : `next ${nextWords(schedule.next_at, now, true, twelve)}`;
+  return [
+    whenWords(schedule.when, twelve),
+    several && project && folder ? `${project} / ${folder}` : project,
+    next,
+  ]
+    .filter((one) => one !== null)
+    .join(" · ");
+}
+
+/**
+ * How the schedules stand, in the line under the page's title: which one is next. One that is due
+ * and waits is not: its row says what for.
+ */
+export function standsWords(list: ScheduleList | null, now: number, twelve = TWELVE): string {
+  const schedules = list?.schedules ?? [];
+  let next: { readonly at: number; readonly name: string } | null = null;
+  for (const { next_at, waiting, name } of schedules)
+    if (next_at !== null && waiting === null && (next === null || next_at < next.at))
+      next = { at: next_at, name };
+  if (next !== null) return `Next: ${nextWords(next.at, now, false, twelve)}, ${next.name}`;
+  if (schedules.length > 0 && !schedules.some((schedule) => schedule.enabled))
+    return "Every schedule is off.";
+  return "Work that starts by itself: at a time, or when something is sent.";
+}
+
 // What the form holds while it is written.
 
 export type Often = "daily" | "weekdays" | "days" | "hours" | "minutes";
@@ -321,11 +377,13 @@ export interface ScheduleDraft {
   readonly id: string | null;
   readonly name: string;
   readonly message: string;
-  readonly folderId: string | null;
+  /** Null: no project. Undefined while nobody chose: where a new one starts. */
+  readonly folderId: string | null | undefined;
+  /** Null while nobody chose: who a new chat there starts with. */
   readonly agentId: string | null;
   readonly model: string | null;
   readonly effort: string | null;
-  /** Null: the agent's levels are not among the ones Ghost would choose by itself. */
+  /** Null while nobody chose. */
   readonly access: Autonomy | null;
   readonly often: Often;
   /** What the time field holds, "09:00". */
@@ -342,7 +400,7 @@ export const NEW_SCHEDULE: ScheduleDraft = {
   id: null,
   name: "",
   message: "",
-  folderId: null,
+  folderId: undefined,
   agentId: null,
   model: null,
   effort: null,
@@ -436,7 +494,7 @@ export function inputOf(draft: ScheduleDraft, git: boolean): ScheduleInput | nul
     id: draft.id,
     name: draft.name,
     message: draft.message,
-    folder_id: draft.folderId,
+    folder_id: draft.folderId ?? null,
     agent_id: draft.agentId,
     model: draft.model,
     effort: draft.effort,
@@ -445,6 +503,51 @@ export function inputOf(draft: ScheduleDraft, git: boolean): ScheduleInput | nul
     chat: draft.chat,
     worktree: draft.worktree && git,
   };
+}
+
+/** A project a schedule can work in, and its folders: none of them a worktree Ghost made. */
+export interface Place {
+  readonly project: ProjectSummary;
+  readonly folders: readonly ProjectFolder[];
+}
+
+export function placesOf(projects: readonly ProjectSummary[]): readonly Place[] {
+  return projects
+    .filter((project) => !project.loose)
+    .map((project) => ({
+      project,
+      folders: project.folders.filter((folder) => !folder.worktree_of),
+    }))
+    .filter((place) => place.folders.length > 0);
+}
+
+/** The project and folder an id names, where they are still in Ghost. */
+export function placeOf(
+  places: readonly Place[],
+  folderId: string | null,
+): { readonly project: ProjectSummary; readonly folder: ProjectFolder } | null {
+  for (const { project, folders } of places)
+    for (const folder of folders) if (folder.id === folderId) return { project, folder };
+  return null;
+}
+
+/** Where a new schedule works until something else is chosen: the project looked at, else the first. */
+export function startingFolder(places: readonly Place[], projectId: string | null): string | null {
+  const usable = places.flatMap(({ folders }) =>
+    folders.filter((folder) => folder.folder_state === "ok"),
+  );
+  const own = usable.find((folder) => folder.project_id === projectId);
+  return (own ?? usable[0])?.id ?? null;
+}
+
+/** Who a new schedule's work goes to: the project's own agent, the one for new chats, else the first. */
+export function startingAgent(
+  agents: readonly AgentEntry[],
+  wanted: readonly (string | null | undefined)[],
+): string | null {
+  const { products } = agentLineup(agents);
+  const known = wanted.find((id) => products.some((agent) => agent.id === id));
+  return known ?? products[0]?.id ?? null;
 }
 
 /** The name the core gives a schedule that got none: the start of what it does. */
@@ -474,13 +577,26 @@ export function startingAccess(usual: Autonomy, levels: readonly Autonomy[]): Au
 /** What will happen, in the line under the form: when, and on whose account. */
 export function previewWords(
   preview: Pick<SchedulePreview, "next_at" | "rests">,
-  runsADay: number,
-  agentName: string,
+  about: {
+    /** Null for an agent without an account, the demo. */
+    readonly agentName: string | null;
+    readonly runsADay: number;
+    /** The person switched it off, and saving leaves it so. */
+    readonly off?: boolean;
+  },
   now: number,
   twelve = TWELVE,
 ): string {
-  const next =
-    preview.next_at === null ? "" : `Next: ${nextWords(preview.next_at, now, false, twelve)}. `;
-  const rests = preview.rests ? ` It rests after ${runsADay} runs in 24 hours.` : "";
-  return `${next}Uses your ${agentName} account.${rests}`;
+  const next = preview.next_at === null ? null : nextWords(preview.next_at, now, about.off, twelve);
+  return [
+    next === null
+      ? null
+      : about.off
+        ? `It is off. Switched on now, it would start ${next}.`
+        : `Next: ${next}.`,
+    about.agentName === null ? null : `Uses your ${about.agentName} account.`,
+    preview.rests ? `It rests after ${about.runsADay} runs in 24 hours.` : null,
+  ]
+    .filter((one) => one !== null)
+    .join(" ");
 }
