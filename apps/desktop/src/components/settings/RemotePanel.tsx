@@ -9,13 +9,11 @@ import {
   LogIn,
   Monitor,
   Smartphone,
-  Webhook,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useState } from "react";
 import type {
   AccountStatus,
   LoginStart,
-  RemoteAutomation,
   RemoteBot,
   RemoteBotLink,
   RemoteDevice,
@@ -39,10 +37,11 @@ import {
   type RemoteProject,
   remoteApi,
 } from "../../lib/remote";
-import { AutomationsDrawing, BotsDrawing, DevicesDrawing, RemoteDrawing } from "../art/Drawings";
+import { BotsDrawing, DevicesDrawing, RemoteDrawing } from "../art/Drawings";
+import { AddressCard } from "../automations/AddressCard";
 import { useWhole } from "../whole";
 import { RemoteAccount } from "./RemoteAccount";
-import { AutomationDialog, ReaddressedDialog } from "./RemoteAutomation";
+import { AutomationDialog } from "./RemoteAutomation";
 import { type BotChoice, BotDialog, LinkMark, RenewedDialog } from "./RemoteBotDialog";
 import { CallbackDialog } from "./RemoteCallback";
 import { PairingDialog } from "./RemotePairing";
@@ -83,7 +82,7 @@ const CAN: Readonly<Record<BotRights["level"], string>> = {
  * A row that opens. Closed it is a mark, a name and one line of how it stands; opened it says what
  * the thing may do and offers its actions by name. The whole closed row is the button.
  */
-function OpenRow({
+export function OpenRow({
   id,
   name,
   mark,
@@ -152,11 +151,14 @@ export function RemotePanel({
   api = remoteApi,
   account = accountApi,
   reveal = null,
+  onAutomations,
 }: {
   readonly api?: RemoteApi;
   readonly account?: AccountApi;
   /** A row Settings' search found on this page: its tab opens before Settings shows the row. */
   readonly reveal?: { readonly title: string; readonly id: number } | null;
+  /** Opens the Automations page, which has the ones that start at a time as well. */
+  readonly onAutomations?: () => void;
 }) {
   const [status, setStatus] = useState<RemoteStatus | null>(null);
   /** The Ghost account as the site says now. */
@@ -182,8 +184,6 @@ export function RemotePanel({
   const [projects, setProjects] = useState<readonly RemoteProject[] | null>(null);
   /** The new automation dialog is open. */
   const [automating, setAutomating] = useState(false);
-  /** An automation's new address, shown once after renewing it. */
-  const [readdressed, setReaddressed] = useState<RemoteBotLink | null>(null);
   /** Which phone a test notification was last sent to, for the list to say. */
   const [tested, setTested] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(
@@ -790,80 +790,27 @@ export function RemotePanel({
               Start a task from outside Ghost: a failed build, a new issue, an alert. A service
               calls the automation's address; an agent gets your instruction with what was sent, as
               data it does not obey.
+              {onAutomations ? (
+                <>
+                  {" "}
+                  Work that starts at a time is on the page{" "}
+                  <button type="button" className="g-link" onClick={onAutomations}>
+                    Automations
+                  </button>
+                  .
+                </>
+              ) : null}
             </p>
-            {automations.length ? (
-              <div className="g-card settings-group">
-                {automations.map((automation: RemoteAutomation) => (
-                  <OpenRow
-                    key={automation.id}
-                    id={`automation:${automation.id}`}
-                    name={automation.name}
-                    open={opened.has(automation.id)}
-                    onToggle={() => toggle(automation.id)}
-                    chip={
-                      paused(automation.id) ? <span className="g-chip">Paused</span> : undefined
-                    }
-                    mark={<Webhook size={18} />}
-                    state={
-                      automation.expires_at <= now ? (
-                        <State tone="off">
-                          Expired after 90 days unused. Renew it to use it again.
-                        </State>
-                      ) : automation.last_error ? (
-                        <State tone="red">
-                          Could not start the last task: {automation.last_error}
-                        </State>
-                      ) : (
-                        <State tone={automation.last_used_at === null ? "off" : "green"}>
-                          In {projectName(automation.project)}
-                          {automation.last_used_at === null
-                            ? ". Not used yet"
-                            : `. Last used ${ago(automation.last_used_at, now)}${usage(automation)}`}
-                        </State>
-                      )
-                    }
-                  >
-                    <dl className="g-facts">
-                      <dt>Its agent is told</dt>
-                      <dd className="remote-instruction">{automation.instruction}</dd>
-                      <dt>What is sent</dt>
-                      <dd>Handed to the agent as data. It is never an instruction.</dd>
-                      <dt>Made</dt>
-                      <dd>
-                        {date(automation.created_at)}. Stops working on{" "}
-                        {date(automation.expires_at)} if it goes unused.
-                      </dd>
-                    </dl>
-                    <div className="g-actions">
-                      <button
-                        className="g-button g-button-outline g-button-28"
-                        type="button"
-                        aria-label={`Renew, ${automation.name}`}
-                        onClick={() =>
-                          void api
-                            .renewBot(automation.id)
-                            .then(setReaddressed, (failure) => setError(message(failure)))
-                        }
-                      >
-                        Renew
-                      </button>
-                      <button
-                        className="g-button g-button-ghost g-button-28 remote-remove"
-                        type="button"
-                        aria-label={`Remove ${automation.name}`}
-                        onClick={() => void run(() => api.removeBot(automation.id))}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </OpenRow>
-                ))}
-              </div>
-            ) : (
-              <Empty title="No automations" art={<AutomationsDrawing />}>
-                Make one for a webhook from GitHub, your CI or a monitor.
-              </Empty>
-            )}
+            <AddressCard
+              automations={automations}
+              projectName={projectName}
+              paused={paused}
+              now={now}
+              opened={opened}
+              onToggle={toggle}
+              api={api}
+              run={run}
+            />
           </div>
         ) : null}
       </section>
@@ -920,9 +867,6 @@ export function RemotePanel({
             void run(() => api.status());
           }}
         />
-      ) : null}
-      {readdressed ? (
-        <ReaddressedDialog link={readdressed} onClose={() => setReaddressed(null)} />
       ) : null}
       {linking ? (
         <BotDialog

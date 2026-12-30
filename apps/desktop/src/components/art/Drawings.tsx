@@ -160,6 +160,22 @@ export function AutomationsDrawing() {
   );
 }
 
+/** Nothing was sent here yet: an open envelope with a letter in it, and the ghost behind it. */
+export function EnvelopeDrawing() {
+  return (
+    <Drawing
+      ghost={{ x: 88, y: 6, width: 44 }}
+      behind={<Line d="M36 44 80 14l44 30" i={0} className="faded" />}
+    >
+      <Sheet d="M46 50V25a5 5 0 0 1 5-5h34a5 5 0 0 1 5 5v25" i={1} />
+      <Line d="M56 31h22" i={2} className="ink" />
+      <Line d="M56 40h16" i={2} className="faded" />
+      <Sheet d={boxPath(36, 44, 88, 48, 7)} i={3} />
+      <Line d="M37 47l38 25a9 9 0 0 0 10 0l38-25" i={4} />
+    </Drawing>
+  );
+}
+
 /** A chat with nothing said yet: the message box, a few words in it, and an answer to come. */
 export function ChatDrawing() {
   return (
