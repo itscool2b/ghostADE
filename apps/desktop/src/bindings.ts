@@ -662,6 +662,28 @@ export const commands = {
 	 */
 	remoteRemoveBot: (id: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_remove_bot", { id })),
 	/**
+	 *  Opens the card for one bot of Ghost's list (`kind`; empty for any other): the relay names this
+	 *  computer under a short address for ten minutes. Opening another replaces it. The card's state
+	 *  is `RemoteStatus::card`.
+	 */
+	remoteOpenBotCard: (kind: string) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_open_bot_card", { kind })),
+	/**  Closes the card. Its address names nothing any more; a link that was approved stays. */
+	remoteCloseBotCard: () => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_close_bot_card")),
+	/**
+	 *  The person's answer to the program that asks (`RemoteBotAsk::id`), with what its link may do.
+	 *  Only this makes a link.
+	 */
+	remoteAnswerBotAsk: (ask: string, approve: boolean, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_answer_bot_ask", { ask, approve, rights })),
+	/**  Changes what a bot's link may do, from its next call on. Only the person does this, here. */
+	remoteSetBotRights: (id: string, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_set_bot_rights", { id, rights })),
+	/**
+	 *  Pauses a bot's link or lets it go on; without an id, every bot of the open workspace, and what
+	 *  their tasks are doing is stopped.
+	 */
+	remotePauseBots: (id: string | null, paused: boolean) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_pause_bots", { id, paused })),
+	/**  What a bot did, newest first; `before` is the id of the oldest one already shown. */
+	remoteBotLog: (id: string, before: string | null) => typedError<RemoteBotLog, AppError>(__TAURI_INVOKE("remote_bot_log", { id, before })),
+	/**
 	 *  A new address for a bot link, shown once: the old one stops working at once, and a link that
 	 *  expired unused works again. What the link may do stays.
 	 */
@@ -4452,6 +4474,53 @@ export type RemoteBot = {
 	failed: number,
 	/**  Where the link's bot is told that a chat it acted on finished or asks for an answer. */
 	callback: RemoteBotCallback | null,
+	/**  May commit, push and open pull requests. */
+	ship?: boolean,
+	/**  Does so without the person seeing each one first. */
+	ship_unasked?: boolean,
+	/**  May show its person a form in its own chat for what an agent asks. Never for full access. */
+	forms?: boolean,
+	/**  The projects it sees, by id. None: all of them, new ones too. */
+	projects?: string[] | null,
+	/**  How many chats it may start in a day. */
+	day_limit?: number | null,
+	/**  How many it started in the last day. */
+	started_today?: number,
+	/**  Its owner paused it: every call is refused, in words, until it goes on. */
+	paused?: boolean,
+	/**
+	 *  The bot of Ghost's list it was linked as (`grok-bot`, `muse`, ...). Empty for a link made
+	 *  before the card.
+	 */
+	kind?: string,
+	/**  Who signed in, for a link made with the card. */
+	client?: RemoteBotClient | null,
+};
+
+/**  One thing a bot did, or tried to. */
+export type RemoteBotAct = {
+	id: string,
+	at: number,
+	/**  The tool it called. */
+	tool: string,
+	/**  What it did, in a sentence. */
+	what: string,
+	/**  The chat it was about, when it was about one. */
+	chat: string | null,
+	ok: boolean,
+	/**  Why it was refused or failed. */
+	detail: string | null,
+};
+
+/**  A program that asks to be linked. */
+export type RemoteBotAsk = {
+	id: string,
+	/**  The number the sign-in page shows. The person compares the two. */
+	number: string,
+	client: RemoteBotClient,
+	/**  It signs in with a code, from a computer without a browser. */
+	by_code: boolean,
+	asked_at: number,
 };
 
 /**
@@ -4470,11 +4539,80 @@ export type RemoteBotCallback = {
 	last: RemoteTold | null,
 };
 
+/**
+ *  The card that links a bot. Its address names this computer for ten minutes and grants nothing:
+ *  a link exists only once the person approved it here or on a paired device.
+ */
+export type RemoteBotCard = {
+	/**  The bot of Ghost's list it was opened for; empty for any other. */
+	kind: string,
+	/**  `https://onghost.dev/mcp/k7m2-9qd4`. */
+	address: string,
+	/**  The last part of the address, for a page that asks for it. */
+	code: string,
+	expires_at: number,
+	state: RemoteBotCardState,
+};
+
+export type RemoteBotCardState = 
+/**  The address is being made at the relay. */
+{ state: "opening" } | 
+/**  The message can be sent; no program has asked yet. */
+{ state: "waiting" } | 
+/**  A program asks to be linked. */
+{ state: "asked"; ask: RemoteBotAsk } | 
+/**  Approved. The bot has its key and has not called yet. */
+{ state: "approved"; bot: string } | 
+/**  The bot's first call arrived. */
+{ state: "linked"; bot: string } | { state: "refused" } | { state: "expired" } | 
+/**  The relay cannot be reached, or refused; `reason` says why in a sentence. */
+{ state: "failed"; reason: string };
+
+/**
+ *  Who asked to be linked, as the sign-in saw it. A name is what the program calls itself; only a
+ *  proven address says who it is.
+ */
+export type RemoteBotClient = {
+	name: string,
+	/**  The host its sign-in answers to (`grok.com`); empty for a program on the person's computer. */
+	site: string,
+	/**  The program's identity is published at that address, and it matched. */
+	proven: boolean,
+};
+
 /**  A new bot link, shown once: the MCP address a bot connects to. It carries the bot's token. */
 export type RemoteBotLink = {
 	id: string,
 	name: string,
 	url: string,
+};
+
+/**  A page of what a bot did, newest first. */
+export type RemoteBotLog = {
+	acts: RemoteBotAct[],
+	/**  Older ones exist: ask again before the last one's id. */
+	more: boolean,
+};
+
+/**
+ *  What a bot link may do, as the card and the bot's page set it. Only the person sets it, on
+ *  their own screen; a bot asks for none of it.
+ */
+export type RemoteBotRights = {
+	/**  Reads only. Beats everything below but `projects`. */
+	read_only: boolean,
+	/**  Every tool, where a link without it works with chats only. */
+	full: boolean,
+	ship: boolean,
+	ship_unasked: boolean,
+	approve: boolean,
+	forms: boolean,
+	/**  Only with `full`. */
+	full_access: boolean,
+	/**  None: all projects, new ones too. */
+	projects: string[] | null,
+	/**  None: Ghost's own number. */
+	day_limit: number | null,
 };
 
 export type RemoteDevice = {
@@ -4573,6 +4711,8 @@ export type RemoteStatus = {
 	 *  relay it is connected to counts nothing, and where a relay has never asked for an account.
 	 */
 	plan?: RemotePlan | null,
+	/**  The card that links a bot, while it is open. */
+	card?: RemoteBotCard | null,
 };
 
 export type RemoteTold = {

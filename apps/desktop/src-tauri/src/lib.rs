@@ -70,6 +70,8 @@ pub mod project_tools;
 pub mod quit;
 pub mod remote;
 mod remote_callback;
+mod remote_card;
+mod remote_links;
 #[cfg(any(target_os = "macos", all(unix, test)))]
 pub mod reopen;
 pub mod repository_publication_commands;

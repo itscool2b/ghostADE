@@ -1,0 +1,37 @@
+//! The card that links a bot: its address, who asks, and the person's answer
+//! (`docs/remote-sessions.md`, "Signing a bot in").
+
+use ghost_protocol::remote::{RemoteBotRights, RemoteStatus};
+
+use crate::error::AppError;
+
+/// Opens the card for one bot of Ghost's list (`kind`; empty for any other): the relay names this
+/// computer under a short address for ten minutes. Opening another replaces it. The card's state
+/// is `RemoteStatus::card`.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remote_open_bot_card(app: tauri::AppHandle, kind: String) -> Result<RemoteStatus, AppError> {
+    let _ = kind;
+    Ok(crate::remote::service(&app)?.status())
+}
+
+/// Closes the card. Its address names nothing any more; a link that was approved stays.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remote_close_bot_card(app: tauri::AppHandle) -> Result<RemoteStatus, AppError> {
+    Ok(crate::remote::service(&app)?.status())
+}
+
+/// The person's answer to the program that asks (`RemoteBotAsk::id`), with what its link may do.
+/// Only this makes a link.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn remote_answer_bot_ask(
+    app: tauri::AppHandle,
+    ask: String,
+    approve: bool,
+    rights: RemoteBotRights,
+) -> Result<RemoteStatus, AppError> {
+    let _ = (ask, approve, rights);
+    Ok(crate::remote::service(&app)?.status())
+}

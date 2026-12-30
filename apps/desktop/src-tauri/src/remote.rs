@@ -371,7 +371,7 @@ pub(crate) fn service(app: &tauri::AppHandle) -> Result<Service, AppError> {
     ))
 }
 
-fn refused(error: RegistryError) -> AppError {
+pub(crate) fn refused(error: RegistryError) -> AppError {
     let code = match error {
         RegistryError::TooManyDevices | RegistryError::TooManyBots | RegistryError::NoWorkspace => {
             AppErrorCode::InvalidArgument
@@ -484,6 +484,7 @@ pub fn remote_create_bot(
                 read_only,
                 approve,
                 full_access,
+                ..Default::default()
             },
         )
         .map_err(refused)

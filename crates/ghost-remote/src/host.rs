@@ -307,8 +307,24 @@ impl Service {
                         to: callback.to.clone(),
                         last: told.get(&bot.id).cloned(),
                     }),
+                    ship: bot.ship,
+                    ship_unasked: bot.ship_unasked,
+                    forms: bot.forms,
+                    projects: bot.projects.clone(),
+                    day_limit: bot.day_limit,
+                    started_today: 0,
+                    paused: bot.paused,
+                    kind: bot.kind.clone(),
+                    client: bot.client.as_ref().map(|client| {
+                        ghost_protocol::remote::RemoteBotClient {
+                            name: client.name.clone(),
+                            site: client.site.clone(),
+                            proven: client.proven,
+                        }
+                    }),
                 })
                 .collect(),
+            card: None,
             pairing_expires_at: registry.pairing(now()).map(|pairing| pairing.expires_at),
             keep_awake: registry.keep_awake(),
             notifications: notify::relays(&self.shared),

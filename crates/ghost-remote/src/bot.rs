@@ -67,6 +67,13 @@ pub struct Rights {
     pub approve: bool,
     /// May set a chat's access to full access (`full_auto`).
     pub full_access: bool,
+    /// May commit, push and open pull requests.
+    pub ship: bool,
+    /// Does so without its owner seeing each one first. Only with `ship`.
+    pub ship_unasked: bool,
+    /// May show its person a form in its own chat for what an agent asks. The answer is the
+    /// person's as far as the bot's app says; Ghost cannot see it, so its owner turns it on.
+    pub forms: bool,
 }
 
 impl Rights {
@@ -76,6 +83,9 @@ impl Rights {
         read_only: false,
         approve: false,
         full_access: false,
+        ship: false,
+        ship_unasked: false,
+        forms: false,
     };
     /// Full control, approving nothing and never turning on full access.
     pub const FULL: Self = Self {
@@ -89,6 +99,9 @@ impl Rights {
             read_only: bot.read_only,
             approve: bot.approve,
             full_access: bot.full_access,
+            ship: bot.ship,
+            ship_unasked: bot.ship_unasked,
+            forms: bot.forms,
         }
         .coherent()
     }
@@ -104,6 +117,7 @@ impl Rights {
         }
         Self {
             full_access: self.full_access && self.full,
+            ship_unasked: self.ship_unasked && self.ship,
             ..self
         }
     }

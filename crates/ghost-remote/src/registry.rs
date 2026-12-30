@@ -213,6 +213,40 @@ pub struct Bot {
     /// what is sent to its address (Settings > Remote access > Automations).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook: Option<Hook>,
+    /// May commit, push and open pull requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ship: bool,
+    /// Does so without its owner seeing each one first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ship_unasked: bool,
+    /// May show its person a form in its own chat for what an agent asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forms: bool,
+    /// The projects it sees, by id. None: all of them, new ones too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<Vec<String>>,
+    /// How many chats it may start in a day. None: Ghost's own number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_limit: Option<u32>,
+    /// Paused by its owner: every call is refused until it goes on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paused: bool,
+    /// The bot of Ghost's list it was linked as; empty for a link made before the card.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// Who signed in, for a link made with the card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<BotClient>,
+}
+
+/// Who asked to be linked, as the sign-in saw it (`ghost_protocol::remote::RemoteBotClient`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BotClient {
+    pub name: String,
+    #[serde(default)]
+    pub site: String,
+    #[serde(default)]
+    pub proven: bool,
 }
 
 /// What an automation does with what it is sent.
@@ -1335,6 +1369,14 @@ impl Registry {
             callback: None,
             following: Vec::new(),
             hook: None,
+            ship: rights.ship,
+            ship_unasked: rights.ship_unasked,
+            forms: rights.forms,
+            projects: None,
+            day_limit: None,
+            paused: false,
+            kind: String::new(),
+            client: None,
         });
         if let Err(error) = self.save() {
             self.stored.bots.pop();
@@ -2296,6 +2338,9 @@ mod tests {
                     full: true,
                     approve: true,
                     full_access: true,
+                    ship: true,
+                    ship_unasked: true,
+                    forms: true,
                 },
                 1,
             )
@@ -2306,6 +2351,18 @@ mod tests {
                 crate::bot::Rights {
                     approve: true,
                     full_access: true,
+                    ship_unasked: true,
+                    ..crate::bot::Rights::CHATS
+                },
+                1,
+            )
+            .expect("bot");
+        let ships = registry
+            .add_bot(
+                "Ships",
+                crate::bot::Rights {
+                    ship: true,
+                    ship_unasked: true,
                     ..crate::bot::Rights::CHATS
                 },
                 1,
@@ -2334,7 +2391,15 @@ mod tests {
                 approve: true,
                 ..crate::bot::Rights::CHATS
             },
-            "full access needs full control"
+            "full access needs full control, and shipping unasked needs shipping"
+        );
+        assert_eq!(
+            registry.bot_rights(&ships.id),
+            crate::bot::Rights {
+                ship: true,
+                ship_unasked: true,
+                ..crate::bot::Rights::CHATS
+            }
         );
         assert_eq!(
             registry.bot_rights(&full.id),

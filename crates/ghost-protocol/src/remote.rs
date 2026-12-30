@@ -31,6 +31,9 @@ pub struct RemoteStatus {
     /// relay it is connected to counts nothing, and where a relay has never asked for an account.
     #[serde(default)]
     pub plan: Option<RemotePlan>,
+    /// The card that links a bot, while it is open.
+    #[serde(default)]
+    pub card: Option<RemoteBotCard>,
 }
 
 /// The relay counts connections against a Ghost account's plan
@@ -137,6 +140,142 @@ pub struct RemoteBot {
     pub failed: u32,
     /// Where the link's bot is told that a chat it acted on finished or asks for an answer.
     pub callback: Option<RemoteBotCallback>,
+    /// May commit, push and open pull requests.
+    #[serde(default)]
+    pub ship: bool,
+    /// Does so without the person seeing each one first.
+    #[serde(default)]
+    pub ship_unasked: bool,
+    /// May show its person a form in its own chat for what an agent asks. Never for full access.
+    #[serde(default)]
+    pub forms: bool,
+    /// The projects it sees, by id. None: all of them, new ones too.
+    #[serde(default)]
+    pub projects: Option<Vec<String>>,
+    /// How many chats it may start in a day.
+    #[serde(default)]
+    pub day_limit: Option<u32>,
+    /// How many it started in the last day.
+    #[serde(default)]
+    pub started_today: u32,
+    /// Its owner paused it: every call is refused, in words, until it goes on.
+    #[serde(default)]
+    pub paused: bool,
+    /// The bot of Ghost's list it was linked as (`grok-bot`, `muse`, ...). Empty for a link made
+    /// before the card.
+    #[serde(default)]
+    pub kind: String,
+    /// Who signed in, for a link made with the card.
+    #[serde(default)]
+    pub client: Option<RemoteBotClient>,
+}
+
+/// Who asked to be linked, as the sign-in saw it. A name is what the program calls itself; only a
+/// proven address says who it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotClient {
+    pub name: String,
+    /// The host its sign-in answers to (`grok.com`); empty for a program on the person's computer.
+    pub site: String,
+    /// The program's identity is published at that address, and it matched.
+    pub proven: bool,
+}
+
+/// What a bot link may do, as the card and the bot's page set it. Only the person sets it, on
+/// their own screen; a bot asks for none of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotRights {
+    /// Reads only. Beats everything below but `projects`.
+    pub read_only: bool,
+    /// Every tool, where a link without it works with chats only.
+    pub full: bool,
+    pub ship: bool,
+    pub ship_unasked: bool,
+    pub approve: bool,
+    pub forms: bool,
+    /// Only with `full`.
+    pub full_access: bool,
+    /// None: all projects, new ones too.
+    pub projects: Option<Vec<String>>,
+    /// None: Ghost's own number.
+    pub day_limit: Option<u32>,
+}
+
+/// The card that links a bot. Its address names this computer for ten minutes and grants nothing:
+/// a link exists only once the person approved it here or on a paired device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotCard {
+    /// The bot of Ghost's list it was opened for; empty for any other.
+    pub kind: String,
+    /// `https://onghost.dev/mcp/k7m2-9qd4`.
+    pub address: String,
+    /// The last part of the address, for a page that asks for it.
+    pub code: String,
+    pub expires_at: Millis,
+    pub state: RemoteBotCardState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RemoteBotCardState {
+    /// The address is being made at the relay.
+    Opening,
+    /// The message can be sent; no program has asked yet.
+    Waiting,
+    /// A program asks to be linked.
+    Asked {
+        ask: RemoteBotAsk,
+    },
+    /// Approved. The bot has its key and has not called yet.
+    Approved {
+        bot: String,
+    },
+    /// The bot's first call arrived.
+    Linked {
+        bot: String,
+    },
+    Refused,
+    Expired,
+    /// The relay cannot be reached, or refused; `reason` says why in a sentence.
+    Failed {
+        reason: String,
+    },
+}
+
+/// A program that asks to be linked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotAsk {
+    pub id: String,
+    /// The number the sign-in page shows. The person compares the two.
+    pub number: String,
+    pub client: RemoteBotClient,
+    /// It signs in with a code, from a computer without a browser.
+    pub by_code: bool,
+    pub asked_at: Millis,
+}
+
+/// One thing a bot did, or tried to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotAct {
+    pub id: String,
+    pub at: Millis,
+    /// The tool it called.
+    pub tool: String,
+    /// What it did, in a sentence.
+    pub what: String,
+    /// The chat it was about, when it was about one.
+    pub chat: Option<String>,
+    pub ok: bool,
+    /// Why it was refused or failed.
+    pub detail: Option<String>,
+}
+
+/// A page of what a bot did, newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotLog {
+    pub acts: Vec<RemoteBotAct>,
+    /// Older ones exist: ask again before the last one's id.
+    pub more: bool,
 }
 
 /// A bot link's call-back as Settings shows it. The key its address takes is never here, and
