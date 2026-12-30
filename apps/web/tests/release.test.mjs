@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkEngines } from "../../desktop/scripts/engines.mjs";
+import { checkEngines, firefox } from "../../desktop/scripts/engines.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = resolve(app, "../..");
@@ -46,6 +46,8 @@ const entries = [
   ["linux_x64_appimage", "auracode-x86_64.AppImage"],
   ["linux_x64_deb", "auracode-amd64.deb"],
   ["linux_x64_rpm", "auracode-x86_64.rpm"],
+  ["linux_x64_server", "ghost-serve_0.1.0_linux_x64.tar.gz"],
+  ["linux_arm64_server", "ghost-serve_0.1.0_linux_arm64.tar.gz"],
 ];
 const plan = {
   channel: "staging",
@@ -136,7 +138,9 @@ try {
   const base = `http://127.0.0.1:${server.address().port}`;
   // Inspect the already rendered document with scripting disabled. No request leaves this test.
   try {
-    for (const [engine, launcher] of checkEngines()) {
+    const engines = checkEngines();
+    if (process.env.GHOST_RELEASE_FIREFOX === "1") engines.push(["firefox", firefox]);
+    for (const [engine, launcher] of engines) {
       const browser = await launcher.launch();
       try {
         const context = await browser.newContext({
@@ -165,10 +169,32 @@ try {
           path: join(scratch, `${engine}-release-no-js.png`),
           fullPage: true,
         });
-        await page.setViewportSize({ width: 390, height: 844 });
-        assert.ok(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        const serverSection = page.locator('section[aria-labelledby="server"]');
+        assert.equal(
+          await serverSection.getByRole("link", { name: "install script" }).getAttribute("href"),
+          "/install.sh",
         );
+        for (const colorScheme of ["light", "dark"]) {
+          await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+          for (const [width, height] of [
+            [320, 640],
+            [390, 844],
+            [844, 390],
+            [1366, 640],
+            [3840, 2160],
+          ]) {
+            await page.setViewportSize({ width, height });
+            assert.ok(
+              await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+              engine + " overflows at " + width,
+            );
+            if (width === 320 || width === 1366) {
+              await serverSection.screenshot({
+                path: join(scratch, engine + "-server-" + colorScheme + "-" + width + ".png"),
+              });
+            }
+          }
+        }
         console.log(
           `${engine}: all ${catalog.release.downloads.length} download links, checksums and release notes work without JavaScript`,
         );

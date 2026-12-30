@@ -87,7 +87,9 @@ fn download(rest: &str) -> Option<(Count, String)> {
 /// The platform and version of one of the installers the Publish workflow makes, by its name:
 /// the product's name now, or o7, which the releases made until 26 November 2026 carry.
 fn installer(file: &str) -> Option<(&'static str, &str)> {
-    const NAMES: [(&str, &str, &str); 12] = [
+    const NAMES: [(&str, &str, &str); 14] = [
+        ("ghost-serve_", "_linux_x64.tar.gz", "server-x64"),
+        ("ghost-serve_", "_linux_arm64.tar.gz", "server-arm64"),
         ("Ghost_", "_universal.dmg", "macos"),
         ("Ghost_", "_x64-setup.exe", "windows-x64"),
         ("Ghost_", "_arm64-setup.exe", "windows-arm64"),
@@ -252,6 +254,8 @@ mod tests {
             ("Ghost_0.1.1748_amd64.AppImage", "linux-appimage"),
             ("Ghost_0.1.1748_amd64.deb", "linux-deb"),
             ("Ghost-0.1.1748-1.x86_64.rpm", "linux-rpm"),
+            ("ghost-serve_0.1.1748_linux_x64.tar.gz", "server-x64"),
+            ("ghost-serve_0.1.1748_linux_arm64.tar.gz", "server-arm64"),
         ] {
             let (count, to) = location(plan("GET", &format!("/get/v0.1.1748/{file}"), None))
                 .unwrap_or_else(|| panic!("{file}"));

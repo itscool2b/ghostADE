@@ -19,6 +19,7 @@ import { described, manifests, manifestsOf, released, sums } from "./package-man
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
 const GENERATOR = ".github/scripts/package-manifests.mjs";
+const SERVER_CATALOGUE = "apps/web/public/server-release.txt";
 const CATALOGUE = "apps/web/app/release-catalog.json";
 const TAURI = "apps/desktop/src-tauri/tauri.conf.json";
 const FILES = [
@@ -599,7 +600,16 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
   }
   if (generator !== null) write(`work/${GENERATOR}`, generator);
   write("runner/stage/downloads.json", list(madeUp()));
-  write("runner/stage/SHA256SUMS", sumsText);
+  write("work/apps/web/public/install.sh", "#!/bin/sh\n");
+  write(
+    "runner/stage/SHA256SUMS",
+    sumsText +
+      [
+        HASH.other + "  ghost-serve_1.2.3_linux_x64.tar.gz",
+        HASH.other + "  ghost-serve_1.2.3_linux_arm64.tar.gz",
+        "",
+      ].join("\n"),
+  );
   spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env });
   git("init", "-q", "-b", "main");
   git("add", "-A");
@@ -642,7 +652,14 @@ test("Publish puts them into the commit that points the page at the release", in
   assert.doesNotMatch(first.stdout, /::warning::/u);
   const { log, files, file } = repository.main();
   assert.deepEqual(log, ["Download page: version 1.2.3", "Before"]);
-  assert.deepEqual(files, [...FILES, CATALOGUE].sort());
+  assert.deepEqual(files, [...FILES, CATALOGUE, SERVER_CATALOGUE].sort());
+  assert.equal(
+    file(SERVER_CATALOGUE),
+    [
+      HASH.other + "  ghost-serve_1.2.3_linux_x64.tar.gz",
+      HASH.other + "  ghost-serve_1.2.3_linux_arm64.tar.gz",
+    ].join("\n"),
+  );
   assert.equal(JSON.parse(file(CATALOGUE)).release.version, "1.2.3");
   assert.equal(
     file("packaging/winget/Ghost.GhostADE.yaml").includes("PackageVersion: 1.2.3"),
@@ -685,7 +702,11 @@ throw new Error("the disk is full");`,
     assert.match(ran.stdout, /^::warning::.+still offer the version before 1\.2\.3\./mu, name);
     const { log, files, file } = repository.main();
     assert.deepEqual(log, ["Download page: version 1.2.3", "Before"], name);
-    assert.deepEqual(files, [CATALOGUE], `${name}: the page is updated and nothing else`);
+    assert.deepEqual(
+      files,
+      [CATALOGUE, SERVER_CATALOGUE],
+      `${name}: the page is updated and nothing else`,
+    );
     assert.match(file("Casks/ghost-ade.rb"), /version "1\.2\.2"/u, name);
   }
 });
