@@ -85,6 +85,8 @@ struct Read {
 #[serde(deny_unknown_fields)]
 struct Send {
     #[serde(default)]
+    files: Vec<super::uploads::File>,
+    #[serde(default)]
     now: bool,
     chat: Option<String>,
     folder: Option<String>,
@@ -473,6 +475,12 @@ async fn send(
     if let Some(access) = &args.access {
         access_level(access, rights)?;
     }
+    if args.now && !args.files.is_empty() {
+        return Err(Answer::failed(
+            "Steering accepts text only. Leave out now to queue files.",
+        ));
+    }
+    let files = super::uploads::decode(std::mem::take(&mut args.files))?;
     if args.now {
         let Some(chat) = args
             .chat
@@ -506,7 +514,7 @@ async fn send(
         }
     };
     let touched = chat_id.clone();
-    let result = sent(backend, owner, chat_id, started, args).await;
+    let result = sent(backend, owner, chat_id, started, args, files).await;
     // Whatever came of the message, the chat is this link's to hear about from here on.
     result.map(|answer| answer.about(&touched, true))
 }
@@ -1023,6 +1031,7 @@ async fn sent(
     chat_id: String,
     started: Option<String>,
     args: Send,
+    files: Vec<super::uploads::Upload>,
 ) -> Result<Answer, Answer> {
     let begun = |text: String| match &started {
         Some(agent) => format!("Started chat {chat_id} with {agent}. {text}"),
@@ -1064,10 +1073,14 @@ async fn sent(
             ));
         }
     }
-    let ack = match backend
-        .send_unattended(&chat_id, args.text, Vec::new(), None)
-        .await
-    {
+    let sent = if files.is_empty() {
+        backend
+            .send_unattended(&chat_id, args.text, Vec::new(), None)
+            .await
+    } else {
+        backend.send_files(&chat_id, args.text, files).await
+    };
+    let ack = match sent {
         Ok(ack) => ack,
         Err(error) => {
             return Err(Answer::failed_for(

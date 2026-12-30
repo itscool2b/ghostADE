@@ -1346,6 +1346,40 @@ test("lists the current tools to a bot whose computer answers them", async () =>
     isError: false,
   });
 
+  // Only a chat-capable v7 link can send a larger message, and only for file bytes.
+  const data = Buffer.alloc(1024 * 1024).toString("base64");
+  const upload = (link, params) =>
+    mcp(hostId, link.id + "." + link.token, {
+      jsonrpc: "2.0",
+      id: 52,
+      method: "tools/call",
+      params,
+    });
+  const attached = (base64) => ({
+    name: "send",
+    arguments: {
+      chat: "c1",
+      text: "Review",
+      files: [{ name: "note.txt", type: "text/plain", base64 }],
+    },
+  });
+  for (const [link, params] of [
+    [seven, { name: "send", arguments: { chat: "c1", text: "x".repeat(256 * 1024) } }],
+    [seven, { name: "read", arguments: attached(data).arguments }],
+    [seven, attached(Buffer.alloc(1024 * 1024 + 1).toString("base64"))],
+    [seven, attached("A".repeat(2 * 1024 * 1024))],
+    [seven, attached("!".repeat(300 * 1024))],
+    [readonly, attached(data)],
+    [newest, attached(data)],
+  ]) {
+    assert.equal((await upload(link, params)).status, 413);
+  }
+  const delivered = upload(seven, attached(data));
+  const incoming = JSON.parse((await desk.message()).slice(1));
+  assert.equal(incoming.args.files[0].base64.length, data.length);
+  desk.send("b" + JSON.stringify({ rid: incoming.rid, text: "Received.", error: false }));
+  assert.equal((await delivered).status, 200);
+
   // look's picture goes to the bot as MCP shows one; anything that is not a PNG or a JPEG in
   // base64, or a picture with any other tool's answer, does not.
   const looked = async (link, name, image) => {

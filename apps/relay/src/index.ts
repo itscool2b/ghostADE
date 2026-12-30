@@ -39,6 +39,7 @@ import {
 } from "./common";
 import { type Keys, type Turned, timesOf } from "./grants";
 import { inspect, EARLIER as MCP_VERSIONS, respond } from "./mcp";
+import { readMcp } from "./mcp-body";
 import { forgetHandles } from "./mcp-state";
 import { isSignIn, signIn } from "./oauth";
 import {
@@ -127,7 +128,6 @@ const CLIENT_MESSAGE_BYTES = 96 * 1024;
 const HOST_MESSAGE_BYTES = 2 * 1024 * 1024;
 const CLIENT_MESSAGES_PER_WINDOW = 240;
 const WINDOW_MS = 10_000;
-const MCP_BODY_BYTES = 256 * 1024;
 /** The most an automation is sent at once: a webhook's whole payload, as most send them. */
 const HOOK_BODY_BYTES = 64 * 1024;
 /**
@@ -1498,14 +1498,12 @@ export class Room extends DurableObject<Env> {
   ): Promise<Response> {
     if (request.method !== "POST")
       return json(405, { error: "method_not_allowed" }, { ...CORS, Allow: "POST, OPTIONS" });
-    const text = await request.text();
-    if (text.length > MCP_BODY_BYTES) return json(413, { error: "too_large" }, CORS);
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {
+    const read = await readMcp(request, version >= 7 && !reading);
+    if ("status" in read) {
+      if (read.status === 413) return json(413, { error: "too_large" }, CORS);
       return json(400, rpcError(null, -32700, "Parse error"), CORS);
     }
+    const { body } = read;
     const modern = inspect(request.headers, body);
     if (modern?.error) return json(400, modern.error, CORS);
     const batch = Array.isArray(body);

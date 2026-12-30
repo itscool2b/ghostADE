@@ -16,8 +16,31 @@ use crate::proof;
 
 /// The file beside Ghost's settings that names the door: its port and this run's key.
 pub const DOOR_FILE: &str = "door.json";
-/// The largest request the door takes, in bytes: a call's arguments, as the relay takes them.
+/// Standard limit. A call sending inline files gets room for 1 MiB of base64-encoded bytes.
 pub const REQUEST_BYTES: usize = 256 * 1024;
+pub const UPLOAD_BYTES: usize = 2 * 1024 * 1024;
+
+/// Large frames may contain only ordinary-sized metadata plus inline file contents.
+pub fn fits(bytes: usize, op: &str, tool: &str, args: &Value) -> bool {
+    if bytes < REQUEST_BYTES {
+        return true;
+    }
+    if bytes >= UPLOAD_BYTES || op != "call" || tool != "send" {
+        return false;
+    }
+    let Some(files) = args["files"].as_array() else {
+        return false;
+    };
+    if files.is_empty() || files.len() > 8 {
+        return false;
+    }
+    let payload = files
+        .iter()
+        .filter_map(|file| file["base64"].as_str())
+        .map(str::len)
+        .sum::<usize>();
+    bytes.saturating_sub(payload) < REQUEST_BYTES
+}
 /// The largest answer read, in bytes: a picture among it.
 const ANSWER_BYTES: u64 = 4 * 1024 * 1024;
 /// How long the door may take to be reached and to prove itself.
@@ -147,7 +170,12 @@ impl Talk {
         within: Duration,
     ) -> Result<(Value, Conversation), Unreached> {
         let mut bytes = serde_json::to_vec(request).map_err(|_| Unreached::TooLarge)?;
-        if bytes.len() >= REQUEST_BYTES {
+        if !fits(
+            bytes.len(),
+            request["op"].as_str().unwrap_or_default(),
+            request["tool"].as_str().unwrap_or_default(),
+            &request["args"],
+        ) {
             return Err(Unreached::TooLarge);
         }
         bytes.push(b'\n');
@@ -290,6 +318,18 @@ mod tests {
             door.ask(&json!({}), Duration::from_secs(1)),
             Err(Unreached::Closed)
         );
+    }
+
+    #[test]
+    fn only_file_bytes_on_a_send_qualify_for_larger_frames() {
+        let n = 1024usize * 1024;
+        let payload = n.div_ceil(3) * 4;
+        let args = json!({"files":[{"base64":"A".repeat(payload)}]});
+        assert!(fits(payload + 100, "call", "send", &args));
+        assert!(!fits(payload + 100, "hello", "send", &args));
+        assert!(!fits(payload + 100, "call", "wait", &args));
+        assert!(!fits(payload + REQUEST_BYTES, "call", "send", &args));
+        assert!(!fits(UPLOAD_BYTES, "call", "send", &args));
     }
 
     #[test]

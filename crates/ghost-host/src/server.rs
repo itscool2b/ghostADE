@@ -245,6 +245,18 @@ impl Backend for ServerBackend {
         })
     }
 
+    fn bot_uploads<'a>(
+        &'a self,
+        chat: &'a str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            self.sessions()?
+                .composer_paste_batch(chat, files)
+                .await
+                .map_err(failed)
+        })
+    }
     fn saved_prompt<'a>(
         &'a self,
         project: Option<&'a str>,

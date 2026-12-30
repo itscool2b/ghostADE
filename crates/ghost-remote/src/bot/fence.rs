@@ -423,6 +423,7 @@ impl Fence {
         chat: &str,
         text: String,
         attachments: Vec<String>,
+        files: Vec<(String, Vec<u8>)>,
     ) -> Result<PromptAck, BackendError> {
         let stands = self.enter_to(chat, Needs::Chats).await?;
         if let Some(within) = &stands.within {
@@ -440,6 +441,16 @@ impl Fence {
             }
         } else {
             Start::count(&*self.gate)?
+        };
+        let attachments = if files.is_empty() {
+            attachments
+        } else {
+            let ids = self.inner.bot_uploads(chat, files).await?;
+            let stands = self.enter_to(chat, Needs::Chats).await?;
+            if let Some(within) = &stands.within {
+                within.may_send(&self.inner, chat).await?;
+            }
+            ids
         };
         self.begin(chat).await;
         let ack = self
@@ -739,7 +750,7 @@ impl Backend for Fence {
         chat_id: &'a str,
         text: String,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        Box::pin(self.deliver(chat_id, text, Vec::new()))
+        Box::pin(self.deliver(chat_id, text, Vec::new(), Vec::new()))
     }
 
     fn send_input<'a>(
@@ -748,7 +759,7 @@ impl Backend for Fence {
         text: String,
         attachments: Vec<String>,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        Box::pin(self.deliver(chat_id, text, attachments))
+        Box::pin(self.deliver(chat_id, text, attachments, Vec::new()))
     }
 
     fn bot_control<'a>(
@@ -848,6 +859,15 @@ impl Backend for Fence {
             }
             Ok(result)
         })
+    }
+
+    fn send_files<'a>(
+        &'a self,
+        chat: &'a str,
+        text: String,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(self.deliver(chat, text, Vec::new(), files))
     }
 
     fn saved_prompt<'a>(

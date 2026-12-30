@@ -358,6 +358,39 @@ impl SessionManager {
         self.composer_store(chat_id, name, mime, bytes.into()).await
     }
 
+    /// Prepare a linked assistant's whole message before saving any one file. These are
+    /// always pasted bytes, never paths on the computer. Use the same limits, sanitisation
+    /// and document conversion as the person's own attachments.
+    pub async fn composer_paste_batch(
+        &self,
+        chat_id: &str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<Vec<String>, SessionError> {
+        if files.is_empty()
+            || files.len() > MAX_ITEMS
+            || files.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() > 1024 * 1024
+        {
+            return Err(invalid("Attach up to eight files totalling 1 MiB."));
+        }
+        self.composer_folder(chat_id).await?;
+        let mut prepared = Vec::with_capacity(files.len());
+        for (name, bytes) in files {
+            prepared.push(
+                self.prepare_attachment(move || pasted_file(bytes, Some(name)))
+                    .await?,
+            );
+        }
+        let mut ids = Vec::with_capacity(prepared.len());
+        for (name, mime, bytes) in prepared {
+            ids.push(
+                self.composer_store(chat_id, name, mime, bytes.into())
+                    .await?
+                    .id,
+            );
+        }
+        Ok(ids)
+    }
+
     /// A photo the person sent from a paired device, into a chat's message box: one
     /// [`prepare_photo`] made is kept as it is, so it is not made twice; anything else is prepared
     /// first. Only after the person's own send from that device.

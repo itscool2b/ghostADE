@@ -22,7 +22,7 @@ const INSTRUCTIONS: &str = "Ghost runs agents on the person's computer. Start wi
 const READ_INSTRUCTIONS: &str = "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; this link reads its chats while Ghost is open there, and cannot send, answer or change anything. inbox says what needs the person in one call; read and wait return what a chat did.";
 
 /// The longest line read from the assistant, as the relay takes a request.
-const MAX_LINE: usize = 256 * 1024;
+const MAX_LINE: usize = ghost_door::client::UPLOAD_BYTES;
 /// How long a call may take: a wait lasts up to 200 seconds.
 const CALL_TIMEOUT: Duration = Duration::from_secs(260);
 
@@ -98,6 +98,7 @@ pub fn run(data: Option<std::path::PathBuf>) {
         let mut line = String::new();
         match (&mut reader).take(MAX_LINE as u64).read_line(&mut line) {
             Ok(0) | Err(_) => break,
+            Ok(_) if line.len() >= MAX_LINE && !line.ends_with('\n') => break,
             Ok(_) => {}
         }
         let Ok(message) = ghost_drivers::json_line::read(line.trim()) else {

@@ -11,7 +11,7 @@ use tokio_tungstenite::{
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// The largest message taken from the relay.
-const MAX_FROM_RELAY: usize = 1024 * 1024;
+const MAX_FROM_RELAY: usize = ghost_door::client::UPLOAD_BYTES;
 const CONNECT_WITHIN: Duration = Duration::from_secs(20);
 
 /// What [`connect`] says when the relay takes no computer without a Ghost account (426).
