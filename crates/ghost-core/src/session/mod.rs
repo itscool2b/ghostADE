@@ -27,7 +27,7 @@ mod config_library;
 mod conversation;
 mod coordinator;
 mod editors;
-mod file_open;
+pub(crate) mod file_open;
 mod folder_guards;
 mod folder_locks;
 mod folder_resolution;
