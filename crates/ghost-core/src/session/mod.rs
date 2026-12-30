@@ -38,6 +38,7 @@ mod instructions;
 mod launch_mcp;
 mod live;
 mod login;
+mod loose_chats;
 mod memory;
 mod normalize;
 mod plugin_library;
@@ -146,6 +147,8 @@ impl fmt::Debug for ManagerDeps {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewChatDefaults {
     pub autonomy: Autonomy,
+    /// The person chose `autonomy` themselves.
+    pub autonomy_chosen: bool,
     /// `model` and `effort` apply only to chats of this agent.
     pub agent: Option<String>,
     pub model: Option<String>,
@@ -154,6 +157,17 @@ pub struct NewChatDefaults {
 }
 
 impl NewChatDefaults {
+    /// The access a never-started chat begins with. One without a folder (`loose`) has no project
+    /// whose files somebody means to have changed: until the person chose a level, it may edit
+    /// what is in its folder and asks for the rest.
+    pub fn autonomy_for(&self, loose: bool) -> Autonomy {
+        if loose && !self.autonomy_chosen && self.autonomy == Autonomy::FullAuto {
+            Autonomy::AutoEdit
+        } else {
+            self.autonomy
+        }
+    }
+
     /// The model a never-started chat of `agent_id` starts on, unless its project names one.
     pub(crate) fn model_for(&self, agent_id: &str) -> Option<String> {
         self.model.clone().filter(|_| self.applies_to(agent_id))
@@ -335,6 +349,8 @@ pub(crate) struct Shared {
     worktree_chats: Mutex<HashMap<String, worktree_chat::Prepared>>,
     /// Settings' defaults for chats whose agent has never started.
     pub(crate) new_chat_defaults: Mutex<NewChatDefaults>,
+    /// Where chats started without a folder get theirs. `None`: `~/Ghost`.
+    loose_chats_folder: Mutex<Option<PathBuf>>,
     /// New chat has no durable identity until the folder and any worktree are approved.
     staged_attachments: Mutex<HashMap<String, composer::StagedAttachment>>,
     /// Read once at dispatch so changing the preference never changes an in-flight capture.
@@ -559,6 +575,7 @@ impl SessionManager {
                     removals: Mutex::new(HashMap::new()),
                     worktree_chats: Mutex::new(HashMap::new()),
                     new_chat_defaults: Mutex::new(NewChatDefaults::default()),
+                    loose_chats_folder: Mutex::new(None),
                     staged_attachments: Mutex::new(HashMap::new()),
                     automatic_checkpoints: AtomicBool::new(false),
                     continue_on_another_account: AtomicBool::new(false),

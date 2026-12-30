@@ -41,6 +41,7 @@ pub(crate) mod folder_resolution;
 pub(crate) mod history;
 pub(crate) mod image_refs;
 pub(crate) mod line_edits;
+pub(crate) mod loose_chats;
 pub(crate) mod marks;
 pub(crate) mod memory;
 pub(crate) mod memory_notes;

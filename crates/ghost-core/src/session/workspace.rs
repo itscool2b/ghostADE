@@ -10,7 +10,7 @@ use super::*;
 use crate::chatstore::organization::{Organization, OrganizationCommand};
 
 impl SessionManager {
-    async fn portable_folder_identity(
+    pub(super) async fn portable_folder_identity(
         &self,
         folder: &std::path::Path,
     ) -> Option<crate::gitworkspaces::FolderIdentity> {
@@ -203,6 +203,10 @@ impl SessionManager {
     ) -> Result<WorkspaceChat, SessionError> {
         bounded(&request.project_id, "Project ID", 128)?;
         bounded(chat_id, "Chat ID", 128)?;
+        // A chat without a folder goes on in the one it is given (`loose_chats.rs`).
+        if self.is_loose_chat(chat_id).await? {
+            return self.move_loose_chat(chat_id, request).await;
+        }
         // The chat's folder and the destination, each read again once held: a busy check made
         // under them stays true until the move is saved.
         let read = (self.clone(), chat_id.to_owned(), request.folder_id.clone());
@@ -280,12 +284,14 @@ impl SessionManager {
         }
         // The saved projects as they are, without the chat list's folder checks: the folders
         // are read below, within one short wait.
-        let workspace = self
+        let mut workspace = self
             .organization(OrganizationCommand::Snapshot(WorkspaceFilter {
                 include_archived: true,
                 project_id: None,
             }))
             .await?;
+        // The folder of a chat that was started without one is no project to go on in.
+        workspace.projects.retain(|project| !project.loose);
         let worktrees = match self.worktrees() {
             Ok(service) => service.profile_records().await.unwrap_or_default(),
             Err(_) => Vec::new(),
@@ -545,7 +551,7 @@ impl SessionManager {
             .map_err(|error| storage_error(&error))
     }
 
-    async fn organize_chat(
+    pub(super) async fn organize_chat(
         &self,
         chat_id: &str,
         command: OrganizationCommand,

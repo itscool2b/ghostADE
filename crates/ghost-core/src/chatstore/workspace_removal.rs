@@ -84,12 +84,12 @@ pub(crate) fn inspect(
         i64,
     ) = if project {
         conn.query_row(
-            "SELECT name,name,deleted,0,updated_at FROM projects WHERE id=?1",
+            "SELECT name,name,deleted,0,updated_at FROM projects WHERE id=?1 AND loose=0",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?
     } else {
-        conn.query_row("SELECT f.display_name,p.name,f.deleted,p.deleted,f.updated_at FROM project_folders f JOIN projects p ON p.id=f.project_id WHERE f.id=?1",[id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?
+        conn.query_row("SELECT f.display_name,p.name,f.deleted,p.deleted,f.updated_at FROM project_folders f JOIN projects p ON p.id=f.project_id WHERE f.id=?1 AND p.loose=0",[id], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?
     };
     let folders = conn.prepare("SELECT f.id,l.path,f.updated_at,f.deleted FROM project_folders f LEFT JOIN folder_locations l ON l.folder_id=f.id AND l.device_id=?2 WHERE (?3 AND f.project_id=?1) OR (NOT ?3 AND f.id=?1) ORDER BY f.id LIMIT 1025")?
         .query_map(params![id,device,project],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -125,7 +125,7 @@ pub(crate) fn execute(
         Command::Inspect(target) => Ok(Reply::Snapshot(inspect(conn, device, target)?)),
         Command::List => {
             let mut removed = Vec::new();
-            let mut query=conn.prepare("SELECT id,name,name,updated_at,0,(SELECT COUNT(*) FROM chats WHERE project_id=p.id AND deleted=0) FROM projects p WHERE deleted=1 ORDER BY updated_at DESC,id LIMIT 1000")?;
+            let mut query=conn.prepare("SELECT id,name,name,updated_at,0,(SELECT COUNT(*) FROM chats WHERE project_id=p.id AND deleted=0) FROM projects p WHERE deleted=1 AND loose=0 ORDER BY updated_at DESC,id LIMIT 1000")?;
             for row in query.query_map([], |r| {
                 Ok(RemovedWorkspace {
                     target: WorkspaceRemovalTarget::Project { id: r.get(0)? },
@@ -138,7 +138,7 @@ pub(crate) fn execute(
             })? {
                 removed.push(row?);
             }
-            let mut query=conn.prepare("SELECT f.id,f.display_name,p.name,f.updated_at,p.deleted,(SELECT COUNT(*) FROM chats WHERE folder_id=f.id AND deleted=0) FROM project_folders f JOIN projects p ON p.id=f.project_id WHERE f.deleted=1 ORDER BY f.updated_at DESC,f.id LIMIT 1000")?;
+            let mut query=conn.prepare("SELECT f.id,f.display_name,p.name,f.updated_at,p.deleted,(SELECT COUNT(*) FROM chats WHERE folder_id=f.id AND deleted=0) FROM project_folders f JOIN projects p ON p.id=f.project_id WHERE f.deleted=1 AND p.loose=0 ORDER BY f.updated_at DESC,f.id LIMIT 1000")?;
             for row in query.query_map([], |r| {
                 Ok(RemovedWorkspace {
                     target: WorkspaceRemovalTarget::Folder { id: r.get(0)? },

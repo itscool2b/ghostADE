@@ -57,6 +57,7 @@ async fn a_new_chat_starts_with_the_default_autonomy_and_its_agents_default_mode
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::Ask,
+        autonomy_chosen: true,
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: None,
@@ -93,6 +94,7 @@ async fn another_agents_default_model_never_reaches_a_chat() {
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("codex".into()),
         model: Some("gpt-5.5-codex".into()),
         effort: Some("high".into()),
@@ -108,6 +110,7 @@ async fn another_agents_default_model_never_reaches_a_chat() {
 fn a_default_model_follows_the_agent_whichever_connection_named_it() {
     let defaults = NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("codex-acp".into()),
         model: Some("gpt-6".into()),
         effort: Some("xhigh".into()),
@@ -141,6 +144,7 @@ async fn a_new_chat_starts_on_the_default_thinking_level_with_the_default_model(
     ]);
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::FullAuto,
+        autonomy_chosen: true,
         agent: Some("mock".into()),
         model: Some("small".into()),
         effort: Some("high".into()),

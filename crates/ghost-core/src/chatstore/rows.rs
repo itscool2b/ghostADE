@@ -97,7 +97,8 @@ fn title_source_str(source: TitleSource) -> &'static str {
 
 /// Creates a chat in `new.folder`, reusing the project, folder and location already recorded for
 /// that path on this device; otherwise a project named after the folder, a local folder whose origin
-/// is this device, and its location here.
+/// is this device, and its location here. The folder of a chat that was started without one is that
+/// chat's own: another chat there gets a project like any other.
 pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<ChatRecord> {
     let path = super::stored_path(&new.folder);
     let existing: Option<(String, String)> = conn
@@ -106,6 +107,7 @@ pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<
              JOIN project_folders pf ON pf.id = fl.folder_id \
              JOIN projects p ON p.id = pf.project_id \
              WHERE fl.device_id = ?1 AND fl.path = ?2 AND pf.deleted = 0 AND p.deleted = 0 \
+             AND p.loose = 0 \
              ORDER BY pf.created_at, p.created_at, pf.id LIMIT 1",
         )?
         .query_row(params![new.device_id, path], |row| {
