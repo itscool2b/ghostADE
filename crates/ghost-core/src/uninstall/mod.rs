@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 
 pub use remove::Retry;
 pub use targets::{AUTOSTART_ENTRIES, LAUNCH_AGENTS, Os, PlatformDirs, RUN_VALUES, Targets};
+pub(crate) use remove::{Removal, is_link};
 pub use worktrees::{GitTool, Worktree};
 
 /// How far a cleanup reaches.

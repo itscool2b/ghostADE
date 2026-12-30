@@ -40,6 +40,7 @@ pub mod cloning;
 mod conversation;
 pub mod coordinator_service;
 pub mod device;
+pub mod disk;
 pub mod error;
 pub(crate) mod factory;
 pub mod game_service;

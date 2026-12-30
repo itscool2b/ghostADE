@@ -412,12 +412,14 @@ impl About {
     }
 }
 
-/// How many chats of `overview` wait on the person.
+/// How many chats of `overview` wait on the person. One that is set aside waits until it is back.
 pub(super) fn asking(overview: &Overview) -> usize {
     overview
         .chats
         .iter()
-        .filter(|entry| !entry.archived && entry.chat.needs_attention)
+        .filter(|entry| {
+            !entry.archived && entry.chat.needs_attention && entry.chat.snoozed.is_none()
+        })
         .count()
 }
 
@@ -657,6 +659,18 @@ pub(super) fn resolved(shared: &Shared, about: &About) {
         "Answered on the computer."
     };
     take_back(shared, about, &others, line);
+}
+
+/// `chat` asks nothing any more, and how its turn ended is told to nobody: each device told it
+/// asks is told, quietly, that it no longer does.
+pub(super) fn no_longer(shared: &Shared, about: &About) {
+    let devices: Vec<String> = lock(&shared.push)
+        .asked
+        .iter()
+        .filter(|(_, chats)| chats.contains(&about.chat))
+        .map(|(device, _)| device.clone())
+        .collect();
+    take_back(shared, about, &devices, "No longer waiting on you.");
 }
 
 /// Replaces what `devices` were told `about` asks with a quiet notification that says `line`.

@@ -83,6 +83,7 @@ pub mod schedule_commands;
 pub mod search_commands;
 pub mod sessions;
 pub mod smoke;
+pub mod snooze;
 pub mod speech;
 pub mod state;
 mod sync;

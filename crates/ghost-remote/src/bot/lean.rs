@@ -1363,7 +1363,7 @@ fn chats(overview: &Overview, query: Option<&str>, page: usize) -> String {
         out.push_str(&format!(
             "{} | {} | {} | {} | {}\n",
             entry.chat.id,
-            render::status(&entry.chat),
+            render::listed(&entry.chat, crate::host::now()),
             render::title(&entry.chat),
             project(&entry.project_id),
             entry.chat.agent_name

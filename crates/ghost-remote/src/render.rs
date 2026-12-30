@@ -280,6 +280,25 @@ pub fn status(chat: &ChatSummary) -> String {
     }
 }
 
+/// A chat's status in a list of chats, with how much longer its owner set it aside for. The bot
+/// does not know the owner's clock, so it reads a length and no time.
+pub fn listed(chat: &ChatSummary, now: i64) -> String {
+    let status = status(chat);
+    let Some(snooze) = chat.snoozed else {
+        return status;
+    };
+    let Some(until) = snooze.until else {
+        return format!("{status}, set aside until it needs its owner");
+    };
+    let minutes = until.saturating_sub(now).max(0).div_euclid(60_000) + 1;
+    let left = match minutes {
+        ..=90 => format!("{minutes} min"),
+        91..=2_880 => format!("{} h", (minutes + 30) / 60),
+        _ => format!("{} days", (minutes + 720) / 1_440),
+    };
+    format!("{status}, set aside for another {left}")
+}
+
 /// Whether a chat is between turns with nothing to answer: waiting for it would wait for nothing.
 pub fn settled(chat: &ChatSummary) -> bool {
     chat.needs_attention
@@ -596,6 +615,7 @@ pub fn question(prompt: &UiPrompt) -> String {
 pub const RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// The open chats as an inbox sorts them. The bot's `inbox` and the iPhone app's read the same.
+/// One that is set aside is in none of them until it is back.
 pub struct Sorted<'a> {
     /// Waiting for an answer.
     pub asking: Vec<&'a WorkspaceChat>,
@@ -605,7 +625,10 @@ pub struct Sorted<'a> {
 }
 
 pub fn sorted(chats: &[WorkspaceChat], now: i64) -> Sorted<'_> {
-    let open: Vec<&WorkspaceChat> = chats.iter().filter(|entry| !entry.archived).collect();
+    let open: Vec<&WorkspaceChat> = chats
+        .iter()
+        .filter(|entry| !entry.archived && entry.chat.snoozed.is_none())
+        .collect();
     let busy = |chat: &ChatSummary| {
         matches!(
             chat.status,
@@ -1235,7 +1258,7 @@ mod tests {
     use super::*;
     use ghost_protocol::{
         PermissionDecision, PermissionOption, PermissionOptionKind, ResolvedBy, ToolCall, ToolKind,
-        ToolUpdate,
+        ToolUpdate, workspace::Snooze,
     };
 
     fn items(events: Vec<GhostEvent>) -> Vec<HistoryItem> {
@@ -1369,6 +1392,69 @@ mod tests {
             "updated_at": 0,
         }))
         .expect("summary")
+    }
+
+    /// A bot reads how much longer a chat is set aside for, never a time of its owner's clock.
+    #[test]
+    fn a_list_says_what_is_set_aside_and_for_how_much_longer() {
+        const MINUTE: i64 = 60_000;
+        let mut chat = summary(SessionStatus::Ready, false);
+        assert_eq!(listed(&chat, 0), "idle");
+        let mut said = |until: Option<i64>, now: i64| {
+            chat.snoozed = Some(Snooze { set_at: 0, until });
+            listed(&chat, now)
+        };
+        assert_eq!(said(None, 5), "idle, set aside until it needs its owner");
+        for (left, words) in [
+            (-5 * MINUTE, "1 min"),
+            (0, "1 min"),
+            (20 * MINUTE - 1, "20 min"),
+            (89 * MINUTE, "90 min"),
+            (90 * MINUTE, "2 h"),
+            (14 * 60 * MINUTE, "14 h"),
+            (47 * 60 * MINUTE, "47 h"),
+            (3 * 24 * 60 * MINUTE, "3 days"),
+        ] {
+            let words = format!("idle, set aside for another {words}");
+            assert_eq!(said(Some(1_000 + left), 1_000), words, "{left}");
+        }
+    }
+
+    /// An inbox leaves out what is set aside, whatever it does or asks.
+    #[test]
+    fn an_inbox_leaves_out_what_is_set_aside() {
+        let entry = |status, asks, aside: bool| -> WorkspaceChat {
+            let mut chat = summary(status, asks);
+            chat.updated_at = 5;
+            chat.snoozed = aside.then_some(Snooze {
+                set_at: 1,
+                until: None,
+            });
+            serde_json::from_value(serde_json::json!({
+                "chat": chat, "project_id": "p1", "folder_id": "f1", "pinned": false, "archived": false,
+            }))
+            .expect("entry")
+        };
+        let stages = [
+            (SessionStatus::Running, true),
+            (SessionStatus::Running, false),
+            (SessionStatus::Ready, false),
+            (SessionStatus::Failed, false),
+        ];
+        let count = |aside| {
+            let chats: Vec<WorkspaceChat> = stages
+                .iter()
+                .map(|(status, asks)| entry(*status, *asks, aside))
+                .collect();
+            let sorted = sorted(&chats, 6);
+            (
+                sorted.asking.len(),
+                sorted.working.len(),
+                sorted.finished.len(),
+            )
+        };
+        assert_eq!(count(false), (1, 1, 2));
+        assert_eq!(count(true), (0, 0, 0));
     }
 
     #[test]

@@ -118,6 +118,7 @@ export const CHECKS = [
   check("project-memory"),
   check("read-aloud"),
   check("repository-publication"),
+  check("set-aside"),
   check("setup"),
   check("setup-actions"),
   check("sidebar-footer"),

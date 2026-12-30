@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { WorkspaceSnapshot } from "../bindings";
-import { deletionDate, type WorkspaceApi, WorkspaceStore } from "./workspace";
+import type { ChatSummary, WorkspaceSnapshot } from "../bindings";
+import { chatSummary } from "./chat/testing";
+import { chatLists, deletionDate, type WorkspaceApi, WorkspaceStore } from "./workspace";
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -29,6 +30,56 @@ describe("archive deadlines", () => {
     expect(deletionDate({ ...entry, auto_archived_at: undefined }, 30)).toBeNull();
     expect(deletionDate(entry, 0)).toBeNull();
     expect(deletionDate(undefined, 30)).toBeNull();
+  });
+});
+
+describe("the sidebar's lists", () => {
+  const until = (at: number | null) => ({ snoozed: { set_at: 1, until: at } });
+  const entry = (id: string, extra: Partial<ChatSummary> = {}, archived = false) => ({
+    chat: chatSummary(id, extra),
+    archived,
+  });
+  const ids = (lists: ReturnType<typeof chatLists>) => ({
+    chats: lists.chats.map((chat) => chat.id),
+    snoozed: lists.snoozed.map((chat) => chat.id),
+    archived: lists.archived.map((chat) => chat.id),
+  });
+
+  it("puts every chat into exactly one, in the workspace's order", () => {
+    const entries = [entry("a"), entry("old", {}, true), entry("b", until(5)), entry("c")];
+    expect(ids(chatLists(entries, new Map()))).toEqual({
+      chats: ["a", "c"],
+      snoozed: ["b"],
+      archived: ["old"],
+    });
+    expect(ids(chatLists([], new Map()))).toEqual({ chats: [], snoozed: [], archived: [] });
+  });
+
+  it("puts what comes back first on top of the snoozed chats, and what waits for no time last", () => {
+    const entries = [
+      entry("whenever", until(null)),
+      entry("later", until(9)),
+      entry("sooner", until(5)),
+      entry("whenever too", until(null)),
+    ];
+    expect(ids(chatLists(entries, new Map())).snoozed).toEqual([
+      "sooner",
+      "later",
+      "whenever",
+      "whenever too",
+    ]);
+  });
+
+  it("goes by what a chat is now, and not by what the workspace read last", () => {
+    const entries = [entry("back", until(5)), entry("aside"), entry("away", until(5), true)];
+    const live = new Map([
+      ["back", chatSummary("back", { title: "As it is now" })],
+      ["aside", chatSummary("aside", until(5))],
+    ]);
+    const lists = chatLists(entries, live);
+    // The archive is where a chat is put away for good: nothing in it is only set aside.
+    expect(ids(lists)).toEqual({ chats: ["back"], snoozed: ["aside"], archived: ["away"] });
+    expect(lists.chats[0]?.title).toBe("As it is now");
   });
 });
 

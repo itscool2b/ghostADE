@@ -406,6 +406,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::workspace_commands::chat_pin,
             crate::workspace_commands::chat_set_role,
             crate::workspace_commands::chat_archive,
+            crate::snooze::chat_snooze,
+            crate::snooze::chat_wake,
             crate::workspace_commands::chat_maintenance,
             crate::chat_import::chat_import_status,
             crate::chat_import::chat_import_look,

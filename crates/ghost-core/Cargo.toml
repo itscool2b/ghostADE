@@ -60,7 +60,18 @@ cap-fs-ext = "4.0.3"
 [target.'cfg(unix)'.dependencies]
 # The computer's own clock and zone, which decide when a schedule is due (time.rs); on macOS also the
 # object store's filesystem, before selecting Git's durable batch flush strategy.
+nix = { version = "0.31.3", features = ["fs"] }
 libc = "0.2"
+# The room Finder calls available, which statvfs does not know (disk/room.rs). Already in the tree
+# through Tauri.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFBase",
+    "CFError",
+    "CFNumber",
+    "CFString",
+    "CFURL",
+] }
 
 [target.'cfg(windows)'.dependencies]
 # The ACL calls that make `profiles\` private to the user (fsutil::restrict_to_owner). Raw bindings,

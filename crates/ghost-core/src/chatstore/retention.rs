@@ -51,6 +51,7 @@ pub(crate) struct Candidate {
 }
 
 /// Scan by age without loading transcripts or starting chat actors. NULL disables a threshold.
+/// What somebody set aside comes back by itself, so it is never put away meanwhile.
 pub(crate) fn due(conn: &Connection, now: i64, policy: Policy) -> rusqlite::Result<Vec<Candidate>> {
     let (archive, delete) = policy.thresholds(now);
     if archive.is_none() && delete.is_none() {
@@ -60,6 +61,7 @@ pub(crate) fn due(conn: &Connection, now: i64, policy: Policy) -> rusqlite::Resu
     let mut query = conn.prepare(
         "SELECT id, updated_at, archived FROM chats LEFT JOIN chat_imports ON chat_id=id
          WHERE deleted=0 AND pinned=0
+         AND NOT EXISTS(SELECT 1 FROM chat_snoozes WHERE chat_id=chats.id)
          AND updated_at>0 AND ((archived=0 AND updated_at<=?1 AND COALESCE(brought_at,0)<=?1)
            OR (archived=1 AND auto_archived_at>0 AND auto_archived_at<=?2 AND updated_at<=?2))
          ORDER BY updated_at,id",
@@ -91,7 +93,8 @@ fn protected(conn: &Connection, chat: &str, deleting: bool) -> rusqlite::Result<
          OR EXISTS(SELECT 1 FROM chat_continuations WHERE chat_id=?1 AND deleted=0)
          OR EXISTS(SELECT 1 FROM chat_continuations WHERE source_chat_id=?1 AND (deleted=0 OR ?2))
          OR (NOT ?2 AND EXISTS(SELECT 1 FROM schedules WHERE chat_id=?1 AND enabled=1))
-         OR (?2 AND EXISTS(SELECT 1 FROM sync_turns WHERE chat_id=?1))",
+         OR (?2 AND EXISTS(SELECT 1 FROM sync_turns WHERE chat_id=?1))
+         OR (NOT ?2 AND EXISTS(SELECT 1 FROM chat_snoozes WHERE chat_id=?1))",
         params![chat, deleting], |row| row.get(0),
     )?;
     if busy {

@@ -59,11 +59,13 @@ pub(crate) mod rows;
 pub(crate) mod schedules;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
+pub(crate) mod snooze;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub(crate) mod until_green;
 pub(crate) mod upkeep;
+pub(crate) mod weight;
 pub(crate) mod workspace_activity;
 pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
@@ -121,6 +123,8 @@ pub struct ChatStore {
     db_path: PathBuf,
     attachment_dir: PathBuf,
     recovered: watch::Receiver<Option<RecoveryReport>>,
+    /// Held while the database's file is made smaller ([`weight`]).
+    shrinking: tokio::sync::Mutex<()>,
 }
 
 impl fmt::Debug for ChatStore {
@@ -614,6 +618,7 @@ impl ChatStore {
             db_path: profile.db_path(),
             attachment_dir: profile.attachments_dir(),
             recovered: recovered_rx,
+            shrinking: tokio::sync::Mutex::default(),
         });
         if config.background {
             store.begin_passes();
@@ -697,6 +702,12 @@ impl ChatStore {
                 .await?;
         }
         self.request(Request::Chats { reply }, answer).await?
+    }
+
+    /// Every chat that is set aside, the soonest first.
+    pub(crate) async fn set_aside(&self) -> Result<Vec<(String, snooze::Aside)>, StoreError> {
+        let (reply, answer) = oneshot::channel();
+        self.request(Request::SetAside { reply }, answer).await?
     }
 
     /// Per-chat recovery of turns left `running` (an actor that died), then everything an actor
@@ -1090,6 +1101,11 @@ pub enum Op {
         chat_id: String,
         at: Millis,
     },
+    /// A chat that was set aside is back ([`snooze::end`]).
+    EndSnooze {
+        chat_id: String,
+        at: Millis,
+    },
     QueuePut(QueuedRow),
     QueueRemove {
         id: String,
@@ -1161,6 +1177,8 @@ pub struct ChatRecord {
     pub folder: PathBuf,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// It is set aside until later, as saved.
+    pub aside: Option<snooze::Aside>,
 }
 
 /// Everything a chat actor starts from.
@@ -1410,6 +1428,7 @@ pub struct StoreClosed;
 mod tests {
     mod brought_in;
     mod passes;
+    mod room;
 
     use std::path::Path;
     use std::time::Duration;

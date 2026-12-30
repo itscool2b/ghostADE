@@ -26,6 +26,7 @@ use rusqlite_migration::M;
 use serde::{Deserialize, Serialize};
 
 use super::{OpenOutcome, Salvage, db_file_name, is_non_empty_file, remove_with_sidecars, salvage};
+use crate::disk::room::words;
 use crate::error::{CoreError, Result};
 use crate::fsutil::{self, JsonFile, PARTIAL_SUFFIX, SQLITE_SIDECARS};
 use crate::time::now_millis;
@@ -472,6 +473,21 @@ pub(super) fn incomplete(db_path: &Path, quarantined: &Path, error: CoreError) -
         CoreError::Backup { path, source } => format!(
             "backing it up to {} before upgrading it failed: {source}",
             path.display()
+        ),
+        CoreError::NoRoomForCopy {
+            folder,
+            needed,
+            room,
+        } => format!(
+            "the copy Ghost makes before upgrading it needs {}, and the disk with {} has {} for it",
+            words(*needed),
+            folder.display(),
+            words(*room)
+        ),
+        CoreError::DiskFullWhileCopying { folder, needed } => format!(
+            "the disk with {} ran full during the copy Ghost makes before upgrading it, which needs {}",
+            folder.display(),
+            words(*needed)
         ),
         other => other.to_string(),
     };

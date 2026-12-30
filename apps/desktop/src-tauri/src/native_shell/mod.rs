@@ -249,7 +249,7 @@ pub fn setup(app: &tauri::AppHandle) {
                     changed = changes.changed() => {
                         if changed.is_err() { break; }
                         let counts = *changes.borrow_and_update();
-                        let active = counts.active > 0;
+                        let active = counts.working > 0;
                         if active != was_active {
                             shell.set_working(active);
                             was_active = active;
@@ -695,6 +695,7 @@ mod profile_tests {
             chat_id: "old-chat".into(),
             status: ghost_protocol::SessionStatus::Running,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 1,
             goes_on_at: None,
@@ -778,6 +779,7 @@ mod switch_tests {
             Counts {
                 active: 1,
                 attention: 1,
+                ..Counts::default()
             },
         );
         assert_eq!(pixel(&attention, 24, 24), BADGE_ATTENTION);

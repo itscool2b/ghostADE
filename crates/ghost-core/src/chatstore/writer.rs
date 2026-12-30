@@ -33,7 +33,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 
 use super::blobs::{self, BLOB_GONE, BLOB_UNSAVED};
 use super::compact::CompactLimits;
-use super::readers::Readers;
+use super::readers::{Reader, Readers};
 use super::recover::{self, Scope};
 #[cfg(test)]
 use super::test_support::queries;
@@ -45,11 +45,14 @@ use crate::error::CoreError;
 use crate::fsutil;
 use crate::journal;
 use crate::owner::ProfileOwner;
-use crate::store::{Store, is_damage};
+use crate::store::{NotShrunk, Smaller, Store, is_damage};
 use crate::time::now_millis;
 
 /// The status a damaged database shows.
 const DAMAGED: &str = "Ghost's saved data is damaged. Restart Ghost to repair it; recent messages are kept in a recovery file.";
+
+/// The status when the database did not open again after Ghost had closed it to exchange its file.
+const AWAY: &str = "Ghost can't open its saved data just now. Everything is still there: restart Ghost. Until then, what is new is kept in a recovery file.";
 
 /// What a read that panicked answers.
 const READ_FAILED: &str = "Ghost couldn't read this because of an internal error.";
@@ -57,6 +60,10 @@ const READ_FAILED: &str = "Ghost couldn't read this because of an internal error
 /// How long closing waits for the reads beside the writer to end. They are stopped in the middle of
 /// their statement, so this only has to cover what one does between two of them.
 const READERS_LIMIT: Duration = Duration::from_secs(1);
+
+/// How long exchanging the database's file waits for the reads beside the writer, which are not
+/// stopped for it. Everybody else waits for the writer meanwhile.
+const QUIET_LIMIT: Duration = Duration::from_secs(3);
 
 /// The writer's limits and timers (appendix A); tests shrink them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -342,6 +349,11 @@ pub(crate) enum Request {
         cuts: Vec<u32>,
         reply: oneshot::Sender<Result<merge::Went, StoreError>>,
     },
+    /// Puts a smaller copy in the place of the database ([`Store::put_in_place`]).
+    PutInPlace {
+        smaller: Box<Smaller<Reader>>,
+        reply: oneshot::Sender<Result<(), NotShrunk>>,
+    },
     /// One small step of the upkeep.
     Upkeep {
         step: upkeep::Step,
@@ -374,6 +386,10 @@ pub(crate) enum Request {
     },
     Chats {
         reply: oneshot::Sender<Result<Vec<ChatRecord>, StoreError>>,
+    },
+    /// Every chat that is set aside ([`super::snooze::all`]).
+    SetAside {
+        reply: oneshot::Sender<Result<Vec<(String, super::snooze::Aside)>, StoreError>>,
     },
     LoadChat {
         chat_id: String,
@@ -544,6 +560,7 @@ impl Pending {
             | Op::SetTitle { chat_id, .. }
             | Op::RecordLineEdits { chat_id, .. }
             | Op::TouchChat { chat_id, .. }
+            | Op::EndSnooze { chat_id, .. }
             | Op::QueueHoldAll { chat_id }
             | Op::QueueReleaseAll { chat_id } => Attribution::Chat(chat_id.clone()),
             Op::PutBlob { sha256, .. } => {
@@ -688,6 +705,7 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         Op::EndTurn(_)
         | Op::CompactTurn { .. }
         | Op::TouchChat { .. }
+        | Op::EndSnooze { .. }
         | Op::QueueRemove { .. }
         | Op::QueueHoldAll { .. }
         | Op::QueueReleaseAll { .. }
@@ -1017,12 +1035,14 @@ fn work_name(work: &Work) -> &'static str {
 
         Work::Request(Request::Conversation { .. }) => "conversation",
         Work::Request(Request::Chats { .. }) => "chats",
+        Work::Request(Request::SetAside { .. }) => "set_aside",
         Work::Request(Request::Search { .. }) => "search",
         Work::Request(Request::ChatImport { .. }) => "chat_import",
         Work::Request(Request::SaveLineEdits { .. }) => "save_line_edits",
         Work::Request(Request::EnsureIndexes) => "ensure_indexes",
         Work::Request(Request::Merge { step, .. }) => step.name(),
         Work::Request(Request::Upkeep { step, .. }) => step.name(),
+        Work::Request(Request::PutInPlace { .. }) => "put_in_place",
         Work::Request(Request::LoadChat { .. }) => "load_chat",
         Work::Request(Request::ExportMarkdown { .. }) => "export_markdown",
         Work::Request(Request::ReadBlob { .. }) => "read_blob",
@@ -1049,6 +1069,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::SetTitle { .. } => "set_title",
         Op::RecordLineEdits { .. } => "record_line_edits",
         Op::TouchChat { .. } => "touch_chat",
+        Op::EndSnooze { .. } => "end_snooze",
         Op::QueuePut(_) => "queue_put",
         Op::QueueRemove { .. } => "queue_remove",
         Op::QueueHoldAll { .. } => "queue_hold_all",
@@ -1516,15 +1537,20 @@ impl Writer {
         if !matches!(self.mode, Mode::Damaged) {
             tracing::error!(%error, "the database is damaged; later writes go to the dead-letter file");
             journal::entry("saving_damaged").write();
-            self.mode = Mode::Damaged;
-            self.shared.paused.store(false, Ordering::Release);
-            self.shared.status.send_replace(StorageStatus {
-                state: StorageState::Failed {
-                    message: DAMAGED.to_owned(),
-                },
-                unsaved_bytes: 0,
-            });
+            self.fail(DAMAGED);
         }
+    }
+
+    /// From now on writes go to the dead-letter file, and the status says why.
+    fn fail(&mut self, message: &str) {
+        self.mode = Mode::Damaged;
+        self.shared.paused.store(false, Ordering::Release);
+        self.shared.status.send_replace(StorageStatus {
+            state: StorageState::Failed {
+                message: message.to_owned(),
+            },
+            unsaved_bytes: 0,
+        });
     }
 
     /// Runs `writes` in one transaction.
@@ -1996,6 +2022,9 @@ impl Writer {
                 };
                 let _ = reply.send(result);
             }
+            Request::PutInPlace { smaller, reply } => {
+                let _ = reply.send(self.put_in_place(*smaller));
+            }
             Request::CreateChat { new, reply } => {
                 let created = if let Mode::Damaged = self.mode {
                     Err(StoreError::Damaged(DAMAGED.to_owned()))
@@ -2007,6 +2036,9 @@ impl Writer {
             Request::Chats { reply } => {
                 let device = self.device_id.clone();
                 let _ = reply.send(self.read(|conn| rows::chats(conn, &device)));
+            }
+            Request::SetAside { reply } => {
+                let _ = reply.send(self.read(super::snooze::all));
             }
             Request::LoadChat { chat_id, reply } => {
                 let _ = reply.send(self.load_chat(&chat_id));
@@ -2033,6 +2065,31 @@ impl Writer {
                 let _ = reply.send(acknowledged);
             }
         }
+    }
+
+    /// Exchanges the database's file for a smaller one with everything in it, or leaves it as it is.
+    fn put_in_place(&mut self, smaller: Smaller<Reader>) -> Result<(), NotShrunk> {
+        if !matches!(self.mode, Mode::Normal) {
+            return Err(NotShrunk::Busy("Ghost can't save just now.".into()));
+        }
+        let Some(_quiet) = self.shared.readers.quiet(smaller.conn(), QUIET_LIMIT) else {
+            return Err(NotShrunk::Busy(
+                "Ghost was still reading in the chats. Try again in a moment.".into(),
+            ));
+        };
+        let Some(store) = self.store.take() else {
+            return Err(NotShrunk::Closing);
+        };
+        let (store, outcome) = store.put_in_place(smaller);
+        #[cfg(test)]
+        if let Some(store) = &store {
+            queries::watch(store.conn());
+        }
+        self.store = store;
+        if self.store.is_none() {
+            self.fail(AWAY);
+        }
+        outcome
     }
 
     /// One write in its own transaction, for a call that answers.
@@ -2530,6 +2587,7 @@ fn apply(
             sql(super::line_edits::record(conn, turn_id, edits, now))
         }
         Op::TouchChat { chat_id, at } => sql(rows::touch_chat(conn, chat_id, *at)),
+        Op::EndSnooze { chat_id, at } => sql(super::snooze::end(conn, device_id, chat_id, *at)),
         Op::QueuePut(row) => sql(rows::queue_put(conn, device_id, row)),
         Op::QueueRemove { id } => sql(rows::queue_remove(conn, id)),
         Op::QueueHoldAll { chat_id } => {
@@ -2597,6 +2655,10 @@ enum DeadOp<'a> {
         source: TitleSource,
     },
     TouchChat {
+        chat_id: &'a str,
+        at: i64,
+    },
+    EndSnooze {
         chat_id: &'a str,
         at: i64,
     },
@@ -2679,6 +2741,7 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
                 source: *source,
             },
             Op::TouchChat { chat_id, at } => DeadOp::TouchChat { chat_id, at: *at },
+            Op::EndSnooze { chat_id, at } => DeadOp::EndSnooze { chat_id, at: *at },
             Op::RecordLineEdits { turn_id, edits, .. } => {
                 DeadOp::RecordLineEdits { turn_id, edits }
             }

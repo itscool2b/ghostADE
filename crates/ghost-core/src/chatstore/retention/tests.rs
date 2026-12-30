@@ -60,6 +60,33 @@ fn retention_counts_full_days_in_each_state_and_never_expires_manual_archives() 
     assert!(!manual(&db, &manual_chat, 1));
 }
 
+/// Somebody who sets a chat aside for a month finds it in its place, whatever the days say. One
+/// set aside after it was found to be due is left alone too.
+#[test]
+fn a_chat_that_is_set_aside_is_never_put_away() {
+    use crate::chatstore::organization::{OrganizationCommand, execute};
+    let db = TestDb::new();
+    let (chat, found) = (db.chat("/aside"), db.chat("/found"));
+    let snooze = |id: &str, until| {
+        let command = OrganizationCommand::SnoozeChat {
+            id: id.into(),
+            until,
+        };
+        execute(db.conn(), "dev", ARCHIVE, command).unwrap();
+    };
+    snooze(&chat, Some(DELETE));
+    let candidates = due(db.conn(), ARCHIVE, POLICY).unwrap();
+    assert_eq!(
+        candidates.iter().map(|row| &row.id).collect::<Vec<_>>(),
+        [&found]
+    );
+    snooze(&found, None);
+    for candidate in &candidates {
+        assert!(!apply(db.conn(), "dev", ARCHIVE, candidate, Some(POLICY)).unwrap());
+    }
+    assert_eq!(sweep(&db, DELETE, POLICY), 0);
+}
+
 #[test]
 fn retention_rechecks_activity_pin_disablement_restore_and_parent_removal() {
     let db = TestDb::new();

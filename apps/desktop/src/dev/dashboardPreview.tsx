@@ -181,6 +181,10 @@ function fixture(kind: string | null) {
         }),
         // Archived: put away, so not on the board.
         summary("chat-archived", "Try a second sidebar layout", PI, "ready", 5),
+        // Set aside until tomorrow, its agent at work: not on the board either.
+        summary("chat-aside", "Compare two ways to sign in", CODEX, "running", 3, {
+          snoozed: { set_at: Date.now(), until: Date.now() + 24 * 60 * MINUTE },
+        }),
         // Quiet for two days: in the sidebar, not on the board.
         summary("chat-old", "Sketch the onboarding globe", PI, "stopped", 2 * 24 * 60),
         ...(kind === "busy"

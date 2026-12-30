@@ -197,7 +197,7 @@ function Preview() {
           onProjectRemove={(entry) => {
             document.body.dataset.projectRemoved = entry.id;
           }}
-          archived={params.has("archived")}
+          view={params.has("archived") ? "archived" : "chats"}
           onFactory={
             off ? undefined : (entry) => setFactory({ projectId: entry?.id ?? null, task: false })
           }

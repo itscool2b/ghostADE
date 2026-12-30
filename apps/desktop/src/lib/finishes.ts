@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatSummary } from "../bindings";
 
-type Standing = Pick<ChatSummary, "id" | "status" | "needs_attention">;
+type Standing = Pick<ChatSummary, "id" | "status" | "needs_attention" | "snoozed">;
 
 /** The chats whose agent is on a turn. */
 export const onATurn = (chats: readonly Standing[] | null): ReadonlySet<string> =>
   new Set((chats ?? []).filter((chat) => chat.status === "running").map((chat) => chat.id));
 
-/** How many of the chats that were on a turn have come to a good end, leaving out the open one. */
+/**
+ * How many of the chats that were on a turn have come to a good end, leaving out the open one and
+ * those still set aside until later.
+ */
 export function finishedElsewhere(
   before: ReadonlySet<string>,
   chats: readonly Standing[] | null,
@@ -18,6 +21,7 @@ export function finishedElsewhere(
       before.has(chat.id) &&
       chat.id !== open &&
       !chat.needs_attention &&
+      !chat.snoozed &&
       (chat.status === "ready" || chat.status === "stopped"),
   ).length;
 }

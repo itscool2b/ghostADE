@@ -968,7 +968,7 @@ fn chats(overview: &Overview) -> String {
             render::title(&entry.chat),
             project,
             entry.chat.agent_name,
-            render::status(&entry.chat)
+            render::listed(&entry.chat, crate::host::now())
         ));
     }
     if open.len() > LISTED_CHATS {

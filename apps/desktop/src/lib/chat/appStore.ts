@@ -92,6 +92,7 @@ function withUpdate(chats: readonly ChatSummary[], update: ChatStatusUpdate): Ch
             ...chat,
             status: update.status,
             needs_attention: update.needs_attention,
+            snoozed: update.snoozed,
             title: update.title ?? chat.title,
             updated_at: update.updated_at,
             goes_on_at: update.goes_on_at ?? null,

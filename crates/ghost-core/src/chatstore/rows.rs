@@ -37,8 +37,10 @@ pub(crate) fn chat(
     device_id: &str,
     chat_id: &str,
 ) -> rusqlite::Result<Option<ChatRecord>> {
-    let mut stmt =
-        conn.prepare_cached(&format!("{CHAT_SELECT} WHERE c.id = ?2 AND c.deleted = 0"))?;
+    let mut stmt = conn.prepare_cached(&format!(
+        "{} WHERE c.id = ?2 AND c.deleted = 0",
+        chat_select()
+    ))?;
     stmt.query_row(params![device_id, chat_id], chat_record)
         .optional()
 }
@@ -46,16 +48,22 @@ pub(crate) fn chat(
 /// Every chat that is neither deleted nor archived, the most recently updated first.
 pub(crate) fn chats(conn: &Connection, device_id: &str) -> rusqlite::Result<Vec<ChatRecord>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "{CHAT_SELECT} WHERE c.deleted = 0 AND c.archived = 0 AND EXISTS(SELECT 1 FROM projects p WHERE p.id=c.project_id AND p.deleted=0) AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) ORDER BY c.updated_at DESC, c.id DESC"
+        "{} WHERE c.deleted = 0 AND c.archived = 0 AND EXISTS(SELECT 1 FROM projects p WHERE p.id=c.project_id AND p.deleted=0) AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) ORDER BY c.updated_at DESC, c.id DESC",
+        chat_select()
     ))?;
     let rows = stmt.query_map(params![device_id], chat_record)?;
     rows.collect()
 }
 
 /// A chat with this device's mapping only. A foreign path must never become a local launch cwd.
-const CHAT_SELECT: &str = "SELECT c.id, c.title, c.title_source, c.active_agent, c.created_at, c.updated_at, \
-     (SELECT fl.path FROM folder_locations fl WHERE fl.folder_id = c.folder_id AND fl.device_id = ?1), c.agent_host, c.folder_id \
-     FROM chats c";
+fn chat_select() -> String {
+    format!(
+        "SELECT c.id, c.title, c.title_source, c.active_agent, c.created_at, c.updated_at, \
+         (SELECT fl.path FROM folder_locations fl WHERE fl.folder_id = c.folder_id AND fl.device_id = ?1), c.agent_host, c.folder_id, \
+         {} FROM chats c LEFT JOIN chat_snoozes z ON z.chat_id = c.id",
+        super::snooze::COLUMNS
+    )
+}
 
 fn chat_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRecord> {
     let title_source: Option<String> = row.get(2)?;
@@ -75,6 +83,7 @@ fn chat_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRecord> {
         folder: PathBuf::from(folder.unwrap_or_default()),
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
+        aside: super::snooze::aside(row, 9)?,
     })
 }
 
@@ -157,6 +166,7 @@ pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<
         folder: new.folder.clone(),
         created_at: new.now,
         updated_at: new.now,
+        aside: None,
     })
 }
 

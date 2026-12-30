@@ -17,7 +17,7 @@ use ghost_protocol::{
     EventBatch, GhostEvent, SessionStatus, UiAnswer,
     remote::RemoteLink,
     session::{ChatAttach, ChatStatusUpdate, HistoryItem, HistoryPage, PromptAck},
-    workspace::WorkspaceChat,
+    workspace::{Snooze, WorkspaceChat},
 };
 use ghost_remote::{
     Action, Backend, BackendError, BoxFuture, ChatOptions, Choice, Config, Frames, Look, Outcome,
@@ -1382,6 +1382,7 @@ impl App {
             chat_id: id.into(),
             status,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 3,
             goes_on_at: None,
@@ -1401,26 +1402,41 @@ impl App {
     /// A chat the overview lists stands as given, its history `items` when given (a new one
     /// starts with none), and everything watching is told.
     fn stands(&self, id: &str, status: SessionStatus, asks: bool, items: Option<Vec<HistoryItem>>) {
+        self.stands_so(id, status, asks, None, items);
+    }
+
+    /// [`Self::stands`], and set aside when `snoozed` says so.
+    fn stands_so(
+        &self,
+        id: &str,
+        status: SessionStatus,
+        asks: bool,
+        snoozed: Option<Snooze>,
+        items: Option<Vec<HistoryItem>>,
+    ) {
         {
             let mut chats = self.listed.lock().expect("listed");
             match chats.iter_mut().find(|(chat, _)| chat.chat.id == id) {
                 Some((chat, history)) => {
                     chat.chat.status = status;
                     chat.chat.needs_attention = asks;
+                    chat.chat.snoozed = snoozed;
                     if let Some(items) = items {
                         *history = Some(items);
                     }
                 }
-                None => chats.push((
-                    listed(id, status, asks, now_ms()),
-                    Some(items.unwrap_or_default()),
-                )),
+                None => {
+                    let mut entry = listed(id, status, asks, now_ms());
+                    entry.chat.snoozed = snoozed;
+                    chats.push((entry, Some(items.unwrap_or_default())));
+                }
             }
         }
         let update = ChatStatusUpdate {
             chat_id: id.into(),
             status,
             needs_attention: asks,
+            snoozed,
             title: None,
             updated_at: now_ms(),
             goes_on_at: None,
@@ -1444,6 +1460,7 @@ impl App {
             chat_id: "c1".into(),
             status,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 3,
             goes_on_at: None,
@@ -1592,12 +1609,43 @@ async fn a_bot_is_told_when_a_chat_it_acted_on_stops_working() {
     tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
     assert_eq!(told().len(), 2, "{:?}", told());
 
+    // A chat its owner set aside is told of all the same: the bot waits for it, not the owner.
+    let aside = Some(Snooze {
+        set_at: now_ms(),
+        until: Some(now_ms() + 3 * 3_600_000),
+    });
+    rig.app
+        .stands_so("a1", SessionStatus::Running, false, aside, Some(vec![]));
+    let sent = call(
+        &mut relay,
+        "r3",
+        "send",
+        json!({ "chat": "a1", "text": "Go", "wait": 0 }),
+    )
+    .await;
+    assert_eq!(sent["error"], false, "{sent}");
+    rig.app
+        .stands_so("a1", SessionStatus::Ready, false, aside, None);
+    tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
+    assert_eq!(told().len(), 3, "{:?}", told());
+    assert_eq!(told()[2].chat_id, "a1");
+    // Its list says so, and for how much longer; the inbox leaves it out.
+    let chats = call(&mut relay, "r4", "chats", json!({})).await;
+    let chats = chats["text"].as_str().expect("text");
+    assert!(
+        chats.contains("a1 | idle, set aside for another 3 h | "),
+        "{chats}"
+    );
+    let inbox = call(&mut relay, "r5", "inbox", json!({})).await;
+    let inbox = inbox["text"].as_str().expect("text");
+    assert!(!inbox.contains("a1"), "{inbox}");
+
     // With its address cleared, nothing more is told.
     assert!(matches!(rig.service.set_bot_callback(&bot, None), Ok(true)));
     rig.app.becomes(SessionStatus::Running);
     rig.app.becomes(SessionStatus::Ready);
     tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
-    assert_eq!(told().len(), 2);
+    assert_eq!(told().len(), 3);
 }
 
 /// A pairing link's parts: the desktop's id, the pairing id and its key.
@@ -1782,6 +1830,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
         chat_id: "c1".into(),
         status: SessionStatus::Running,
         needs_attention: true,
+        snoozed: None,
         title: None,
         updated_at: 9,
         goes_on_at: None,
@@ -3935,6 +3984,7 @@ async fn a_linked_bot_calls_tools_with_its_token() {
             chat_id: "c1".into(),
             status: SessionStatus::Ready,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 3,
             goes_on_at: None,
@@ -7662,6 +7712,125 @@ async fn a_request_that_ended_with_its_turn_is_taken_back_from_a_phone_told_of_i
         (&said["kind"], &said["line"]),
         (&json!("resolved"), &json!("No longer waiting on you."))
     );
+}
+
+/// A chat its owner set aside is quiet on their phones: how its turn ends is no news, and what it
+/// asked before is taken back once it no longer asks. What it asks when it is back is told, also
+/// when it asked it all along.
+#[tokio::test]
+async fn a_chat_that_is_set_aside_tells_no_phone_until_it_is_back() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    relay.send(r#"f{"push":1}"#).await;
+    let (device, key) = notified_phone(
+        &rig,
+        &mut relay,
+        "aaaaaaaaaaaaaaaa",
+        &"a1".repeat(32),
+        json!({}),
+    )
+    .await;
+    watched(&rig).await;
+    let said = |push: &Value| opened(push, &host_id(&rig), &device, &key);
+    let aside = Some(Snooze {
+        set_at: now_ms(),
+        until: Some(now_ms() + 3_600_000),
+    });
+    let stands = |status, asks, snoozed, items| {
+        rig.app.stands_so("a1", status, asks, snoozed, items);
+    };
+    // It works, is set aside and finishes.
+    stands(
+        SessionStatus::Running,
+        false,
+        None,
+        Some(vec![turn_started(1)]),
+    );
+    stands(SessionStatus::Running, false, aside, None);
+    stands(
+        SessionStatus::Ready,
+        false,
+        aside,
+        Some(vec![turn_started(1), turn_ended(2)]),
+    );
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert!(told.is_empty(), "{told:?}");
+    // Its time comes: it is back, once and quietly.
+    stands(SessionStatus::Ready, false, None, None);
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert!(told.is_empty(), "{told:?}");
+    // It asks, and is set aside with its question. That is the owner's own doing and no news,
+    // until the turn is over and the question with it.
+    let asking = vec![turn_started(3), permission_asked(4, "p1")];
+    stands(SessionStatus::Running, false, None, None);
+    stands(SessionStatus::Running, true, None, Some(asking.clone()));
+    let asked = next_push(&mut relay).await;
+    assert_eq!(said(&asked)["kind"], "asking");
+    stands(SessionStatus::Running, true, aside, None);
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert!(told.is_empty(), "{told:?}");
+    stands(
+        SessionStatus::Ready,
+        false,
+        aside,
+        Some(vec![turn_ended(5)]),
+    );
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["collapse"], asked["collapse"]);
+    assert_eq!(
+        (&said(&told[0])["kind"], &said(&told[0])["line"]),
+        (&json!("resolved"), &json!("No longer waiting on you."))
+    );
+    // What another still asks when its time comes is told like a new question.
+    let stands = |asks, snoozed, items| {
+        rig.app
+            .stands_so("a2", SessionStatus::Running, asks, snoozed, items);
+    };
+    stands(false, aside, Some(vec![turn_started(3)]));
+    stands(true, aside, Some(asking));
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert!(told.is_empty(), "{told:?}");
+    stands(true, None, None);
+    let told = pushes_for(&mut relay, Duration::from_secs(3)).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(said(&told[0])["kind"], "asking");
+}
+
+/// The Live Activity and the number on the app's icon leave out what is set aside.
+#[tokio::test]
+async fn a_live_activity_leaves_out_what_is_set_aside() {
+    let rig = rig().await;
+    let mut relay = online(&rig).await;
+    relay.send(r#"f{"push":1}"#).await;
+    let (mut phone, device, key) = pair_app(&rig, &mut relay, "aaaaaaaaaaaaaaaa").await;
+    let (registered, _) = ask(
+        &mut relay,
+        &mut phone,
+        json!({ "op": "activity", "token": "ef".repeat(40), "env": "sandbox" }),
+    )
+    .await;
+    assert_eq!(registered["data"], json!({}), "{registered}");
+    relay.send("caaaaaaaaaaaaaaaa").await;
+    watched(&rig).await;
+    let aside = Some(Snooze {
+        set_at: now_ms(),
+        until: None,
+    });
+    let turn = || Some(vec![turn_started(1)]);
+    rig.app
+        .stands_so("a1", SessionStatus::Running, false, aside, turn());
+    let asking = Some(vec![turn_started(1), permission_asked(2, "p1")]);
+    rig.app
+        .stands_so("a2", SessionStatus::Running, true, aside, asking);
+    rig.app.stands("a3", SessionStatus::Running, false, turn());
+    let (mut asked, mut working) = (json!(9), json!(9));
+    for frame in pushes_for(&mut relay, Duration::from_secs(12)).await {
+        let state = opened(&frame, &host_id(&rig), &device, &key);
+        assert_eq!(state["asking"], 0, "{state}");
+        (asked, working) = (state["asking"].clone(), state["working"].clone());
+    }
+    assert_eq!((asked, working), (json!(0), json!(1)));
 }
 
 /// What a relay that counts answers a list with.

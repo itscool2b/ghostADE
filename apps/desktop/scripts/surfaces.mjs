@@ -67,6 +67,17 @@ const composerKey = async (page) => {
   await page.getByTestId("composer-secret").waitFor();
 };
 
+/** The sidebar's list of chats set aside, and the dialog that sets the open chat aside. */
+const snoozedList = async (page) => {
+  await page.getByTestId("chats-snoozed").click();
+  await page.getByRole("button", { name: "Back to projects", exact: true }).waitFor();
+};
+const setAside = async (page) => {
+  await picker("Chat details and controls")(page);
+  await page.getByTestId("chat-set-aside-menu").click();
+  await page.getByRole("dialog", { name: "Set aside" }).waitFor();
+};
+
 /** Onboarding, walked to the step whose heading starts with `heading`. */
 const ONBOARDING = [
   ["Get started", /^Found 3 agents\./],
@@ -770,6 +781,55 @@ export const SURFACES = [
       page.locator(".chat-project-scroll").evaluate((list) => {
         list.scrollTop = 120;
       }),
+  },
+  // Chats set aside until later: the way to them, their list, and the list with none left.
+  { name: "sidebar-aside", query: "preview=tour&aside" },
+  { name: "sidebar-snoozed", query: "preview=tour&aside", steps: snoozedList },
+  {
+    name: "sidebar-snoozed-hover",
+    query: "preview=tour&aside",
+    hover: true,
+    steps: then(snoozedList, (page) => page.locator(".chat-row").first().hover()),
+  },
+  {
+    name: "sidebar-snoozed-none",
+    query: "preview=tour&aside",
+    steps: then(snoozedList, async (page) => {
+      const back = page.getByTestId("chat-row-wake");
+      for (let left = await back.count(); left > 0; left--) {
+        await page.locator(".chat-row").first().hover();
+        await back.first().click();
+        await page.waitForFunction(
+          (rows) => document.querySelectorAll(".chat-row").length < rows,
+          left,
+        );
+      }
+    }),
+  },
+  // Setting a chat aside: the times, a time of one's own, a refusal, and what the chat says then.
+  { name: "set-aside", query: "preview=tour&aside&open", steps: setAside },
+  {
+    name: "set-aside-own",
+    query: "preview=tour&aside&open",
+    steps: then(setAside, inDialog("Choose a time…")),
+  },
+  {
+    name: "set-aside-refused",
+    query: "preview=tour&aside&open",
+    steps: then(setAside, inDialog("Choose a time…"), async (page) => {
+      await page.getByTestId("set-aside-time").fill("2026-01-01T09:00");
+      await page.getByRole("button", { name: "Set aside", exact: true }).click();
+      await page.getByRole("alert").waitFor();
+    }),
+  },
+  { name: "set-aside-chat", query: "preview=tour&aside&open=tour-payments" },
+  {
+    name: "set-aside-options",
+    query: "preview=tour&aside",
+    steps: then(snoozedList, async (page) => {
+      await page.locator(".chat-row").first().click({ button: "right" });
+      await page.getByRole("dialog").waitFor();
+    }),
   },
   { name: "sidebar-mac", query: "preview=settled&os=macos" },
   {
