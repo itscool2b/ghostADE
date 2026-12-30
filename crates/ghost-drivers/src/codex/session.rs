@@ -96,6 +96,10 @@ enum Purpose {
     },
     Interrupt,
     Limits,
+    /// What an asker's lock is built from and proven with (`asker`).
+    OwnServers,
+    Features,
+    Servers,
 }
 struct Pending {
     purpose: Purpose,
@@ -162,6 +166,13 @@ struct Session {
     limits: BTreeMap<String, Value>,
     limits_dirty: bool,
     failure: Option<DriverError>,
+    /// An asker's lock (`asker`): the servers it switches off, what its thread has proven, whether a
+    /// question waits for that, and whether it broke. Then the process is stopped at once.
+    own_servers: Vec<String>,
+    proof: super::asker::Proof,
+    proving: bool,
+    broken: bool,
+    modes_asked: bool,
     stopping: bool,
     init_deadline: Instant,
 }
@@ -230,6 +241,38 @@ impl Session {
         }
         self.failure = Some(failure);
     }
+    fn asks_only(&self) -> bool {
+        self.setup.native_start.read_only
+    }
+    /// An asker whose lock does not hold, or that does not say so.
+    fn break_lock(&mut self, fault: &str) {
+        self.broken = true;
+        self.fail(crate::asker::broken("Codex", fault));
+    }
+    fn policies(&self) -> (&'static str, &'static str, Value) {
+        if self.asks_only() {
+            super::asker::policies()
+        } else {
+            options::policies(self.setup.autonomy)
+        }
+    }
+    fn prove_features(&mut self, cursor: Option<&str>) {
+        let params = super::asker::Proof::feature_request(self.thread.as_deref(), cursor);
+        self.request("experimentalFeature/list", params, Purpose::Features);
+    }
+    fn prove_servers(&mut self, cursor: Option<&str>) {
+        let params = super::asker::Proof::server_request(self.thread.as_deref(), cursor);
+        self.request("mcpServerStatus/list", params, Purpose::Servers);
+    }
+    /// The lock holds: the thread may be used, or the question that waited for this may go.
+    fn proven(&mut self) {
+        if !self.proof.holds() {
+            return;
+        }
+        self.proving = false;
+        self.opened = true;
+        self.ready();
+    }
     fn authentication_required(&mut self) {
         self.outbox.push_back(DriverEvent::AuthRequired(AuthPrompt {
             message: "Codex needs you to sign in again.".into(),
@@ -249,7 +292,9 @@ impl Session {
     }
     fn options(&mut self) {
         let mut options = options::options(&self.models, &self.model, self.effort.as_deref());
-        if self.collaboration_modes.contains("plan") && self.collaboration_modes.contains("default")
+        if !self.asks_only()
+            && self.collaboration_modes.contains("plan")
+            && self.collaboration_modes.contains("default")
         {
             options.push(crate::controls::workflow(&self.workflow));
         }
@@ -269,10 +314,14 @@ impl Session {
             return;
         }
         // A saved choice is binding on the very first turn, including a prompt
-        // already waiting for this process. Do not publish Ready ahead of it.
-        if self.setup.desired.contains_key(crate::controls::WORKFLOW)
+        // already waiting for this process. Do not publish Ready ahead of it. An asker's first
+        // turn names its mode too: the chat it copied may have been planning.
+        let asks_only = self.asks_only();
+        if (asks_only || self.setup.desired.contains_key(crate::controls::WORKFLOW))
             && self.collaboration_modes.is_empty()
+            && !self.modes_asked
         {
+            self.modes_asked = true;
             self.request("collaborationMode/list", json!({}), Purpose::Collaboration);
             return;
         }
@@ -280,17 +329,19 @@ impl Session {
         self.keep_offered_model();
         self.run_state(self.idle);
         self.options();
-        self.outbox
-            .push_back(DriverEvent::Autonomy(options::autonomy(
-                self.setup.autonomy,
-            )));
+        if !asks_only {
+            self.outbox
+                .push_back(DriverEvent::Autonomy(options::autonomy(
+                    self.setup.autonomy,
+                )));
+        }
         self.outbox.push_back(DriverEvent::Ready(ReadyInfo {
             native_session_id: self.thread.clone(),
             agent_name: Some("Codex".into()),
             agent_version: self.version.clone(),
             spawn_id: self.spawn_id.clone(),
             replay: None,
-            resumed: if self.setup.resume.is_some() {
+            resumed: if self.setup.resume.is_some() && !asks_only {
                 ResumeOutcome::Resumed
             } else {
                 ResumeOutcome::New
@@ -299,20 +350,25 @@ impl Session {
                 steer: true,
                 images: true,
                 interrupt: true,
-                resume: true,
+                resume: !asks_only,
                 set_model: !self.models.is_empty(),
                 set_effort: !self.models.is_empty(),
-                permissions: true,
-                plans: true,
-                plan_notes: true,
-                plan_edits: true,
+                permissions: !asks_only,
+                plans: !asks_only,
+                plan_notes: !asks_only,
+                plan_edits: !asks_only,
                 usage: true,
                 limits: true,
-                autonomy_levels: vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask],
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else {
+                    vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+                },
                 ..Default::default()
             },
         }));
-        if self.collaboration_modes.is_empty() {
+        if self.collaboration_modes.is_empty() && !self.modes_asked {
+            self.modes_asked = true;
             self.request("collaborationMode/list", json!({}), Purpose::Collaboration);
         }
         self.refresh_limits();
@@ -330,9 +386,14 @@ impl Session {
             self.fail(protocol_error("Codex does not support legacy SSE MCP servers. Choose streamable HTTP or stdio before restarting."));
             return;
         }
-        let (approval, sandbox, _) = options::policies(self.setup.autonomy);
+        let (approval, sandbox, _) = self.policies();
         let mut params = json!({"cwd":self.setup.agent_folder,"approvalPolicy":approval,"approvalsReviewer":"user","sandbox":sandbox});
-        if !self.setup.mcp_servers.is_empty() {
+        if self.asks_only() {
+            let servers = crate::mcp::codex_session(&self.setup.mcp_servers);
+            params["config"] = super::asker::config(&self.own_servers, &servers[crate::mcp::FILES]);
+            // Nothing of it stays in the person's own list.
+            params["ephemeral"] = json!(true);
+        } else if !self.setup.mcp_servers.is_empty() {
             params["config"] =
                 json!({"mcp_servers":crate::mcp::codex_session(&self.setup.mcp_servers)});
         }
@@ -341,8 +402,13 @@ impl Session {
         }
         let method = if let Some(thread) = &self.setup.resume {
             params["threadId"] = json!(thread);
-            params["excludeTurns"] = json!(false);
-            "thread/resume"
+            // An asker is a copy of the chat as it is now, also in the middle of a turn.
+            params["excludeTurns"] = json!(self.asks_only());
+            if self.asks_only() {
+                "thread/fork"
+            } else {
+                "thread/resume"
+            }
         } else {
             "thread/start"
         };
@@ -494,6 +560,10 @@ impl Session {
         true
     }
     fn incoming(&mut self, incoming: Incoming) {
+        // What comes after a broken lock is never looked at.
+        if self.broken {
+            return;
+        }
         match incoming {
             Incoming::Response { id, result } => {
                 if let Some(id) = id.as_i64() {
@@ -552,7 +622,14 @@ impl Session {
                     return;
                 }
                 match pending.purpose {
-                    Purpose::Open if !self.model_recovery_attempted => {
+                    Purpose::OwnServers | Purpose::Features | Purpose::Servers => {
+                        self.break_lock(&format!(
+                            "it could not say what it may do ({})",
+                            err.message.chars().take(512).collect::<String>()
+                        ));
+                    }
+                    // Nobody is asked for an asker: Ghost starts it another way (docs/side-chat.md).
+                    Purpose::Open if !self.model_recovery_attempted && !self.asks_only() => {
                         self.model_recovery = Some(ModelRecovery {
                             failure: error(ErrorKind::AgentError, err.message),
                             request_id: None,
@@ -560,6 +637,7 @@ impl Session {
                         });
                         self.offer_model_recovery();
                     }
+                    Purpose::Collaboration if self.asks_only() => self.ready(),
                     Purpose::Collaboration => {
                         self.notice(
                             "Codex could not list native collaboration modes. Plan is unavailable.",
@@ -604,6 +682,13 @@ impl Session {
                 return;
             }
         };
+        if matches!(pending.purpose, Purpose::Open)
+            && self.asks_only()
+            && let Some(fault) = super::asker::thread_fault(&value, self.setup.resume.as_deref())
+        {
+            self.break_lock(&fault);
+            return;
+        }
         match pending.purpose {
             Purpose::Mcp { .. } | Purpose::Steer { .. } => {
                 unreachable!("session replies handled above")
@@ -616,13 +701,38 @@ impl Session {
                             self.failed_write();
                             return;
                         }
-                        self.open();
+                        if self.asks_only() {
+                            self.request(
+                                "config/read",
+                                json!({"includeLayers":false,"cwd":self.setup.agent_folder}),
+                                Purpose::OwnServers,
+                            );
+                        } else {
+                            self.open();
+                        }
                     }
                     _ => self.fail(protocol_error(
                         "Codex returned an invalid initialization response.",
                     )),
                 }
             }
+            Purpose::OwnServers => match super::asker::own_servers(&value) {
+                Ok(servers) => {
+                    self.own_servers = servers;
+                    self.open();
+                }
+                Err(fault) => self.break_lock(&fault),
+            },
+            Purpose::Features => match self.proof.features(&value) {
+                Ok(Some(cursor)) => self.prove_features(Some(&cursor)),
+                Ok(None) => self.proven(),
+                Err(fault) => self.break_lock(&fault),
+            },
+            Purpose::Servers => match self.proof.servers(&value) {
+                Ok(Some(cursor)) => self.prove_servers(Some(&cursor)),
+                Ok(None) => self.proven(),
+                Err(fault) => self.break_lock(&fault),
+            },
             Purpose::Open => match serde_json::from_value::<wire::OpenResponse>(value) {
                 Ok(open)
                     if !open.thread.id.is_empty()
@@ -637,11 +747,13 @@ impl Session {
                         self.fail(protocol_error("Codex did not keep approval decisions with the user. The owned session was stopped before accepting prompts."));
                         return;
                     }
-                    if self
-                        .setup
-                        .resume
-                        .as_ref()
-                        .is_some_and(|id| *id != open.thread.id)
+                    let asks_only = self.asks_only();
+                    if !asks_only
+                        && self
+                            .setup
+                            .resume
+                            .as_ref()
+                            .is_some_and(|id| *id != open.thread.id)
                     {
                         self.fail(protocol_error("Codex resumed a different thread."));
                         return;
@@ -662,6 +774,11 @@ impl Session {
                         Some(ConfigValue::Choice { .. }) => None,
                         _ => open.reasoning_effort,
                     };
+                    if asks_only {
+                        self.prove_features(None);
+                        self.prove_servers(None);
+                        return;
+                    }
                     let (expected, _, sandbox) = options::policies(self.setup.autonomy);
                     if open.approval_policy != expected || open.sandbox["type"] != sandbox["type"] {
                         self.notice("Codex applied different permission settings. Its restrictions still apply to each turn.");
@@ -803,6 +920,14 @@ impl Session {
         ));
     }
     fn notification(&mut self, method: &str, params: Value) {
+        // A server that joins an asker's process is the end of its lock, whichever thread it is for.
+        if method == "mcpServer/startupStatus/updated"
+            && self.asks_only()
+            && let Some(fault) = super::asker::joined(&params)
+        {
+            self.break_lock(&fault);
+            return;
+        }
         if !self.ready && !matches!(method, "warning" | "configWarning") {
             let bytes: usize = self
                 .deferred
@@ -1025,6 +1150,14 @@ impl Session {
         }
         if self.callbacks.len() >= 256 {
             self.reject(id, "Too many outstanding Codex requests.");
+            return;
+        }
+        // Nobody is asked for an asker: a request is refused here, before it could be shown.
+        if self.asks_only() {
+            match super::asker::refusal(method, &params) {
+                Some(no) => self.respond(id, no),
+                None => self.reject(id, crate::asker::READS_ONLY),
+            }
             return;
         }
         if method == "mcpServer/elicitation/request" {
@@ -1269,7 +1402,7 @@ impl Session {
 
     fn command(&mut self, command: DriverCommand) {
         log_command(&self.log, &command);
-        if !self.ready
+        if (!self.ready || self.proving)
             && matches!(
                 command,
                 DriverCommand::Prompt { .. }
@@ -1280,6 +1413,16 @@ impl Session {
             self.held.push_back(command);
             return;
         }
+        // Each question to an asker needs its servers named again before it goes.
+        if self.asks_only()
+            && !self.proof.holds()
+            && matches!(command, DriverCommand::Prompt { .. })
+        {
+            self.proving = true;
+            self.held.push_front(command);
+            self.prove_servers(None);
+            return;
+        }
         match command {
             DriverCommand::McpAction {
                 server_name,
@@ -1288,6 +1431,7 @@ impl Session {
             } => {
                 if !self.ready
                     || !self.idle
+                    || self.asks_only()
                     || !self
                         .setup
                         .mcp_servers
@@ -1366,6 +1510,7 @@ impl Session {
                 self.request("turn/steer", json!({"threadId":self.thread,"expectedTurnId":native_turn,"clientUserMessageId":message_id,"input":input}), Purpose::Steer { native_turn, reply });
             }
             DriverCommand::Prompt { turn, parts } => {
+                self.proof.spend();
                 let client_id = turn.turn_id.clone();
                 self.prompt(turn, parts, client_id);
             }
@@ -1463,6 +1608,10 @@ impl Session {
                 value,
                 reply,
             } => {
+                if option_id == crate::controls::WORKFLOW && self.asks_only() {
+                    let _ = reply.send(Err(protocol_error(crate::asker::READS_ONLY)));
+                    return;
+                }
                 if option_id == crate::controls::WORKFLOW {
                     if let ConfigValue::Choice { value } = &value {
                         let native = if value == "execute" {
@@ -1504,6 +1653,9 @@ impl Session {
                 } else {
                     let _ = reply.send(Err(protocol_error("Codex does not offer that setting.")));
                 }
+            }
+            DriverCommand::SetAutonomy { reply, .. } if self.asks_only() => {
+                let _ = reply.send(Err(protocol_error(crate::asker::READS_ONLY)));
             }
             DriverCommand::SetAutonomy { autonomy, reply } => {
                 self.setup.autonomy = autonomy;
@@ -1550,7 +1702,7 @@ impl Session {
                 return;
             }
         };
-        let (approval, _, sandbox) = options::policies(self.setup.autonomy);
+        let (approval, _, sandbox) = self.policies();
         let mut params = json!({"threadId":self.thread,"input":input,"model":self.model,"cwd":self.setup.agent_folder,"approvalPolicy":approval,"approvalsReviewer":"user","sandboxPolicy":sandbox,"clientUserMessageId":client_id});
         if let Some(effort) = self.effort.as_ref().or_else(|| {
             self.models
@@ -1743,6 +1895,7 @@ impl Session {
                     self.fail(error(ErrorKind::AgentError, message));
                 },
                 Purpose::Models=>{self.models.clear();self.models_done=true;self.notice("Codex did not return its model list before the deadline.");self.offer_model_recovery();self.ready();},
+                Purpose::Collaboration if self.asks_only()=>self.ready(),
                 Purpose::Collaboration=>{self.notice("Codex did not list collaboration modes before its deadline."); if self.setup.desired.contains_key(crate::controls::WORKFLOW) { self.fail(protocol_error("The saved native workflow could not be verified.")); }},
                 Purpose::Limits=>{self.limits_dirty=false;self.notice("Codex did not refresh usage limits before the deadline.");},
                 _=>self.fail(error(ErrorKind::AgentError,"Codex did not acknowledge an operation before its deadline. The session was stopped to avoid uncertain state.")),
@@ -1772,9 +1925,21 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Codex, &setup) {
         return refused;
     }
-    if setup.native_start != crate::driver::NativeStartOptions::default() {
+    // An asker may be a copy of the chat it asks about. Codex names that copy itself.
+    let start = &setup.native_start;
+    let supported = crate::driver::NativeStartOptions {
+        read_only: start.read_only,
+        fork: start.read_only && start.fork,
+        ..Default::default()
+    };
+    if *start != supported {
         return DriverExit::StartFailed(protocol_error(
             "Native startup overrides are not supported by the Codex driver yet.",
+        ));
+    }
+    if start.read_only && !setup.mcp_servers.iter().any(crate::mcp::managed_files) {
+        return DriverExit::StartFailed(protocol_error(
+            "Ghost's reading tools are missing, so Codex could not read the project's files.",
         ));
     }
     if !setup.add_dirs.is_empty() {
@@ -1842,6 +2007,11 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         limits: BTreeMap::new(),
         limits_dirty: false,
         failure: None,
+        own_servers: Vec::new(),
+        proof: super::asker::Proof::default(),
+        proving: false,
+        broken: false,
+        modes_asked: false,
         stopping: false,
         init_deadline,
     };
@@ -1864,7 +2034,12 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let mut drain_since: Option<Instant> = None;
     loop {
         if s.failure.is_some() && closing.is_none() && shutdown.is_none() && !process_done {
-            closing = Some((Instant::now(), ShutdownPlan::STANDARD));
+            let plan = if s.broken {
+                crate::asker::STOP_NOW
+            } else {
+                ShutdownPlan::STANDARD
+            };
+            closing = Some((Instant::now(), plan));
         }
         if let Some((due, plan)) = closing
             && (Instant::now() >= due || s.idle)
@@ -1881,6 +2056,7 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
             break;
         }
         if s.ready
+            && !s.proving
             && !requested_close
             && !s.stopping
             && !process_done

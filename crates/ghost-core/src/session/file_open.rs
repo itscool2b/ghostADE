@@ -33,7 +33,7 @@ fn invalid(message: impl Into<String>) -> SessionError {
 
 /// A chat's folder: where every file is looked up, and how references may spell it.
 #[derive(Debug)]
-pub(super) struct Folder {
+pub(crate) struct Folder {
     /// Canonical; every check walks down from here.
     canonical: PathBuf,
     /// The canonical folder as tools spell it, then the saved spelling when it differs (a folder
@@ -42,7 +42,7 @@ pub(super) struct Folder {
 }
 
 impl Folder {
-    pub(super) fn new(saved: &Path) -> Option<Folder> {
+    pub(crate) fn new(saved: &Path) -> Option<Folder> {
         let canonical = saved.canonicalize().ok().filter(|path| path.is_dir())?;
         let mut spellings = vec![crate::fsutil::plain_path(&canonical)];
         let saved = crate::fsutil::plain_path(saved);
@@ -54,11 +54,48 @@ impl Folder {
             spellings,
         })
     }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.canonical
+    }
+
+    /// The folder as a person writes it.
+    pub(crate) fn shown(&self) -> String {
+        self.spellings
+            .last()
+            .unwrap_or(&self.canonical)
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    /// Where `reference` leads, links and all, when that is still in this folder: the folder
+    /// itself, or anything below it.
+    pub(crate) fn real(&self, reference: &str) -> Option<PathBuf> {
+        let below = match parts(self, reference) {
+            Some((parts, _)) => parts.iter().collect(),
+            None if self.is_root(reference) => PathBuf::new(),
+            None => return None,
+        };
+        let real = self.canonical.join(below).canonicalize().ok()?;
+        real.starts_with(&self.canonical).then_some(real)
+    }
+
+    fn is_root(&self, reference: &str) -> bool {
+        let reference = drive_spelling(reference);
+        let path = Path::new(reference.as_ref());
+        if path.has_root() {
+            return self
+                .spellings
+                .iter()
+                .any(|root| below(path, root).is_some_and(|rest| rest.is_empty()));
+        }
+        !reference.is_empty() && path.components().all(|part| part == Component::CurDir)
+    }
 }
 
 /// The file a reference names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Found {
+pub(crate) struct Found {
     pub absolute: PathBuf,
     /// From the folder, with `/` between parts.
     pub relative: String,
@@ -181,7 +218,7 @@ fn position(line: Option<u32>, column: Option<u32>) -> Option<Position> {
 }
 
 /// The files `references` name, in order.
-pub(super) fn resolve(folder: &Folder, references: &[String]) -> Vec<Option<Found>> {
+pub(crate) fn resolve(folder: &Folder, references: &[String]) -> Vec<Option<Found>> {
     let mut found = Vec::with_capacity(references.len());
     let mut unanchored = Vec::new();
     for (index, reference) in references.iter().enumerate() {
