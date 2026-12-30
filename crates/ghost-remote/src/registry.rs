@@ -1147,6 +1147,16 @@ impl Registry {
             .map(|device| device.kind)
     }
 
+    /// Whether the open workspace's device `id` is a browser that is told things
+    /// ([`Self::set_device_web_push`]).
+    pub fn device_web_push(&self, id: &str) -> bool {
+        self.stored
+            .devices
+            .iter()
+            .find(|device| crypto::same(&device.id, id) && self.open(&device.profile))
+            .is_some_and(|device| device.web_push.is_some())
+    }
+
     /// Whether the device `id` is paired, but in a workspace that is not the open one.
     pub fn device_elsewhere(&self, id: &str) -> bool {
         self.stored
@@ -1255,7 +1265,7 @@ impl Registry {
     /// told. The same address leaves the workspace's other devices (an earlier pairing of the same
     /// browser), so a browser hears each thing once. Another workspace's keep it: one browser can
     /// be paired with both, and only the open one tells it anything. Nothing is written when
-    /// nothing changed: the page says it again each time it connects. False: no such device here.
+    /// nothing changed: a page may say it again. False: no such device here.
     pub fn set_device_web_push(&mut self, id: &str, web: WebPush) -> Result<bool, RegistryError> {
         let before = self.stored.devices.clone();
         let Some(device) = self.device_here(id) else {
@@ -2411,7 +2421,7 @@ mod tests {
         );
         assert!(record(&tab.id).get("push").is_none());
 
-        // The page says it again each time it connects: nothing changes, nothing is written.
+        // A page that says it again changes nothing, and nothing is written.
         let written = || {
             std::fs::metadata(&path)
                 .and_then(|meta| meta.modified())

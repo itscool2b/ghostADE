@@ -460,8 +460,9 @@ pub enum Op {
         env: String,
     },
     /// Where this browser's push service takes its notifications, what they are sealed for, and
-    /// what it wants told (everything when unsaid). The page says it again each time it connects,
-    /// so an address the browser changed is known from its next visit on.
+    /// what it wants told (everything when unsaid). The page says it again when either changed,
+    /// or when [`Event::Ready`] says this computer has no address of it: one the browser changed
+    /// is known from its next visit on.
     WebPushRegister {
         to: crate::webpush::Subscription,
         #[serde(default)]
@@ -1109,6 +1110,16 @@ pub struct ErrorBody {
     pub message: String,
 }
 
+/// Notifications for a browser, as [`Event::Ready`] offers them.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct WebPushOffer<'a> {
+    /// The relay's public key ([`relay_web_key`]), which the browser subscribes for.
+    pub key: &'a str,
+    /// Whether this computer has the browser's address now. One it had and has no more was refused
+    /// by its push service, so the page asks its browser for another.
+    pub on: bool,
+}
+
 /// What the desktop tells a browser without being asked.
 #[derive(Debug, Serialize)]
 #[serde(tag = "ev", rename_all = "snake_case")]
@@ -1131,10 +1142,10 @@ pub enum Event<'a> {
         /// app's path.
         #[serde(skip_serializing_if = "Option::is_none")]
         notifications: Option<bool>,
-        /// The relay's public key for browsers' notifications ([`relay_web_key`]). Only for a
-        /// browser, and only while the relay sends them: a page offers none without it.
+        /// What a page needs to turn notifications on. Only for a browser, and only while the relay
+        /// sends them: a page offers none without it.
         #[serde(skip_serializing_if = "Option::is_none")]
-        web_push: Option<&'a str>,
+        web_push: Option<WebPushOffer<'a>>,
     },
     /// Is the person looking at this chat? Asked of the pages that follow it when it has news. One
     /// that shows it now answers [`Op::Looking`] with the same `ask`; any other says nothing.
@@ -1600,10 +1611,13 @@ mod tests {
                 look: Some(&look),
                 site: None,
                 notifications: None,
-                web_push: Some("KEY"),
+                web_push: Some(WebPushOffer {
+                    key: "KEY",
+                    on: true,
+                }),
             })
             .expect("event"),
-            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","web_push_v1"],"look":{"theme":"aura","appearance":"system"},"web_push":"KEY"}"#
+            r#"{"ev":"ready","host_name":"Studio","paired":true,"features":["pickers","attachments","chat_images_v1","chat_accounts_v1","message_ids_v1","web_push_v1"],"look":{"theme":"aura","appearance":"system"},"web_push":{"key":"KEY","on":true}}"#
         );
         assert_eq!(
             serde_json::to_string(&Event::Looking {

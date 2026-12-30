@@ -154,17 +154,19 @@ fn hello(
     let Some(client_nonce) = crypto::decode::<NONCE_BYTES>(&hello.nonce) else {
         return Received::Refuse(None);
     };
-    // The key, the workspace it is good for and what the device is, read together.
-    let (key, scope, app) = {
+    // The key, the workspace it is good for, what the device is and whether its browser is told
+    // things, read together.
+    let (key, scope, app, told) = {
         let mut registry = lock(&shared.registry);
-        let (key, app) = match hello.kind {
-            CredentialKind::Pair => (registry.pairing_key(&hello.id, now()), false),
+        let (key, app, told) = match hello.kind {
+            CredentialKind::Pair => (registry.pairing_key(&hello.id, now()), false, false),
             CredentialKind::Device => (
                 registry.device_key(&hello.id),
                 registry.device_kind(&hello.id) == Some(DeviceKind::Ios),
+                registry.device_web_push(&hello.id),
             ),
         };
-        (key, registry.scope().to_owned(), app)
+        (key, registry.scope().to_owned(), app, told)
     };
     let Some(key) = key else {
         let elsewhere = hello.kind == CredentialKind::Device
@@ -206,7 +208,9 @@ fn hello(
             // The app keeps the site it pairs through, and follows it when it moves.
             site: native.then_some(shared.config.site.as_str()),
             notifications: native.then(|| super::notify::relays(shared)),
-            web_push: web_push.as_deref(),
+            web_push: web_push
+                .as_deref()
+                .map(|key| wire::WebPushOffer { key, on: told }),
         },
     ) else {
         return Received::Refuse(None);

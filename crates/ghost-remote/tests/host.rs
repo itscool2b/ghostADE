@@ -7637,9 +7637,10 @@ async fn a_browser_is_told_through_a_relay_that_names_its_key() {
     }
     assert!(rig.service.status().devices[0].last_push.is_some());
 
-    // The page learns the relay's key as it connects; the app on its own path does not need it.
+    // The page learns the relay's key as it connects, and that its browser is told things; the app
+    // on its own path does not need it.
     let (_, ready) = Browser::hello(&mut relay, "cccccccccccccccc", "device", &device, &key).await;
-    assert_eq!(ready["web_push"], WEB_RELAY);
+    assert_eq!(ready["web_push"], json!({ "key": WEB_RELAY, "on": true }));
     assert!(ready.get("notifications").is_none(), "{ready}");
     let (_, _, _) = pair_app(&rig, &mut relay, "dddddddddddddddd").await;
     relay.send("cdddddddddddddddd").await;
@@ -7661,6 +7662,9 @@ async fn a_browser_is_told_through_a_relay_that_names_its_key() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(!rig.service.status().devices[0].notifications);
+    // The page hears that too the next time it connects, and asks its browser for another.
+    let (_, ready) = Browser::hello(&mut relay, "eeeeeeeeeeeeeeee", "device", &device, &key).await;
+    assert_eq!(ready["web_push"], json!({ "key": WEB_RELAY, "on": false }));
     assert!(
         !std::fs::read_to_string(&rig.path)
             .expect("saved")
