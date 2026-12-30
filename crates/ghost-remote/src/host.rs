@@ -2610,6 +2610,7 @@ impl Serving {
             }
             Out::Bot { rid, answer } => {
                 self.outbox.push(bot_answer(
+                    answer.chat.as_deref(),
                     &rid,
                     &answer.text,
                     answer.error,

@@ -15,6 +15,7 @@ pub(crate) mod fence;
 mod history;
 mod lean;
 pub mod log;
+mod mcp;
 pub(crate) mod once;
 mod place;
 pub mod preview;
