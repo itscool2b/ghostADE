@@ -141,7 +141,8 @@ Who may do what there, and how it is checked:
   (the relay counts an entitlement for three days past its hour). The app asks for a new one
   every half hour, and at once when the plan it shows is not the one last signed.
 - **A session the site no longer knows** (signed out elsewhere, the account deleted, ninety
-  days) is forgotten here the next time the site is asked, with the entitlement.
+  days) is forgotten here the next time the site is asked, with the entitlement. Deleting all of
+  Ghost's data forgets both here and leaves the account ([uninstall.md](uninstall.md)).
 - **Only Stripe's pages are opened.** Checkout and the portal come back from the site as
   addresses, and one is handed to the browser only if it is `https://` on a host under
   `stripe.com`, with no port, no user part and nothing but printable characters.

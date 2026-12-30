@@ -17,11 +17,12 @@
 //!   in: a copy nobody signed in to makes no account request on its own.
 
 use std::{
+    path::PathBuf,
     sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
-use ghost_remote::Service;
+use ghost_remote::{Service, plan::room_tag, registry::Registry};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -222,6 +223,31 @@ fn refusal(status: u16, body: &Value) -> AppError {
     }
 }
 
+/// What is kept of a sign-in in secure storage, each in an entry of its own.
+const KEPT: [&str; 2] = ["session", "entitlement"];
+
+/// The entry of `what` for the computer the site at `origin` knows as `tag`.
+fn entry(what: &str, origin: &str, tag: &str) -> Option<TokenEntry> {
+    TokenEntry::new(&format!("ghost-account:{what}:{origin}:{tag}")).ok()
+}
+
+/// Every entry the computers in these data folders may have, by the id in each folder's
+/// `remote.json`, for a cleanup that takes them with the folders. A folder where remote access was
+/// never opened has none. The account itself is not touched, and the site is not asked.
+pub(crate) fn entries(roots: &[PathBuf]) -> Vec<TokenEntry> {
+    let origin = crate::remote::origins().1;
+    roots
+        .iter()
+        .map(|root| root.join("remote.json"))
+        // The registry makes a new id where there is no file.
+        .filter(|file| file.is_file())
+        .filter_map(|file| Registry::load(&file).ok())
+        .map(|registry| room_tag(registry.host_id()))
+        .flat_map(|tag| KEPT.map(|what| entry(what, &origin, &tag)))
+        .flatten()
+        .collect()
+}
+
 /// Where the account is asked for: the site this copy's relay belongs to, and this computer.
 struct Site {
     origin: String,
@@ -289,14 +315,10 @@ impl Site {
     }
 
     fn entry(&self, what: &str) -> Option<TokenEntry> {
-        TokenEntry::new(&format!(
-            "ghost-account:{what}:{}:{}",
-            self.origin, self.tag
-        ))
-        .ok()
+        entry(what, &self.origin, &self.tag)
     }
 
-    /// What is kept under `what` (`session` or `entitlement`), off the async threads.
+    /// What is kept under `what` (one of [`KEPT`]), off the async threads.
     async fn kept(&self, what: &'static str) -> Option<String> {
         let entry = self.entry(what)?;
         tokio::task::spawn_blocking(move || {
@@ -350,8 +372,9 @@ fn settle(app: &tauri::AppHandle, status: AccountStatus) -> AccountStatus {
 /// Nobody is signed in here any more: the session and the entitlement are forgotten, and the
 /// relay is shown none from now on.
 async fn forget(app: &tauri::AppHandle, site: &Site) {
-    site.keep("session", None).await;
-    site.keep("entitlement", None).await;
+    for what in KEPT {
+        site.keep(what, None).await;
+    }
     site.service.set_entitlement(None);
     if let Some(account) = app.try_state::<Account>() {
         lock(&account).entitled = None;
@@ -783,6 +806,34 @@ mod tests {
         assert_eq!((odd.plan.as_str(), odd.limit), ("free", 0));
         assert_eq!(odd.billing.interval, None);
         assert!(odd.computers.is_empty());
+    }
+
+    /// The entries are named by the site and this computer, so a cleanup that did not work out
+    /// the same names would leave the sign-in behind.
+    #[test]
+    fn a_cleanup_finds_this_computers_sign_in_by_its_id() {
+        let folder = tempfile::tempdir().expect("folder");
+        let [here, never, damaged] = ["here", "never", "damaged"].map(|name| {
+            let root = folder.path().join(name);
+            std::fs::create_dir(&root).expect("a data folder");
+            root
+        });
+        let mut registry = Registry::load(&here.join("remote.json")).expect("new settings");
+        registry.set_enabled(true).expect("saved");
+        std::fs::write(damaged.join("remote.json"), "{").expect("damaged");
+        let origin = crate::remote::origins().1;
+        let tag = room_tag(registry.host_id());
+        assert_eq!(
+            entries(&[never.clone(), damaged, here]),
+            ["session", "entitlement"].map(|what| {
+                TokenEntry::new(&format!("ghost-account:{what}:{origin}:{tag}")).expect("a name")
+            })
+        );
+        assert!(entries(std::slice::from_ref(&never)).is_empty());
+        assert!(
+            !never.join("remote.json").exists(),
+            "looking gives a computer no id"
+        );
     }
 
     #[test]

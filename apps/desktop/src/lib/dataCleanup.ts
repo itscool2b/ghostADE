@@ -47,6 +47,8 @@ export function itemLabel(item: DataCleanupItem, scope: DataCleanupScope): strin
       return "Chats and settings";
     case "app":
       return "Window and web data";
+    case "start":
+      return "Open at sign-in";
     case "entry":
       return scope === "data_folder" ? "In this folder" : "In your data folder";
     case "temporary":
@@ -57,6 +59,11 @@ export function itemLabel(item: DataCleanupItem, scope: DataCleanupScope): strin
 /** Worktrees whose folder holds work that is not saved anywhere else. */
 export function unsavedWorktrees(review: DataCleanupReview): DataCleanupWorktree[] {
   return review.worktrees.filter((worktree) => worktree.unsaved);
+}
+
+/** What the row about secure storage says; `store` is its name on this system. */
+export function secretsLine(store: string): string {
+  return `Your Ghost account's sign-in here, tokens of agent accounts you added, and the keys of your variables and bots, in ${store}.`;
 }
 
 /** The person's choices, as Rust takes them. */

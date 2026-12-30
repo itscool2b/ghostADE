@@ -57,6 +57,8 @@ const has = (text, fragment, message) => assert.ok(text.includes(fragment), mess
 /** NSIS spellings that read as template placeholders or escapes in JavaScript. */
 const BIN = `$${"{"}MAINBINARYNAME}`;
 const SEP = String.fromCharCode(92);
+/** The key whose values Windows starts at sign-in. */
+const RUN = ["Software", "Microsoft", "Windows", "CurrentVersion", "Run"].join(SEP);
 
 test("the bundle builds only the NSIS installer on Windows, with the hooks and strings", () => {
   // Windows builds NSIS only: no MSI without the cleanup (the Linux packages sit beside them).
@@ -101,6 +103,26 @@ test("the hooks run the Rust cleanup and keep Tauri from deleting the data folde
   has(hooks, `\${ElseIf} $R9 == "4"`);
 });
 
+test("the uninstall before a newer version keeps what opens Ghost at sign-in", () => {
+  // Read before Tauri's step removes it, in that uninstall only, and written back after it.
+  const [before, after] = hooks.split("!macro NSIS_HOOK_POSTUNINSTALL");
+  has(
+    before,
+    `StrCpy $GhostLoginStart ""\n  \${If} $EXEDIR == $INSTDIR\n    StrCpy $GhostDeleteData 0\n    ReadRegStr $GhostLoginStart HKCU "\${GHOST_RUN}" "\${PRODUCTNAME}"\n  \${EndIf}`,
+  );
+  has(
+    after,
+    `\${If} $GhostLoginStart != ""\n    WriteRegStr HKCU "\${GHOST_RUN}" "\${PRODUCTNAME}" $GhostLoginStart\n  \${EndIf}`,
+  );
+  has(hooks, `!define GHOST_RUN "${RUN}"`);
+  // The value is named after the product, as the app itself names it.
+  const names = readFileSync(
+    resolve(app, "../../crates/ghost-core/src/uninstall/targets.rs"),
+    "utf8",
+  );
+  has(names, `pub const RUN_VALUES: [&str; 2] = ["${config.productName}", `);
+});
+
 test("a link registration an earlier version left is removed only when it is this install's", () => {
   // tauri.conf.json registers no scheme any more, so Tauri's template no longer removes one.
   assert.equal(config.plugins?.["deep-link"], undefined);
@@ -142,6 +164,10 @@ test("the pinned template still inserts the hooks where they rely on it", { skip
   assert.ok(running < removal && removal < post, "Tauri's data step reads the reset checkbox");
   assert.match(section.slice(removal, post), /RmDir \/r "\$LOCALAPPDATA\\\$\{BUNDLEID\}"/u);
   assert.match(section.slice(removal, post), /DeleteRegKey SHCTX "\$\{MANUPRODUCTKEY\}"/u);
+  // What opens Ghost at sign-in goes with every uninstall but an update's, the data kept or not.
+  const start = section.indexOf(`DeleteRegValue HKCU "${RUN}" "\${PRODUCTNAME}"`);
+  assert.ok(running < start && start < post, "Tauri removes the start between the two hooks");
+  assert.match(section.slice(0, start), /\$\{If\} \$UpdateMode <> 1\s*$/u);
   // The checkbox is created unticked unless /DELETEAPPDATA was passed: ours reads "Keep", so
   // deleting is the default, and the hook reads the box only where the page was shown.
   const page = confirmPage(binary);

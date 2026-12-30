@@ -2173,6 +2173,7 @@ dependencies = [
  "windows-registry",
  "windows-sys 0.61.2",
  "windows-version",
+ "winreg",
  "wry",
  "xn",
  "zbus-secret-service-keyring-store",
