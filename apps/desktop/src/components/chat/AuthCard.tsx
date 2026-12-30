@@ -68,7 +68,9 @@ export function AuthCard({
       <p className="chat-auth-lead">
         {onSignIn
           ? "Sign in and Ghost carries on from here. What you wrote is kept."
-          : "Sign in from a terminal with the command below, then choose Retry. What you wrote is kept."}
+          : commands.length > 0
+            ? "Sign in from a terminal with the command below, then choose Retry. What you wrote is kept."
+            : "It offers no way to sign in from here. Sign in with the program itself, then choose Retry. What you wrote is kept."}
       </p>
       <div className="ui-row chat-auth-actions">
         {onSignIn ? (

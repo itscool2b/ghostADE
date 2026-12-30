@@ -7,7 +7,7 @@ mod replay {
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
-    use ghost_drivers::driver::{DriverEvent, LoggedCommand};
+    use ghost_drivers::driver::{DriverEvent, LoggedCommand, SteerFate};
     use ghost_drivers::replay::{
         Fixture, FixtureRecord, ReplayReport, assert_golden, golden_path, run, scan_clean,
     };
@@ -48,12 +48,12 @@ mod replay {
     }
 
     /// The driver contract (spec 5.1) over one replay: what may come before `Ready`, exactly one
-    /// `TurnEnded` per prompt after every event tagged with its turn, tags that name prompted
-    /// turns, and the events a driver never emits.
+    /// `TurnEnded` per turn after every event tagged with it, tags that name turns a prompt or a
+    /// message of the person's opened, and the events a driver never emits.
     fn contract_violations(fixture: &Fixture, report: &ReplayReport) -> Vec<String> {
         let events = events_of(report);
-        let mut violations = Vec::new();
-        let prompts: Vec<String> = fixture
+        let mut violations = steering_violations(&events, report);
+        let mut prompts: Vec<String> = fixture
             .records
             .iter()
             .filter_map(|record| match record {
@@ -130,6 +130,16 @@ mod replay {
                     }
                     None
                 }
+                DriverEvent::Steered {
+                    fate: SteerFate::Opens { turn_id },
+                    ..
+                } => {
+                    if let Some(open) = prompts.iter().find(|turn| !ended.contains_key(*turn)) {
+                        violations.push(format!("{turn_id} opened while {open} was open"));
+                    }
+                    prompts.push(turn_id.clone());
+                    None
+                }
                 _ => None,
             };
             if let Some(tag) = tag {
@@ -204,6 +214,36 @@ mod replay {
                 if text != "ok" || !events.iter().any(|event| matches!(event, DriverEvent::TurnEnded { usage: Some(usage), .. } if usage.scope == ghost_protocol::UsageScope::Turn && usage.input_tokens == 25745 && usage.output_tokens == 5)) {
                     violations.push("recorded Codex basic content or native turn usage changed".into());
                 }
+            }
+        }
+        violations
+    }
+
+    /// Rule 11: every message answered `waiting` is settled exactly once, before the driver says
+    /// that the agent is idle, and none that was answered otherwise is heard of again.
+    fn steering_violations(events: &[DriverEvent], report: &ReplayReport) -> Vec<String> {
+        let mut violations = Vec::new();
+        let waiting: BTreeSet<&str> = report
+            .replies
+            .iter()
+            .filter(|reply| reply["reply"]["state"] == "waiting")
+            .filter_map(|reply| reply["steer"].as_str())
+            .collect();
+        let mut settled: BTreeSet<&str> = BTreeSet::new();
+        for event in events {
+            if let DriverEvent::Steered { message_id, .. } = event {
+                if !waiting.contains(message_id.as_str()) {
+                    violations.push(format!("{message_id} did not wait and was settled"));
+                }
+                if !settled.insert(message_id) {
+                    violations.push(format!("{message_id} was settled twice"));
+                }
+            }
+        }
+        let run_ended_first = report.exit["type"] == "crashed";
+        if !run_ended_first {
+            for message in waiting.difference(&settled) {
+                violations.push(format!("{message} was never settled"));
             }
         }
         violations
@@ -312,10 +352,9 @@ mod replay {
                 _ => None,
             })
             .collect();
-        let expected_turns = if fixture.name == "recorded-permission" {
-            2
-        } else {
-            1
+        let expected_turns = match fixture.name.as_str() {
+            "recorded-permission" | "recorded-steer" => 2,
+            _ => 1,
         };
         let expected_reason = if fixture.name == "recorded-interrupt" {
             StopReason::Cancelled
@@ -467,6 +506,63 @@ mod replay {
                     violations.push("withheld reasoning must retain one empty completed thought and the recorded 302 reasoning tokens".into());
                 }
             }
+            "recorded-steer" => {
+                let spoken = |turn: &str| -> String {
+                    events
+                        .iter()
+                        .filter_map(|event| match event {
+                            DriverEvent::Event {
+                                turn: Some(in_turn),
+                                event: GhostEvent::MessageDelta { text, .. },
+                            } if in_turn == turn => Some(text.as_str()),
+                            _ => None,
+                        })
+                        .collect()
+                };
+                let sent: Vec<_> = fixture
+                    .records
+                    .iter()
+                    .filter_map(|record| match record {
+                        FixtureRecord::Cmd(LoggedCommand::Steer {
+                            turn_id,
+                            message_id,
+                            ..
+                        }) => Some((turn_id.clone(), message_id.clone())),
+                        _ => None,
+                    })
+                    .collect();
+                let fates: Vec<_> = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        DriverEvent::Steered { message_id, fate } => {
+                            Some((message_id.clone(), fate.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let told = match sent.as_slice() {
+                    [(turn, first), (_, second), (_, third)] => {
+                        let read = |turn: &String| SteerFate::Read {
+                            turn_id: turn.clone(),
+                        };
+                        let own = SteerFate::Opens {
+                            turn_id: second.clone(),
+                        };
+                        fates
+                            == [
+                                (first.clone(), read(turn)),
+                                (second.clone(), own),
+                                (third.clone(), read(second)),
+                            ]
+                            && spoken(turn).ends_with("\nsixty")
+                            && spoken(second) == "MANGO\nPAPAYA"
+                    }
+                    _ => false,
+                };
+                if !told || tools.len() != 1 || !tool_finished(0, ToolStatus::Completed) {
+                    violations.push("the first message must be read in the running turn without stopping its command, and the two the turn did not read must be answered together in one turn of their own".into());
+                }
+            }
             _ => {}
         }
         violations
@@ -549,6 +645,7 @@ mod replay {
             "recorded-full-auto",
             "recorded-resume",
             "recorded-thinking",
+            "recorded-steer",
         ] {
             assert!(
                 native_names.contains(scenario),

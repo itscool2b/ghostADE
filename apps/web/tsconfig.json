@@ -12,5 +12,6 @@
     "scripts/changelog.ts",
     "vite.config.ts",
     "react-router.config.ts"
-  ]
+  ],
+  "exclude": ["app/remote/worker.ts"]
 }

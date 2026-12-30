@@ -1,7 +1,7 @@
 use super::*;
 use crate::driver::{
     AgentSpawner, DriverCommand, DriverEvent, DriverTimings, EventReceiver, SessionSetup,
-    SteerResult, StopPlan, TurnRef, event_channel,
+    SteerFate, SteerResult, StopPlan, TurnRef, event_channel,
 };
 use ghost_process::testing::{FakeAgentEnd, FakeLine, FakeSpawner};
 use ghost_process::{
@@ -197,18 +197,46 @@ impl Harness {
         }
     }
     fn steer(&self, turn: &str) -> oneshot::Receiver<SteerResult> {
+        self.steer_with(turn, "m1", "also check the tests")
+    }
+    fn steer_with(&self, turn: &str, id: &str, text: &str) -> oneshot::Receiver<SteerResult> {
         let (reply, receive) = oneshot::channel();
         self.tx
             .send(DriverCommand::Steer {
                 turn_id: turn.into(),
-                message_id: "m1".into(),
-                parts: vec![PromptPart::Text {
-                    text: "also check the tests".into(),
-                }],
+                message_id: id.into(),
+                parts: vec![PromptPart::Text { text: text.into() }],
                 reply,
             })
             .unwrap();
         receive
+    }
+    /// Has Pi queue a message for the running turn, behind what it holds already.
+    async fn queued(&mut self, id: &str, text: &str, queue: &[&str]) {
+        let reply = self.steer_with("turn", id, text);
+        let steer = self.wire().await;
+        assert_eq!(steer["type"], "steer");
+        assert_eq!(steer["message"], text);
+        self.send(json!({"type":"queue_update","steering":queue,"followUp":[]}));
+        self.reply(&steer, json!({"disposition":"queued"}));
+        assert_eq!(reply.await.unwrap(), SteerResult::Waiting);
+    }
+    /// What becomes of the messages and the turn, until Pi is idle.
+    async fn fates(&mut self) -> Vec<String> {
+        let mut heard = Vec::new();
+        loop {
+            match self.event().await {
+                DriverEvent::Steered { message_id, fate } => heard.push(match fate {
+                    SteerFate::Read { turn_id } => format!("{message_id} read in {turn_id}"),
+                    SteerFate::Opens { turn_id } => format!("{message_id} opens {turn_id}"),
+                    SteerFate::Unread => format!("{message_id} unread"),
+                    SteerFate::Unknown => format!("{message_id} unknown"),
+                }),
+                DriverEvent::TurnEnded { turn_id, .. } => heard.push(format!("{turn_id} ended")),
+                DriverEvent::RunState { idle: true } => return heard,
+                _ => {}
+            }
+        }
     }
     /// Answers the refresh queries Pi's driver sends after a turn, until `kind` arrives.
     async fn wire_until(&mut self, kind: &str) -> Value {
@@ -218,17 +246,6 @@ impl Harness {
                 return frame;
             }
             self.answer(&frame);
-        }
-    }
-    async fn notice(&mut self) -> String {
-        loop {
-            if let DriverEvent::Event {
-                event: GhostEvent::Notice { message, .. },
-                ..
-            } = self.event().await
-            {
-                return message;
-            }
         }
     }
     /// The token the driver gave Ghost's control extension.
@@ -325,7 +342,7 @@ async fn prompt_acceptance_and_agent_end_are_not_completion() {
     h.stop().await;
 }
 #[tokio::test(start_paused = true)]
-async fn a_steer_reaches_the_running_turn_and_counts_once_pi_queues_it() {
+async fn a_steer_reaches_the_running_turn_and_is_read_when_pi_takes_it_from_its_queue() {
     let mut h = Harness::start().await;
     h.ready().await;
     // Nothing is running yet, and nothing is sent.
@@ -338,23 +355,13 @@ async fn a_steer_reaches_the_running_turn_and_counts_once_pi_queues_it() {
         h.steer("another").await.unwrap(),
         SteerResult::Rejected { .. }
     ));
-    let reply = h.steer("turn");
-    let steer = h.wire().await;
-    assert_eq!(steer["type"], "steer");
-    assert_eq!(steer["message"], "also check the tests");
-    h.send(json!({"type":"queue_update","steering":["also check the tests"],"followUp":[]}));
-    h.reply(&steer, json!({"disposition":"queued"}));
-    assert_eq!(reply.await.unwrap(), SteerResult::Accepted);
+    let text = "also check the tests";
+    h.queued("m1", text, &[text]).await;
     // Pi reads it before its next model call, then settles: nothing is left to clear.
     h.send(json!({"type":"queue_update","steering":[],"followUp":[]}));
-    h.send(json!({"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"also check the tests"}]}}));
+    h.send(json!({"type":"message_start","message":{"role":"user","content":[{"type":"text","text":text}]}}));
     h.send(json!({"type":"agent_settled"}));
-    loop {
-        if let DriverEvent::TurnEnded { stop_reason, .. } = h.event().await {
-            assert_eq!(stop_reason, StopReason::EndTurn);
-            break;
-        }
-    }
+    assert_eq!(h.fates().await, ["m1 read in turn", "turn ended"]);
     for _ in 0..4 {
         let query = h.wire().await;
         assert_ne!(query["type"], "clear_queue");
@@ -412,35 +419,77 @@ async fn a_steer_pi_takes_after_the_turn_settled_is_cleared_and_not_delivered() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_steer_still_queued_when_pi_settles_is_cleared_with_a_notice() {
+async fn a_steer_still_queued_when_pi_settles_is_taken_back() {
     let mut h = Harness::start().await;
     h.ready().await;
     h.running().await;
-    let reply = h.steer("turn");
-    let steer = h.wire().await;
-    h.send(json!({"type":"queue_update","steering":["also check the tests"],"followUp":[]}));
-    h.reply(&steer, json!({"disposition":"queued"}));
-    assert_eq!(reply.await.unwrap(), SteerResult::Accepted);
+    let text = "also check the tests";
+    h.queued("m1", text, &[text]).await;
+    h.send(json!({"type":"agent_settled"}));
+    let clear = h.wire_until("clear_queue").await;
+    h.reply(&clear, json!({"steering":[text],"followUp":[]}));
+    // Pi is not idle before that is known: the message comes back first.
+    assert_eq!(h.fates().await, ["turn ended", "m1 unread"]);
+    h.stop().await;
+}
+
+/// Pi's queue says only the words of a message, and holds an extension's messages as well.
+#[tokio::test(start_paused = true)]
+async fn what_became_of_each_steer_is_read_from_pis_queue() {
+    // Two with the same words: Pi reads the older one first.
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.running().await;
+    h.queued("m1", "go on", &["go on"]).await;
+    h.queued("m2", "go on", &["go on", "go on"]).await;
+    h.send(json!({"type":"queue_update","steering":["go on"],"followUp":[]}));
+    h.send(json!({"type":"agent_settled"}));
+    let clear = h.wire_until("clear_queue").await;
+    h.reply(&clear, json!({"steering":["go on"],"followUp":[]}));
+    assert_eq!(
+        h.fates().await,
+        ["m1 read in turn", "turn ended", "m2 unread"]
+    );
+    h.stop().await;
+
+    // What is left is not the person's: theirs was read.
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.running().await;
+    h.queued("m1", "go on", &["go on"]).await;
+    h.send(json!({"type":"queue_update","steering":["from an extension"],"followUp":[]}));
     h.send(json!({"type":"agent_settled"}));
     let clear = h.wire_until("clear_queue").await;
     h.reply(
         &clear,
-        json!({"steering":["also check the tests"],"followUp":[]}),
+        json!({"steering":["from an extension"],"followUp":[]}),
     );
-    assert!(h.notice().await.contains("was not delivered"));
+    assert_eq!(h.fates().await, ["m1 read in turn", "turn ended"]);
+    h.stop().await;
+
+    // A skill stands in the queue with its own words: nobody can say whether it was read.
+    let mut h = Harness::start().await;
+    h.ready().await;
+    h.running().await;
+    h.queued("m1", "/skill:review", &["Review the changes."])
+        .await;
+    h.send(json!({"type":"agent_settled"}));
+    let clear = h.wire_until("clear_queue").await;
+    h.reply(
+        &clear,
+        json!({"steering":["Review the changes."],"followUp":[]}),
+    );
+    assert_eq!(h.fates().await, ["turn ended", "m1 unknown"]);
     h.stop().await;
 }
 
 #[tokio::test(start_paused = true)]
-async fn stopping_says_when_pi_had_not_read_a_steer() {
+async fn stopping_takes_a_steer_back_that_pi_had_not_read() {
     let mut h = Harness::start().await;
     h.ready().await;
     h.running().await;
-    let reply = h.steer("turn");
-    let steer = h.wire().await;
-    h.send(json!({"type":"queue_update","steering":["also check the tests"],"followUp":[]}));
-    h.reply(&steer, json!({"disposition":"queued"}));
-    assert_eq!(reply.await.unwrap(), SteerResult::Accepted);
+    let text = "also check the tests";
+    h.queued("m1", text, &[text]).await;
     h.tx.send(DriverCommand::Interrupt).unwrap();
     let clear = h.wire().await;
     assert_eq!(clear["type"], "clear_queue");
@@ -449,12 +498,11 @@ async fn stopping_says_when_pi_had_not_read_a_steer() {
         h.steer("turn").await.unwrap(),
         SteerResult::Rejected { .. }
     ));
-    h.reply(
-        &clear,
-        json!({"steering":["also check the tests"],"followUp":[]}),
-    );
-    assert!(h.notice().await.contains("stopping dropped it"));
-    assert_eq!(h.wire().await["type"], "abort");
+    h.reply(&clear, json!({"steering":[text],"followUp":[]}));
+    let abort = h.wire().await;
+    assert_eq!(abort["type"], "abort");
+    h.reply(&abort, json!({}));
+    assert_eq!(h.fates().await, ["m1 unread", "turn ended"]);
     h.stop().await;
 }
 

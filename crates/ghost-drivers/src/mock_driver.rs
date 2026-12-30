@@ -1193,6 +1193,7 @@ impl TurnTask {
             }
             TurnPlan::Auth => {
                 let prompt = AuthPrompt {
+                    methods: Vec::new(),
                     message: "The demo agent needs you to sign in.".into(),
                     commands: vec![AuthCommand {
                         label: "Sign in to the demo agent".into(),

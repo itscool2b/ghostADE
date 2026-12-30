@@ -1,7 +1,8 @@
 import type { AgentBrandId, OrbState } from "@ghost/ui";
 import { MotionConfig } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AppInfo, InstructionsTarget, StressConfig } from "./bindings";
+import { AutomationsPage } from "./components/automations/AutomationsPage";
 import { ChatsScreen } from "./components/chat/ChatsScreen";
 import { Dashboard } from "./components/dashboard/Dashboard";
 import { ErrorScreen } from "./components/ErrorScreen";
@@ -15,6 +16,7 @@ import { WhatsNewCard } from "./components/whatsNew/WhatsNew";
 import type { AppStore } from "./lib/chat/appStore";
 import type { Transport } from "./lib/chat/transport";
 import { composing } from "./lib/composing";
+import { computersStore } from "./lib/computers";
 import { errorMessage } from "./lib/errors";
 import { installFocusReturn, restoreFocusSoon } from "./lib/focusReturn";
 import { useStream } from "./lib/hooks";
@@ -25,6 +27,7 @@ import { LATE_NOTICE_CHECKS_MS, withLateNotices } from "./lib/notices";
 import { paintsOnCpu } from "./lib/paint";
 import { installProfileEvents, takeSettingsReturn } from "./lib/profiles";
 import { afterPaint, whenPainted } from "./lib/ready";
+import { schedulesStore } from "./lib/schedules";
 import type { StreamStore } from "./lib/session";
 import { setupApi } from "./lib/setup";
 import { runSmoke, type SmokeHooks } from "./lib/smoke";
@@ -77,6 +80,12 @@ export function App({
   const [view, setView] = useState<View>(setUp ? "chats" : "setup");
   // The Dashboard opens over the chats and never takes their place (Dashboard.tsx).
   const [dashboardOpen, setDashboardOpen] = useState(false);
+  // Automations opens over the chats and over Settings: on the project that is open, and on its
+  // page or straight on the dialog that makes one.
+  const [automations, setAutomations] = useState<{
+    readonly projectId: string | null;
+    readonly making: boolean;
+  } | null>(null);
   // Keyboard focus never falls to nothing: back from Settings or the Dashboard, the terminal or
   // control that held it takes it again (lib/focusReturn.ts).
   useEffect(() => {
@@ -135,6 +144,8 @@ export function App({
   // What the chats are asked to do. They do each once, however often they come back (lib/once.ts).
   const [openChatRequest, setOpenChatRequest] = useState<{ id: string }>();
   const [newChatRequest, setNewChatRequest] = useState<{ id: string; agent: string }>();
+  const [computerRequest, setComputerRequest] =
+    useState<ComponentProps<typeof ChatsScreen>["computerRequest"]>();
   // The tour: asked for from Settings and What's new, and offered by the ghost, which flies in as
   // setup ends.
   const [tourRequest, setTourRequest] = useState<TourRequest>();
@@ -142,10 +153,21 @@ export function App({
   useEffect(
     () =>
       subscribeNativeNavigation((id) => {
-        // A notification's chat is the one to see: the Dashboard would stand over it.
+        // A notification's chat is the one to see: what lies over the chats would hide it.
         setDashboardOpen(false);
+        setAutomations(null);
         setView("chats");
         setOpenChatRequest({ id });
+      }),
+    [],
+  );
+  // The same for one that another computer brought.
+  useEffect(
+    () =>
+      computersStore.onOpen(({ computer, chat }) => {
+        setDashboardOpen(false);
+        setView("chats");
+        setComputerRequest({ computer, chat });
       }),
     [],
   );
@@ -393,6 +415,7 @@ export function App({
             updates={updatesApi}
             workspace={workspace}
             openChatRequest={openChatRequest}
+            computerRequest={computerRequest}
             newChatRequest={newChatRequest}
             offersTour={info.launch.type === "normal" && whatsNew === null}
             tourRequest={tourRequest}
@@ -403,8 +426,11 @@ export function App({
             onRecoveryDismissed={onRecoveryDismissed}
             onDiagnostics={() => setView("diagnostics")}
             onAgents={() => openSettings("agents")}
-            onAutomations={() => openSettings("remote", { setting: "New automation" })}
+            automationsOpen={automations !== null}
+            onAutomations={(projectId, making = false) => setAutomations({ projectId, making })}
+            schedules={schedulesStore}
             onRemote={() => openSettings("remote")}
+            onComputers={(setting) => openSettings("remote", { setting })}
             onAppearance={() => openSettings("appearance", { setting: "Light or dark" })}
             onFactorySettings={() => openSettings("factory")}
             dashboardOpen={dashboardOpen}
@@ -451,17 +477,22 @@ export function App({
             info={info}
             onBack={() => setView(settingsReturn)}
             onDiagnostics={() => setView("diagnostics")}
+            onComputer={(computer) => {
+              setComputerRequest({ computer, chat: null });
+              setView("chats");
+            }}
             onSetup={() => {
               setRestartSetup(true);
               setView("setup");
             }}
+            onAutomations={() => setAutomations({ projectId: null, making: false })}
             onTour={() => {
               setTourRequest({ id: String(Date.now()) });
               setView("chats");
             }}
           />
         ) : null}
-        {whatsNew && view === "chats" && !dashboardOpen ? (
+        {whatsNew && view === "chats" && !dashboardOpen && automations === null ? (
           <WhatsNewCard
             found={whatsNew}
             onClose={() => {
@@ -481,6 +512,23 @@ export function App({
             workspace={workspace}
             onClose={() => setDashboardOpen(false)}
             onOpenChat={(id) => setOpenChatRequest({ id })}
+          />
+        ) : null}
+        {automations && workspace ? (
+          <AutomationsPage
+            app={chats}
+            transport={transport}
+            workspace={workspace}
+            os={info.os}
+            projectId={automations.projectId}
+            making={automations.making}
+            onOpenChat={(id) => {
+              setView("chats");
+              setOpenChatRequest({ id });
+            }}
+            onRemote={() => openSettings("remote")}
+            onAgents={() => openSettings("agents")}
+            onClose={() => setAutomations(null)}
           />
         ) : null}
       </>

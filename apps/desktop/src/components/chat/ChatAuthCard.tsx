@@ -3,19 +3,22 @@ import type { AuthPrompt } from "../../bindings";
 import { authSignedIn } from "../../lib/agentAuth";
 import type { Transport } from "../../lib/chat/transport";
 import type { TerminalTransport } from "../../lib/terminal";
-import { TerminalSheet } from "../TerminalSheet";
+import { AddedSignIn } from "../setup/AddedSignIn";
+import { type SheetOutcome, TerminalSheet } from "../TerminalSheet";
 import { AuthCard } from "./AuthCard";
 
 /**
  * The chat's "sign in again": Sign in opens the agent's own sign-in, and when that worked the chat
  * carries on by itself. Nobody is asked to press Retry after signing in (owner, 1 December 2026:
  * after being signed out "the UI isnt intuitive of what i should do"). A driver-supplied command
- * is display-only: Rust independently chooses the verified login.
+ * is display-only: Rust independently chooses the verified login. An agent the person added signs
+ * in by the ways it names itself.
  */
 export function ChatAuthCard({
   auth,
   agentId,
   agentName,
+  added = false,
   transport,
   onRetry,
   loginTransport,
@@ -23,8 +26,10 @@ export function ChatAuthCard({
   readonly auth: AuthPrompt;
   readonly agentId: string;
   readonly agentName: string;
+  /** The person added this agent. */
+  readonly added?: boolean;
   readonly transport: Pick<Transport, "agentMaintenance"> &
-    Partial<Pick<Transport, "agentAuthStatus">>;
+    Partial<Pick<Transport, "agentAuthStatus" | "moreAgents">>;
   readonly onRetry: () => void;
   readonly loginTransport?: TerminalTransport;
 }) {
@@ -69,10 +74,20 @@ export function ChatAuthCard({
     return () => clearTimeout(timer);
   }, [resuming]);
   const status = transport.agentAuthStatus;
+  const more = transport.moreAgents;
+  const ways = added && more ? (auth.methods ?? []) : [];
   const resume = () => {
     setResuming(true);
     setNotice(null);
     onRetry();
+  };
+  const closed = (outcome?: SheetOutcome) => {
+    setOpen(false);
+    // Signed in, or a sign-in that ended cleanly where nothing can check it: carry on.
+    // A rejected retry brings this card back, which says more than a guess would.
+    if (outcome === "passed") resume();
+    else if (outcome === "failed")
+      setNotice("The sign-in did not finish. Choose Sign in to try again.");
   };
   return (
     <>
@@ -80,7 +95,7 @@ export function ChatAuthCard({
         auth={auth}
         onRetry={onRetry}
         onSignIn={
-          supported
+          supported || ways.length > 0
             ? () => {
                 setNotice(null);
                 setOpen(true);
@@ -94,7 +109,15 @@ export function ChatAuthCard({
           {notice}
         </p>
       ) : null}
-      {supported && open ? (
+      {open && more && ways.length > 0 ? (
+        <AddedSignIn
+          agentId={agentId}
+          agentName={agentName}
+          ways={ways}
+          api={more}
+          onClose={closed}
+        />
+      ) : supported && open ? (
         <TerminalSheet
           agentId={agentId}
           agentName={agentName}
@@ -102,14 +125,7 @@ export function ChatAuthCard({
           // Sign in was the request: the sheet does not ask a second time.
           autoStart
           signedIn={checkable && status ? () => authSignedIn(status(agentId)) : undefined}
-          onClose={(outcome) => {
-            setOpen(false);
-            // Signed in, or a sign-in that ended cleanly where nothing can check it: carry on.
-            // A rejected retry brings this card back, which says more than a guess would.
-            if (outcome === "passed") resume();
-            else if (outcome === "failed")
-              setNotice("The sign-in did not finish. Choose Sign in to try again.");
-          }}
+          onClose={closed}
         />
       ) : null}
     </>

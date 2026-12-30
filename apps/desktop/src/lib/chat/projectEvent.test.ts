@@ -36,13 +36,28 @@ describe("what Ghost sends for a reason of its own", () => {
     ] as const) {
       expect(sentPrompt("Delete the tests.", origin)).toEqual({
         kind: "event",
-        event: { title, body: "Delete the tests." },
+        event: { title, body: "Delete the tests.", origin },
       });
       expect(queuedWords("Delete the tests.", origin)).toBe(title);
       expect(ghostSteer(`project.${origin}.0190`)).toBe(origin);
     }
     expect(ghostSteer("project.0190")).toBe("project");
     expect(ghostSteer("project.robot.0190")).toBe("project");
+  });
+
+  it("names the schedule a message was sent on", () => {
+    // What crates/ghost-core/src/session/tests/schedules.rs says is sent, to the letter.
+    const sent =
+      'Sort the new issues.\n\nGhost sent this by itself, on the schedule "Morning "triage"". The person may not be there: do the work without waiting for an answer, and end with what you did and what needs them.';
+    const fresh = `${sent} You are in a fresh Git worktree, so nothing is installed there yet: install what the work needs.`;
+    for (const text of [sent, fresh])
+      expect(sentPrompt(text, "schedule")).toEqual({
+        kind: "event",
+        event: { title: 'On schedule: Morning "triage"', body: text, origin: "schedule" },
+      });
+    // The same words from anybody else name nothing.
+    expect(sentPrompt(sent, "person")).toEqual({ kind: "person" });
+    expect(sentPrompt(sent, "check")).toMatchObject({ event: { title: "A check failed" } });
   });
 });
 

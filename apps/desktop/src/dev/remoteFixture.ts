@@ -1,42 +1,55 @@
 import type { LoginStart, RemotePlan, RemoteStatus } from "../bindings";
 import type { RemoteApi } from "../lib/remote";
+import { botCardFixture } from "./botCardFixture";
 
 /**
  * Remote access for development previews: nothing connects anywhere. `?remote=on` starts with it
  * on, a paired phone's browser, Ghost for iPhone with notifications on and a linked bot;
- * `window.remoteFixture` plays the other side (a device opening the pairing link, the relay going
- * away or not sending notifications). `?plan=` makes its relay one that counts connections
- * against a Ghost account (docs/accounts.md): `room` with a place free, `full` with none, `over`
- * with the plan full and the first device paused, `unsigned` before anyone signed in.
+ * `window.remoteFixture` plays the other side (a device opening the pairing link, a program that
+ * asks to be linked, the relay going away or not sending notifications). `?plan=` makes its relay
+ * one that counts connections against a Ghost account (docs/accounts.md): `room` with a place free,
+ * `full` with none, `over` with the plan full and the first device paused, `unsigned` before
+ * anyone signed in.
  */
 export function remoteFixture(): RemoteApi {
   const on = new URLSearchParams(location.search).get("remote") === "on";
   const counted = new URLSearchParams(location.search).get("plan");
-  const settled = (used: number, paused: string[]): RemotePlan => ({
+  const served: RemotePlan = {
     required: false,
     signed_in: true,
     settled: true,
     name: "free",
     limit: 2,
-    used,
-    paused,
+    computers: 1,
+    no_room: false,
+    paused: [],
     pairing_paused: false,
-  });
-  const plan: RemotePlan | null =
-    counted === "room"
-      ? settled(1, [])
-      : counted === "full"
-        ? settled(2, [])
-        : counted === "over"
-          ? settled(2, ["device-phone"])
-          : counted === "unsigned"
-            ? { ...settled(0, []), signed_in: false, settled: false }
-            : null;
+  };
+  // The relay serves nothing on a computer that has no place.
+  const everything = ["device-phone", "device-app", "bot-grok", "auto-ci"];
+  const plans: Readonly<Record<string, RemotePlan>> = {
+    room: served,
+    taken: { ...served, computers: 2 },
+    full: { ...served, computers: 2, no_room: true, paused: everything },
+    unchecked: { ...served, computers: null, no_room: true, paused: everything },
+    over: { ...served, computers: null, paused: ["device-phone"] },
+    unsigned: { ...served, required: true, computers: null, signed_in: false, settled: false },
+  };
+  const plan = plans[counted ?? ""] ?? null;
+  // The relay takes no computer that nobody is signed in on, and then nothing is connected to it.
+  const reached = on && plan?.required !== true;
   const calls: string[] = [];
   const listeners = new Set<(status: RemoteStatus) => void>();
   let status: RemoteStatus = {
     enabled: on,
-    link: on ? { state: "online" } : { state: "off" },
+    link: reached
+      ? { state: "online" }
+      : on
+        ? {
+            state: "offline",
+            reason: "Remote access needs a Ghost account now. Sign in to use it.",
+          }
+        : { state: "off" },
     host_name: "Studio PC",
     devices: on
       ? [
@@ -50,13 +63,14 @@ export function remoteFixture(): RemoteApi {
             app_version: null,
           },
           // The iPhone app, under a name its person chose: its kind, not its name, says phone.
-          // It turned notifications on, and the last one went five minutes ago.
+          // It turned notifications on, and the last one went five minutes ago. It is not
+          // connected to a computer that the relay does not serve.
           {
             id: "device-app",
             name: "Travel",
             created_at: Date.now() - 86_400_000,
-            last_seen_at: Date.now(),
-            connected: true,
+            last_seen_at: Date.now() - (reached && !plan?.no_room ? 0 : 60_000 * 4),
+            connected: reached && plan?.no_room !== true,
             kind: "ios",
             app_version: "1.0",
             notifications: true,
@@ -65,7 +79,7 @@ export function remoteFixture(): RemoteApi {
         ]
       : [],
     // The relay sends notifications.
-    notifications: on,
+    notifications: reached,
     bots: on
       ? [
           {
@@ -116,9 +130,13 @@ export function remoteFixture(): RemoteApi {
     return structuredClone(status);
   };
   let pairingMs = 600_000;
+  const card = botCardFixture({ status: () => status, publish, calls });
   Object.assign(window, {
     remoteFixture: {
+      ...card.play,
       calls: () => [...calls],
+      /** The bot links there are, by id, as they stand on the page. */
+      links: () => status.bots.map((bot) => bot.id),
       /** A device opens the pairing link. */
       pairDevice: (name: string) =>
         publish({
@@ -149,6 +167,14 @@ export function remoteFixture(): RemoteApi {
             device.id === id ? { ...device, connected: on } : device,
           ),
         }),
+      /** A paired device turns its notifications from this computer on. */
+      hears: (id: string) =>
+        publish({
+          ...status,
+          devices: status.devices.map((device) =>
+            device.id === id ? { ...device, notifications: true } : device,
+          ),
+        }),
       /** What the relay says of the plan now. */
       counts: (next: RemotePlan | null) => publish({ ...status, plan: next }),
       /** Whether the relay says it sends notifications. */
@@ -168,6 +194,8 @@ export function remoteFixture(): RemoteApi {
         enabled,
         link: enabled ? { state: "online" } : { state: "off" },
         pairing_expires_at: enabled ? status.pairing_expires_at : null,
+        // A card and its address end with it.
+        card: enabled ? status.card : null,
         // Its relay sends notifications while it is connected.
         notifications: enabled,
       });
@@ -243,40 +271,7 @@ export function remoteFixture(): RemoteApi {
       calls.push(`remove-device:${id}`);
       return publish({ ...status, devices: status.devices.filter((device) => device.id !== id) });
     },
-    createBot: async (name, rights) => {
-      const full = rights.level === "full";
-      calls.push(
-        `create-bot:${name}${full ? ":full" : rights.level === "read" ? ":read" : ""}${rights.approve ? ":approve" : ""}${rights.fullAccess ? ":full-access" : ""}`,
-      );
-      if (name.trim() === "fail")
-        throw new Error("This computer already has 16 bot links. Remove one first.");
-      const id = `bot-${status.bots.length + 1}`;
-      publish({
-        ...status,
-        bots: [
-          ...status.bots,
-          {
-            id,
-            name: name.trim() || "Bot",
-            created_at: Date.now(),
-            last_used_at: null,
-            full,
-            read_only: rights.level === "read",
-            approve: rights.level !== "read" && rights.approve,
-            full_access: full && rights.fullAccess,
-            expires_at: Date.now() + 90 * 86_400_000,
-            calls: 0,
-            failed: 0,
-            callback: null,
-          },
-        ],
-      });
-      return {
-        id,
-        name: name.trim() || "Bot",
-        url: `https://onghost.dev/api/remote/v1/mcp/${"h".repeat(22)}/${"b".repeat(11)}.${"t".repeat(43)}`,
-      };
-    },
+    ...card.api,
     renewBot: async (id) => {
       calls.push(`renew-bot:${id}`);
       const automation = status.automations.find((item) => item.id === id);
@@ -365,12 +360,10 @@ export function remoteFixture(): RemoteApi {
       calls.push(`test-notification:${id}`);
       const device = status.devices.find((item) => item.id === id);
       if (!device?.notifications)
-        throw new Error(
-          "Notifications are not on for this device here. Turn them on in Ghost for iPhone.",
-        );
+        throw new Error("Notifications are not on for this device. Turn them on there first.");
       if (!status.notifications)
         throw new Error("The relay this computer uses does not send notifications yet.");
-      // Apple takes it at once.
+      // Its push service takes it at once.
       return publish({
         ...status,
         devices: status.devices.map((item) =>

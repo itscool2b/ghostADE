@@ -587,7 +587,7 @@ fn side_text(mut bytes: Vec<u8>, max: usize) -> Option<String> {
 }
 
 /// The root of the working tree `folder` is in; `None` when it is in none.
-async fn work_tree_root(git: &Git, folder: &Path) -> Result<Option<PathBuf>> {
+pub(super) async fn work_tree_root(git: &Git, folder: &Path) -> Result<Option<PathBuf>> {
     let folder = folder.canonicalize().map_err(|_| {
         GitError::Message(
             "The working folder is unavailable. Locate it before using Git actions.".into(),

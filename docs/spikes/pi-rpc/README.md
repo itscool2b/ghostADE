@@ -48,8 +48,9 @@ advertises steering and native fork (images were already sent). A steer is Pi's 
 the running turn: Pi reads it after the current tool calls, before its next model call, and runs
 again for it rather than settle. It counts as delivered only when Pi queues it while that turn
 runs. Steering Pi still holds when it settles, or takes after settling, is cleared with
-`clear_queue` before any later prompt, so it can never open the next turn, and the chat says it was
-not delivered; a stop says so too.
+`clear_queue` before any later prompt, so it can never open the next turn. Since 30 December 2026
+such a message is not dropped: `queue_update` tells which ones Pi read, and one it gave back goes
+into the chat's queue, where it goes next, or waits held after a stop.
 Fresh starts allocate transcript IDs independently of chat IDs. Native fork startup preserves its
 source. Resume paths resolve to the real native ID before Ready; unexpected later session changes
 close the driver rather than replacing the chat's transcript silently.

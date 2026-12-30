@@ -333,7 +333,7 @@ impl SessionManager {
             self.deps()
                 .rt
                 .spawn(async move {
-                    let failed = manager.look(look).await.err();
+                    let failed = manager.find_rules(look).await.err();
                     under.shared.rules.end(under.number, failed);
                 })
                 .abort_handle()
@@ -585,7 +585,7 @@ impl SessionManager {
 
     /// One look, to its end. An error is a sentence for the person, and then nothing was kept: the
     /// next look reads the same messages.
-    async fn look(&self, look: Look) -> Result<(), String> {
+    async fn find_rules(&self, look: Look) -> Result<(), String> {
         let Look {
             number,
             started_at,

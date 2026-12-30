@@ -189,19 +189,21 @@ Before a public release, check each against the company's current mark and brand
 
 ## Assistants linked as bots
 
-Settings' Remote access page, setup and the website name four assistants that can be linked to
-Ghost as bots (`BotMark`, `packages/ui/src/graphite/bots.ts`). Used at the owner's direction
-(2026-11-21), only to say which assistant a link is for; no endorsement or partnership is implied.
+Settings' Remote access page and setup name eight assistants that can be linked to Ghost as bots
+(`BotMark`, `packages/ui/src/graphite/bots.ts`); the website shows the first four of them. Used at
+the owner's direction (2026-11-21, and 2026-12-30 for Instinct, Poke, Dots and Claude), only to say
+which assistant a link is for; no endorsement or partnership is implied.
 
 Since 2026-11-23 each wears its own logo, at the owner's direction ("Replace all the logos with
 the actual logos of the bots"; the owner is handling permissions with the vendors). Before, Grok
-Bot wore the Grok mark, Hermes the wing and Muse Meta's mark. Grok Bot, Muse and Hermes are shown
-as their app icons: the icon is the whole tile, its corners masked by the tile's as a launcher
+Bot wore the Grok mark, Hermes the wing and Muse Meta's mark. All but OpenClaw are shown as their
+app icons: the icon is the whole tile, its corners masked by the tile's as a launcher
 masks them, with a hairline just outside it and nothing drawn over it. They are stored in
 `packages/ui/src/graphite/bot-logos/` unaltered (bytes as retrieved) and loaded as files of their
 own when shown. `BotMark` has its own entry (`@ghost/ui/bot-mark`), so only what shows them
 carries them: the app and, since 2026-12-24, the phone on the website's home page, which fetches
-them once it is nearly in view. Retrieved 2026-11-23; hashes are SHA-256 of the file as stored.
+them once it is nearly in view. Retrieved 2026-11-23, the last four 2026-12-30; hashes are SHA-256 of
+the file as stored.
 
 - **Grok Bot** is `grok-bot.png` (256 by 256), the app icon the Grok Bot desktop app for Windows
   draws (version 1.2.3, by SpaceXAI): `dist/renderer/assets/app-icon-B8tEBssC.png` in its
@@ -228,6 +230,30 @@ them once it is nearly in view. Retrieved 2026-11-23; hashes are SHA-256 of the 
   colours are unchanged, its gradient included, so it is drawn as an image and not through the
   flat-shape loader; only the published file's animation and comments were removed, and the role,
   aria-label and title added.
+- **Instinct** is `instinct.png` (256 by 256), the icon of "Instinct: Personal Assistant" (Spear
+  Street Technology, Inc.) on its App Store listing
+  (https://apps.apple.com/us/app/instinct-personal-assistant/id6759595676), at the size Apple's image
+  service serves:
+  https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/35/bd/c6/35bdc64a-693b-8d82-aa5c-0b16871d6a1a/AppIcon-0-0-1x_U007epad-0-1-85-220.png/256x256bb.png.
+  `46e3be6d7e2de30f1aab8040a0fad20eda2c19621f3bf60f66a2e1f6408c07cb`. No brand guidelines are
+  published; its terms: https://instinct.com/terms (sections 6 and 7).
+- **Poke** is `poke.jpg` (512 by 512), the square icon poke.com serves for its own account
+  (https://poke.com/assets/poke_ui_icon.jpg; the same palm as its app icon, without corners of its
+  own). `2b7e745b926bff112ec214e59ca0cf3fe78105ea60bd09a48babc207b87af508`. The Interaction Company
+  of California publishes no brand guidelines; its terms: https://poke.com/terms (sections 2.2 and 4.1).
+- **Dots** is `chatgpt.png` (256 by 256), the icon of "ChatGPT" (OpenAI OpCo, LLC) on its App Store
+  listing (https://apps.apple.com/us/app/chatgpt/id6448311069): a dot has no mark of its own, each
+  person draws theirs, and ChatGPT is the app they live in. At the size Apple's image service serves:
+  https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/79/d5/73/79d57389-3bdc-2667-60a5-bdbfe128f6a5/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/256x256bb.png.
+  `bf5deaeffe6ae996cc078948ef53b0ca58168c9c9d3fa872baea80870a6814cc`. OpenAI's guidelines:
+  https://openai.com/brand/.
+- **Claude** is `claude.png` (256 by 256), the icon of "Claude by Anthropic" (Anthropic PBC) on its
+  App Store listing (https://apps.apple.com/us/app/claude-by-anthropic/id6473753684), at the size
+  Apple's image service serves:
+  https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c0/b3/d4/c0b3d4bb-9a5d-5eac-e53d-a957dfa9e49f/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/256x256bb.png.
+  `4ec4dfa3e7f9d134afb7d1ec40a2899b3ec186fb029850460030e6efa6cb0067`. Anthropic's guidelines:
+  https://www.anthropic.com/legal/trademark-guidelines. The Claude Code agent keeps the spark above:
+  that is an agent Ghost runs, and this an assistant that hands it work.
 
 ## GitHub
 

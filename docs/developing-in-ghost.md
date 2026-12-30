@@ -486,10 +486,14 @@ Before a change that people can see is merged:
    out but not drawn yet.
 8. **Both looks**, Ghost Light and Ghost Dark. Light is not dark inverted: look at each. In light
    the panes are pure white and nothing behind the window shows; in dark the sidebar stands on the
-   window's glass. `check-look.mjs` (`look-1` to `look-3`, in Chromium) opens every surface that
-   `scripts/surfaces.mjs` lists in both and reads what is really painted: it refuses a grey with a
-   tint, a corner off the five, a third shadow, a control off the heights, an edge round a fill and a
-   card in a card. **A new part gets its line in `surfaces.mjs`, one for each state it can be in**,
+   window's glass. `check-look.mjs` (`look-1` to `look-3`) opens every surface that
+   `scripts/surfaces.mjs` lists in both and reads in Chromium what is really painted: it refuses a
+   grey with a tint, a corner off the five, a third shadow, a control off the heights, an edge round
+   a fill and a card in a card. In both engines it refuses a round button whose glyph is more than
+   0.75px off its middle: the message box's "+" stood 6px to the right of it for five weeks, because
+   its button took over the padding of a pill. A button of one glyph that opens a panel is a
+   `Popover` with `round`, which has none.
+   **A new part gets its line in `surfaces.mjs`, one for each state it can be in**,
    and is in the pictures of `shots.mjs` from then on. A fixture that is a page of its own
    (`scripts/fixtures`) imports `src/dev/alone.ts`, or it wears light whatever it is asked for.
 9. **The ghost is not a part to sprinkle.** It is the flat logo, alive, in the places

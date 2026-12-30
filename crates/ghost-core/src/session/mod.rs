@@ -13,26 +13,36 @@
 
 mod activity;
 mod actor;
+mod added_agents;
+mod after_limit;
 pub use actor::TerminalOpened;
+pub(crate) use composer::restricted;
 pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
+mod bots;
+mod caller;
 mod catalogs;
 mod changes;
+pub(crate) mod checks;
 mod cloning;
 mod closing;
 mod composer;
+mod computers;
 mod config_library;
 mod conversation;
 mod coordinator;
 mod editors;
+mod extensions;
 pub(crate) mod file_open;
+mod find_code;
 mod folder_guards;
 mod folder_locks;
 mod folder_resolution;
 mod gitworkspaces;
 mod images;
+mod import;
 mod installer;
 mod instructions;
 mod launch_mcp;
@@ -43,18 +53,25 @@ mod memory;
 mod normalize;
 mod plugin_library;
 mod policy;
+mod private_files;
 mod project_env;
 mod project_tools;
+mod pulls;
 mod repository_publication;
 mod retention;
+mod room;
 mod rules;
+mod schedules;
 mod search;
 mod side_chat;
+pub(crate) mod snooze;
 mod spawner;
 mod stopping;
 mod terminal_import;
+pub(crate) use terminal_import::rfc3339_millis;
 #[cfg(test)]
 mod tests;
+mod until_green;
 mod workspace;
 mod workspace_folders;
 mod workspace_removal;
@@ -62,11 +79,17 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use bots::{BotAct, BotAnswer, BotAsked, BotBooks, BotCard, BotKnown, BotNumber, BotsKept};
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
+pub use computers::{MAX_COMPUTERS, SavedComputer, computer_name, one_line};
 pub use config_library::LibraryRoots;
 pub(crate) use coordinator::EVENT_PREFIX;
+pub(crate) use find_code::shown as shown_around;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
+pub use private_files::kept_from_bots;
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
+pub use room::Cleared;
+pub use search::{ChatsFound, ProjectLine, ProjectLines};
 pub use stopping::{StopReport, StopScope, still_stopping};
 pub use worktree_setup::WorktreeSetupLaunch;
 
@@ -300,9 +323,12 @@ pub(crate) struct Knobs {
     /// The chat list waits this long for its folder checks; a folder that has not answered by then
     /// (a hung network mount) shows what it showed last.
     pub(crate) folder_check_wait: Duration,
+    pub(crate) check_read: Duration,
     /// An agent that started or ended a turn this recently still makes its folder busy for a new
     /// chat: it is likely to get the next message.
     pub(crate) busy_settle: Duration,
+    /// A minute of a check's time limit.
+    pub(crate) check_minute: Duration,
     /// How long an agent has to answer what the person keeps repeating, its start included.
     pub(crate) rules_answer: Duration,
 }
@@ -313,7 +339,9 @@ impl Knobs {
     pub(crate) const STANDARD: Knobs = Knobs {
         outbox_bytes: 4 * 1024 * 1024,
         folder_check_wait: Duration::from_secs(1),
+        check_read: Duration::from_secs(60),
         busy_settle: Duration::from_secs(15),
+        check_minute: Duration::from_secs(60),
         rules_answer: Duration::from_secs(5 * 60),
     };
 }
@@ -330,12 +358,18 @@ struct FolderCheck {
 pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
+    /// What needs it is only what linked bots ask; the agent itself asks nothing.
+    pub(crate) only_bots_ask: bool,
+    /// Set aside until later ([`snooze`]).
+    pub(crate) snoozed: Option<ghost_protocol::workspace::Snooze>,
     pub(crate) title: Option<String>,
     /// Its agent, for a chat with no title yet.
     pub(crate) agent_name: String,
     pub(crate) updated_at: Millis,
     /// What the last start found.
     pub(crate) folder_state: FolderState,
+    /// When the chat goes on by itself after its usage limit.
+    pub(crate) goes_on_at: Option<Millis>,
 }
 
 /// What the actors and the manager share. Actors hold it, never the manager itself, so dropping
@@ -383,6 +417,12 @@ pub(crate) struct Shared {
     pub(crate) agent_accounts: Mutex<Option<Arc<crate::agent_accounts::AgentAccountsStore>>>,
     /// The key of the profile's project variables. `None` (tests, the CLI): projects keep none.
     pub(crate) project_env: Mutex<Option<Arc<crate::project_env::ProjectEnv>>>,
+    /// Pull requests and issues (docs/pull-requests.md). `None` (tests, the CLI): there are none.
+    pulls: Mutex<Option<Arc<crate::pulls::Pulls>>>,
+    /// Which repository and branch folders are on, read for that page.
+    places: Mutex<pulls::Places>,
+    /// The agents the person added: what is under way with them, and their variables' key.
+    pub(crate) added: added_agents::AddedAgents,
     /// What each agent account last reported about its usage limits.
     pub(crate) agent_usage: crate::agent_usage::UsageBook,
     /// Agents edit project memory directly through their memory grants. Every grant reads this on
@@ -409,11 +449,27 @@ pub(crate) struct Shared {
     pub(crate) terminal_tools: Arc<AtomicBool>,
     /// The commands agents run in the agent terminal, by chat (none in tests and the CLI).
     pub(crate) agent_terminals: Mutex<Option<crate::agent_terminals::AgentTerminals>>,
+    /// Small programs the person added (none in tests and the CLI).
+    pub(crate) extensions: Mutex<Option<crate::extensions::Extensions>>,
     /// The manager itself, for the agent terminal's calls, which reach a chat's actor. Set when
     /// the app installs its agent terminals (`set_agent_terminals`).
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
+    /// Looks at the clock for the chats that are set aside.
+    clock: snooze::Clock,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// The project's own checks (docs/checks.md): their engine, and the runs that go on.
+    pub(crate) checks: checks::Checks,
+    /// Chats that go on by themselves once their usage limit is over.
+    pub(crate) after_limit: after_limit::AfterLimit,
+    /// Chats that keep working on their pull request until it is green.
+    pub(crate) until_green: until_green::Engine,
+    /// Tests: how far the time of day is ahead of the computer's ([`Shared::now`]).
+    ahead: std::sync::atomic::AtomicI64,
+    /// Work that starts by itself at a time.
+    schedules: schedules::Schedules,
+    /// Older chats coming in from the agents' own records.
+    pub(crate) chat_import: import::Import,
     /// "Rules from your chats": the look that runs, if one does.
     pub(crate) rules: rules::Looks,
     side: side_chat::Questions,
@@ -465,17 +521,26 @@ impl Shared {
         self.shutting_down.load(Ordering::Acquire)
     }
 
+    /// The time of day, for what waits for a time that somebody else named. Tests move it on
+    /// ([`SessionManager::pretend_later`]): the paused time of a test does not move the computer's.
+    pub(crate) fn now(&self) -> Millis {
+        now_millis().saturating_add(self.ahead.load(Ordering::Acquire))
+    }
+
     /// Records a chat's state and sends it to every status channel (a failed send removes it).
     pub(crate) fn publish(&self, chat_id: &str, state: ChatState) {
         let update = ChatStatusUpdate {
             chat_id: chat_id.to_owned(),
             status: state.status,
             needs_attention: state.needs_attention,
+            snoozed: state.snoozed,
             title: state.title.clone(),
             updated_at: state.updated_at,
+            goes_on_at: state.goes_on_at,
         };
         lock(&self.chat_states).insert(chat_id.to_owned(), state);
         lock(&self.status_sinks).retain(|(_, sink)| sink.send(&update).is_ok());
+        self.schedules.chat_changed(chat_id);
     }
 
     /// A subscription ended (detached, replaced, its sink gone, or its attach failed).
@@ -603,6 +668,9 @@ impl SessionManager {
                     worktree_instruction_copies: AtomicBool::new(true),
                     agent_accounts: Mutex::new(None),
                     project_env: Mutex::new(None),
+                    pulls: Mutex::new(None),
+                    places: Mutex::new(pulls::Places::default()),
+                    added: added_agents::AddedAgents::default(),
                     agent_usage: crate::agent_usage::UsageBook::default(),
                     agent_memory_writes: Arc::new(AtomicBool::new(true)),
                     browser_tools: Arc::new(AtomicBool::new(true)),
@@ -613,8 +681,16 @@ impl SessionManager {
                     game_bridge: Mutex::new(None),
                     terminal_tools: Arc::new(AtomicBool::new(true)),
                     agent_terminals: Mutex::new(None),
+                    extensions: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
+                    clock: snooze::Clock::default(),
                     coordination: coordinator::Coordination::default(),
+                    checks: checks::Checks::default(),
+                    after_limit: after_limit::AfterLimit::default(),
+                    until_green: until_green::Engine::default(),
+                    ahead: std::sync::atomic::AtomicI64::new(0),
+                    schedules: schedules::Schedules::default(),
+                    chat_import: import::Import::default(),
                     rules: rules::Looks::default(),
                     side: side_chat::Questions::default(),
                     catalogs,
@@ -789,7 +865,12 @@ impl SessionManager {
                             .map_err(|error| error.to_string())
                     })
                     .await
-                    .map_err(|error| SessionError::AgentUnavailable(error.to_string()))
+                    .map_err(|error| SessionError::AgentUnavailable(error.to_string()))?;
+                // Its newer version may be able to do more, or start no longer.
+                if manager.deps().detector.is_added(&agent_id) {
+                    manager.check_behind(&agent_id);
+                }
+                Ok(())
             })
             .await
             .map_err(|_| SessionError::Internal("The vendor update task failed.".into()))?
@@ -814,6 +895,12 @@ impl SessionManager {
         &self,
         agent_id: &str,
     ) -> Result<(), SessionError> {
+        self.refuse_while_working(agent_id, "Update it").await
+    }
+
+    /// Refuses a change of an agent's program while one of its chats works. `then` says what waits,
+    /// as a sentence begins ("Update it").
+    async fn refuse_while_working(&self, agent_id: &str, then: &str) -> Result<(), SessionError> {
         let provider = ghost_agents::installation::provider_namespace(agent_id);
         let records = self
             .deps()
@@ -843,9 +930,9 @@ impl SessionManager {
         }
         let name = self.agent_name(provider);
         Err(SessionError::AgentUnavailable(if working == 1 {
-            format!("{name} has a chat working. Update it once that chat finishes.")
+            format!("{name} has a chat working. {then} once that chat finishes.")
         } else {
-            format!("{name} has {working} chats working. Update it once they finish.")
+            format!("{name} has {working} chats working. {then} once they finish.")
         }))
     }
 
@@ -858,7 +945,9 @@ impl SessionManager {
         ]
         .into_iter()
         .find_map(|id| detector.agent(id))
-        .map_or_else(|| agent_id.to_owned(), |spec| spec.name.to_owned())
+        .map(|spec| spec.name.to_owned())
+        .or_else(|| ghost_agents::name_of(agent_id))
+        .unwrap_or_else(|| agent_id.to_owned())
     }
 
     /// The env agents start with: how it was resolved, and the names the scrub removes.
@@ -985,8 +1074,16 @@ impl SessionManager {
             .deps()
             .detector
             .agent(&record.agent_id)
-            .map_or_else(|| record.agent_id.clone(), |spec| spec.name.to_owned());
+            .map(|spec| spec.name.to_owned())
+            .or_else(|| ghost_agents::name_of(&record.agent_id))
+            .unwrap_or_else(|| record.agent_id.clone());
         let agent_name = ghost_agents::hosts::display_name(&agent_name, &record.agent_host);
+        // The chat's actor knows what has happened in it. Without one its row says enough.
+        let now = now_millis();
+        let snoozed = match &state {
+            Some(state) => snooze::published(state.snoozed, now),
+            None => record.aside.and_then(|aside| snooze::resting(&aside, now)),
+        };
         // The list never reads a folder (that is what a macOS privacy prompt guards), so a refusal
         // is the one the last start met; whether the folder exists is current, or what the last
         // start found when the check did not answer.
@@ -1010,10 +1107,13 @@ impl SessionManager {
                 .as_ref()
                 .map_or(SessionStatus::Stopped, |state| state.status),
             needs_attention: state.as_ref().is_some_and(|state| state.needs_attention),
+            snoozed,
             created_at: record.created_at,
             updated_at: state.as_ref().map_or(record.updated_at, |state| {
                 state.updated_at.max(record.updated_at)
             }),
+            // Only a chat whose actor runs has one: Ghost loads every chat that waits as it opens.
+            goes_on_at: state.as_ref().and_then(|state| state.goes_on_at),
         }
     }
 
@@ -1245,6 +1345,7 @@ impl SessionManager {
             text: text.clone(),
             parts: vec![ghost_protocol::PromptPart::Text { text: text.clone() }],
             origin,
+            sender: None,
             speed: None,
             reply,
         })
@@ -1274,13 +1375,15 @@ impl SessionManager {
                 attachments,
                 ..Default::default()
             };
-            self.prepare_composer_input(chat_id, input).await?
+            let (text, parts, _) = self.prepare_composer_input(chat_id, input).await?;
+            (text, parts)
         };
         let speed = speed.map_or(PromptSpeed::Ordinary, PromptSpeed::Exactly);
         self.ask(chat_id, |reply| ChatMsg::Send {
             text: text.clone(),
             parts: parts.clone(),
             origin: ghost_protocol::PromptOrigin::Person,
+            sender: None,
             speed: Some(speed.clone()),
             reply,
         })
@@ -1347,10 +1450,15 @@ impl SessionManager {
             .await
     }
 
-    /// "Send now": the queued prompt goes next, released if it was held. A running turn is
-    /// interrupted first when the agent can interrupt one; an agent that only reports background
-    /// work gets it at once; a stopped agent starts. The other queued prompts keep their place and
-    /// hold. Answers the queue after the change.
+    /// "Send now": the queued prompt goes into the running turn when the agent takes messages
+    /// there, and nothing is stopped. Otherwise it goes next, released if it was held: a running
+    /// turn is interrupted first when the agent can interrupt one; an agent that only reports
+    /// background work gets it at once; a stopped agent starts. The other queued prompts keep
+    /// their place and hold.
+    ///
+    /// Answers the queue after the change, once it is known that the agent has the message. An
+    /// error says that the running turn did not take it or that nobody can say, and where the
+    /// message waits now.
     pub async fn send_now(
         &self,
         chat_id: &str,
@@ -1367,11 +1475,13 @@ impl SessionManager {
     }
 
     pub async fn interrupt(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::Interrupt { reply })
             .await
     }
 
     pub async fn force_stop(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::ForceStop { reply })
             .await
     }
@@ -1403,6 +1513,7 @@ impl SessionManager {
     }
 
     pub async fn stop(&self, chat_id: &str) -> Result<(), SessionError> {
+        self.checks_leave_be(chat_id);
         self.ask(chat_id, |reply| ChatMsg::Stop { reply }).await
     }
 
@@ -1620,6 +1731,12 @@ impl SessionManager {
             .store(enabled, Ordering::Release);
     }
 
+    /// Tests: the time of day is this much later than the computer's.
+    #[doc(hidden)]
+    pub fn pretend_later(&self, by: Millis) {
+        self.shared().ahead.store(by, Ordering::Release);
+    }
+
     pub fn continue_on_another_account(&self) -> bool {
         self.shared()
             .continue_on_another_account
@@ -1796,9 +1913,18 @@ impl SessionManager {
     pub async fn shutdown_all(&self, deadline: Duration) -> ShutdownSummary {
         let started = Instant::now();
         self.shared().shutting_down.store(true, Ordering::Release);
+        // The checks say that Ghost closed, and end with the terminals they run in.
+        self.shared().checks.close();
         // Commands agents run end with Ghost, with everything they started.
         if let Some(terminals) = self.shared().agent_terminals() {
             terminals.stop_all();
+        }
+        if let Some(pulls) = lock(&self.shared().pulls).take() {
+            pulls.close();
+        }
+        self.shared().added.stop_all();
+        if let Some(extensions) = self.shared().extensions() {
+            extensions.stop_all();
         }
         self.shared()
             .plugin_refresh
@@ -1841,6 +1967,9 @@ impl SessionManager {
         }
         let left = deadline.saturating_sub(started.elapsed());
         tokio::join!(
+            self.shared()
+                .checks
+                .all_ended(left.min(Duration::from_secs(2))),
             self.shared().rules.finish(left),
             self.shared().side.finish(left)
         );
@@ -1956,14 +2085,18 @@ async fn supervise(
             ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
+                snoozed: None,
                 title: None,
                 agent_name: String::new(),
                 updated_at: now_millis(),
                 folder_state: FolderState::Ok,
+                goes_on_at: None,
             },
             |state| ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                only_bots_ask: false,
                 ..state
             },
         );

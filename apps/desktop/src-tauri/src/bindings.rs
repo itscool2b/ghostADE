@@ -53,6 +53,10 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<ghost_protocol::memory::ProjectMemoryChanged>()
         // The payload of `auracode-coordinator-changed` (coordinator_commands::COORDINATOR_CHANGED).
         .typ::<ghost_protocol::coordinator::CoordinatorChanged>()
+        // The payload of `ghost-pulls-changed` (pulls_commands::PULLS_CHANGED).
+        .typ::<ghost_protocol::pulls::PullsChanged>()
+        // The payload of `ghost-schedules-changed` (schedule_commands::SCHEDULES_CHANGED).
+        .typ::<ghost_protocol::schedules::SchedulesChanged>()
         // The payload of `ghost-rules-changed` (rules::RULES_CHANGED).
         .typ::<ghost_protocol::rules::RulesChanged>()
         // The payload of `auracode-remote-changed` (remote::REMOTE_CHANGED).
@@ -61,6 +65,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<crate::ghost_account::AccountStatus>()
         // The payload of `auracode-browser` (browser::EVENT).
         .typ::<crate::browser::BrowserEvent>()
+        // The payload of `ghost-computers` (computers::EVENT).
+        .typ::<crate::computers::ComputersEvent>()
         // The payload of `ghost-mobile` (mobile::EVENT).
         .typ::<ghost_devices::manager::MobileStatus>()
         // The payload of `ghost-game` (game::EVENT).
@@ -91,6 +97,17 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::browser::commands::browser_clear,
             crate::browser::commands::browser_open_outside,
             crate::browser::commands::browser_agent_call,
+            crate::computers::commands::computers_list,
+            crate::computers::commands::computers_add,
+            crate::computers::commands::computers_add_cancel,
+            crate::computers::commands::computers_show,
+            crate::computers::commands::computers_place,
+            crate::computers::commands::computers_picture,
+            crate::computers::commands::computers_focus,
+            crate::computers::commands::computers_take_keyboard,
+            crate::computers::commands::computers_look,
+            crate::computers::commands::computers_remove,
+            crate::computers::commands::computers_take_navigation,
             crate::mobile::mobile_status,
             crate::mobile::mobile_refresh,
             crate::mobile::mobile_fetch_offer,
@@ -160,6 +177,13 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::coordinator_commands::factory_task,
             crate::coordinator_commands::factory_routes,
             crate::coordinator_commands::coordinator_apply,
+            crate::schedule_commands::schedules,
+            crate::schedule_commands::schedule_preview,
+            crate::schedule_commands::schedule_save,
+            crate::schedule_commands::schedule_enable,
+            crate::schedule_commands::schedule_run,
+            crate::schedule_commands::schedule_delete,
+            crate::schedule_commands::schedules_seen,
             crate::memory_commands::read_project_memory,
             crate::memory_commands::save_project_memory,
             crate::memory_commands::propose_project_memory,
@@ -202,6 +226,22 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::agents_refresh,
             crate::agent_installation_commands::agent_installations,
             crate::agent_installation_commands::agent_select_installation,
+            crate::added_agent_commands::more_agents,
+            crate::added_agent_commands::more_agent_size,
+            crate::added_agent_commands::agents_being_added,
+            crate::added_agent_commands::agent_add,
+            crate::added_agent_commands::agent_add_stop,
+            crate::added_agent_commands::agent_remove,
+            crate::added_agent_commands::own_agent_try,
+            crate::added_agent_commands::own_agent_try_stop,
+            crate::added_agent_commands::own_agent_save,
+            crate::added_agent_commands::agent_variables,
+            crate::added_agent_commands::agent_set_variables,
+            crate::added_agent_commands::agent_check,
+            crate::added_agent_commands::agent_sign_in,
+            crate::added_agent_commands::agent_sign_in_stop,
+            crate::added_agent_commands::agent_sign_in_terminal,
+            crate::added_agent_commands::agent_set_unattended,
             crate::agent_account_commands::agent_accounts,
             crate::agent_account_commands::agent_usage,
             crate::agent_account_commands::agent_account_add,
@@ -344,6 +384,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::remote_card::remote_open_bot,
             crate::remote_links::remote_set_bot_rights,
             crate::remote_links::remote_pause_bots,
+            crate::remote_links::remote_bots_working,
             crate::remote_links::remote_bot_log,
             crate::remote::remote_renew_bot,
             crate::remote::remote_set_bot_callback,
@@ -380,6 +421,19 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::git_commands::worktree_pr_apply,
             crate::git_commands::worktree_chat_preview,
             crate::git_commands::worktree_chat_apply,
+            crate::pulls_commands::pulls_page,
+            crate::pulls_commands::issues_page,
+            crate::pulls_commands::pulls_refresh,
+            crate::pulls_commands::pulls_stop,
+            crate::pulls_commands::issues_search,
+            crate::pulls_commands::issue_read,
+            crate::pulls_commands::issue_chat_start,
+            crate::pulls_commands::issue_chat_preview,
+            crate::pulls_commands::issue_chat_apply,
+            crate::pulls_commands::linear_connect,
+            crate::pulls_commands::linear_disconnect,
+            crate::pulls_commands::linear_team,
+            crate::pulls_commands::linear_more,
             crate::git_commands::worktree_recreate_preview,
             crate::git_commands::worktree_recreate_apply,
             commands::chats_list,
@@ -395,7 +449,17 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::workspace_commands::chat_pin,
             crate::workspace_commands::chat_set_role,
             crate::workspace_commands::chat_archive,
+            crate::snooze::chat_snooze,
+            crate::snooze::chat_wake,
             crate::workspace_commands::chat_maintenance,
+            crate::chat_import::chat_import_status,
+            crate::chat_import::chat_import_look,
+            crate::chat_import::chat_import_found,
+            crate::chat_import::chat_import_chats,
+            crate::chat_import::chat_import_ask,
+            crate::chat_import::chat_import_bring,
+            crate::chat_import::chat_import_stop,
+            crate::chat_import::chat_import_remove,
             crate::workspace_commands::chat_delete,
             crate::workspace_commands::chat_move,
             crate::workspace_commands::chat_create_preview,
@@ -425,6 +489,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::chat_edit_queued,
             commands::chat_move_queued,
             commands::chat_resume_queue,
+            crate::goes_on_commands::chat_go_on_after_limit,
             commands::chat_send_now,
             commands::chat_interrupt,
             commands::chat_force_stop,
@@ -909,7 +974,7 @@ mod tests {
     }
 
     /// The chat commands of M1a (spec 7.1) exactly as the generated bindings declare them.
-    const CHAT_COMMANDS: [(&str, &str); 29] = [
+    const CHAT_COMMANDS: [(&str, &str); 30] = [
         (
             "agentsList",
             "() => __TAURI_INVOKE<AgentEntry[]>(\"agents_list\")",
@@ -969,6 +1034,10 @@ mod tests {
         (
             "chatResumeQueue",
             "(chatId: string) => typedError<null, AppError>(__TAURI_INVOKE(\"chat_resume_queue\", { chatId }))",
+        ),
+        (
+            "chatGoOnAfterLimit",
+            "(chatId: string, on: boolean) => typedError<null, AppError>(__TAURI_INVOKE(\"chat_go_on_after_limit\", { chatId, on }))",
         ),
         (
             "chatInterrupt",

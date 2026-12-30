@@ -35,71 +35,23 @@
 //! Holding data means a `device.json` or a `profiles` folder: a folder the platform made empty
 //! never counts, so it cannot hide an earlier one.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
+#[cfg(test)]
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, Result};
 use crate::fsutil;
 
-/// The Tauri bundle identifier. Tauri's `app_local_data_dir()` is `dirs::data_local_dir()` joined
-/// with this on macOS, Windows, and Linux, so resolving it here gives the desktop app (which must ask
-/// Tauri for `app_local_data_dir()`, not `app_data_dir()`) and the CLI the same folder without
-/// ghost-core depending on Tauri. It is also the folder name of the installed app's data root.
-pub const APP_IDENTIFIER: &str = "dev.onghost.desktop";
-
-/// The folder name of a development build's default data root (see the module docs).
-pub const DEVELOPMENT_FOLDER: &str = "dev.onghost.desktop.dev";
-
-/// The identifiers the app had before, newest first: as o7, then as auracode. Each is the folder
-/// a copy from then keeps its data in (see the module docs).
-pub const LEGACY_IDENTIFIERS: [&str; 2] = ["codes.o7.desktop", "si.auracode.desktop"];
-
-/// A development build's folders from then, in the same order.
-pub const LEGACY_DEVELOPMENT_FOLDERS: [&str; 2] =
-    ["codes.o7.desktop.dev", "si.auracode.desktop.dev"];
-
-/// The folders earlier versions used where this build would use `folder`, newest first.
-pub const fn legacy_folders(folder: &str) -> &'static [&'static str] {
-    match folder.as_bytes() {
-        b"dev.onghost.desktop" => &LEGACY_IDENTIFIERS,
-        b"dev.onghost.desktop.dev" => &LEGACY_DEVELOPMENT_FOLDERS,
-        _ => &[],
-    }
-}
-
-/// Whether this is a development build: debug assertions are on, as in the `dev` profile. Its
-/// default data root is [`DEVELOPMENT_FOLDER`], never the installed app's.
-pub const DEVELOPMENT_BUILD: bool = cfg!(debug_assertions);
-
-/// The folder name of this build's default data root, inside the local app data folder.
-pub const DEFAULT_FOLDER: &str = default_folder(DEVELOPMENT_BUILD);
-
-/// The default data root's folder name for a development build or an installed (release) one.
-pub const fn default_folder(development: bool) -> &'static str {
-    if development {
-        DEVELOPMENT_FOLDER
-    } else {
-        APP_IDENTIFIER
-    }
-}
-
-/// Overrides the data root (tests, a second dev instance, a portable install). Blank values are
-/// ignored, so an exported-but-empty variable can't silently move data into the working directory.
-pub const DATA_DIR_ENV: &str = "GHOST_DATA_DIR";
-
-/// The same override under the app's earlier names, newest first, still honoured when
-/// [`DATA_DIR_ENV`] is not set: scripts and shortcuts made before a rename keep their folder. A
-/// process that clears one clears them all.
-pub const LEGACY_DATA_DIR_ENVS: [&str; 2] = ["O7_DATA_DIR", "AURACODE_DATA_DIR"];
-
-/// The data root override from the environment: [`DATA_DIR_ENV`], else the first of
-/// [`LEGACY_DATA_DIR_ENVS`] that names a folder.
-fn data_dir_override() -> Option<OsString> {
-    std::iter::once(DATA_DIR_ENV)
-        .chain(LEGACY_DATA_DIR_ENVS)
-        .filter_map(std::env::var_os)
-        .find(|value| override_path(value).is_some())
-}
+pub(crate) use ghost_door::place::holds_data;
+use ghost_door::place::{self, Nowhere};
+/// The names of the data folder, and how it is found: one rule for the app and for every program
+/// that looks for the running app (`ghost_door::place`).
+pub use ghost_door::place::{
+    APP_IDENTIFIER, DATA_DIR_ENV, DEFAULT_FOLDER, DEVELOPMENT_BUILD, DEVELOPMENT_FOLDER,
+    LEGACY_DATA_DIR_ENVS, LEGACY_DEVELOPMENT_FOLDERS, LEGACY_IDENTIFIERS, default_folder,
+    legacy_folders,
+};
 
 /// Longest accepted profile id. UUIDs need 36; the headroom allows other id schemes later while
 /// keeping paths short for Windows' MAX_PATH.
@@ -132,30 +84,29 @@ impl DataRoot {
     /// Without an override, a copy updated from o7 or from auracode finds its data in the folder
     /// it used then (see the module docs).
     pub fn resolve() -> Result<DataRoot> {
-        Self::resolve_from(data_dir_override(), platform_data_dir(), DEFAULT_FOLDER)
+        Self::resolved(place::resolve())
     }
 
-    /// [`DataRoot::resolve`] with its inputs passed in, so the rules are testable without touching the
-    /// process environment (which is shared by every test thread), for either kind of build.
+    /// [`DataRoot::resolve`] with its inputs passed in, for the tests of the rule.
+    #[cfg(test)]
     fn resolve_from(
         env_value: Option<OsString>,
         platform_data_dir: Option<PathBuf>,
         default_folder: &str,
     ) -> Result<DataRoot> {
-        if let Some(path) = env_value.as_deref().and_then(override_path) {
-            let absolute = std::path::absolute(&path).map_err(CoreError::io(&path))?;
-            return Ok(DataRoot::at(absolute));
+        Self::resolved(place::resolve_from(
+            env_value,
+            platform_data_dir,
+            default_folder,
+        ))
+    }
+
+    fn resolved(folder: std::result::Result<PathBuf, Nowhere>) -> Result<DataRoot> {
+        match folder {
+            Ok(folder) => Ok(DataRoot::at(folder)),
+            Err(Nowhere::Unnamed) => Err(CoreError::NoDataDir),
+            Err(Nowhere::Unreadable(path, error)) => Err(CoreError::io(&path)(error)),
         }
-        let dir = platform_data_dir.ok_or(CoreError::NoDataDir)?;
-        let current = dir.join(default_folder);
-        if holds_data(&current) {
-            return Ok(DataRoot::at(current));
-        }
-        let earlier = legacy_folders(default_folder)
-            .iter()
-            .map(|legacy| dir.join(legacy))
-            .find(|legacy| holds_data(legacy));
-        Ok(DataRoot::at(earlier.unwrap_or(current)))
     }
 
     /// A data root at an explicit path (the desktop shell's `app_local_data_dir()`, tests).
@@ -206,23 +157,6 @@ impl DataRoot {
     }
 }
 
-/// The platform folder the default data root lives in: the local (never roaming) app data folder,
-/// which is what Tauri's `app_local_data_dir()` builds on. See the module docs for why.
-fn platform_data_dir() -> Option<PathBuf> {
-    dirs::data_local_dir()
-}
-
-/// Whether `folder` is a data root something wrote to: it has this machine's identity or a
-/// profiles folder. An empty folder, or one holding only what the platform keeps for the app (a
-/// WebView profile), is not.
-pub(crate) fn holds_data(folder: &Path) -> bool {
-    // `symlink_metadata`: a `profiles` that links to a disk not connected still counts, so the
-    // app reports the broken link instead of starting over in the other folder.
-    DATA_MARKERS
-        .iter()
-        .any(|marker| std::fs::symlink_metadata(folder.join(marker)).is_ok())
-}
-
 /// The window-state plugin's file, kept per bundle identifier in the platform's config folder.
 const WINDOW_STATE_FILE: &str = ".window-state.json";
 
@@ -254,9 +188,6 @@ fn carry_window_state_in(config: &Path) {
         let _ = std::fs::copy(&from, &to);
     }
 }
-
-/// What makes a folder a data root that was used ([`holds_data`]).
-const DATA_MARKERS: [&str; 2] = [DEVICE_FILE, PROFILES_DIR];
 
 /// Checks that `id` is safe to use as a directory name on every OS: 1 to 64 characters, the first
 /// `[a-z0-9]`, the rest `[a-z0-9-]`, and not a Windows device name. This rules out `..`, separators,
@@ -309,22 +240,10 @@ fn appimage_launcher(exe: &Path, appdir: Option<&OsStr>) -> Option<PathBuf> {
     launcher.is_file().then_some(launcher)
 }
 
-/// The override path if the variable holds anything but whitespace. Valid UTF-8 is trimmed (a stray
-/// space or newline from a shell profile is far likelier than a folder really named " data"); other
-/// bytes are used as is, since they can't be blank.
-fn override_path(value: &OsStr) -> Option<PathBuf> {
-    match value.to_str() {
-        Some(text) => {
-            let trimmed = text.trim();
-            (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
-        }
-        None => (!value.is_empty()).then(|| PathBuf::from(value)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ghost_door::place::platform_data_dir;
     use std::process::Command;
 
     fn platform_dir() -> Option<PathBuf> {
@@ -626,7 +545,8 @@ mod tests {
         };
         let root =
             DataRoot::resolve_from(None, platform_data_dir(), DEFAULT_FOLDER).expect("resolve");
-        assert_eq!(root.root(), local.join(DEFAULT_FOLDER));
+        // Which name it has depends on whether this computer had Ghost under an earlier one.
+        assert_eq!(root.root().parent(), Some(local.as_path()));
         #[cfg(windows)]
         {
             let roaming = dirs::data_dir().expect("Roaming AppData");

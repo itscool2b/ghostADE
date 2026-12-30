@@ -1,0 +1,71 @@
+{
+  "##": "Made by .github/scripts/package-manifests.mjs from the files of the last release.",
+  "version": "0.31.0",
+  "description": "One home for all your coding agents.",
+  "homepage": "https://onghost.dev",
+  "license": "MIT",
+  "notes": [
+    "Ghost is installed by its own setup, in %LOCALAPPDATA%\\Ghost, and updates itself there.",
+    "'scoop hold ghost-ade' keeps Scoop from downloading each new version a second time.",
+    "'scoop uninstall ghost-ade' keeps your chats and settings; with --purge they go too."
+  ],
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_x64-setup.exe",
+      "hash": "2ebc40992527a28012326dbea6b6d666d8e7fc59e6c44287fd2b38ada59e9338"
+    },
+    "arm64": {
+      "url": "https://github.com/itscool2b/ghostADE/releases/download/v0.31.0/Ghost_0.31.0_arm64-setup.exe",
+      "hash": "fb356932bead504dae1f36c8635820d8cb94922caf3558e9670ab14f88f008a8"
+    }
+  },
+  "pre_install": "if ($global) { abort 'Ghost is installed for one person. Install it without --global.' }",
+  "installer": {
+    "script": [
+      "$ghost = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ghost' -ErrorAction Ignore",
+      "$program = \"$($ghost.InstallLocation)\".Trim('\"') + '\\ghost.exe'",
+      "$open = Get-Process ghost -ErrorAction Ignore | Where-Object { $_.Path -eq $program }",
+      "if ((Test-Path -LiteralPath $program) -and ($ghost.DisplayVersion -as [version]) -ge [version] $version) {",
+      "    info \"Ghost $($ghost.DisplayVersion) is here already.\"",
+      "} elseif ($open) {",
+      "    warn 'Ghost is open, so it was left as it is. It updates itself: press Update in its window.'",
+      "} else {",
+      "    $setup = Start-Process -FilePath \"$dir\\$fname\" -ArgumentList '/S' -Wait -PassThru",
+      "    if ($setup.ExitCode -ne 0) { abort \"Ghost was not installed. The code of its setup: $($setup.ExitCode).\" }",
+      "}",
+      "Remove-Item -LiteralPath \"$dir\\$fname\""
+    ]
+  },
+  "uninstaller": {
+    "script": [
+      "if ($cmd -eq 'uninstall') {",
+      "    $ghost = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Ghost' -ErrorAction Ignore",
+      "    $program = \"$($ghost.InstallLocation)\".Trim('\"') + '\\ghost.exe'",
+      "    $open = Get-Process ghost -ErrorAction Ignore | Where-Object { $_.Path -eq $program }",
+      "    if ($open) { abort 'Ghost is open. Quit it, then run this again.' }",
+      "    $uninstaller = \"$($ghost.UninstallString)\".Trim('\"')",
+      "    if ($uninstaller -and (Test-Path -LiteralPath $uninstaller)) {",
+      "        $words = if ($purge) { '/S' } else { '/S', '/KEEPDATA' }",
+      "        Start-Process -FilePath $uninstaller -ArgumentList $words -Wait",
+      "        if (Test-Path -LiteralPath $program) { abort \"Ghost could not be removed. Uninstall it in Windows' settings.\" }",
+      "    }",
+      "}"
+    ]
+  },
+  "checkver": {
+    "github": "https://github.com/itscool2b/ghostADE"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/itscool2b/ghostADE/releases/download/v$version/Ghost_$version_x64-setup.exe"
+      },
+      "arm64": {
+        "url": "https://github.com/itscool2b/ghostADE/releases/download/v$version/Ghost_$version_arm64-setup.exe"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS"
+    }
+  }
+}

@@ -89,6 +89,7 @@ export const generalApi = {
   models: (agentId: string): Promise<ConfigChoice[]> => settle(commands.agentModels(agentId)),
   thinking: (agentId: string, model: string | null): Promise<ConfigChoice[]> =>
     settle(commands.agentThinkingLevels(agentId, model)),
+  speeds: (agentId: string, model: string | null) => settle(commands.agentSpeeds(agentId, model)),
   /** The installed editors, for Settings > Chats > Open files in. */
   editors: (): Promise<DetectedEditors> => settle(commands.editorsDetected()),
 };
@@ -143,6 +144,7 @@ export const DEFAULT_GENERAL: GeneralPreferences = {
   automatic_updates: true,
   coordinated_projects: false,
   continue_on_another_account: false,
+  wait_for_limit_reset: false,
   factory: DEFAULT_FACTORY,
   speech_voice: null,
 };

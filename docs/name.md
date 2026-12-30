@@ -38,6 +38,9 @@ for anything a program reads.
   `TERM_PROGRAM=ghost`; a debug bundle starts "Ghost debug bundle v1". These still said
   `auracode` until this rename.
 - **The phone app**: Ghost for iPhone, `dev.onghost.mobile`, with the link scheme `ghost://`.
+- **Package managers**: `ghost-ade` in Homebrew and Scoop, where plain `ghost` is too common a word,
+  `Ghost.GhostADE` in winget, and the package `ghost` once a deb or rpm is installed
+  ([releases.md](releases.md#package-managers)).
 - **The site**: onghost.dev, served by the same four Workers as before, renamed in place:
   `ghost-web`, `ghost-web-preview`, `ghost-relay` and `ghost-relay-preview`.
 

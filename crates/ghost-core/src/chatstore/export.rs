@@ -1,7 +1,7 @@
 //! A bounded, readable snapshot of saved rows. It never opens agent files or attachment payloads.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use ghost_protocol::GhostEvent;
+use ghost_protocol::{GhostEvent, composer::SteeringStep};
 use rusqlite::{Connection, OptionalExtension};
 
 const MAX_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
@@ -56,6 +56,8 @@ fn read(conn: &Connection, chat_id: &str, max_source: u64) -> rusqlite::Result<S
     }
     let mut blocks = Vec::<Block>::new();
     let mut messages = HashMap::<(Option<String>, &'static str, String), usize>::new();
+    // Messages that went into a turn and stand somewhere else since: their words are read there.
+    let mut moved = HashSet::<usize>::new();
     let mut unknown = 0usize;
     let mut query =
         conn.prepare("SELECT turn_id,kind,payload FROM events WHERE chat_id=?1 ORDER BY seq")?;
@@ -92,6 +94,14 @@ fn read(conn: &Connection, chat_id: &str, max_source: u64) -> rusqlite::Result<S
                 });
             blocks[index].body.push_str(text);
             continue;
+        }
+        if let GhostEvent::SteeringStatus {
+            message_id,
+            step: Some(SteeringStep::Moved),
+            ..
+        } = &event
+        {
+            moved.extend(messages.get(&(turn, "You", message_id.clone())));
         }
         let label = match &event {
             GhostEvent::TurnStarted { .. } => "Turn started",
@@ -146,7 +156,10 @@ fn read(conn: &Connection, chat_id: &str, max_source: u64) -> rusqlite::Result<S
             "{unknown} unrecognized saved events are included verbatim below.\n\n"
         ));
     }
-    for block in blocks {
+    for (index, block) in blocks.into_iter().enumerate() {
+        if moved.contains(&index) {
+            continue;
+        }
         output.push_str(&format!("## {}\n\n", block.label));
         output.push_str(&if block.literal {
             fenced(&block.body)
@@ -214,6 +227,46 @@ mod tests {
         assert!(!result.contains("Other private chat"));
         assert!(read(db.conn(), &chat, 1).is_err());
         assert!(markdown(db.conn(), "missing").is_err());
+    }
+
+    /// A message its turn did not read is answered in a turn of its own: its words stand there,
+    /// once, and the turn it was meant for says where they went.
+    #[test]
+    fn a_message_that_moved_on_is_read_where_it_went() {
+        use ghost_protocol::composer::SteeringState;
+        let db = TestDb::new();
+        let chat = db.chat("/fixture");
+        db.turn(&chat, "first", 1, 0);
+        db.turn(&chat, "own", 2, 3);
+        let says = |id: &str| GhostEvent::UserMessageDelta {
+            message_id: id.into(),
+            text: "Mind the tests".into(),
+        };
+        let went = |step| GhostEvent::SteeringStatus {
+            sender: None,
+            message_id: "aside".into(),
+            state: SteeringState::Rejected,
+            detail: Some("The agent answers this in a turn of its own.".into()),
+            step,
+        };
+        event(&db, &chat, 0, "first", says("aside"));
+        event(&db, &chat, 1, "first", went(None));
+        assert_eq!(
+            markdown(db.conn(), &chat)
+                .unwrap()
+                .matches("Mind the tests")
+                .count(),
+            1
+        );
+        event(&db, &chat, 2, "first", went(Some(SteeringStep::Moved)));
+        event(&db, &chat, 3, "own", says("own.u"));
+        let result = markdown(db.conn(), &chat).unwrap();
+        assert_eq!(result.matches("Mind the tests").count(), 1);
+        assert!(result.contains("in a turn of its own"));
+        assert!(
+            result.find("in a turn of its own") < result.find("Mind the tests"),
+            "the words are read where they went"
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@ import type {
 } from "../../bindings";
 import { authSignedIn } from "../agentAuth";
 import { errorMessage } from "../errors";
+import { teachMarks } from "../moreAgents";
 import { keep, keepEach } from "../same";
 import type { NewChatContext } from "./newChatContext";
 import { type NewChatStartApi, startOf } from "./newChatStart";
@@ -94,8 +95,10 @@ function withUpdate(chats: readonly ChatSummary[], update: ChatStatusUpdate): Ch
             ...chat,
             status: update.status,
             needs_attention: update.needs_attention,
+            snoozed: update.snoozed,
             title: update.title ?? chat.title,
             updated_at: update.updated_at,
+            goes_on_at: update.goes_on_at ?? null,
           }
         : chat,
     ),
@@ -404,6 +407,7 @@ export class AppStore {
   }
 
   #set(state: AppSnapshot): void {
+    if (state.agents && state.agents !== this.#state.agents) teachMarks(state.agents);
     this.#state = state;
     for (const listener of [...this.#listeners]) listener();
   }

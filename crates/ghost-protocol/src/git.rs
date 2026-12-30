@@ -129,6 +129,13 @@ pub enum WorktreeChatPreview {
         message: String,
         chip: WorktreeChatChip,
     },
+    /// The branch asked for is checked out in the project's own folder, and Git keeps a branch in
+    /// one folder at a time. The chat works in that folder. Only a pull request's chat gets this.
+    InFolder {
+        folder: String,
+        message: String,
+        chip: WorktreeChatChip,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

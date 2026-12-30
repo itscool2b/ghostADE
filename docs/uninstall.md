@@ -1,19 +1,21 @@
 # Uninstalling Ghost and deleting its data
 
-Uninstalling Ghost deletes its local files and the sign-in tokens of the agent accounts you
-added in it. Your coding agents, their settings and your repositories are not touched. Settings
-has the same deletion without uninstalling, on Windows, macOS and Linux (macOS and Linux have no
-uninstaller of Ghost's own).
+Uninstalling Ghost deletes its local files, what opens it at sign-in, and the sign-ins and keys
+it kept for you. Your coding agents, their settings and your repositories are not touched.
+Settings has the same deletion without uninstalling, on Windows, macOS and Linux (macOS and Linux
+have no uninstaller of Ghost's own).
 
-One piece of Rust decides what goes everywhere: ghost-core's `uninstall` module, run by the app
-binary's `--uninstall-cleanup` mode (`apps/desktop/src-tauri/src/uninstall.rs`). The Windows
-uninstaller, Settings and a person in a terminal all run that mode.
+One piece of Rust decides which files go everywhere: ghost-core's `uninstall` module, run by the
+app binary's `--uninstall-cleanup` mode (`apps/desktop/src-tauri/src/uninstall.rs`), which also
+takes what is no file. The Windows uninstaller, Settings and a person in a terminal all run that
+mode. What Homebrew, Scoop and winget do is under [Package managers](#package-managers).
 
 ## What is removed
 
-On a computer updated from auracode (the app's name until 19 November 2026), every folder below
-is also removed under the earlier identifier, `si.auracode.desktop`, which is where such a copy
-keeps its data ([docs/name.md](name.md)).
+On a computer updated from an earlier name, everything below is also removed under that name:
+folders under `codes.o7.desktop` (19 to 26 November 2026) and `si.auracode.desktop` (before
+that), which is where such a copy keeps its data, and what opened o7 at sign-in
+([docs/name.md](name.md)).
 
 ### Windows
 
@@ -32,15 +34,17 @@ keeps its data ([docs/name.md](name.md)).
   - Ghost's own log (`logs`);
   - the WebView2 profile (`EBWebView`).
 - `%APPDATA%\dev.onghost.desktop`: the window position.
-- In `%TEMP%`: the updater's downloads (`auracode-<version>-updater-*`) and the CLI's probe
-  folders (`ghost-cli-*`).
-- In Windows Credential Manager, the entries named `auracode.agents.v1:` that hold the tokens of
-  agent accounts added in the deleted profiles. Other apps' credentials are never read. See
-  [Secure storage](#secure-storage).
+- In `%TEMP%`: the updater's downloads (`Ghost-<version>-updater-*`) and the CLI's probe folders
+  (`ghost-cli-*`).
+- What opens Ghost at sign-in, once "Open at sign-in" was turned on: the value `Ghost` under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and Windows' own switch for it in Startup
+  apps. A value of that name that starts something else stays.
+- In Windows Credential Manager, the entries named `auracode.agents.v1:` that belong to the deleted
+  data. Other apps' credentials are never read. See [Secure storage](#secure-storage).
 - The uninstaller's own records:
   - the shortcuts, the jump list and the uninstall entry;
   - an `auracode://` link registration an earlier version made, when it points at this install;
-  - `HKCU\Software\auracode\auracode`;
+  - `HKCU\Software\Ghost\Ghost`;
   - Windows' notification settings for Ghost
     (`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\dev.onghost.desktop`).
 - A data folder chosen with `GHOST_DATA_DIR`, when the variable is set for the uninstaller.
@@ -52,14 +56,16 @@ keeps its data ([docs/name.md](name.md)).
 - These folders and files:
   - `~/Library/Caches/dev.onghost.desktop`;
   - `~/Library/WebKit/dev.onghost.desktop`;
-  - `~/Library/HTTPStorages/dev.onghost.desktop` and its `.binarycookies` file;
+  - `~/Library/HTTPStorages/dev.onghost.desktop` and
+    `~/Library/HTTPStorages/dev.onghost.desktop.binarycookies`;
   - `~/Library/Saved Application State/dev.onghost.desktop.savedState`;
   - `~/Library/Logs/dev.onghost.desktop`;
   - `~/Library/Preferences/dev.onghost.desktop.plist`;
-  - a leftover single-instance socket, `/tmp/codes_ghost_desktop_si.sock`.
+  - a leftover single-instance socket, `/tmp/dev_onghost_desktop_si.sock`.
+- What opens Ghost at sign-in, once "Open at sign-in" was turned on: the launch agent
+  `~/Library/LaunchAgents/dev.onghost.open-at-sign-in.plist`.
 - In `$TMPDIR`: the updater's downloads and the CLI's probe folders.
-- Keychain items with the service `auracode.agents.v1`, for the agent accounts added in the
-  deleted profiles.
+- Keychain items with the service `auracode.agents.v1` that belong to the deleted data.
 - With "Also move Ghost to the Trash": the app bundle. Launch Services then forgets an
   `auracode://` link an earlier version registered.
 
@@ -69,14 +75,13 @@ keeps its data ([docs/name.md](name.md)).
   cache.
 - `~/.config/dev.onghost.desktop`: the window position.
 - `~/.cache/dev.onghost.desktop`.
+- What opens Ghost at sign-in, once "Open at sign-in" was turned on: the entry
+  `~/.config/autostart/ghost.desktop`. An entry of that name that starts something else stays.
 - In `/tmp` (or `$TMPDIR`): the CLI's probe folders.
-- Secret Service items with the service `auracode.agents.v1`, for the agent accounts added in the
-  deleted profiles.
+- Secret Service items with the service `auracode.agents.v1` that belong to the deleted data.
 
-Removing the package (`sudo apt remove Ghost`, `sudo dnf remove Ghost`, or deleting the
+Removing the package (`sudo apt remove ghost`, `sudo dnf remove ghost`, or deleting the
 AppImage) removes the app and leaves all of this, so delete the data from Settings first.
-
-Ghost adds no login item, Run key, launch agent or autostart entry, so there is none to remove.
 
 ## What stays, and why
 
@@ -100,28 +105,46 @@ Ghost adds no login item, Run key, launch agent or autostart entry, so there is 
   commits on them; delete one with `git branch -d ghost/<name>`.
 - **Worktrees with unsaved work.** They stay unless you choose otherwise (see
   [Worktrees](#worktrees)).
-- **Keys of a removed Ghost account.** Ghost has no accounts any more. If you signed in
-  with an earlier version, its keys are still in secure storage under `auracode.sync.v1`; this
+- **Your Ghost account**, if you have one for remote access ([accounts.md](accounts.md)). This
+  computer forgets its sign-in without asking the site, so the session there ends by itself after
+  ninety days. To end it at once, sign out in Settings > Remote access first; the account can be
+  deleted there too.
+- **Keys of an account from before.** Until 16 November 2026 Ghost had accounts of another kind.
+  If you signed in to one, its keys are still in secure storage under `auracode.sync.v1`; this
   version neither reads nor removes them (see [Secure storage](#secure-storage)).
+- **What opens Ghost at sign-in, when only the app goes.** Dragging Ghost to the Trash, deleting
+  the AppImage and removing the Linux package take the app alone. The package has no script for
+  the entry, on purpose: it runs as root for everybody on the computer, and what is in their home
+  folders is not a package's to touch. What is left starts nothing and says nothing: Windows and
+  macOS skip a program that is gone, and the Linux entry names it in `TryExec`, so a desktop passes
+  over the entry. Installed in the same place again, Ghost opens at sign-in as before.
 - **Shared system components.** The WebView2 runtime, Git, Node.js and npm stay, because other
   apps use them.
 - **Developer files.** A development build's data folder (`dev.onghost.desktop.dev` next to the
-  data folder) and `host-upgrade`'s snapshots and log (`%LOCALAPPDATA%\auracode-upgrades`) were
-  made by tools for working on Ghost, not by the installed app. Delete them by hand; see
-  [developing-in-ghost.md](developing-in-ghost.md).
+  data folder), its own start at sign-in (`Ghost (development)`) and `host-upgrade`'s snapshots and
+  log (`%LOCALAPPDATA%\ghost-upgrades`) were made by tools for working on Ghost, not by the installed
+  app. Delete them by hand; see [developing-in-ghost.md](developing-in-ghost.md).
 
 ## Secure storage
 
-Ghost keeps one kind of secret: the sign-in token of each agent account added in it
-([agent accounts](agent-accounts.md)), one entry per account in Windows Credential Manager, the
-macOS login keychain or the Linux Secret Service, under the service `auracode.agents.v1`. An
-entry's name is a digest of the account's id and names no account, email or folder. Before the
-profiles go, the cleanup reads the ids they list and removes those entries; it never lists or
-reads another entry. When the store is locked or missing, the files still go and the cleanup says
-how many tokens stayed.
+Ghost keeps these secrets in Windows Credential Manager, the macOS login keychain or the Linux
+Secret Service, each in an entry of its own under the service `auracode.agents.v1`:
 
-Earlier versions had Ghost accounts, removed on 16 November 2026. What one left on this
-computer is treated like this:
+- the sign-in token of each agent account added in it ([agent accounts](agent-accounts.md));
+- one key per profile, which seals the values of project variables
+  ([project environment](project-environment.md));
+- for a bot link that is called back, the key its messages are signed with
+  ([remote access](remote-sessions.md));
+- this computer's sign-in to a Ghost account, and the last answer to what that account may do
+  ([accounts](accounts.md)).
+
+An entry's name is a digest and names no account, email, bot or folder. It is made from an id that
+only the data folder knows, so before the folders go, the cleanup reads those ids and removes
+exactly their entries; it never lists or reads another. When the store is locked, the files still
+go and the cleanup says how many entries stayed. A computer without such a store never had any.
+
+An earlier kind of Ghost account was removed on 16 November 2026. What one left on this computer
+is treated like this:
 
 - Its profile folder (`profiles/<id>`, with an encrypted database) is never opened by this
   version. It goes with the data folder, like every profile.
@@ -183,18 +206,21 @@ Tauri's own `/DELETEAPPDATA` asks for the deletion a quiet uninstall already doe
 uninstall with the confirm page, it ticks the box beforehand, and the box reads "Keep my Ghost
 data", so the data is kept unless it is unticked: what happens is always what the page shows.
 
+What opens Ghost at sign-in goes with every uninstall, the data kept or not.
+
 Updates (`/UPDATE`) keep everything. So does the uninstall a newer installer runs before installing
 ("Uninstall before installing"): that installer runs the uninstaller in place, and the hook treats
-it as an upgrade.
+it as an upgrade, "Open at sign-in" included.
 
 The bundle builds the NSIS installer only. An MSI would uninstall without the cleanup.
 
 ### Settings, on Windows, macOS and Linux
 
-In Settings, open About, then Delete all Ghost data under This device. The review lists:
+In Settings, open Data & privacy, then choose Review beside Delete all Ghost data. The review lists:
 
 - every folder and file that would go, with its size;
-- the secure store whose agent account tokens go too;
+- what opens Ghost at sign-in, if anything does;
+- what goes from secure storage;
 - the worktrees with unsaved work, which are kept unless you tick to delete them too;
 - what stays.
 
@@ -205,8 +231,8 @@ running agents. The cleanup waits up to two minutes for Ghost to exit, then dele
 dialog says what could not be deleted, if anything. If Ghost does not exit, nothing is deleted
 and the cleanup says so. The next launch is a fresh install.
 
-A copy started with its own `GHOST_DATA_DIR` reviews and deletes only that folder, and leaves
-the installed app's data alone.
+A copy started with its own `GHOST_DATA_DIR` reviews and deletes only that folder and what it
+names in secure storage, and leaves the installed app's data and its start at sign-in alone.
 
 ### A terminal
 
@@ -240,6 +266,19 @@ Exit codes:
 - 3: Ghost is still running, and nothing was deleted.
 - 4: something could not be deleted, and it was listed.
 
+### Package managers
+
+Each takes the app the way it was installed. Delete the data from Settings first when you want it
+gone: that way keeps worktrees with unsaved work and knows the entries in secure storage.
+
+| Command | What goes |
+|---|---|
+| `brew uninstall ghost-ade` | Ghost is asked to quit, and the app goes. Its data and its start at sign-in stay. |
+| `brew uninstall --zap ghost-ade` | The same, and every folder and file listed above goes to the Trash, worktrees with unsaved work included. The entries in secure storage stay: only the folders knew their names. |
+| `scoop uninstall ghost-ade` | The app and its start at sign-in, through the uninstaller. The data stays. |
+| `scoop uninstall --purge ghost-ade` | What a quiet uninstall deletes: the data too, except worktrees with unsaved work. |
+| `winget uninstall Ghost.GhostADE` | Opens the uninstaller, which asks as it always does. Only once winget offers Ghost ([releases.md](releases.md#package-managers)). |
+
 ## Manual steps
 
 Use these steps when the app is already gone.
@@ -252,17 +291,18 @@ Use these steps when the app is already gone.
    - **Windows:** quit Ghost, then delete the folders listed above:
      ```powershell
      Remove-Item -Recurse -Force "$env:LOCALAPPDATA\dev.onghost.desktop", "$env:APPDATA\dev.onghost.desktop"
+     Remove-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" Ghost -ErrorAction Ignore
      ```
    - **macOS:** quit Ghost, then delete the paths listed above:
      ```sh
-     rm -rf ~/Library/Application\ Support/dev.onghost.desktop ~/Library/Caches/dev.onghost.desktop ~/Library/WebKit/dev.onghost.desktop ~/Library/HTTPStorages/dev.onghost.desktop* ~/Library/Saved\ Application\ State/dev.onghost.desktop.savedState ~/Library/Logs/dev.onghost.desktop
+     rm -rf ~/Library/Application\ Support/dev.onghost.desktop ~/Library/Caches/dev.onghost.desktop ~/Library/WebKit/dev.onghost.desktop ~/Library/HTTPStorages/dev.onghost.desktop* ~/Library/Saved\ Application\ State/dev.onghost.desktop.savedState ~/Library/Logs/dev.onghost.desktop ~/Library/LaunchAgents/dev.onghost.open-at-sign-in.plist
      defaults delete dev.onghost.desktop
      ```
    - **Linux:** quit Ghost, then delete the folders listed above:
      ```sh
-     rm -rf ~/.local/share/dev.onghost.desktop ~/.config/dev.onghost.desktop ~/.cache/dev.onghost.desktop
+     rm -rf ~/.local/share/dev.onghost.desktop ~/.config/dev.onghost.desktop ~/.cache/dev.onghost.desktop ~/.config/autostart/ghost.desktop
      ```
-3. **Delete the agent account tokens.** In Credential Manager, Keychain Access or your keyring,
+3. **Delete the sign-ins and keys.** In Credential Manager, Keychain Access or your keyring,
    delete the entries named `auracode.agents.v1`. They belong to Ghost alone; your agents' own
    sign-ins are not kept there.
 
@@ -272,11 +312,11 @@ Use these steps when the app is already gone.
 |---|---|
 | Ghost is running | It is asked to quit and stops only its own agents and terminals. If it is still running, nothing is deleted (exit 3). The Windows uninstaller then offers to close it and runs the cleanup after removing the app, from a copy of the program. |
 | A file is in use (a webview helper, an editor) | Retried for about ten seconds, then listed. Everything else goes. Running the cleanup again finishes once the file is free. |
-| The secure store is locked or unavailable | The files go, and the cleanup says how many agent account tokens it could not remove and where to delete them by hand. |
+| The secure store is locked | The files go, and the cleanup says how many sign-ins and keys it could not remove and where to delete them by hand. |
 | Git is missing, or a repository is gone | Its worktrees count as unsaved and stay unless chosen. A registration Git could not prune is reported, with the command to run. |
 | A link or junction inside the data folder | Removed as a link; what it points to is never touched. |
 | Read-only files (Git objects in checkpoints) | The read-only attribute is cleared, then the file is removed. |
-| A data folder from `GHOST_DATA_DIR` | Only what Ghost made there goes, and the folder goes only if it ends up empty. In a folder with a name anybody may use (`models`, `logs`, `game`, `devices`, `links`, `runtime`) only Ghost's own entries go when it holds anything else. |
+| A data folder from `GHOST_DATA_DIR` | Only what Ghost made there goes, and the folder goes only if it ends up empty. In a folder with a name anybody may use (`agents`, `models`, `logs`, `game`, `devices`, `links`, `runtime`) only Ghost's own entries go when it holds anything else. |
 | A second run | A completed cleanup removes nothing further. |
 | An upgrade through the installer | Keeps everything (see the Windows uninstaller). |
 | macOS app run from a disk image or a translocated copy | "Move to the Trash" is not offered; drag the app to the Trash yourself. |
@@ -284,13 +324,18 @@ Use these steps when the app is already gone.
 
 Covered by tests:
 
-- `cargo test -p ghost-core --lib uninstall`, with a temporary data folder and real Git;
-- `cargo test -p ghost-desktop --lib`;
+- `cargo test -p ghost-core --lib uninstall`, with a temporary data folder and real Git. It also
+  holds this page and Homebrew's cask (`Casks/ghost-ade.rb`) to the places in
+  `uninstall/targets.rs`: a place added there fails until both name it;
+- `cargo test -p ghost-desktop --lib`, which finds every entry in secure storage by its name and
+  gives the start at sign-in a registry of its own, in a file;
 - `apps/desktop/scripts/uninstaller-hooks.test.mjs`, which checks the hooks against the pinned
   Tauri CLI's embedded installer template;
+- `.github/scripts/package-manifests.test.mjs`, for Homebrew, Scoop and winget;
+- `.github/scripts/test-linux-packages.sh`: removing the deb and the rpm takes the app and leaves a
+  person's folders alone;
 - the dialog's Vitest suite;
 - `apps/desktop/scripts/check-delete-data.mjs`, in Chromium and WebKit.
 
 Covered only by hand, on real machines: the uninstaller itself, the macOS Trash move and the
-removal of agent account tokens from the real secure store. Automated cleanup tests use temporary
-folders only.
+removal of entries from the real secure store. Automated cleanup tests use temporary folders only.

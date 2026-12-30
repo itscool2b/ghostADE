@@ -1,12 +1,12 @@
 // The relay in the Workers runtime: real Durable Object sockets, no network.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
 
 const ORIGIN = "https://auracode.test";
 /** The address the site had before: its remote page is still let in. */
@@ -82,22 +82,8 @@ const apple = appleMock();
 /** Apple for the relay without a key: nothing may reach it. */
 const offline = appleMock();
 
-/** The relay's built Worker, as the runtime loads it. */
-async function built() {
-  return [
-    {
-      type: "ESModule",
-      path: "index.js",
-      contents: await readFile(
-        fileURLToPath(new URL("../build/index.js", import.meta.url)),
-        "utf8",
-      ),
-    },
-  ];
-}
-
 /** A relay that has Apple's push key, with Apple played by `outboundService`. */
-async function withKey(outboundService, bindings = {}, options = {}) {
+async function withKey(outboundService, bindings = {}, options = IN_MEMORY) {
   const relay = new Miniflare(
     convertV4MiniflareOptions({
       ...options,
@@ -126,6 +112,7 @@ before(async () => {
   started = Math.floor(Date.now() / 1000);
   runtime = new Miniflare(
     convertV4MiniflareOptions({
+      ...IN_MEMORY,
       modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: {
@@ -189,11 +176,12 @@ function reader(socket) {
   socket.accept();
   const next = () => {
     // Made here, so a timeout names the line that was waiting.
-    const late = new Error("no message within 3s");
+    const late = new Error("no message within 60s");
     return new Promise((resolve, reject) => {
       const item = queue.shift();
       if (item) return resolve(item);
-      const timer = setTimeout(() => reject(late), 3000);
+      // Only so that a test that fails ends: a busy computer may need seconds for its disk.
+      const timer = setTimeout(() => reject(late), 60_000);
       waiting.push((value) => {
         clearTimeout(timer);
         resolve(value);
@@ -267,7 +255,8 @@ test("reports health and hides everything else", async () => {
     first_tools: 8,
     first_full_tools: 21,
     push: false,
-    // Without the website's signing keys no connection is counted (tests/plan.test.mjs).
+    web_push: false,
+    // Without the website's signing keys no computer is counted (tests/plan.test.mjs).
     plans: false,
     enforcing: false,
   });
@@ -635,22 +624,15 @@ test("tells browsers when the desktop goes and comes back", async () => {
 });
 
 test("a desktop that stops answering is away, not connected", async () => {
-  // A room of its own, where a desktop may stay silent for less than a second.
+  // A room of its own, where a desktop may stay silent for less than three seconds. It speaks
+  // every second here, so a computer that is busy may be late by more than one.
   const quick = new Miniflare(
     convertV4MiniflareOptions({
-      modules: [
-        {
-          type: "ESModule",
-          path: "index.js",
-          contents: await readFile(
-            fileURLToPath(new URL("../build/index.js", import.meta.url)),
-            "utf8",
-          ),
-        },
-      ],
+      ...IN_MEMORY,
+      modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: { ROOMS: { className: "Room", useSQLite: true } },
-      bindings: { APP_ORIGIN: ORIGIN, HOST_SILENT_MS: "800" },
+      bindings: { APP_ORIGIN: ORIGIN, HOST_SILENT_MS: "2500" },
     }),
   );
   try {
@@ -670,7 +652,7 @@ test("a desktop that stops answering is away, not connected", async () => {
     const cid = (await desk.message()).slice(1);
     // The desktop keeps saying "ping": it stays.
     for (let beat = 0; beat < 3; beat += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       desk.send("ping");
       assert.equal(await desk.message(), "pong");
     }
@@ -678,14 +660,14 @@ test("a desktop that stops answering is away, not connected", async () => {
     assert.equal(await desk.message(), `m${cid} Estill here`);
     // No keep-alive for longer than allowed, but the desktop keeps sending: it is plainly there.
     for (let beat = 0; beat < 3; beat += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       desk.send(`m${cid} Ebusy ${beat}`);
       assert.equal(await phone.message(), `mEbusy ${beat}`);
     }
     phone.send("mEand still here");
     assert.equal(await desk.message(), `m${cid} Eand still here`);
     // Silent for longer than allowed: the next browser message finds it gone, and is told so.
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     phone.send("mEhello?");
     assert.equal(await phone.message(), "h0");
     assert.equal(await desk.message(), "x");

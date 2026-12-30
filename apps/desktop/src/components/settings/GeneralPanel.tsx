@@ -13,10 +13,11 @@ import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
 import { chatInterfaces } from "../../lib/chatInterface";
 import { useResolvedAppearance } from "../../lib/hooks";
-import { useModelChoices } from "../../lib/modelChoices";
+import { useModelChoices, useSpeedChoices } from "../../lib/modelChoices";
 import { editorName } from "../../lib/projectTools";
 import { DEFAULT_GENERAL, type GeneralApi } from "../../lib/setup";
 import { playNotice } from "../../lib/sounds";
+import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
@@ -24,6 +25,10 @@ import { AppearanceModes } from "./AppearanceModes";
 import { LoosePlaceRow } from "./LoosePlace";
 import type { Preferences } from "./preferences";
 import { Card, Notice, Row, Section, Switch } from "./SettingsRow";
+
+/** Whether the person has added an agent Ghost does not know itself (docs/more-agents.md). */
+const addsAgents = (agents: readonly AgentEntry[] | null) =>
+  agents?.some((agent) => agent.added != null) ?? false;
 
 const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
   full_auto: "Agents work without asking, within their own rules.",
@@ -35,12 +40,13 @@ const LEVEL_DETAIL: Readonly<Record<Autonomy, string>> = {
  * One line under Autonomy for the level chosen. Until one is, a chat without a folder starts on
  * another (startingAccess in lib/looseChats.ts), which the line says.
  */
-export function autonomyDetail(autonomy: Autonomy, chosen = true): string {
-  return chosen
+export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false): string {
+  const detail = chosen
     ? LEVEL_DETAIL[autonomy]
     : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
         "auto_edit",
       )} until you choose a level here.`;
+  return added && autonomy !== "ask" ? detail + " An agent you added starts at Ask." : detail;
 }
 
 /**
@@ -131,8 +137,14 @@ export function GeneralPage({
     agentId,
     general.default_model,
   );
+  const speed = useSpeedChoices(lists, agentId, general.default_model);
+  const savedSpeed = general.default_speed;
   useWhole(
-    (prefs.saved !== null || prefs.error !== null) && agents !== null && modelsKnown && levelsKnown,
+    speed !== undefined &&
+      (prefs.saved !== null || prefs.error !== null) &&
+      agents !== null &&
+      modelsKnown &&
+      levelsKnown,
   );
   // Only loading disables a control: a save in flight never takes keyboard focus away.
   const disabled = !prefs.saved;
@@ -246,9 +258,50 @@ export function GeneralPage({
               ) : null}
             </Row>
           ) : null}
+          {agentId && (speed || savedSpeed) ? (
+            <Row
+              title="Speed"
+              detail={
+                speed
+                  ? (speedLine(speed) ?? "Faster answers may use more of your allowance.")
+                  : "This speed is no longer listed for the model."
+              }
+            >
+              <Select
+                className="g-select settings-control settings-select"
+                aria-label="Default speed"
+                data-testid="settings-default-speed"
+                value={savedSpeed ?? ""}
+                disabled={disabled || speed === undefined}
+                onChange={(event) =>
+                  prefs.change({ type: "default_speed", speed: event.currentTarget.value || null })
+                }
+              >
+                <option value="">The model's default</option>
+                {savedSpeed && !speed?.choices.some((choice) => choice.key === savedSpeed) ? (
+                  <option value={savedSpeed} disabled>
+                    {savedSpeed}
+                  </option>
+                ) : null}
+                {speed?.choices.map((choice) => (
+                  <option
+                    key={choice.key}
+                    value={choice.key}
+                    disabled={choice.faster && !!speed.unavailable}
+                  >
+                    {choice.name}
+                  </option>
+                ))}
+              </Select>
+            </Row>
+          ) : null}
           <Row
             title="Autonomy"
-            detail={autonomyDetail(general.default_autonomy, general.default_autonomy_chosen)}
+            detail={autonomyDetail(
+              general.default_autonomy,
+              general.default_autonomy_chosen,
+              addsAgents(agents),
+            )}
           >
             <fieldset className="g-segmented settings-control" disabled={disabled}>
               <legend className="sr-only">Autonomy</legend>

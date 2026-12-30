@@ -2,7 +2,7 @@
  * A stand-in for a paired computer, so the remote page can be looked at in development without
  * one: `/remote?fixture` on the development server, with `&appearance=light|dark` (the computer's
  * look; else it follows the phone), and `&view=` for a state other than the list: `empty` (no chats yet),
- * `away`, `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
+ * `away`, `offline` (no network, and nothing read yet), `unpaired`, `ended`, `pair` (the question a pairing link asks), `chat` (a turn that
  * waits on a permission), `chat-questions` (one that waits on a question; `&ask=plan` and
  * `&ask=confirm` on one of several paragraphs, `&ask=several` on two at once, one of them without
  * choices, `&ask=form` on a form with every kind of field, and `&ask=own-form` on an agent's own),
@@ -13,7 +13,12 @@
  * Nothing connects anywhere, nothing is stored, and every action that would reach a computer is
  * refused. Only a chat of the list opens and closes again, made up here, so the way in and the way
  * back can be looked at. What happens on the computer meanwhile is played from
- * `window.remoteFixture`.
+ * `window.remoteFixture`. With `&sends` it takes every message.
+ *
+ * What is round the page: `&installed` opens it as an app, `&offer=prompt` and `&offer=steps` offer
+ * to make it one (`&computer`: not on a phone), and `&push=off|on|blocked|home` is how its
+ * notifications stand (`&answer=no`: the browser refuses them, `&answer=never`: its question stands
+ * unanswered), also from `window.pushFixture`.
  * The page loads this module in development only (pages/remote.tsx), so no build ships it.
  */
 import type {
@@ -34,6 +39,9 @@ import { layoutTurn, outcomesTurn, sidebarTurn } from "../../../desktop/src/dev/
 import { ev, numbered, snapshot } from "../../../desktop/src/lib/chat/testing";
 import { applyEntries, emptyTranscript } from "../../../desktop/src/lib/chat/transcript";
 import type { OpenChat, Phase, RemoteClient, State } from "./client";
+import type { Home, HomeState } from "./home";
+import { EVERYTHING, type Prefs } from "./kept";
+import type { Push, PushState } from "./push";
 
 const now = Date.now();
 
@@ -567,12 +575,15 @@ function phaseOf(view: string | null): Phase {
   switch (view) {
     case "unpaired":
       return { name: "empty" };
+    case "offline":
+      return { name: "connecting" };
     case "away":
       return { name: "away" };
     case "ended":
       return {
         name: "ended",
         reason: "This link was already used. Pair again from Ghost on your computer.",
+        why: "spent",
         back: "fixture",
       };
     default:
@@ -587,7 +598,89 @@ function listed(id: string): OpenChat {
   return { ...activity("chat-idle"), id, snapshot: snapshot(id, { chat: summary }) };
 }
 
-export function fixtureClient(search: URLSearchParams): RemoteClient {
+/** A store that is changed by hand. */
+function held<S>(first: S) {
+  let state = first;
+  const listeners = new Set<() => void>();
+  return {
+    getState: () => state,
+    subscribe: (tell: () => void) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
+    change: (next: Partial<S>) => {
+      state = { ...state, ...next };
+      for (const tell of listeners) tell();
+    },
+  };
+}
+
+/** The page as an app: `installed` opens it as one, and `offer` is how it can become one. */
+function fixtureHome(search: URLSearchParams): Home {
+  const installed = search.has("installed");
+  const offer = search.get("offer");
+  const store = held<HomeState>({
+    installed,
+    way: !installed && (offer === "prompt" || offer === "steps") ? offer : null,
+    settled: false,
+    device: search.has("computer") ? "computer" : offer === "prompt" ? "android" : "apple",
+  });
+  const settle = async () => store.change({ settled: true });
+  const stub = { ...store, install: settle, settle, wake: () => {}, stop: () => {} };
+  return stub as unknown as Home;
+}
+
+/**
+ * Notifications as `push` says: `off`, `on`, `blocked`, or `home` in an iPhone's browser. Without
+ * it the computer offers none. Turned on, the browser answers as `answer` says.
+ */
+function fixturePush(search: URLSearchParams): Push {
+  const how = search.get("push");
+  const store = held<PushState>({
+    offer: how === "home" ? how : how ? "here" : null,
+    blocked: how === "blocked",
+    on: how === "on",
+    prefs: EVERYTHING,
+    busy: false,
+    waiting: false,
+    error: "",
+    asking: false,
+  });
+  Object.assign(window, { pushFixture: store });
+  const stub = {
+    ...store,
+    turnOn: async () => {
+      store.change({ busy: true, error: "" });
+      await new Promise((done) => setTimeout(done, 80));
+      if (search.get("answer") === "never") return store.change({ waiting: true });
+      const no = search.get("answer") === "no";
+      store.change({ busy: false, on: !no, blocked: no });
+    },
+    turnOff: async () => store.change({ on: false }),
+    choose: async (patch: Partial<Prefs>) =>
+      store.change({ prefs: { ...store.getState().prefs, ...patch } }),
+    test: async () => true,
+    sent: async () => {
+      const { offer, on, blocked } = store.getState();
+      if (offer === "here" && !on && !blocked) store.change({ asking: true });
+    },
+    close: async () => store.change({ asking: false, error: "" }),
+    wake: () => {},
+    stop: () => {},
+  };
+  return stub as unknown as Push;
+}
+
+/** The whole page without a computer: its session, itself as an app, and its notifications. */
+export function fixturePage(search: URLSearchParams) {
+  return {
+    client: fixtureClient(search),
+    home: fixtureHome(search),
+    push: fixturePush(search),
+  };
+}
+
+function fixtureClient(search: URLSearchParams): RemoteClient {
   const appearance = search.get("appearance");
   const view = search.get("view");
   const open =
@@ -618,20 +711,31 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
       { hostId: "another", hostName: "MacBook Pro" } as State["hosts"][number],
     ],
     host: { id: "fixture", name: "Studio" },
-    overview: {
-      host_name: "Studio",
-      projects: [project("orbit", "orbit"), project("docs", "orbit-docs")],
-      chats: view === "empty" ? [] : CHATS,
-      agents: [
-        { id: "claude", name: "Claude Code", available: true },
-        { id: "codex", name: "Codex", available: true },
-        { id: "pi", name: "Pi", available: false },
-      ],
-      default_agent: "claude",
-    },
+    unreachable: view === "offline",
+    overview:
+      view === "offline"
+        ? null
+        : {
+            host_name: "Studio",
+            projects: [project("orbit", "orbit"), project("docs", "orbit-docs")],
+            chats: view === "empty" ? [] : CHATS,
+            agents: [
+              { id: "claude", name: "Claude Code", available: true },
+              { id: "codex", name: "Codex", available: true },
+              { id: "pi", name: "Pi", available: false },
+            ],
+            default_agent: "claude",
+          },
     opening: null,
     chat: open,
-    features: ["pickers", "attachments", "chat_images_v1", "chat_accounts_v1", "message_ids_v1"],
+    features: [
+      "pickers",
+      "attachments",
+      "chat_images_v1",
+      "chat_accounts_v1",
+      "message_ids_v1",
+      "speed_v1",
+    ],
     look:
       view === "unpaired"
         ? null
@@ -667,6 +771,9 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     settles: (request: string, answer: UiAnswer | null) =>
       hears(ev.questionResolved(request, answer)),
     away: (away: boolean) => change({ phase: { name: away ? "away" : "ready" } }),
+    /** The network goes from under the page, or comes back. */
+    gone: (unreachable: boolean) =>
+      change({ unreachable, phase: { name: unreachable ? "connecting" : "ready" } }),
   };
   Object.assign(window, { remoteFixture: computer });
   const stub = {
@@ -680,12 +787,16 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     stop: nothing,
     wake: nothing,
     use: nothing,
-    forget: refuse,
+    forget: async () => {
+      change({ phase: { name: "empty" }, host: null, hosts: [], overview: null, chat: null });
+      return true;
+    },
     discard: refuse,
     open: async (id: string) => show(left.get(id) ?? listed(id)),
     close: () => show(null),
     create: refuse,
-    send: refuse,
+    // With `sends` the computer takes every message.
+    send: search.has("sends") ? async () => ({}) : refuse,
     options: async () => ({
       models: [
         { value: "default", name: "Default" },
@@ -697,6 +808,16 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
         { value: "high", name: "High" },
       ],
       thinking_level: "normal",
+      speed: {
+        choices: [
+          { value: "standard", name: "Standard" },
+          { value: "fast", name: "Fast" },
+        ],
+        current: "standard",
+        note: "Fast may use more of your allowance.",
+        unavailable: null,
+        faster: ["fast"],
+      },
     }),
     accounts: async () => ({
       accounts: [
@@ -717,9 +838,11 @@ export function fixtureClient(search: URLSearchParams): RemoteClient {
     switchAccount: refuse,
     switchAgent: refuse,
     setModel: refuse,
+    setSpeed: refuse,
     setThinking: refuse,
     refresh: refuse,
-    follow: refuse,
+    follow: async (id: string) => show(left.get(id) ?? listed(id)),
+    newest: async (id: string) => listed(id).transcript,
     interrupt: refuse,
     permission: refuse,
     answer: async (_chat: string, request: string, answer: UiAnswer | null) => {

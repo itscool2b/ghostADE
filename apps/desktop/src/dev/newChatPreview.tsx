@@ -13,12 +13,14 @@ import type {
 } from "../bindings";
 import { NewChat } from "../components/chat/NewChat";
 import { NewChatDraft } from "../lib/chat/appStore";
-import { FakeTransport } from "../lib/chat/testing";
+import { shownWith } from "../lib/chat/newChatStart";
+import { FakeTransport, lists } from "../lib/chat/testing";
 import type { StagingTransport } from "../lib/composer";
 import type { TerminalTransport } from "../lib/terminal";
 import { worktreeRecoveryApi } from "../lib/worktreeRecovery";
 import { FIXTURE_FOLDER, type NewChatScenario, newChatFixture } from "./newChatWorktreeFixture";
 import { withPreviewContext } from "./previewContext";
+import { SPEED_MODEL, speedCase } from "./speedFixture";
 
 const mode = new URLSearchParams(location.search).get("agents");
 
@@ -183,6 +185,86 @@ export function NewChatPreview({
       new NewChatDraft(
         new FakeTransport({
           pickFolder: async () => FIXTURE_FOLDER,
+          newChatLists: async (id, _folder, choices, _wait, loose) => {
+            const option = speedCase();
+            const access = loose ? "legacy:auto_edit" : "legacy:full_auto";
+            const offered = lists(1, {
+              controls: {
+                access: {
+                  requested: access,
+                  effective: access,
+                  choices: [
+                    {
+                      value: "legacy:ask",
+                      name: "Ask for approval",
+                      description: null,
+                      legacy_autonomy: "ask",
+                    },
+                    {
+                      value: "legacy:auto_edit",
+                      name: "Allow edits",
+                      description: null,
+                      legacy_autonomy: "auto_edit",
+                    },
+                    {
+                      value: "legacy:full_auto",
+                      name: "Full access",
+                      description: null,
+                      legacy_autonomy: "full_auto",
+                    },
+                  ],
+                },
+                workflow: {
+                  effective: "execute",
+                  choices: [
+                    { value: "execute", name: "Execute", description: null, legacy_autonomy: null },
+                    { value: "plan", name: "Plan", description: null, legacy_autonomy: null },
+                  ],
+                },
+              },
+              options: [
+                {
+                  id: "model",
+                  name: "Model",
+                  category: "model",
+                  description: null,
+                  pending: null,
+                  kind: {
+                    type: "select",
+                    current: SPEED_MODEL,
+                    choices: [
+                      {
+                        value: SPEED_MODEL,
+                        name: id === "codex" ? "GPT-5.5 Codex" : "Opus 5.5",
+                        description: null,
+                        group: null,
+                      },
+                      { value: "small", name: "Small", description: null, group: null },
+                    ],
+                  },
+                },
+                {
+                  id: "effort",
+                  name: "Thinking",
+                  category: "effort",
+                  description: null,
+                  pending: null,
+                  kind: {
+                    type: "select",
+                    current: "medium",
+                    choices: ["low", "medium", "high"].map((value) => ({
+                      value,
+                      name: value,
+                      description: null,
+                      group: null,
+                    })),
+                  },
+                },
+                ...(option && choices.options?.model?.value !== "small" ? [option] : []),
+              ],
+            });
+            return { known: true, can_ask: false, lists: shownWith(offered, choices) };
+          },
           agentMaintenance: async (id) => ({
             auth_status: true,
             login_available: id === "codex",

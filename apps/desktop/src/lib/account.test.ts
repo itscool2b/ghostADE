@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AccountStatus } from "../bindings";
+import type { AccountStatus, RemotePlan } from "../bindings";
 
 const { invoke } = vi.hoisted(() => ({
   invoke: vi.fn(async (_command: string, _args?: object): Promise<unknown> => null),
@@ -10,9 +10,13 @@ import {
   accountApi,
   accountDay,
   billingLine,
+  FREE_FOR_NOW,
   freeForNow,
+  noRoom,
   parseStanding,
+  planLine,
   planName,
+  planShare,
 } from "./account";
 
 const free: AccountStatus = {
@@ -34,7 +38,6 @@ const free: AccountStatus = {
     available: true,
   },
   computers: [],
-  max_computers: 5,
   problem: null,
 };
 const plus: AccountStatus = {
@@ -75,6 +78,80 @@ describe("the account's lines", () => {
     expect(billingLine(late)).toBe(
       `A payment failed. Ghost Plus stays until ${accountDay(1_790_000_000)} while your card is tried again.`,
     );
+  });
+});
+
+describe("how much of a plan is taken", () => {
+  const counted: RemotePlan = {
+    required: false,
+    signed_in: true,
+    settled: true,
+    name: "free",
+    limit: 2,
+    computers: 1,
+    no_room: false,
+    paused: [],
+    pairing_paused: false,
+  };
+  /** Before the paywall a free account has room for as many as Ghost Plus. */
+  const before = { ...free, limit: 25, paywall_from: null };
+
+  it("is said in computers, once the relay counted them", () => {
+    expect(planLine(free, counted)).toBe("Free · 1 of 2 computers");
+    expect(planLine(plus, { ...counted, name: "plus", limit: 25, computers: 3 })).toBe(
+      "Ghost Plus · 3 of 25 computers",
+    );
+    expect(planLine({ ...free, limit: 1 }, { ...counted, limit: 1 })).toBe(
+      "Free · 1 of 1 computer",
+    );
+    expect(planShare(free, counted)).toBe(0.5);
+    expect(planShare(free, { ...counted, computers: 3 })).toBe(1);
+  });
+
+  it("is what the plan has room for until then, and with a relay that counts something else", () => {
+    for (const plan of [
+      null,
+      { ...counted, settled: false },
+      { ...counted, computers: null },
+      { ...counted, computers: null, no_room: true },
+    ]) {
+      expect(planLine(free, plan)).toBe("Free · 2 computers at once");
+      expect(planLine(plus, plan)).toBe("Ghost Plus · 25 computers at once");
+      expect(planShare(free, plan)).toBeNull();
+    }
+  });
+
+  it("names no limit while remote access is free for everyone", () => {
+    expect(planLine(before, null)).toBe("Free for now");
+    expect(planLine(before, { ...counted, limit: 25 })).toBe("Free for now · 1 computer");
+    expect(planLine(before, { ...counted, limit: 25, computers: 2 })).toBe(
+      "Free for now · 2 computers",
+    );
+    expect(planShare(before, { ...counted, limit: 25 })).toBeNull();
+    // Whoever pays already has a limit to see.
+    expect(planLine({ ...plus, paywall_from: null }, { ...counted, limit: 25 })).toBe(
+      "Ghost Plus · 1 of 25 computers",
+    );
+  });
+
+  it("refuses a computer in one sentence, and never for what is on it", () => {
+    const full = { ...counted, computers: 2, no_room: true, paused: ["device", "bot"] };
+    expect(noRoom(full)).toBe(
+      "Your plan has room for 2 computers. Sign out on one of them, or get Ghost Plus.",
+    );
+    expect(noRoom({ ...full, name: "plus", limit: 25, computers: 25 })).toBe(
+      "Your plan has room for 25 computers. Sign out on one of them.",
+    );
+    expect(noRoom({ ...full, computers: null })).toBe(
+      "Ghost could not check your plan just now. It asks again by itself.",
+    );
+    // This computer has one of the places: the last of them, or among more than there are now.
+    for (const computers of [1, 2, 3]) expect(noRoom({ ...counted, computers })).toBeNull();
+    // A relay from before computers were counted pauses single things. It refuses no computer.
+    expect(noRoom({ ...counted, computers: null, paused: ["device"] })).toBeNull();
+    expect(noRoom({ ...full, settled: false })).toBeNull();
+    expect(noRoom(null)).toBeNull();
+    expect(noRoom(undefined)).toBeNull();
   });
 });
 
@@ -126,6 +203,12 @@ describe("how the account stood when the site last answered", () => {
 });
 
 describe("whether remote access is free for now", () => {
+  it("says until when, for how many computers, and what never counts", () => {
+    expect(FREE_FOR_NOW).toBe(
+      "Remote access is free for now. From late January or early February 2027, more than 2 computers at once will need a paid plan. Phones and bots never count.",
+    );
+  });
+
   it("is, where the site has no accounts or no paywall date, or one still to come", () => {
     const now = 1_800_000_000_000;
     expect(freeForNow(null, now)).toBe(true);

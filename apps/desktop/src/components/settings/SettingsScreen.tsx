@@ -38,6 +38,7 @@ import type { AccountApi } from "../../lib/account";
 import type { BrowserStore } from "../../lib/browser";
 import type { AppStore } from "../../lib/chat/appStore";
 import type { Transport } from "../../lib/chat/transport";
+import type { ComputersStore } from "../../lib/computers";
 import type { CoordinatorApi } from "../../lib/coordinator";
 import type { DataCleanupApi } from "../../lib/dataCleanup";
 import { type DictationApi, dictationApi } from "../../lib/dictation";
@@ -173,6 +174,7 @@ export function SettingsScreen({
   onBack,
   onSetup,
   onTour,
+  onAutomations,
   onDiagnostics,
   setup = setupApi,
   general = generalApi,
@@ -181,6 +183,8 @@ export function SettingsScreen({
   speech = speechApi,
   remote = remoteApi,
   account,
+  computers,
+  onComputer,
   profiles = profileApi,
   reveal = revealDataDir,
   initialPage = "general",
@@ -205,6 +209,8 @@ export function SettingsScreen({
   readonly onSetup: () => void;
   /** Takes the tour: back to the chats, where the ghost flies it. */
   readonly onTour?: () => void;
+  /** Opens Automations over Settings: Remote access has only the ones with an address. */
+  readonly onAutomations?: () => void;
   readonly onDiagnostics: () => void;
   readonly setup?: SetupApi;
   readonly general?: GeneralApi;
@@ -215,6 +221,10 @@ export function SettingsScreen({
   readonly remote?: RemoteApi;
   /** The Ghost account, shown on Remote access; the app's own when not given. */
   readonly account?: AccountApi;
+  /** The person's other computers, on Remote access; the app's own when not given. */
+  readonly computers?: ComputersStore;
+  /** Goes back to the chats, with this computer open in the place of one. */
+  readonly onComputer?: (id: string) => void;
   /** The data folder's profiles, for Data & privacy's list; previews pass a synthetic one. */
   readonly profiles?: ProfileApi;
   readonly reveal?: () => Promise<void>;
@@ -476,6 +486,7 @@ export function SettingsScreen({
         ["Send message", "Enter"],
         ["New line", "Shift Enter"],
         ["Choose model and thinking", `${key} .`],
+        ["Change speed", `${key} Shift .`],
         ["Accept a plan", `${key} Enter`],
         ["Finish dictation", "Enter"],
         ["Cancel dictation", "Esc"],
@@ -747,6 +758,9 @@ export function SettingsScreen({
             <RemotePanel
               api={remote}
               account={account}
+              onAutomations={onAutomations}
+              computers={computers}
+              onComputer={onComputer}
               reveal={
                 found?.entry.page === "remote" ? { title: found.entry.title, id: found.id } : null
               }

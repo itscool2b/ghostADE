@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import type { ConfigChoice } from "../bindings";
 import { onAgentsChanged } from "./agentChanges";
 import type { RoleCatalog } from "./roles";
+import type { GeneralApi } from "./setup";
+import { type SpeedView, speedView } from "./speed";
 
 const NONE: readonly ConfigChoice[] = [];
 
@@ -62,4 +64,39 @@ export function useModelChoices(
     modelsKnown: models !== null,
     levelsKnown: levels !== null,
   };
+}
+
+/** Speed carries its own cost and availability. A previous model's choice is never offered. */
+export function useSpeedChoices(
+  { speeds }: GeneralApi,
+  agentId: string | null,
+  model: string | null,
+) {
+  const [answer, setAnswer] = useState<{
+    agentId: string;
+    model: string | null;
+    view: SpeedView | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!agentId) return;
+    let sequence = 0;
+    const refresh = () => {
+      const id = ++sequence;
+      const accept = (view: SpeedView | null) => {
+        if (id === sequence) setAnswer({ agentId, model, view });
+      };
+      void speeds(agentId, model).then(
+        (option) => accept(option ? speedView([option]) : null),
+        () => accept(null),
+      );
+    };
+    const stop = onAgentsChanged(refresh);
+    refresh();
+    return () => {
+      sequence++;
+      stop();
+    };
+  }, [speeds, agentId, model]);
+  if (!agentId) return null;
+  return answer?.agentId === agentId && answer.model === model ? answer.view : undefined;
 }

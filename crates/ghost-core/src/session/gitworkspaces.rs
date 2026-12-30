@@ -282,7 +282,7 @@ impl SessionManager {
     }
 
     /// Holds the chat's folder for a Git change, with the chat as it is once held.
-    async fn hold_git_chat(
+    pub(super) async fn hold_git_chat(
         &self,
         chat_id: &str,
     ) -> Result<(super::folder_locks::FolderGuard, ChatRecord), SessionError> {

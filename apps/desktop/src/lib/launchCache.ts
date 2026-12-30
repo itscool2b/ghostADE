@@ -20,6 +20,12 @@ export const NO_LAUNCH_LISTS: LaunchLists = { chats: null, workspace: null };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Set aside until later, in the shape the sidebar draws. */
+const isSnooze = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.set_at === "number" &&
+  (value.until === null || typeof value.until === "number");
+
 function isChat(value: unknown): value is ChatSummary {
   return (
     isRecord(value) &&
@@ -31,7 +37,8 @@ function isChat(value: unknown): value is ChatSummary {
     typeof value.folder_state === "string" &&
     typeof value.status === "string" &&
     typeof value.created_at === "number" &&
-    typeof value.updated_at === "number"
+    typeof value.updated_at === "number" &&
+    (value.snoozed == null || isSnooze(value.snoozed))
   );
 }
 

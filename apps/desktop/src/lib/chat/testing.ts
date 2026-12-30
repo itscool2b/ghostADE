@@ -30,6 +30,7 @@ import type {
   UiAnswer,
 } from "../../bindings";
 import type { AgentAccountsApi } from "../agentAccounts";
+import type { MoreAgentsApi } from "../moreAgents";
 import type { TerminalTransport } from "../terminal";
 import { type EventEntry, UNANNOUNCED_TOOL_TITLE } from "./transcript";
 import type { Transport } from "./transport";
@@ -643,6 +644,8 @@ export class FakeTransport implements Transport {
   /** Added agent accounts; absent unless a test gives some. */
   readonly side?: Transport["side"];
   accounts?: AgentAccountsApi;
+  /** Agents the person adds; absent unless a test gives some. */
+  moreAgents?: MoreAgentsApi;
   /** An agent's update in the terminal sheet; absent unless a test gives one. */
   updateTerminal?: TerminalTransport;
 
@@ -650,6 +653,7 @@ export class FakeTransport implements Transport {
     this.handlers = handlers;
     this.side = handlers.side;
     this.accounts = handlers.accounts;
+    this.moreAgents = handlers.moreAgents;
     this.updateTerminal = handlers.updateTerminal;
   }
 
@@ -855,6 +859,11 @@ export class FakeTransport implements Transport {
   resumeQueue(chatId: string): Promise<void> {
     this.#record("resumeQueue", [chatId]);
     return this.handlers.resumeQueue?.(chatId) ?? Promise.resolve();
+  }
+
+  goOnAfterLimit(chatId: string, on: boolean): Promise<void> {
+    this.#record("goOnAfterLimit", [chatId, on]);
+    return this.handlers.goOnAfterLimit?.(chatId, on) ?? Promise.resolve();
   }
 
   sendNow(chatId: string, promptId: string): Promise<QueuedPrompt[]> {

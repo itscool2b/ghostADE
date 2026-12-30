@@ -19,8 +19,8 @@ pub const ACCOUNT_REQUIRED: &str = "Remote access needs a Ghost account now. Sig
 
 /// Opens this desktop's host socket. `relay` is a `wss://` origin; `ws://` is accepted only for
 /// a relay on this machine, in tests and development. `entitlement` is what the website signed
-/// for this computer's account, when someone is signed in: a relay that counts connections
-/// reads it, and any other ignores a header it does not know.
+/// for this computer's account, when someone is signed in: a relay that counts computers reads
+/// it, and any other ignores a header it does not know.
 pub async fn connect(
     relay: &str,
     host_id: &str,

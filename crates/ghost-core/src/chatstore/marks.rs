@@ -4,17 +4,20 @@
 use ghost_protocol::workspace::{ChatMarks, IssueRef, Snooze};
 use rusqlite::{Connection, OptionalExtension};
 
+use super::import::untouched;
+
 /// One row through primary keys, so a list may ask for each of its chats.
 pub(crate) fn read(conn: &Connection, chat_id: &str) -> rusqlite::Result<ChatMarks> {
-    let mut statement = conn.prepare_cached(
-        "SELECT p.loose, s.about_chat_id, z.set_at, z.until, g.group_id, i.source, i.key, i.title, i.url \
-         FROM chats c JOIN projects p ON p.id = c.project_id \
+    let mut statement = conn.prepare_cached(concat!(
+        "SELECT p.loose, s.about_chat_id, z.set_at, z.until, g.group_id, i.source, i.key, i.title, i.url, i.pull, ",
+        untouched!(),
+        " FROM chats c JOIN projects p ON p.id = c.project_id \
          LEFT JOIN side_chats s ON s.chat_id = c.id \
          LEFT JOIN chat_snoozes z ON z.chat_id = c.id \
          LEFT JOIN chat_groups g ON g.chat_id = c.id \
          LEFT JOIN chat_issues i ON i.chat_id = c.id \
          WHERE c.id = ?1",
-    )?;
+    ))?;
     let marks = statement
         .query_row([chat_id], |row| {
             let set_at: Option<i64> = row.get(2)?;
@@ -31,9 +34,11 @@ pub(crate) fn read(conn: &Connection, chat_id: &str) -> rusqlite::Result<ChatMar
                         key: row.get(6)?,
                         title: row.get(7)?,
                         url: row.get(8)?,
+                        pull: row.get(9)?,
                     }),
                     None => None,
                 },
+                brought_in: row.get(10)?,
             })
         })
         .optional()?;
@@ -80,6 +85,12 @@ mod tests {
             [&chat],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO chat_imports (agent, session, chat_id, visit, brought_at, turns, agent_session_id) \
+             VALUES ('mock', 's', ?1, 'v', 5, 0, 'a')",
+            [&chat],
+        )
+        .unwrap();
         assert_eq!(
             read(conn, &chat).unwrap(),
             ChatMarks {
@@ -95,8 +106,13 @@ mod tests {
                     key: "o/r#1".into(),
                     title: "A title".into(),
                     url: "https://example.com".into(),
+                    pull: false,
                 }),
+                brought_in: true,
             }
         );
+        // Until somebody goes on with it.
+        db.turn(&chat, "said in Ghost", 1, 0);
+        assert!(!read(conn, &chat).unwrap().brought_in);
     }
 }

@@ -52,7 +52,8 @@ async fn plan(rig: &Rig, input: WorktreeChatInput) -> WorktreeChatPlan {
         .expect("preview")
     {
         WorktreeChatPreview::Worktree { plan } => *plan,
-        WorktreeChatPreview::NotGitRepository { message, .. } => panic!("direct: {message}"),
+        WorktreeChatPreview::NotGitRepository { message, .. }
+        | WorktreeChatPreview::InFolder { message, .. } => panic!("direct: {message}"),
     }
 }
 

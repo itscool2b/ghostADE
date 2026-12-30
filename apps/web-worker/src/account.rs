@@ -2,11 +2,14 @@
 //! 1 December 2026: "in order to do ANY relay, u have to make an account ... everyone gets 3 free
 //! relays. after that they gotta pay a monthly sub for more"; later the same day the free number
 //! became 2 and the whole thing was put off: "offer free tunnels but say by later jan early feb
-//! it wont be available will need to pay for more than 2 connections"). Until then accounts stay
-//! off in production and nothing here answers there.
+//! it wont be available will need to pay for more than 2 connections"). Accounts have been on in
+//! production since the next day, and until the date is given everybody has Ghost Plus's number.
 //!
-//! Ghost itself needs no account. An account exists for one thing: the relay counts connections
-//! per account (apps/relay/src/plan.ts), and this Worker is the only one who may say what an
+//! **A connection is a computer** that can be reached from outside. The phones, browsers, bots
+//! and automations of a computer never count.
+//!
+//! Ghost itself needs no account. An account exists for one thing: the relay counts the computers
+//! of an account (apps/relay/src/plan.ts), and this Worker is the only one who may say what an
 //! account's limit is.
 //!
 //! Who may do what, and how it is checked:
@@ -23,8 +26,10 @@
 //!   this Worker's Ed25519 key for one account and one computer, good for an hour. The relay has
 //!   only the public key. The limit comes from the subscription's state as Stripe last gave it
 //!   (`billing`), never from anything the app sends.
-//! - **Up to five computers an account**, each named by a hash of its relay id that the app
-//!   makes, so the id a phone pairs with is never sent here.
+//! - **The computers of an account are listed here**, each named by a hash of its relay id that
+//!   the app makes, so the id a phone pairs with is never sent here. The list says where the
+//!   account is signed in, and it ends at Ghost Plus's number; how many may be reached at once is
+//!   the relay's to say, so a free account signs in on as many.
 //! - **Deleting an account needs a fresh code**, ends its subscription and removes every row.
 //!
 //! Everything here is plain logic; the Worker (`web_account.rs`) keeps the records and talks to
@@ -34,12 +39,16 @@ use sha2::{Digest, Sha256};
 
 use crate::admin::{encode, hex, same};
 
-/// Connections an account may hold with no subscription.
+/// Computers that can be reached at once with no subscription.
 pub const FREE_LIMIT: u32 = 2;
-/// Connections with Ghost Plus.
+/// Computers that can be reached at once with Ghost Plus.
 pub const PLUS_LIMIT: u32 = 25;
-/// Computers one account may be signed in on.
-pub const MAX_COMPUTERS: usize = 5;
+/// Computers one account may be signed in on: as many as the largest plan serves. It does not
+/// follow the plan down, since the relay refuses the one computer too many in better words.
+pub const MAX_COMPUTERS: usize = PLUS_LIMIT as usize;
+/// How long a computer nothing was heard from stands in the way of a new one. The relay keeps
+/// its place as long (`PLACE_MS` in apps/relay/src/plan.ts).
+pub const COMPUTER_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// How long a code can be typed in.
 pub const CODE_SECONDS: i64 = 10 * 60;
 /// Wrong tries a set of codes takes before it is void.
@@ -152,17 +161,37 @@ pub fn typed_code(given: &str) -> Option<String> {
     (digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some(digits)
 }
 
-/// A code as it is kept: bound to the address it was sent to.
-pub fn code_hash(pepper: &[u8], email: &str, code: &str) -> String {
+/// What a mailed code is good for. Each kind is kept under words of its own, so one never passes
+/// for the other: whoever talks a person out of a code for a bot cannot sign in with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodeFor {
+    /// Signing in to the account in Ghost, and deleting it there.
+    Account,
+    /// Saying which computers a bot may ask (`statement`).
+    Bot,
+}
+
+/// A code as it is kept: bound to the address it was sent to, and to what it is for.
+pub fn code_hash(pepper: &[u8], purpose: CodeFor, email: &str, code: &str) -> String {
+    let label = match purpose {
+        CodeFor::Account => "ghost account code",
+        CodeFor::Bot => "ghost account code for a bot",
+    };
     hex(&hmac(
         pepper,
-        format!("ghost account code\n{email}\n{code}").as_bytes(),
+        format!("{label}\n{email}\n{code}").as_bytes(),
     ))
 }
 
 /// Whether `typed` is one of the kept codes, in a time that says nothing about which or where.
-pub fn code_matches(kept: &[String], pepper: &[u8], email: &str, typed: &str) -> bool {
-    let hash = code_hash(pepper, email, typed);
+pub fn code_matches(
+    kept: &[String],
+    pepper: &[u8],
+    purpose: CodeFor,
+    email: &str,
+    typed: &str,
+) -> bool {
+    let hash = code_hash(pepper, purpose, email, typed);
     kept.iter().fold(false, |found, one| {
         found | same(one.as_bytes(), hash.as_bytes())
     })
@@ -233,10 +262,11 @@ pub struct Billing {
     pub past_due_since: Option<i64>,
 }
 
-/// How many connections a free account holds now. Until the paywall (`paywall_from`, seconds;
-/// none until the owner gives the date) it is Ghost Plus's number: remote access needs an account
-/// but is free (owner, 2 December 2026: "offer free tunnels but say by later jan early feb it wont
-/// be available will need to pay for more than 2 connections"). From then it is [`FREE_LIMIT`].
+/// How many computers of a free account can be reached at once now. Until the paywall
+/// (`paywall_from`, seconds; none until the owner gives the date) it is Ghost Plus's number:
+/// remote access needs an account but is free (owner, 2 December 2026: "offer free tunnels but say
+/// by later jan early feb it wont be available will need to pay for more than 2 connections").
+/// From then it is [`FREE_LIMIT`].
 pub fn free_limit(now: i64, paywall_from: Option<i64>) -> u32 {
     match paywall_from {
         Some(from) if now >= from => FREE_LIMIT,
@@ -261,6 +291,16 @@ pub fn plan(billing: &Billing, now: i64, paywall_from: Option<i64>) -> (&'static
         }
         _ => ("free", free_limit(now, paywall_from)),
     }
+}
+
+/// Whether one more computer may sign in, when the listed ones were last heard from at `seen`
+/// (seconds). One that is listed already is never asked: it stays signed in whatever the number.
+pub fn room_for_computer(seen: &[i64], now: i64) -> bool {
+    let known = seen
+        .iter()
+        .filter(|at| now - **at < COMPUTER_SECONDS)
+        .count();
+    known < MAX_COMPUTERS
 }
 
 /// What the account row keeps of the plan last signed, so the version rises when the next one
@@ -314,7 +354,37 @@ pub fn entitlement_input(claims: &Claims) -> String {
     format!("v1.{}", encode(claims.to_string().as_bytes()))
 }
 
-/// The entitlement: what was signed, and its signature.
+// --------------------------------------------------------------------------------- statements
+
+/// How long a statement is good for: the person is on the page it was made for.
+pub const STATEMENT_SECONDS: i64 = 10 * 60;
+
+/// The request a statement is made for, as the relay names it: a SHA-256 in base64url.
+pub fn request_tag(given: &str) -> Option<&str> {
+    (given.len() == 43
+        && given
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+    .then_some(given)
+}
+
+/// What a statement says, to be signed: that whoever sits before the request `request` can read
+/// the mail of `account`. The relay checks it (`verifyStatement` in apps/relay/src/plan.ts), and
+/// neither this nor an entitlement passes for the other: they begin and are used differently.
+pub fn statement(env: &str, key_id: &str, account: &str, request: &str, now: i64) -> String {
+    let claims = serde_json::json!({
+        "env": env,
+        "kid": key_id,
+        "aid": account,
+        "use": "bot",
+        "for": request,
+        "iat": now,
+        "exp": now + STATEMENT_SECONDS,
+    });
+    format!("w1.{}", encode(claims.to_string().as_bytes()))
+}
+
+/// The entitlement, or the statement: what was signed, and its signature.
 pub fn entitlement(input: &str, signature: &[u8]) -> String {
     format!("{input}.{}", encode(signature))
 }
@@ -397,20 +467,31 @@ mod tests {
     #[test]
     fn a_code_is_kept_bound_to_its_address() {
         let kept = vec![
-            code_hash(PEPPER, "a@example.com", "111111"),
-            code_hash(PEPPER, "a@example.com", "222222"),
+            code_hash(PEPPER, CodeFor::Account, "a@example.com", "111111"),
+            code_hash(PEPPER, CodeFor::Account, "a@example.com", "222222"),
         ];
-        assert!(code_matches(&kept, PEPPER, "a@example.com", "222222"));
-        assert!(!code_matches(&kept, PEPPER, "a@example.com", "333333"));
+        let matches = |kept: &[String], pepper: &[u8], email: &str, typed: &str| {
+            code_matches(kept, pepper, CodeFor::Account, email, typed)
+        };
+        assert!(matches(&kept, PEPPER, "a@example.com", "222222"));
+        assert!(!matches(&kept, PEPPER, "a@example.com", "333333"));
         // The same code sent to another address, or kept under another pepper, is not this one.
-        assert!(!code_matches(&kept, PEPPER, "b@example.com", "111111"));
-        assert!(!code_matches(
+        assert!(!matches(&kept, PEPPER, "b@example.com", "111111"));
+        assert!(!matches(
             &kept,
             b"another pepper",
             "a@example.com",
             "111111"
         ));
-        assert!(!code_matches(&[], PEPPER, "a@example.com", "111111"));
+        assert!(!matches(&[], PEPPER, "a@example.com", "111111"));
+        // Nor is a code for one thing good for another.
+        assert!(!code_matches(
+            &kept,
+            PEPPER,
+            CodeFor::Bot,
+            "a@example.com",
+            "111111"
+        ));
         // Neither the address nor the code can be read from what is kept.
         assert!(!kept[0].contains("111111") && !kept[0].contains("example"));
         assert_ne!(
@@ -461,6 +542,19 @@ mod tests {
         assert_eq!(computer_name(Some("")), "Computer");
         assert_eq!(computer_name(None), "Computer");
         assert_eq!(computer_name(Some(&"n".repeat(200))).len(), 64);
+    }
+
+    #[test]
+    fn an_account_signs_in_on_as_many_computers_as_the_largest_plan_serves() {
+        let now = 1_800_000_000;
+        let mut seen = vec![now; MAX_COMPUTERS - 1];
+        assert!(room_for_computer(&seen, now));
+        seen.push(now - COMPUTER_SECONDS + 1);
+        assert_eq!(seen.len(), PLUS_LIMIT as usize);
+        assert!(!room_for_computer(&seen, now));
+        // The last of them was not heard from for as long as the relay keeps a place.
+        assert!(room_for_computer(&seen, now + 1));
+        assert!(room_for_computer(&[], now));
     }
 
     #[test]
@@ -560,6 +654,49 @@ mod tests {
         let parts: Vec<&str> = whole.split('.').collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(crate::admin::decode(parts[2]).unwrap(), vec![1u8; 64]);
+    }
+
+    #[test]
+    fn a_statement_is_for_one_request_and_never_an_entitlement() {
+        let request = "R".repeat(43);
+        let input = statement(
+            "preview",
+            "k1",
+            "account-0000000000000001",
+            &request,
+            1_800_000_000,
+        );
+        // It begins with a word of its own, which is signed with the rest.
+        let claims = input.strip_prefix("w1.").unwrap();
+        let claims: serde_json::Value =
+            serde_json::from_slice(&crate::admin::decode(claims).unwrap()).unwrap();
+        assert_eq!(
+            claims,
+            serde_json::json!({
+                "env": "preview",
+                "kid": "k1",
+                "aid": "account-0000000000000001",
+                "use": "bot",
+                "for": request,
+                "iat": 1_800_000_000i64,
+                "exp": 1_800_000_600i64,
+            })
+        );
+        for taken in [
+            request.as_str(),
+            "-_09azAZ-_09azAZ-_09azAZ-_09azAZ-_09azAZ-_0",
+        ] {
+            assert_eq!(request_tag(taken), Some(taken));
+        }
+        for refused in [
+            String::new(),
+            "R".repeat(42),
+            "R".repeat(44),
+            format!("{}=", "R".repeat(42)),
+            format!("{} ", "R".repeat(42)),
+        ] {
+            assert_eq!(request_tag(&refused), None, "{refused:?}");
+        }
     }
 
     #[test]

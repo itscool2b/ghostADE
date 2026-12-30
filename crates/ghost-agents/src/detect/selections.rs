@@ -12,6 +12,9 @@ impl Detector {
         let spec = self
             .connection_for(id)
             .ok_or("The agent is not in the catalog.")?;
+        if matches!(spec.recipe, Recipe::Added) {
+            return Err(added::NO_CHOICE.into());
+        }
         // The list runs every candidate's version command: never while the agent's updater
         // replaces one. The gate is not held while waiting, so other agents' updates go on.
         let provider = crate::installation::provider_namespace(id);
@@ -40,6 +43,9 @@ impl Detector {
             .ok_or("The agent is not in the catalog.")?;
         if matches!(spec.recipe, Recipe::Builtin) {
             return Err("The built-in agent has no executable choice.".into());
+        }
+        if matches!(spec.recipe, Recipe::Added) {
+            return Err(added::NO_CHOICE.into());
         }
         let path = live
             .preferences
@@ -130,7 +136,7 @@ async fn inventory(live: &Arc<Live>, spec: &AgentSpec) -> Result<AgentInstallati
         Recipe::Binary { program, .. } | Recipe::QualifiedBinary { program, .. } => {
             find_program(program, &env.vars)
         }
-        Recipe::Builtin => None,
+        Recipe::Builtin | Recipe::Added => None,
     };
     let selected = preferred.as_ref().or(default.as_ref());
     if let Some(preferred) = &preferred
@@ -218,7 +224,7 @@ fn invalidate_installations(live: &Live, state: &mut LiveState) {
     }
     state.generation += 1;
     let floor = state.generation;
-    for spec in &live.specs {
+    for spec in live.specs() {
         state.minimum_generation.insert(
             crate::installation::provider_namespace(spec.id).into(),
             floor,
@@ -252,9 +258,11 @@ async fn refresh_metadata(live: &Arc<Live>) {
     live.env.refresh();
     let env = live.env.get().await;
     let selected = lock(&live.state).selections.clone();
-    let specs = live.specs.clone();
+    let specs = live.specs();
+    let added = live.added.get().cloned();
     let observed = tokio::task::spawn_blocking(move || {
-        crate::candidates::fingerprint(&specs, &env.vars, &selected)
+        let programs = added.map_or_else(Vec::new, |added| added.programs(&env.vars));
+        crate::candidates::fingerprint(&specs, &programs, &env.vars, &selected)
     })
     .await
     .ok();
@@ -307,7 +315,8 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let spec = crate::get("claude").unwrap().clone();
         let live = Arc::new(Live {
-            specs: vec![spec.clone()],
+            specs: std::sync::RwLock::new(vec![crate::get("claude").unwrap()]),
+            added: std::sync::OnceLock::new(),
             env: EnvResolver::fixed(ResolvedEnv {
                 // Empty PATH ensures no vendor process can be launched by this test.
                 vars: EnvMap::new(),
@@ -388,7 +397,8 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         let spec = crate::get("cursor").unwrap().clone();
         let live = Arc::new(Live {
-            specs: vec![spec.clone()],
+            specs: std::sync::RwLock::new(vec![crate::get("cursor").unwrap()]),
+            added: std::sync::OnceLock::new(),
             env: EnvResolver::fixed(ResolvedEnv {
                 // Empty PATH ensures no vendor process can be launched by this test.
                 vars: EnvMap::new(),
@@ -476,7 +486,9 @@ mod tests {
             Handle::current(),
         );
         let live = Arc::new(Live {
-            specs: Vec::new(), // Never probe executables on the owner's machine.
+            // Never probe executables on the owner's machine.
+            specs: std::sync::RwLock::new(Vec::new()),
+            added: std::sync::OnceLock::new(),
             env: Arc::clone(&env),
             registry: LeftoverRegistry::disabled(),
             adapters_dir: scratch.path().join("adapters"),

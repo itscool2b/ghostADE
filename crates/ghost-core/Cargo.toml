@@ -12,6 +12,8 @@ publish.workspace = true
 [dependencies]
 ghost-agents.workspace = true
 ghost-config.workspace = true
+# Where the data folder is: one rule with the programs that look for the running app.
+ghost-door.workspace = true
 ghost-drivers.workspace = true
 ghost-process.workspace = true
 ghost-protocol.workspace = true
@@ -32,6 +34,8 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 quick-xml = "0.42.0"
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
+# Codex packs its older sessions with Zstandard (docs/chat-import.md). Only reading is used.
+zstd = { version = "0.14.6", default-features = false }
 regex.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
@@ -55,9 +59,21 @@ tempfile.workspace = true
 cap-std = "4.0.3"
 cap-fs-ext = "4.0.3"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# Detect the object store's filesystem before selecting Git's durable batch flush strategy.
+[target.'cfg(unix)'.dependencies]
+# The computer's own clock and zone, which decide when a schedule is due (time.rs); on macOS also the
+# object store's filesystem, before selecting Git's durable batch flush strategy.
+nix = { version = "0.31.3", features = ["fs"] }
 libc = "0.2"
+# The room Finder calls available, which statvfs does not know (disk/room.rs). Already in the tree
+# through Tauri.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFBase",
+    "CFError",
+    "CFNumber",
+    "CFString",
+    "CFURL",
+] }
 
 [target.'cfg(windows)'.dependencies]
 # The ACL calls that make `profiles\` private to the user (fsutil::restrict_to_owner). Raw bindings,
@@ -70,6 +86,7 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
+    "Win32_System_Time",
 ] }
 
 [dev-dependencies]
@@ -77,6 +94,8 @@ windows-sys = { version = "0.61.2", features = [
 # through feature unification it makes every `--workspace` test and clippy run (CI's included)
 # compile, lint and run ghost-drivers' replay harness and its tests.
 ghost-drivers = { workspace = true, features = ["testing", "replay"] }
+# A client that asks only this computer's own ports, for the tests of the agents a person adds.
+ghost-fetch = { workspace = true, features = ["testing"] }
 ghost-process = { workspace = true, features = ["testing"] }
 # SQLite's own count of the work a statement does, so a bound on it holds on every machine.
 rusqlite = { workspace = true, features = ["trace"] }

@@ -189,29 +189,52 @@ fn on_white(picture: &image::DynamicImage) -> image::RgbImage {
     })
 }
 
-/// The hour on the computer's own clock, 0 to 23, for work bots leave for tonight.
+/// The day and the minute on the computer's own clock, for what a bot may start in a day and for
+/// work bots leave for tonight.
 #[allow(unsafe_code)] // Read-only clock queries; the contract is stated at each call.
-fn local_hour() -> Option<u8> {
+fn local_day() -> Option<ghost_remote::LocalDay> {
     #[cfg(windows)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: GetLocalTime only writes the SYSTEMTIME it is given.
         let mut now: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
         unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut now) };
-        u8::try_from(now.wHour).ok().filter(|hour| *hour < 24)
-    }
+        [now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute].map(u32::from)
+    };
     #[cfg(unix)]
-    {
+    let [year, month, day, hour, minute] = {
         // SAFETY: localtime_r is the reentrant form: it writes only the tm it is given.
         let now = unsafe { libc::time(std::ptr::null_mut()) };
         let mut parts: libc::tm = unsafe { std::mem::zeroed() };
         let read = unsafe { libc::localtime_r(&now, &mut parts) };
-        (!read.is_null())
-            .then(|| u8::try_from(parts.tm_hour).ok())
-            .flatten()
-            .filter(|hour| *hour < 24)
-    }
+        if read.is_null() {
+            return None;
+        }
+        // The calendar counts years from 1900 and months from none.
+        [
+            parts.tm_year.saturating_add(1900),
+            parts.tm_mon.saturating_add(1),
+            parts.tm_mday,
+            parts.tm_hour,
+            parts.tm_min,
+        ]
+        .map(|part| u32::try_from(part).unwrap_or(u32::MAX))
+    };
     #[cfg(not(any(windows, unix)))]
-    None
+    let [year, month, day, hour, minute] = [u32::MAX; 5];
+    let real = year <= 9999
+        && (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && hour < 24
+        && minute < 60;
+    real.then(|| ghost_remote::LocalDay {
+        date: year * 10_000 + month * 100 + day,
+        minute: u16::try_from(hour * 60 + minute).unwrap_or_default(),
+    })
+}
+
+/// The hour on the computer's own clock, 0 to 23.
+fn local_hour() -> Option<u8> {
+    local_day().and_then(|day| u8::try_from(day.minute / 60).ok())
 }
 
 /// `bytes` (a PNG or a JPEG) as a JPEG no larger than [`PICTURE_SIDE`] on its longer side.
@@ -281,38 +304,24 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         host_name,
         profile: open_profile(&state),
         backend: Arc::new(AppBackend {
-            app: app.clone(),
+            home: Home::Window(app.clone()),
             profile: String::new(),
+            links: false,
         }),
         changed: Arc::new(move || {
             if let Some(service) = notify.try_state::<Service>() {
                 crate::native_shell::keep_reachable(&notify, service.wants_awake());
+                crate::remote_card::forget_ended(&notify, &service);
                 let _ = notify.emit(REMOTE_CHANGED, service.status());
             }
         }),
-        // A chat a bot acted on finished or asks: its link's address is told, off this thread.
-        deliver: {
-            let app = app.clone();
-            let runtime = runtime.clone();
-            Arc::new(move |delivery| {
-                let app = app.clone();
-                runtime.spawn(async move {
-                    let bot = delivery.bot_id.clone();
-                    let told = crate::remote_callback::send(delivery).await;
-                    if !told.ok {
-                        // Why, never where: the address and the key stay out of the log.
-                        tracing::warn!(detail = %told.detail, "a bot's call-back was not delivered");
-                    }
-                    if let Some(service) = app.try_state::<Service>() {
-                        service.note_told(&bot, told.ok, told.detail);
-                    }
-                });
-            })
-        },
+        // The service records success and retries failed deliveries from the workspace's inbox.
+        deliver: Arc::new(|delivery| Box::pin(crate::remote_callback::deliver(delivery))),
     };
     match Service::start(config, runtime) {
         Ok(service) => {
             crate::native_shell::keep_reachable(app, service.wants_awake());
+            crate::remote_card::forget_ended(app, &service);
             app.manage(service);
             // A link that expires unused changes nothing else, so the hold is looked at again
             // now and then.
@@ -735,9 +744,10 @@ pub async fn remote_test_bot_callback(
     Ok(service.status())
 }
 
-/// Sends Ghost for iPhone `id` a test notification now, through the relay and Apple, as its row's
-/// "Send test notification" does: at most one every ten seconds, and only through a relay that
-/// sends notifications. The status says when Apple last took one for it.
+/// Sends the device `id` (Ghost for iPhone, or a browser) a test notification now, through the
+/// relay and its push service, as its row's "Send test notification" does: at most one every ten
+/// seconds, and only through a relay that sends notifications to it. The status says when its push
+/// service last took one for it.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn remote_test_notification(
@@ -753,12 +763,42 @@ pub fn remote_test_notification(
 /// command does, and takes it only while `profile` is the open profile, both read under one lock:
 /// a session accepted for one profile is never served another's chats, wherever a switch lands.
 /// The service binds a profile before every call; unbound (`profile` empty), nothing is served.
-struct AppBackend {
-    app: tauri::AppHandle,
+pub(crate) struct AppBackend {
+    home: Home,
     profile: String,
+    /// It serves what the person did not ask for themselves: a bot link, an automation, a review.
+    /// An agent they added starts for those only where they allowed it.
+    links: bool,
 }
 
-fn failed(error: AppError) -> BackendError {
+/// Where the app's state is: behind its window. A test has the state alone.
+#[derive(Clone)]
+enum Home {
+    Window(tauri::AppHandle),
+    #[cfg(test)]
+    Alone(Arc<AppState>),
+}
+
+impl Home {
+    fn state(&self) -> &AppState {
+        match self {
+            Home::Window(app) => app.state::<AppState>().inner(),
+            #[cfg(test)]
+            Home::Alone(state) => state,
+        }
+    }
+
+    /// The window itself, for what only it can show.
+    fn window(&self) -> Result<&tauri::AppHandle, BackendError> {
+        match self {
+            Home::Window(app) => Ok(app),
+            #[cfg(test)]
+            Home::Alone(_) => Err(BackendError::new("unavailable", "There is no window here.")),
+        }
+    }
+}
+
+pub(crate) fn failed(error: AppError) -> BackendError {
     // The same codes the window gets, in the same words.
     let code = match error.code {
         AppErrorCode::ChatNotFound => "not_found",
@@ -817,8 +857,17 @@ impl StatusSink for StatusAdapter {
 }
 
 impl AppBackend {
-    fn state(&self) -> State<'_, AppState> {
-        self.app.state::<AppState>()
+    /// The app's chats without its window; for tests.
+    #[cfg(test)]
+    pub(crate) fn alone(state: Arc<AppState>) -> Self {
+        Self {
+            home: Home::Alone(state),
+            profile: String::new(),
+        }
+    }
+
+    fn state(&self) -> &AppState {
+        self.home.state()
     }
 
     /// The bound profile's session manager, under a command lease.
@@ -828,17 +877,23 @@ impl AppBackend {
         self.state().sessions_of(&self.profile)
     }
 
-    /// The agent a new chat starts with: the one asked for, else the project's when the chat
-    /// starts in a folder of one, else the one Settings names, else the first that is ready.
+    /// The agent a new chat starts with: the one asked for, else the project's, else the one
+    /// Settings names, else the first that is ready.
+    ///
+    /// The project's and Settings' are the person's own choice, whoever starts the chat. One they
+    /// removed since counts no more, and one they added is never picked by itself.
     async fn agent_for(
         &self,
         folder_id: Option<&str>,
         asked: Option<&str>,
     ) -> Result<String, AppError> {
+        let sessions = self.sessions()?;
         if let Some(agent) = asked {
+            if self.links {
+                sessions.refuse_unattended(agent)?;
+            }
             return Ok(agent.to_owned());
         }
-        let sessions = self.sessions()?;
         if let Some(folder_id) = folder_id {
             let snapshot = sessions
                 .workspace_snapshot(WorkspaceFilter {
@@ -851,17 +906,23 @@ impl AppBackend {
                 .iter()
                 .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
                 .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
-            if let Some(agent) = &project.default_agent {
+            if let Some(agent) = project
+                .default_agent
+                .as_ref()
+                .filter(|agent| sessions.has_agent(agent))
+            {
                 return Ok(agent.clone());
             }
         }
-        if let Some(agent) = default_agent(&self.state()) {
+        if let Some(agent) = default_agent(&self.state()).filter(|agent| sessions.has_agent(agent))
+        {
             return Ok(agent);
         }
         sessions
             .agents(false)
             .await
             .into_iter()
+            .filter(|agent| agent.added.is_none())
             .find(|agent| matches!(agent.availability, Availability::Ready { .. }))
             .map(|agent| agent.id)
             .ok_or_else(|| {
@@ -991,12 +1052,47 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
         model,
         thinking,
         thinking_level,
+        speed: lists.options.iter().find(|option| {
+            option.category == ConfigCategory::Speed
+                && !matches!(option.id.as_str(), "aura.access" | "aura.workflow")
+                && !matches!(&option.kind, ConfigKind::Select { choices, .. } if choices.len() < 2)
+        }).cloned().map(Box::new),
         access,
         access_mode: Some(access_word(lists.autonomy.requested).into()),
     }
 }
 
 impl Backend for AppBackend {
+    fn set_speed<'a>(
+        &'a self,
+        chat_id: &'a str,
+        speed: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            let lists = sessions
+                .lists(chat_id)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            let option = chat_options(&lists).speed.ok_or_else(|| {
+                BackendError::new("unavailable", "This model offers no speed choice.")
+            })?;
+            let value = option
+                .speed_named(speed)
+                .ok_or_else(|| BackendError::new("invalid", "Choose a speed this model offers."))?;
+            if let Some(reason) = &option.unavailable
+                && option.faster_speed(&value).is_some()
+            {
+                return Err(BackendError::new("unavailable", reason.clone()));
+            }
+            sessions
+                .set_option(chat_id, &option.id, value)
+                .await
+                .map_err(|error| failed(error.into()))?;
+            Ok(())
+        })
+    }
+
     fn chat_accounts<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1047,13 +1143,22 @@ impl Backend for AppBackend {
     }
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         Arc::new(Self {
-            app: self.app.clone(),
+            home: self.home.clone(),
             profile: profile.to_owned(),
+            links: self.links,
         })
     }
 
+    fn for_links(&self) -> Option<Arc<dyn Backend>> {
+        Some(Arc::new(Self {
+            app: self.app.clone(),
+            profile: self.profile.clone(),
+            links: true,
+        }))
+    }
+
     fn look(&self) -> Option<ghost_remote::Look> {
-        look(&self.state())
+        look(self.state())
     }
 
     /// A full-control link's actions, each the call the window itself makes, under the same
@@ -1206,6 +1311,11 @@ impl Backend for AppBackend {
                     Ok(Outcome::Done(format!("Access is now {access}.")))
                 }
                 Action::SwitchAgent { chat_id, agent_id } => {
+                    if self.links {
+                        sessions
+                            .refuse_unattended(&agent_id)
+                            .map_err(|error| failed(error.into()))?;
+                    }
                     let result = sessions
                         .switch_idle_agent(&chat_id, agent_id)
                         .await
@@ -1391,6 +1501,9 @@ impl Backend for AppBackend {
                 .agents(false)
                 .await
                 .into_iter()
+                .filter(|agent| {
+                    !self.links || agent.added.as_ref().is_none_or(|added| added.unattended)
+                })
                 .map(|agent| RemoteAgent {
                     available: matches!(agent.availability, Availability::Ready { .. }),
                     id: agent.id,
@@ -1481,6 +1594,36 @@ impl Backend for AppBackend {
         })
     }
 
+    fn send_from<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        sender: &'a ghost_protocol::PromptSender,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::send(&sessions, chat_id, text, attachments, sender)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn stop_sent_by<'a>(
+        &'a self,
+        senders: Vec<String>,
+        chats: Option<Vec<String>>,
+        count_only: bool,
+    ) -> BoxFuture<'a, Result<Vec<String>, BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .stop_sent_by(senders, chats.as_deref(), count_only)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
     fn send_unattended<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1495,6 +1638,57 @@ impl Backend for AppBackend {
                 .await
                 .map_err(|error| failed(error.into()))
         })
+    }
+
+    fn ask_person<'a>(
+        &'a self,
+        chat_id: &'a str,
+        card: ghost_remote::PersonCard,
+    ) -> BoxFuture<'a, Result<ghost_remote::Asked, BackendError>> {
+        Box::pin(async move {
+            // The lease ends when the request shows: it may wait for days, and another workspace
+            // opens meanwhile.
+            let sessions = self.sessions().map_err(failed)?;
+            crate::remote_bots::ask(&sessions, chat_id, card)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn take_back<'a>(
+        &'a self,
+        chat_id: &'a str,
+        request_id: &'a str,
+    ) -> BoxFuture<'a, Result<(), BackendError>> {
+        Box::pin(async move {
+            let sessions = self.sessions().map_err(failed)?;
+            sessions
+                .take_back_ask(chat_id, request_id)
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn only_bots_ask(&self, chat_id: &str) -> bool {
+        self.state()
+            .chats_of(&self.profile)
+            .is_ok_and(|chats| chats.manager.only_bots_ask(chat_id))
+    }
+
+    fn note_in_chat(&self, chat_id: &str, line: String) {
+        if let Ok(chats) = self.state().chats_of(&self.profile) {
+            chats.manager.note_in_chat(chat_id, line);
+        }
+    }
+
+    fn postbox(&self) -> Result<Option<Arc<dyn ghost_remote::Postbox>>, BackendError> {
+        let sessions = self.sessions().map_err(failed)?;
+        Ok(Some(crate::remote_bots::postbox(&sessions)))
+    }
+
+    fn books(&self) -> Option<Arc<dyn ghost_remote::Books>> {
+        let chats = self.state().chats_of(&self.profile).ok()?;
+        Some(crate::remote_bots::books(&chats.manager))
     }
 
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
@@ -1616,7 +1810,8 @@ impl Backend for AppBackend {
                         base: Some(made.worktree.base_commit),
                     })
                 }
-                WorktreeChatPreview::NotGitRepository { .. } => Ok(ghost_remote::TaskChat {
+                WorktreeChatPreview::NotGitRepository { .. }
+                | WorktreeChatPreview::InFolder { .. } => Ok(ghost_remote::TaskChat {
                     chat: sessions
                         .chat_project_create(ProjectChatCreate {
                             agent_id,
@@ -1633,10 +1828,12 @@ impl Backend for AppBackend {
         })
     }
 
-    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
-    /// reported. A part that cannot be read is left out, never guessed.
     fn local_hour(&self) -> Option<u8> {
         local_hour()
+    }
+
+    fn local_day(&self) -> Option<ghost_remote::LocalDay> {
+        local_day()
     }
 
     /// The pull request open from the chat's branch, read with GitHub CLI as the person is
@@ -1668,11 +1865,10 @@ impl Backend for AppBackend {
         use base64::Engine as _;
         Box::pin(async move {
             drop(self.sessions().map_err(failed)?);
+            let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
-                }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || shrink(&taken))
@@ -1693,6 +1889,8 @@ impl Backend for AppBackend {
         })
     }
 
+    /// A chat's branch and what is not committed in its folder, and its agent's usage as last
+    /// reported. A part that cannot be read is left out, never guessed.
     fn facts<'a>(
         &'a self,
         chat_id: &'a str,
@@ -1771,11 +1969,10 @@ impl Backend for AppBackend {
         use base64::Engine as _;
         Box::pin(async move {
             drop(self.sessions().map_err(failed)?);
+            let window = self.home.window()?;
             let taken = match of {
-                ghost_remote::PictureOf::Browser => {
-                    crate::browser::picture(&self.app, chat_id).await
-                }
-                ghost_remote::PictureOf::Device => crate::mobile::picture(&self.app, chat_id).await,
+                ghost_remote::PictureOf::Browser => crate::browser::picture(window, chat_id).await,
+                ghost_remote::PictureOf::Device => crate::mobile::picture(window, chat_id).await,
             }
             .map_err(|message| BackendError::new("unavailable", message))?;
             let jpeg = tokio::task::spawn_blocking(move || {
@@ -1858,8 +2055,7 @@ impl Backend for AppBackend {
                     ghost_protocol::composer::ComposerInput {
                         text,
                         attachments,
-                        annotations: Vec::new(),
-                        mentions: Vec::new(),
+                        ..Default::default()
                     },
                 )
                 .await
@@ -2056,11 +2252,38 @@ mod tests {
         assert_eq!(super::known_pull_request("never-read"), None);
     }
 
-    /// The clock's hour is one of the day's.
+    /// The computer's own day and hour: the universal ones, as far ahead or behind as a time zone
+    /// is.
     #[test]
-    fn the_computers_hour_is_read() {
+    fn the_computers_day_and_hour_are_read() {
         let hour = super::local_hour().expect("an hour");
         assert!(hour < 24);
+        let day = super::local_day().expect("a day");
+        assert!(day.minute < 24 * 60);
+        let (year, month, of_month) = (day.date / 10_000, day.date / 100 % 100, day.date % 100);
+        let leap = |year: u32| {
+            year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
+        };
+        let days = (1970..year)
+            .map(|year| if leap(year) { 366 } else { 365 })
+            .chain((1..month).map(|month| match month {
+                2 if leap(year) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            }))
+            .sum::<i64>()
+            + i64::from(of_month)
+            - 1;
+        let here = days * 24 * 60 + i64::from(day.minute);
+        let since = std::time::SystemTime::UNIX_EPOCH
+            .elapsed()
+            .expect("after 1970");
+        let ahead = here - i64::try_from(since.as_secs() / 60).expect("minutes");
+        // No place is further from universal time than this, and all are quarters of an hour from
+        // it, but for a minute that passed between the two looks.
+        assert!((-12 * 60 - 1..=14 * 60).contains(&ahead), "{ahead} minutes");
+        assert!((ahead + 1).rem_euclid(15) <= 1, "{ahead} minutes");
     }
 
     /// A bot is shown a JPEG whose longer side is at most 1600 pixels; a smaller picture keeps

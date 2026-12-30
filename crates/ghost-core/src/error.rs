@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use crate::disk::room::words;
+
 /// Result type for everything in ghost-core.
 pub type Result<T> = std::result::Result<T, CoreError>;
 
@@ -37,15 +39,36 @@ pub enum CoreError {
     )]
     EncryptedDatabase { path: PathBuf },
 
-    /// The backup taken before a migration failed. The migration is not attempted without one.
+    /// The copy taken before a migration failed. The migration is not attempted without one.
     #[error(
         "Could not copy your saved data to {path} before upgrading it, so it was left unchanged: {source}"
     )]
     Backup {
         path: PathBuf,
         #[source]
-        source: rusqlite::Error,
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
+
+    /// The copy taken before a migration would not fit, so neither was begun. `room` is what the
+    /// disk has for it once the old copies that may go are gone.
+    #[error(
+        "Ghost copies your saved data before it updates it, and there is no room for the copy. It needs {}, and the disk with {folder} has {} for it. Free up {} there. Your data was left unchanged.",
+        words(*needed),
+        words(*room),
+        words(needed.saturating_sub(*room))
+    )]
+    NoRoomForCopy {
+        folder: PathBuf,
+        needed: u64,
+        room: u64,
+    },
+
+    /// The disk ran full while that copy was being made. What there was of it is gone again.
+    #[error(
+        "Ghost copies your saved data before it updates it, and the disk with {folder} ran full while it did. The copy needs {}. Free up some room there. Your data was left unchanged.",
+        words(*needed)
+    )]
+    DiskFullWhileCopying { folder: PathBuf, needed: u64 },
 
     /// A migration failed and was rolled back, or the stored schema version is unusable.
     #[error("Could not upgrade your saved data, so it was left unchanged: {0}")]

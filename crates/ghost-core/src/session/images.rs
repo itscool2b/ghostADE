@@ -147,6 +147,7 @@ impl SessionManager {
             images,
             annotations: parts.annotations,
             files: parts.files,
+            issues: parts.issues,
             typed_units: parts.typed_units,
         })
     }

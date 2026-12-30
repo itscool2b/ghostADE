@@ -119,10 +119,14 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
       return { ...preferences, general: { ...general, automatic_updates: action.enabled } };
     case "coordinated_projects":
       return { ...preferences, general: { ...general, coordinated_projects: action.enabled } };
-    case "continue_on_another_account":
+    case "after_limit":
       return {
         ...preferences,
-        general: { ...general, continue_on_another_account: action.enabled },
+        general: {
+          ...general,
+          continue_on_another_account: action.another_account,
+          wait_for_limit_reset: action.wait,
+        },
       };
     case "factory_mode":
       return {

@@ -147,6 +147,7 @@ claude -p
   dispatch from plain text. `client_composed: true` would disable `@path` expansion, slash dispatch and the CLI's
   turn-start attachments (CLAUDE.md, skill listings): never set it for typed prompts.
 - Untested but declared: `priority: "now"|"next"|"later"` and `shouldQuery: false` (queue/steer), see Open items.
+  A plain line like this one during a turn is a steer: answered on 30 December 2026, below.
 
 ### What one turn looks like
 
@@ -486,7 +487,11 @@ items as M1a follow-ups that the M1b driver maps.
 - Parallel tool calls producing overlapping `can_use_tool` requests (calls were sequential here).
 - Allow-always (`updatedPermissions`) and `deny` with `interrupt: true`.
 - Steering and queueing: `priority: "now"|"next"|"later"`, `shouldQuery: false`, `cancel_async_message`,
-  `interrupt_send_now_v1`; `--replay-user-messages`.
+  `interrupt_send_now_v1`; `--replay-user-messages`. Answered on 30 December 2026 with 2.1.358 for a
+  message without a `priority`: the running turn reads it after the command at hand, a turn that ends
+  first is followed by one of the message's own, and `cancel_async_message` has one back unread. How
+  Claude Code says each is at the head of `crates/ghost-drivers/src/claude/steer.rs`; the recording is
+  `recorded-steer` among the driver's fixtures. The rest of this line is still untested.
 - Images in `message.content`; `--add-dir`; compaction (`compact_boundary`); `set_max_thinking_tokens`;
   `rewind_files` with checkpointing enabled. (Subagent streams and `task_*` frames: see above.)
 - Closing stdin while a permission request is open (docs say the CLI cancels it).

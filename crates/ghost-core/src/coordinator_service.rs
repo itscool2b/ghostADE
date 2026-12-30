@@ -367,7 +367,7 @@ pub(crate) fn tools(role: CoordinationRole) -> Value {
                 json!({
                     "worker": {"type": "string", "description": "The worker's name."},
                     "message": {"type": "string"},
-                    "delivery": {"type":"string", "enum":["auto","steer","redirect","queue"], "description":"auto (default) steers live, or interrupts and sends next on agents without steering. steer requires live delivery. redirect interrupts for a replacement. queue waits for later. Idle workers start a turn unless steer was required."},
+                    "delivery": {"type":"string", "enum":["auto","steer","redirect","queue"], "description":"auto (default) steers live, or interrupts and sends next on agents without steering. steer requires live delivery. redirect interrupts for a replacement and ends the worker's background work. queue waits for later. Idle workers start a turn unless steer was required."},
                 }),
                 &["worker", "message"],
             ),

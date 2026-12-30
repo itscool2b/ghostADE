@@ -10,6 +10,7 @@ import {
   deleteLabel,
   formatBytes,
   itemLabel,
+  secretsLine,
   unsavedWorktrees,
   worktreeName,
 } from "../../lib/dataCleanup";
@@ -20,7 +21,7 @@ import { Modal } from "../chat/Modal";
 export type DeleteDataPhase = "loading" | "ready" | "applying" | "quitting";
 
 /**
- * "Delete all Ghost data" (Settings, About, This device): Rust's review of exactly what goes,
+ * "Delete all Ghost data" (Settings, Data & privacy): Rust's review of exactly what goes,
  * a plain warning for worktrees with unsaved work (kept unless the person ticks to delete them),
  * what stays, and DELETE typed before the red pill. Applying starts the cleanup and quits; nothing
  * is deleted while Ghost runs.
@@ -187,10 +188,8 @@ export function DeleteDataBody({
         ))}
         {review.secure_store ? (
           <div>
-            <dt className="ui-rows-name">Agent tokens</dt>
-            <dd className="ui-rows-detail">
-              {`Sign-in tokens of agent accounts you added in Ghost, kept in ${review.secure_store}.`}
-            </dd>
+            <dt className="ui-rows-name">Sign-ins and keys</dt>
+            <dd className="ui-rows-detail">{secretsLine(review.secure_store)}</dd>
           </div>
         ) : null}
         {review.items.length === 0 && !review.secure_store ? (

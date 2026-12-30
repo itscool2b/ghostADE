@@ -221,7 +221,7 @@ fn keep(mut file: RotatingFile, lines: &Receiver<Line>, missed: &AtomicU64) {
 }
 
 /// `millis` since 1970 as `2026-12-28T22:41:07.123Z`.
-fn stamp(millis: i64) -> String {
+pub(crate) fn stamp(millis: i64) -> String {
     const DAY: i64 = 86_400_000;
     // The civil date of a day, by Howard Hinnant's algorithm: years begin in March, so a leap day
     // is the last of its year, and 400 years (an era) always hold 146,097 days.

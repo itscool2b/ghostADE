@@ -42,6 +42,11 @@
 //!     zero, since stopping it ends that work and what the agent would have done when it finished.
 //!     It says how many of them are plain shell commands: an agent with nothing left but those (a
 //!     server it started) does not work, and is no reason to keep Ghost open.
+//! 11. A `Steer` answered with [`SteerResult::Waiting`] is settled with exactly one
+//!     [`DriverEvent::Steered`], soon after the end of the turn it was sent into at the latest and
+//!     before `RunState { idle: true }`, unless `run` ends first (then the actor settles it
+//!     itself). The actor may read that event before the answer. [`SteerFate::Opens`] opens a turn
+//!     no `Prompt` asked for: from there rules 2, 3 and 8 hold for it as for a prompt's.
 //! 11. A faster speed costs the person more, so a `Prompt` says how fast it may run
 //!     ([`PromptSpeed`]), decided by who sent it. A driver whose agent has more than one speed
 //!     sees to it that the agent stands at the right one before the prompt's words leave, or
@@ -128,6 +133,13 @@ pub struct NativeStartOptions {
     /// Explicitly enable the native SDK's file checkpointing.
     #[serde(skip_serializing_if = "is_false")]
     pub file_checkpointing: bool,
+    /// Whoever starts the agent tells the person when `resume` cannot go on, and what is done.
+    #[serde(skip_serializing_if = "is_false")]
+    pub caller_tells: bool,
+    /// The way the person last signed in to an agent they added, by the agent's own id for it.
+    /// Some keep a sign-in only for the connection it was made on: it is asked for again, once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<String>,
     /// The agent reads and changes nothing: the start of a side chat (`asker`). A connection that
     /// cannot hold its agent to that refuses the start.
     #[serde(skip_serializing_if = "is_false")]
@@ -263,9 +275,32 @@ pub struct FileRewindResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum SteerResult {
+    /// The turn has it, and nothing more is said about it.
     Accepted,
-    Rejected { message: String },
-    Unconfirmed { message: String },
+    /// The agent has it and has not read it yet: one [`DriverEvent::Steered`] says what became
+    /// of it (rule 11).
+    Waiting,
+    Rejected {
+        message: String,
+    },
+    Unconfirmed {
+        message: String,
+    },
+}
+
+/// What became of a message that was answered [`SteerResult::Waiting`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "fate", rename_all = "snake_case")]
+pub enum SteerFate {
+    /// The agent read it in this turn: the one it was sent into, or one that opened since.
+    Read { turn_id: String },
+    /// Its turn ended before the agent read it, and the agent answers it in a turn of its own,
+    /// which opens here.
+    Opens { turn_id: String },
+    /// The agent gave it back unread and will not answer it: it can be sent again.
+    Unread,
+    /// Nobody can say whether the agent read it: it must not be sent again by itself.
+    Unknown,
 }
 
 /// How fast one prompt runs (rule 11).
@@ -321,7 +356,8 @@ pub enum DriverCommand {
         parts: Vec<PromptPart>,
         speed: PromptSpeed,
     },
-    /// Explicit user input for exactly this running turn. Never queue it for a later turn.
+    /// Explicit user input for exactly this running turn. A driver never queues it for a later
+    /// one; an agent that does so itself is one that answers `Waiting` (rule 11).
     Steer {
         turn_id: String,
         message_id: String,
@@ -427,6 +463,12 @@ pub enum DriverEvent {
     },
     UiWithdrawn {
         request_id: String,
+    },
+    /// What became of a message the agent had not read when it was answered (rule 11).
+    Steered {
+        message_id: String,
+        #[serde(flatten)]
+        fate: SteerFate,
     },
     /// The full reduced list.
     Commands(Vec<SlashCommand>),

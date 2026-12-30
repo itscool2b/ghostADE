@@ -31,16 +31,23 @@
 pub(crate) mod agent_catalogs;
 pub(crate) mod background;
 pub(crate) mod blobs;
+pub(crate) mod bots;
 mod chat_start;
+pub(crate) mod checks;
 pub(crate) mod compact;
 pub(crate) mod composer;
+pub(crate) mod computers;
 pub(crate) mod conversation;
 pub(crate) mod coordinator;
 mod export;
+pub(crate) mod extensions;
 pub(crate) mod files;
 pub(crate) mod folder_resolution;
+pub(crate) mod goes_on;
 pub(crate) mod history;
 pub(crate) mod image_refs;
+pub(crate) mod import;
+pub(crate) mod issues;
 pub(crate) mod line_edits;
 pub(crate) mod loose_chats;
 pub(crate) mod marks;
@@ -55,18 +62,24 @@ pub(crate) mod recover;
 pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod rules;
+pub(crate) mod schedules;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod side_chat;
+pub(crate) mod signals;
+pub(crate) mod snooze;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub(crate) mod until_green;
 pub(crate) mod upkeep;
+pub(crate) mod weight;
 pub(crate) mod workspace_activity;
 pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
 mod writer;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -120,6 +133,8 @@ pub struct ChatStore {
     db_path: PathBuf,
     attachment_dir: PathBuf,
     recovered: watch::Receiver<Option<RecoveryReport>>,
+    /// Held while the database's file is made smaller ([`weight`]).
+    shrinking: tokio::sync::Mutex<()>,
 }
 
 impl fmt::Debug for ChatStore {
@@ -140,6 +155,55 @@ impl ChatStore {
         let (reply, answer) = oneshot::channel();
         self.call(writes, bytes, Request::Memory { command, reply }, answer)
             .await
+    }
+
+    /// What the linked bots should hear.
+    pub(crate) async fn signals(
+        &self,
+        command: signals::Command,
+    ) -> Result<signals::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Signals { command, reply }, answer)
+            .await
+    }
+
+    /// What is kept of the linked bots.
+    pub(crate) async fn bots(&self, command: bots::Command) -> Result<bots::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Bots { command, reply }, answer)
+            .await
+    }
+
+    /// Puts `command` in the line behind everything already there and waits for nothing: what is
+    /// written beside a bot's call never holds the call up. While saving is paused, or the line is
+    /// full, it is given back.
+    pub(crate) fn bots_beside(&self, command: bots::Command) -> Option<bots::Command> {
+        let wanted = command.bytes().clamp(1, self.shared.config.fifo_bytes);
+        let room = Arc::clone(&self.shared.count)
+            .try_acquire_owned()
+            .ok()
+            .zip(
+                Arc::clone(&self.shared.bytes)
+                    .try_acquire_many_owned(u32::try_from(wanted).unwrap_or(u32::MAX))
+                    .ok(),
+            )
+            .filter(|_| !self.is_paused());
+        let Some((count, bytes)) = room else {
+            return Some(command);
+        };
+        let (reply, answer) = oneshot::channel();
+        self.shared.push(
+            Work::Request(Request::Bots { command, reply }),
+            Some(Permits::new(count, bytes)),
+        );
+        self.rt.spawn(async move {
+            if let Ok(Err(error)) = answer.await {
+                tracing::warn!(%error, "what a bot did could not be written down");
+            }
+        });
+        None
     }
 
     /// Coordinated projects.
@@ -169,6 +233,72 @@ impl ChatStore {
             writes,
             bytes,
             Request::ProjectEnv { command, reply },
+            answer,
+        )
+        .await
+    }
+
+    /// A project's own checks and what they said.
+    pub(crate) async fn checks(
+        &self,
+        command: checks::Command,
+    ) -> Result<checks::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Checks { command, reply }, answer)
+            .await
+    }
+
+    /// What goes on without the person: the chats that wait for a usage limit to pass, and those that
+    /// keep working on their pull request.
+    pub(crate) async fn goes_on(
+        &self,
+        command: goes_on::Command,
+    ) -> Result<goes_on::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::GoesOn { command, reply }, answer)
+            .await
+    }
+
+    /// Marks a chat with the issue it was started from, unless it has one. Whether it does now.
+    pub(crate) async fn mark_issue(
+        &self,
+        chat_id: &str,
+        issue: ghost_protocol::workspace::IssueRef,
+    ) -> Result<bool, StoreError> {
+        let command = issues::Command {
+            chat_id: chat_id.into(),
+            issue,
+        };
+        let bytes = command.bytes();
+        let (reply, answer) = oneshot::channel();
+        self.write(bytes, Request::Issue { command, reply }, answer)
+            .await
+    }
+
+    /// Other computers running Ghost that this one can open.
+    pub(crate) async fn computers(
+        &self,
+        command: computers::Command,
+    ) -> Result<computers::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Computers { command, reply }, answer)
+            .await
+    }
+
+    /// The extensions a person added, their log and their cards.
+    pub(crate) async fn extensions(
+        &self,
+        command: extensions::Command,
+    ) -> Result<extensions::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(
+            writes,
+            bytes,
+            Request::Extensions { command, reply },
             answer,
         )
         .await
@@ -234,6 +364,29 @@ impl ChatStore {
         &self,
     ) -> tokio::sync::broadcast::Receiver<ghost_protocol::coordinator::CoordinatorChanged> {
         self.shared.coordinator_changes.subscribe()
+    }
+
+    /// Work that starts by itself at a time.
+    pub(crate) async fn schedules(
+        &self,
+        command: schedules::Command,
+    ) -> Result<schedules::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(writes, bytes, Request::Schedules { command, reply }, answer)
+            .await
+    }
+
+    /// Every committed change to the schedules, from the page or the engine.
+    pub(crate) fn schedule_changes(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<ghost_protocol::schedules::SchedulesChanged> {
+        self.shared.schedule_changes.subscribe()
+    }
+
+    /// Has whoever shows the schedules read them again: a run's chat went on.
+    pub(crate) fn schedules_moved(&self) {
+        let _ = self.shared.schedule_changes.send(Default::default());
     }
 
     pub(crate) async fn setup_attempt(
@@ -392,6 +545,21 @@ impl ChatStore {
             .await?;
         overview.lines_complete = complete;
         Ok(overview)
+    }
+    /// Searches the chats of `maskers`' projects for who asks from outside
+    /// ([`search::execute_outside`]).
+    pub(crate) async fn search_outside(
+        &self,
+        query: String,
+        maskers: HashMap<String, crate::project_env::Masker>,
+        most: usize,
+        longest: Duration,
+    ) -> Result<search::FoundOutside, StoreError> {
+        self.beside("Couldn't search the chats", move |conn| {
+            let until = std::time::Instant::now() + longest;
+            search::execute_outside(conn, &query, &maskers, most, until)
+        })
+        .await
     }
     pub(crate) async fn search(
         &self,
@@ -606,6 +774,7 @@ impl ChatStore {
             db_path: profile.db_path(),
             attachment_dir: profile.attachments_dir(),
             recovered: recovered_rx,
+            shrinking: tokio::sync::Mutex::default(),
         });
         if config.background {
             store.begin_passes();
@@ -689,6 +858,12 @@ impl ChatStore {
                 .await?;
         }
         self.request(Request::Chats { reply }, answer).await?
+    }
+
+    /// Every chat that is set aside, the soonest first.
+    pub(crate) async fn set_aside(&self) -> Result<Vec<(String, snooze::Aside)>, StoreError> {
+        let (reply, answer) = oneshot::channel();
+        self.request(Request::SetAside { reply }, answer).await?
     }
 
     /// The model the project of `folder_id` gives a new chat of `agent_id`.
@@ -1035,6 +1210,17 @@ pub enum Op {
         chat_id: String,
         record: Option<ChatAccountRecord>,
     },
+    /// Keeps when the chat goes on by itself after its usage limit, or with `None`, that it does
+    /// not.
+    SaveGoOn {
+        chat_id: String,
+        plan: Option<goes_on::GoOn>,
+    },
+    /// Keeps the pull request the chat works on until it is green, or with `None`, that it has none.
+    SaveUntilGreen {
+        chat_id: String,
+        watch: Option<Box<until_green::Watch>>,
+    },
     /// Keeps (or with `None`, forgets) what was chosen for a chat whose agent has no session yet.
     /// The first session forgets it by itself.
     SaveChatStart {
@@ -1090,6 +1276,11 @@ pub enum Op {
         chat_id: String,
         at: Millis,
     },
+    /// A chat that was set aside is back ([`snooze::end`]).
+    EndSnooze {
+        chat_id: String,
+        at: Millis,
+    },
     QueuePut(QueuedRow),
     QueueRemove {
         id: String,
@@ -1100,6 +1291,9 @@ pub enum Op {
     QueueReleaseAll {
         chat_id: String,
     },
+    /// What became of a message sent into a running turn, or one that belongs to another turn than
+    /// the one it was sent into. One that finds nothing to change does nothing.
+    Steering(steering::Command),
     /// History read through the actor's outbox, so a page follows every write the actor queued
     /// before it. The latest page is `before_seq = next_seq`.
     ReadPage {
@@ -1158,6 +1352,8 @@ pub struct ChatRecord {
     pub folder: PathBuf,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// It is set aside until later, as saved.
+    pub aside: Option<snooze::Aside>,
 }
 
 /// Everything a chat actor starts from.
@@ -1180,10 +1376,17 @@ pub struct ChatLoad {
     pub terminal_session: Option<TerminalSessionRecord>,
     /// The account this chat chose and the usage limit that stopped it: this device's own.
     pub chat_account: Option<ChatAccountRecord>,
+    /// When the chat goes on by itself after its usage limit.
+    pub goes_on: Option<goes_on::GoOn>,
+    /// The pull request the chat keeps working on until it is green, or worked on last.
+    pub until_green: Option<until_green::Watch>,
     /// What was chosen for a chat whose agent has no session yet: this device's own.
     pub start: Option<ChatStartRecord>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
+    /// The agent's session this chat was brought in from, until its agent goes on with it
+    /// ([`import::to_go_on`]).
+    pub brought: Option<String>,
 }
 
 /// The account a chat continued on after a usage limit, and the limit that stopped it while it
@@ -1202,6 +1405,9 @@ pub struct ChatAccountRecord {
     /// The prompt that limit put back in the queue, held.
     #[serde(default)]
     pub held_prompt: Option<String>,
+    /// More prompts it stopped after that one, in their order: the agent's session holds them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held_after: Vec<String>,
 }
 
 /// The device setting that keeps a chat's account choice and usage limit.
@@ -1324,6 +1530,8 @@ pub struct QueuedRow {
     pub created_at: Millis,
     /// Who queued it: the person, or Ghost itself ([`ghost_protocol::PromptOrigin`]).
     pub origin: ghost_protocol::PromptOrigin,
+    /// The linked bot that sent it in the person's name.
+    pub sender: Option<ghost_protocol::PromptSender>,
     /// What its sender said of its speed. Nothing leaves that to who sent it: only what the person
     /// sends themselves runs at the speed they chose (`session/actor/speed.rs`).
     pub speed: Option<ghost_drivers::driver::PromptSpeed>,
@@ -1400,7 +1608,9 @@ pub struct StoreClosed;
 
 #[cfg(test)]
 mod tests {
+    mod brought_in;
     mod passes;
+    mod room;
 
     use std::path::Path;
     use std::time::Duration;
@@ -1700,9 +1910,8 @@ mod tests {
         let chat = new_chat(&fixture.store).await;
         let input = ghost_protocol::composer::ComposerInput {
             text: "Unsent work".into(),
-            attachments: Vec::new(),
-            annotations: Vec::new(),
             mentions: vec!["src/main.rs".into()],
+            ..Default::default()
         };
         fixture
             .store
@@ -1963,6 +2172,7 @@ mod tests {
             held: false,
             created_at: 1,
             origin: ghost_protocol::PromptOrigin::Person,
+            sender: None,
             speed: None,
         })
     }
@@ -1973,6 +2183,7 @@ mod tests {
             turn_id: "t1".into(),
             prompt_id: Some("p1".into()),
             origin: None,
+            sender: None,
         };
         Op::BeginTurn {
             turn: TurnRow {
@@ -2376,6 +2587,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             }),
         )
@@ -3211,6 +3423,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             )
@@ -3244,6 +3457,7 @@ mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 },
             )
@@ -3285,6 +3499,7 @@ mod tests {
                     held: false,
                     created_at,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 }),
             )
@@ -3312,6 +3527,7 @@ mod tests {
                         turn_id: "t1".into(),
                         prompt_id: Some("p1".into()),
                         origin: None,
+                        sender: None,
                     },
                 )],
             },

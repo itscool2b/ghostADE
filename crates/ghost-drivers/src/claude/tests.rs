@@ -21,6 +21,7 @@ mod identity;
 mod results;
 mod rewind;
 mod speed;
+mod steer;
 
 struct Quiet(Arc<FakeSpawner>);
 impl AgentSpawner for Quiet {
@@ -265,8 +266,7 @@ async fn fork_uses_a_new_id_and_explicit_resume_at_and_checkpointing_options() {
             fork: true,
             resume_at: Some(message.into()),
             file_checkpointing: true,
-            read_only: false,
-            no_tools: false,
+            ..Default::default()
         };
         let mut h = Harness::start_with(settings.clone()).await;
         h.ready().await;

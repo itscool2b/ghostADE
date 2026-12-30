@@ -81,18 +81,21 @@ export const CHECKS = [
       }),
     ),
   ),
-  // What every surface paints: the engines go by the same sheet, so one of them reads it.
-  ...parts("look", 3, { engines: ["chromium"] }),
+  // What every surface paints, in Chromium: the engines go by the same sheet. Where the glyph of a
+  // round button stands, in both.
+  ...parts("look", 3),
   check("accounts"),
   check("agent-installations"),
   check("agent-updates"),
   check("app-update"),
   check("quit"),
+  check("bot-card"),
   check("browser"),
   check("calm"),
   check("canvas"),
   check("chat-auth"),
   check("composer-follow"),
+  check("computers"),
   check("customization"),
   check("dashboard"),
   check("delete-data"),
@@ -102,6 +105,7 @@ export const CHECKS = [
   check("factory"),
   check("folder-resolution"),
   check("game"),
+  check("goes-on"),
   check("header-labels"),
   check("images"),
   check("instructions"),
@@ -116,11 +120,13 @@ export const CHECKS = [
   check("project-memory"),
   check("read-aloud"),
   check("repository-publication"),
+  check("set-aside"),
   check("rules"),
   check("side-chat"),
   check("setup"),
   check("setup-actions"),
   check("sidebar-footer"),
+  check("speed"),
   check("terminal-chat", { mac: true }),
   check("terminal-panel"),
   check("tour"),
@@ -131,6 +137,7 @@ export const CHECKS = [
   site("site-looks", "browser.mjs", { half: ["looks"], built: true, mac: true }),
   site("site-moves", "browser.mjs", { half: ["moves"], built: true, mac: true }),
   site("paired-page", "remote-ui.mjs"),
+  site("installed-page", "remote-app.mjs", { built: true }),
 ];
 
 /** What a machine spends on an engine before its first check in it: the download and its libraries. */

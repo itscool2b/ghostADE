@@ -53,7 +53,7 @@ pub(crate) fn tail_of(text: &str, max_bytes: usize) -> &str {
 
 /// Removes terminal escape sequences (CSI, OSC, and two- or three-byte escapes) and every control
 /// character except newline and tab.
-pub(crate) fn strip_ansi(text: &str) -> String {
+pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

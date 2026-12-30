@@ -701,6 +701,8 @@ pub enum ResolverStatus {
 /// `GHOSTTY_SHELL_FEATURES` or `VTE_VERSION` would load shell integration that writes another
 /// terminal's escape codes. A terminal inside Ghost says what it is itself (`pty::spawn`).
 const LAUNCH_CONTEXT_NAMES: &[&str] = &[
+    // Ghost started by a chat's agent in Ghost: nobody it starts itself is that chat's.
+    "GHOST_CHAT",
     "TERM_PROGRAM",
     "TERM_PROGRAM_VERSION",
     "TERM_SESSION_ID",
@@ -983,11 +985,13 @@ mod tests {
             ("TAURI_ENV_PLATFORM", "darwin"),
             ("TERM", "xterm-256color"),
             ("SHELL", "/bin/zsh"),
+            ("GHOST_CHAT", "c1"),
         ]);
         let removed = strip_launch_context(&mut vars);
         assert_eq!(
             removed,
             [
+                "GHOST_CHAT",
                 "INIT_CWD",
                 "PNPM_HOME",
                 "SHELL_SESSION_HISTFILE",

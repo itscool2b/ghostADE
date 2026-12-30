@@ -34,6 +34,10 @@ pub(crate) struct Readers {
 #[derive(Default)]
 struct State {
     closing: bool,
+    /// The database itself is being exchanged, so nothing opens it now ([`Quiet`]).
+    quiet: bool,
+    /// Connections that are just opening, and so are not on the list yet.
+    opening: usize,
     next: u64,
     open: HashMap<u64, InterruptHandle>,
 }
@@ -45,17 +49,30 @@ impl Readers {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// A new read-only connection to the profile's database, unless the store is closing.
+    /// A new read-only connection to the profile's database, unless the store is closing. On a
+    /// thread that may block: it waits while the database is being exchanged.
     pub(crate) fn open(self: &Arc<Self>, db: &Path) -> rusqlite::Result<Reader> {
-        if self.is_closing() {
+        let mut state = self.lock();
+        while state.quiet && !state.closing {
+            state = self
+                .changed
+                .wait(state)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        if state.closing {
             return Err(closing());
         }
-        let conn = Connection::open_with_flags(
+        state.opening += 1;
+        drop(state);
+        let opened = Connection::open_with_flags(
             db,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        conn.busy_timeout(BUSY_TIMEOUT)?;
+        )
+        .and_then(|conn| conn.busy_timeout(BUSY_TIMEOUT).map(|()| conn));
         let mut state = self.lock();
+        state.opening -= 1;
+        self.changed.notify_all();
+        let conn = opened?;
         if state.closing {
             return Err(closing());
         }
@@ -67,6 +84,36 @@ impl Readers {
             id,
             readers: Arc::clone(self),
         })
+    }
+
+    /// Waits until no connection but `but` is open, at most `limit`, and keeps new ones waiting for
+    /// as long as the answer lives. `None` when a read goes on for longer, or the store closes.
+    pub(crate) fn quiet(self: &Arc<Self>, but: &Reader, limit: Duration) -> Option<Quiet> {
+        let until = Instant::now() + limit;
+        let mut state = self.lock();
+        if state.quiet {
+            return None;
+        }
+        state.quiet = true;
+        // From here on it ends with this, however this function does.
+        let quiet = Quiet(Arc::clone(self));
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let alone = state.opening == 0 && state.open.keys().all(|id| *id == but.id);
+            if alone && !state.closing {
+                return Some(quiet);
+            }
+            if state.closing || left.is_zero() {
+                // `quiet` takes the lock as it goes.
+                drop(state);
+                return None;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
     }
 
     pub(crate) fn is_closing(&self) -> bool {
@@ -125,6 +172,16 @@ impl Readers {
                 .0;
         }
         true
+    }
+}
+
+/// While this lives, no connection opens beside the writer.
+pub(crate) struct Quiet(Arc<Readers>);
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        self.0.lock().quiet = false;
+        self.0.changed.notify_all();
     }
 }
 
@@ -229,6 +286,69 @@ mod tests {
         let refused = readers.open(&path).err().expect("closed for good");
         assert_eq!(error("Reading", &refused), StoreError::Closed);
         assert!(!readers.rest(Duration::ZERO));
+    }
+
+    /// While the database is exchanged nothing opens it: what reads is waited for, what comes
+    /// meanwhile waits, and a read that goes on past the limit keeps it from happening.
+    #[test]
+    fn nothing_opens_while_it_is_quiet() {
+        let (_dir, path) = database();
+        let readers = Arc::new(Readers::default());
+        let own = readers.open(&path).expect("reader");
+        let other = readers.open(&path).expect("reader");
+        assert!(readers.quiet(&own, Duration::from_millis(20)).is_none());
+        // The wait that failed kept nobody out.
+        drop(readers.open(&path).expect("reader"));
+
+        let ending = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(other);
+        });
+        let quiet = readers
+            .quiet(&own, Duration::from_secs(20))
+            .expect("the read ended");
+        ending.join().expect("thread");
+        assert!(
+            readers.quiet(&own, Duration::ZERO).is_none(),
+            "one at a time"
+        );
+        let (opened, late) = std::sync::mpsc::channel();
+        let waiting = std::thread::spawn({
+            let (readers, path) = (Arc::clone(&readers), path.clone());
+            move || {
+                opened
+                    .send(readers.open(&path).map(drop).is_ok())
+                    .expect("sent")
+            }
+        });
+        assert!(
+            late.recv_timeout(Duration::from_millis(100)).is_err(),
+            "it waits"
+        );
+        drop(quiet);
+        assert!(
+            late.recv_timeout(Duration::from_secs(20))
+                .expect("it opened")
+        );
+        waiting.join().expect("thread");
+    }
+
+    /// Closing ends the wait of what would open, and of what waits for the others to go.
+    #[test]
+    fn closing_ends_the_quiet_too() {
+        let (_dir, path) = database();
+        let readers = Arc::new(Readers::default());
+        let own = readers.open(&path).expect("reader");
+        let quiet = readers.quiet(&own, Duration::ZERO).expect("alone");
+        let waiting = std::thread::spawn({
+            let (readers, path) = (Arc::clone(&readers), path.clone());
+            move || readers.open(&path).is_err()
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        readers.begin_close();
+        assert!(waiting.join().expect("thread"));
+        drop(quiet);
+        assert!(readers.quiet(&own, Duration::from_secs(20)).is_none());
     }
 
     /// A connection that is dropped leaves the list, and one that stays open past the limit is

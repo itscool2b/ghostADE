@@ -125,7 +125,7 @@ pub(crate) fn execute(
         Command::Inspect(target) => Ok(Reply::Snapshot(inspect(conn, device, target)?)),
         Command::List => {
             let mut removed = Vec::new();
-            let mut query=conn.prepare("SELECT id,name,name,updated_at,0,(SELECT COUNT(*) FROM chats WHERE project_id=p.id AND deleted=0) FROM projects p WHERE deleted=1 AND loose=0 ORDER BY updated_at DESC,id LIMIT 1000")?;
+            let mut query=conn.prepare("SELECT id,name,name,updated_at,0,(SELECT COUNT(*) FROM chats WHERE project_id=p.id AND deleted=0) FROM projects p WHERE deleted=1 AND loose=0 AND name<>'' ORDER BY updated_at DESC,id LIMIT 1000")?;
             for row in query.query_map([], |r| {
                 Ok(RemovedWorkspace {
                     target: WorkspaceRemovalTarget::Project { id: r.get(0)? },

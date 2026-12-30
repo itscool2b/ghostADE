@@ -34,8 +34,12 @@ use crate::launch::{self, LaunchError};
 use crate::probe::{self, BUILT_IN, Detection};
 use crate::shared::SharedTask;
 
+mod added;
 mod agents;
 mod selections;
+
+#[cfg(test)]
+pub(crate) use added::offered;
 
 /// Detects agents and prepares their launches.
 #[derive(Debug)]
@@ -66,9 +70,13 @@ type Install = SharedTask<Result<PathBuf, LaunchError>>;
 /// How often a probe or an install is started again when the one joined was cancelled under it.
 const ATTEMPTS: usize = 3;
 
-/// The real detector: the catalog's agents, probed with the resolved env.
+/// The real detector: the catalog's agents and the ones the person added, probed with the
+/// resolved env.
 struct Live {
-    specs: Vec<AgentSpec>,
+    /// The catalog's connections, then the added agents. Each lives as long as Ghost runs.
+    specs: std::sync::RwLock<Vec<&'static AgentSpec>>,
+    /// The agents the person added, for a detector that keeps them (`detect/added.rs`).
+    added: std::sync::OnceLock<Arc<crate::added::Added>>,
     env: Arc<EnvResolver>,
     registry: Arc<LeftoverRegistry>,
     adapters_dir: PathBuf,
@@ -246,7 +254,7 @@ fn selection_of(state: &LiveState, provider: &str) -> SelectionSnapshot {
 }
 
 /// Now, in milliseconds since the Unix epoch.
-fn now() -> ghost_protocol::Millis {
+pub(crate) fn now() -> ghost_protocol::Millis {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| {
@@ -258,7 +266,7 @@ impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let state = lock(&self.state);
         f.debug_struct("Live")
-            .field("agents", &self.specs.len())
+            .field("agents", &self.specs().len())
             .field("detected", &state.results.len())
             .field("adapters_dir", &self.adapters_dir)
             .finish_non_exhaustive()
@@ -341,6 +349,10 @@ impl Live {
                 };
             let env = live.env.get().await;
             let detection = match preference_error {
+                // The person's choices of executables say nothing about an agent they added.
+                _ if matches!(spec.recipe, Recipe::Added) => {
+                    live.detect_added(spec.id, &env, own_node).await
+                }
                 Some(reason) if !matches!(spec.recipe, Recipe::Builtin) => {
                     Detection::missing(reason)
                 }
@@ -518,8 +530,8 @@ impl Live {
     /// its update, which detects it when it ends.
     async fn detect_every(self: &Arc<Self>, fresh: bool) {
         let probes: Vec<Probe> = self
-            .specs
-            .iter()
+            .specs()
+            .into_iter()
             .filter(|spec| !self.is_updating(crate::installation::provider_namespace(spec.id)))
             .map(|spec| self.probe(spec, fresh))
             .collect();
@@ -585,6 +597,9 @@ impl Live {
             .updates
             .get(crate::installation::provider_namespace(spec.id))
             .cloned();
+        if matches!(spec.recipe, Recipe::Added) {
+            self.dress_added(spec.id, &mut entry);
+        }
         entry
     }
 
@@ -604,6 +619,7 @@ impl Live {
         };
         match &spec.recipe {
             Recipe::Builtin => Ok(launch::builtin(spec)),
+            Recipe::Added => self.launch_added(spec, located, &progress).await,
             Recipe::Binary { program, args, .. }
             | Recipe::QualifiedBinary { program, args, .. } => {
                 let located = located.ok_or_else(|| LaunchError::Missing {
@@ -1073,6 +1089,7 @@ impl Detector {
                     };
                     live.detect_every(false).await;
                     live.refill_releases(None).await;
+                    live.refresh_list_for_added().await;
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(15 * 60)).await;
             }
@@ -1158,6 +1175,9 @@ impl Detector {
         if matches!(spec.recipe, Recipe::Builtin) {
             return unavailable("It is a part of Ghost and is updated with it.".into());
         }
+        if matches!(spec.recipe, Recipe::Added) {
+            return live.added_maintenance(spec.id);
+        }
         // Answered at once while it updates: detection waits for the update to end.
         if live.is_updating(crate::installation::provider_namespace(spec.id)) {
             return unavailable(crate::maintenance::MaintenanceError::AlreadyRunning.to_string());
@@ -1205,7 +1225,7 @@ impl Detector {
                 // Not while holding a listing slot: other agents' listings go on meanwhile.
                 live.wait_for_update(id).await;
                 let _slot = live.listing_slots.acquire().await;
-                for spec in &live.specs {
+                for spec in live.specs() {
                     if crate::installation::provider_namespace(spec.id) == id {
                         live.probe(spec, true).wait().await;
                     }
@@ -1576,7 +1596,12 @@ impl Detector {
         let name = self
             .agent(id)
             .map_or_else(|| spec.name.to_owned(), |agent| agent.name.to_owned());
-        match self.run_update(live, &spec, &provider, &name, ready).await {
+        let updated = if matches!(spec.recipe, Recipe::Added) {
+            self.update_added(live, &spec, ready).await
+        } else {
+            self.run_update(live, &spec, &provider, &name, ready).await
+        };
+        match updated {
             Ok((detection, from)) => {
                 let to = detection
                     .installation
@@ -1780,7 +1805,8 @@ impl Detector {
             })
             .unwrap_or_default();
         let live = Arc::new(Live {
-            specs: catalog().to_vec(),
+            specs: std::sync::RwLock::new(catalog().iter().collect()),
+            added: std::sync::OnceLock::new(),
             env,
             registry,
             adapters_dir,
@@ -1824,7 +1850,7 @@ impl Detector {
     /// `catalog()`, so tests can inject their own.
     pub fn spec(&self, id: &str) -> Option<AgentSpec> {
         match &self.mode {
-            Mode::Live(live) => live.specs.iter().find(|spec| spec.id == id).cloned(),
+            Mode::Live(live) => live.specs().into_iter().find(|spec| spec.id == id).cloned(),
             Mode::Fixed { agents } => find(agents, id).map(|fixed| fixed.agent.spec.clone()),
         }
     }
@@ -1964,6 +1990,7 @@ fn entry(spec: &AgentSpec, availability: Availability, needs_download: bool) -> 
         connections: None,
         terminal: crate::catalog::has_terminal(spec.agent),
         update: None,
+        added: None,
     }
 }
 
@@ -1987,6 +2014,8 @@ fn launch_label(spec: &AgentSpec) -> String {
             ..
         } => format!("{package} {version} with your {}", user_binary.program),
         Recipe::Builtin => BUILT_IN.into(),
+        // What the person added says it itself (`Live::dress_added`).
+        Recipe::Added => spec.name.into(),
     }
 }
 

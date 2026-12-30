@@ -149,7 +149,7 @@ fn package_bin(root: &Path, package: &str, command: &str) -> Option<PathBuf> {
 
 /// Whether a bin without an extension says, in its first line, that Node runs it
 /// (`#!/usr/bin/env node`). The line is read as data; nothing is executed.
-fn node_script(entry: &Path) -> bool {
+pub(crate) fn node_script(entry: &Path) -> bool {
     let Some(head) = std::fs::File::open(entry).ok().and_then(|file| {
         let mut head = Vec::new();
         file.take(128).read_to_end(&mut head).ok().map(|_| head)

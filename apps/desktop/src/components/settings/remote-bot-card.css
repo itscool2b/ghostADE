@@ -1,0 +1,472 @@
+/*
+ * The card that links a bot (docs/remote-sessions.md, "Linking a bot"), to the Ghost standard: a
+ * dialog of the small width whose parts are Graphite's. This sheet holds what only the card draws:
+ * the ghost and the bot with the line between them, the message as its person sends it, the number,
+ * and the choice of a bot, which Settings' page and setup show too.
+ */
+
+.bot-card-body {
+  display: grid;
+  gap: var(--g-space-16);
+  min-width: 0;
+}
+
+/* A question that has to quote a name takes two lines, and breaks them evenly. */
+.bot-card .g-dialog-title {
+  text-wrap: var(--g-balance);
+}
+
+/* It takes the keyboard by script alone, as what it shows changes: it shows no ring. */
+.bot-card-body:focus {
+  outline: 2px solid transparent;
+}
+
+/* ------------------------------------------------------------------ the two, and their line */
+
+.bot-pair {
+  display: grid;
+  grid-template-columns: 52px 112px 52px;
+  align-items: center;
+  justify-content: center;
+  justify-items: center;
+  column-gap: var(--g-space-12);
+  padding: var(--g-space-8) 0 var(--g-space-20);
+}
+
+.bot-pair-ghost {
+  width: 52px;
+  height: auto;
+}
+
+.bot-pair-line {
+  width: 112px;
+  height: 4px;
+  fill: none;
+  stroke: var(--g-line-strong);
+  stroke-width: 2;
+}
+
+.bot-pair-dots {
+  stroke-dasharray: 2 6;
+}
+
+/* Linked: whole and blue, from the ghost to its bot. */
+.bot-pair-whole {
+  stroke: var(--g-accent-line);
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bot-pair-whole {
+    stroke-dasharray: 1;
+    animation: line-draw var(--g-dur-draw) var(--g-ease-glide) backwards;
+  }
+}
+
+:root:is([data-motion="reduced"], [data-motion="off"], [data-paint="cpu"]) .bot-pair-whole {
+  animation: none;
+}
+
+.bot-pair-mark {
+  display: inline-flex;
+}
+
+/* A bot Ghost does not name: the plain glyph, in a tile of its size. */
+.bot-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22%;
+  background-color: var(--g-glass-control);
+  color: var(--g-fg-2);
+}
+
+/* ---------------------------------------------------------------- what is said, and done */
+
+.bot-says {
+  margin: 0;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+/* The message is its person's, so it stands as one of their own does in a chat. */
+.bot-message {
+  display: grid;
+  gap: var(--g-space-8);
+  padding: var(--g-space-16);
+  border-radius: var(--g-radius-20);
+  background-color: var(--g-glass-control);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  overflow-wrap: anywhere;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Its lines are filled, as in the chat it is sent to. */
+.bot-message > p {
+  margin: 0;
+  text-wrap: wrap;
+}
+
+.bot-message > ol {
+  display: grid;
+  gap: var(--g-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: bot-point;
+}
+
+.bot-message li {
+  position: relative;
+  min-width: 0;
+  padding-left: var(--g-space-16);
+  counter-increment: bot-point;
+}
+
+.bot-message li::before {
+  content: counter(bot-point) ".";
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--g-fg-3);
+}
+
+/* What is to be taken to the letter, in the type of code: an address is never broken in two. */
+.bot-exact {
+  font-family: var(--g-mono);
+  font-size: var(--g-text-meta);
+  white-space: nowrap;
+}
+
+/* A command is one long line: here it says what it is, and by hand it is shown whole. */
+.bot-exact[data-long] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Its address is over: the message steps back, with the address struck out. */
+:is(.bot-message, .bot-page)[data-over] {
+  color: var(--g-fg-3);
+}
+
+.bot-message[data-over] li:first-child > .bot-exact {
+  text-decoration: line-through;
+}
+
+.bot-page {
+  display: grid;
+  gap: var(--g-space-12);
+}
+
+/* How the card stands at one end, its button at the other. */
+.bot-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-8);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+.bot-foot > .g-button {
+  margin-left: auto;
+}
+
+/* The same in a row of answers. */
+.bot-stands {
+  margin-right: auto;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+/* The time that is left counts down without moving what stands beside it. */
+.bot-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.bot-where {
+  justify-self: center;
+}
+
+/* ------------------------------------------------------------------------- what folds */
+
+.bot-fold > summary {
+  font-weight: var(--g-weight-regular);
+}
+
+.bot-fold-body {
+  display: grid;
+  gap: var(--g-space-12);
+  min-width: 0;
+  margin-top: var(--g-space-8);
+  padding-left: var(--g-fold-indent);
+}
+
+.bot-make {
+  justify-self: start;
+}
+
+/* A way round, for the one it is for: a line that asks, and where it leads. */
+.bot-round {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-8) var(--g-space-12);
+  padding-top: var(--g-space-12);
+  border-top: 1px solid var(--g-glass-rim);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+.bot-labelled {
+  display: grid;
+  gap: var(--g-space-6);
+  min-width: 0;
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
+}
+
+/* ----------------------------------------------------------------------- the question */
+
+/* The number is what its person came for: it is the one large thing on the card. */
+.bot-number {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--g-space-20);
+  padding: var(--g-space-12) var(--g-space-16);
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
+}
+
+.bot-number > strong {
+  color: var(--g-fg-1);
+  font-size: var(--g-text-statement-lg);
+  line-height: var(--g-leading-statement-lg);
+  font-weight: var(--g-weight-medium);
+  letter-spacing: var(--g-tracking-statement-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.bot-number > p {
+  margin: 0;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The third answer stands apart from the two, its words on the card's edge. It is bare also where
+ * neither of the two is filled: they are the pair to choose from.
+ */
+.bot-card .g-dialog-actions > .bot-different {
+  margin-right: auto;
+  margin-left: calc(var(--g-space-12) * -1);
+}
+
+.bot-card .g-dialog-actions > .bot-different:not(:hover, :active) {
+  background-color: transparent;
+  color: var(--g-fg-2);
+}
+
+.bot-projects {
+  max-width: 160px;
+}
+
+/* A line to say to the bot: all of it is the button that copies it. */
+.bot-say {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--g-space-16);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--g-row-plain);
+  margin: 0;
+  padding: var(--g-space-8) var(--g-space-16);
+  border: 0;
+  background-color: transparent;
+  color: var(--g-fg-1);
+  font: inherit;
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color var(--g-dur-fast) var(--g-ease);
+}
+
+@media (hover: hover) {
+  .bot-say:hover {
+    background-color: var(--g-glass-card);
+  }
+
+  .bot-say:hover > .bot-say-end {
+    color: var(--g-fg-1);
+  }
+}
+
+.bot-say:focus-visible {
+  outline: 2px solid var(--g-focus);
+  outline-offset: -2px;
+  border-radius: var(--g-radius-14);
+}
+
+.bot-say-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--g-space-6);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.bot-say[data-state="copied"] > .bot-say-end {
+  color: var(--g-green);
+}
+
+.bot-say[data-state="failed"] > .bot-say-end {
+  color: var(--g-red);
+}
+
+/* -------------------------------------------------------------------- which bot it is */
+
+/* A tile a bot, all of one size: three to a row on a page, two in a dialog and in setup. */
+.bot-picks {
+  display: grid;
+  container-type: inline-size;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: var(--g-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-picks > li {
+  display: grid;
+}
+
+/* Nine of them in twos: the last is any other bot, and has the row to itself. */
+@container (max-width: 543px) {
+  .bot-picks:not([data-small]) > li:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.bot-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-12);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--g-space-8) var(--g-space-12) var(--g-space-8) var(--g-space-8);
+  border: 0;
+  border-radius: var(--g-radius-14);
+  background-color: var(--g-card);
+  color: var(--g-fg-1);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--g-dur-fast) var(--g-ease);
+}
+
+@media (hover: hover) {
+  .bot-pick:hover:not(:disabled) {
+    background-color: var(--g-glass-control-hover);
+  }
+}
+
+.bot-pick:active:not(:disabled) {
+  background-color: var(--g-glass-control-active);
+}
+
+.bot-pick:disabled {
+  color: var(--g-fg-3);
+  cursor: default;
+}
+
+.bot-pick-text {
+  display: grid;
+  min-width: 0;
+}
+
+.bot-pick-text > strong {
+  overflow: hidden;
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-pick-text > span {
+  overflow: hidden;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-pick-linked {
+  flex: none;
+  margin-left: auto;
+  color: var(--g-green-line);
+}
+
+/* Three to a row in a narrow column: every name whole, and a second line under one that is linked. */
+.bot-picks[data-small] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.bot-picks[data-small] .bot-pick {
+  gap: var(--g-space-8);
+  min-height: calc(var(--g-control) + var(--g-space-20));
+  padding: var(--g-space-4) var(--g-space-4) var(--g-space-4) var(--g-space-8);
+}
+
+/* --------------------------------------------------------------------- a low window */
+
+/* In the lowest windows the card stands closer, so all of it is seen and nothing scrolls. */
+@media (max-height: 720px) {
+  .bot-card-body {
+    gap: var(--g-space-12);
+  }
+
+  .bot-pair {
+    padding: 0 0 var(--g-space-8);
+    /* 40px for a mark of 48. */
+    zoom: 0.8333;
+  }
+
+  .bot-message {
+    gap: var(--g-space-4);
+    padding-block: var(--g-space-12);
+  }
+
+  .bot-number {
+    padding-block: var(--g-space-8);
+  }
+
+  .bot-card .bot-rights > .g-card-row {
+    min-height: var(--g-row-plain);
+    padding-block: var(--g-space-4);
+  }
+}

@@ -629,7 +629,12 @@ export function useMessageMedia(message?: ChatImageContext, revision?: string) {
     };
   }, [request]);
   const current = result?.request === request ? result : null;
-  const known = context && key ? lastMedia.get(context.api, request.name) : undefined;
+  // The same message read once more, since it was delivered, keeps what it shows until then.
+  const before =
+    result && result.request.key === key && result.request.context === context
+      ? result.media
+      : null;
+  const known = (context && key ? lastMedia.get(context.api, request.name) : undefined) ?? before;
   return {
     media: current ? current.media : (known ?? null),
     failed: current !== null && !current.media,

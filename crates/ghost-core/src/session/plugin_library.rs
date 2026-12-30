@@ -761,6 +761,7 @@ mod tests {
             connections: None,
             terminal: false,
             update: None,
+            added: None,
         }
     }
 

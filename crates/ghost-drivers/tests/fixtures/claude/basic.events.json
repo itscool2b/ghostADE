@@ -123,7 +123,7 @@
         "agent_version": "2.1.310",
         "capabilities": {
           "images": true,
-          "steer": false,
+          "steer": true,
           "interrupt": true,
           "resume": true,
           "fork": true,

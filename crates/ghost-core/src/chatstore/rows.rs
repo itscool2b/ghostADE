@@ -38,8 +38,10 @@ pub(crate) fn chat(
     device_id: &str,
     chat_id: &str,
 ) -> rusqlite::Result<Option<ChatRecord>> {
-    let mut stmt =
-        conn.prepare_cached(&format!("{CHAT_SELECT} WHERE c.id = ?2 AND c.deleted = 0"))?;
+    let mut stmt = conn.prepare_cached(&format!(
+        "{} WHERE c.id = ?2 AND c.deleted = 0",
+        chat_select()
+    ))?;
     stmt.query_row(params![device_id, chat_id], chat_record)
         .optional()
 }
@@ -47,16 +49,22 @@ pub(crate) fn chat(
 /// Every chat that is neither deleted nor archived, the most recently updated first.
 pub(crate) fn chats(conn: &Connection, device_id: &str) -> rusqlite::Result<Vec<ChatRecord>> {
     let mut stmt = conn.prepare_cached(&format!(
-        "{CHAT_SELECT} WHERE c.deleted = 0 AND c.archived = 0 AND EXISTS(SELECT 1 FROM projects p WHERE p.id=c.project_id AND p.deleted=0) AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) ORDER BY c.updated_at DESC, c.id DESC"
+        "{} WHERE c.deleted = 0 AND c.archived = 0 AND EXISTS(SELECT 1 FROM projects p WHERE p.id=c.project_id AND p.deleted=0) AND (c.folder_id IS NULL OR EXISTS(SELECT 1 FROM project_folders f WHERE f.id=c.folder_id AND f.deleted=0)) ORDER BY c.updated_at DESC, c.id DESC",
+        chat_select()
     ))?;
     let rows = stmt.query_map(params![device_id], chat_record)?;
     rows.collect()
 }
 
 /// A chat with this device's mapping only. A foreign path must never become a local launch cwd.
-const CHAT_SELECT: &str = "SELECT c.id, c.title, c.title_source, c.active_agent, c.created_at, c.updated_at, \
-     (SELECT fl.path FROM folder_locations fl WHERE fl.folder_id = c.folder_id AND fl.device_id = ?1), c.agent_host, c.folder_id \
-     FROM chats c";
+fn chat_select() -> String {
+    format!(
+        "SELECT c.id, c.title, c.title_source, c.active_agent, c.created_at, c.updated_at, \
+         (SELECT fl.path FROM folder_locations fl WHERE fl.folder_id = c.folder_id AND fl.device_id = ?1), c.agent_host, c.folder_id, \
+         {} FROM chats c LEFT JOIN chat_snoozes z ON z.chat_id = c.id",
+        super::snooze::COLUMNS
+    )
+}
 
 fn chat_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRecord> {
     let title_source: Option<String> = row.get(2)?;
@@ -76,6 +84,7 @@ fn chat_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ChatRecord> {
         folder: PathBuf::from(folder.unwrap_or_default()),
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
+        aside: super::snooze::aside(row, 9)?,
     })
 }
 
@@ -160,11 +169,12 @@ pub(crate) fn create_chat(conn: &Connection, new: &NewChat) -> rusqlite::Result<
         folder: new.folder.clone(),
         created_at: new.now,
         updated_at: new.now,
+        aside: None,
     })
 }
 
 /// The folder's own name, for a new project; the whole path when it has none (a drive root).
-fn folder_name(folder: &Path) -> String {
+pub(crate) fn folder_name(folder: &Path) -> String {
     folder
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
@@ -196,7 +206,14 @@ pub(crate) fn load_chat(
         Some(max) => u32::try_from(max).map_or(u32::MAX, |max| max.saturating_add(1)),
         None => 1,
     };
+    let continuation = super::conversation::pending(conn, chat_id)?;
     let agent_session = latest_agent_session(conn, chat_id)?;
+    let brought = match &continuation {
+        None => super::import::to_go_on(conn, chat_id, agent_session.as_ref())?,
+        Some(_) => None,
+    };
+    // Until its agent goes on with it, a chat that was brought in has no session of its own.
+    let agent_session = agent_session.filter(|_| brought.is_none());
     let initial_model = if agent_session.is_none() {
         // The project's model applies to its default agent's chats, however either id is stored.
         conn.query_row("SELECT p.default_model,p.default_agent,c.active_agent FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?1 AND p.deleted=0",[chat_id],|row| Ok((row.get::<_,Option<String>>(0)?,row.get::<_,Option<String>>(1)?,row.get::<_,Option<String>>(2)?))).optional()?.and_then(|(model,default,active)| {
@@ -233,13 +250,16 @@ pub(crate) fn load_chat(
         .and_then(|value| serde_json::from_str(&value).ok());
     Ok(Some(ChatLoad {
         marks: super::marks::read(conn, chat_id)?,
+        goes_on: super::goes_on::read(conn, chat_id)?,
+        until_green: super::until_green::read(conn, chat_id)?,
+        brought,
         terminal_session,
         chat_account,
         start,
         worktree_setup: super::setup_attempt::read(conn, device_id, chat_id)?,
         initial_model,
         remote_history: remote_history(conn, chat_id)?,
-        continuation: super::conversation::pending(conn, chat_id)?,
+        continuation,
         chat,
         next_seq,
         next_turn_ordinal,
@@ -322,7 +342,7 @@ fn parse_session_host(value: &str) -> ghost_protocol::agents::AgentHost {
 /// The chat's queued prompts, oldest first.
 pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<QueuedRow>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT id, chat_id, text, held, created_at, parts_json, origin, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
+        "SELECT id, chat_id, text, held, created_at, parts_json, origin, sender, speed FROM queued_prompts WHERE chat_id = ?1 ORDER BY created_at, id",
     )?;
     let rows = stmt.query_map(params![chat_id], |row| {
         Ok(QueuedRow {
@@ -343,9 +363,13 @@ pub(crate) fn queued(conn: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Q
                 .map_or(ghost_protocol::PromptOrigin::Person, |origin| {
                     ghost_protocol::PromptOrigin::from_wire(&origin)
                 }),
+            // One that cannot be read says nothing, and keeps no message from its chat.
+            sender: row
+                .get::<_, Option<String>>(7)?
+                .and_then(|sender| serde_json::from_str(&sender).ok()),
             // Words that cannot be read never make a prompt faster.
             speed: row
-                .get::<_, Option<String>>(7)?
+                .get::<_, Option<String>>(8)?
                 .map(|speed| serde_json::from_str(&speed).unwrap_or(PromptSpeed::Ordinary)),
         })
     })?;
@@ -547,8 +571,10 @@ pub(crate) fn begin_turn(
         turn.checkpoint_ref,
         turn.continuation_prefix,
     ])?;
-    conn.execute("UPDATE turns SET parent_turn_id=(SELECT p.id FROM turns p WHERE p.chat_id=?2 AND p.seq<?3 ORDER BY p.seq DESC LIMIT 1) WHERE id=?1", params![turn.id,turn.chat_id,turn.ordinal])?;
-    conn.execute("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.handoff','') WHERE chat_id=?1", [&turn.chat_id])?;
+    conn.prepare_cached("UPDATE turns SET parent_turn_id=(SELECT p.id FROM turns p WHERE p.chat_id=?2 AND p.seq<?3 ORDER BY p.seq DESC LIMIT 1) WHERE id=?1")?
+        .execute(params![turn.id, turn.chat_id, turn.ordinal])?;
+    conn.prepare_cached("UPDATE chat_continuations SET pending_json=json_set(pending_json,'$.handoff','') WHERE chat_id=?1")?
+        .execute([&turn.chat_id])?;
     append_events(conn, device_id, &turn.chat_id, rows)?;
     conn.prepare_cached("DELETE FROM queued_prompts WHERE id = ?1")?
         .execute(params![turn.prompt_id])?;
@@ -644,8 +670,8 @@ pub(crate) fn queue_put(
     row: &QueuedRow,
 ) -> rusqlite::Result<()> {
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, speed) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT OR REPLACE INTO queued_prompts (id, chat_id, text, held, created_at, device_id, parts_json, origin, sender, speed) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
     )?
     .execute(params![
         row.id,
@@ -656,6 +682,9 @@ pub(crate) fn queue_put(
         device_id,
         serde_json::to_string(&row.parts).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
         row.origin.is_ghost().then(|| row.origin.as_str()),
+        row.sender
+            .as_ref()
+            .and_then(|sender| serde_json::to_string(sender).ok()),
         row.speed
             .as_ref()
             .map(serde_json::to_string)
@@ -976,6 +1005,7 @@ pub(crate) mod tests {
                     turn_id: "t1".into(),
                     prompt_id: Some("p1".into()),
                     origin: None,
+                    sender: None,
                 },
             )],
         )
@@ -1015,6 +1045,7 @@ pub(crate) mod tests {
                 held: false,
                 created_at: 9,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             },
         )
@@ -1030,6 +1061,7 @@ pub(crate) mod tests {
                 held: true,
                 created_at: 8,
                 origin: ghost_protocol::PromptOrigin::Person,
+                sender: None,
                 speed: None,
             },
         )
@@ -1204,6 +1236,7 @@ pub(crate) mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    sender: None,
                     speed: None,
                 },
             )

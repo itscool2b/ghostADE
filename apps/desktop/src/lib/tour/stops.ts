@@ -128,8 +128,17 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "agents",
     place: "chat",
     side: "above",
-    title: "Guide the next turn",
-    body: "Choose a model or dictate a message here. While the agent works, send guidance now or queue it for the next turn.",
+    title: "Guide an agent at work",
+    body: "Choose a model or dictate a message here. While the agent works, Steer puts it into the running turn and nothing stops. Queue keeps it for the next turn.",
+  },
+  {
+    id: "speed",
+    target: "composer",
+    topic: "agents",
+    place: "chat",
+    side: "above",
+    title: "Choose how fast an agent answers",
+    body: "When a model offers faster answers, the bolt beside it changes speed. Check the cost under Speed in the model menu. New chat offers the same choices before you send.",
   },
   {
     id: "review-plans",
@@ -180,6 +189,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Link an assistant",
     body: "In Settings under Remote access, link Grok Bot, Hermes, OpenClaw or Muse to send tasks to this computer.",
+  },
+  {
+    id: "phone-page",
+    topic: "agents",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Hear from your agents",
+    body: "Pair a phone, a tablet or another computer in Settings under Remote access. There, turn on notifications to know when an agent needs you.",
   },
   {
     id: "device-accounts",
@@ -312,8 +330,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "organize",
     place: "window",
     side: "right",
-    title: "Find archived chats",
-    body: "Find old conversations here, including any marked for deletion. Use a chat’s menu to bring it back to your projects.",
+    title: "Archived and snoozed chats",
+    body: "Find old conversations here, including any marked for deletion. A chat you set aside from its menu waits beside them, under Snoozed, and comes back at its time or when it needs you.",
   },
   {
     id: "dashboard",
@@ -322,6 +340,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Dashboard",
     body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
+  },
+  {
+    id: "schedules",
+    topic: "organize",
+    target: "automations",
+    place: "window",
+    side: "right",
+    title: "Put work on a schedule",
+    body: "Have an agent start every morning, on chosen days or every few hours, while Ghost is open. Each run is a chat you can read later.",
   },
   {
     id: "automations",
@@ -346,6 +373,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     side: "right",
     title: "Settings",
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
+  },
+  {
+    id: "computers",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Use your other computers",
+    body: "In Settings > Remote access > Computers, add a computer that runs Ghost. It gets a row in this sidebar, and its chats open here.",
   },
   {
     id: "themes",
@@ -380,6 +416,8 @@ export const NOT_TOURED: Readonly<Record<string, string>> = {
   "Expand sidebar": "Its name and shortcut say all there is to it.",
   "app-update-start": "Shown only while a newer Ghost is on offer, and it says what it does.",
   "remote-light": "The Settings stop explains the light and who is connected.",
+  "computers-fold":
+    "The stop on other computers says where they stand; a heading folds as Projects does.",
 };
 
 /** What the tour offers before a flight. */

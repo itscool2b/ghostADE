@@ -841,6 +841,22 @@
   color: var(--g-fg-1);
 }
 
+/*
+ * The mark of an agent a person added, as a picture of its maker's file. One without colours of its
+ * own (data-plain) is cut out of the ink, so it follows the look.
+ */
+.g-agent-mark-picture {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.g-agent-mark-picture:where([data-plain]) {
+  background-color: var(--g-fg-1);
+  -webkit-mask: var(--g-picture) center / contain no-repeat;
+  mask: var(--g-picture) center / contain no-repeat;
+}
+
 .g-agent-logo {
   display: inline-block;
   flex: none;
@@ -2658,8 +2674,10 @@ progress.g-meter:indeterminate::-moz-progress-bar {
     clip-path: var(--g-shape-failed);
   }
 
-  /* A chevron cut out of the ink of its words: the browser would lay a ground there. */
-  .g-fold > summary::before {
+  /* A chevron cut out of the ink of its words, and the shape of an added agent's mark: the browser
+     would lay a ground there. */
+  .g-fold > summary::before,
+  .g-agent-mark-picture[data-plain] {
     background-color: var(--g-mark);
   }
 

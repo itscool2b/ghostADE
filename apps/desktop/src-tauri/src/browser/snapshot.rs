@@ -268,7 +268,11 @@ fn bounds(picture: &Picture, crop: Option<Area>) -> Option<(usize, usize, usize,
 }
 
 /// Encodes a picture as `shot` asks: a JPEG of what shows, a PNG otherwise, base64.
-fn encode(picture: &Picture, crop: Option<Area>, shot: Shot) -> Result<String, BrowserError> {
+pub(super) fn encode(
+    picture: &Picture,
+    crop: Option<Area>,
+    shot: Shot,
+) -> Result<String, BrowserError> {
     let (left, top, width, height) = bounds(picture, crop)
         .ok_or_else(|| BrowserError::Page("That part of the page is not in the picture.".into()))?;
     let failed = |error: image::ImageError| {
