@@ -3,12 +3,12 @@
 // here with a key made for the run.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
 
 const ORIGIN = "https://auracode.test";
 const BASE = `${ORIGIN}/api/remote/v1`;
@@ -52,19 +52,6 @@ function entitlement(hostId, claims = {}, signer = site) {
     "base64url",
   );
   return `v1.${payload}.${signature}`;
-}
-
-async function built() {
-  return [
-    {
-      type: "ESModule",
-      path: "index.js",
-      contents: await readFile(
-        fileURLToPath(new URL("../build/index.js", import.meta.url)),
-        "utf8",
-      ),
-    },
-  ];
 }
 
 /** A relay that counts connections: it has the website's public key. */
