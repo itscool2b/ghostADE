@@ -1,6 +1,7 @@
 //! What a program may choose for its chat, as the protocol's session options: how much the agent
 //! does without asking, its model and how much it thinks. Only what the link may change is
-//! offered, and only where there is something to choose.
+//! offered, and only where there is something to choose. That is for showing: whether the link may
+//! do what a program then asks for is decided where it reaches the app.
 
 use ghost_drivers::jsonrpc::RpcError;
 use serde_json::{Value, json};
@@ -79,29 +80,23 @@ fn select(
     }))
 }
 
-/// The change a program asks for, when `offered` has it. Whether the link may do it is asked again
-/// where it is done.
+/// The change a program asks for, when the chat has it among its `options`: also one that was not
+/// offered, which the link's fence then refuses in its own words.
 pub(super) fn change(
-    offered: &[Value],
+    options: &ChatOptions,
     chat: &str,
     id: &str,
     value: &Value,
 ) -> Result<Action, RpcError> {
-    let option = offered
-        .iter()
-        .find(|option| option["id"] == id)
-        .ok_or_else(|| {
-            invalid(format!(
-                "This session has no option \"{id}\" that this link may set."
-            ))
-        })?;
+    let choices = match id {
+        ACCESS => &options.access,
+        MODEL => &options.models,
+        THINKING => &options.thinking,
+        _ => return Err(invalid("This session has no such option.")),
+    };
     let value = value
         .as_str()
-        .filter(|value| {
-            option["options"]
-                .as_array()
-                .is_some_and(|choices| choices.iter().any(|choice| choice["value"] == **value))
-        })
+        .filter(|value| choices.iter().any(|choice| choice.value == **value))
         .ok_or_else(|| invalid(format!("The option \"{id}\" has no such value.")))?;
     let (chat_id, value) = (chat.to_owned(), value.to_owned());
     Ok(match id {
@@ -122,7 +117,11 @@ pub(super) fn change(
 
 /// What the link's log says of the change: the tool that does the same, and what it was given.
 pub(super) fn noted(chat: &str, id: &str, value: &Value) -> Value {
-    json!({ "chat": chat, id: value })
+    let mut what = json!({ "chat": chat });
+    if [ACCESS, MODEL, THINKING].contains(&id) {
+        what[id] = value.clone();
+    }
+    what
 }
 
 #[cfg(test)]
@@ -208,36 +207,48 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_one_of_those_offered() {
-        let offered = offered(&all(), rights(true, false));
+    fn a_change_is_one_the_chat_has() {
+        let options = all();
         assert_eq!(
-            change(&offered, "c1", "access", &json!("auto_edit")),
+            change(&options, "c1", "access", &json!("full_auto")),
             Ok(Action::SetAccess {
                 chat_id: "c1".into(),
-                access: "auto_edit".into()
+                access: "full_auto".into()
             })
         );
         assert_eq!(
-            change(&offered, "c1", "model", &json!("large")),
+            change(&options, "c1", "model", &json!("large")),
             Ok(Action::SetModel {
                 chat_id: "c1".into(),
                 model: "large".into()
             })
         );
         assert_eq!(
-            change(&offered, "c1", "thinking", &json!("low")),
+            change(&options, "c1", "thinking", &json!("low")),
             Ok(Action::SetThinking {
                 chat_id: "c1".into(),
                 level: "low".into()
             })
         );
         for (id, value) in [
-            ("access", json!("full_auto")),
+            ("access", json!("everything")),
             ("access", json!(true)),
             ("model", json!("huge")),
             ("agent", json!("codex")),
         ] {
-            assert!(change(&offered, "c1", id, &value).is_err(), "{id} {value}");
+            assert!(change(&options, "c1", id, &value).is_err(), "{id} {value}");
+        }
+    }
+
+    /// The name of an option is the program's own word: only a known one reaches the log.
+    #[test]
+    fn the_log_hears_of_known_options_only() {
+        assert_eq!(
+            noted("c1", "model", &json!("large")),
+            json!({ "chat": "c1", "model": "large" })
+        );
+        for id in ["archived", "chat", "agent", ""] {
+            assert_eq!(noted("c1", id, &json!(true)), json!({ "chat": "c1" }));
         }
     }
 }

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::Instant};
 
 use super::{
-    Shared,
+    Fence, Shared,
     asks::{Request, Said},
     options, prompt,
     story::Story,
@@ -23,7 +23,7 @@ use super::{
     wire::{Reply, failed, gone, invalid, unavailable},
 };
 use crate::{
-    backend::{Action, Backend, BackendError, Outcome},
+    backend::{Action, Backend, BackendError, ChatOptions, Outcome},
     render,
 };
 
@@ -102,9 +102,9 @@ impl Message {
 
 /// A chat this connection made, until the program says something in it.
 pub(super) struct Made {
-    /// The app as the link had it when the chat was made. The first message goes through this one:
-    /// the two are one start of the link's day, and a chat that never gets a message is none.
-    pub app: Arc<dyn Backend>,
+    /// The fence the chat was made through. The first message goes through this one: the two are
+    /// one start of the link's day, and a chat that never gets a message is none, and is put away.
+    pub app: Arc<Fence>,
     /// The project's folder it works in, by its id.
     pub folder: String,
     /// What the first message says of where the program stands, when that is another folder.
@@ -144,17 +144,18 @@ struct Ask {
     sent: Option<String>,
     /// The program was told that the answer is given in Ghost.
     told: bool,
-    /// The program cannot ask it, or what it answered was no answer.
+    /// The program cannot ask it, or what it answered was no answer, or nobody but the person may
+    /// answer: what a bot asked its person first is that.
     elsewhere: bool,
 }
 
 impl Ask {
     fn new(request: Request) -> Self {
         Self {
-            request,
             sent: None,
             told: false,
-            elsewhere: false,
+            elsewhere: request.id().starts_with(ghost_protocol::BOT_REQUEST),
+            request,
         }
     }
 }
@@ -251,8 +252,8 @@ impl Session {
         }
     }
 
-    /// The app as the link sees it now.
-    fn app(&self) -> Arc<dyn Backend> {
+    /// The app as the link reaches it now.
+    fn app(&self) -> Arc<Fence> {
         self.shared.link.app()
     }
 
@@ -269,7 +270,7 @@ impl Session {
 
     /// Keeps what the program did for the link's page.
     fn note(&self, tool: &str, args: Value, failed: Option<&BackendError>) {
-        self.shared.link.note(tool, &args, &self.chat, failed);
+        (self.shared.link).note(tool, &args, Some(&self.chat), failed);
     }
 
     async fn work(&mut self, inbox: &mut mpsc::UnboundedReceiver<Message>) -> RpcError {
@@ -405,7 +406,6 @@ impl Session {
     /// Whether the link still has this chat: it may have been paused or taken away, or the chat
     /// put into a project it does not see. A page of nothing costs nothing to read.
     async fn still(&self) -> Result<(), BackendError> {
-        self.shared.link.rights()?;
         self.app().history(&self.chat, 0).await.map(|_| ())
     }
 
@@ -473,7 +473,7 @@ impl Session {
         self.info = info;
         self.mark();
         if changed {
-            self.offer(true).await;
+            let _ = self.offer(true).await;
         }
     }
 
@@ -601,7 +601,7 @@ impl Session {
             self.give_up(at).await;
         }
         if self.may_rest() && self.quiet_at <= now {
-            self.rest();
+            self.rest().await;
         }
     }
 
@@ -746,7 +746,7 @@ impl Session {
                     reply.send(Err(self.fails(error)));
                     return ControlFlow::Continue(());
                 }
-                self.offer(false).await;
+                let _ = self.offer(false).await;
                 let mut answer = json!({});
                 if how == Opening::New {
                     answer["sessionId"] = json!(self.chat);
@@ -793,52 +793,58 @@ impl Session {
                 if let Err(error) = self.still().await {
                     return ControlFlow::Break(self.fails(error));
                 }
-                self.offer(true).await;
+                let _ = self.offer(true).await;
                 self.put_all();
             }
         }
         ControlFlow::Continue(())
     }
 
-    /// Reads what the program may choose now. `tell`: it is told when that changed.
-    async fn offer(&mut self, tell: bool) {
-        let offered = match self.shared.link.rights() {
-            Ok(rights) if rights.full => {
-                let chat_id = self.chat.clone();
-                match self.app().act(Action::Options { chat_id }).await {
-                    Ok(Outcome::Options(options)) => options::offered(&options, rights),
-                    Ok(_) => Vec::new(),
-                    // What it was offered may still be so.
-                    Err(_) => return,
-                }
-            }
-            _ => Vec::new(),
+    /// Reads anew what there is to choose in the chat, and offers the program what its link may
+    /// set of it. `tell`: it is told when that changed. Where it cannot be read, nothing is
+    /// offered, and why is the answer.
+    async fn offer(&mut self, tell: bool) -> Result<ChatOptions, BackendError> {
+        let app = self.app();
+        let chat_id = self.chat.clone();
+        let read = match app.act(Action::Options { chat_id }).await {
+            // How the link stands is asked last: the reading takes a while.
+            Ok(Outcome::Options(options)) => app.stands().map(|now| (options, now.rights)),
+            Ok(_) => Err(BackendError::new(
+                "unavailable",
+                "Ghost could not read this chat's options.",
+            )),
+            Err(error) => Err(error),
         };
-        if offered == self.options {
-            return;
+        let offered = match &read {
+            Ok((options, rights)) => options::offered(options, *rights),
+            Err(_) => Vec::new(),
+        };
+        if offered != self.options {
+            self.options = offered;
+            if tell {
+                self.update(json!({
+                    "sessionUpdate": "config_option_update",
+                    "configOptions": self.options,
+                }));
+            }
         }
-        self.options = offered;
-        if tell {
-            self.update(json!({
-                "sessionUpdate": "config_option_update",
-                "configOptions": self.options,
-            }));
-        }
+        read.map(|(options, _)| options)
     }
 
     async fn set(&mut self, id: &str, value: &Value) -> Result<Value, RpcError> {
-        if self.options.is_empty() {
-            self.offer(false).await;
-        }
-        let action = options::change(&self.options, &self.chat, id, value)?;
+        let what = options::noted(&self.chat, id, value);
+        let action = match self.offer(true).await {
+            Ok(options) => options::change(&options, &self.chat, id, value)?,
+            Err(error) => {
+                self.note("set", what, Some(&error));
+                return Err(self.fails(error));
+            }
+        };
+        // Whether the link may set just this is decided here, and nowhere before.
         let done = self.app().act(action).await;
-        self.note(
-            "set",
-            options::noted(&self.chat, id, value),
-            done.as_ref().err(),
-        );
+        self.note("set", what, done.as_ref().err());
         done.map_err(|error| self.fails(error))?;
-        self.offer(false).await;
+        let _ = self.offer(false).await;
         Ok(json!({ "configOptions": self.options }))
     }
 
@@ -857,10 +863,17 @@ impl Session {
         }
     }
 
+    /// Whether to put to the program what the agent asks. The answer that comes back is let
+    /// through or refused where it reaches the app.
+    fn may_answer(&self) -> bool {
+        let now = self.app().stands();
+        now.is_ok_and(|now| now.may_answer(&self.chat).is_ok())
+    }
+
     /// Has the program ask its person, where the link may answer and the program can; else tells
     /// it that the answer is given in Ghost.
     fn put(&mut self, at: usize) {
-        let may = self.shared.link.rights().is_ok_and(|rights| rights.approve);
+        let may = self.may_answer();
         let forms = self.shared.shows().forms;
         let Some(ask) = self.asks.get_mut(at) else {
             return;
@@ -938,8 +951,9 @@ impl Session {
         if done.is_ok() || late {
             self.settled(&request);
         } else if let Some(at) = (self.asks.iter()).position(|ask| ask.request.id() == request) {
-            // It still waits, for somebody in Ghost.
-            self.asks[at].elsewhere = true;
+            // It still waits, for somebody in Ghost. Only a link that lost the right to answer
+            // meanwhile is asked again, once it has it back.
+            self.asks[at].elsewhere = nothing || self.may_answer();
             self.put(at);
         }
     }
@@ -956,23 +970,28 @@ impl Session {
 
     /// Lets go of the chat until it does something again or the program does. How it stands is
     /// heard all the same, which keeps no agent running.
-    fn rest(&mut self) {
+    async fn rest(&mut self) {
         let (wake, chat) = (self.wake.0.clone(), self.chat.clone());
-        let watched = self.app().watch(
-            &self.watcher,
-            Arc::new(move |now: &ChatStatusUpdate| {
-                if now.chat_id == chat && (now.needs_attention || busy(now.status)) {
-                    // One that was not heard yet is as good as this one.
-                    let _ = wake.try_send(());
-                }
-                !wake.is_closed()
-            }),
-        );
+        let app = self.app();
+        // A link that sees only some projects hears of the chats it looked at the same way.
+        let watched = match app.history(&self.chat, 0).await {
+            Ok(_) => app.watch(
+                &self.watcher,
+                Arc::new(move |now: &ChatStatusUpdate| {
+                    if now.chat_id == chat && (now.needs_attention || busy(now.status)) {
+                        // One that was not heard yet is as good as this one.
+                        let _ = wake.try_send(());
+                    }
+                    !wake.is_closed()
+                }),
+            ),
+            Err(error) => Err(error),
+        };
         if watched.is_err() {
             self.quiet_at = Instant::now() + QUIET;
             return;
         }
-        self.app().release(&self.owner);
+        app.release(&self.owner);
         self.frames = None;
     }
 
@@ -985,8 +1004,8 @@ impl Session {
         let app = self.app();
         app.release(&self.owner);
         app.release(&self.watcher);
-        if self.empty {
-            self.shared.link.tidy(&self.chat).await;
+        if let Some(made) = self.made.take().filter(|_| self.empty) {
+            made.app.put_back(&self.chat).await;
         }
     }
 }

@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::crypto::{self, KEY_BYTES};
 
 mod bots;
+mod command;
 pub use bots::{BotRights, Changed, Day, Standing};
+pub use command::{COMMAND, COMMAND_DAY};
 
 pub const MAX_DEVICES: usize = 16;
 pub const MAX_BOTS: usize = 16;
@@ -251,6 +253,9 @@ pub struct Bot {
     /// Who signed in, for a link made with the card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<BotClient>,
+    /// The `ghost` command's own link ([`COMMAND`]): an agent inside a chat may use it too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_chats: bool,
 }
 
 /// Who asked to be linked, as the sign-in saw it (`ghost_protocol::remote::RemoteBotClient`).
@@ -358,8 +363,15 @@ pub struct Queued {
     pub goal: String,
     /// The project's id, found when it was queued.
     pub project: Option<String>,
+    /// One of the project's folders, by id, where it was left for one; none, its first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub agent: Option<String>,
     pub review: Option<bool>,
+    /// Its chat asks before everything, whatever its link may approve: it was left through a link
+    /// by somebody who may not approve through it (an agent inside a chat).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
     pub created_at: i64,
     /// It could not start, and why: kept a day so the bot can read it in `inbox`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -407,6 +419,9 @@ pub struct Task {
     pub review_agent: Option<String>,
     /// The review's chat, once it started.
     pub reviewer: Option<String>,
+    /// Its review asks before everything, as [`Queued::asks`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks: bool,
     pub created_at: i64,
     /// Who started it. Left out for a bot link's, so its record reads as before.
     #[serde(default, skip_serializing_if = "By::is_bot")]
@@ -503,14 +518,16 @@ impl Registry {
     /// page that can use those keys and receives those tokens, so none of them may stay good:
     /// the phone pairs again and the bot is linked again, at the new address. Ghost for iPhone
     /// keeps its key in the iPhone's Keychain, under no web origin, so it stays; its `ready`
-    /// names the new site.
+    /// names the new site. A link that is good on this computer only was never in an address.
     pub fn set_site(&mut self, site: &str) -> usize {
         self.site = site.to_owned();
         let before = self.stored.devices.len() + self.stored.bots.len();
         self.stored
             .devices
             .retain(|device| device.kind == DeviceKind::Ios || device.site == site);
-        self.stored.bots.retain(|bot| bot.site == site);
+        self.stored
+            .bots
+            .retain(|bot| bot.site == site || bot.here_only());
         let gone = before - self.stored.devices.len() - self.stored.bots.len();
         if gone > 0 {
             self.pairing = None;
@@ -1375,18 +1392,30 @@ impl Registry {
         rights: crate::bot::Rights,
         now: i64,
     ) -> Result<NewBot, RegistryError> {
+        let bots = self.bots();
+        if bots.iter().filter(|bot| !bot.here_only()).count() >= MAX_BOTS {
+            return Err(RegistryError::TooManyBots);
+        }
+        self.add(name, rights, now, |_| {})
+    }
+
+    /// Adds a link to the open workspace, as `make` leaves it.
+    fn add(
+        &mut self,
+        name: &str,
+        rights: crate::bot::Rights,
+        now: i64,
+        make: impl FnOnce(&mut Bot),
+    ) -> Result<NewBot, RegistryError> {
         let rights = rights.coherent();
         if self.scope.is_empty() {
             return Err(RegistryError::NoWorkspace);
-        }
-        if self.bots().len() >= MAX_BOTS {
-            return Err(RegistryError::TooManyBots);
         }
         let new = NewBot {
             id: crypto::encode(&crypto::random::<8>()?),
             token: crypto::encode(&crypto::random::<KEY_BYTES>()?),
         };
-        self.stored.bots.push(Bot {
+        let mut bot = Bot {
             id: new.id.clone(),
             token_hash: crypto::hash(&new.token),
             name: name_of(name, "Bot"),
@@ -1414,7 +1443,10 @@ impl Registry {
             lowering: false,
             kind: String::new(),
             client: None,
-        });
+            from_chats: false,
+        };
+        make(&mut bot);
+        self.stored.bots.push(bot);
         if let Err(error) = self.save() {
             self.stored.bots.pop();
             return Err(error);
@@ -1740,8 +1772,10 @@ mod tests {
             bot: bot.to_owned(),
             goal: format!("Do {id}"),
             project: None,
+            folder: None,
             agent: None,
             review: None,
+            asks: false,
             created_at: 1,
             failed: None,
             failed_at: None,
@@ -1814,6 +1848,7 @@ mod tests {
                 base: None,
                 review_agent: None,
                 reviewer: None,
+                asks: false,
                 created_at: 11,
                 by: By::Bot,
                 access: None,
@@ -1969,6 +2004,7 @@ mod tests {
             base: Some("abc".into()),
             review_agent: Some("codex".into()),
             reviewer: None,
+            asks: false,
             created_at: 1,
             by,
             access: (by == By::Device).then(|| "full_auto".to_owned()),
@@ -2255,6 +2291,7 @@ mod tests {
             base: None,
             review_agent: None,
             reviewer: None,
+            asks: false,
             created_at: 1,
             by: By::Device,
             access: None,
@@ -2339,6 +2376,7 @@ mod tests {
             base: Some("abc".into()),
             review_agent: Some("codex".into()),
             reviewer: None,
+            asks: false,
             created_at: 1,
             by: By::Bot,
             access: None,

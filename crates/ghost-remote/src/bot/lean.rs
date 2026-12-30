@@ -91,6 +91,12 @@ struct TaskArgs {
     when: Option<String>,
     /// A task queued for tonight, to take off the queue.
     cancel: Option<String>,
+    /// Its project's folder to work in, by id; none, the project's first. The `ghost` command
+    /// says it, for the folder its words were typed in.
+    folder: Option<String>,
+    /// The model and the access the task starts with, as `send` takes them for a new chat.
+    model: Option<String>,
+    access: Option<String>,
 }
 
 /// The night, in the computer's own hours: tasks queued for tonight start from 1 until 6 in the
@@ -481,6 +487,8 @@ pub(crate) enum HandedBy {
     Assistant,
     /// The person, from Ghost on their phone.
     Phone,
+    /// Whoever typed `ghost task`: the person, or a script of theirs.
+    Terminal,
 }
 
 /// The brief a task's agent is given: the goal, then how to go about it.
@@ -496,6 +504,9 @@ fn brief(goal: &str, branch: Option<&str>, by: HandedBy) -> String {
             "This is a task handed to you through Ghost by the person's assistant."
         }
         HandedBy::Phone => "This is a task the person handed to you from Ghost on their phone.",
+        HandedBy::Terminal => {
+            "This is a task handed to you from a terminal of the person's, with the ghost command."
+        }
     };
     format!(
         "{goal}\n\n---\n{handed} Work on it end to end, without waiting for more instructions:\n- You are in {place}.\n- Plan briefly, then make the change.\n- Run the project's own checks (its tests, type checks and linters) and fix what fails.\n- Commit your work{} with a clear message. Do not push, merge or open a pull request unless the task asks for it.\n- Finish with a short summary: what changed, how you checked it, and anything left or uncertain.",
@@ -529,8 +540,20 @@ async fn task(
     let Some(goal) = args.goal.clone() else {
         return Err(Answer::failed("Say the task's goal."));
     };
+    let chooses = args.model.is_some() || args.access.is_some();
+    if chooses && !rights.full {
+        return Err(Answer::refused(FULL_SEND));
+    }
+    if let Some(access) = &args.access {
+        access_level(access, rights)?;
+    }
     match args.when.as_deref() {
         None | Some("now") => {}
+        Some("tonight") if chooses => {
+            return Err(Answer::failed(
+                "A task left for tonight starts with its project's own model and asks as the project's chats do. Leave out model and access, or start it now.",
+            ));
+        }
         Some("tonight") => return queue(backend, &goal, &args, later).await,
         Some(_) => return Err(Answer::failed("when is now or tonight.")),
     }
@@ -540,7 +563,17 @@ async fn task(
         args.project.as_deref(),
         args.agent.as_deref(),
         args.review,
-        Handover::by_link(super::Most::of(rights)),
+        Handover {
+            by: if later.typed() {
+                HandedBy::Terminal
+            } else {
+                HandedBy::Assistant
+            },
+            access: args.access.as_deref(),
+            model: args.model.as_deref(),
+            folder: args.folder.as_deref(),
+            ..Handover::by_link(super::Most::of(rights))
+        },
     )
     .await?;
     let mut text = started.text;
@@ -569,7 +602,10 @@ async fn queue(
     let (id, project) = queue_task(
         backend,
         goal,
-        args.project.as_deref(),
+        Place {
+            project: args.project.as_deref(),
+            folder: args.folder.as_deref(),
+        },
         args.agent.as_deref(),
         args.review,
         None,
@@ -584,13 +620,40 @@ async fn queue(
     )))
 }
 
+/// Where a task works.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Place<'a> {
+    /// A project's name or id; none, as [`pick_project`] says.
+    pub project: Option<&'a str>,
+    /// One of its folders, by id; none, its first.
+    pub folder: Option<&'a str>,
+}
+
+/// The folder of `project` a task works in.
+fn pick_folder<'a>(
+    project: &'a ghost_protocol::workspace::ProjectSummary,
+    asked: Option<&str>,
+) -> Result<&'a ghost_protocol::workspace::ProjectFolder, Answer> {
+    let folder = match asked {
+        Some(id) => project.folders.iter().find(|folder| folder.id == id),
+        None => project.folders.first(),
+    };
+    folder.ok_or_else(|| {
+        let which = if asked.is_some() { "such " } else { "" };
+        Answer::failed(format!(
+            "The project \"{}\" has no {which}folder.",
+            project.name
+        ))
+    })
+}
+
 /// Leaves a task for tonight with `later`, which names who queued it. Its project and agent are
 /// checked now, so a wrong name is said while whoever asked is still there. `access` is what the
 /// person chose for it, set when it starts. Answers its id and its project's name.
 pub(crate) async fn queue_task(
     backend: &Arc<dyn Backend>,
     goal: &str,
-    project: Option<&str>,
+    place: Place<'_>,
     agent: Option<&str>,
     review: Option<bool>,
     access: Option<String>,
@@ -598,7 +661,10 @@ pub(crate) async fn queue_task(
 ) -> Result<(String, String), Answer> {
     message(goal)?;
     let overview = backend.overview().await?;
-    let project = pick_project(&overview, project)?;
+    let project = pick_project(&overview, place.project)?;
+    if place.folder.is_some() {
+        pick_folder(project, place.folder)?;
+    }
     if let Some(agent) = agent
         && !overview.agents.iter().any(|known| known.id == agent)
     {
@@ -621,8 +687,10 @@ pub(crate) async fn queue_task(
             // Whole (at most 64 KiB, as a message): it is the brief the task starts with.
             goal: goal.to_owned(),
             project: Some(project.id.clone()),
+            folder: place.folder.map(str::to_owned),
             agent: agent.map(str::to_owned),
             review,
+            asks: false,
             created_at: 0,
             failed: None,
             failed_at: None,
@@ -649,6 +717,10 @@ pub(crate) struct Handover<'a> {
     /// The access level the person chose (`ask`, `auto_edit` or `full_auto`), set before the
     /// brief is sent; none, the project's own.
     pub access: Option<&'a str>,
+    /// The model it starts with, set the same way; none, the project's own.
+    pub model: Option<&'a str>,
+    /// The project's folder it works in, by id; none, its first.
+    pub folder: Option<&'a str>,
     /// Photos a paired device staged, sent with the brief.
     pub images: &'a [crate::backend::PreparedImage],
 }
@@ -660,6 +732,8 @@ impl Handover<'_> {
             by: HandedBy::Assistant,
             most,
             access: None,
+            model: None,
+            folder: None,
             images: &[],
         }
     }
@@ -680,9 +754,7 @@ pub(crate) async fn start_task(
     message(goal)?;
     let overview = backend.overview().await?;
     let project = pick_project(&overview, project)?;
-    let folder = project.folders.first().ok_or_else(|| {
-        Answer::failed(format!("The project \"{}\" has no folder.", project.name))
-    })?;
+    let folder = pick_folder(project, handover.folder)?;
     if let Some(agent) = agent
         && !overview
             .agents
@@ -697,19 +769,30 @@ pub(crate) async fn start_task(
     let made = backend.create_task_chat(&folder.id, agent, &title).await?;
     let chat_id = made.chat.chat.id.clone();
     super::hold_access(backend, &chat_id, handover.most).await?;
-    if let Some(access) = handover.access {
-        backend
-            .act(Action::SetAccess {
-                chat_id: chat_id.clone(),
-                access: access.to_owned(),
-            })
-            .await
-            .map_err(|error| {
-                Answer::failed(format!(
-                    "Chat {chat_id} was made, but its access could not be set to {access}, so nothing was sent to it: {}",
+    let model = handover.model.map(|model| Action::SetModel {
+        chat_id: chat_id.clone(),
+        model: model.to_owned(),
+    });
+    let access = handover.access.map(|access| Action::SetAccess {
+        chat_id: chat_id.clone(),
+        access: access.to_owned(),
+    });
+    for (what, action, to) in [
+        ("model", model, handover.model),
+        ("access", access, handover.access),
+    ] {
+        let (Some(action), Some(to)) = (action, to) else {
+            continue;
+        };
+        backend.act(action).await.map_err(|error| {
+            Answer::failed_for(
+                error.code,
+                format!(
+                    "Chat {chat_id} was made, but its {what} could not be set to {to}, so nothing was sent to it: {}",
                     error.message
-                ))
-            })?;
+                ),
+            )
+        })?;
     }
     let builder_agent = made.chat.chat.agent_id.clone();
     // The review: by another agent where one is ready, so a second vendor looks at the work; and
@@ -771,6 +854,7 @@ pub(crate) async fn start_task(
             base: made.base,
             review_agent: reviewer.map(|agent| agent.id.clone()),
             reviewer: None,
+            asks: false,
             created_at: 0,
             by: crate::registry::By::Bot,
             access: handover.access.map(str::to_owned),

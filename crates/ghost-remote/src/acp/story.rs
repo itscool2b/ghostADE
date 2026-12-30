@@ -3,9 +3,7 @@
 
 use std::collections::HashMap;
 
-use ghost_protocol::{
-    GhostEvent, NoticeLevel, PromptOrigin, PromptSender, session::HistoryItem,
-};
+use ghost_protocol::{GhostEvent, NoticeLevel, PromptOrigin, PromptSender, session::HistoryItem};
 use serde_json::Value;
 
 use super::updates::{Voice, chunk, notice, plan, tool_call, tool_update, usage};
@@ -442,7 +440,10 @@ mod tests {
             [
                 pair("user_message_chunk", "From Hermes:\n\nTest it"),
                 pair("agent_message_chunk", "Testing."),
-                pair("user_message_chunk", "From Grok<U+202E>:\n\nOnly the parser"),
+                pair(
+                    "user_message_chunk",
+                    "From Grok<U+202E>:\n\nOnly the parser"
+                ),
                 pair("agent_message_chunk", "Right."),
                 pair("user_message_chunk", "And the rest"),
                 pair("agent_message_chunk", "Yes."),

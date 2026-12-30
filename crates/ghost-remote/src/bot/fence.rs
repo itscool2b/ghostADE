@@ -7,7 +7,9 @@
 //! - the chat, the folder or the project is one the link sees. What it does not see does not
 //!   exist: the answer is the one a made-up id gets, and lists come without it;
 //! - a chat it makes may do no more by itself than the link may approve;
-//! - whatever starts work is counted against the link's day.
+//! - whatever starts work is counted against the link's day;
+//! - a call that an agent makes from its own chat never answers that chat, nor loosens it
+//!   ([`super::within`]).
 //!
 //! A part of the app that is not passed on here does not exist for a link: [`Backend`]'s own
 //! defaults refuse it. What a full-control link may ask ([`Action`]) is matched without a
@@ -19,14 +21,14 @@ use std::{
 };
 
 use ghost_protocol::{
-    PromptSender, UiAnswer,
+    GhostEvent, PromptSender, UiAnswer,
     composer::{ChatImageContext, ChatImageSource},
     search::ChatSearchHit,
     session::{ChatAttach, HistoryPage, PromptAck},
     workspace::WorkspaceChat,
 };
 
-use super::{Most, NO_APPROVAL, NO_FULL_ACCESS, Needs, Rights, hold_access};
+use super::{Most, NO_APPROVAL, NO_FULL_ACCESS, Needs, Rights, hold_access, within::Within};
 use crate::{
     backend::{
         Action, Backend, BackendError, BoxFuture, BranchChanges, ChatFacts, Diff, Frames,
@@ -56,6 +58,8 @@ pub(crate) struct Stands {
     pub rights: Rights,
     /// The projects it sees; none: all of them.
     pub projects: Option<Vec<String>>,
+    /// The chat whose agent makes the call; none for anybody else.
+    pub within: Option<Within>,
 }
 
 impl Stands {
@@ -87,6 +91,16 @@ impl Stands {
             Err(refused(NO_FULL_ACCESS))
         } else {
             Ok(())
+        }
+    }
+
+    /// Whether the link may say yes to what `chat` asks, or answer it in words.
+    pub(crate) fn may_answer(&self, chat: &str) -> Result<(), BackendError> {
+        Within::may_answer(self.within.as_ref(), chat)?;
+        if self.rights.approve {
+            Ok(())
+        } else {
+            Err(refused(NO_APPROVAL))
         }
     }
 }
@@ -225,6 +239,32 @@ impl Fence {
         self.gate.stands()
     }
 
+    /// Puts away a chat this call made in which nobody ever said anything: what was begun for
+    /// nothing leaves nothing behind. That is Ghost's own tidying and no doing of the link's, so
+    /// it also happens when the link was paused or removed meanwhile. Any other chat is left
+    /// alone.
+    pub(crate) async fn put_back(&self, chat: &str) {
+        if !lock(&self.learned).made.iter().any(|made| made == chat) {
+            return;
+        }
+        let Ok(page) = self.inner.history(chat, u32::MAX).await else {
+            return;
+        };
+        let said = page.items.iter().any(|item| {
+            matches!(
+                item.event,
+                GhostEvent::TurnStarted { .. } | GhostEvent::UserMessageDelta { .. }
+            )
+        });
+        if !said {
+            let away = Action::Archive {
+                chat_id: chat.to_owned(),
+                archived: true,
+            };
+            let _ = self.inner.act(away).await;
+        }
+    }
+
     /// Whether the call did something a second one would do twice.
     pub(crate) fn acted(&self) -> bool {
         lock(&self.learned).acted
@@ -324,7 +364,10 @@ impl Fence {
         text: String,
         attachments: Vec<String>,
     ) -> Result<PromptAck, BackendError> {
-        self.enter_to(chat, Needs::Chats).await?;
+        let stands = self.enter_to(chat, Needs::Chats).await?;
+        if let Some(within) = &stands.within {
+            within.may_send(&self.inner, chat).await?;
+        }
         let paid = {
             let mut learned = lock(&self.learned);
             let paid = learned.paid.iter().position(|made| made == chat);
@@ -429,7 +472,13 @@ impl Backend for Fence {
     fn act(&self, action: Action) -> BoxFuture<'_, Result<Outcome, BackendError>> {
         Box::pin(async move {
             let stands = match about(&action) {
-                About::Chat(chat) => self.enter(chat).await?,
+                About::Chat(chat) => {
+                    let stands = self.enter(chat).await?;
+                    if let Some(within) = &stands.within {
+                        within.may_act(&action)?;
+                    }
+                    stands
+                }
                 About::Project(project) => {
                     let stands = self.gate.stands()?;
                     if !stands.sees(project) {
@@ -642,9 +691,7 @@ impl Backend for Fence {
                 if request_id.starts_with(ghost_protocol::BOT_REQUEST) {
                     return Err(refused(THE_PERSONS));
                 }
-                if !stands.rights.approve {
-                    return Err(refused(NO_APPROVAL));
-                }
+                stands.may_answer(chat_id)?;
             }
             self.inner
                 .permission(chat_id, request_id, option_id)
@@ -662,8 +709,8 @@ impl Backend for Fence {
     ) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             let stands = self.enter_to(chat_id, Needs::Chats).await?;
-            if answer.is_some() && !stands.rights.approve {
-                return Err(refused(NO_APPROVAL));
+            if answer.is_some() {
+                stands.may_answer(chat_id)?;
             }
             self.inner.answer(chat_id, request_id, answer).await?;
             self.did();

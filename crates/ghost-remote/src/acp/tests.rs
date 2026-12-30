@@ -6,9 +6,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use agent_client_protocol_schema::v1 as acp;
 use ghost_protocol::{
     ErrorKind, EventBatch, GhostEvent, HoldCause, PermissionDecision, PermissionOption,
-    PermissionOptionKind, PermissionRequest, PromptOrigin, PromptState, QueueWait, ResolvedBy,
-    SessionInfo, SessionStatus, StopReason, ToolCall, ToolKind, ToolStatus, UiAnswer, UiPrompt,
-    UiRequest,
+    PermissionOptionKind, PermissionRequest, PromptOrigin, PromptSender, PromptState, QueueWait,
+    ResolvedBy, SessionInfo, SessionStatus, StopReason, ToolCall, ToolKind, ToolStatus, UiAnswer,
+    UiPrompt, UiRequest,
     session::{ChatAttach, ChatStatusUpdate, HistoryItem, HistoryPage, PromptAck},
 };
 use tokio::io::{
@@ -16,9 +16,16 @@ use tokio::io::{
     WriteHalf,
 };
 
+mod rights;
+
 use super::*;
 use crate::{
-    backend::{ChatOptions, Choice, Frames, Statuses},
+    backend::{BoxFuture, ChatOptions, Choice, Frames, Statuses},
+    bot::{
+        Needs, Rights,
+        fence::{Gate, Stands},
+        within::Within,
+    },
     wire::RemoteAgent,
 };
 
@@ -36,6 +43,8 @@ struct Kept {
     frames: HashMap<String, (String, Frames)>,
     statuses: HashMap<String, Statuses>,
     options: Option<ChatOptions>,
+    /// The access of the chats that have another than `options` says.
+    access: HashMap<String, String>,
     /// What reached the app, in order.
     calls: Vec<String>,
     /// What it refuses, by the first word of the call.
@@ -76,6 +85,10 @@ impl App {
     }
 
     fn add(&self, id: &str, path: &str) {
+        self.add_to("web", id, path);
+    }
+
+    fn add_to(&self, project: &str, id: &str, path: &str) {
         let mut kept = self.kept();
         let at = kept.chats.len() as i64 * 86_400_000;
         kept.chats.push(json!({
@@ -84,7 +97,7 @@ impl App {
                 "folder": path, "folder_state": "ok", "status": "ready",
                 "needs_attention": false, "created_at": 1, "updated_at": at,
             },
-            "project_id": "web", "folder_id": "f-web", "archived": false,
+            "project_id": project, "folder_id": format!("f-{project}"), "archived": false,
             "pinned": false, "marks": {},
         }));
     }
@@ -374,15 +387,16 @@ impl Backend for App {
         Box::pin(async move {
             self.did(format!("create {folder_id} {}", agent_id.unwrap_or("-")))?;
             let (id, path) = {
-                let mut kept = self.kept();
-                kept.counted += 1;
+                self.kept().counted += 1;
+                let kept = self.kept();
                 let projects = kept.projects.iter();
                 let mut folders = projects.map(|project| &project["folders"][0]);
                 let path = folders.find(|folder| folder["id"] == folder_id);
                 let path = path.expect("a folder")["path"].as_str().expect("a path");
                 (format!("new{}", kept.counted), path.to_owned())
             };
-            self.add(&id, &path);
+            let project = folder_id.trim_start_matches("f-");
+            self.add_to(project, &id, &path);
             let overview = self.overview().await?;
             let mut chats = overview.chats.into_iter();
             Ok(chats.find(|entry| entry.chat.id == id).expect("made"))
@@ -394,8 +408,12 @@ impl Backend for App {
             match action {
                 Action::Options { chat_id } => {
                     self.sees(&chat_id)?;
-                    let options = self.kept().options.clone();
-                    Ok(Outcome::Options(options.unwrap_or_default()))
+                    let kept = self.kept();
+                    let mut options = kept.options.clone().unwrap_or_default();
+                    if let Some(access) = kept.access.get(&chat_id) {
+                        options.access_mode = Some(access.clone());
+                    }
+                    Ok(Outcome::Options(options))
                 }
                 Action::CreateProject { path, .. } => {
                     self.did(format!("project {path}"))?;
@@ -438,6 +456,11 @@ impl Backend for App {
                     // The app keeps a title short.
                     chat["chat"]["title"] = json!(title.chars().take(12).collect::<String>());
                     Ok(Outcome::Done("Renamed.".into()))
+                }
+                Action::Archive { chat_id, archived } => {
+                    assert!(archived, "nothing is taken out of the archive here");
+                    self.did(format!("archive {chat_id}"))?;
+                    Ok(Outcome::Done("Archived.".into()))
                 }
                 _ => Err(BackendError::new("unavailable", "Not in this test.")),
             }
@@ -530,46 +553,122 @@ fn wants(id: &str) -> PermissionRequest {
 
 // ---- The link --------------------------------------------------------------------------------
 
+/// How the link stands, as its owner set it: the fence around the app is the real one.
+struct Owner {
+    stands: Mutex<Result<Stands, BackendError>>,
+    /// How many starts were counted and not given back, and how many a day has.
+    starts: Mutex<(u32, u32)>,
+    made: Mutex<Vec<String>>,
+}
+
+impl Gate for Owner {
+    fn stands(&self) -> Result<Stands, BackendError> {
+        lock(&self.stands).clone()
+    }
+
+    fn start(&self) -> Result<(), BackendError> {
+        self.stands()?;
+        let (started, limit) = &mut *lock(&self.starts);
+        if started >= limit {
+            let words = format!("This link started {limit} chats today.");
+            return Err(BackendError::new("day_limit", words));
+        }
+        *started += 1;
+        Ok(())
+    }
+
+    fn unstart(&self) {
+        lock(&self.starts).0 -= 1;
+    }
+
+    fn made(&self, chat: &str) {
+        lock(&self.made).push(chat.to_owned());
+    }
+
+    fn made_by(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { lock(&self.made).clone() })
+    }
+}
+
 struct Way {
     app: Arc<App>,
-    rights: Mutex<Result<Rights, BackendError>>,
+    owner: Arc<Owner>,
     moved: watch::Sender<u64>,
     notes: Mutex<Vec<String>>,
 }
 
 impl Way {
-    fn may(&self, rights: Result<Rights, BackendError>) {
-        *lock(&self.rights) = rights;
+    fn new(app: &Arc<App>, rights: Rights) -> Self {
+        let stands = Stands {
+            rights,
+            projects: None,
+            within: None,
+        };
+        Self {
+            app: app.clone(),
+            owner: Arc::new(Owner {
+                stands: Mutex::new(Ok(stands)),
+                starts: Mutex::new((0, 1000)),
+                made: Mutex::default(),
+            }),
+            moved: watch::Sender::new(0),
+            notes: Mutex::default(),
+        }
+    }
+
+    /// The owner changes how the link stands, and nobody hears of it yet.
+    fn quietly(&self, stands: Result<Stands, BackendError>) {
+        *lock(&self.owner.stands) = stands;
+    }
+
+    fn stand(&self, stands: Result<Stands, BackendError>) {
+        self.quietly(stands);
         self.moved.send_modify(|count| *count += 1);
+    }
+
+    fn may(&self, rights: Rights) {
+        self.stand(Ok(sees_all(rights)));
     }
 
     fn notes(&self) -> Vec<String> {
         std::mem::take(&mut lock(&self.notes))
     }
+
+    fn started(&self) -> u32 {
+        lock(&self.owner.starts).0
+    }
+}
+
+fn sees_all(rights: Rights) -> Stands {
+    Stands {
+        rights,
+        projects: None,
+        within: None,
+    }
+}
+
+fn paused() -> BackendError {
+    BackendError::new("paused", "This link is paused.")
 }
 
 impl Link for Way {
-    fn app(&self) -> Arc<dyn Backend> {
-        self.app.clone()
-    }
-
-    fn rights(&self) -> Result<Rights, BackendError> {
-        lock(&self.rights).clone()
+    fn app(&self) -> Arc<Fence> {
+        let sender = PromptSender {
+            id: "l1".into(),
+            name: "Terminal".into(),
+            kind: "command".into(),
+        };
+        Fence::new(self.app.clone(), self.owner.clone(), sender)
     }
 
     fn moved(&self) -> watch::Receiver<u64> {
         self.moved.subscribe()
     }
 
-    fn note(&self, tool: &str, args: &Value, chat: &str, failed: Option<&BackendError>) {
+    fn note(&self, tool: &str, args: &Value, chat: Option<&str>, failed: Option<&BackendError>) {
         let failed = failed.map_or(String::new(), |error| format!(" ({})", error.code));
+        let chat = chat.unwrap_or("-");
         lock(&self.notes).push(format!("{tool} {args} {chat}{failed}"));
-    }
-
-    fn tidy<'a>(&'a self, chat: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async move {
-            let _ = self.app.did(format!("tidy {chat}"));
-        })
     }
 }
 
@@ -599,12 +698,7 @@ struct Program {
 
 impl Program {
     fn start(app: &Arc<App>, rights: Rights, start: Start) -> Self {
-        let link = Arc::new(Way {
-            app: app.clone(),
-            rights: Mutex::new(Ok(rights)),
-            moved: watch::Sender::new(0),
-            notes: Mutex::default(),
-        });
+        let link = Arc::new(Way::new(app, rights));
         let (mine, theirs) = tokio::io::duplex(1024 * 1024);
         let (read, write) = tokio::io::split(mine);
         let (their_read, their_write) = tokio::io::split(theirs);
@@ -1043,6 +1137,7 @@ async fn a_session_works_in_the_project_of_its_folder() {
     );
 
     // A folder of no project becomes one, where the link may do that.
+    program.link.notes();
     let other = folder("/other");
     program
         .ask("session/new", params(&other))
@@ -1052,8 +1147,11 @@ async fn a_session_works_in_the_project_of_its_folder() {
         app.calls()[..2],
         [format!("project {other}"), "create f-made -".into()]
     );
-    let refusal = BackendError::new("refused", "This link has the chat tools only.");
-    app.kept().refuses.insert("project", refusal);
+    assert_eq!(
+        program.link.notes(),
+        [format!("new_project {} -", json!({ "path": other }))]
+    );
+    program.link.may(Rights::CHATS);
     let third = folder("/third");
     let refused = program
         .ask("session/new", params(&third))
@@ -1065,7 +1163,14 @@ async fn a_session_works_in_the_project_of_its_folder() {
         words.contains(&format!("ghost open \"{third}\"")),
         "{words}"
     );
-    app.calls();
+    assert_eq!(app.calls(), Vec::<String>::new());
+    assert_eq!(
+        program.link.notes(),
+        [format!(
+            "new_project {} - (refused)",
+            json!({ "path": third })
+        )]
+    );
 
     // Nobody means their whole home folder, and a path is a whole one.
     let home = std::env::home_dir()
@@ -1132,8 +1237,9 @@ async fn a_chat_that_cannot_be_held_to_the_link_is_put_away() {
             .is_some_and(|text| text.contains("held to ask"))
     );
     let calls = app.calls();
-    assert!(calls[2].starts_with("tidy new"), "{calls:?}");
+    assert!(calls[2].starts_with("archive new"), "{calls:?}");
     assert_eq!(app.followed(), Vec::<String>::new());
+    assert_eq!(program.link.started(), 0, "its start is given back");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1313,15 +1419,16 @@ async fn what_cannot_go_is_taken_back_and_said() {
         Ok(json!({ "stopReason": "cancelled" }))
     );
 
-    // The app does not take it at all.
-    let refusal = BackendError::new("day_limit", "This link started 20 chats today.");
-    app.kept().refuses.insert("send", refusal);
+    // The link's day is used up.
+    app.calls();
+    lock(&program.link.owner.starts).1 = 4;
     let prompt = program.prompt("c1", "Five").await;
     let answer = program.answer(prompt).await.expect_err("refused");
     assert_eq!(
         (&answer["code"], &answer["message"]),
-        (&json!(403), &json!("This link started 20 chats today."))
+        (&json!(403), &json!("This link started 4 chats today."))
     );
+    assert_eq!(app.calls(), Vec::<String>::new());
     let notes = program.link.notes();
     assert_eq!(
         notes.last(),
@@ -1346,7 +1453,7 @@ async fn a_permission_is_asked_only_where_the_link_may_answer() {
     assert!(program.questions.is_empty());
 
     // Its person allows it on the link's page: what waits is asked now.
-    program.link.may(Ok(APPROVES));
+    program.link.may(APPROVES);
     let question = program.question().await;
     assert_eq!(question["params"]["toolCall"]["toolCallId"], "t1");
     assert_eq!(question["params"]["options"][0]["kind"], "allow_once");
@@ -1410,7 +1517,7 @@ async fn a_permission_is_asked_only_where_the_link_may_answer() {
     // The right is taken away while the program asks: its answer does not count.
     app.happens("c1", GhostEvent::PermissionRequested(wants("r7")));
     let question = program.question().await;
-    program.link.may(Ok(PLAIN));
+    program.link.may(PLAIN);
     assert_eq!(program.told(1).await.len(), 1);
     assert_eq!(program.taken_back.last(), Some(&question["id"]));
     program.reply(&question, yes).await;
@@ -1418,7 +1525,7 @@ async fn a_permission_is_asked_only_where_the_link_may_answer() {
     assert_eq!(app.calls(), Vec::<String>::new());
 
     // A program that cancels answers its questions so: they end with the turn.
-    program.link.may(Ok(APPROVES));
+    program.link.may(APPROVES);
     let question = program.question().await;
     program
         .tell("session/cancel", json!({ "sessionId": "c1" }))
@@ -1500,8 +1607,7 @@ async fn a_link_that_is_paused_ends_its_sessions() {
     app.begins("c1", "t1", "p1", "Work");
     app.happens("c1", GhostEvent::PermissionRequested(wants("r1")));
     let question = program.question().await;
-    let paused = BackendError::new("paused", "This link is paused.");
-    program.link.may(Err(paused.clone()));
+    program.link.stand(Err(paused()));
     let answer = program.answer(prompt).await.expect_err("ended");
     assert_eq!(
         (&answer["code"], &answer["message"]),
@@ -1526,7 +1632,7 @@ async fn a_link_that_is_paused_ends_its_sessions() {
     assert_eq!(program.taken_back, [question["id"].clone()]);
 
     // Back on: the same session goes on, and what still waits is asked again.
-    program.link.may(Ok(APPROVES));
+    program.link.may(APPROVES);
     program.prompt("c1", "And?").await;
     let again = program.question().await;
     assert_ne!(
@@ -1740,14 +1846,14 @@ async fn closing_ends_what_the_program_asked_and_keeps_the_chat() {
         Ok(json!({}))
     );
     program.settle().await;
-    assert_eq!(app.calls(), [format!("tidy {unused}")]);
+    assert_eq!(app.calls(), [format!("archive {unused}")]);
     // The same when the program just ends. What it asked for goes on.
     let last = program.new_session().await;
     let theirs = program.new_session().await;
     app.begins(&theirs, "t5", "theirs", "Written in the window");
     app.calls();
     program.ends().await;
-    assert_eq!(app.calls(), [format!("tidy {last}")]);
+    assert_eq!(app.calls(), [format!("archive {last}")]);
     assert_eq!(app.followed(), Vec::<String>::new());
 }
 
@@ -1881,7 +1987,10 @@ async fn a_program_sets_what_the_link_may_set() {
     let refused = program
         .ask("session/set_config_option", set("access", "full_auto"))
         .await;
-    assert_eq!(refused.expect_err("above the link")["code"], -32602);
+    let refused = refused.expect_err("above the link");
+    assert_eq!(refused["code"], 403);
+    let words = refused["message"].as_str().expect("words");
+    assert!(words.contains("full access"), "{words}");
     assert_eq!(app.calls(), Vec::<String>::new());
     // Changed in the window: the program is told all of it.
     if let Some(options) = &mut app.kept().options {
@@ -1892,7 +2001,7 @@ async fn a_program_sets_what_the_link_may_set() {
     assert_eq!(update["sessionUpdate"], "config_option_update");
     assert_eq!(now(&update, "model"), Some(json!("large")));
     // The right to approve goes: the agent may be told to ask for more, and that is the end of it.
-    program.link.may(Ok(PLAIN));
+    program.link.may(PLAIN);
     let answer = program
         .ask("session/set_config_option", set("access", "ask"))
         .await;
@@ -1904,8 +2013,8 @@ async fn a_program_sets_what_the_link_may_set() {
     let refused = program
         .ask("session/set_config_option", set("access", "auto_edit"))
         .await;
-    assert_eq!(refused.expect_err("above the link")["code"], -32602);
-    program.link.may(Ok(Rights::CHATS));
+    assert_eq!(refused.expect_err("above the link")["code"], 403);
+    program.link.may(Rights::CHATS);
     let update = program.update().await["update"].clone();
     assert_eq!(update["configOptions"], json!([]));
     let notes = program.link.notes();
@@ -2045,41 +2154,39 @@ async fn when_the_link_ends_so_does_the_connection() {
         )
         .await
         .expect("open");
+    let prompt = program.prompt("c1", "Work").await;
+    program.settle().await;
+    // Its owner removed it, or made it anew: what is open ends with why, and so does the
+    // connection. The next one begins with the link as it is then.
+    let removed = BackendError::new("removed", "This link was removed.");
+    program.link.stand(Err(removed));
+    let answer = program.answer(prompt).await.expect_err("ended");
+    assert_eq!(
+        (&answer["code"], &answer["message"]),
+        (&json!(403), &json!("This link was removed."))
+    );
+    assert_eq!(program.read.next_line().await.expect("read"), None);
+    program.serving.await.expect("ended");
+    assert_eq!(app.followed(), Vec::<String>::new());
+
     // The service that had it is gone.
-    let other = watch::Sender::new(0);
-    let gone = Way {
-        app: app.clone(),
-        rights: Mutex::new(Ok(PLAIN)),
-        moved: other,
-        notes: Mutex::default(),
-    };
+    let gone = Way::new(&app, PLAIN);
     let (mine, theirs) = tokio::io::duplex(4096);
     let (read, write) = tokio::io::split(theirs);
-    let moved = gone.moved();
+    let ended = Ended(gone.app(), gone.moved());
     drop(gone);
-    struct Ended(Arc<App>, watch::Receiver<u64>);
+    struct Ended(Arc<Fence>, watch::Receiver<u64>);
     impl Link for Ended {
-        fn app(&self) -> Arc<dyn Backend> {
+        fn app(&self) -> Arc<Fence> {
             self.0.clone()
-        }
-        fn rights(&self) -> Result<Rights, BackendError> {
-            Ok(PLAIN)
         }
         fn moved(&self) -> watch::Receiver<u64> {
             self.1.clone()
         }
-        fn note(&self, _: &str, _: &Value, _: &str, _: Option<&BackendError>) {}
-        fn tidy<'a>(&'a self, _: &'a str) -> BoxFuture<'a, ()> {
-            Box::pin(async {})
-        }
+        fn note(&self, _: &str, _: &Value, _: Option<&str>, _: Option<&BackendError>) {}
     }
-    serve(
-        BufReader::new(read),
-        write,
-        Arc::new(Ended(app, moved)),
-        Start::default(),
-    )
-    .await;
+    let read = BufReader::new(read);
+    serve(read, write, Arc::new(ended), Start::default()).await;
     let mut lines = BufReader::new(mine).lines();
     assert_eq!(lines.next_line().await.expect("read"), None, "closed");
 }

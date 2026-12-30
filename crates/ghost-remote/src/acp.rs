@@ -3,9 +3,11 @@
 //! person sees it in Ghost while it works, and a program can open any chat its link sees.
 //!
 //! Nothing is decided here about who may do what. The program came by a link ([`Link`]), and every
-//! step goes through the app as that link sees it at that moment: what its owner takes away, and a
-//! pause, hold from the next step on. What an agent asks is put to the program only where the link
-//! may answer it; for any other the program is told that the answer is given in Ghost.
+//! step goes through that link's fence ([`crate::bot::fence`]), which asks at that moment whether
+//! the link may: what its owner takes away, and a pause, hold from the next step on. What a link
+//! may is looked at here only to know what to show: which options to offer, and whether to put to
+//! the program what an agent asks. For a link that may not answer, the program is told that the
+//! answer is given in Ghost.
 //!
 //! The tool servers a program names for its session are never started. Each is a command line, and
 //! no link may have this computer run one.
@@ -36,8 +38,8 @@ use tokio::{
 };
 
 use crate::{
-    backend::{Action, Backend, BackendError, BoxFuture, Outcome},
-    bot::{Most, Rights, hold_access, pick_project},
+    backend::{Action, Backend, BackendError, Outcome},
+    bot::{Most, fence::Fence, hold_access, pick_project},
     place,
     wire::Overview,
 };
@@ -58,23 +60,37 @@ const PAGE: usize = 50;
 const LAST: Duration = Duration::from_secs(15);
 const LEAVE: Duration = Duration::from_secs(5);
 
+/// Every request a program can make. No other gets any further, so a new one begins here, and a
+/// test asks what it needs of the link (`tests.rs`, `WHAT_IT_TAKES`).
+const REQUESTS: [&str; 10] = [
+    "initialize",
+    "authenticate",
+    "session/new",
+    "session/list",
+    "session/load",
+    "session/resume",
+    "session/prompt",
+    "session/set_config_option",
+    "session/set_title",
+    "session/close",
+];
+/// What it can only tell, the same way.
+const TOLD: [&str; 2] = ["session/cancel", "$/cancel_request"];
+
 /// What a program is told that named tool servers of its own.
 const SERVERS: &str = "Ghost does not start the tool servers a program names. The ones set up in Ghost work in this chat: Settings, MCP servers.";
 
 /// What a program came by: a bot link of this computer, as a rule the command's own.
 pub(crate) trait Link: Send + Sync + 'static {
-    /// The app as the link sees it, for one step. It is asked for anew each time, so that what
-    /// the link's owner changes, and where a chat lies, counts from the next step on.
-    fn app(&self) -> Arc<dyn Backend>;
-    /// What the link may do now; it fails when it may do nothing at all.
-    fn rights(&self) -> Result<Rights, BackendError>;
+    /// The app as the link reaches it, for one step: always behind the link's own fence, never
+    /// the app itself. It is asked for anew each time, so that where a chat lies counts from the
+    /// next step on, as what the link may do does.
+    fn app(&self) -> Arc<Fence>;
     /// Changes whenever what the link may do may have changed. It ends with the service.
     fn moved(&self) -> watch::Receiver<u64>;
-    /// Keeps what the program did, for the link's page: the tool that does the same, and what that
-    /// would have been given.
-    fn note(&self, tool: &str, args: &Value, chat: &str, failed: Option<&BackendError>);
-    /// Puts away a chat that was made for this program and in which nobody ever said anything.
-    fn tidy<'a>(&'a self, chat: &'a str) -> BoxFuture<'a, ()>;
+    /// Keeps what the program did or tried, for the link's page: the tool that does the same,
+    /// what that would have been given, and the chat it was in.
+    fn note(&self, tool: &str, args: &Value, chat: Option<&str>, failed: Option<&BackendError>);
 }
 
 /// How the program was started: what `ghost acp` was given.
@@ -161,7 +177,11 @@ pub(crate) async fn serve(
                 if changed.is_err() {
                     break false;
                 }
+                // Every session hears it, and says why when it ends with the link.
                 shared.moved();
+                if shared.gone() {
+                    break false;
+                }
             }
             () = out.over() => break false,
         }
@@ -263,6 +283,12 @@ impl Shared {
         }
     }
 
+    /// Whether the link the program came by is not there any more: it was removed or renewed, or
+    /// another workspace is open. One that is paused is, and the program hears of it at each step.
+    fn gone(&self) -> bool {
+        (self.link.app().stands()).is_err_and(|error| error.code != "paused")
+    }
+
     /// Tells every session that what the link may do may have changed.
     fn moved(&self) {
         for handle in lock(&self.state).sessions.values() {
@@ -296,6 +322,10 @@ impl Shared {
     }
 
     fn told(self: &Arc<Self>, method: &str, params: &Value) {
+        // A notification that is not known is nothing to answer.
+        if !TOLD.contains(&method) {
+            return;
+        }
         match method {
             "session/cancel" => {
                 if let Some(chat) = params["sessionId"].as_str() {
@@ -308,13 +338,15 @@ impl Shared {
                     let _ = handle.inbox.send(Message::Withdrawn(id));
                 }
             }
-            // A notification that is not known is nothing to answer.
             _ => {}
         }
     }
 
     fn request(self: &Arc<Self>, id: Value, method: &str, mut params: Value) {
         let reply = Reply::new(id, self.out.clone(), &self.open);
+        if !REQUESTS.contains(&method) {
+            return reply.send(Err(unknown_method(method)));
+        }
         if method == "initialize" {
             return reply.send(Ok(self.introduced(&params)));
         }
@@ -348,12 +380,7 @@ impl Shared {
             _ => {}
         }
         let Some(chat) = params["sessionId"].as_str().map(str::to_owned) else {
-            let known = method.starts_with("session/") && SESSION.contains(&method);
-            return reply.send(Err(if known {
-                invalid("The session's id is missing (sessionId).")
-            } else {
-                unknown_method(method)
-            }));
+            return reply.send(Err(invalid("The session's id is missing (sessionId).")));
         };
         let open = |reply, how| Message::Open {
             reply,
@@ -420,7 +447,6 @@ impl Shared {
     /// Makes a chat for a new session.
     async fn make(&self, params: &Value) -> Result<(String, Made), RpcError> {
         let failed = |error| failed(error, None);
-        let rights = self.link.rights().map_err(failed)?;
         let app = self.link.app();
         let cwd = params["cwd"].as_str().filter(|cwd| !cwd.is_empty());
         let cwd = cwd
@@ -450,25 +476,31 @@ impl Shared {
             )));
         }
         let (folder, from) = self.folder(&app, &overview, cwd).await?;
-        let chat = app.create(&folder, agent).await.map_err(failed)?.chat.id;
-        if let Err(error) = self.settle(&app, &chat, rights).await {
+        let made = app.create(&folder, agent).await;
+        if let Err(error) = &made {
+            // What came of it is noted with its first message; what was refused, here.
+            let what = json!({ "folder": folder });
+            self.link.note("send", &what, None, Some(error));
+        }
+        let chat = made.map_err(failed)?.chat.id;
+        if let Err(error) = self.settle(&app, &chat).await {
             // Nobody will say anything in it.
-            self.link.tidy(&chat).await;
+            app.put_back(&chat).await;
             return Err(error);
         }
         Ok((chat, Made { app, folder, from }))
     }
 
     /// Holds a new chat to what the link may approve, and gives it the model asked for.
-    async fn settle(
-        &self,
-        app: &Arc<dyn Backend>,
-        chat: &str,
-        rights: Rights,
-    ) -> Result<(), RpcError> {
-        hold_access(app, chat, Most::of(rights))
+    async fn settle(&self, app: &Arc<Fence>, chat: &str) -> Result<(), RpcError> {
+        let stands = app.stands().map_err(|error| failed(error, None))?;
+        let reached: Arc<dyn Backend> = app.clone();
+        hold_access(&reached, chat, Most::of(stands.rights))
             .await
-            .map_err(|answer| unavailable(answer.text))?;
+            .map_err(|answer| {
+                let why = answer.why.unwrap_or("unavailable");
+                failed(BackendError::new(why, answer.text), None)
+            })?;
         if let Some(model) = &self.start.model {
             let action = Action::SetModel {
                 chat_id: chat.to_owned(),
@@ -484,7 +516,7 @@ impl Shared {
     /// `cwd` when the chat works in a folder above it.
     async fn folder(
         &self,
-        app: &Arc<dyn Backend>,
+        app: &Arc<Fence>,
         overview: &Overview,
         cwd: &str,
     ) -> Result<(String, Option<String>), RpcError> {
@@ -509,15 +541,25 @@ impl Shared {
             path: cwd.to_owned(),
             name: None,
         };
-        match app.act(project).await {
+        let made = app.act(project).await;
+        let what = json!({ "path": cwd });
+        self.link
+            .note("new_project", &what, None, made.as_ref().err());
+        match made {
             Ok(Outcome::Project {
                 folder_id: Some(folder),
                 ..
             }) => Ok((folder, None)),
             Ok(_) => Err(unavailable(format!("Ghost could not open {cwd}."))),
-            Err(error) if error.code == "refused" => Err(refused(format!(
-                "Ghost has no project for {cwd} that this link sees, and the link may not add one. Open the folder in Ghost once: ghost open \"{cwd}\"."
-            ))),
+            // One that only reads is told so: a project would not help it.
+            Err(error)
+                if error.code == "refused"
+                    && app.stands().is_ok_and(|now| !now.rights.read_only) =>
+            {
+                Err(refused(format!(
+                    "Ghost has no project for {cwd} that this link sees, and the link may not add one. Its person opens the folder in Ghost once (ghost open \"{cwd}\"), and lets the link see it where the link sees only some projects."
+                )))
+            }
             Err(error) => Err(failed(error, None)),
         }
     }
@@ -584,7 +626,7 @@ impl Shared {
         let app = self.link.app();
         let done = app.act(action).await;
         let what = json!({ "chat": chat, "title": title });
-        (self.link).note("set", &what, chat, done.as_ref().err());
+        (self.link).note("set", &what, Some(chat), done.as_ref().err());
         done.map_err(|error| failed(error, Some(chat)))?;
         // As Ghost keeps it, which may be shorter.
         let kept = app.overview().await.ok().and_then(|overview| {
@@ -595,15 +637,6 @@ impl Shared {
         Ok(json!({ "title": kept.unwrap_or_else(|| title.to_owned()) }))
     }
 }
-
-/// The requests about a session, which are known without its id too.
-const SESSION: [&str; 5] = [
-    "session/load",
-    "session/resume",
-    "session/prompt",
-    "session/set_config_option",
-    "session/close",
-];
 
 fn unknown_method(method: &str) -> RpcError {
     error(

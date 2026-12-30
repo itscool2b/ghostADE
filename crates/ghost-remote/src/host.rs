@@ -44,8 +44,11 @@ use crate::{
 
 mod app;
 mod bots;
+mod command;
+mod door;
 mod notify;
 mod session;
+mod typed;
 mod uploads;
 use session::{Received, bot_answer, bot_links, closed, receive, seal};
 pub(crate) use uploads::send_with;
@@ -161,6 +164,8 @@ struct Shared {
     plan: Mutex<crate::plan::State>,
     /// What the bot links' rules keep while the service runs ([`bots`]).
     bots: bots::State,
+    /// Programs that speak with Ghost through `ghost acp` now ([`door`]).
+    programs: Arc<AtomicUsize>,
     config: Config,
 }
 
@@ -210,6 +215,7 @@ impl Service {
             tell_wake: tokio::sync::Notify::new(),
             plan: Mutex::new(crate::plan::State::default()),
             bots: bots::State::default(),
+            programs: Arc::new(AtomicUsize::new(0)),
             config,
         });
         let (control, receiver) = unbounded_channel();
@@ -328,6 +334,7 @@ impl Service {
                             proven: client.proven,
                         }
                     }),
+                    from_chats: bot.from_chats,
                 })
                 .collect(),
             card: None,
@@ -462,6 +469,7 @@ impl Service {
         };
         let link = self.link_of(&registry, new);
         drop(registry);
+        self.moved();
         self.refresh();
         Ok(Some(link))
     }
@@ -583,6 +591,8 @@ impl Service {
     /// Another profile was opened: browsers start over from its chats.
     pub fn profile_changed(&self, profile: &str) {
         lock(&self.shared.registry).set_scope(profile);
+        // What is held open through a link of the workspace that was left ends.
+        self.moved();
         let _ = self.control.send(Control::Reset);
         (self.shared.config.changed)();
     }
@@ -590,6 +600,7 @@ impl Service {
     /// Ends the connection task. Paired devices and bot links stay saved.
     pub fn shutdown(&self) {
         self.shared.closing.store(true, Ordering::Relaxed);
+        self.moved();
         let _ = self.control.send(Control::Shutdown);
     }
 }
@@ -756,11 +767,16 @@ struct LinkLater {
     bot: String,
     /// The workspace its token was accepted under.
     scope: String,
+    /// Whoever calls may not approve through the link: nor may what they leave for tonight.
+    asks: bool,
+    /// It is the `ghost` command's own link.
+    command: bool,
 }
 
 impl bot::Later for LinkLater {
     fn queue(&self, mut item: crate::registry::Queued) -> Result<(), String> {
         item.bot = self.bot.clone();
+        item.asks = self.asks;
         item.created_at = now();
         lock(&self.shared.registry)
             .queue(item)
@@ -791,6 +807,10 @@ impl bot::Later for LinkLater {
 
     fn outcomes(&self) -> Vec<(String, String)> {
         bots::outcomes(&self.shared, &self.bot)
+    }
+
+    fn typed(&self) -> bool {
+        self.command
     }
 }
 
@@ -888,14 +908,22 @@ async fn later_tick(shared: &Arc<Shared>) {
     }
     let handover = match next.by {
         // Started for its link, it may approve no more than the link may, as now.
-        crate::registry::By::Bot => {
-            bot::Handover::by_link(bot::Most::of(lock(&shared.registry).bot_rights(&next.bot)))
-        }
+        crate::registry::By::Bot => bot::Handover {
+            by: if lock(&shared.registry).here_only(&next.bot) {
+                bot::HandedBy::Terminal
+            } else {
+                bot::HandedBy::Assistant
+            },
+            folder: next.folder.as_deref(),
+            ..bot::Handover::by_link(most(shared, &next.bot, next.asks))
+        },
         // The person queued it: the access they chose, or the project's own.
         crate::registry::By::Device => bot::Handover {
             by: bot::HandedBy::Phone,
             most: bot::Most::Anything,
             access: next.access.as_deref(),
+            model: None,
+            folder: next.folder.as_deref(),
             images: &[],
         },
     };
@@ -917,6 +945,7 @@ async fn later_tick(shared: &Arc<Shared>) {
             let mut task = started.task;
             task.bot = next.bot.clone();
             task.by = next.by;
+            task.asks = next.asks;
             task.created_at = at;
             let mut registry = lock(&shared.registry);
             registry.add_task(task);
@@ -966,6 +995,16 @@ async fn later_tick(shared: &Arc<Shared>) {
                 });
             }
         }
+    }
+}
+
+/// The most a chat started for link `bot` may do without asking. `asks`: whoever left it may
+/// approve nothing through the link.
+fn most(shared: &Shared, bot: &str, asks: bool) -> bot::Most {
+    if asks {
+        bot::Most::Ask
+    } else {
+        bot::Most::of(lock(&shared.registry).bot_rights(bot))
     }
 }
 
@@ -1487,6 +1526,7 @@ async fn start_review(
             crate::registry::By::Bot if registry.hook_of(&task.bot).is_some() => {
                 (bot::Most::Ask, None)
             }
+            crate::registry::By::Bot if task.asks => (bot::Most::Ask, None),
             crate::registry::By::Bot => (bot::Most::of(registry.bot_rights(&task.bot)), None),
         }
     };
@@ -2077,22 +2117,27 @@ impl Serving {
 /// the door takes bot links only.
 async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool) -> bot::Answer {
     // The token and the workspace it is good for, read together.
-    let (verified, expired, scope, rights, first, hook, standing) = {
+    let (verified, expired, scope, reach, first, hook, standing, command) = {
         let mut registry = lock(&shared.registry);
         let unused = registry
             .bots()
             .iter()
             .any(|bot| bot.id == call.bot && bot.last_used_at.is_none());
-        let expired = registry.bot_expired(&call.bot, now());
-        let verified = registry.verify_bot(&call.bot, &call.token, now());
+        // A link that is good on this computer only is none to whoever comes from another.
+        let command = registry.here_only(&call.bot);
+        let none = command && call.from == bot::Caller::Elsewhere;
+        let expired = !none && registry.bot_expired(&call.bot, now());
+        let verified = !none && registry.verify_bot(&call.bot, &call.token, now());
+        let rights = registry.bot_rights(&call.bot);
         (
             verified,
             expired,
             registry.scope().to_owned(),
-            registry.bot_rights(&call.bot),
+            command::reach(&registry, &call.bot, &call.from, rights),
             verified && unused,
             registry.hook_of(&call.bot),
             registry.standing(&call.bot),
+            command && verified,
         )
     };
     // A link's first call: Settings, which may still show the link's address, says so.
@@ -2111,15 +2156,18 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
     } else if hook.is_some() && call.tool != "trigger" {
         // An automation's address starts tasks and does nothing else, whatever reached it.
         refused("This address starts tasks only.")
-    } else if let Some(held) = bots::held(&standing) {
+    } else if let Some(held) = bots::held(&standing, command) {
         Some(held)
+    } else if let Err(error) = &reach {
+        Some(error.clone().into())
     } else if hook.is_none() && !bot::known(&call.tool) {
         refused("There is no such tool.")
-    } else if hook.is_none() && !bot::allowed(&call.tool, rights) {
-        // Whatever the relay listed or let through: the link's own rights decide, here.
-        refused(bot::refusal(&call.tool, rights))
     } else {
-        None
+        // Whatever the relay listed or let through: the link's own rights decide, here.
+        let rights = reach.as_ref().map(|reach| reach.rights);
+        (rights.ok())
+            .filter(|rights| hook.is_none() && !bot::allowed(&call.tool, *rights))
+            .and_then(|rights| refused(bot::refusal(&call.tool, rights)))
     };
     let backend = shared.config.backend.clone().bound(&scope);
     // What a link tried is in its log too. What only had a link's id is not: anybody may.
@@ -2130,30 +2178,30 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
         }
         return answer;
     }
-    // Counted and checked in one step, so calls arriving together cannot pass the limit together.
-    if shared.bot_calls.fetch_add(1, Ordering::AcqRel) >= MAX_BOT_CALLS {
-        shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
-        let answer = bot::Answer::failed_for(
-            "busy",
-            "Too many calls are running. Wait for one to finish.",
-        );
+    let reach = match reach {
+        Ok(reach) => reach,
+        Err(error) => return error.into(),
+    };
+    let Some(_running) = Running::take(&shared.bot_calls, MAX_BOT_CALLS) else {
+        let answer = bot::Answer::failed_for("busy", CROWDED);
         if logged {
             bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         }
         return answer;
-    }
-    let answer = if let Some(hook) = hook {
+    };
+    if let Some(hook) = hook {
         let answer = trigger(shared, &backend, &scope, &call.bot, &hook, &call.args).await;
         if answer.error {
             lock(&shared.registry).bot_failed(&call.bot);
         }
         answer
     } else {
-        let answer = linked_call(shared, &backend, scope, rights, &mut call).await;
+        let answer = linked_call(shared, &backend, scope, &reach, &mut call).await;
         bots::note(shared, &backend, &call.bot, &call.tool, &call.args, &answer);
         if let Some(task) = &answer.task {
             let mut task = (**task).clone();
             task.bot = call.bot.clone();
+            task.asks = reach.asks;
             task.created_at = now();
             lock(&shared.registry).add_task(task);
             // Its end is watched from now on, for its review.
@@ -2170,9 +2218,28 @@ async fn answer_call(shared: &Arc<Shared>, mut call: BotCall, automations: bool)
             lock(&shared.heard).insert((call.bot.clone(), chat.clone()), now());
         }
         answer
-    };
-    shared.bot_calls.fetch_sub(1, Ordering::AcqRel);
-    answer
+    }
+}
+
+/// What a call is told that finds no place: nothing was done, and it may ask again.
+const CROWDED: &str = "Too many calls are running. Wait for one to finish.";
+
+/// One place among the few there are, given back when what has it is over, or is dropped because
+/// nobody waits for it any more.
+struct Running(Arc<AtomicUsize>);
+
+impl Running {
+    /// Counted and checked in one step, so what arrives together cannot pass the limit together.
+    fn take(places: &Arc<AtomicUsize>, most: usize) -> Option<Self> {
+        let place = Self(places.clone());
+        (places.fetch_add(1, Ordering::AcqRel) < most).then_some(place)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// A bot link's call, once it may be made at all: asked twice is done once
@@ -2181,7 +2248,7 @@ async fn linked_call(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
     scope: String,
-    rights: bot::Rights,
+    reach: &command::Reach,
     call: &mut BotCall,
 ) -> bot::Answer {
     let entry = bot::once::enter(
@@ -2199,14 +2266,20 @@ async fn linked_call(
         bot::once::Entry::Free => None,
     };
     let owner = format!("{WATCHER}-bot:{}", call.rid);
-    let link = bots::fence(shared, backend, &scope, &call.bot, true);
+    let came = bots::Came {
+        from: call.from.clone(),
+        token: None,
+    };
+    let link = bots::fence_for(shared, backend, &scope, &call.bot, true, came);
     let app: Arc<dyn Backend> = link.clone();
     let later = LinkLater {
         shared: shared.clone(),
+        command: lock(&shared.registry).here_only(&call.bot),
         bot: call.bot.clone(),
         scope,
+        asks: reach.asks,
     };
-    let running = bot::call(&app, &owner, &call.tool, &call.args, rights, &later);
+    let running = bot::call(&app, &owner, &call.tool, &call.args, reach.rights, &later);
     let answer = bots::run(shared, &link, &owner, running).await;
     if let Some(ticket) = ticket {
         ticket.over(&answer, link.acted(), now());
