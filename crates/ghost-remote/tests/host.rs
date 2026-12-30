@@ -1812,8 +1812,13 @@ async fn a_bot_is_told_when_a_chat_it_acted_on_stops_working() {
         set_at: now_ms(),
         until: Some(now_ms() + 3 * 3_600_000),
     });
-    rig.app
-        .stands_so("a1", SessionStatus::Running, false, aside, Some(vec![]));
+    rig.app.stands_so(
+        "a1",
+        SessionStatus::Running,
+        false,
+        aside,
+        Some(vec![turn_started(1)]),
+    );
     let sent = call(
         &mut relay,
         "r3",
@@ -1822,8 +1827,13 @@ async fn a_bot_is_told_when_a_chat_it_acted_on_stops_working() {
     )
     .await;
     assert_eq!(sent["error"], false, "{sent}");
-    rig.app
-        .stands_so("a1", SessionStatus::Ready, false, aside, None);
+    rig.app.stands_so(
+        "a1",
+        SessionStatus::Ready,
+        false,
+        aside,
+        Some(vec![turn_started(1), turn_ended(2)]),
+    );
     tokio::time::sleep(std::time::Duration::from_millis(2600)).await;
     assert_eq!(told().len(), 3, "{:?}", told());
     assert_eq!(told()[2].chat_id, "a1");

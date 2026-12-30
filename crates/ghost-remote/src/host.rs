@@ -765,6 +765,8 @@ impl Stage {
 struct ChatNow {
     /// What its agent does. What a bot asked the person is no part of it.
     work: Stage,
+    /// The owner set this chat aside.
+    aside: bool,
     /// Something there waits for the person, whoever asked it.
     asks: bool,
 }
@@ -775,10 +777,12 @@ impl ChatNow {
         chat_id: &str,
         status: ghost_protocol::SessionStatus,
         needs_attention: bool,
+        aside: bool,
     ) -> Self {
         let agent_asks = needs_attention && !backend.only_bots_ask(chat_id);
         Self {
             work: Stage::of(status, agent_asks),
+            aside,
             asks: needs_attention,
         }
     }
@@ -808,7 +812,11 @@ impl ChatNow {
         }
         let agent_asks = |chat: Self| chat.work == Stage::Asking;
         before
-            .is_none_or(|before| !before.asks || agent_asks(before) != agent_asks(self))
+            .is_none_or(|before| {
+                !before.asks
+                    || before.aside && !self.aside
+                    || agent_asks(before) != agent_asks(self)
+            })
             .then_some(CallbackEvent::Asking)
     }
 }
@@ -1147,9 +1155,7 @@ async fn later_tick(shared: &Arc<Shared>) {
             lock(&shared.registry).failed_queued(&next.id, &answer.text, at);
             // The person's phone hears why, if it chose to hear of its tasks; `tasks` lists it
             // too, for a day.
-            if next.by == crate::registry::By::Device {
-                notify::queued_failed(shared, &next, &answer.text, Some(notify::asking(&overview)));
-            }
+            notify::queued_failed(shared, &next, &answer.text, Some(notify::asking(&overview)));
             if next.by == crate::registry::By::Bot {
                 let title = title_of(&next.goal);
                 let line = format!(
@@ -1359,6 +1365,7 @@ async fn tell(shared: Arc<Shared>) {
                     &entry.chat.id,
                     entry.chat.status,
                     entry.chat.needs_attention,
+                    entry.chat.snoozed.is_some(),
                 );
                 chats.insert(entry.chat.id.clone(), stands);
             }
@@ -1405,6 +1412,7 @@ async fn tell(shared: Arc<Shared>) {
                 &update.chat_id,
                 update.status,
                 update.needs_attention,
+                update.snoozed.is_some(),
             );
             let before = chats.insert(update.chat_id.clone(), stands);
             follow_activity(&shared, &backend, &chats);
@@ -2018,6 +2026,21 @@ async fn serve(
     }
     backend.release(WATCHER);
     if matches!(ended, Ended::Disabled) {
+        // A settings refresh can close the socket before the card wake-up is taken.
+        // Finish its refusal first so the bot does not keep waiting on a closed card.
+        state.card();
+        let _ = tokio::time::timeout(LEFT_WITHIN, async {
+            for frame in state
+                .outbox
+                .drain(..)
+                .filter(|frame| frame.starts_with('q'))
+            {
+                if sink.send(Message::text(frame)).await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await;
         give_back(shared, &mut sink).await;
     }
     let _ = sink.close().await;
@@ -2889,6 +2912,7 @@ mod tests {
         use Stage::{Asking, Busy, Failed, Rest};
         const WORK: [Stage; 4] = [Busy, Asking, Failed, Rest];
         let stands = |work, bots: bool| ChatNow {
+            aside: false,
             work,
             asks: bots || work == Asking,
         };
