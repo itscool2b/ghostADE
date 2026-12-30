@@ -562,6 +562,14 @@ struct Owner {
 }
 
 impl Gate for Owner {
+    fn follows(&self, _: &str) -> bool {
+        false
+    }
+
+    fn begin<'a>(&'a self, _: &'a str, _: i64) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     fn stands(&self) -> Result<Stands, BackendError> {
         lock(&self.stands).clone()
     }

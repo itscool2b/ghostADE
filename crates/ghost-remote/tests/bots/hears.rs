@@ -267,7 +267,7 @@ async fn an_inbox_says_first_what_was_missed_and_once() {
     rig.waiting(&link, 2).await;
     let inbox = rig.done(&link, "inbox", json!({})).await;
     let first = format!(
-        "New since you last looked (1):\n- Chat {one} (\"New chat\", project \"Shop\", \"Claude Code\") finished: \"The form works.\"\n\nAsking (1):\n{other} "
+        "New since you last looked (1):\n- {one} \"New chat\" (Shop, Claude Code) finished. Its last words: \"The form works.\"\n\nAsking (1):\n{other} "
     );
     assert!(inbox.starts_with(&first), "{inbox}");
     assert_eq!(inbox.matches("The form works.").count(), 1, "{inbox}");
@@ -335,7 +335,7 @@ async fn it_holds_over_a_restart() {
         .collect();
     assert_eq!(words.matches("Not told yet.").count(), 1, "{words}");
     assert_eq!(
-        words.matches(&format!("chat {third}")).count(),
+        words.matches(&format!("Chat {third}")).count(),
         1,
         "{words}"
     );

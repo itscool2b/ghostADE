@@ -11,17 +11,13 @@ use ghost_protocol::remote::RemoteBotRights;
 use super::{Service, lock, now};
 use crate::{
     backend::BackendError,
-    bot::{
-        Caller, Rights,
-        within::Within,
-    },
+    bot::{Caller, Rights, within::Within},
     crypto,
     registry::{Registry, RegistryError, Standing},
 };
 
 /// What is said when the command is off, wherever it is used.
-pub(super) const OFF: &str =
-    "The ghost command is off. Turn it on in Ghost: Settings, Terminal, \"Use ghost in a terminal\".";
+pub(super) const OFF: &str = "The ghost command is off. Turn it on in Ghost: Settings, Terminal, \"Use ghost in a terminal\".";
 /// The same for one that ran out.
 const UNUSED: &str = "The ghost command was not used for 90 days, so it is off. Turn it on again in Ghost: Settings, Terminal.";
 pub(super) const PAUSED: &str =
@@ -188,7 +184,10 @@ impl Service {
 }
 
 /// Which link the command goes through now, or why there is none for `from`.
-pub(super) fn link(registry: &Registry, from: &Caller) -> Result<String, (&'static str, &'static str)> {
+pub(super) fn link(
+    registry: &Registry,
+    from: &Caller,
+) -> Result<String, (&'static str, &'static str)> {
     if registry.scope().is_empty() {
         return Err(("starting", STARTING));
     }

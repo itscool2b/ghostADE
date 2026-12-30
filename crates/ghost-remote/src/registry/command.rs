@@ -117,7 +117,10 @@ mod tests {
         assert!(!registry.set_from_chats(true).unwrap(), "it is off");
         let new = registry.turn_command_on(1).unwrap();
         let link = again(&folder, SITE, "work").command().cloned().unwrap();
-        assert_eq!((link.id.as_str(), link.name.as_str()), (&*new.id, "Terminal"));
+        assert_eq!(
+            (link.id.as_str(), link.name.as_str()),
+            (&*new.id, "Terminal")
+        );
         assert_eq!(Rights::of(&link), Rights::FULL);
         assert_eq!(link.day_limit, Some(COMMAND_DAY));
         assert!(!link.from_chats);

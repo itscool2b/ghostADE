@@ -660,7 +660,11 @@ impl Boxes {
     }
 
     pub async fn waiting(&self, bot: &str) -> Result<Vec<Signal>, BackendError> {
-        self.signals(Command::Waiting { bot: bot.into() }).await
+        let mut waiting = self.signals(Command::Waiting { bot: bot.into() }).await?;
+        // A summary row is written last, but replaces the oldest unread rows.
+        // Keep it first when folding or counting again. Since still uses the real cursor.
+        waiting.sort_by_key(|signal| !signal.mark.starts_with("fold:"));
+        Ok(waiting)
     }
 
     pub async fn since(

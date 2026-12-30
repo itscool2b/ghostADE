@@ -182,6 +182,7 @@ mod tests {
             reviewer: None,
             created_at: 1,
             by: By::Bot,
+            asks: false,
             access: None,
         }
     }

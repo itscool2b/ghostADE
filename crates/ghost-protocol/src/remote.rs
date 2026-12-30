@@ -184,6 +184,9 @@ pub struct RemoteBot {
     /// What it hears by itself.
     #[serde(default)]
     pub hears: RemoteBotHears,
+    /// Whether programs in a chat may use the command link.
+    #[serde(default)]
+    pub from_chats: bool,
 }
 
 /// What a bot hears by itself, and how (docs/remote-sessions.md, "What a bot hears by itself").

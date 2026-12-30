@@ -32,8 +32,9 @@ pub(super) fn tools(rights: Rights) -> Vec<Value> {
         match tool["name"].as_str() {
             Some("task") => {
                 let takes = &mut tool["inputSchema"]["properties"];
-                takes["project"]["description"] =
-                    json!("A project's name or id. Without one: the project of the folder you are in.");
+                takes["project"]["description"] = json!(
+                    "A project's name or id. Without one: the project of the folder you are in."
+                );
                 if let Some(wait) = takes.get_mut("wait") {
                     wait["description"] = json!("Waits for the work, or for so many seconds.");
                 }
@@ -169,7 +170,9 @@ fn inside(above: Option<&str>, folder: &str) -> Option<String> {
             .collect()
     };
     let (above, folder) = (steps(above?), steps(folder));
-    let inside = folder.get(above.len()..).filter(|inside| !inside.is_empty())?;
+    let inside = folder
+        .get(above.len()..)
+        .filter(|inside| !inside.is_empty())?;
     Some(inside.join("/"))
 }
 
@@ -189,7 +192,9 @@ async fn answer(app: &Arc<Fence>, mut args: Map<String, Value>) -> Result<Words,
         _ => String::new(),
     };
     // The bots' way to say it is understood too.
-    let said = ["option", "text"].iter().any(|name| args.contains_key(*name));
+    let said = ["option", "text"]
+        .iter()
+        .any(|name| args.contains_key(*name));
     let mut named = text(&args, "request").map(str::to_owned);
     if named.is_none() {
         let first = words.split_whitespace().next().unwrap_or_default();
@@ -318,8 +323,8 @@ fn asked(chat: &str, items: &[HistoryItem], one: Option<&Waiting>) -> String {
         .collect();
     let mut out = String::new();
     for ask in &asks {
-        out.push_str(&ask.text);
-        if !ask.text.ends_with('\n') {
+        out.push_str(&ask.words);
+        if !ask.words.ends_with('\n') {
             out.push('\n');
         }
         if asks.len() > 1 {

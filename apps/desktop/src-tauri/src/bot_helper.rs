@@ -10,7 +10,7 @@
 //! are the relay's own list (`apps/relay/src/tools.json`), filtered as the relay filters them
 //! (`ghost_door::tools`).
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -214,7 +214,6 @@ fn door(request: Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::BufReader;
 
     #[test]
     fn the_link_comes_from_its_file_or_from_the_environment() {
@@ -306,7 +305,9 @@ mod tests {
                 .write_all(format!("{}\n", json!({ "text": asked["tool"] })).as_bytes())
                 .expect("answered");
         });
-        let answer = Door::of(folder.path()).expect("door").ask(&json!({ "op": "call", "tool": "wait" }), CALL_TIMEOUT);
+        let answer = Door::of(folder.path())
+            .expect("door")
+            .ask(&json!({ "op": "call", "tool": "wait" }), CALL_TIMEOUT);
         assert_eq!(answer, Ok(json!({ "text": "wait" })));
         ghost.join().expect("the door did its part");
     }

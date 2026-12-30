@@ -363,7 +363,7 @@ impl Desk<'_> {
                     return;
                 }
                 if ok {
-                    self.registry.holds(Some(&ask), None);
+                    self.registry.hold_question(Some(&ask), None);
                 } else {
                     self.nothing(&ask, UNHEARD, UNHEARD_AGAIN);
                 }
@@ -521,7 +521,7 @@ impl Desk<'_> {
 
     /// The bot of the link `bot` came with what it was given.
     pub fn came(&mut self, bot: &str) {
-        self.registry.holds(None, Some(bot));
+        self.registry.hold_question(None, Some(bot));
         self.state
             .replies
             .retain(|reply| !matches!(&reply.says, Says::Yes { bot: link, .. } if link == bot));

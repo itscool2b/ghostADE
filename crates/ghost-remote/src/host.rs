@@ -46,10 +46,10 @@ use crate::{
 mod app;
 mod bots;
 mod card;
+mod command;
 mod notify;
 mod session;
 mod signals;
-mod command;
 mod typed;
 mod uploads;
 pub use card::Gone;
@@ -1103,7 +1103,7 @@ async fn later_tick(shared: &Arc<Shared>) {
 /// What a task is called: its goal's first line.
 fn title_of(goal: &str) -> String {
     crate::render::cut(goal.lines().next().unwrap_or("Task").trim(), 60)
-    }
+}
 
 /// The most a chat started for link `bot` may do without asking. `asks`: whoever left it may
 /// approve nothing through the link.

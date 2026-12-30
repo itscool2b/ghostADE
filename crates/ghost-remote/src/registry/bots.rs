@@ -141,7 +141,7 @@ impl Registry {
     }
 
     /// Saves after `index` was changed from `before`; a save that fails leaves the link as it was.
-    fn save_bot(&mut self, index: usize, before: Bot) -> Result<(), RegistryError> {
+    pub(super) fn save_bot(&mut self, index: usize, before: Bot) -> Result<(), RegistryError> {
         if self.stored.bots[index] == before {
             return Ok(());
         }

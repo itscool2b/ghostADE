@@ -580,7 +580,7 @@ impl Registry {
     }
 
     /// The relay took the yes to `ask`, or its bot came with the keys that gave: it holds.
-    pub fn holds(&mut self, ask: Option<&str>, bot: Option<&str>) {
+    pub fn hold_question(&mut self, ask: Option<&str>, bot: Option<&str>) {
         let signin = self
             .stored
             .bots

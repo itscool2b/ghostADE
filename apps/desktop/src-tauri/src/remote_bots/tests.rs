@@ -180,11 +180,13 @@ impl Rig {
     async fn call(&self, link: &Link, tool: &str, args: Value) -> (bool, String) {
         let (door, tool) = (self.door(), tool.to_owned());
         let request = json!({ "link": link.address, "op": "call", "tool": tool, "args": args });
-        let answer =
-            tokio::task::spawn_blocking(move || ghost_door::Door::of(door.parent().expect("data folder")).and_then(|door|door.ask(&request,LONG)))
-                .await
-                .expect("asked")
-                .expect("answered");
+        let answer = tokio::task::spawn_blocking(move || {
+            ghost_door::Door::of(door.parent().expect("data folder"))
+                .and_then(|door| door.ask(&request, LONG))
+        })
+        .await
+        .expect("asked")
+        .expect("answered");
         (
             answer["error"].as_bool().expect("error"),
             answer["text"].as_str().expect("text").to_owned(),

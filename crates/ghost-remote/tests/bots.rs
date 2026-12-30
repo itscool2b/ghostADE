@@ -468,6 +468,25 @@ impl App {
     /// The chat's own agent asks something, or has its answer.
     fn agent_asks(&self, id: &str, asks: bool) {
         self.moves(id, |room| {
+            // As in a live chat, the status change follows the request or its answer.
+            if asks != room.agent_asks {
+                let request_id = format!("agent-{}", room.turns);
+                room.adds(if asks {
+                    GhostEvent::UiRequest(UiRequest {
+                        request_id,
+                        prompt: UiPrompt::Input {
+                            message: "Continue?".into(),
+                            placeholder: None,
+                        },
+                    })
+                } else {
+                    GhostEvent::UiResolved {
+                        request_id,
+                        answer: None,
+                        by: ResolvedBy::User,
+                    }
+                });
+            }
             room.agent_asks = asks;
             room.attention();
         });

@@ -1028,6 +1028,7 @@ fn stuck(info: &SessionInfo) -> Option<(&'static str, bool)> {
     Some(match info.queue_wait.as_ref()? {
         QueueWait::Held { after } => (
             match after {
+                HoldCause::Bot => "The bot paused this queue. Resume it in Ghost first.",
                 HoldCause::Restart => {
                     "This message was not sent: earlier ones wait in the chat since Ghost started again. Send or discard them in Ghost first."
                 }
