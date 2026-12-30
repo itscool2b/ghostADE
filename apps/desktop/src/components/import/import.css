@@ -1,0 +1,190 @@
+/*
+ * Bringing older chats in (docs/chat-import.md): Graphite's dialog, cards and rows. This sheet holds
+ * only what is this dialog's own: a folder's tick beside the row that opens it, and the chats under
+ * it.
+ */
+.import {
+  --import-tick: calc(var(--g-space-16) * 2 + var(--g-space-12));
+
+  display: grid;
+  gap: var(--g-space-16);
+}
+
+.import > * {
+  min-width: 0;
+}
+
+.import-lead,
+.import-note {
+  margin: 0;
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+}
+
+.import-lead:empty {
+  display: none;
+}
+
+.import-note {
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+}
+
+.import-amount {
+  display: grid;
+  gap: var(--g-space-8);
+}
+
+/* The words have their room before there is a number to say. */
+.import-note:empty::before {
+  content: "\200b";
+}
+
+.import-found {
+  display: grid;
+  gap: var(--g-space-8);
+}
+
+/* What is chosen of everything, over the rows and on their edges. */
+.import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--g-space-12);
+  min-height: var(--g-control);
+  padding: 0 var(--g-space-16);
+}
+
+.import-head > label {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-12);
+  color: var(--g-fg-1);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  font-weight: var(--g-weight-medium);
+  cursor: pointer;
+}
+
+.import-count {
+  margin-left: auto;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The whole row opens the folder; its tick lies over the row's first part and is pressed alone. */
+.import-tick {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--import-tick);
+  height: var(--g-row-card);
+  cursor: pointer;
+}
+
+.import-folder > .g-card-open {
+  min-height: var(--g-row-card);
+  padding-left: var(--import-tick);
+}
+
+.import-text {
+  display: grid;
+  min-width: 0;
+}
+
+/* A path of any length keeps its row one line high; the whole of it is in the row's tip. */
+.import-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-marks {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-4);
+}
+
+.import-amounts {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.import-chats {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 var(--g-space-8);
+  border: 0;
+  background-color: var(--g-glass-card);
+}
+
+.import-chat {
+  display: flex;
+  align-items: center;
+  gap: var(--g-space-8);
+  min-width: 0;
+  min-height: var(--g-row);
+  padding: 0 var(--g-space-16) 0 var(--import-tick);
+  color: var(--g-fg-2);
+  font-size: var(--g-text-ui);
+  line-height: var(--g-leading-ui);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .import-chat:hover {
+    background-color: var(--g-glass-card);
+    color: var(--g-fg-1);
+  }
+}
+
+.import-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-worktree,
+.import-age {
+  flex: none;
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+  line-height: var(--g-leading-meta);
+  white-space: nowrap;
+}
+
+.import-worktree {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.import-age {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.import-chats > .ui-error {
+  margin: 0;
+  padding: var(--g-space-8) var(--g-space-16) 0 var(--import-tick);
+}
+
+.import-more {
+  justify-self: start;
+}
+
+.import-chats > .import-more {
+  margin: var(--g-space-4) 0 0 calc(var(--import-tick) - var(--g-space-12));
+}
