@@ -22,6 +22,7 @@ use std::time::Duration;
 mod controls;
 mod options;
 mod rewind;
+mod speed;
 mod steering;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
@@ -508,6 +509,8 @@ struct OpenTurn {
     timing: PromptTiming,
     interrupt_requested: bool,
     reply: ReplyHasher,
+    /// The speed the agent said it runs at, when that is faster than the ordinary one.
+    speed: Option<String>,
 }
 
 /// How a driver is being stopped.
@@ -3126,6 +3129,7 @@ impl ChatActor {
             timing,
             interrupt_requested: false,
             reply: ReplyHasher::default(),
+            speed: None,
         });
         // From here on the agent may move to another model for reasons of its own.
         self.default_shown = false;
@@ -3380,6 +3384,7 @@ impl ChatActor {
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.speed.clone(),
                 },
                 tag.clone(),
             );
@@ -4935,6 +4940,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                         .ok()
                         .filter(|ms| *ms > 0),
                     recovered: false,
+                    speed: None,
                 },
                 tagged.clone(),
             );
@@ -6395,6 +6401,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
                 self.push(event, tag.as_deref());
             }
+            DriverEvent::TurnSpeed { turn_id, speed } => self.note_turn_speed(&turn_id, speed),
             DriverEvent::TurnEnded {
                 turn_id,
                 stop_reason,
@@ -7000,6 +7007,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 usage,
                 duration_ms: Some(elapsed_ms(turn.started)),
                 recovered: false,
+                speed: turn.speed.clone(),
             },
             tag.clone(),
         );
@@ -7399,6 +7407,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.speed.clone(),
                 },
                 tag.clone(),
             );
@@ -7480,6 +7489,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.speed.clone(),
                 },
                 tag.clone(),
             );
@@ -7537,6 +7547,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.speed.clone(),
                 },
                 tag.clone(),
             );
@@ -8687,6 +8698,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             account_id: self.account.as_ref().map(|(id, _)| id.clone()),
             usage_limit: self.usage_limit.clone().map(Box::new),
             account_switch: self.account_switch().map(Box::new),
+            speed: self.turn.as_ref().and_then(|turn| turn.speed.clone()),
         }
     }
 

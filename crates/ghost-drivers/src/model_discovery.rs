@@ -238,7 +238,11 @@ async fn codex_models(io: &mut AgentIo, version: &str) -> Option<Offered> {
             marked.map(|model| model.model.as_str())
         });
     Some(Offered {
-        options: codex::options::options(&models, current.unwrap_or_default(), None),
+        options: codex::options::options(
+            &models,
+            current.unwrap_or_default(),
+            codex::options::Chosen::default(),
+        ),
         names_model: named.is_some(),
     })
 }

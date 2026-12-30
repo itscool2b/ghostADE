@@ -799,6 +799,8 @@ async fn actor_and_driver_never_deadlock() {
             ],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let mut steps = vec![
         Step::Spawn(launch()),

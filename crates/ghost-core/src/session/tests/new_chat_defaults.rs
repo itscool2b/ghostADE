@@ -187,6 +187,8 @@ async fn a_changed_installation_waits_for_background_work_then_resumes_once() {
                 choices: vec![choice(model)],
             },
             pending: None,
+            note: None,
+            unavailable: None,
         }]))
     };
     let mut ready = ready_step("models");
@@ -257,6 +259,8 @@ async fn the_models_an_agent_lists_are_kept_for_settings() {
             choices: vec![choice("small"), choice("large")],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let effort = ConfigOption {
         id: "effort".into(),
@@ -268,6 +272,8 @@ async fn the_models_an_agent_lists_are_kept_for_settings() {
             choices: vec![choice("low"), choice("high")],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let (driver, _handle) = ScriptedDriver::new(vec![
         Step::Spawn(launch()),

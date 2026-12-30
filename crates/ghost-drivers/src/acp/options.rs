@@ -648,6 +648,8 @@ fn legacy_option(
             choices,
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 
@@ -703,6 +705,8 @@ pub fn parse_config_option(raw: &Value) -> Option<ConfigOption> {
         category,
         kind,
         pending: None,
+        note: None,
+        unavailable: None,
     })
 }
 

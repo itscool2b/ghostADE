@@ -35,6 +35,7 @@ pub mod repository_publication;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod speed;
 pub mod tasks;
 pub mod workspace;
 pub mod workspace_removal;
@@ -85,6 +86,9 @@ pub enum GhostEvent {
         duration_ms: Option<u64>,
         /// Ended by recovery at startup: Ghost quit or crashed while the turn ran.
         recovered: bool,
+        /// The speed the agent said the turn ran at ("Fast"), when it was faster than standard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<String>,
     },
     /// The user's prompt text, as sent. The session actor emits it; drivers never do.
     UserMessageDelta {
@@ -934,6 +938,11 @@ pub struct SessionInfo {
     /// while it is stopped, since its next start signs in with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_switch: Option<Box<AccountSwitch>>,
+    /// The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+    /// standard. What the chat chose is in its options; this is what happens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub speed: Option<String>,
 }
 
 /// A continue on another account still to finish: the chat's next start signs in with it.
@@ -1278,6 +1287,8 @@ mod tests {
                     ],
                 },
                 pending: None,
+                note: None,
+                unavailable: None,
             }]
         };
         let fable_week = window(LimitKind::Model, Some("Fable"), 100.0);
@@ -1617,6 +1628,7 @@ mod tests {
                 }),
                 duration_ms: Some(1_234),
                 recovered: true,
+                speed: None,
             },
             GhostEvent::TurnEnded {
                 turn_id: "t".into(),
@@ -1624,6 +1636,7 @@ mod tests {
                 usage: None,
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             },
             GhostEvent::UserMessageDelta {
                 message_id: "t.u".into(),

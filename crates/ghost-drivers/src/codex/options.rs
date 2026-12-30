@@ -1,4 +1,4 @@
-use super::wire::Model;
+use super::{speed, wire::Model};
 use ghost_protocol::session::{
     ConfigCategory, ConfigChoice, ConfigKind, ConfigOption, ConfigValue,
 };
@@ -30,7 +30,16 @@ pub(super) fn autonomy(requested: Autonomy) -> AutonomyState {
     }
 }
 
-pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Vec<ConfigOption> {
+/// What was chosen for a thread, as the options show it.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Chosen<'a> {
+    pub effort: Option<&'a str>,
+    /// The speed chosen in Ghost, and the one Codex says the thread has.
+    pub speed: Option<&'a str>,
+    pub reported_tier: Option<&'a str>,
+}
+
+pub(crate) fn options(models: &[Model], model: &str, chosen: Chosen<'_>) -> Vec<ConfigOption> {
     if models.is_empty() {
         return Vec::new();
     }
@@ -61,6 +70,8 @@ pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Ve
             choices,
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }];
     if let Some(selected) = models.iter().find(|m| m.model == model) {
         let mut choices = vec![ConfigChoice {
@@ -86,16 +97,27 @@ pub(crate) fn options(models: &[Model], model: &str, effort: Option<&str>) -> Ve
             description: Some("Reasoning effort for the next turn.".into()),
             category: ConfigCategory::Effort,
             kind: ConfigKind::Select {
-                current: effort.unwrap_or("default").into(),
+                current: chosen.effort.unwrap_or("default").into(),
                 choices,
             },
             pending: None,
+            note: None,
+            unavailable: None,
         });
     }
+    result.extend(speed::option(
+        models,
+        model,
+        chosen.speed,
+        chosen.reported_tier,
+    ));
     result
 }
 
 pub(super) fn validate(models: &[Model], model: &str, id: &str, value: &ConfigValue) -> bool {
+    if id == speed::SPEED {
+        return speed::validate(models, model, value);
+    }
     let ConfigValue::Choice { value } = value else {
         return false;
     };

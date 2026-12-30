@@ -904,6 +904,8 @@ fn model_option() -> ConfigOption {
             ],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 
@@ -934,6 +936,8 @@ fn select(id: &str, category: ConfigCategory, current: &str, values: &[&str]) ->
                 .collect(),
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 

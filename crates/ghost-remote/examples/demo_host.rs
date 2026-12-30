@@ -374,6 +374,7 @@ impl Demo {
             usage: None,
             duration_ms: Some(900),
             recovered: false,
+            speed: None,
         });
         self.emit(&chat_id, last);
         self.status(&chat_id, SessionStatus::Ready, false);
@@ -1376,6 +1377,7 @@ async fn main() {
                 usage: None,
                 duration_ms: Some(1200),
                 recovered: false,
+                speed: None,
             },
         ]
         .into_iter()

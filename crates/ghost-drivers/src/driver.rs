@@ -346,6 +346,13 @@ pub enum DriverEvent {
         turn: Option<String>,
         event: GhostEvent,
     },
+    /// The speed the agent says its open turn runs at, by the maker's name ("Fast"); `None` is the
+    /// ordinary one. Sent when the agent said so and again when it changes, never from what was
+    /// asked for: a turn without one ran at the ordinary speed as far as its agent said.
+    TurnSpeed {
+        turn_id: String,
+        speed: Option<String>,
+    },
     TurnEnded {
         turn_id: String,
         stop_reason: StopReason,

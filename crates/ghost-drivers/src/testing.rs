@@ -610,6 +610,7 @@ fn in_turn(event: DriverEvent, turn_id: String) -> DriverEvent {
             turn: Some(turn_id),
             request,
         },
+        DriverEvent::TurnSpeed { speed, .. } => DriverEvent::TurnSpeed { turn_id, speed },
         DriverEvent::TurnEnded {
             stop_reason,
             usage,

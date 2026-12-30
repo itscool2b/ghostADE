@@ -237,6 +237,8 @@ fn select(
                 .collect(),
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 
@@ -275,6 +277,8 @@ fn synthetic_options(mode: &str) -> Vec<ConfigOption> {
             category: ConfigCategory::ModelConfig,
             kind: ConfigKind::Toggle { current: false },
             pending: None,
+            note: None,
+            unavailable: None,
         },
     ]
 }

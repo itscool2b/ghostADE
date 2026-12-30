@@ -4853,6 +4853,7 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                 usage: None,
                 duration_ms: Some(duration_ms),
                 recovered: false,
+                speed: None,
             },
         )
     };
@@ -6699,6 +6700,7 @@ fn turn_ended(seq: u32) -> HistoryItem {
             usage: None,
             duration_ms: Some(1_000),
             recovered: false,
+            speed: None,
         },
     )
 }

@@ -22,6 +22,8 @@ pub fn select(id: &str, name: &str, current: &str, choices: Vec<ConfigChoice>) -
             choices,
         },
         pending: None,
+        note: None,
+        unavailable: None,
     }
 }
 pub fn choice(value: &str, name: &str) -> ConfigChoice {
