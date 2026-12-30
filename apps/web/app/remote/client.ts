@@ -379,11 +379,16 @@ export class RemoteClient {
    * to the computer whose notification was pressed and to its chat, else to the one paired most
    * recently.
    */
-  async start(fragment: string): Promise<void> {
+  async start(
+    fragment: string,
+    shortcut?: { computer: string; chat: string } | null,
+  ): Promise<void> {
     this.#watch();
     if (fragment.replace(/^#/, "") !== "") return this.pair(fragment);
     const selection = ++this.#selection;
-    const [hosts, next] = await Promise.all([loadHosts(), pressed()]);
+    const [hosts, notified] = await Promise.all([loadHosts(), pressed()]);
+    const next =
+      shortcut && hosts.some((entry) => entry.hostId === shortcut.computer) ? shortcut : notified;
     if (selection !== this.#selection || this.#stopped) return;
     const first = hosts.find((entry) => entry.hostId === next?.computer) ?? hosts[0];
     this.#set({ hosts, look: lookOf(first?.look) });

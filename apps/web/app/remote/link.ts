@@ -24,3 +24,9 @@ export function takePairingLink(address: Address): string {
   address.history.replaceState(address.history.state, "", pathname + search);
   return hash;
 }
+
+/** A chat shortcut holds no pairing key and can only open a computer already paired here. */
+export function chatShortcut(fragment: string): { computer: string; chat: string } | null {
+  const match = /^#chat=([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{1,128})$/.exec(fragment);
+  return match?.[1] && match[2] ? { computer: match[1], chat: match[2] } : null;
+}

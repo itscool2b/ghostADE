@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import type { ChatSnapshot } from "../../desktop/src/bindings.ts";
 import { Channel, decode, encode, importSecret, randomBytes } from "../app/remote/channel.ts";
-import { takePairingLink } from "../app/remote/link.ts";
+import { chatShortcut, takePairingLink } from "../app/remote/link.ts";
 import {
   draftFor,
   previewUrl,
@@ -297,4 +297,17 @@ test("step images recognize canonical saved Markdown and never load a file path 
   );
   assert.equal(many.pictures.length, 8);
   assert.doesNotMatch(many.body, /aura-image/);
+});
+
+test("a chat shortcut holds no credential and is distinct from a pairing link", () => {
+  const computer = "abcdef1234567890_-XYZW";
+  assert.deepEqual(chatShortcut(`#chat=${computer}.chat_42`), { computer, chat: "chat_42" });
+  for (const value of [
+    "#aaaa.bbbb.cccc",
+    "#chat=abc.x",
+    `#chat=${computer}.x.secret`,
+    `#chat=${computer}.../file`,
+  ]) {
+    assert.equal(chatShortcut(value), null);
+  }
 });
