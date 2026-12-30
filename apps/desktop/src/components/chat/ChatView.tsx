@@ -84,6 +84,7 @@ import { QueueList } from "./QueueList";
 import { RecreateWorktreeDialog } from "./RecreateWorktreeDialog";
 import { RequestDock } from "./RequestDock";
 import { RolePicker } from "./RolePicker";
+import { SetAsideNotice } from "./SetAside";
 import { PendingHandoffBanner, SwitchAgentDialog } from "./SwitchAgent";
 import { TaskPanel } from "./TaskPanel";
 import { TerminalChat } from "./TerminalChat";
@@ -139,6 +140,8 @@ export const ChatView = steady(function ChatView({
   roleCatalog = generalApi,
   onOpenAgents,
   onRefreshAgents,
+  onSetAside,
+  onBringBack,
   visited = false,
   rehearsesView = false,
 }: {
@@ -179,6 +182,10 @@ export const ChatView = steady(function ChatView({
   readonly onOpenAgents?: () => void;
   /** Detects the agents again, after the agent pill installed one. */
   readonly onRefreshAgents?: () => unknown;
+  /** Asks until when this chat is set aside (SetAside.tsx). */
+  readonly onSetAside?: () => void;
+  /** Brings it back while it is set aside. Answers with why that failed. */
+  readonly onBringBack?: () => Promise<string | null>;
   /** The tour opened this chat to look at it: its stopped agent is not started for that. */
   readonly visited?: boolean;
   /** The tour shows Chat or Terminal: Terminal is only shown, and starts nothing. */
@@ -1231,6 +1238,8 @@ export const ChatView = steady(function ChatView({
   useEffect(() => {
     if (status === "running") setSwitchedFrom(null);
   }, [status]);
+  // Why the chat could not be brought back from being set aside.
+  const [backError, setBackError] = useState<string | null>(null);
   const askWhen = switchWhen(status, queued, waitingRequests);
   const planBuild = useMemo(
     () => (offerLabel === null ? undefined : { label: offerLabel, run: buildPlan }),
@@ -1503,6 +1512,16 @@ export const ChatView = steady(function ChatView({
     </p>
   ) : null;
 
+  // Until when the chat is set aside, and the way back.
+  const bringBack =
+    listed?.snoozed && onBringBack
+      ? () => void onBringBack().then((reason) => setBackError(reason))
+      : undefined;
+  const asideNotice =
+    listed?.snoozed && bringBack ? (
+      <SetAsideNotice snooze={listed.snoozed} error={backError} onBack={bringBack} />
+    ) : null;
+
   if (state.chat === null) {
     return (
       <div
@@ -1655,6 +1674,8 @@ export const ChatView = steady(function ChatView({
             }
             onExport={() => setDialog("export")}
             onDebug={() => setDialog("debug")}
+            onSetAside={onSetAside}
+            onBringBack={bringBack}
             changesOpen={changesOpen}
             onChanges={transport.changes ? () => setChangesOpen((open) => !open) : undefined}
             browser={
@@ -1795,6 +1816,7 @@ export const ChatView = steady(function ChatView({
                     <>
                       {agentPill}
                       {switchNotice}
+                      {asideNotice}
                     </>
                   }
                 />
@@ -1864,6 +1886,7 @@ export const ChatView = steady(function ChatView({
                         ) : null}
                       </p>
                     ) : null}
+                    {asideNotice}
                     {recreateNote ? (
                       <p
                         className="conversation-notice"

@@ -107,6 +107,8 @@ export async function checkDashboard(browser, url, out, engine) {
           /Codex · auracode/,
         );
         assert.equal(await laneOf("chat-archived"), null);
+        // Neither is one that is set aside until later, though its agent is at work.
+        assert.equal(await laneOf("chat-aside"), null);
 
         // A chat that waits on you sits under Needs you even though its agent still runs.
         assert.equal(await laneOf("chat-review"), "attention");

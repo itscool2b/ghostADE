@@ -1,5 +1,7 @@
 import { AgentMark, PixelLoader, StatusDot } from "@ghost/ui/graphite";
 import {
+  AlarmClock,
+  AlarmClockOff,
   Archive,
   ArrowLeft,
   ChevronDown,
@@ -28,9 +30,11 @@ import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
 import { markEdges } from "../../lib/edges";
 import { memberWords } from "../../lib/factory";
+import { focusLeft } from "../../lib/focusReturn";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
+import { asideText, shortWhen } from "../../lib/snooze";
 import { steady } from "../../lib/steady";
-import { deletionDate } from "../../lib/workspace";
+import { type ChatListView, deletionDate } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
@@ -223,9 +227,12 @@ export const ChatList = steady(function ChatList({
   onDashboard,
   onAutomations,
   onChatOptions,
-  archived = false,
+  view = "chats",
+  onView,
+  snoozed = 0,
+  onWake,
+  board = chats,
   autoDeleteDays = 0,
-  onShowArchived,
   onSearch,
   onFactory,
   factoryOpen = false,
@@ -276,9 +283,16 @@ export const ChatList = steady(function ChatList({
   /** Opens the automations: tasks a webhook from GitHub, CI or a monitor starts (Settings > Remote). */
   readonly onAutomations?: () => void;
   readonly onChatOptions?: (chat: ChatSummary) => void;
-  readonly archived?: boolean;
+  /** The list on show, whose chats `chats` are; its foot leads to the others (lib/workspace.ts). */
+  readonly view?: ChatListView;
+  readonly onView?: (view: ChatListView) => void;
+  /** How many chats are set aside until later: their list is offered while there are any. */
+  readonly snoozed?: number;
+  /** Brings a chat back that was set aside, from its row. */
+  readonly onWake?: (chat: ChatSummary) => void;
+  /** The chats the Dashboard shows, which its row counts, whichever list is on show here. */
+  readonly board?: readonly ChatSummary[] | null;
   readonly autoDeleteDays?: number;
-  readonly onShowArchived?: () => void;
   readonly onSearch?: () => void;
   /**
    * Software Factory (an experiment): opens it over the window, on a project or, from its own row,
@@ -290,6 +304,7 @@ export const ChatList = steady(function ChatList({
   /** Membership groups each project's running workers under its coordinator. */
   readonly members?: ReadonlyMap<string, CoordinationMember>;
 }) {
+  const archived = view === "archived";
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
@@ -299,7 +314,7 @@ export const ChatList = steady(function ChatList({
   // A project just made is shown: its section unfolds, a search ends, and Reveal goes to it.
   const revealed = useRef<string | null>(null);
   const reveal =
-    createdProjectId && createdProjectId !== revealed.current && !archived && !rail
+    createdProjectId && createdProjectId !== revealed.current && view === "chats" && !rail
       ? createdProjectId
       : null;
   useLayoutEffect(() => {
@@ -340,7 +355,7 @@ export const ChatList = steady(function ChatList({
     teams.set(worker.project_id, team);
   }
   const rows =
-    archived || !members?.size
+    view !== "chats" || !members?.size
       ? all
       : all.flatMap((chat) => {
           const member = members.get(chat.id);
@@ -375,18 +390,20 @@ export const ChatList = steady(function ChatList({
           project,
           chats: filtered
             .filter((chat) => membership.get(chat.id)?.project_id === project.id)
-            .sort(
-              (a, b) =>
-                Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned) ||
-                Number(members?.get(b.id)?.role === "coordinator") -
-                  Number(members?.get(a.id)?.role === "coordinator"),
+            .sort((a, b) =>
+              // What is set aside stands by when it comes back, pinned or not.
+              view === "snoozed"
+                ? 0
+                : Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned) ||
+                  Number(members?.get(b.id)?.role === "coordinator") -
+                    Number(members?.get(a.id)?.role === "coordinator"),
             ),
         }))
         .filter(
           (project) =>
-            !query ||
             project.chats.length > 0 ||
-            project.name.toLowerCase().includes(query.toLowerCase()),
+            (view !== "snoozed" &&
+              (!query || project.name.toLowerCase().includes(query.toLowerCase()))),
         )
     : projectsOf(filtered).map((project) => ({
         ...project,
@@ -394,9 +411,10 @@ export const ChatList = steady(function ChatList({
         color: null,
         project: null,
       }));
-  const waiting = filtered.filter((chat) => chat.needs_attention);
-  // A coordinator can be archived. Keep outstanding approvals reachable until replaced.
-  if (!archived && !query && members?.size) {
+  // One set aside with a question still open was asked before: it says so in its row alone.
+  const waiting = view === "snoozed" ? [] : filtered.filter((chat) => chat.needs_attention);
+  // A coordinator can be archived or set aside. Keep outstanding approvals reachable until replaced.
+  if (view === "chats" && !query && members?.size) {
     const present = new Set(
       rows
         .map((chat) => members.get(chat.id))
@@ -415,6 +433,7 @@ export const ChatList = steady(function ChatList({
     waiting.map((chat) => chat.id),
     sectionFolded ? [] : projects.map((project) => project.folder),
     visible,
+    snoozed > 0,
   ].join("|");
   const shortcuts = useRef(visible);
   shortcuts.current = visible;
@@ -446,9 +465,16 @@ export const ChatList = steady(function ChatList({
   useEffect(() => {
     if (searching) search.current?.focus();
   }, [searching]);
-  const section = archived ? "Archived" : "Projects";
-  const busy = chats?.filter((chat) => chat.status === "running").length ?? 0;
-  const needing = chats?.filter((chat) => chat.needs_attention).length ?? 0;
+  // A row that leaves with the keyboard on it gives it to the next (lib/focusReturn.ts).
+  const keyboard = useRef<Element | null>(null);
+  useEffect(() => {
+    if (keyboard.current === null || keyboard.current.isConnected) return;
+    keyboard.current = null;
+    focusLeft();
+  });
+  const section = { chats: "Projects", snoozed: "Snoozed", archived: "Archived" }[view];
+  const busy = board?.filter((chat) => chat.status === "running").length ?? 0;
+  const needing = board?.filter((chat) => chat.needs_attention).length ?? 0;
   const railed = rail ? railChats(rows, selected) : [];
   const dashboardWords = [
     "Dashboard",
@@ -458,7 +484,7 @@ export const ChatList = steady(function ChatList({
     .filter(Boolean)
     .join(", ");
   // Software Factory's row counts its coordinators and workers at work, as the Dashboard's does.
-  const factoryBusy = all.filter((chat) => members?.has(chat.id) && working(chat)).length;
+  const factoryBusy = board?.filter((chat) => members?.has(chat.id) && working(chat)).length ?? 0;
   const factoryWords =
     factoryBusy > 0 ? `Software Factory, ${factoryBusy} working` : "Software Factory";
   // The project the open chat is in: Software Factory's row opens on it.
@@ -655,10 +681,17 @@ export const ChatList = steady(function ChatList({
           ref={sectionRef}
           className="chat-project-section"
           data-room=""
+          data-goes-on=""
           aria-label={section}
           aria-busy={unanswered && chats === null ? true : undefined}
+          onFocus={(event) => {
+            keyboard.current = event.target;
+          }}
+          onBlur={() => {
+            keyboard.current = null;
+          }}
         >
-          <h2 className="chat-section-label" data-tour={archived ? undefined : "projects"}>
+          <h2 className="chat-section-label" data-tour={view === "chats" ? "projects" : undefined}>
             <button
               type="button"
               className="chat-section-toggle"
@@ -668,7 +701,7 @@ export const ChatList = steady(function ChatList({
               <span className="chat-section-title">{section}</span>
               <ChevronDown className="chat-section-chevron" size={12} aria-hidden="true" />
             </button>
-            {onNewProject && !archived ? (
+            {onNewProject && view === "chats" ? (
               <button
                 type="button"
                 className="g-button g-button-ghost g-button-icon g-button-24 chat-section-action"
@@ -682,9 +715,9 @@ export const ChatList = steady(function ChatList({
           </h2>
           {sectionFolded ? null : (
             <>
-              {chats !== null && all.length === 0 && (archived || projects.length === 0) ? (
-                archived ? (
-                  <p className="chat-sidebar-empty">No archived chats.</p>
+              {chats !== null && all.length === 0 && (view !== "chats" || projects.length === 0) ? (
+                view !== "chats" ? (
+                  <p className="chat-sidebar-empty">No {section.toLowerCase()} chats.</p>
                 ) : (
                   // A new profile: what a project is, and the one way to make one.
                   <div className="chat-sidebar-start" data-testid="chats-empty">
@@ -723,7 +756,7 @@ export const ChatList = steady(function ChatList({
                         project={project.project}
                         chats={project.chats}
                         open={open}
-                        archived={archived}
+                        archived={view !== "chats"}
                         onFold={(folded) => fold(project.folder, folded)}
                         onOpen={onProjectOpen}
                         onNewChat={onProjectNewChat}
@@ -766,6 +799,18 @@ export const ChatList = steady(function ChatList({
                                 }
                                 now={now}
                               />
+                              {chat.snoozed && onWake ? (
+                                <button
+                                  type="button"
+                                  className="g-button g-button-ghost g-button-icon g-button-24 chat-row-menu chat-row-wake"
+                                  aria-label={`Bring back ${chat.title ?? "New chat"}`}
+                                  data-tip="Bring back"
+                                  data-testid="chat-row-wake"
+                                  onClick={() => onWake(chat)}
+                                >
+                                  <AlarmClockOff size={14} />
+                                </button>
+                              ) : null}
                               {onChatOptions ? (
                                 <button
                                   type="button"
@@ -786,16 +831,29 @@ export const ChatList = steady(function ChatList({
               </ul>
             </>
           )}
-          {onShowArchived ? (
+          {onView && view === "chats" && snoozed > 0 ? (
+            <button
+              type="button"
+              className="chat-see-all"
+              data-room=""
+              data-testid="chats-snoozed"
+              onClick={() => onView("snoozed")}
+            >
+              <AlarmClock size={16} />
+              Snoozed
+              <span className="chat-see-all-count">{snoozed}</span>
+            </button>
+          ) : null}
+          {onView ? (
             <button
               type="button"
               className="chat-see-all"
               data-room=""
               data-tour="archived-chats"
-              onClick={onShowArchived}
+              onClick={() => onView(view === "chats" ? "archived" : "chats")}
             >
-              {archived ? <ArrowLeft size={16} /> : <Archive size={16} />}
-              {archived ? "Back to projects" : "Archived chats"}
+              {view === "chats" ? <Archive size={16} /> : <ArrowLeft size={16} />}
+              {view === "chats" ? "Archived chats" : "Back to projects"}
             </button>
           ) : null}
         </section>
@@ -1036,6 +1094,10 @@ function ChatRow({
     ? "Waiting for your answer"
     : (folder ?? statusWord(chat.status));
   const running = chat.status === "running" || chat.status === "starting";
+  // A chat that is set aside says when it comes back where another says how old it is, beside its
+  // state. Without a time that is only "Until needed", which gives way to its state.
+  const until = chat.snoozed ? shortWhen(chat.snoozed, now) : null;
+  const timed = chat.snoozed?.until != null;
   const age = deletion
     ? deletion.getTime() <= now
       ? "Due"
@@ -1047,7 +1109,8 @@ function ChatRow({
   const expiry = deletion
     ? `\nEligible for deletion on ${deletion.toLocaleDateString()}. Restore or pin to keep.`
     : "";
-  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}${expiry}`;
+  const aside = chat.snoozed ? `\n${asideText(chat.snoozed, now)}` : "";
+  const details = `${member ? `${memberWords(member)} · ` : ""}${chat.agent_name} · ${activity ?? label}\n${chat.folder}${aside}${expiry}`;
   return (
     <button
       type="button"
@@ -1096,9 +1159,14 @@ function ChatRow({
         <span className="chat-row-status">
           <PixelLoader size={12} tempo="tool" label={label} />
         </span>
-      ) : age ? (
+      ) : !timed && (until ?? age) ? (
         <span className="chat-row-time" aria-hidden="true">
-          {age}
+          {until ?? age}
+        </span>
+      ) : null}
+      {timed ? (
+        <span className="chat-row-time" aria-hidden="true">
+          {until}
         </span>
       ) : null}
     </button>

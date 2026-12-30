@@ -10,6 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { markEdges } from "../../lib/edges";
+import { focusLeft } from "../../lib/focusReturn";
 import { bringIntoView } from "../../lib/hooks";
 import { Hold, useHeld } from "../whole";
 import { DialogPlace } from "./dialogPlace";
@@ -128,7 +129,10 @@ export function Modal({
       node?.close();
       const now = document.activeElement;
       const lost = now === null || now === document.body || (node?.contains(now) ?? false);
-      if (lost && opener?.isConnected) opener.focus({ preventScroll: true });
+      if (!lost) return;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      // What it did took the control it opened from away: a chat's row, for one.
+      else focusLeft();
     };
   }, [place, placed, byItself]);
   return createPortal(

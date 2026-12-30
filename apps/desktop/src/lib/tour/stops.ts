@@ -286,8 +286,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     topic: "organize",
     place: "window",
     side: "right",
-    title: "Find archived chats",
-    body: "Find old conversations here, including any marked for deletion. Use a chat’s menu to bring it back to your projects.",
+    title: "Archived and snoozed chats",
+    body: "Find old conversations here, including any marked for deletion. A chat you set aside from its menu waits beside them, under Snoozed, and comes back at its time or when it needs you.",
   },
   {
     id: "dashboard",

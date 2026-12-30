@@ -65,6 +65,8 @@ function ChatHeader({
   terminal,
   onExport,
   onDebug,
+  onSetAside,
+  onBringBack,
   changesOpen = false,
   run,
   view,
@@ -127,6 +129,10 @@ function ChatHeader({
   };
   readonly onExport?: () => void;
   readonly onDebug?: () => void;
+  /** Asks until when the chat is set aside. */
+  readonly onSetAside?: () => void;
+  /** Brings the chat back that is set aside; there only while it is. */
+  readonly onBringBack?: () => void;
   readonly changesOpen?: boolean;
   /**
    * The browser beside the chat (the Browser plugin), in Chat view while the plugin is on. The
@@ -524,6 +530,16 @@ function ChatHeader({
             </button>
           </div>
           <div className="chat-header-actions">
+            {onSetAside || onBringBack ? (
+              <button
+                type="button"
+                className="g-menu-item"
+                data-testid="chat-set-aside-menu"
+                onClick={item(() => (onBringBack ?? onSetAside)?.())}
+              >
+                {onBringBack ? "Bring back" : "Set aside…"}
+              </button>
+            ) : null}
             {live ? (
               <button
                 type="button"

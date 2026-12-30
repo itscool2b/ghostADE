@@ -1630,6 +1630,15 @@ details.setup-install-review[open] > summary::before {
   padding-right: var(--g-space-40);
 }
 
+/* A chat that is set aside has a second action there, to bring it back, before its menu. */
+.chat-row-wake {
+  right: calc(var(--g-space-4) + var(--g-space-24));
+}
+
+.chat-row-container:is(:hover, :focus-within):has(> .chat-row-wake) > .chat-row {
+  padding-right: var(--g-space-64);
+}
+
 .chat-row-status {
   display: inline-flex;
   flex: none;
@@ -1665,6 +1674,16 @@ details.setup-install-review[open] > summary::before {
   gap: var(--g-space-12);
   color: var(--g-fg-3);
   font-size: var(--g-text-meta);
+}
+
+.chat-see-all + .chat-see-all {
+  margin-top: var(--g-space-2);
+}
+
+/* How many are there, in the column of the rows' ages. */
+.chat-see-all-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Footer (6.2) ---------- */

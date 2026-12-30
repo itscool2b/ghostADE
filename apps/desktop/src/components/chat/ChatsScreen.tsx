@@ -16,6 +16,7 @@ import type {
   InstructionsTarget,
   ProjectSummary,
   RoleModel,
+  WorkspaceChat,
 } from "../../bindings";
 import {
   type AgentUpdate,
@@ -49,12 +50,19 @@ import {
 import type { ProjectTab } from "../../lib/projectTabs";
 import { remoteApi } from "../../lib/remote";
 import { type SetupApi, setupApi } from "../../lib/setup";
+import { asideText, snoozeChoices } from "../../lib/snooze";
 import { speechPlayer } from "../../lib/speech";
 import { TerminalPanels } from "../../lib/terminalPanel";
 import { type TourOccasion, type TourRequest, WINDOW_OPENED } from "../../lib/tour/stops";
 import { flies } from "../../lib/turn";
 import type { UpdatesApi } from "../../lib/updates";
-import { EMPTY_WORKSPACE, type WorkspaceStore, type WorkspaceView } from "../../lib/workspace";
+import {
+  type ChatListView,
+  chatLists,
+  EMPTY_WORKSPACE,
+  type WorkspaceStore,
+  type WorkspaceView,
+} from "../../lib/workspace";
 import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { Kept } from "../Kept";
@@ -81,6 +89,7 @@ import { NewChat } from "./NewChat";
 import { type NoticeItem, Notifications } from "./Notifications";
 import { ProjectDialog } from "./ProjectDialog";
 import { RemoteLight, type RemoteLightApi } from "./RemoteLight";
+import { SetAsideDialog } from "./SetAside";
 import { SidebarFooter } from "./SidebarFooter";
 import { TypingAhead } from "./TypingAhead";
 import { createAgentXtermRuntime, createXtermRuntime } from "./terminalRuntime";
@@ -440,10 +449,10 @@ export function ChatsScreen({
     workspace?.getSnapshot ?? emptyWorkspace,
     workspace?.getSnapshot ?? emptyWorkspace,
   );
-  const [archived, setArchived] = useState(false);
+  const [listView, setListView] = useState<ChatListView>("chats");
   useLayoutEffect(() => {
     if (organization.createdProjectId) {
-      setArchived(false);
+      setListView("chats");
       setCollapsed(false);
     }
   }, [organization.createdProjectId]);
@@ -457,6 +466,13 @@ export function ChatsScreen({
   // Remove project…, from its heading's menu.
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const [chatOptions, setChatOptions] = useState<string | null>(null);
+  // The chat that is about to be set aside, and why that was just refused.
+  const [settingAside, setSettingAside] = useState<{
+    readonly chatId: string;
+    readonly refused?: string;
+  } | null>(null);
+  // Why a chat could not be brought back from the list.
+  const [wakeError, setWakeError] = useState<string | null>(null);
   const [palette, setPalette] = useState(false);
   const [chatCommands, setChatCommands] = useState<readonly PaletteCommand[]>([]);
   // Docked terminals belong to the screen, not the open chat, so a chat's shells keep running
@@ -501,15 +517,13 @@ export function ChatsScreen({
     () => new Map(snapshot.chats?.map((chat) => [chat.id, chat])),
     [snapshot.chats],
   );
-  const displayed = useMemo(
-    () =>
-      organization.data
-        ? organization.data.chats
-            .filter((entry) => entry.archived === archived)
-            .map((entry) => liveById.get(entry.chat.id) ?? entry.chat)
-        : snapshot.chats,
-    [organization.data, archived, liveById, snapshot.chats],
-  );
+  const lists = useMemo(() => {
+    const entries =
+      organization.data?.chats ?? snapshot.chats?.map((chat) => ({ chat, archived: false }));
+    return entries ? chatLists(entries, liveById) : null;
+  }, [organization.data, liveById, snapshot.chats]);
+  // Folded, the sidebar draws no list: its marks and shortcuts are the projects' chats.
+  const shownList = collapsed ? "chats" : listView;
   // Saved chats first, then the live list, so a chat's current title names its agent's edits.
   const knownChats = memoryChats([
     ...(organization.data?.chats.map((entry) => entry.chat) ?? []),
@@ -566,6 +580,26 @@ export function ChatsScreen({
       ) : null,
     [coordinator, member, snapshot.chats, openChat],
   );
+  // Sets a chat aside until later, or brings it back. Each answers with why it was refused.
+  const aside = useMemo(() => {
+    const { snooze, wake } = workspace?.api ?? {};
+    if (!workspace || !snooze || !wake) return null;
+    const change = async (run: () => Promise<WorkspaceChat>) => {
+      const outcome = await workspace.perform(run);
+      if (!outcome.ok) return outcome.error;
+      app.addChat(outcome.value.chat);
+      return null;
+    };
+    return {
+      set: (chatId: string, until: number | null) => change(() => snooze(chatId, until)),
+      wake: (chatId: string) => change(() => wake(chatId)),
+    };
+  }, [workspace, app]);
+  const settingChat =
+    settingAside &&
+    (liveById.get(settingAside.chatId) ??
+      organization.data?.chats.find((entry) => entry.chat.id === settingAside.chatId)?.chat);
+  const openAside = selected !== null && !selectedEntry?.archived ? aside : null;
   const newChatIn = workspace
     ? (project: ProjectSummary) => {
         const data = organization.data;
@@ -573,7 +607,7 @@ export function ChatsScreen({
         flyGhost(() => {
           showChat(null);
           setComposing(true);
-          setArchived(false);
+          setListView("chats");
           setDraft(new NewChatDraft(transport, projectChatContext(project, data)));
         });
       }
@@ -622,7 +656,8 @@ export function ChatsScreen({
     });
     if (target.kind === "wait") return;
     markDone(pendingOpen);
-    if (target.kind === "open") openChat(target.chatId, () => setArchived(target.archived));
+    if (target.kind === "open")
+      openChat(target.chatId, () => setListView(target.archived ? "archived" : "chats"));
   }, [
     pendingOpen,
     snapshot.chats,
@@ -638,9 +673,7 @@ export function ChatsScreen({
     return () => app.stop();
   }, [app]);
 
-  const firstChat = organization.data
-    ? organization.data.chats.find((entry) => !entry.archived)?.chat.id
-    : snapshot.chats?.[0]?.id;
+  const firstChat = lists?.chats[0]?.id;
   const opening = sidebarOpening(snapshot, organization, workspace !== undefined);
   // Once the lists are there and before any chat is opened (viewAhead.tsx).
   const reads = !opening && selected === null && coming === null;
@@ -654,12 +687,12 @@ export function ChatsScreen({
     factory: coordination,
     seen: tourSeen,
     onSeen: setTourSeen,
-    view: { selected, composing, collapsed, archived },
+    view: { selected, composing, collapsed, list: listView },
     show: (view) => {
       if (view.selected !== undefined) showChat(view.selected);
       if (view.composing !== undefined) setComposing(view.composing);
       if (view.collapsed !== undefined) setCollapsed(view.collapsed);
-      if (view.archived !== undefined) setArchived(view.archived);
+      if (view.list !== undefined) setListView(view.list);
     },
     terminals,
     offers: offersTour,
@@ -681,6 +714,48 @@ export function ChatsScreen({
       setTimeout(() =>
         document.querySelector<HTMLElement>('[data-testid="new-chat-message"]')?.focus(),
       );
+  };
+
+  /** Setting the open chat aside, by name: the dialog, each of its times, and the way back. */
+  const asideCommands = (): PaletteCommand[] => {
+    const chat = selected === null ? undefined : liveById.get(selected);
+    if (!chat || !openAside) return [];
+    const now = Date.now();
+    const ask = (refused?: string) => setSettingAside({ chatId: chat.id, refused });
+    return [
+      ...(chat.snoozed
+        ? [
+            {
+              id: "chat-bring-back",
+              title: "Bring this chat back",
+              detail: asideText(chat.snoozed, now).replace("Set aside", "Snoozed"),
+              run: () =>
+                void openAside.wake(chat.id).then((reason) => reason && setWakeError(reason)),
+            },
+          ]
+        : []),
+      {
+        id: "chat-set-aside",
+        title: chat.snoozed ? "Set this chat aside for longer" : "Set this chat aside",
+        detail: "Snooze it until later today, tomorrow, next week or until it needs you",
+        run: () => ask(),
+      },
+      ...snoozeChoices(now).map((choice) => ({
+        id: `chat-set-aside:${choice.id}`,
+        title:
+          choice.until === null
+            ? "Set aside until it needs me"
+            : asideText({ set_at: now, until: choice.until }, now),
+        detail:
+          choice.until === null
+            ? "Snooze until it asks, fails or is done"
+            : `Snooze until ${choice.label.toLowerCase()}`,
+        searchOnly: true,
+        // What was refused is asked again where the reason can be read.
+        run: () =>
+          void openAside.set(chat.id, choice.until).then((reason) => reason && ask(reason)),
+      })),
+    ];
   };
 
   useEffect(() => {
@@ -717,18 +792,22 @@ export function ChatsScreen({
           rail={collapsed}
           active={active}
           onSearch={transport.search && active ? () => setPalette(true) : undefined}
-          chats={displayed}
-          error={organization.error ?? snapshot.chatsError}
+          chats={lists?.[shownList] ?? null}
+          error={organization.error ?? snapshot.chatsError ?? wakeError}
           opening={opening}
           onRetry={() => {
+            setWakeError(null);
             void app.reloadChats();
             void workspace?.refresh();
           }}
           organization={organization.data}
           createdProjectId={organization.createdProjectId}
-          archived={archived}
+          view={shownList}
+          onView={workspace ? setListView : undefined}
+          snoozed={lists?.snoozed.length}
+          onWake={aside ? (chat) => void aside.wake(chat.id).then(setWakeError) : undefined}
+          board={lists?.chats}
           autoDeleteDays={autoDeleteDays}
-          onShowArchived={workspace ? () => setArchived((value) => !value) : undefined}
           onNewProject={workspace ? () => setNewProject(true) : undefined}
           onProjectNewChat={newChatIn}
           onProjectOpen={
@@ -878,6 +957,8 @@ export function ChatsScreen({
             onManageAccounts={onAgents}
             onOpenAgents={onAgents}
             onRefreshAgents={refreshAgents}
+            onSetAside={openAside ? () => setSettingAside({ chatId: selected }) : undefined}
+            onBringBack={openAside ? () => openAside.wake(selected) : undefined}
             roles={selectedEntry?.roles ?? null}
             onSetRole={workspace && listedChat !== null ? setRole : undefined}
           />
@@ -899,6 +980,7 @@ export function ChatsScreen({
           }
           commands={[
             ...(selected !== null ? chatCommands : []),
+            ...asideCommands(),
             ...(onSettings
               ? [
                   {
@@ -1019,7 +1101,7 @@ export function ChatsScreen({
                               return;
                             }
                             openChat(projectCoordinator.chat_id, () => {
-                              setArchived(false);
+                              setListView("chats");
                               setComposing(false);
                             });
                           },
@@ -1035,10 +1117,20 @@ export function ChatsScreen({
                     : []),
                   {
                     id: "archived",
-                    title: archived ? "Show active chats" : "Show archived chats",
+                    title: listView === "chats" ? "Show archived chats" : "Show active chats",
                     detail: "Change the sidebar view",
-                    run: () => setArchived((value) => !value),
+                    run: () => setListView(listView === "chats" ? "archived" : "chats"),
                   },
+                  ...(aside && listView !== "snoozed"
+                    ? [
+                        {
+                          id: "snoozed",
+                          title: "Show snoozed chats",
+                          detail: "The chats you set aside, and when each comes back",
+                          run: () => setListView("snoozed"),
+                        },
+                      ]
+                    : []),
                 ]
               : []),
             ...(onAgents
@@ -1143,7 +1235,7 @@ export function ChatsScreen({
           defaultMode={factoryMode}
           onOpenChat={(chatId) => {
             openChat(chatId, () => {
-              setArchived(false);
+              setListView("chats");
               setComposing(false);
             });
             void app.reloadChats();
@@ -1166,7 +1258,24 @@ export function ChatsScreen({
             app.addChat(chat);
             void app.reloadChats();
           }}
+          onSetAside={
+            aside
+              ? () => {
+                  setChatOptions(null);
+                  setSettingAside({ chatId: optionsEntry.chat.id });
+                }
+              : undefined
+          }
           onClose={() => setChatOptions(null)}
+        />
+      ) : null}
+      {settingChat && aside ? (
+        <SetAsideDialog
+          key={settingChat.id}
+          chat={settingChat}
+          refused={settingAside?.refused}
+          onSet={(until) => aside.set(settingChat.id, until)}
+          onClose={() => setSettingAside(null)}
         />
       ) : null}
     </div>

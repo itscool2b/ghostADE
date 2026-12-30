@@ -1055,7 +1055,7 @@ async function kept(browser, label) {
   assert.match(await archive.textContent(), /Back to projects/, what("the archive is back"));
   // The same for a sidebar that was folded away.
   await page.keyboard.press("ControlOrMeta+\\");
-  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "detached" });
+  await page.locator('[data-testid="chat-row"]').first().waitFor({ state: "hidden" });
   await t.search("Take the tour");
   await t.take("organize");
   await t.until("dashboard");

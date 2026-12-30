@@ -42,6 +42,7 @@ import {
   projectOverviewApi,
 } from "../../lib/projectOverview";
 import type { ProjectTab } from "../../lib/projectTabs";
+import { asideText } from "../../lib/snooze";
 import type { WorkspaceStore } from "../../lib/workspace";
 import type { WorktreeRecoveryApi } from "../../lib/worktreeRecovery";
 import { ChatDrawing, SearchDrawing } from "../art/Drawings";
@@ -678,7 +679,13 @@ function ChatsTab({
                   <span className="project-panel-chat-text">
                     <span className="project-panel-chat-title">
                       {chat.title ?? "New chat"}
-                      {entry.archived ? <span className="g-chip">Archived</span> : null}
+                      {entry.archived ? (
+                        <span className="g-chip">Archived</span>
+                      ) : chat.snoozed ? (
+                        <span className="g-chip" title={asideText(chat.snoozed, now)}>
+                          Snoozed
+                        </span>
+                      ) : null}
                     </span>
                     <span className="project-panel-chat-meta">
                       {chat.agent_name} · {stateLine(chat)} · {ago(entry.lastActive, now)}

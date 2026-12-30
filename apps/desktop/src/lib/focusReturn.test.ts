@@ -136,6 +136,73 @@ describe("focus that falls to nothing", () => {
     expect(doc.activeElement).toBe(composer);
   });
 
+  it("goes on with the row in the place of the one that left, and at last with the list's foot", () => {
+    const { doc, element, flush, focusReturn, emit, advance } = page();
+    // A list of rows with two buttons each, over one button at its foot.
+    const list = { isConnected: true, rows: [] as ReturnType<typeof rowOf>[] };
+    const button = (className: string, row: unknown) =>
+      Object.assign(element(className), {
+        className,
+        closest: (selector: string) =>
+          selector === "li" ? row : selector === "[data-goes-on]" ? list : null,
+      });
+    const rowOf = () => {
+      const row = {
+        className: "row",
+        buttons: [] as ReturnType<typeof button>[],
+        querySelectorAll: () => row.buttons,
+      };
+      row.buttons = [button("open", row), button("menu", row)];
+      return row;
+    };
+    const foot = button("foot", null);
+    const all = {
+      querySelectorAll: (selector: string) =>
+        selector === "li"
+          ? [...list.rows, { ...rowOf(), className: "project" }]
+          : [...list.rows.flatMap((row) => row.buttons), foot],
+    };
+    Object.assign(list, all);
+    list.rows = [rowOf(), rowOf(), rowOf()];
+    const [first, second, third] = list.rows;
+    const leave = (row = second) => {
+      list.rows = list.rows.filter((one) => one !== row);
+      for (const one of row?.buttons ?? []) one.isConnected = false;
+      doc.activeElement = doc.body;
+      focusReturn.left();
+      flush();
+    };
+
+    second?.buttons[1]?.focus();
+    leave();
+    expect(doc.activeElement).toBe(third?.buttons[1]);
+    // The last one leaves: the one before it. Then none is left.
+    leave(third);
+    expect(doc.activeElement).toBe(first?.buttons[1]);
+    leave(first);
+    expect(doc.activeElement).toBe(foot);
+
+    // A control over the rows that goes, as the way to another list does when that comes.
+    const way = button("way", null);
+    way.focus();
+    way.isConnected = false;
+    doc.activeElement = doc.body;
+    focusReturn.left();
+    flush();
+    expect(doc.activeElement).toBe(foot);
+
+    // A press that made a row leave says where focus is itself.
+    list.rows = [rowOf(), rowOf()];
+    list.rows[0]?.buttons[0]?.focus();
+    emit("pointerdown", {});
+    leave(list.rows[0]);
+    expect(doc.activeElement).toBe(doc.body);
+    advance(1000);
+    focusReturn.left();
+    flush();
+    expect(doc.activeElement).toBe(list.rows[0]?.buttons[0]);
+  });
+
   it("comes back with the window", () => {
     const { doc, element, flush, emit } = page();
     const terminal = element("terminal");
