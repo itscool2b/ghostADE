@@ -12,6 +12,7 @@ import { uncaught } from "./uncaught.mjs";
 
 const url = process.argv[2] ?? (await previewUrl());
 function checksFixture() {
+  const page = { tab_id: "tab", origin: "http://localhost:3100", on: false };
   const project = {
     project_id: "fixture",
     checks: [],
@@ -69,7 +70,7 @@ function checksFixture() {
   // Two runs for the same turn, then one requested manually without a turn.
   const history = [
     run("earlier", "failed"),
-    run("current", "passed"),
+    { ...run("current", "passed"), picture: { width: 240, height: 136 } },
     { ...run("latest", "failed"), turn_id: null, cause: "person" },
   ];
   window.checkCalls = [];
@@ -81,6 +82,30 @@ function checksFixture() {
     async invoke(name, args) {
       window.checkCalls.push({ name, args });
       switch (name) {
+        case "checks_camera":
+          if (args.on !== null) {
+            if (args.tabId !== page.tab_id || args.origin !== page.origin)
+              throw new Error("The page that was offered has changed.");
+            page.on = args.on;
+          }
+          return structuredClone(page);
+        case "checks_picture": {
+          const canvas = document.createElement("canvas");
+          canvas.width = 240;
+          canvas.height = 136;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#000000";
+          ctx.fillText("Local project page", 16, 36);
+          return canvas.toDataURL("image/jpeg");
+        }
+        case "checks_standing":
+          return [];
+        case "saved_prompts":
+          return [];
+        case "extension_list":
+          return { on: false, extensions: [] };
         case "project_checks":
           return structuredClone(project);
         case "save_check": {
@@ -210,6 +235,14 @@ for (const [engine, launcher] of checkEngines()) {
       await button("Remove", dialog).click();
       await button("Options for Lint").waitFor({ state: "detached" });
 
+      // The matching Settings row opens that project's own list without running anything.
+      await page.goto(`${url}/?preview=settings&page=chats&theme=${theme}`);
+      await page.getByTestId("settings-project-checks").click();
+      await page.getByRole("option").first().click();
+      await page.getByTestId("new-project-check").waitFor();
+      assert.equal((await calls("run_project_checks")).length, 0);
+      await page.keyboard.press("Escape");
+
       // A turn has one result, attributed to its latest run. Opening history does not mark
       // another run seen or present permission to repeat an out-of-date command.
       await page.goto(`${url}/?preview=file-links&theme=${theme}`);
@@ -218,6 +251,12 @@ for (const [engine, launcher] of checkEngines()) {
       await receipt.waitFor();
       assert.equal(await receipt.count(), 1);
       assert.match(await receipt.textContent(), /Checks passed.*14 s/);
+      await button("View page after checks").click();
+      await dialog.getByRole("img", { name: "Project page after checks" }).waitFor();
+      await button("Zoom in", dialog).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog", { name: "Page after checks" }).waitFor({ state: "detached" });
+      assert.equal((await calls("checks_picture"))[0].runId, "current");
       await receipt.click();
       await button("Show", dialog).click();
       await dialog.getByText("Output for current", { exact: true }).waitFor();
@@ -231,6 +270,24 @@ for (const [engine, launcher] of checkEngines()) {
       await button("Ask to fix", dialog).click();
       await dialog.getByText("Sent back to the agent.", { exact: true }).waitFor();
       assert.equal((await calls("fix_checks"))[0].runId, "latest");
+      const picture = toggle("Save pictures after checks");
+      await picture.waitFor();
+      assert.equal(await picture.isChecked(), false);
+      await picture.click();
+      await page.waitForFunction(() =>
+        window.checkCalls.some((c) => c.name === "checks_camera" && c.args.on === true),
+      );
+      await page
+        .locator('[data-setting="Save pictures after checks"] [role="switch"]:checked')
+        .waitFor();
+      assert.equal(
+        (await calls("checks_camera")).find((c) => c.on === true).origin,
+        "http://localhost:3100",
+      );
+      await picture.click();
+      await page.waitForFunction(() =>
+        window.checkCalls.some((c) => c.name === "checks_camera" && c.args.on === false),
+      );
       const watch = toggle("Keep working until checks pass");
       assert.equal(await watch.isChecked(), false);
       await watch.click();

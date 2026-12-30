@@ -18,6 +18,33 @@ const workspace = {
   ],
 } as unknown as WorkspaceSnapshot;
 
+describe("the project checks in the sidebar", () => {
+  const view = (needs: boolean, rail = false, answer = false) =>
+    renderToStaticMarkup(
+      <ChatList
+        chats={[chatSummary("a", { title: "One chat", needs_attention: answer })]}
+        checks={new Map([["a", { chat_id: "a", state: "failed", needs }]])}
+        error={null}
+        selected={null}
+        onSelect={noop}
+        onNewChat={noop}
+        rail={rail}
+      />,
+    );
+  it("asks only when nobody else will act on the failure", () => {
+    expect(view(true)).toContain("Needs you");
+    expect(view(true)).toContain("Checks failed");
+    expect(view(false)).not.toContain("Needs you");
+    expect(view(false)).toContain("Checks failed");
+    expect(view(false, true)).toContain("checks failed");
+  });
+  it("does not hide a request for the person's answer", () => {
+    const both = view(true, false, true);
+    expect(both).toContain("Waiting for your answer");
+    expect(both.match(/class="chat-attention-row"/g)).toHaveLength(1);
+  });
+});
+
 describe("the sidebar while the app opens", () => {
   it("shows the lists kept from the last launch as its rows, at once and without a note", () => {
     const html = renderToStaticMarkup(

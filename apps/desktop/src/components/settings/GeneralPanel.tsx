@@ -8,6 +8,7 @@ import type {
   ConfigChoice,
   DetectedEditors,
   ProjectEditor,
+  ProjectSummary,
 } from "../../bindings";
 import { DEFAULT_TEXT_SIZE } from "../../lib/appearance";
 import { AUTONOMIES, autonomyLabel, levelName } from "../../lib/chat/present";
@@ -21,6 +22,7 @@ import { playNotice } from "../../lib/sounds";
 import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
 import { ImportDialog } from "../import/ImportDialog";
+import { ChecksSetting } from "../project/ProjectChecks";
 import { PromptLibrary } from "../prompts/PromptLibrary";
 import { QuickSettings } from "../quick/QuickSettings";
 import { Select } from "../Select";
@@ -50,7 +52,7 @@ export function autonomyDetail(autonomy: Autonomy, chosen = true, added = false)
     : `${LEVEL_DETAIL[autonomy]} Chats without a folder start on ${autonomyLabel(
         "auto_edit",
       )} until you choose a level here.`;
-  return added && autonomy !== "ask" ? detail + " An agent you added starts at Ask." : detail;
+  return added && autonomy !== "ask" ? `${detail} An agent you added starts at Ask.` : detail;
 }
 
 /**
@@ -511,11 +513,13 @@ export function AppearancePage({ prefs }: { readonly prefs: Preferences }) {
  * keeps its own, then what each turn keeps (its steps on the face, a checkpoint before each message).
  */
 export function ChatsPage({
+  projects,
   prefs,
   editors,
   pickFolder,
 }: {
   readonly prefs: Preferences;
+  readonly projects?: readonly ProjectSummary[];
   /** The installed editors; without it the page has no editor row. */
   readonly editors?: () => Promise<DetectedEditors>;
   /** The computer's folder picker, for where chats without a folder keep their files. */
@@ -636,6 +640,7 @@ export function ChatsPage({
               onChange={(enabled) => prefs.change({ type: "keep_steps_open", enabled })}
             />
           </Row>
+          <ChecksSetting projects={projects} />
           <Row
             title="Automatic checkpoints"
             detail={

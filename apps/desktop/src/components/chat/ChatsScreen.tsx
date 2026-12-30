@@ -85,7 +85,7 @@ import { CoordinatorTeam } from "../factory/CoordinatorTeam";
 import { SoftwareFactory } from "../factory/SoftwareFactory";
 import { Kept } from "../Kept";
 import { PaneRoom } from "../PaneRoom";
-import { ChatChecks } from "../project/ProjectChecks";
+import { ChatChecks, useCheckStanding } from "../project/ProjectChecks";
 import { ProjectPanel } from "../project/ProjectPanel";
 import { IssueChip } from "../pulls/FromIssue";
 import { PullsPage } from "../pulls/PullsPage";
@@ -427,6 +427,7 @@ export function ChatsScreen({
   // Launch shows the start screen's aircraft; New chat, a project's New chat and Ctrl+N open the
   // composer, which then stays whenever no chat is open.
   const [composing, setComposing] = useState(false);
+  const checkStanding = useCheckStanding(active);
   const [checkingPull, setCheckingPull] = useState<string | null>(null);
   const [pullsTab, setPullsTab] = useState<"issues" | "pulls" | null>(null);
   const [startIssue, setStartIssue] = useState<{ draft: NewChatDraft; start: PickStart } | null>(
@@ -964,6 +965,8 @@ export function ChatsScreen({
       <aside className="chat-sidebar" aria-label="Sidebar">
         <SidebarBand collapsed={collapsed} onToggle={() => setCollapsed((value) => !value)} />
         <ChatList
+          checks={checkStanding}
+          onChecks={setCheckingPull}
           rail={collapsed}
           active={active}
           onSearch={transport.search && active ? () => setPalette(true) : undefined}

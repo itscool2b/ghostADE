@@ -949,8 +949,8 @@ async function checkWindow(l) {
 
   // The palette opens the page, and what makes one at once.
   const palette = async (words) => {
-    await page.keyboard.press("ControlOrMeta+K");
-    await page.getByRole("combobox").first().fill(words);
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("combobox", { name: "Search and commands" }).fill(words);
     await page.getByRole("option", { name: words, exact: false }).first().click();
   };
   await palette("New automation");

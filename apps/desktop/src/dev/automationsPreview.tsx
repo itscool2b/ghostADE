@@ -224,6 +224,8 @@ function fixtures() {
     chatCreate: fail,
     start: fail,
   });
+  // The app opens the palette only when search is available. The fixture never reads real chats.
+  Object.assign(transport, { search: { search: async () => ({ chats: [], projects: [] }) } });
   return {
     app: new AppStore(transport),
     workspace,
