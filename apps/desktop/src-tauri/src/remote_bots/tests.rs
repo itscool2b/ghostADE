@@ -172,6 +172,8 @@ impl Rig {
             rights,
             projects: projects.map(|id| vec![id.to_owned()]),
             day_limit,
+            brief_hour: None,
+            ask_assistant: false,
         };
         assert!(self.service.set_bot_rights(&link.id, set).expect("saved"));
     }
