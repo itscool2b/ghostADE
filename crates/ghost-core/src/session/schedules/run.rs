@@ -108,7 +108,21 @@ impl SessionManager {
             })
             .await?;
         let (run_id, schedule) = match begun {
-            Reply::Begun(run_id, schedule) => (run_id, schedule),
+            Reply::Begun(run_id, current) => {
+                // The manual path has no due slot. A concurrent edit could have changed
+                // the project or raised access after the caller was checked.
+                if current.project_id != schedule.project_id || current.draft != schedule.draft {
+                    self.schedule_store(Command::Undo {
+                        run_id,
+                        due_again: false,
+                    })
+                    .await?;
+                    return Ok(Start::Refused(
+                        "The schedule changed. Read it again.".into(),
+                    ));
+                }
+                (run_id, current)
+            }
             Reply::Refused(why) => return Ok(Start::Refused(why)),
             _ => return Err(stopped()),
         };

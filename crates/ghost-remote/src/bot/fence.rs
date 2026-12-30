@@ -111,6 +111,17 @@ pub(crate) trait Gate: Send + Sync + 'static {
     /// How the link stands now. It fails when the link may do nothing at all: it was removed or
     /// paused, or another workspace opened.
     fn stands(&self) -> Result<Stands, BackendError>;
+    fn project_hooks(
+        &self,
+        _project: &str,
+        pause: Option<&str>,
+    ) -> Result<Vec<String>, BackendError> {
+        if pause.is_some() {
+            Err(refused(NEVER))
+        } else {
+            Ok(Vec::new())
+        }
+    }
     /// Counts one start against the link's day; it fails when the day has none left, and says
     /// when it opens again.
     fn start(&self) -> Result<(), BackendError>;
@@ -822,6 +833,59 @@ impl Backend for Fence {
                 self.did();
             }
             Ok(result)
+        })
+    }
+
+    fn bot_project<'a>(
+        &'a self,
+        project: &'a str,
+        operation: super::project::Operation,
+        _permit: Option<&'a super::project::Permit>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        use super::project::{Operation, Permit};
+        Box::pin(async move {
+            let writes = operation.writes();
+            let permit = Permit::new(Arc::clone(&self.gate), project, self.sender.clone(), writes);
+            permit.check(project)?;
+            let start = operation
+                .starts()
+                .then(|| Start::count(&*self.gate))
+                .transpose()?;
+            permit.check(project)?;
+            let out = match operation {
+                Operation::PauseHook(id) => {
+                    self.gate.project_hooks(project, Some(&id))?;
+                    "Paused the webhook.".to_owned()
+                }
+                Operation::List => {
+                    let mut rows = self.gate.project_hooks(project, None)?;
+                    let schedules = self
+                        .inner
+                        .bot_project(project, operation, Some(&permit))
+                        .await?;
+                    if !schedules.is_empty() {
+                        rows.insert(0, schedules);
+                    }
+                    if rows.is_empty() {
+                        "No schedules or webhooks here.".to_owned()
+                    } else {
+                        rows.join("\n")
+                    }
+                }
+                _ => {
+                    self.inner
+                        .bot_project(project, operation, Some(&permit))
+                        .await?
+                }
+            };
+            if let Some(start) = start {
+                start.spent();
+            }
+            if writes {
+                self.did();
+            }
+            permit.check(project)?;
+            Ok(out)
         })
     }
 

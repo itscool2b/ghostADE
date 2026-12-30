@@ -552,6 +552,23 @@ pub trait Backend: Send + Sync + 'static {
             ))
         })
     }
+
+    /// Software Factory and schedules for a single visible project. Only a link's
+    /// fence supplies a live permit. A backend without a desktop refuses.
+    fn bot_project<'a>(
+        &'a self,
+        _project: &'a str,
+        _operation: crate::bot::project::Operation,
+        _permit: Option<&'a crate::bot::project::Permit>,
+    ) -> BoxFuture<'a, Result<String, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "Open this project in the desktop app.",
+            ))
+        })
+    }
+
     fn find_code<'a>(
         &'a self,
         _project: &'a str,

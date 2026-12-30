@@ -177,11 +177,14 @@ pub(crate) enum Command {
     },
     /// Makes one (no `id`) or changes one.
     Save {
+        /// A link may only create an initially paused schedule in this project.
+        paused_in: Option<String>,
         id: Option<String>,
         draft: Box<Draft>,
         now: Millis,
     },
     Enable {
+        project: Option<String>,
         id: String,
         enabled: bool,
         now: Millis,
@@ -315,8 +318,18 @@ pub(crate) fn execute_tracked(conn: &Connection, command: Command) -> rusqlite::
         Command::List { .. } | Command::Wanted { .. } | Command::Folder { .. } => {
             Ok((read(conn, command)?, None))
         }
-        Command::Save { id, draft, now } => save(conn, id, &draft, now),
-        Command::Enable { id, enabled, now } => enable(conn, &id, enabled, now),
+        Command::Save {
+            id,
+            draft,
+            now,
+            paused_in,
+        } => save(conn, id, &draft, now, paused_in.as_deref()),
+        Command::Enable {
+            id,
+            enabled,
+            now,
+            project,
+        } => enable(conn, &id, enabled, now, project.as_deref()),
         Command::Delete { id } => {
             // Its runs go with it. Their chats stay: they are ordinary chats.
             conn.execute("DELETE FROM schedules WHERE id=?1", [&id])?;
@@ -478,6 +491,7 @@ fn save(
     id: Option<String>,
     draft: &Draft,
     now: Millis,
+    paused_in: Option<&str>,
 ) -> rusqlite::Result<Tracked> {
     let project = match &draft.folder_id {
         None => None,
@@ -497,6 +511,13 @@ fn save(
             Some(project)
         }
     };
+    if let Some(allowed) = paused_in
+        && (id.is_some()
+            || project.as_deref() != Some(allowed)
+            || draft.access != ghost_protocol::Autonomy::Ask)
+    {
+        return Ok(refused(NOT_HERE));
+    }
     let (every, at, days) = match &draft.when {
         ScheduleWhen::Every { minutes } => (Some(*minutes), None, None),
         ScheduleWhen::At { hour, minute, days } => (
@@ -521,8 +542,8 @@ fn save(
         let id = crate::ids::new_id();
         conn.execute(
             "INSERT INTO schedules(id,name,message,project_id,folder_id,agent,model,effort,access,\
-             every_minutes,at_minute,at_days,same_chat,worktree,counted_from,created_at,updated_at) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?15)",
+             every_minutes,at_minute,at_days,same_chat,worktree,counted_from,created_at,updated_at,enabled) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?15,?16)",
             params![
                 id,
                 draft.name,
@@ -539,6 +560,7 @@ fn save(
                 same,
                 draft.worktree,
                 now,
+                paused_in.is_none(),
             ],
         )?;
         return Ok(changed(Reply::Saved(id)));
@@ -594,10 +616,19 @@ fn save(
     Ok(changed(Reply::Saved(id)))
 }
 
-fn enable(conn: &Connection, id: &str, enabled: bool, now: Millis) -> rusqlite::Result<Tracked> {
+fn enable(
+    conn: &Connection,
+    id: &str,
+    enabled: bool,
+    now: Millis,
+    project: Option<&str>,
+) -> rusqlite::Result<Tracked> {
     let Some(before) = one(conn, id, now)? else {
         return Ok(refused(NOT_HERE));
     };
+    if project.is_some() && (enabled || project != before.project_id.as_deref()) {
+        return Ok(refused(NOT_HERE));
+    }
     if before.enabled == enabled {
         return Ok((Reply::Done, None));
     }

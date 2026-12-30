@@ -339,6 +339,7 @@ async fn run_tool(
         "ask" => super::control::ask(backend, args).await,
         "find" => super::control::find(backend, args).await,
         "queue" => super::control::queue(backend, args).await,
+        "factory" | "automation" => super::project::run(backend, tool, args).await,
         "history" => super::history::run(backend, args, rights).await,
         "ship" => super::ship::run(backend, args, rights, later).await,
         "set" => set(backend, arguments(args)?, rights).await,
