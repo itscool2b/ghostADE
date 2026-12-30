@@ -123,6 +123,40 @@
   color: var(--g-fg-1);
 }
 
+.ui-select-option > .ui-select-option-label + svg {
+  margin-left: var(--g-space-4);
+}
+
+/* A few words more, beside the name and a tone quieter; on a filled row a step up, to be read. */
+.ui-select-option-note {
+  margin-left: var(--g-space-4);
+  color: var(--g-fg-3);
+  font-size: var(--g-text-meta);
+}
+
+.ui-select-option:is([data-active], [aria-selected="true"]) .ui-select-option-note {
+  color: var(--g-fg-2);
+}
+
+/*
+ * The rows that do something stay at the foot of a long list, under their line, as the others scroll
+ * behind them. The foot has the list's own ground out to its edges, so nothing shows beside it.
+ */
+.ui-select-foot {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flow-root;
+  margin: 0 calc(var(--g-space-6) * -1);
+  padding: 0 var(--g-space-6) var(--g-space-6);
+  background-color: var(--ui-menu-fill);
+}
+
+.ui-select-list:has(> .ui-select-foot) {
+  padding-bottom: 0;
+  scroll-padding-bottom: calc(var(--g-control-lg) + var(--g-space-16));
+}
+
 .ui-select-option[data-active] {
   /* What high contrast draws in place of the fill. */
   outline: 2px solid transparent;
@@ -134,7 +168,8 @@
   background-color: var(--g-chosen);
 }
 
-.ui-select-option[aria-disabled="true"] {
+.ui-select-option[aria-disabled="true"],
+.ui-select-option[aria-disabled="true"] :is(svg, .ui-select-option-note) {
   color: var(--g-fg-4);
 }
 
