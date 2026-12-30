@@ -29,6 +29,7 @@ import {
   FREE_FOR_NOW,
   freeForNow,
 } from "../../lib/account";
+import { type ComputersStore, computersStore, useComputers } from "../../lib/computers";
 import {
   ago,
   type BotRights,
@@ -45,18 +46,20 @@ import { RemoteAccount } from "./RemoteAccount";
 import { AutomationDialog, ReaddressedDialog } from "./RemoteAutomation";
 import { type BotChoice, BotDialog, LinkMark, RenewedDialog } from "./RemoteBotDialog";
 import { CallbackDialog } from "./RemoteCallback";
+import { RemoteComputers } from "./RemoteComputers";
 import { PairingDialog } from "./RemotePairing";
 import { message } from "./RemoteParts";
 import { Empty, Notice, Row, State, Switch } from "./SettingsRow";
 import "./remote.css";
 
-/** What reaches this computer, a tab a kind. */
-type Tab = "devices" | "bots" | "automations";
+/** What reaches this computer, a tab a kind, and the computers this one reaches. */
+type Tab = "devices" | "bots" | "automations" | "computers";
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: "devices", label: "Devices" },
   { id: "bots", label: "Bots" },
   { id: "automations", label: "Automations" },
+  { id: "computers", label: "Computers" },
 ];
 
 /** The tab a row Settings' search can find is on (settingsIndex.ts). */
@@ -67,6 +70,8 @@ const TAB_OF: Readonly<Record<string, Tab>> = {
   Bots: "bots",
   "New automation": "automations",
   Automations: "automations",
+  "Add a computer": "computers",
+  Computers: "computers",
 };
 
 /** Nobody is signed in, as far as is known: how the account stands before it was ever asked for. */
@@ -83,7 +88,7 @@ const CAN: Readonly<Record<BotRights["level"], string>> = {
  * A row that opens. Closed it is a mark, a name and one line of how it stands; opened it says what
  * the thing may do and offers its actions by name. The whole closed row is the button.
  */
-function OpenRow({
+export function OpenRow({
   id,
   name,
   mark,
@@ -141,7 +146,8 @@ function OpenRow({
  * Settings' Remote access page (docs/remote-sessions.md), to the Ghost standard. Its head says how
  * remote access stands, drawn and in words, beside its switch, with what keeps this computer
  * reachable under it. Then what reaches it, a tab a kind: the devices paired with this computer,
- * the bots linked to it and its automations, each with its count and its one action. A row opens
+ * the bots linked to it and its automations, each with its count and its one action; and last the
+ * other way about, the computers this one reaches (RemoteComputers.tsx). A row opens
  * to say what the thing may do and to offer its actions by name. Pairing and linking each show
  * their secret once, in a dialog; the lists never repeat it. Where the site has accounts, the
  * Ghost account is a section of the page and leads it when nobody is signed in (docs/accounts.md):
@@ -151,10 +157,15 @@ function OpenRow({
 export function RemotePanel({
   api = remoteApi,
   account = accountApi,
+  computers = computersStore,
+  onComputer,
   reveal = null,
 }: {
   readonly api?: RemoteApi;
   readonly account?: AccountApi;
+  readonly computers?: ComputersStore;
+  /** Goes to the chats, with this computer open in the place of one. */
+  readonly onComputer?: (id: string) => void;
   /** A row Settings' search found on this page: its tab opens before Settings shows the row. */
   readonly reveal?: { readonly title: string; readonly id: number } | null;
 }) {
@@ -186,6 +197,9 @@ export function RemotePanel({
   const [readdressed, setReaddressed] = useState<RemoteBotLink | null>(null);
   /** Which phone a test notification was last sent to, for the list to say. */
   const [tested, setTested] = useState<string | null>(null);
+  const others = useComputers(computers);
+  /** The dialog that adds a computer is open, for a new one or for one that lost its pairing. */
+  const [adding, setAdding] = useState<{ readonly again: string | null } | null>(null);
   const [tab, setTab] = useState<Tab>(
     () => (reveal ? TAB_OF[reveal.title] : undefined) ?? "devices",
   );
@@ -239,7 +253,12 @@ export function RemotePanel({
       stop();
     };
   }, [api]);
-  useWhole((status !== null || error !== null) && loginStart !== null && projects !== null);
+  useWhole(
+    (status !== null || error !== null) &&
+      loginStart !== null &&
+      projects !== null &&
+      others.computers !== null,
+  );
   // "Last seen 3 min ago" keeps telling the truth while the page stays open.
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -393,11 +412,20 @@ export function RemotePanel({
         setAutomating(true);
       },
     },
+    computers: {
+      label: "Add a computer",
+      testId: "computers-add",
+      make: () => setAdding({ again: null }),
+    },
   };
+  // This computer reaching another needs neither its own remote access nor its own plan.
+  const outward = tab === "computers";
+  const shut = outward ? others.unavailable !== null : status === null || blocked !== null;
   const counts: Readonly<Record<Tab, number>> = {
     devices: devices.length,
     bots: bots.length,
     automations: automations.length,
+    computers: others.computers?.length ?? 0,
   };
   const maker = makers[tab];
   const date = (at: number) => new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -478,10 +506,11 @@ export function RemotePanel({
         </Row>
       </div>
 
-      {/* What reaches this computer, a tab a kind, each with its count and its one action. */}
-      <section className="settings-section remote-lists" aria-label="What reaches this computer">
+      {/* What reaches this computer, and what it reaches: a tab a kind, with its count and its one
+          action. */}
+      <section className="settings-section remote-lists" aria-label="Connections">
         <div className="remote-tabs">
-          <div className="g-tabs" role="tablist" aria-label="What reaches this computer">
+          <div className="g-tabs" role="tablist" aria-label="Connections">
             {TABS.map((entry) => (
               <button
                 key={entry.id}
@@ -514,7 +543,7 @@ export function RemotePanel({
               className="g-button g-button-primary g-button-28"
               type="button"
               data-testid={maker.testId}
-              disabled={status === null || blocked !== null}
+              disabled={shut}
               onClick={maker.make}
             >
               {maker.label}
@@ -522,7 +551,7 @@ export function RemotePanel({
           </span>
         </div>
         {/* Why nothing new can be made, and what is paused, where the action and the rows are. */}
-        {blocked ? (
+        {blocked && !outward ? (
           <Notice
             role="status"
             testId="remote-blocked"
@@ -531,7 +560,7 @@ export function RemotePanel({
             {blocked}
           </Notice>
         ) : null}
-        {anyPaused ? (
+        {anyPaused && !outward ? (
           <Notice
             role="status"
             testId="remote-paused"
@@ -865,6 +894,20 @@ export function RemotePanel({
               </Empty>
             )}
           </div>
+        ) : null}
+
+        {tab === "computers" ? (
+          <RemoteComputers
+            store={computers}
+            view={others}
+            listedAs={status?.host_name ?? null}
+            now={now}
+            opened={opened}
+            onToggle={toggle}
+            adding={adding}
+            onAdding={setAdding}
+            onOpen={onComputer}
+          />
         ) : null}
       </section>
 

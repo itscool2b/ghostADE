@@ -353,6 +353,16 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     words: "automation webhook hook trigger ci github alert issue remote",
   },
   { page: "remote", title: "Automations", words: "automation webhook address remove renew remote" },
+  {
+    page: "remote",
+    title: "Add a computer",
+    words: "another other second machine server desktop laptop pair link connect remote",
+  },
+  {
+    page: "remote",
+    title: "Computers",
+    words: "another other machine server desktop laptop open remove paired sidebar remote",
+  },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },
   {

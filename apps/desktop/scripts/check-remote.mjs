@@ -19,7 +19,7 @@ import { uncaught } from "./uncaught.mjs";
 
 /** The three lists, a tab each: `show` brings one into view. */
 function listsOf(page) {
-  const list = page.getByRole("tablist", { name: "What reaches this computer" });
+  const list = page.getByRole("tablist", { name: "Connections" });
   const tab = (name) => list.getByRole("tab", { name: new RegExp(`^${name} \\d+$`) });
   return {
     tab,
