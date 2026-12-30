@@ -865,7 +865,10 @@ mod tests {
         assert_eq!(edit.revision, saved.revision);
         assert!(!edit.deleted);
         assert!(edit.chat_id.is_empty());
-        assert!(execute_tracked(conn, change(), 2).is_err());
+        let (_, repeated) = execute_tracked(conn, change(), 2).unwrap();
+        assert!(repeated.unwrap().agent_edit.is_none());
+        let stale = Command::BotSaveNote(note(&project, "setup", None, "Changed after reading."));
+        assert!(execute_tracked(conn, stale, 2).is_err());
         undo(conn, &project, &edit.revision, &edit.revision, 3).unwrap();
         assert!(read(conn, &project, "setup").is_err());
     }
