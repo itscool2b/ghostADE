@@ -20,6 +20,7 @@ import type {
   RoleModel,
   WorkspaceChat,
 } from "../../bindings";
+import { commands } from "../../bindings";
 import {
   type AgentUpdate,
   availableUpdates,
@@ -40,7 +41,7 @@ import { type ComputersStore, computersStore, useComputers } from "../../lib/com
 import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../../lib/coordinator";
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
-import { inTauri } from "../../lib/ipc";
+import { inTauri, settle } from "../../lib/ipc";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
 import { LOOSE, lastPlace, looseActs, NO_FOLDER } from "../../lib/looseChats";
 import { navigationTarget } from "../../lib/nativeNavigation";
@@ -1198,6 +1199,16 @@ export function ChatsScreen({
               : []),
             ...(onSettings
               ? [
+                  {
+                    id: "quick-window",
+                    title: "Quick window",
+                    detail: "Start a chat from anywhere. Turn it on in General settings.",
+                    searchOnly: true,
+                    run: () => {
+                      if (inTauri()) void settle(commands.quickShow()).catch(() => onSettings());
+                      else onSettings();
+                    },
+                  },
                   {
                     id: "settings",
                     title: "Open settings",

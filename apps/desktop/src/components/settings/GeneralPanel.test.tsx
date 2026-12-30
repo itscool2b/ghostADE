@@ -33,6 +33,8 @@ describe("Settings' General defaults", () => {
       default_model: null,
       default_effort: null,
       default_speed: null,
+      quick_shortcut: null,
+      extensions: false,
       default_autonomy: "full_auto",
       default_autonomy_chosen: false,
       loose_chats_folder: null,

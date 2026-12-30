@@ -123,11 +123,36 @@ fn supports(command: &str) -> bool {
     )
 }
 
+fn permitted(command: &str, body: &tauri::ipc::InvokeBody) -> bool {
+    if !supports(command) {
+        return false;
+    }
+    // File bytes arrive through a native file picker or paste. The secondary webview
+    // cannot stage a path, read an existing chat's file or promote an attachment into one.
+    match command {
+        "composer_stage" | "composer_finish_staged" | "composer_text" => {
+            let tauri::ipc::InvokeBody::Json(value) = body else {
+                return false;
+            };
+            let field = if command == "composer_stage" {
+                "path"
+            } else {
+                "chatId"
+            };
+            value.get(field).is_some_and(serde_json::Value::is_null)
+        }
+        _ => true,
+    }
+}
+
 pub fn bounded(
     handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     move |call| {
-        if call.message.webview().label() == LABEL && !supports(call.message.command()) {
+        if call.message.webview_ref().label() == LABEL
+            && (!current(call.message.webview_ref().app_handle())
+                || !permitted(call.message.command(), call.message.payload()))
+        {
             call.resolver
                 .reject("This command is unavailable in the quick window.");
             return true;
@@ -284,6 +309,7 @@ fn check(view: &Webview, focused: bool) -> Result<(), AppError> {
     let app = view.app_handle();
     if view.label() != LABEL
         || !current(app)
+        || !app.state::<AppState>().pages.for_view(LABEL).is_current()
         || focused
             && !app
                 .get_webview_window(LABEL)
@@ -593,6 +619,23 @@ mod tests {
         ] {
             assert!(!supports(name));
         }
+        let body = |v| tauri::ipc::InvokeBody::Json(v);
+        assert!(!permitted(
+            "composer_stage",
+            &body(serde_json::json!({"path":"file"}))
+        ));
+        assert!(permitted(
+            "composer_stage",
+            &body(serde_json::json!({"path":null,"bytes":[1]}))
+        ));
+        assert!(!permitted(
+            "composer_finish_staged",
+            &body(serde_json::json!({"chatId":"old"}))
+        ));
+        assert!(!permitted(
+            "composer_text",
+            &body(serde_json::json!({"chatId":"old"}))
+        ));
         assert!(supports("quick_submit"));
         assert!(supports("status_subscribe"));
     }

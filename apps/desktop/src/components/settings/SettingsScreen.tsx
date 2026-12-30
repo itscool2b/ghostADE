@@ -459,6 +459,13 @@ export function SettingsScreen({
     [
       "Chats",
       [
+        ...(saved.quick_shortcut
+          ? [
+              ["Quick window", saved.quick_shortcut.replaceAll("+", " ")] as const,
+              ["Send and open a quick chat", `${key} Enter`] as const,
+              ["Take a picture in Quick window", `${key} Shift P`] as const,
+            ]
+          : []),
         ["New chat", `${key} N`],
         ["Open chat 1 to 9 in the sidebar", `${key} 1–9`],
         ["Search chats, projects and files", `${key} K`],

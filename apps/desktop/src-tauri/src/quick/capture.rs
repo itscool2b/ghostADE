@@ -60,7 +60,7 @@ pub(super) fn screen(monitor: tauri::Monitor) -> Result<Vec<u8>, AppError> {
     {
         use image::ImageEncoder as _;
         let mut rgba = read(pos.x, pos.y, size.width as i32, size.height as i32)?;
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }

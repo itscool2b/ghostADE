@@ -117,6 +117,7 @@ const setup: SetupApi = {
       }
       general.default_model = action.model;
     }
+    if (action.type === "quick_shortcut") general.quick_shortcut = action.shortcut;
     if (action.type === "default_speed") general.default_speed = action.speed;
     if (action.type === "default_effort") general.default_effort = action.effort;
     if (action.type === "auto_archive_days") general.auto_archive_days = action.days;

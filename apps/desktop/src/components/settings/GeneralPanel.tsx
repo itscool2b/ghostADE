@@ -22,6 +22,7 @@ import { speedLine } from "../../lib/speed";
 import { Modal } from "../chat/Modal";
 import { ImportDialog } from "../import/ImportDialog";
 import { PromptLibrary } from "../prompts/PromptLibrary";
+import { QuickSettings } from "../quick/QuickSettings";
 import { Select } from "../Select";
 import { useWhole } from "../whole";
 import { AppearanceModes } from "./AppearanceModes";
@@ -329,6 +330,7 @@ export function GeneralPage({
           </Row>
         </Card>
       </Section>
+      <QuickSettings prefs={prefs} mac={info.os === "macos"} />
       <Section title="While agents work" id="settings-background">
         <Card>
           <Row
