@@ -60,7 +60,21 @@ export async function botRun(
   const run = await api.info(chat);
   if (!run?.command || !available()) return "unavailable";
   if (panels.runningTab(chat)) return "already_running";
-  panels.runTab(chat, api.terminal(chat), run.folder, `http://localhost:${run.port}`);
+  // Loading xterm or reserving its slot can outlast the request. Check again
+  // immediately before issuing the native launch, even for a background tab.
+  const terminal = api.terminal(chat);
+  panels.runTab(
+    chat,
+    {
+      ...terminal,
+      start: async (id, agent, size) => {
+        if (!available()) throw new Error("The Run request expired. Ask again.");
+        return terminal.start(id, agent, size);
+      },
+    },
+    run.folder,
+    `http://localhost:${run.port}`,
+  );
   const tab = panels.runningTab(chat);
   if (!tab) return "unavailable";
   try {

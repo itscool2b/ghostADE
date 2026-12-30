@@ -45,6 +45,9 @@ export interface ComputersFixture {
   readonly page: (id: string) => HTMLIFrameElement | null;
   /** What each `show` answers from now on: a sentence refuses it. */
   refuses: string | null;
+  /** Hold a slow opening until its state has been inspected, regardless of browser load. */
+  readonly holdOpening: () => void;
+  readonly finishOpening: () => void;
   /** How long a computer takes to answer when it is opened or added. */
   takes: number;
 }
@@ -183,6 +186,8 @@ export function computersFixture(): ComputersApi {
     if (page) page.dataset.look = dark ? "dark" : "light";
   };
 
+  let opening: Promise<void> | null = null;
+  let resume: (() => void) | null = null;
   const fixture: ComputersFixture = {
     computers: () => structuredClone(computers),
     calls: () => [...calls],
@@ -199,6 +204,16 @@ export function computersFixture(): ComputersApi {
       tell({ type: "open" });
     },
     page: (id) => frames.get(id) ?? null,
+    holdOpening: () => {
+      opening ??= new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+    },
+    finishOpening: () => {
+      resume?.();
+      resume = null;
+      opening = null;
+    },
     refuses: null,
     takes: 60,
   };
@@ -207,7 +222,7 @@ export function computersFixture(): ComputersApi {
   /** Its page opens, and the computer answers. */
   const wake = async (id: string) => {
     say(id, { state: "opening", open: false });
-    await sleep(fixture.takes);
+    await (opening ?? sleep(fixture.takes));
     say(id, { state: "connecting", open: true });
     await sleep(fixture.takes);
     say(id, { state: "ready", seen_at: Date.now() });

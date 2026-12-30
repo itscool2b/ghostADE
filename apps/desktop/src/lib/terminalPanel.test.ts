@@ -140,6 +140,27 @@ describe("the docked terminal panels", () => {
     ).toBe("unavailable");
     expect(terminal).toHaveBeenCalledTimes(1);
   });
+  it("refuses a delayed Run after the request expires", async () => {
+    const { panels, runtimes } = rig();
+    const start = vi.fn(async () => "terminal");
+    const api = {
+      info: async () => ({
+        command: { program: "pnpm", args: ["dev"] },
+        folder: "/work",
+        port: 25020,
+      }),
+      terminal: () => ({ start }) as unknown as TerminalTransport,
+    };
+    let current = true;
+    await botRun(panels, api, { chat: "one", action: "start" }, () => current);
+    current = false;
+    const tab = runtimes[0];
+    expect(tab).toBeDefined();
+    await expect(
+      tab?.transport.start("terminal", "project", { rows: 24, cols: 80 }),
+    ).rejects.toThrow("expired");
+    expect(start).not.toHaveBeenCalled();
+  });
   it("shows setup output in a docked tab and leaves completion to the Rust owner", async () => {
     const { panels, runtimes, api, tab } = rig();
     const transport = {} as TerminalTransport;
