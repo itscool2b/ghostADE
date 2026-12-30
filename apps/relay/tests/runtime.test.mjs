@@ -267,6 +267,7 @@ test("reports health and hides everything else", async () => {
     first_tools: 8,
     first_full_tools: 21,
     push: false,
+    web_push: false,
     // Without the website's signing keys no connection is counted (tests/plan.test.mjs).
     plans: false,
     enforcing: false,

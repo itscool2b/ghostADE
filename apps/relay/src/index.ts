@@ -8,13 +8,15 @@
  * - A bot speaks MCP over HTTPS, so its calls are readable here in passing. The relay turns each
  *   tool call into one request to the desktop, which checks the bot's token itself.
  * - A desktop's notifications for Ghost for iPhone go to Apple from here. The desktop seals what
- *   they say; the relay wraps that in fixed outer words and signs for Apple with its one secret,
- *   Apple's push key (`APNS_KEY`), which the owner sets. Without it the relay sends none.
+ *   they say; the relay wraps that in fixed outer words and signs for Apple with Apple's push key
+ *   (`APNS_KEY`), which the owner sets. Without it the relay sends none.
+ * - Its notifications for a paired browser go to that browser's push service from here, sealed the
+ *   same way and signed with the site's own key (`VAPID_KEY`, webpush.ts).
  *
  * One Durable Object per desktop holds its sockets. Its only stored state is the hash of the
  * desktop's key, the hashes of its bot tokens and when its recent notifications went out, by a
- * hash of each phone's address. One more, `Apns`, signs for the whole relay and keeps the token
- * it signs with.
+ * hash of each phone's or browser's address. `Apns` signs for the whole relay and keeps the tokens
+ * it signs with: one object for Apple, one for the browsers' push services.
  */
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -33,6 +35,7 @@ import {
 } from "./plan";
 import TOOLS from "./tools.json";
 import FIRST_TOOLS from "./tools-first.json";
+import { sendToBrowser, Tokens, type WebPushEnv, webKey, webPushOf } from "./webpush";
 
 /**
  * A tool as its file describes it. `full` is this relay's own mark, on a tool or on one of its
@@ -134,9 +137,9 @@ const LATEST_TOOLS = 3;
 
 export { Account };
 
-export interface Env extends PlanEnv {
+export interface Env extends PlanEnv, WebPushEnv {
   readonly ROOMS: DurableObjectNamespace<Room>;
-  /** The one object that signs notifications for Apple (`Apns`). */
+  /** What signs notifications (`Apns`): one object for Apple, one for browsers (webpush.ts). */
   readonly APNS?: DurableObjectNamespace<Apns>;
   /** The website's origin: the origin a browser socket comes from. */
   readonly APP_ORIGIN: string;
@@ -147,7 +150,7 @@ export interface Env extends PlanEnv {
   readonly FORMER_ORIGINS?: string;
   /** What Apple delivers notifications to: the iPhone app's bundle id, `dev.onghost.mobile`. */
   readonly APNS_TOPIC?: string;
-  /** Apple's push key, a PKCS#8 PEM: the relay's one secret, set by the owner. */
+  /** Apple's push key, a PKCS#8 PEM, set by the owner. */
   readonly APNS_KEY?: string;
   /** The push key's id, from Apple. Empty means push is off. */
   readonly APNS_KEY_ID?: string;
@@ -237,8 +240,8 @@ const SEALED = /^[A-Za-z0-9_-]{1,3400}$/;
 const TTL_MAX_SECONDS = 86_400;
 /**
  * What one computer may send: 60 notifications a minute and 600 an hour, 30 a minute to one
- * phone, to at most 32 phones an hour. A desktop gone wrong cannot flood a phone, or get the
- * relay's key throttled by Apple.
+ * phone or browser, to at most 32 of them an hour. A desktop gone wrong cannot flood a phone, or
+ * get the relay's keys throttled by a push service.
  */
 const PUSHES_A_MINUTE = 60;
 const PUSHES_AN_HOUR = 600;
@@ -362,6 +365,7 @@ export default {
         first_tools: FIRST.chat.length,
         first_full_tools: FIRST.full.length,
         push: pushes(env),
+        web_push: (await webKey(env)) !== null,
         // Whether connections are counted against an account's plan, and whether a computer
         // needs an account to connect at all (src/plan.ts).
         plans: plansOn(env),
@@ -597,6 +601,8 @@ export class Room extends DurableObject<Env> {
       if (shown) await this.#entitled(shown);
     }
 
+    const web = await webKey(this.env);
+
     const earlier = this.ctx.getWebSockets("host");
     // Browsers that still had a session with the desktop start over; a socket that went silent
     // already told them it was gone.
@@ -608,12 +614,13 @@ export class Room extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], ["host"]);
     pair[1].serializeAttachment({ role: "host", since: Date.now() } satisfies Attachment);
-    // What this relay does beyond forwarding: it sends notifications (`push`), it counts
-    // connections against an account's plan (`plan`). A desktop sends `p`, `e` and `s` only on
-    // a socket that heard so, since an older relay ends the host socket on a frame it does not
-    // know.
+    // What this relay does beyond forwarding: it sends notifications to phones (`push`) and to
+    // browsers (`web`, the key it signs those with), it counts connections against an account's
+    // plan (`plan`). A desktop sends `p`, `w`, `e` and `s` only on a socket that heard so, since
+    // an older relay ends the host socket on a frame it does not know.
     const does = {
       ...(pushes(this.env) ? { push: 1 } : {}),
+      ...(web === null ? {} : { web }),
       ...(plansOn(this.env) ? { plan: 1 } : {}),
     };
     if (Object.keys(does).length > 0) pair[1].send(`f${JSON.stringify(does)}`);
@@ -889,7 +896,8 @@ export class Room extends DurableObject<Env> {
   async #fromHost(socket: WebSocket, message: string) {
     const kind = message[0];
     // A notification is answered whatever it holds, and never ends the socket (`#notify`).
-    if (message.length > HOST_MESSAGE_BYTES && kind !== "p") return socket.close(1009, "too large");
+    const notifies = kind === "p" || kind === "w";
+    if (message.length > HOST_MESSAGE_BYTES && !notifies) return socket.close(1009, "too large");
     const now = Date.now();
     if (now - this.#heard > HEARD_NOTE_MS)
       socket.serializeAttachment({ role: "host", since: now } satisfies Attachment);
@@ -952,7 +960,7 @@ export class Room extends DurableObject<Env> {
       }
       return;
     }
-    if (kind === "p") return this.#notify(socket, message.slice(1));
+    if (notifies) return this.#notify(socket, kind, message.slice(1));
     if (kind === "e") {
       // A newer entitlement, on the open socket: the computer asks the website for one every
       // half hour. One that does not check out changes nothing.
@@ -988,10 +996,11 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * A notification the desktop asks this relay to send (`p`). It is always answered (`P`), and
-   * never ends the socket, whatever it holds: the desktop's browsers stay connected.
+   * A notification the desktop asks this relay to send, to Ghost for iPhone (`p`) or to a browser
+   * (`w`). It is always answered (`P`), and never ends the socket, whatever it holds: the
+   * desktop's browsers stay connected.
    */
-  async #notify(socket: WebSocket, text: string) {
+  async #notify(socket: WebSocket, kind: string, text: string) {
     const answer = (id: string, pushed: Pushed) => {
       try {
         socket.send(`P${JSON.stringify({ id, ...pushed })}`);
@@ -1005,21 +1014,20 @@ export class Room extends DurableObject<Env> {
     } catch {
       // Not JSON: invalid.
     }
-    const push = pushOf(body);
+    const push = await sendable(kind, body, this.env);
     if (!push) return answer(idIn(body), { ok: false, reason: "invalid", drop: false });
-    const env = this.env;
-    if (!pushes(env)) return answer(push.id, { ok: false, reason: "off", drop: false });
-    // Counted by a hash of the phone's address, so the room keeps no address.
-    const phone = await sha256(push.to.toLowerCase());
+    const { id, send } = push;
+    if (!send) return answer(id, { ok: false, reason: "off", drop: false });
+    // Counted by a hash of the phone's or browser's address, so the room keeps no address.
+    const phone = await sha256(push.to);
     // One map for every ask, changed in place with no wait between the check and the count.
     const sent = await this.#pushesSent();
     const now = Date.now();
     forgetOld(sent, now);
-    if (!allows(sent, phone, now))
-      return answer(push.id, { ok: false, reason: "limited", drop: false });
+    if (!allows(sent, phone, now)) return answer(id, { ok: false, reason: "limited", drop: false });
     sent.set(phone, [...(sent.get(phone) ?? []), now]);
     void this.ctx.storage.put("pushes", sent);
-    this.ctx.waitUntil(this.#deliver(push, env));
+    this.ctx.waitUntil(this.#deliver(id, send));
   }
 
   /** What this room sent in the last hour, read from storage once. */
@@ -1031,13 +1039,13 @@ export class Room extends DurableObject<Env> {
     return this.#sent;
   }
 
-  /** Sends `push` to Apple and tells the desktop how it went. */
-  async #deliver(push: Push, env: Pushing) {
+  /** Sends the notification `id` and tells the desktop how it went. */
+  async #deliver(id: string, send: () => Promise<Pushed>) {
     let pushed: Pushed;
     try {
-      pushed = await sendToApple(push, env);
+      pushed = await send();
     } catch {
-      // No answer from Apple: the network failed, or no token could be made.
+      // No answer from the push service: the network failed, or no token could be made.
       pushed = { ok: false, reason: "unreachable", drop: false };
     }
     // The desktop's socket as it is now: one that took over from the one that asked hears it.
@@ -1045,7 +1053,7 @@ export class Room extends DurableObject<Env> {
       .getWebSockets("host")
       .find((socket) => socket.readyState === WebSocket.OPEN);
     try {
-      host?.send(`P${JSON.stringify({ id: push.id, ...pushed })}`);
+      host?.send(`P${JSON.stringify({ id, ...pushed })}`);
     } catch {
       // The desktop's socket closed.
     }
@@ -1380,7 +1388,7 @@ type Pushing = Env & {
   readonly APNS_TEAM_ID: string;
 };
 
-/** Whether this relay sends notifications: only once the owner gave it Apple's key and its ids. */
+/** Whether this relay sends phones notifications: once the owner gave it Apple's key and its ids. */
 function pushes(env: Env): env is Pushing {
   return !!(env.APNS && env.APNS_TOPIC && env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID);
 }
@@ -1409,14 +1417,35 @@ interface Push {
 }
 
 /** How a notification went, as the desktop is told (`P`). */
-interface Pushed {
+export interface Pushed {
   readonly ok: boolean;
-  /** Apple's HTTP status, when Apple answered. */
+  /** The push service's HTTP status, when it answered. */
   readonly status?: number;
-  /** Apple's reason, or the relay's own: invalid, off, limited or unreachable. */
+  /** The push service's reason, or the relay's own: invalid, off, limited or unreachable. */
   readonly reason?: string;
-  /** The phone's address is no good any more: the desktop forgets it. */
+  /** The phone's or browser's address is no good any more: the desktop forgets it. */
   readonly drop: boolean;
+}
+
+/** A notification that was checked: where it goes, and what sends it, when this relay does. */
+interface Sendable {
+  readonly id: string;
+  readonly to: string;
+  readonly send?: () => Promise<Pushed>;
+}
+
+/** What a `p` or a `w` frame asks for, or null when it is not one this relay sends. */
+async function sendable(kind: string, body: unknown, env: Env): Promise<Sendable | null> {
+  if (kind === "w") {
+    const push = webPushOf(body);
+    if (!push) return null;
+    const on = (await webKey(env)) !== null;
+    return { id: push.id, to: push.to, send: on ? () => sendToBrowser(push, env) : undefined };
+  }
+  const push = pushOf(body);
+  if (!push) return null;
+  const send = pushes(env) ? () => sendToApple(push, env) : undefined;
+  return { id: push.id, to: push.to.toLowerCase(), send };
 }
 
 /** A `p` frame's notification, or null when any part of it is not one this relay sends. */
@@ -1457,13 +1486,13 @@ function pushOf(body: unknown): Push | null {
   };
 }
 
-/** The id an invalid `p` is answered with: its own when it has one, so the desktop can match it. */
+/** The id an invalid frame is answered with: its own when it has one, so the desktop can match it. */
 function idIn(body: unknown): string {
   const id = body !== null && typeof body === "object" ? (body as { id?: unknown }).id : undefined;
   return typeof id === "string" && id.length <= PUSH_ID_LENGTH ? id : "";
 }
 
-/** When a room's notifications went out in the last hour, by a hash of each phone's address. */
+/** When a room's notifications went out in the last hour, by a hash of each one's address. */
 type Sent = Map<string, number[]>;
 
 /** Drops from `sent` what is an hour old at `now`. */
@@ -1605,6 +1634,8 @@ async function signed(env: Env): Promise<Token> {
  * Apple wants one token at a time, made at most every 20 minutes and shown for at most an hour;
  * a token for each computer would be refused (`TooManyProviderTokenUpdates`). The token is kept
  * in storage, so a restart does not make another.
+ *
+ * Its other object, `vapid`, keeps the tokens browsers' push services are shown (webpush.ts).
  */
 export class Apns extends DurableObject<Env> {
   /** The token kept, once storage was read (`#load`). */
@@ -1612,6 +1643,12 @@ export class Apns extends DurableObject<Env> {
   #loaded?: Promise<void>;
   /** The token being made: every ask while it is made waits for this one. */
   #making?: Promise<Token>;
+  readonly #web = new Tokens(this.ctx.storage, this.env);
+
+  /** The token for a browser's push service, by its origin. Asked of the object `vapid` only. */
+  vapid(origin: string): Promise<string> {
+    return this.#web.token(origin);
+  }
 
   /** The token to send with: the one kept, until it is 50 minutes old. */
   async token(): Promise<string> {
