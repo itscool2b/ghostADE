@@ -191,6 +191,21 @@ pub(crate) fn shown(watch: &Watch) -> UntilGreen {
     }
 }
 
+fn green_target(watch: &Watch) -> String {
+    format!(
+        "{:?}",
+        (
+            &watch.repository,
+            watch.number,
+            &watch.head_repository,
+            &watch.branch,
+            &watch.local_branch,
+            &watch.base,
+            &watch.head
+        )
+    )
+}
+
 fn named(watch: &Watch) -> Named {
     Named {
         repository: watch.repository.clone(),
@@ -327,6 +342,31 @@ impl SessionManager {
         }
     }
 
+    /// The specific pull request and tip a person is asked to let a link work on.
+    pub async fn review_until_green(
+        &self,
+        chat_id: &str,
+    ) -> Result<(UntilGreen, String), SessionError> {
+        let watch = self.pull_request_to_keep(chat_id).await?;
+        Ok((shown(&watch), green_target(&watch)))
+    }
+
+    pub async fn keep_reviewed_until_green(
+        &self,
+        chat_id: &str,
+        target: &str,
+    ) -> Result<UntilGreen, SessionError> {
+        let watch = self.pull_request_to_keep(chat_id).await?;
+        if green_target(&watch) != target {
+            return Err(refuse(
+                "The branch or pull request has changed. Review it again.",
+            ));
+        }
+        self.begin_watching(chat_id, watch)
+            .await?
+            .ok_or_else(|| refuse("Ghost could not start watching the pull request."))
+    }
+
     /// "Keep working until it is green", for the pull request open from this chat's branch: on, or
     /// off again. Answers how it stands.
     pub async fn keep_until_green(
@@ -343,6 +383,14 @@ impl SessionManager {
             return Ok(Some(shown(&watch)));
         }
         let watch = self.pull_request_to_keep(chat_id).await?;
+        self.begin_watching(chat_id, watch).await
+    }
+
+    async fn begin_watching(
+        &self,
+        chat_id: &str,
+        watch: Watch,
+    ) -> Result<Option<UntilGreen>, SessionError> {
         let reading = self
             .ask_until_green(chat_id, Ask::Keep(Box::new(watch)), None)
             .await?;
