@@ -1,7 +1,11 @@
 //! Where each agent keeps its own sessions on this computer.
+use std::ffi::OsString;
 use std::path::PathBuf;
 
+use ghost_drivers::terminal::TerminalAgent;
 use ghost_process::{LaunchSpec, ResolvedEnv};
+
+use super::list::Home;
 
 /// Where an agent keeps its sessions: its config folder or home (an added account's
 /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, else under the person's home).
@@ -40,15 +44,32 @@ impl TerminalHome {
 }
 
 pub(in crate::session) fn terminal_home(
-    agent: ghost_drivers::terminal::TerminalAgent,
+    agent: TerminalAgent,
     launch: &LaunchSpec,
     env: &ResolvedEnv,
 ) -> TerminalHome {
+    home(agent, &launch.set_env, env)
+}
+
+/// Every agent whose sessions are files here, where the person's own sign-in keeps them.
+pub(in crate::session) fn own(env: &ResolvedEnv) -> Vec<Home> {
+    ["claude", "codex", "grok", "pi", "omp", "cursor"]
+        .into_iter()
+        .filter_map(|agent| {
+            let TerminalHome { vendor, base } = home(TerminalAgent::of(agent)?, &[], env);
+            Some(Home {
+                agent,
+                vendor,
+                base,
+            })
+        })
+        .collect()
+}
+
+fn home(agent: TerminalAgent, set_env: &[(OsString, OsString)], env: &ResolvedEnv) -> TerminalHome {
     use crate::session::terminal_import::Vendor;
-    use ghost_drivers::terminal::TerminalAgent;
     let variable = |name: &str| -> Option<PathBuf> {
-        launch
-            .set_env
+        set_env
             .iter()
             .rev()
             .find(|(key, _)| {

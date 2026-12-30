@@ -113,12 +113,22 @@ pub(crate) fn codex_session(home: &Path, thread_id: &str) -> Option<PathBuf> {
     if !plain_id(thread_id) {
         return None;
     }
-    let suffix = format!("-{thread_id}.jsonl");
-    rollouts(home).into_iter().find(|path| {
-        path.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(&suffix))
-    })
+    let (plain, packed) = (
+        format!("-{thread_id}.jsonl"),
+        format!("-{thread_id}.jsonl.zst"),
+    );
+    let mut found = None;
+    for path in rollouts(home, usize::MAX) {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.ends_with(&plain) {
+            return Some(path);
+        }
+        // Codex packs a rollout it has not touched for a while, and may still hold both.
+        if name.ends_with(&packed) {
+            found = Some(path);
+        }
+    }
+    found
 }
 
 /// A new Codex terminal session names itself: the newest rollout begun in `folder` at or after
@@ -129,7 +139,7 @@ pub(crate) fn newest_codex_session(
     since: Millis,
 ) -> Option<(PathBuf, String)> {
     let mut found: Option<(Millis, PathBuf, String)> = None;
-    for path in rollouts(home) {
+    for path in rollouts(home, NEWEST_DAYS) {
         let Some((id, cwd, at)) = codex_meta(&path) else {
             continue;
         };
@@ -170,131 +180,228 @@ pub(crate) fn read_since(vendor: Vendor, path: &Path, from: u64) -> Imported {
     } else {
         bytes.clear();
     }
-    let text = String::from_utf8_lossy(&bytes);
-    let mut imported = match vendor {
-        Vendor::Claude => parse_claude(&text),
-        Vendor::Codex => parse_codex(&text),
-        Vendor::Grok => parse_grok(&text),
-        Vendor::Pi => parse_pi(&text),
-        Vendor::Cursor => parse_cursor(&text),
-        Vendor::Hermes | Vendor::OpenCode | Vendor::Antigravity => Imported::default(),
-    };
+    let mut imported = parse(vendor, &String::from_utf8_lossy(&bytes));
     imported.truncated = truncated;
     imported
 }
 
-/// Claude Code's lines: a user line with text (a string, or text parts) opens a turn; assistant
-/// text parts are its answer. Tool results, thinking, tool calls, sidechains, meta lines and the
-/// local-command wrappers Claude Code writes as user lines are left out.
-pub(crate) fn parse_claude(text: &str) -> Imported {
-    let mut out = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
-    // Edit calls waiting for their result: id, when, lines.
-    let mut pending: HashMap<String, (Millis, u64)> = HashMap::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = read(line) else {
-            out.skipped += 1;
-            continue;
-        };
-        if value["isSidechain"] == true || value["isMeta"] == true {
-            continue;
+/// The most of one session's words that is kept. No conversation comes near it; a file that does is
+/// read up to here.
+const WORDS_LIMIT: usize = 32 * 1024 * 1024;
+
+/// A session while it is read, a line at a time: the turns so far, the one still open, and the edit
+/// calls that wait for their result (id, when, lines). What was said in a session is small, and the
+/// file around it can be larger than memory should hold.
+pub(crate) struct Reading {
+    vendor: Vendor,
+    out: Imported,
+    open: Option<ImportedTurn>,
+    /// The open turn is a slash command. It stands only once the agent answered it: `/clear` and
+    /// its like are for the program.
+    command: bool,
+    pending: HashMap<String, (Millis, u64)>,
+    words: usize,
+}
+
+/// Reads a whole text of lines.
+pub(crate) fn parse(vendor: Vendor, text: &str) -> Imported {
+    let mut reading = Reading::new(vendor);
+    for line in text.lines() {
+        reading.line(line);
+    }
+    reading.finish()
+}
+
+impl Reading {
+    pub(crate) fn new(vendor: Vendor) -> Self {
+        Self {
+            vendor,
+            out: Imported::default(),
+            open: None,
+            command: false,
+            pending: HashMap::new(),
+            words: 0,
         }
-        let at = value["timestamp"]
-            .as_str()
-            .and_then(rfc3339_millis)
-            .unwrap_or(0);
+    }
+
+    /// The session's next line. One that does not parse is left out and counted.
+    pub(crate) fn line(&mut self, line: &str) {
+        if line.trim().is_empty() {
+            return;
+        }
+        match read(line) {
+            Ok(value) => self.value(&value),
+            Err(_) => self.out.skipped += 1,
+        }
+    }
+
+    /// A line that was passed over.
+    pub(crate) fn unread(&mut self) {
+        self.out.skipped += 1;
+    }
+
+    /// The session's next record: a line of its file, or a message of what the agent's own command
+    /// printed for it.
+    pub(crate) fn value(&mut self, value: &Value) {
+        match self.vendor {
+            Vendor::Claude => self.claude(value),
+            Vendor::Codex => self.codex(value),
+            Vendor::Grok => self.grok(value),
+            Vendor::Pi => self.pi(value),
+            Vendor::Hermes => self.hermes(value),
+            Vendor::OpenCode => self.opencode(value),
+            Vendor::Cursor => self.cursor(value),
+            Vendor::Antigravity => {}
+        }
+    }
+
+    /// The first turn, once there is one that will stay.
+    pub(crate) fn first(&self) -> Option<&ImportedTurn> {
+        self.out.turns.first().or_else(|| {
+            self.open
+                .as_ref()
+                .filter(|turn| !self.command || !turn.answer.is_empty())
+        })
+    }
+
+    /// Whether as much was said as one session keeps.
+    pub(crate) fn full(&self) -> bool {
+        self.words >= WORDS_LIMIT
+    }
+
+    pub(crate) fn finish(mut self) -> Imported {
+        self.close();
+        self.out
+    }
+
+    /// The person said something, which ends the open turn and begins the next.
+    fn asked(&mut self, prompt: &str, at: Millis) {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return;
+        }
+        self.close();
+        self.words += prompt.len();
+        self.open = Some(ImportedTurn {
+            prompt: prompt.to_owned(),
+            answer: String::new(),
+            started_at: at,
+            ended_at: at,
+            edits: Vec::new(),
+        });
+    }
+
+    /// The agent said something, in answer to the open turn.
+    fn answered(&mut self, text: &str, at: Millis) {
+        if let Some(turn) = self.open.as_mut() {
+            let before = turn.answer.len();
+            append(&mut turn.answer, text);
+            self.words += turn.answer.len() - before;
+            turn.ended_at = turn.ended_at.max(at);
+        }
+    }
+
+    /// The agent changed `lines` lines of a file.
+    fn edited(&mut self, at: Millis, lines: u64) {
+        if let Some(turn) = self.open.as_mut().filter(|_| lines > 0) {
+            turn.edits.push((at, lines));
+        }
+    }
+
+    /// An edit began, and counts once its result says that it was made.
+    fn editing(&mut self, id: &Value, at: Millis, lines: u64) {
+        if let (Some(id), true) = (id.as_str(), lines > 0) {
+            self.pending.insert(id.to_owned(), (at, lines));
+        }
+    }
+
+    fn edit_done(&mut self, id: &Value, made: bool) {
+        if let Some((at, lines)) = id.as_str().and_then(|id| self.pending.remove(id))
+            && made
+        {
+            self.edited(at, lines);
+        }
+    }
+
+    fn close(&mut self) {
+        if let Some(turn) = self.open.take()
+            && !(self.command && turn.answer.is_empty() && turn.edits.is_empty())
+        {
+            self.out.turns.push(turn);
+        }
+        self.command = false;
+    }
+
+    /// Claude Code's lines: a user line with text (a string, or text parts) opens a turn; assistant
+    /// text parts are its answer. Words typed while the agent worked stand in a line of their own
+    /// (`queued_command`). Tool results, thinking, tool calls, sidechains, meta lines, the summary
+    /// that opens a compacted conversation, and what Claude Code itself writes as user lines are
+    /// left out.
+    fn claude(&mut self, value: &Value) {
+        if value["isSidechain"] == true || value["isMeta"] == true {
+            return;
+        }
+        let at = line_millis(value);
         let content = &value["message"]["content"];
         let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
         match value["type"].as_str() {
             Some("user") => {
                 for part in parts.iter().filter(|part| part["type"] == "tool_result") {
-                    let done = part["tool_use_id"]
-                        .as_str()
-                        .and_then(|id| pending.remove(id))
-                        .filter(|_| part["is_error"] != true);
-                    if let (Some(edit), Some(turn)) = (done, open.as_mut()) {
-                        turn.edits.push(edit);
-                    }
+                    self.edit_done(&part["tool_use_id"], part["is_error"] != true);
                 }
-                let prompt = match content {
-                    Value::String(text) => text.clone(),
-                    Value::Array(parts) => joined(parts, "text"),
-                    _ => String::new(),
-                };
-                let prompt = prompt.trim();
-                if prompt.is_empty() || wrapper(prompt) {
-                    continue;
+                if typed(value) {
+                    self.claude_prompt(&text_of(content), at);
                 }
-                if let Some(turn) = open.take() {
-                    out.turns.push(turn);
+            }
+            Some("attachment") => {
+                let queued = &value["attachment"];
+                if queued["type"] == "queued_command"
+                    && queued["commandMode"] == "prompt"
+                    && queued["isMeta"] != true
+                    && typed(queued)
+                {
+                    self.claude_prompt(&text_of(&queued["prompt"]), at);
                 }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: at,
-                    ended_at: at,
-                    edits: Vec::new(),
-                });
             }
             Some("assistant") => {
                 for part in parts.iter().filter(|part| part["type"] == "tool_use") {
                     let lines = tool_edit(part["name"].as_str().unwrap_or(""), &part["input"]);
-                    if let (Some(id), true) = (part["id"].as_str(), lines > 0) {
-                        pending.insert(id.to_owned(), (at, lines));
-                    }
+                    self.editing(&part["id"], at, lines);
                 }
-                let Some(turn) = open.as_mut() else {
-                    continue;
-                };
-                let answer = match content {
-                    Value::Array(parts) => joined(parts, "text"),
-                    Value::String(text) => text.clone(),
-                    _ => String::new(),
-                };
-                append(&mut turn.answer, &answer);
-                turn.ended_at = turn.ended_at.max(at);
+                self.answered(&text_of(content), at);
             }
             _ => {}
         }
     }
-    out.turns.extend(open);
-    out
-}
 
-/// Codex's rollout: a user message opens a turn, its parts without the context blocks Codex
-/// injects (`<environment_context>`, instruction files); assistant `output_text` is its answer.
-pub(crate) fn parse_codex(text: &str) -> Imported {
-    let mut out = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = read(line) else {
-            out.skipped += 1;
-            continue;
-        };
-        let at = value["timestamp"]
-            .as_str()
-            .and_then(rfc3339_millis)
-            .unwrap_or(0);
+    fn claude_prompt(&mut self, text: &str, at: Millis) {
+        let text = text.trim();
+        if let Some(command) = slash_command(text) {
+            self.asked(&command, at);
+            self.command = true;
+        } else if !wrapper(text) {
+            self.asked(text, at);
+        }
+    }
+
+    /// Codex's rollout: a user message opens a turn, its parts without what Codex puts around the
+    /// person's words ([`codex_words`]); assistant `output_text` is its answer.
+    fn codex(&mut self, value: &Value) {
+        let at = line_millis(value);
         let payload = &value["payload"];
         if value["type"] == "event_msg" && payload["type"] == "item_completed" {
             let item = &payload["item"];
-            if item["type"] == "FileChange"
-                && item["status"] == "completed"
-                && let Some(turn) = open.as_mut()
-            {
-                let lines = codex_changes(&item["changes"]);
-                if lines > 0 {
-                    let when = payload["completed_at_ms"].as_i64().unwrap_or(at);
-                    turn.edits.push((when, lines));
-                }
+            if item["type"] == "FileChange" && item["status"] == "completed" {
+                let when = payload["completed_at_ms"].as_i64().unwrap_or(at);
+                self.edited(when, codex_changes(&item["changes"]));
             }
-            continue;
+            return;
         }
         if value["type"] != "response_item" || payload["type"] != "message" {
-            continue;
+            return;
         }
         let Value::Array(parts) = &payload["content"] else {
-            continue;
+            return;
         };
         match payload["role"].as_str() {
             Some("user") => {
@@ -302,36 +409,152 @@ pub(crate) fn parse_codex(text: &str) -> Imported {
                     .iter()
                     .filter(|part| part["type"] == "input_text")
                     .filter_map(|part| part["text"].as_str())
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty() && !injected(text))
+                    .filter_map(codex_words)
                     .collect::<Vec<_>>()
                     .join("\n\n");
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    out.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt,
-                    answer: String::new(),
-                    started_at: at,
-                    ended_at: at,
-                    edits: Vec::new(),
-                });
+                self.asked(&prompt, at);
             }
+            Some("assistant") => self.answered(&joined(parts, "output_text"), at),
+            _ => {}
+        }
+    }
+
+    /// Grok Build's history: a prompt (a user line with `prompt_index`, its text in `<user_query>`)
+    /// opens a turn; assistant content is its answer. What Grok Build writes itself as user lines is
+    /// left out: lines with `synthetic_reason` (reminders) and tagged context without a prompt index
+    /// (`<user_info>`, `<rules>`), as are reasoning and system lines.
+    fn grok(&mut self, value: &Value) {
+        match value["type"].as_str() {
+            Some("user") if value["synthetic_reason"].is_null() => {
+                let text = text_of(&value["content"]);
+                match user_query(&text) {
+                    Some(inner) => self.asked(inner, 0),
+                    None if value["prompt_index"].is_null() && text.trim().starts_with('<') => {}
+                    None => self.asked(&text, 0),
+                }
+            }
+            Some("assistant") => self.answered(&text_of(&value["content"]), 0),
+            _ => {}
+        }
+    }
+
+    /// Pi's (and oh-my-pi's) session: a user message opens a turn; assistant text parts are its
+    /// answer. Tool calls, tool results, thinking and session entries are left out.
+    fn pi(&mut self, value: &Value) {
+        if value["type"] != "message" {
+            return;
+        }
+        let message = &value["message"];
+        let at = match line_millis(value) {
+            0 => message["timestamp"].as_i64().unwrap_or(0),
+            at => at,
+        };
+        match message["role"].as_str() {
+            Some("user") => self.asked(&text_of(&message["content"]), at),
             Some("assistant") => {
-                let Some(turn) = open.as_mut() else {
-                    continue;
-                };
-                append(&mut turn.answer, &joined(parts, "output_text"));
-                turn.ended_at = turn.ended_at.max(at);
+                for part in message["content"].as_array().into_iter().flatten() {
+                    if part["type"] == "toolCall" {
+                        let name = part["name"].as_str().unwrap_or("");
+                        self.editing(&part["id"], at, tool_edit(name, &part["arguments"]));
+                    }
+                }
+                self.answered(&text_of(&message["content"]), at);
+            }
+            Some("toolResult") => {
+                self.edit_done(&message["toolCallId"], message["isError"] != true);
             }
             _ => {}
         }
     }
-    out.turns.extend(open);
-    out
+
+    /// A message of a session `hermes sessions export` printed.
+    fn hermes(&mut self, message: &Value) {
+        let at = epoch_millis(&message["timestamp"]).unwrap_or(0);
+        let text = text_of(&message["content"]);
+        match message["role"].as_str() {
+            Some("user") => self.asked(&text, at),
+            Some("assistant") => {
+                self.answered(&text, at);
+                for call in message["tool_calls"].as_array().into_iter().flatten() {
+                    let function = if call["function"].is_object() {
+                        &call["function"]
+                    } else {
+                        call
+                    };
+                    let arguments = match &function["arguments"] {
+                        Value::String(json) => read(json).unwrap_or_default(),
+                        other => other.clone(),
+                    };
+                    self.edited(
+                        at,
+                        tool_edit(function["name"].as_str().unwrap_or(""), &arguments),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A message of a session OpenCode exported.
+    fn opencode(&mut self, message: &Value) {
+        let info = &message["info"];
+        let at = opencode_created(info).unwrap_or(0);
+        let parts = message["parts"].as_array().into_iter().flatten();
+        let text = parts
+            .clone()
+            .filter(|part| part["type"] == "text" && part["synthetic"] != true)
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        match info["role"].as_str() {
+            Some("user") => self.asked(&text, at),
+            Some("assistant") => {
+                let done = epoch_millis(&info["time"]["completed"]).unwrap_or(at);
+                self.answered(&text, done);
+                for part in parts {
+                    let state = &part["state"];
+                    if part["type"] == "tool" && state["status"] == "completed" {
+                        let when = epoch_millis(&state["time"]["end"]).unwrap_or(done);
+                        let name = part["tool"].as_str().unwrap_or("");
+                        self.edited(when, tool_edit(name, &state["input"]));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Cursor's transcript: a user line opens a turn with the person's words (inside the
+    /// `<user_query>` Cursor wraps them in, after its `<timestamp>`); assistant text is its answer.
+    fn cursor(&mut self, value: &Value) {
+        let content = &value["message"]["content"];
+        let text = text_of(content);
+        match value["role"].as_str() {
+            Some("user") => match user_query(&text) {
+                Some(inner) => self.asked(inner, 0),
+                None if text.trim_start().starts_with('<') => {}
+                None => self.asked(&text, 0),
+            },
+            Some("assistant") => {
+                self.answered(&text, 0);
+                for part in content.as_array().into_iter().flatten() {
+                    if part["type"] == "tool_use" {
+                        let name = part["name"].as_str().unwrap_or("");
+                        self.edited(0, tool_edit(name, &part["input"]));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// When a line was written, 0 when it does not say.
+fn line_millis(value: &Value) -> Millis {
+    value["timestamp"]
+        .as_str()
+        .and_then(rfc3339_millis)
+        .unwrap_or(0)
 }
 
 fn joined(parts: &[Value], kind: &str) -> String {
@@ -354,26 +577,94 @@ fn append(answer: &mut String, more: &str) {
     answer.push_str(more);
 }
 
-/// Claude Code's own wrappers around local commands and their output, written as user lines.
-fn wrapper(text: &str) -> bool {
-    [
-        "<command-name>",
-        "<command-message>",
-        "<local-command-",
-        "<bash-",
-        "Caveat: ",
-    ]
-    .iter()
-    .any(|prefix| text.starts_with(prefix))
+/// Whether a person typed what a user line of Claude Code holds. Newer versions say whose words
+/// they are; the summary a compacted conversation goes on from is nobody's.
+fn typed(value: &Value) -> bool {
+    let kind = &value["origin"]["kind"];
+    (kind.is_null() || kind == "human")
+        && value["promptSource"] != "system"
+        && value["isCompactSummary"] != true
+        && value["isVisibleInTranscriptOnly"] != true
 }
 
-/// Context Codex adds to the first user message: XML-tagged blocks and instruction files.
-fn injected(text: &str) -> bool {
-    text.starts_with('<') || text.starts_with("# AGENTS.md") || text.starts_with("# Instructions")
+/// What Claude Code writes as user lines itself: local commands and their output, notes of its own,
+/// and the word it warms its cache with.
+fn wrapper(text: &str) -> bool {
+    text == "Warmup"
+        || [
+            "<command-name>",
+            "<command-message>",
+            "<local-command-",
+            "<bash-",
+            "<task-notification>",
+            "Caveat: ",
+            "[Request interrupted by user",
+        ]
+        .iter()
+        .any(|prefix| text.starts_with(prefix))
+}
+
+/// A slash command as it was typed, from the tags Claude Code keeps it in.
+fn slash_command(text: &str) -> Option<String> {
+    if !text.starts_with("<command-name>") && !text.starts_with("<command-message>") {
+        return None;
+    }
+    let name = tagged(text, "command-name")?.trim_start_matches('/');
+    let words = tagged(text, "command-args").unwrap_or("");
+    (!name.is_empty()).then(|| format!("/{name} {words}").trim_end().to_owned())
+}
+
+/// What stands in the first `<tag>` of a text.
+fn tagged<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
+    let end = start + text[start..].find(&format!("</{tag}>"))?;
+    Some(text[start..end].trim())
+}
+
+/// The person's words in one part of a Codex prompt. Codex adds parts of its own (tagged blocks,
+/// instruction files), and its app puts the files a person added, or the page beside the chat,
+/// before what they wrote.
+fn codex_words(part: &str) -> Option<String> {
+    const REPLY: &str = "send_user_message_question_reply";
+    let text = part.trim();
+    let own = text.starts_with('<')
+        || text.starts_with("# AGENTS.md")
+        || text.starts_with("# Instructions");
+    let files = text.starts_with("# Files ") && text.contains(" by the user:");
+    let words = if text.starts_with(&format!("<{REPLY}>")) {
+        // An answer to a question the agent asked: a list of questions with what was answered.
+        let answers = read(tagged(text, REPLY)?).ok()?;
+        let answers = answers.as_array()?.iter();
+        answers
+            .filter_map(|answer| answer["answer"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else if own || files || text.starts_with("# Context from my IDE setup") {
+        let request = ["\n## My request:", "\n## My request for Codex:"]
+            .iter()
+            .find_map(|heading| text.split_once(heading))
+            .map(|(_, words)| words.trim())
+            .filter(|words| !words.is_empty());
+        match request {
+            Some(words) => words.to_owned(),
+            // Files and nothing else: their names stand for the prompt.
+            None if files => text
+                .lines()
+                .filter_map(|line| line.strip_prefix("## ")?.split_once(": "))
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+                .join(", "),
+            None if own => return None,
+            None => text.to_owned(),
+        }
+    } else {
+        text.to_owned()
+    };
+    (!words.is_empty()).then_some(words)
 }
 
 /// A vendor session ID Ghost will look a file up by: no path separators or dots.
-fn plain_id(id: &str) -> bool {
+pub(crate) fn plain_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
         && id
@@ -381,9 +672,12 @@ fn plain_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Every rollout under `<home>/sessions/YYYY/MM/DD`, newest days first, bounded.
-fn rollouts(home: &Path) -> Vec<PathBuf> {
-    let mut days = Vec::new();
+/// The day folders a session that began just now can stand in, generously.
+const NEWEST_DAYS: usize = 62;
+
+/// Every rollout, packed or not, in the newest `days` of `<home>/sessions/YYYY/MM/DD`, the newest
+/// days first.
+pub(crate) fn rollouts(home: &Path, days: usize) -> Vec<PathBuf> {
     let level = |dir: &Path| -> Vec<PathBuf> {
         let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
             .map(|read| {
@@ -397,33 +691,20 @@ fn rollouts(home: &Path) -> Vec<PathBuf> {
         entries.sort_by(|a, b| b.cmp(a));
         entries
     };
-    for year in level(&home.join("sessions")) {
-        for month in level(&year) {
-            days.extend(level(&month));
-            if days.len() >= 62 {
-                break;
-            }
-        }
-        if days.len() >= 62 {
-            break;
-        }
-    }
-    let mut files = Vec::new();
-    for day in days.into_iter().take(62) {
-        if let Ok(read) = std::fs::read_dir(&day) {
-            files.extend(
-                read.flatten()
-                    .take(DIRS_LIMIT)
-                    .map(|e| e.path())
-                    .filter(|path| {
-                        path.file_name()
-                            .and_then(|n| n.to_str())
-                            .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
-                    }),
-            );
-        }
-    }
-    files
+    level(&home.join("sessions"))
+        .into_iter()
+        .flat_map(|year| level(&year))
+        .flat_map(|month| level(&month))
+        .take(days)
+        .filter_map(|day| std::fs::read_dir(day).ok())
+        .flat_map(|read| read.flatten().take(FILES_LIMIT))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("rollout-") && (n.ends_with(".jsonl") || n.ends_with(".jsonl.zst"))
+            })
+        })
+        .collect()
 }
 
 /// A rollout's thread ID, folder and start, from its first line (`session_meta`).
@@ -590,7 +871,7 @@ pub(crate) fn newest_pi_session(
 }
 
 /// Every `*.jsonl` directly in a folder of `<base>/sessions`, bounded.
-fn pi_files(base: &Path) -> Vec<PathBuf> {
+pub(crate) fn pi_files(base: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let Ok(dirs) = std::fs::read_dir(base.join("sessions")) else {
         return files;
@@ -652,7 +933,7 @@ pub(crate) fn newest_antigravity_conversation(base: &Path, since: Millis) -> Opt
     found.map(|(_, id)| id)
 }
 
-fn modified_millis(path: &Path) -> Option<Millis> {
+pub(crate) fn modified_millis(path: &Path) -> Option<Millis> {
     let time = std::fs::metadata(path).ok()?.modified().ok()?;
     Millis::try_from(time.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()
 }
@@ -682,125 +963,6 @@ fn text_of(content: &Value) -> String {
         Value::Array(parts) => joined(parts, "text"),
         _ => String::new(),
     }
-}
-
-/// Grok Build's history: a prompt (a user line with `prompt_index`, its text in `<user_query>`)
-/// opens a turn; assistant content is its answer. What Grok Build writes itself as user lines is
-/// left out: lines with `synthetic_reason` (reminders) and tagged context without a prompt index
-/// (`<user_info>`, `<rules>`), as are reasoning and system lines.
-pub(crate) fn parse_grok(text: &str) -> Imported {
-    let mut out = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = read(line) else {
-            out.skipped += 1;
-            continue;
-        };
-        match value["type"].as_str() {
-            Some("user") => {
-                if !value["synthetic_reason"].is_null() {
-                    continue;
-                }
-                let text = text_of(&value["content"]);
-                let mut prompt = text.trim();
-                if let Some(inner) = user_query(prompt) {
-                    prompt = inner;
-                } else if value["prompt_index"].is_null() && prompt.starts_with('<') {
-                    continue;
-                }
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    out.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: 0,
-                    ended_at: 0,
-                    edits: Vec::new(),
-                });
-            }
-            Some("assistant") => {
-                if let Some(turn) = open.as_mut() {
-                    append(&mut turn.answer, &text_of(&value["content"]));
-                }
-            }
-            _ => {}
-        }
-    }
-    out.turns.extend(open);
-    out
-}
-
-/// Pi's (and oh-my-pi's) session: a user message opens a turn; assistant text parts are its
-/// answer. Tool calls, tool results, thinking and session entries are left out.
-pub(crate) fn parse_pi(text: &str) -> Imported {
-    let mut out = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
-    let mut pending: HashMap<String, (Millis, u64)> = HashMap::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = read(line) else {
-            out.skipped += 1;
-            continue;
-        };
-        if value["type"] != "message" {
-            continue;
-        }
-        let message = &value["message"];
-        let at = value["timestamp"]
-            .as_str()
-            .and_then(rfc3339_millis)
-            .or_else(|| message["timestamp"].as_i64())
-            .unwrap_or(0);
-        match message["role"].as_str() {
-            Some("user") => {
-                let prompt = text_of(&message["content"]);
-                let prompt = prompt.trim();
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    out.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: at,
-                    ended_at: at,
-                    edits: Vec::new(),
-                });
-            }
-            Some("assistant") => {
-                for part in message["content"].as_array().into_iter().flatten() {
-                    if part["type"] != "toolCall" {
-                        continue;
-                    }
-                    let lines = tool_edit(part["name"].as_str().unwrap_or(""), &part["arguments"]);
-                    if let (Some(id), true) = (part["id"].as_str(), lines > 0) {
-                        pending.insert(id.to_owned(), (at, lines));
-                    }
-                }
-                if let Some(turn) = open.as_mut() {
-                    append(&mut turn.answer, &text_of(&message["content"]));
-                    turn.ended_at = turn.ended_at.max(at);
-                }
-            }
-            Some("toolResult") => {
-                let done = message["toolCallId"]
-                    .as_str()
-                    .and_then(|id| pending.remove(id))
-                    .filter(|_| message["isError"] != true);
-                if let (Some(edit), Some(turn)) = (done, open.as_mut()) {
-                    turn.edits.push(edit);
-                }
-            }
-            _ => {}
-        }
-    }
-    out.turns.extend(open);
-    out
 }
 
 /// An agent's own command line, for agents whose sessions are read through it (Hermes, OpenCode):
@@ -934,61 +1096,22 @@ pub(crate) fn hermes_export(
         .then(|| session["id"].as_str().map(str::to_owned))
         .flatten();
     let from = if native_id.is_some() { since } else { 0 };
-    let mut imported = Imported {
-        skipped,
-        ..Imported::default()
-    };
-    let mut open: Option<ImportedTurn> = None;
+    let mut imported = hermes_turns(&session, from);
+    imported.skipped = skipped;
+    (imported, learned)
+}
+
+/// The turns of one session `hermes sessions export` printed, from `from` on.
+pub(crate) fn hermes_turns(session: &Value, from: Millis) -> Imported {
+    let mut reading = Reading::new(Vendor::Hermes);
     for message in session["messages"].as_array().into_iter().flatten() {
         // The terminal opened before it wrote anything: no slack for a message.
         let at = epoch_millis(&message["timestamp"]).unwrap_or(0);
-        if at != 0 && at < from {
-            continue;
-        }
-        let text = text_of(&message["content"]);
-        match message["role"].as_str() {
-            Some("user") => {
-                let prompt = text.trim();
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    imported.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: at,
-                    ended_at: at,
-                    edits: Vec::new(),
-                });
-            }
-            Some("assistant") => {
-                if let Some(turn) = open.as_mut() {
-                    append(&mut turn.answer, &text);
-                    turn.ended_at = turn.ended_at.max(at);
-                    for call in message["tool_calls"].as_array().into_iter().flatten() {
-                        let function = if call["function"].is_object() {
-                            &call["function"]
-                        } else {
-                            call
-                        };
-                        let arguments = match &function["arguments"] {
-                            Value::String(json) => read(json).unwrap_or_default(),
-                            other => other.clone(),
-                        };
-                        let lines = tool_edit(function["name"].as_str().unwrap_or(""), &arguments);
-                        if lines > 0 {
-                            turn.edits.push((at, lines));
-                        }
-                    }
-                }
-            }
-            _ => {}
+        if at == 0 || at >= from {
+            reading.value(message);
         }
     }
-    imported.turns.extend(open);
-    (imported, learned)
+    reading.finish()
 }
 
 /// OpenCode's terminal session, through `opencode export`: the known session, or the newest one
@@ -1045,69 +1168,20 @@ pub(crate) fn opencode_newest(text: &str, folder: &Path, since: Millis) -> Optio
 
 /// What `opencode export` printed, as turns from `from` on.
 pub(crate) fn opencode_export(text: &str, from: Millis) -> Imported {
-    let created = opencode_created;
     let Some(export) = json_in(text) else {
         return Imported {
             skipped: usize::from(!text.trim().is_empty()),
             ..Imported::default()
         };
     };
-    let mut imported = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
+    let mut reading = Reading::new(Vendor::OpenCode);
     for message in export["messages"].as_array().into_iter().flatten() {
-        let info = &message["info"];
-        let at = created(info).unwrap_or(0);
-        if at != 0 && at < from {
-            continue;
-        }
-        let text = message["parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|part| part["type"] == "text" && part["synthetic"] != true)
-            .filter_map(|part| part["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        match info["role"].as_str() {
-            Some("user") => {
-                let prompt = text.trim();
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    imported.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: at,
-                    ended_at: at,
-                    edits: Vec::new(),
-                });
-            }
-            Some("assistant") => {
-                if let Some(turn) = open.as_mut() {
-                    append(&mut turn.answer, &text);
-                    let done = epoch_millis(&info["time"]["completed"]).unwrap_or(at);
-                    turn.ended_at = turn.ended_at.max(done);
-                    for part in message["parts"].as_array().into_iter().flatten() {
-                        let state = &part["state"];
-                        if part["type"] != "tool" || state["status"] != "completed" {
-                            continue;
-                        }
-                        let lines = tool_edit(part["tool"].as_str().unwrap_or(""), &state["input"]);
-                        if lines > 0 {
-                            let when = epoch_millis(&state["time"]["end"]).unwrap_or(done);
-                            turn.edits.push((when, lines));
-                        }
-                    }
-                }
-            }
-            _ => {}
+        let at = opencode_created(&message["info"]).unwrap_or(0);
+        if at == 0 || at >= from {
+            reading.value(message);
         }
     }
-    imported.turns.extend(open);
-    imported
+    reading.finish()
 }
 
 /// The JSON a command printed, after anything it printed first.
@@ -1193,59 +1267,6 @@ pub(crate) fn newest_cursor_chat(home: &Path, folder: &Path, since: Millis) -> O
     found.map(|(_, id)| id)
 }
 
-/// Cursor's transcript: a user line opens a turn with the person's words (inside the
-/// `<user_query>` Cursor wraps them in, after its `<timestamp>`); assistant text is its answer.
-pub(crate) fn parse_cursor(text: &str) -> Imported {
-    let mut out = Imported::default();
-    let mut open: Option<ImportedTurn> = None;
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(value) = read(line) else {
-            out.skipped += 1;
-            continue;
-        };
-        let content = text_of(&value["message"]["content"]);
-        match value["role"].as_str() {
-            Some("user") => {
-                let prompt = match user_query(&content) {
-                    Some(inner) => inner,
-                    None if content.trim_start().starts_with('<') => continue,
-                    None => content.trim(),
-                };
-                if prompt.is_empty() {
-                    continue;
-                }
-                if let Some(turn) = open.take() {
-                    out.turns.push(turn);
-                }
-                open = Some(ImportedTurn {
-                    prompt: prompt.to_owned(),
-                    answer: String::new(),
-                    started_at: 0,
-                    ended_at: 0,
-                    edits: Vec::new(),
-                });
-            }
-            Some("assistant") => {
-                if let Some(turn) = open.as_mut() {
-                    append(&mut turn.answer, &content);
-                    for part in value["message"]["content"].as_array().into_iter().flatten() {
-                        if part["type"] != "tool_use" {
-                            continue;
-                        }
-                        let lines = tool_edit(part["name"].as_str().unwrap_or(""), &part["input"]);
-                        if lines > 0 {
-                            turn.edits.push((0, lines));
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    out.turns.extend(open);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1283,7 +1304,7 @@ mod tests {
             r#"{"type":"user","message":{"content":[{"type":"text","text":"Now the footer"}]},"timestamp":"2026-11-06T07:01:00.000Z"}"#,
         ]
         .join("\n");
-        let imported = parse_claude(&lines);
+        let imported = parse(Vendor::Claude, &lines);
         assert_eq!(imported.skipped, 1);
         assert_eq!(imported.turns.len(), 2);
         assert_eq!(imported.turns[0].prompt, "Fix the header");
@@ -1300,23 +1321,23 @@ mod tests {
     #[test]
     fn a_turn_with_half_an_emoji_is_read_like_any_other() {
         let read_back = [
-            parse_claude(
+            parse(Vendor::Claude,
                 r#"{"type":"user","message":{"content":"cut \ud83d"}}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Done \ud83d"}]}}"#,
             ),
-            parse_codex(
+            parse(Vendor::Codex,
                 r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"cut \ud83d"}]}}
 {"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done \ud83d"}]}}"#,
             ),
-            parse_grok(
+            parse(Vendor::Grok,
                 r#"{"type":"user","content":[{"type":"text","text":"cut \ud83d"}]}
 {"type":"assistant","content":"Done \ud83d"}"#,
             ),
-            parse_pi(
+            parse(Vendor::Pi,
                 r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"cut \ud83d"}]}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Done \ud83d"}]}}"#,
             ),
-            parse_cursor(
+            parse(Vendor::Cursor,
                 r#"{"role":"user","message":{"content":[{"type":"text","text":"cut \ud83d"}]}}
 {"role":"assistant","message":{"content":[{"type":"text","text":"Done \ud83d"}]}}"#,
             ),
@@ -1349,7 +1370,7 @@ mod tests {
             r#"{"type":"response_item","timestamp":"2026-11-06T07:00:05Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added."}]}}"#,
         ]
         .join("\n");
-        let imported = parse_codex(&lines);
+        let imported = parse(Vendor::Codex, &lines);
         assert_eq!(
             imported.turns,
             vec![ImportedTurn {
@@ -1442,7 +1463,7 @@ mod tests {
             "not json",
         ]
         .join("\n");
-        let imported = parse_grok(&text);
+        let imported = parse(Vendor::Grok, &text);
         assert_eq!(imported.skipped, 1);
         assert_eq!(imported.turns.len(), 2);
         assert_eq!(imported.turns[0].prompt, "Rename the file");
@@ -1462,7 +1483,7 @@ mod tests {
             r#"{"type":"message","id":"d","timestamp":"2026-11-08T10:00:09Z","message":{"role":"assistant","content":[{"type":"text","text":"Fixed."}]}}"#,
         ]
         .join("\n");
-        let imported = parse_pi(&text);
+        let imported = parse(Vendor::Pi, &text);
         assert_eq!(imported.skipped, 0);
         assert_eq!(imported.turns.len(), 1);
         let turn = &imported.turns[0];
@@ -1686,7 +1707,7 @@ mod tests {
             r#"{"type":"turn_ended","status":"success"}"#,
         ]
         .join("\n");
-        let imported = parse_cursor(&text);
+        let imported = parse(Vendor::Cursor, &text);
         assert_eq!(imported.turns.len(), 1);
         assert_eq!(imported.turns[0].prompt, "Reply with only the word ok.");
         assert_eq!(imported.turns[0].answer, "ok");
@@ -1735,7 +1756,7 @@ mod tests {
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Fixed it."}]},"timestamp":"2026-11-06T07:00:09.000Z"}"#,
         ]
         .join("\n");
-        let imported = parse_claude(&lines);
+        let imported = parse(Vendor::Claude, &lines);
         assert_eq!(imported.turns.len(), 1);
         assert_eq!(imported.turns[0].answer, "Fixed it.");
         assert_eq!(
@@ -1754,7 +1775,7 @@ mod tests {
             r#"{"type":"response_item","timestamp":"2026-11-06T07:00:05Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Added."}]}}"#,
         ]
         .join("\n");
-        let imported = parse_codex(&lines);
+        let imported = parse(Vendor::Codex, &lines);
         assert_eq!(imported.turns.len(), 1);
         assert_eq!(imported.turns[0].answer, "Added.");
         assert_eq!(imported.turns[0].edits, vec![(1_793_951_000_000, 5)]);
@@ -1770,7 +1791,7 @@ mod tests {
             r#"{"type":"message","timestamp":"2026-11-06T07:00:03.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}"#,
         ]
         .join("\n");
-        let imported = parse_pi(&lines);
+        let imported = parse(Vendor::Pi, &lines);
         assert_eq!(imported.turns.len(), 1);
         assert_eq!(imported.turns[0].answer, "Done.");
         assert_eq!(
@@ -1786,7 +1807,7 @@ mod tests {
             r#"{"role":"assistant","message":{"content":[{"type":"text","text":"Renaming."},{"type":"tool_use","name":"StrReplace","input":{"path":"a.rs","old_string":"old","new_string":"new"}},{"type":"tool_use","name":"Read","input":{"path":"a.rs"}}]}}"#,
         ]
         .join("\n");
-        let imported = parse_cursor(&lines);
+        let imported = parse(Vendor::Cursor, &lines);
         assert_eq!(imported.turns.len(), 1);
         assert_eq!(imported.turns[0].edits, vec![(0, 1)]);
     }
