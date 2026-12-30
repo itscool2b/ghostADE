@@ -6,7 +6,7 @@ use ghost_core::{
     store::{Fullness, Shrunk},
 };
 use ghost_protocol::{
-    checks::{CheckInput, CheckRun, ProjectChecks},
+    checks::{CheckInput, CheckRun, CheckState, ProjectChecks},
     until_green::{ChatUntilGreen, UntilGreen},
 };
 use std::sync::{
@@ -90,6 +90,31 @@ pub async fn set_checks_rule(
         .sessions()?
         .set_checks_rule(CheckAsker::Person, &project_id, send_back)
         .await?)
+}
+
+/// The sidebar needs only state and whether a person is needed. No commands or output.
+#[derive(serde::Serialize, specta::Type)]
+pub struct ChatCheckStatus {
+    chat_id: String,
+    state: CheckState,
+    needs: bool,
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn checks_standing(state: State<'_, AppState>) -> Result<Vec<ChatCheckStatus>, AppError> {
+    Ok(state
+        .sessions()?
+        .checks_standing()
+        .into_iter()
+        .filter_map(|run| {
+            Some(ChatCheckStatus {
+                chat_id: run.chat_id?,
+                state: run.state,
+                needs: run.needs,
+            })
+        })
+        .collect())
 }
 
 #[tauri::command]
