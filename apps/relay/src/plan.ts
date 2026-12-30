@@ -17,7 +17,9 @@
  *   signs (Ed25519) for one account and one computer, good for an hour. This relay holds only the
  *   public keys, so it needs nothing from the website to check one, and cannot make one.
  * - The `Account` object here, one per account, says which of its computers hold a place. One that
- *   holds none is paused with everything it lists.
+ *   holds none is paused with everything it lists. A computer's room only remembers what the
+ *   account last said, and not for long (`ANSWER_MS`): it asks again when the computer connects,
+ *   and it is told when the account gives the computer's place away.
  * - The computer is never trusted to count. The app is open source: a limit kept only there is a
  *   limit anyone can patch out. What a patched copy can still do is hand one device's key to
  *   several phones; the relay then serves two sockets for that slot and no more.
@@ -27,8 +29,16 @@
  */
 import { DurableObject } from "cloudflare:workers";
 
+/** What an account says to a computer's room (`Room` in index.ts). */
+interface Told extends Rpc.DurableObjectBranded {
+  /** The computer's place was given away: nothing of it is served until the account was asked again. */
+  lost(): Promise<void>;
+}
+
 export interface PlanEnv {
   readonly ACCOUNTS?: DurableObjectNamespace<Account>;
+  /** The computers' rooms, for an account that gives one's place away. */
+  readonly ROOMS?: DurableObjectNamespace<Told>;
   /**
    * The keys entitlements are signed with, separated by spaces: `<key id>:<Ed25519 public key,
    * base64url>`. More than one while a key is being replaced. Unset: plans are off.
@@ -40,6 +50,8 @@ export interface PlanEnv {
   readonly ENFORCE_FROM?: string;
   /** Tests only: how long past its end an entitlement still counts, in ms (`GRACE_MS`). */
   readonly PLAN_GRACE_MS?: string;
+  /** Tests only: how long a room goes by its account's last answer, in ms (`ANSWER_MS`). */
+  readonly PLAN_ANSWER_MS?: string;
 }
 
 /** What the website signed: this account may have `limit` computers here at once, this one too. */
@@ -63,9 +75,19 @@ export interface Entitlement {
 /**
  * How long past its end an entitlement still counts. The website being down for a while must
  * not cut off a paying person, and the relay cannot tell that from a copy that stopped asking,
- * so the grace is the same for both: three days.
+ * so the grace is the same for both: three days. An account that cannot be reached gets as long:
+ * its last answer stands for three days, and then its computers wait.
  */
 export const GRACE_MS = 72 * 60 * 60 * 1000;
+/**
+ * How long a room goes by what its account last said. After that it asks again before anything
+ * more is served, so a place that was given away is not served on for longer than this, even by a
+ * room that could not be told. A computer that is here shows a new entitlement twice an hour, and
+ * its room asks with each: with more than half an hour here, ordinary use adds no question.
+ */
+export const ANSWER_MS = 45 * 60 * 1000;
+/** An account that did not answer is not asked again by itself before this long. */
+export const RETRY_MS = 60 * 1000;
 /**
  * How long a computer that is away keeps its place. Thirty days, the time after which its room
  * forgets its links too (`IDLE_ROOM_MS` in index.ts): a place is never given to another computer
@@ -133,9 +155,18 @@ export function enforcing(env: PlanEnv, now = Date.now()): boolean {
   return Number.isFinite(from) && now >= from;
 }
 
+/** A time a test set, or the one that holds. */
+function lasting(set: string | undefined, usual: number): number {
+  const given = Number(set);
+  return set !== undefined && Number.isFinite(given) && given >= 0 ? given : usual;
+}
+
 export function graceMs(env: PlanEnv): number {
-  const given = Number(env.PLAN_GRACE_MS);
-  return Number.isFinite(given) && given >= 0 && env.PLAN_GRACE_MS !== undefined ? given : GRACE_MS;
+  return lasting(env.PLAN_GRACE_MS, GRACE_MS);
+}
+
+export function answerMs(env: PlanEnv): number {
+  return lasting(env.PLAN_ANSWER_MS, ANSWER_MS);
 }
 
 /**
@@ -256,6 +287,8 @@ interface Place {
   readonly since?: number;
   /** Nothing is paired with it or linked to it. */
   readonly idle?: boolean;
+  /** Its room's id here, to tell it that its place is gone. It says nothing about the computer. */
+  readonly room?: string;
 }
 
 /** One of an account's computers, while its places are given out. */
@@ -293,7 +326,7 @@ export class Account extends DurableObject<PlanEnv> {
    *
    * `free` names other computers of the account whose places are given up first: one that was
    * taken off the account, or the old self of a copy of Ghost that was installed again and has a
-   * new id.
+   * new id. Whoever loses a place is told so (`#tell`).
    */
   async claim(input: {
     rid: string;
@@ -302,6 +335,7 @@ export class Account extends DurableObject<PlanEnv> {
     ver: number;
     now: number;
     free?: readonly string[];
+    room?: string;
   }): Promise<Claim> {
     const rooms = (await this.ctx.storage.get<Record<string, Place>>("rooms")) ?? {};
     const last = (await this.ctx.storage.get<{ ver: number; limit: number }>("plan")) ?? null;
@@ -317,6 +351,7 @@ export class Account extends DurableObject<PlanEnv> {
         at: input.now,
         since: held ? (held.since ?? held.at) : input.now,
         ...(input.slots.length === 0 ? { idle: true } : {}),
+        ...(input.room === undefined ? {} : { room: input.room }),
       },
     };
     const others = Object.entries(rooms)
@@ -325,10 +360,13 @@ export class Account extends DurableObject<PlanEnv> {
       .map(([rid, place]) => ({ rid, place, holds: true }));
     const holders = [...others, me].sort(first(input.now)).slice(0, limit);
     const here = holders.includes(me);
+    const kept = Object.fromEntries(holders.map(({ rid, place }) => [rid, place]));
     await this.ctx.storage.put({
-      rooms: Object.fromEntries(holders.map(({ rid, place }) => [rid, place])),
+      rooms: kept,
       plan: stale ? last : { ver: input.ver, limit: input.limit },
     });
+    for (const [rid, place] of Object.entries(rooms))
+      if (rid !== input.rid && !Object.hasOwn(kept, rid)) this.#tell(place, input.now);
     return {
       limit,
       here,
@@ -340,6 +378,19 @@ export class Account extends DurableObject<PlanEnv> {
         .map(({ rid, place }) => ({ rid, at: place.at })),
       stale,
     };
+  }
+
+  /**
+   * Tells the room of a computer that lost its place, so that it stops serving at once. Only one
+   * that may still go by what it was told last: any other asks before it serves anything
+   * (`ANSWER_MS`), so no sleeping room is woken for this. One that cannot be told finds out the
+   * same way.
+   */
+  #tell({ room, at }: Place, now: number) {
+    const rooms = this.env.ROOMS;
+    if (!rooms || room === undefined || now - at >= answerMs(this.env)) return;
+    const told = async () => rooms.get(rooms.idFromString(room)).lost();
+    this.ctx.waitUntil(told().catch(() => {}));
   }
 
   /** A computer gave its place back: it signed out, moved to another account, or its room forgot it. */
@@ -365,6 +416,10 @@ export function pausedText(limit: number, plan: string): string {
 /** What a link is told while the relay could not ask the account, and its computer held no place. */
 export const UNCHECKED_TEXT =
   "Nothing was done: Ghost's relay could not check this computer's plan just now, so its links wait. It checks again by itself: try again in a few minutes.";
+
+/** What a link is told while its computer is away because its remote access was turned off. */
+export const OFF_TEXT =
+  "Nothing was done: remote access is turned off on this computer. Tell your person: in Ghost, under Settings, Remote access, they can turn it on again.";
 
 /** What a link is told while its computer's Ghost account is not signed in. */
 export const SIGNED_OUT_TEXT =
