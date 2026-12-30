@@ -2,23 +2,25 @@
 //! agents, and for the agent terminal. Values are opened on blocking workers, only here, and only
 //! for this device: no remote call and no agent tool reads or writes them.
 
-use super::actor::{ChatMsg, storage_error};
+use super::actor::{BotMsg, ChatMsg, storage_error};
 use super::{SessionError, SessionManager, lock};
 use crate::chatstore::ChatStore;
-use crate::chatstore::project_env::{Command, Reply};
+use crate::chatstore::project_env::{Command, Reply, SecretOf};
 use crate::project_env::{
-    ChatEnv, EnvError, MAX_BYTES, MAX_VARS, OpenVar, ProjectEnv, SealedVar, check_name,
+    ChatEnv, EnvError, MAX_BYTES, MAX_VARS, Masker, OpenVar, ProjectEnv, SealedVar, check_name,
     check_value, env_script,
 };
 use crate::time::now_millis;
 use ghost_process::{LaunchSpec, ResolvedEnv};
 use ghost_protocol::project_env::{ProjectEnvEntry, ProjectEnvInput, ProjectEnvironment};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 const UNAVAILABLE: &str = "Project variables are not available in this build.";
+/// Why text that may hold a secret is not shown to anybody outside.
+const NOT_SAFE: &str = "Ghost cannot show this safely: a secret of this project could not be read, so it could not be hidden either. The project's page in Ghost says which one.";
 /// Where Claude Code reads a script before each command.
 const CLAUDE_ENV_FILE: &str = "CLAUDE_ENV_FILE";
 
@@ -72,6 +74,36 @@ pub(crate) struct Script {
     /// newer count leaves the file to the newer one.
     pub(crate) generation: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) writing: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// What keeps one project's secrets out of text that leaves the computer ([`SessionManager::maskers`]).
+pub(crate) struct Hiding {
+    /// The project's name.
+    pub(crate) name: String,
+    /// `None`: one of the secrets could not be read, so no text of the project's is safe to show.
+    pub(crate) masker: Option<Masker>,
+}
+
+/// Opens every one of `secrets`, which one project's text must not show; `None` when any does not
+/// open. A secret of another project is hidden without its name.
+fn hiding(keys: &ProjectEnv, project_id: &str, secrets: Vec<SecretOf>) -> Option<Masker> {
+    let mut by_owner: BTreeMap<String, Vec<SealedVar>> = BTreeMap::new();
+    for secret in secrets {
+        let theirs = by_owner.entry(secret.project_id).or_default();
+        theirs.push(secret.var);
+    }
+    let mut open = Vec::new();
+    for (owner, sealed) in by_owner {
+        let mut vars = keys.open_vars(&owner, sealed).ok()?;
+        if vars.iter().any(|var| var.value.is_none()) {
+            return None;
+        }
+        if owner != project_id {
+            vars.iter_mut().for_each(|var| var.name.clear());
+        }
+        open.append(&mut vars);
+    }
+    Some(Masker::new(&ChatEnv::new(None, open)))
 }
 
 fn env_error(error: EnvError) -> SessionError {
@@ -480,33 +512,91 @@ impl SessionManager {
         }
     }
 
-    /// A project's variables as they are now, for what reads its files or runs its commands without
-    /// a chat.
-    pub(super) async fn project_command_env(
+    /// What hides the secrets of each of `projects` (of every one, when none are named) in text
+    /// that leaves the computer, by project. One that is not here is left out.
+    pub(crate) async fn maskers(
         &self,
-        project_id: &str,
-    ) -> Result<ChatEnv, SessionError> {
-        let project = Some(project_id.to_owned());
-        let Some(keys) = self.shared().project_env() else {
-            return Ok(ChatEnv::new(project, Vec::new()));
-        };
-        let sealed = match self
+        projects: Option<Vec<String>>,
+    ) -> Result<HashMap<String, Hiding>, SessionError> {
+        let (projects, secrets) = match self
             .deps()
             .store
-            .project_env(Command::List(project_id.to_owned()))
+            .project_env(Command::Secrets { projects })
             .await
             .map_err(|error| storage_error(&error))?
         {
-            Reply::Vars(vars) => vars.unwrap_or_default(),
+            Reply::Secrets { projects, secrets } => (projects, secrets),
             _ => return Err(unexpected()),
         };
-        if sealed.is_empty() {
-            return Ok(ChatEnv::new(project, Vec::new()));
+        let mut all: HashMap<String, Hiding> = projects
+            .into_iter()
+            .map(|(id, name)| {
+                let masker = Some(Masker::default());
+                (id, Hiding { name, masker })
+            })
+            .collect();
+        let mut by_project: BTreeMap<String, Vec<SecretOf>> = BTreeMap::new();
+        for secret in secrets {
+            let theirs = by_project.entry(secret.hidden_in.clone()).or_default();
+            theirs.push(secret);
         }
-        let vars = open(keys, project_id.to_owned(), sealed)
+        let keys = self.shared().project_env();
+        let opened = tokio::task::spawn_blocking(move || {
+            by_project
+                .into_iter()
+                .map(|(id, secrets)| {
+                    let masker = keys.as_ref().and_then(|keys| hiding(keys, &id, secrets));
+                    (id, masker)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|_| SessionError::Internal("reading the secrets stopped".into()))?;
+        for (id, masker) in opened {
+            if let Some(hiding) = all.get_mut(&id) {
+                hiding.masker = masker;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Hides a project's secrets in text of its files and commands that leaves the computer: every
+    /// one of them, or an error that says why such text cannot be shown. A secret that could not
+    /// be read could not be hidden, so there is never a masker that knows less than there is.
+    pub async fn project_masker(&self, project_id: &str) -> Result<Masker, SessionError> {
+        let mut found = self.maskers(Some(vec![project_id.to_owned()])).await?;
+        let hiding = found
+            .remove(project_id)
+            .ok_or_else(|| SessionError::Organization("This project is no longer here.".into()))?;
+        hiding
+            .masker
+            .ok_or_else(|| SessionError::AgentUnavailable(NOT_SAFE.into()))
+    }
+
+    /// The same for a chat: its project's secrets, and those its agent was given before they were
+    /// replaced or removed.
+    pub async fn chat_masker(&self, chat_id: &str) -> Result<Masker, SessionError> {
+        let project_id = match self
+            .deps()
+            .store
+            .project_env(Command::ForChat(chat_id.to_owned()))
             .await
-            .map_err(env_error)?;
-        Ok(ChatEnv::new(project, vars))
+            .map_err(|error| storage_error(&error))?
+        {
+            Reply::ForChat { project_id, .. } => {
+                project_id.ok_or_else(|| SessionError::ChatNotFound(chat_id.to_owned()))?
+            }
+            _ => return Err(unexpected()),
+        };
+        let now = self.project_masker(&project_id).await?;
+        // A chat that was not opened in this run has no agent that was given anything.
+        if self.existing_actor(chat_id).is_none() {
+            return Ok(now);
+        }
+        let given = self
+            .ask(chat_id, |reply| ChatMsg::Bots(BotMsg::Masker { reply }))
+            .await?;
+        Ok(now.keeping(&given))
     }
 
     /// A chat's variables for one command of the agent terminal: read at each command, so it

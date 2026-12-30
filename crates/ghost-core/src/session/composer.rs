@@ -629,9 +629,9 @@ impl SessionManager {
     }
 }
 
-/// Files that hold keys and sign-ins: they are not attached, not shown, and no search reads them
-/// out.
-pub(crate) fn restricted(path: &Path) -> bool {
+/// Files that hold keys and sign-ins: they are not attached and not shown. For who is not at this
+/// computer there are more of them ([`super::kept_from_bots`]).
+pub(super) fn restricted(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         matches!(
@@ -1020,7 +1020,8 @@ fn photo_name(name: &str, extension: &str) -> String {
     )
 }
 
-fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
+/// Where `relative` really is, when that is inside `folder` and no private place.
+pub(super) fn checked_mention(folder: &Path, relative: &str) -> Result<PathBuf, SessionError> {
     let path = Path::new(relative);
     if relative.is_empty()
         || relative.len() > 4096
@@ -1117,6 +1118,12 @@ fn preview_file(
     })
 }
 
+/// What looking through a folder leaves out by its name: hidden files, installed packages and what
+/// was built.
+pub(super) fn passed_over(name: &str) -> bool {
+    name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "vendor")
+}
+
 fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> {
     let root = folder
         .canonicalize()
@@ -1136,9 +1143,7 @@ fn search(folder: &Path, query: &str) -> Result<Vec<FileMention>, SessionError> 
                 break;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || matches!(name.as_str(), "node_modules" | "target" | "dist" | "vendor")
-            {
+            if passed_over(&name) {
                 continue;
             }
             let Ok(kind) = entry.file_type() else {

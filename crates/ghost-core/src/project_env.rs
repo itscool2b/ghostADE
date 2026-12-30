@@ -38,6 +38,11 @@ const MAX_NAME_BYTES: usize = 128;
 /// A secret shorter than this is kept and given to agents, but hiding it in what a chat shows would
 /// hide ordinary words too, so it is not hidden there. The page says so when one is saved.
 pub const SHORT_SECRET_CHARS: usize = 6;
+/// A line of a secret of several lines (a key, a certificate, a file of settings) is hidden like a
+/// secret of its own from this length on, wherever it stands.
+const LINE_CHARS: usize = 16;
+/// A shorter one, from this length on, is hidden where a line is nothing but it.
+const SHORT_LINE_CHARS: usize = 8;
 
 const KEY_FILE: &str = "project-env.json";
 const KEY_VERSION: u32 = 1;
@@ -516,9 +521,21 @@ impl ChatEnv {
                     .then(|| (var.name.clone(), value.clone()))
             })
             .collect();
-        secrets.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+        secrets.sort_by(longest_first);
         secrets
     }
+}
+
+/// The order secrets are looked for in: the longest first, and of two that say the same the one
+/// that has a name.
+fn longest_first(
+    a: &(String, Zeroizing<String>),
+    b: &(String, Zeroizing<String>),
+) -> std::cmp::Ordering {
+    let named = |secret: &(String, Zeroizing<String>)| (secret.0.is_empty(), secret.0.clone());
+    b.1.len()
+        .cmp(&a.1.len())
+        .then_with(|| named(a).cmp(&named(b)))
 }
 
 /// What a chat's agent is told about its project's variables at its next message: their names,
@@ -631,20 +648,30 @@ fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
-/// Hides a project's secret values in what a chat shows and keeps: each becomes `[secret NAME]`.
+/// Hides a project's secret values in what a chat shows and keeps: each becomes `[secret NAME]`, or
+/// `[secret]` where its name is not to be told. Of one with several lines, a part is as much a secret
+/// as all of it, and output comes in lines, cut anywhere: so its lines are hidden one by one too.
+///
+/// Give it whole text, and shorten what it answers: a secret that was cut first is not known any
+/// more.
 #[derive(Clone, Default)]
 pub struct Masker {
+    /// The secrets, each with its name.
+    secrets: Arc<Vec<(String, Zeroizing<String>)>>,
+    /// Finds [`Masker::values`].
     finder: Option<Arc<aho_corasick::AhoCorasick>>,
-    names: Arc<Vec<String>>,
-    /// The values themselves: text that streams in pieces looks for their beginnings
-    /// ([`Masker::split_stream`]).
-    values: Arc<Vec<Zeroizing<String>>>,
+    /// What is looked for: each secret, and the longer lines of those with several, beside the
+    /// place of its secret in `secrets`. Text that streams in pieces looks for their beginnings
+    /// too ([`Masker::split_stream`]).
+    values: Arc<Vec<(usize, Zeroizing<String>)>>,
+    /// The lines that are only hidden where a line is nothing but one of them, sorted.
+    lines: Arc<Vec<(Zeroizing<String>, usize)>>,
 }
 
 impl std::fmt::Debug for Masker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Masker")
-            .field("secrets", &self.names.len())
+            .field("secrets", &self.secrets.len())
             .finish()
     }
 }
@@ -658,13 +685,8 @@ impl Masker {
     /// process started with them, a command still running has them, they are in what it read),
     /// so a secret replaced, removed or left behind in another project stays hidden in the chat.
     pub fn keeping(&self, earlier: &Masker) -> Self {
-        let mut secrets: Vec<(String, Zeroizing<String>)> = self
-            .names
-            .iter()
-            .cloned()
-            .zip(self.values.iter().cloned())
-            .collect();
-        for (name, value) in earlier.names.iter().zip(earlier.values.iter()) {
+        let mut secrets = (*self.secrets).clone();
+        for (name, value) in earlier.secrets.iter() {
             if !secrets
                 .iter()
                 .any(|(_, kept)| kept.as_str() == value.as_str())
@@ -672,10 +694,10 @@ impl Masker {
                 secrets.push((name.clone(), value.clone()));
             }
         }
-        if secrets.len() == self.values.len() {
+        if secrets.len() == self.secrets.len() {
             return self.clone();
         }
-        secrets.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+        secrets.sort_by(longest_first);
         Self::of(secrets)
     }
 
@@ -683,15 +705,50 @@ impl Masker {
         if secrets.is_empty() {
             return Self::default();
         }
+        let mut values: Vec<(usize, Zeroizing<String>)> = Vec::new();
+        let mut lines: Vec<(Zeroizing<String>, usize)> = Vec::new();
+        for (index, (_, value)) in secrets.iter().enumerate() {
+            values.push((index, value.clone()));
+            if value.contains('\n') {
+                // The same secret, its lines ended the other way.
+                let plain = Zeroizing::new(value.replace("\r\n", "\n"));
+                values.push((index, Zeroizing::new(plain.replace('\n', "\r\n"))));
+                values.push((index, plain));
+            }
+            // Many keep a key on one line, its line ends written as `\n`: a file has them as lines.
+            let written = Zeroizing::new(value.replace("\\n", "\n"));
+            if !written.contains('\n') {
+                continue;
+            }
+            for line in written.lines().map(str::trim) {
+                let long = line.chars().count();
+                // What a key's first and last line say is no secret, and stands in code too.
+                if long >= LINE_CHARS && !line.starts_with("-----") {
+                    values.push((index, Zeroizing::new(line.to_owned())));
+                } else if long >= SHORT_LINE_CHARS {
+                    lines.push((Zeroizing::new(line.to_owned()), index));
+                }
+            }
+        }
+        // The first of two that say the same names it.
+        let mut known = std::collections::HashSet::new();
+        let first: Vec<bool> = values
+            .iter()
+            .map(|(_, value)| known.insert(value.as_str()))
+            .collect();
+        let mut first = first.into_iter();
+        values.retain(|_| first.next() == Some(true));
+        lines.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then(a.1.cmp(&b.1)));
+        lines.dedup_by(|b, a| a.0.as_str() == b.0.as_str());
         let finder = aho_corasick::AhoCorasick::builder()
             .match_kind(aho_corasick::MatchKind::LeftmostLongest)
-            .build(secrets.iter().map(|(_, value)| value.as_bytes()))
+            .build(values.iter().map(|(_, value)| value.as_bytes()))
             .ok();
-        let (names, values): (Vec<String>, Vec<Zeroizing<String>>) = secrets.into_iter().unzip();
         Self {
+            secrets: Arc::new(secrets),
             finder: finder.map(Arc::new),
-            names: Arc::new(names),
             values: Arc::new(values),
+            lines: Arc::new(lines),
         }
     }
 
@@ -701,23 +758,67 @@ impl Masker {
 
     /// `text` with every secret value replaced, or `None` when it holds none.
     pub fn mask(&self, text: &str) -> Option<String> {
-        let finder = self.finder.as_ref()?;
-        if !finder.is_match(text) {
-            return None;
+        self.replaced(text, |name, _| hidden(name))
+    }
+
+    /// `text` for looking for words in it: every secret cut out, its name in its place between two
+    /// NULs, and as many ends of lines as it had, so a line keeps its number. Of what this answers,
+    /// split at the NULs, every second piece is such a name and nothing `text` says. `text` itself
+    /// holds no NUL.
+    pub(crate) fn cut_out(&self, text: &str) -> Option<String> {
+        self.replaced(text, |name, value| {
+            let lines = value.bytes().filter(|byte| *byte == b'\n').count();
+            format!("\0{name}\0{}", "\n".repeat(lines))
+        })
+    }
+
+    /// `text` with `with` of a secret's name and of what stood there in place of every secret, or
+    /// `None` when it holds none.
+    fn replaced(&self, text: &str, with: impl Fn(&str, &str) -> String) -> Option<String> {
+        let name = |index: usize| {
+            let secret = self.secrets.get(index);
+            secret.map_or("value", |(name, _)| name.as_str())
+        };
+        let mut masked = None;
+        if let Some(finder) = &self.finder
+            && finder.is_match(text)
+        {
+            let mut out = String::with_capacity(text.len());
+            let mut last = 0;
+            for found in finder.find_iter(text) {
+                out.push_str(&text[last..found.start()]);
+                let value = self.values.get(found.pattern().as_usize());
+                let index = value.map_or(usize::MAX, |(index, _)| *index);
+                out.push_str(&with(name(index), &text[found.start()..found.end()]));
+                last = found.end();
+            }
+            out.push_str(&text[last..]);
+            masked = Some(out);
         }
-        let mut masked = String::with_capacity(text.len());
-        let mut last = 0;
-        for found in finder.find_iter(text) {
-            masked.push_str(&text[last..found.start()]);
-            let name = self
-                .names
-                .get(found.pattern().as_usize())
-                .map_or("value", String::as_str);
-            masked.push_str(&format!("[secret {name}]"));
-            last = found.end();
+        if self.lines.is_empty() {
+            return masked;
         }
-        masked.push_str(&text[last..]);
-        Some(masked)
+        let text = masked.as_deref().unwrap_or(text);
+        let mut out = String::with_capacity(text.len());
+        let (mut last, mut next) = (0, 0);
+        for whole in text.split('\n') {
+            let begins = next + (whole.len() - whole.trim_start().len());
+            next += whole.len() + 1;
+            let line = whole.trim();
+            let known = self
+                .lines
+                .binary_search_by(|(known, _)| known.as_str().cmp(line));
+            if let Ok(known) = known {
+                out.push_str(&text[last..begins]);
+                out.push_str(&with(name(self.lines[known].1), line));
+                last = begins + line.len();
+            }
+        }
+        if last == 0 {
+            return masked;
+        }
+        out.push_str(&text[last..]);
+        Some(out)
     }
 
     /// Text an agent streams in pieces (its messages and thoughts), where a secret can arrive
@@ -741,9 +842,9 @@ impl Masker {
 
     /// Whether `text` begins a secret longer than itself.
     fn begins_longer(&self, text: &str) -> bool {
-        self.values
-            .iter()
-            .any(|value| value.len() > text.len() && value.as_bytes().starts_with(text.as_bytes()))
+        self.values.iter().any(|(_, value)| {
+            value.len() > text.len() && value.as_bytes().starts_with(text.as_bytes())
+        })
     }
 
     /// Where the longest end of `text` that begins a secret, without being all of one, starts:
@@ -751,7 +852,7 @@ impl Masker {
     fn held_from(&self, text: &str) -> usize {
         let bytes = text.as_bytes();
         let mut held = 0;
-        for value in self.values.iter() {
+        for (_, value) in self.values.iter() {
             let value = value.as_bytes();
             // Longest first, and only ends longer than one already found.
             for len in (held + 1..value.len().min(bytes.len() + 1)).rev() {
@@ -794,6 +895,15 @@ impl Masker {
             }
             _ => false,
         }
+    }
+}
+
+/// What stands in place of a secret.
+pub(crate) fn hidden(name: &str) -> String {
+    if name.is_empty() {
+        "[secret]".into()
+    } else {
+        format!("[secret {name}]")
     }
 }
 
@@ -1157,6 +1267,74 @@ mod tests {
             shown.push_str(&held);
             assert_eq!(shown, expected, "{pieces:?}");
         }
+    }
+
+    /// A key as a file has it, built at run time so no scanner takes it for a real one: its first
+    /// and last line, two long lines, one short one and one too short to be hidden.
+    fn key_of_several_lines() -> [String; 6] {
+        let edge = |word: &str| format!("-----{word} {} KEY-----", "PRIVATE");
+        [
+            edge("BEGIN"),
+            "MIIquiet0harbor1lantern2".repeat(2),
+            "NOTreal3willow4ember5".repeat(2),
+            "shortEnd9".into(),
+            "Qw==".into(),
+            edge("END"),
+        ]
+    }
+
+    #[test]
+    fn a_line_of_a_secret_of_several_lines_is_hidden_by_itself() {
+        let [first, long, other, short, tiny, last] = key_of_several_lines();
+        let key = [&first, &long, &other, &short, &tiny, &last]
+            .map(String::as_str)
+            .join("\n");
+        let hidden = "[secret KEY]";
+        for value in [key.clone(), key.replace('\n', "\r\n"), key.replace('\n', "\\n")] {
+            let masker = Masker::new(&chat_env(&[("KEY", true, &value)]));
+            let mask = |text: &str| masker.mask(text).unwrap_or_else(|| text.to_owned());
+            // Whole, however its lines end.
+            assert_eq!(mask(&value), hidden);
+            // A piece of it, as output that was cut has it.
+            assert_eq!(
+                mask(&format!("before\n  {long}  \r\n{short}\nafter")),
+                format!("before\n  {hidden}  \r\n{hidden}\nafter")
+            );
+            // A long line wherever it stands: in quotes, joined to others.
+            assert_eq!(
+                mask(&format!("const K = \"{long}\" + \"{other}\";")),
+                format!("const K = \"{hidden}\" + \"{hidden}\";")
+            );
+            // What is only as long as a word is left alone inside a line, and so is what every key
+            // begins with.
+            for plain in [format!("the {short} word"), format!("if text == '{first}'")] {
+                assert_eq!(masker.mask(&plain), None, "{plain}");
+            }
+            assert_eq!(mask(&first), hidden, "alone, it is one of its lines");
+            assert_eq!(masker.mask(&tiny), None);
+            // A chat keeps hiding all of it once the secret is gone.
+            let after = Masker::default().keeping(&masker);
+            assert_eq!(after.mask(&short).as_deref(), Some(hidden));
+            assert_eq!(after.mask(&long).as_deref(), Some(hidden));
+        }
+    }
+
+    #[test]
+    fn what_is_cut_out_keeps_the_lines_and_is_no_text() {
+        let [first, long, other, short, tiny, last] = key_of_several_lines();
+        let key = [first, long.clone(), other, short.clone(), tiny, last].join("\n");
+        let masker = Masker::new(&chat_env(&[("KEY", true, &key), ("PIN", true, "1234567")]));
+        let text = format!("a KEY\n{key}\nb 1234567 c\n{long}\n {short}\nd");
+        let cut = masker.cut_out(&text).expect("secrets");
+        assert_eq!(cut.lines().count(), text.lines().count());
+        assert_eq!(cut.lines().last(), Some("d"));
+        let words: Vec<&str> = cut
+            .split('\0')
+            .step_by(2)
+            .flat_map(str::split_whitespace)
+            .collect();
+        assert_eq!(words, ["a", "KEY", "b", "c", "d"], "a secret's name is not text");
+        assert_eq!(masker.cut_out("nothing here"), None);
     }
 
     #[test]

@@ -64,6 +64,7 @@ pub(crate) mod workspace_removal;
 pub(crate) mod worktree_setup;
 mod writer;
 
+use std::collections::HashMap;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
@@ -371,6 +372,21 @@ impl ChatStore {
             .await?;
         overview.lines_complete = complete;
         Ok(overview)
+    }
+    /// Searches the chats of `maskers`' projects for who asks from outside
+    /// ([`search::execute_outside`]).
+    pub(crate) async fn search_outside(
+        &self,
+        query: String,
+        maskers: HashMap<String, crate::project_env::Masker>,
+        most: usize,
+        longest: Duration,
+    ) -> Result<search::FoundOutside, StoreError> {
+        self.beside("Couldn't search the chats", move |conn| {
+            let until = std::time::Instant::now() + longest;
+            search::execute_outside(conn, &query, &maskers, most, until)
+        })
+        .await
     }
     pub(crate) async fn search(
         &self,

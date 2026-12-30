@@ -31,102 +31,7 @@ import {
   slotsOf,
   verifyEntitlement,
 } from "./plan";
-import TOOLS from "./tools.json";
-import FIRST_TOOLS from "./tools-first.json";
-
-/**
- * A tool as its file describes it. `full` is this relay's own mark, on a tool or on one of its
- * arguments: only a full-control link is shown it. `since` is the first set of tools the tool
- * is in (2 when it says nothing): a copy of the app that answers an earlier set is not shown it.
- * Neither is part of what MCP lists.
- */
-interface Tool {
-  readonly name: string;
-  readonly full?: boolean;
-  readonly since?: number;
-  readonly inputSchema: {
-    readonly properties?: Record<string, { readonly full?: boolean; readonly since?: number }>;
-    readonly [key: string]: unknown;
-  };
-  readonly [key: string]: unknown;
-}
-interface Listed {
-  readonly name: string;
-  readonly [key: string]: unknown;
-}
-
-/** The tools as MCP lists them to a link of one level, without this relay's marks. */
-function listed(tools: readonly Tool[], wide: boolean, version = 2): Listed[] {
-  return tools
-    .filter((tool) => (wide || !tool.full) && (tool.since ?? 2) <= version)
-    .map(({ full: _full, since: _since, inputSchema, ...tool }) => ({
-      ...tool,
-      inputSchema: {
-        ...inputSchema,
-        properties: Object.fromEntries(
-          Object.entries(inputSchema.properties ?? {})
-            .filter(([, argument]) => (wide || !argument.full) && (argument.since ?? 2) <= version)
-            .map(([name, { full: _mark, since: _since, ...argument }]) => [name, argument]),
-        ),
-      },
-    }));
-}
-
-/**
- * The sets of tools. A copy of the app answers the set it was built with and says which in its
- * bot links (`v`): the first one (a copy older than the number), or 2 and up, which list the
- * current tools a copy that old answers (a tool's `since`). A bot is shown the set its computer
- * answers, so the relay and the app can be updated apart. A copy newer than this relay is shown
- * the newest set the relay knows.
- */
-const FIRST = {
-  chat: listed(FIRST_TOOLS as unknown as readonly Tool[], false),
-  full: listed(FIRST_TOOLS as unknown as readonly Tool[], true),
-  instructions:
-    "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer. These tools reach the chats on that computer while Ghost is open there with remote access on. Start with list_chats. After send_message or start_chat, call wait_for_chat until the agent finishes or asks for something, and answer waiting requests with respond_to_request. Agents there can edit files and run commands, so send only what the person asked for.",
-};
-/** What each set's bot is told first, by the set's number. */
-const INSTRUCTIONS: Record<number, string> = {
-  2: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; these tools reach its chats while Ghost is open there. Hand the agent a whole task in one send and let it work: it plans, edits and tests by itself. send and wait already return the turn's result, so do not read a chat you just heard from, and do not ask more often than wait does. Agents edit files and run commands, so send only what the person asked for.",
-  3: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; these tools reach its chats while Ghost is open there. Hand the agent a whole task in one send and let it work: it plans, edits and tests by itself. send and wait already return the turn's result, with the commands that ran and what still fails, so do not read a chat you just heard from, and do not ask more often than wait does. When you come back, inbox says what needs you in one call. Agents edit files and run commands, so send only what the person asked for.",
-  4: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Agents edit files and run commands, so hand over only what the person asked for.",
-  5: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Where look is listed, it shows a chat's page or emulator as a picture, when seeing the work matters. Agents edit files and run commands, so hand over only what the person asked for.",
-  6: "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer, on the person's own subscriptions; these tools reach its chats while Ghost is open there. For new work, call task once: Ghost starts an agent on its own branch, has it plan, build, check and commit, and has a second agent review it, then tells you when it is all done if this link has a call back. Then end your turn; do not wait or poll. Work that can wait goes to task with when tonight. send continues a chat, and like wait returns the turn's result with the commands that ran and what still fails. When you come back, inbox says what needs you in one call. Where look is listed, it shows a chat's page or emulator as a picture, when seeing the work matters. Agents edit files and run commands, so hand over only what the person asked for.",
-};
-/** The newest set this relay knows. */
-const NEWEST_TOOLS = 6;
-interface ToolSet {
-  readonly chat: Listed[];
-  readonly full: Listed[];
-  readonly instructions: string;
-}
-const SETS = new Map<number, ToolSet>();
-/** The set a link of version `v` is shown. */
-function setFor(v: number): ToolSet {
-  if (v < 2) return FIRST;
-  const version = Math.min(Math.floor(v), NEWEST_TOOLS);
-  const kept = SETS.get(version);
-  if (kept) return kept;
-  const made: ToolSet = {
-    chat: listed(TOOLS as unknown as readonly Tool[], false, version),
-    full: listed(TOOLS as unknown as readonly Tool[], true, version),
-    instructions: INSTRUCTIONS[version] ?? INSTRUCTIONS[NEWEST_TOOLS] ?? "",
-  };
-  SETS.set(version, made);
-  return made;
-}
-
-/**
- * The tools a read-only link is shown: those that only read (`readOnlyHint`). The computer
- * refuses anything else from such a link whatever is listed; this keeps the list honest.
- */
-function readOnly(tools: readonly Listed[]): Listed[] {
-  return tools.filter(
-    (tool) => (tool.annotations as { readOnlyHint?: unknown } | undefined)?.readOnlyHint === true,
-  );
-}
-const READ_INSTRUCTIONS =
-  "Ghost runs coding agents (Claude Code, Codex and others) on a person's computer; this link reads its chats while Ghost is open there, and cannot send, answer or change anything. inbox says what needs the person in one call; read and wait return what a chat did.";
+import { counted, type Listed, NEWEST_TOOLS, shown } from "./tools";
 
 /** The numbers links from before `versions` were kept are known by. */
 const CURRENT_TOOLS = 2;
@@ -355,12 +260,12 @@ export default {
       return json(200, {
         ok: true,
         protocol: 1,
-        tools: setFor(NEWEST_TOOLS).chat.length,
-        full_tools: setFor(NEWEST_TOOLS).full.length,
-        second_tools: setFor(2).chat.length,
-        second_full_tools: setFor(2).full.length,
-        first_tools: FIRST.chat.length,
-        first_full_tools: FIRST.full.length,
+        tools: counted(NEWEST_TOOLS).chats,
+        full_tools: counted(NEWEST_TOOLS).all,
+        second_tools: counted(2).chats,
+        second_full_tools: counted(2).all,
+        first_tools: counted(1).chats,
+        first_full_tools: counted(1).all,
         push: pushes(env),
         // Whether connections are counted against an account's plan, and whether a computer
         // needs an account to connect at all (src/plan.ts).
@@ -1052,8 +957,8 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * The desktop's current bot links, as `[{ id, hash, full, v }]`: what a bot's URL is checked
-   * against, whether it is shown the full-control tools, and which set of tools its computer
+   * The desktop's current bot links, as `[{ id, hash, full, read, ship, v }]`: what a bot's URL is
+   * checked against, which tools it is shown (`shown`), and which set of them its computer
    * answers. The desktop checks each call's level itself; the marks here only keep the list a
    * bot is shown honest.
    */
@@ -1063,6 +968,7 @@ export class Room extends DurableObject<Env> {
     const current: string[] = [];
     const latest: string[] = [];
     const read: string[] = [];
+    const ship: string[] = [];
     const hooks: string[] = [];
     const versions: Record<string, number> = {};
     if (Array.isArray(body))
@@ -1072,6 +978,7 @@ export class Room extends DurableObject<Env> {
           hash,
           full: wide,
           read: reading,
+          ship: ships,
           v,
           hook,
         } = (entry ?? {}) as {
@@ -1079,6 +986,7 @@ export class Room extends DurableObject<Env> {
           hash?: unknown;
           full?: unknown;
           read?: unknown;
+          ship?: unknown;
           v?: unknown;
           hook?: unknown;
         };
@@ -1093,14 +1001,17 @@ export class Room extends DurableObject<Env> {
           if (hook === true) hooks.push(id);
           // A read-only link is never shown more, whatever else it says.
           else if (reading === true) read.push(id);
-          else if (wide === true) full.push(id);
+          else {
+            if (wide === true) full.push(id);
+            if (ships === true) ship.push(id);
+          }
           // A copy newer than this relay answers at least the latest set this relay knows.
           if (typeof v === "number" && v >= CURRENT_TOOLS) current.push(id);
           if (typeof v === "number" && v >= LATEST_TOOLS) latest.push(id);
           versions[id] = typeof v === "number" && Number.isFinite(v) ? v : 1;
         }
       }
-    await this.ctx.storage.put({ bots, full, current, latest, read, hooks, versions });
+    await this.ctx.storage.put({ bots, full, current, latest, read, ship, hooks, versions });
   }
 
   override async webSocketClose(socket: WebSocket, code: number, reason: string) {
@@ -1168,6 +1079,7 @@ export class Room extends DurableObject<Env> {
       return json(400, rpcError(null, -32600, "Invalid request"), CORS);
     const wide = ((await this.ctx.storage.get<string[]>("full")) ?? []).includes(id);
     const reading = ((await this.ctx.storage.get<string[]>("read")) ?? []).includes(id);
+    const ships = ((await this.ctx.storage.get<string[]>("ship")) ?? []).includes(id);
     // A link's set by its number; one kept before numbers were stored, by the lists then kept.
     const version =
       (await this.ctx.storage.get<Record<string, number>>("versions"))?.[id] ??
@@ -1176,7 +1088,7 @@ export class Room extends DurableObject<Env> {
         : ((await this.ctx.storage.get<string[]>("current")) ?? []).includes(id)
           ? 2
           : 1);
-    const set = setFor(version);
+    const { tools, instructions } = shown({ version, full: wide, read: reading, ship: ships });
     // A link over its account's plan still says what it is, and is told why nothing is done.
     const serves = await this.#serves(`b:${id}`);
     const replies: unknown[] = [];
@@ -1185,8 +1097,8 @@ export class Room extends DurableObject<Env> {
         message,
         id,
         token,
-        reading ? readOnly(set.chat) : wide ? set.full : set.chat,
-        reading ? READ_INSTRUCTIONS : set.instructions,
+        tools,
+        instructions,
         serves.ok ? null : serves.text,
       );
       if (reply !== null) replies.push(reply);
