@@ -200,6 +200,14 @@ const OTHER_MODES = [
 
 const REMOTE = "preview=settings&page=remote&remote=on";
 
+const rules = (kind) => `preview=instructions&rules=${kind}`;
+/** "Rules from your chats" at the top of the page's window. */
+const toRules = async (page) => {
+  const section = page.locator('[data-setting="Rules from your chats"]');
+  await section.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  return section;
+};
+
 export const SURFACES = [
   ...CHAT_MODES.map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
   {
@@ -756,6 +764,45 @@ export const SURFACES = [
   ...["per-agent", "conflict", "drift", "large", "review", "recovery"].map((kind) => ({
     name: `instructions-${kind}`,
     query: `preview=instructions-${kind}`,
+  })),
+  // "Rules from your chats" on that page: as each look leaves it, then what a press brings.
+  ...["new", "reading", "asked", "none", "few", "nothing-new", "failed"].map((kind) => ({
+    name: `rules-${kind}`,
+    query: rules(kind),
+    steps: toRules,
+  })),
+  // Where the page of the agents is, which has the way out.
+  {
+    name: "rules-no-agent",
+    query: "preview=settings&page=instructions&rules=no-agent",
+    steps: toRules,
+  },
+  ...["eight", "opposed", "long"].map((kind) => ({
+    name: `rules-${kind}`,
+    query: rules(kind),
+    steps: toRules,
+    tall: true,
+  })),
+  ...Object.entries({
+    why: async (section) => {
+      for (const fold of await section.locator("summary").all()) await fold.click();
+    },
+    change: (section) => section.getByRole("button", { name: /^Change “Run the tests/ }).click(),
+    refused: (section) => section.getByRole("button", { name: /^No to “Answer in short/ }).click(),
+    review: (section) => section.getByRole("button", { name: "Add 3 rules" }).click(),
+    forget: (section) => section.getByRole("button", { name: "Forget these" }).click(),
+    added: async (section, page) => {
+      await section.getByRole("button", { name: "Add 3 rules" }).click();
+      for (const place of ["Everywhere", "auracode", "Website"]) {
+        const dialog = page.getByRole("dialog").filter({ hasText: `${place}, ` });
+        await dialog.getByRole("button", { name: "Apply" }).click();
+      }
+      await section.getByText("Added 3 rules.").waitFor();
+    },
+  }).map(([kind, press]) => ({
+    name: `rules-${kind}`,
+    query: rules("three"),
+    steps: async (page) => press(await toRules(page), page),
   })),
   ...["busy", "unsaved"].map((kind) => ({
     name: `profiles-${kind}`,

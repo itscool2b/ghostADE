@@ -210,6 +210,52 @@ async fn an_asker_is_started_with_the_lock_and_no_way_around_it() {
     }
 }
 
+/// Without tools: asked for none, it must name none. The three an asker may otherwise have stop it
+/// like any other, before anything it says is taken in.
+pub(crate) async fn a_tool_is_a_no() {
+    let bare = || {
+        let mut settings = asker(false);
+        settings.native_start.no_tools = true;
+        settings
+    };
+    for tools in [
+        json!([]),
+        json!(["Read"]),
+        json!(["Glob", "Grep", "Read"]),
+        json!(["Bash"]),
+        Value::Null,
+    ] {
+        let mut h = Harness::start_with(bare()).await;
+        let args = &h.end.spec.launch.args;
+        assert!(args.iter().any(|arg| arg == "--tools="), "{args:?}");
+        assert!(args.iter().any(|arg| arg == "--restricted"));
+        ready(&mut h).await;
+        h.prompt();
+        assert_eq!(h.wire().await["type"], "user");
+        let mut init = lock_held();
+        init["tools"] = tools.clone();
+        h.send(init).await;
+        for answer in answers() {
+            h.send(answer).await;
+        }
+        if tools != json!([]) {
+            stopped(h, &tools.to_string()).await;
+            continue;
+        }
+        let mut said = false;
+        loop {
+            let event = h.event().await;
+            said |= format!("{event:?}").contains(SECRET);
+            if let DriverEvent::TurnEnded { stop_reason, .. } = event {
+                assert_eq!(stop_reason, StopReason::EndTurn);
+                break;
+            }
+        }
+        assert!(said, "its answer is taken in");
+        h.stop().await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_chat_is_started_as_before() {
     let mut h = Harness::start().await;

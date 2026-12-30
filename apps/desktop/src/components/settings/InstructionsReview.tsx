@@ -39,6 +39,7 @@ export function ReviewDialog({
   snapshot,
   change,
   choose,
+  about,
   onClose,
   onApplied,
 }: {
@@ -51,6 +52,8 @@ export function ReviewDialog({
     readonly sentence: string;
     readonly choices: readonly ReviewChoice[];
   } | null;
+  /** Whose files these are, where the page behind it is open on others too. */
+  readonly about?: string;
   readonly onClose: () => void;
   readonly onApplied: (message: string, savedKey?: string) => void;
 }) {
@@ -184,7 +187,10 @@ export function ReviewDialog({
         ) : null}
         {review ? (
           <>
-            <p className="instructions-lead">{review.summary}</p>
+            <p className="instructions-lead">
+              {about ? <strong>{about} </strong> : null}
+              {review.summary}
+            </p>
             {review.files.length > 0 ? (
               <ul className="instructions-review-files">
                 {review.files.map((file, index) => (

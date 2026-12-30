@@ -1,1 +1,1 @@
--- Saved prompts and schedules.
+-- Saved prompts.

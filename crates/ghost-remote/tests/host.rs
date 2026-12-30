@@ -2464,6 +2464,8 @@ async fn a_task_is_built_then_reviewed_and_its_bot_told_once() {
     let heard = told();
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(heard[0].chat_id, "c3");
+    // What stands in both is the bot's, not the person's.
+    assert_eq!(rig.service.bots_chats(), ["c2", "c3"]);
     assert!(
         heard[0].text.starts_with("Ghost: task chat c2 (titled \"Fix the login form\", in project \"app\", agent \"Claude Code\") is done and was reviewed by \"Claude Code\" in chat c3."),
         "{}",
@@ -6337,6 +6339,7 @@ async fn a_task_from_the_phone_is_built_then_reviewed() {
         rig.told.lock().expect("told").is_empty(),
         "no bot hears of the person's task"
     );
+    assert!(rig.service.bots_chats().is_empty(), "it is the person's");
 
     // An access the chat cannot take: the chat is made and nothing is sent to it.
     rig.app.refuse_access.store(true, Ordering::Relaxed);

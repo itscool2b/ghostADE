@@ -1,4 +1,4 @@
--- Several agents on one task, and several repositories in one chat.
+-- Several agents on one task.
 CREATE TABLE chat_groups (
   chat_id    TEXT PRIMARY KEY REFERENCES chats(id),
   group_id   TEXT NOT NULL,

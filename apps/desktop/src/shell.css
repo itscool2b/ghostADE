@@ -315,11 +315,12 @@
  * Native checkboxes and radios, drawn square; checked, they are ink with the check or the dot in the
  * colour of words on it, which stands up as it is chosen and folds away again.
  * Switches (`.g-switch`, role="switch") keep Graphite's own drawing.
- * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) wherever it stands,
- * so a page of Settings never shows the system's blue radio. A segment's radio (.g-segment) lies
- * unseen over its segment, which draws the choice, so it is left alone.
+ * They are drawn in the chat, in every dialog, and in a choice card (.g-choice) or beside a sentence
+ * (.settings-check) wherever these stand, so a page of Settings never shows the system's blue ones.
+ * A segment's radio (.g-segment) lies unseen over its segment, which draws the choice, so it is
+ * left alone.
  */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ) {
@@ -340,17 +341,18 @@
 }
 
 /* With no weight of its own, so a label can stand its mark on the middle of its first line. */
-:where(.chat-app, .g-dialog, .g-choice) :where(input[type="checkbox"], input[type="radio"]) {
+:where(.chat-app, .g-dialog, .g-choice, .settings-check)
+  :where(input[type="checkbox"], input[type="radio"]) {
   margin: 0;
 }
 
 /* Radios repeat the shared selector's weight (the :not() included) so their own rules win. */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *)) {
   border-radius: var(--g-radius-pill);
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked {
@@ -359,7 +361,7 @@
 }
 
 /* The check is a mask in the colour of words on ink; a radio's is a dot. */
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   )::before {
@@ -373,7 +375,7 @@
   transition: scale var(--g-dur-base) var(--g-ease-spring);
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   input[type="radio"]:not([role="switch"]):not(:where(.g-segment > *))::before {
   width: 6px;
   height: 6px;
@@ -382,14 +384,14 @@
   mask: none;
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):checked::before {
   scale: 1;
 }
 
-:is(.chat-app, .g-dialog, .g-choice)
+:is(.chat-app, .g-dialog, .g-choice, .settings-check)
   :is(input[type="checkbox"]:not([role="switch"]), input[type="radio"]):not(
     :where(.g-segment > *)
   ):disabled {

@@ -26,13 +26,30 @@ pub fn can_ask(kind: DriverKind) -> bool {
     }
 }
 
+/// Whether it can be held to answering as well: an asker without any tool, not even one that
+/// reads (docs/instructions.md, "Rules from your chats"). The same table proves each.
+pub fn can_only_answer(kind: DriverKind) -> bool {
+    match kind {
+        DriverKind::Claude | DriverKind::Codex | DriverKind::Mock => true,
+        DriverKind::Acp | DriverKind::Headless | DriverKind::Pi => false,
+    }
+}
+
 /// The first thing every driver does with a start. One that is no asker's passes. An asker's is
 /// looked through, and refused on a connection without a lock.
 pub(crate) fn admit(kind: DriverKind, setup: &SessionSetup) -> Result<(), DriverExit> {
-    if !setup.native_start.read_only {
-        return Ok(());
+    let start = &setup.native_start;
+    if !start.read_only {
+        // Without tools and not an asker's: whoever asked for it would get an ordinary agent.
+        return if start.no_tools {
+            Err(DriverExit::StartFailed(error(
+                "Only an asker starts without tools.",
+            )))
+        } else {
+            Ok(())
+        };
     }
-    if !can_ask(kind) {
+    if !can_ask(kind) || (start.no_tools && !can_only_answer(kind)) {
         return Err(DriverExit::StartFailed(error(
             "This agent cannot be kept from changing files, so it may not answer in a side chat. Choose another agent for it.",
         )));
@@ -95,7 +112,7 @@ pub(crate) fn broken(agent: &str, fault: &str) -> DriverError {
     DriverError {
         kind: ErrorKind::AgentError,
         message: format!(
-            "{agent} did not keep to reading: {fault}. Ghost stopped it. Ask again, and if this comes back, update {agent} or choose another agent for this side chat."
+            "{agent} did not keep to reading: {fault}. Ghost stopped it. Ask again, and if this comes back, update {agent} or choose another agent."
         ),
         detail: None,
     }
@@ -142,6 +159,13 @@ fn check(setup: &SessionSetup) -> Result<(), DriverError> {
         .any(|server| !crate::mcp::managed_files(server))
     {
         return Err(error("A side chat starts without any other tools."));
+    }
+    let more =
+        !setup.mcp_servers.is_empty() || !setup.add_dirs.is_empty() || setup.resume.is_some();
+    if start.no_tools && more {
+        return Err(error(
+            "An agent that only answers starts with nothing but the question.",
+        ));
     }
     Ok(())
 }
@@ -312,6 +336,58 @@ mod tests {
                 setup,
             })
             .await
+    }
+
+    /// An asker that only answers has less than one that reads, and nobody else starts without
+    /// tools: an agent somebody took for one would have all of its own.
+    #[tokio::test(start_paused = true)]
+    async fn without_tools_an_asker_has_nothing_but_the_question_and_nobody_else_starts() {
+        let mut bare = asker();
+        bare.native_start.no_tools = true;
+        assert!(check(&bare).is_ok());
+        type Slip = fn(&mut SessionSetup);
+        let slips: [(&str, Slip); 5] = [
+            ("not an asker's", |s| s.native_start.read_only = false),
+            ("the reading server", |s| {
+                s.mcp_servers = vec![crate::mcp::tests::files()];
+            }),
+            ("a folder", |s| s.add_dirs = vec!["/also".into()]),
+            ("a chat's copy", |s| {
+                s.resume = Some("019a0000-0000-7000-8000-000000000009".into());
+                s.native_start.fork = true;
+            }),
+            ("full access", |s| s.autonomy = Autonomy::FullAuto),
+        ];
+        for kind in EVERY {
+            for (name, slip) in slips {
+                let mut setup = bare.clone();
+                if kind == DriverKind::Headless {
+                    setup.dialect = "grok-stream".into();
+                }
+                slip(&mut setup);
+                let exit = started(kind, setup).await;
+                assert!(
+                    matches!(exit, DriverExit::StartFailed(_)),
+                    "{kind:?}, {name}: {exit:?}"
+                );
+            }
+            if can_only_answer(kind) {
+                match kind {
+                    DriverKind::Claude => crate::claude::a_tool_is_a_no().await,
+                    DriverKind::Codex => crate::codex::a_tool_is_a_no().await,
+                    // What it plays has no tools for any asker.
+                    DriverKind::Mock => {}
+                    kind => panic!("{kind:?} may answer, and nothing here proves its lock"),
+                }
+                continue;
+            }
+            let mut setup = bare.clone();
+            if kind == DriverKind::Headless {
+                setup.dialect = "grok-stream".into();
+            }
+            let exit = started(kind, setup).await;
+            assert!(matches!(exit, DriverExit::StartFailed(_)), "{kind:?}");
+        }
     }
 
     /// The rule for every connection: started as an asker's it is proven to hold the lock, or it

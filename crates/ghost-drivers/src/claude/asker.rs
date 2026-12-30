@@ -12,6 +12,9 @@
 //! Code names the tools, the servers and the mode the session has (`system/init`), and until that
 //! names the lock and nothing more, nothing of an answer is taken in. A Claude Code that reads one of
 //! these words differently one day, or says nothing, is stopped instead.
+//!
+//! An asker that only answers (`NativeStartOptions::no_tools`) has the same lock without the three
+//! tools: it is asked for none and must name none.
 
 use ghost_process::LaunchSpec;
 use serde_json::Value;
@@ -21,13 +24,18 @@ pub(super) const TOOLS: [&str; 3] = ["Read", "Grep", "Glob"];
 /// The permission mode it runs in: whatever is not allowed is refused without a question.
 pub(super) const MODE: &str = "dontAsk";
 
+/// The tools this asker may name.
+fn tools(no_tools: bool) -> &'static [&'static str] {
+    if no_tools { &[] } else { &TOOLS }
+}
+
 /// The arguments and variables that make this start an asker's.
-pub(super) fn lock(launch: &mut LaunchSpec) {
+pub(super) fn lock(launch: &mut LaunchSpec, no_tools: bool) {
     launch.args.extend([
         "--permission-mode".into(),
         MODE.into(),
         "--restricted".into(),
-        format!("--tools={}", TOOLS.join(",")).into(),
+        format!("--tools={}", tools(no_tools).join(",")).into(),
         "--strict-mcp-config".into(),
         "--disable-slash-commands".into(),
         "--no-session-persistence".into(),
@@ -52,15 +60,23 @@ pub(super) enum Said {
 #[derive(Debug, Default)]
 pub(super) struct Lock {
     open: bool,
+    no_tools: bool,
 }
 
 impl Lock {
+    pub(super) fn of(no_tools: bool) -> Lock {
+        Lock {
+            open: false,
+            no_tools,
+        }
+    }
+
     pub(super) fn says(&mut self, frame: &Value) -> Said {
         if !frame["parent_tool_use_id"].is_null() {
             return Said::Stop("it started another agent".into());
         }
         match frame["type"].as_str() {
-            Some("system") => match fault(frame) {
+            Some("system") => match fault(frame, tools(self.no_tools)) {
                 Some(fault) => return Said::Stop(fault),
                 None if frame["subtype"] == "init" => self.open = true,
                 None => {}
@@ -87,9 +103,9 @@ pub(super) fn mode_fault(mode: &str) -> Option<String> {
 }
 
 /// What in a session's own `system/init` or `system/status` is not the lock, or `None` when it
-/// holds. `init` must name all three, and what it leaves out counts as not locked. A status names
+/// holds: only tools of `may`, no server, and the mode. What it leaves out counts as not locked. A status names
 /// the mode only when it changed.
-fn fault(frame: &Value) -> Option<String> {
+fn fault(frame: &Value, may: &[&str]) -> Option<String> {
     let mode = frame["permissionMode"].as_str();
     if let Some(fault) = mode.and_then(mode_fault) {
         return Some(fault);
@@ -109,7 +125,7 @@ fn fault(frame: &Value) -> Option<String> {
     let Some(tools) = frame["tools"].as_array() else {
         return Some("it did not say which tools it has".into());
     };
-    if let Some(tool) = named(tools, &TOOLS) {
+    if let Some(tool) = named(tools, may) {
         return Some(format!("it has the tool {tool}"));
     }
     let Some(servers) = frame["mcp_servers"].as_array() else {

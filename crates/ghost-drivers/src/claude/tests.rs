@@ -264,6 +264,7 @@ async fn fork_uses_a_new_id_and_explicit_resume_at_and_checkpointing_options() {
             resume_at: Some(message.into()),
             file_checkpointing: true,
             read_only: false,
+            no_tools: false,
         };
         let mut h = Harness::start_with(settings.clone()).await;
         h.ready().await;

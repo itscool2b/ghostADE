@@ -18,6 +18,9 @@
 //! environment, and every other server as disabled. Before each later one it reports its environment
 //! and its servers again, because a Codex that reloads them takes in what the person has added since;
 //! it also says so when it happens ([`joined`]). What it leaves out counts as not locked.
+//!
+//! An asker that only answers (`NativeStartOptions::no_tools`) has the same lock without Ghost's
+//! reading server, and must not name one.
 
 use crate::mcp::FILES;
 use serde_json::{Value, json};
@@ -74,18 +77,19 @@ pub(super) fn own_servers(answer: &Value) -> Result<Vec<String>, String> {
 }
 
 /// The settings of an asker's thread, over everything the person's own files say. `reader` is
-/// Ghost's reading server as Codex takes it.
-pub(super) fn config(own: &[String], reader: &Value) -> Value {
+/// Ghost's reading server as Codex takes it, for an asker that reads.
+pub(super) fn config(own: &[String], reader: Option<&Value>) -> Value {
     let mut servers: serde_json::Map<String, Value> = own
         .iter()
         .map(|name| (name.clone(), json!({"enabled": false})))
         .collect();
-    let mut reader = reader.clone();
-    // Its tools only read, so they need no approval, and none is given here anyway. Without it
-    // there is no asker: the thread does not open.
-    reader["required"] = json!(true);
-    reader["default_tools_approval_mode"] = json!("approve");
-    servers.insert(FILES.into(), reader);
+    if let Some(mut reader) = reader.cloned() {
+        // Its tools only read, so they need no approval, and none is given here anyway. Without it
+        // there is no asker: the thread does not open.
+        reader["required"] = json!(true);
+        reader["default_tools_approval_mode"] = json!("approve");
+        servers.insert(FILES.into(), reader);
+    }
     json!({
         "web_search": "disabled",
         "notify": [],
@@ -183,6 +187,8 @@ pub(super) struct Proof {
     shell: bool,
     reader: bool,
     nowhere: bool,
+    /// It has no reading server and must name none.
+    no_tools: bool,
 }
 
 #[derive(Debug, Default)]
@@ -209,9 +215,20 @@ impl Page {
 }
 
 impl Proof {
+    pub(super) fn of(no_tools: bool) -> Proof {
+        Proof {
+            no_tools,
+            ..Default::default()
+        }
+    }
+
     /// Whether a question may go to it.
     pub(super) fn holds(&self) -> bool {
-        self.features.done && self.shell && self.nowhere && self.servers.done && self.reader
+        self.features.done
+            && self.shell
+            && self.nowhere
+            && self.servers.done
+            && (self.reader || self.no_tools)
     }
 
     /// The next question needs its environment and its servers named again. The features of a thread
@@ -280,7 +297,7 @@ impl Proof {
             let name = row["name"].as_str().unwrap_or("without a name");
             let state = row["runtimeStatus"].as_str();
             let tools = row["tools"].as_object().map(serde_json::Map::len);
-            if name == FILES {
+            if name == FILES && !self.no_tools {
                 if state != Some("connected") || !tools.is_some_and(|count| count > 0) {
                     return Err("Ghost's reading tools did not start in it".into());
                 }
@@ -290,7 +307,7 @@ impl Proof {
             }
         }
         let more = self.servers.turn(answer)?;
-        if more.is_none() && !self.reader {
+        if more.is_none() && !self.reader && !self.no_tools {
             return Err("Ghost's reading tools did not start in it".into());
         }
         Ok(more)
@@ -322,7 +339,16 @@ mod tests {
     #[test]
     fn the_settings_leave_reading_and_nothing_else() {
         let reader = json!({"command":"/bin/ghost","args":["--ghost-files-helper"],"enabled":true});
-        let config = config(&["docs".into(), "my.own".into()], &reader);
+        let own = ["docs".into(), "my.own".into()];
+        let bare = self::config(&own, None);
+        let config = config(&own, Some(&reader));
+        // Without the reader it is the same lock.
+        let mut without = config.clone();
+        without["mcp_servers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("ghost_files");
+        assert_eq!(bare, without);
         assert_eq!(config["web_search"], "disabled");
         assert_eq!(config["notify"], json!([]));
         assert_eq!(config["agents"], json!({"enabled":false}));

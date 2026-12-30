@@ -701,6 +701,7 @@ export function SettingsScreen({
                 initialTarget={target}
                 folders={folders}
                 chatLabel={chatLabel}
+                onAgents={offered("agents") ? () => open("agents") : undefined}
                 openOnLoad={instructionsOpenOnLoad}
               />
             ) : (

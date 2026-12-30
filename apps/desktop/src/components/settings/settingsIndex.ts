@@ -313,6 +313,16 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Copy into new worktree chats",
     words: "worktree gitignored local instruction files",
   },
+  {
+    page: "instructions",
+    title: "Rules from your chats",
+    words: "look for repeat again habits preferences learn suggest propose messages last 30 days",
+  },
+  {
+    page: "instructions",
+    title: "Agent that reads your messages",
+    words: "read by rules model small haiku mini cost",
+  },
   { page: "memory", title: "Project memory", words: "context notes shared" },
   {
     page: "memory",

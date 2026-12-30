@@ -10,7 +10,10 @@ pub mod wire;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::{asker::silence_is_a_no, setup as test_setup};
+pub(crate) use tests::{
+    asker::{a_tool_is_a_no, silence_is_a_no},
+    setup as test_setup,
+};
 
 use crate::driver::{AgentDriver, DriverContext, DriverExit};
 use futures::{FutureExt, future::BoxFuture};

@@ -52,6 +52,7 @@ pub(crate) mod readers;
 pub(crate) mod recover;
 pub(crate) mod retention;
 pub(crate) mod rows;
+pub(crate) mod rules;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
 pub(crate) mod side_chat;
@@ -168,6 +169,61 @@ impl ChatStore {
             answer,
         )
         .await
+    }
+
+    /// What the person wrote since `whose.since` ([`rules`]), read beside the writer: a month of a
+    /// busy person's prompts is a long read.
+    pub(crate) async fn rules_said(
+        &self,
+        whose: rules::Whose,
+    ) -> Result<Vec<rules::Said>, StoreError> {
+        self.beside("Couldn't read your messages", move |conn| {
+            rules::said(conn, &whose)
+        })
+        .await
+    }
+
+    /// The project a folder or a chat belongs to.
+    pub(crate) async fn rules_project(
+        &self,
+        scope: rules::Scope,
+    ) -> Result<Option<String>, StoreError> {
+        self.beside("Couldn't read the project", move |conn| {
+            rules::project_of(conn, &scope)
+        })
+        .await
+    }
+
+    /// Where project folders are on this computer.
+    pub(crate) async fn rules_folders(
+        &self,
+        ids: Vec<String>,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let device = self.device_id.clone();
+        self.beside("Couldn't read the project folders", move |conn| {
+            rules::folders(conn, &device, &ids)
+        })
+        .await
+    }
+
+    /// What is kept of the rules proposed to the person, for one project or for all of them. Read
+    /// beside the writer: the quotes of eight proposals stand in as many as three hundred prompts.
+    pub(crate) async fn rules_shelf(
+        &self,
+        project_id: Option<String>,
+    ) -> Result<rules::Shelf, StoreError> {
+        let device = self.device_id.clone();
+        self.beside("Couldn't read the proposed rules", move |conn| {
+            rules::shelf(conn, &device, project_id.as_deref())
+        })
+        .await
+    }
+
+    pub(crate) async fn rules(&self, command: rules::Command) -> Result<rules::Reply, StoreError> {
+        let bytes = command.bytes();
+        let (reply, answer) = oneshot::channel();
+        self.write(bytes, Request::Rules { command, reply }, answer)
+            .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.

@@ -161,8 +161,9 @@ pub struct RemoteBot {
     /// Its owner paused it: every call is refused, in words, until it goes on.
     #[serde(default)]
     pub paused: bool,
-    /// The bot of Ghost's list it was linked as (`grok-bot`, `muse`, ...). Empty for a link made
-    /// before the card.
+    /// The bot of Ghost's list it was linked as: `grok`, `muse`, `instinct`, `hermes`, `openclaw`,
+    /// `poke`, `dots` or `claude` (`packages/ui/src/graphite/bots.ts`). Empty for any other, and
+    /// for a link made before the card.
     #[serde(default)]
     pub kind: String,
     /// Who signed in, for a link made with the card.
@@ -252,6 +253,36 @@ pub struct RemoteBotAsk {
     /// It signs in with a code, from a computer without a browser.
     pub by_code: bool,
     pub asked_at: Millis,
+}
+
+/// A link for a bot on this computer: what the command that adds Ghost's helper to it needs. The
+/// file holds the link's key; the command, and the message that carries it, hold only its path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotHere {
+    pub bot: String,
+    /// This program, which is the helper too (`--ghost-bot-helper --link-file <file>`).
+    pub program: String,
+    pub file: String,
+}
+
+/// A link for a bot that cannot sign in. Its key is returned once and kept nowhere.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RemoteBotKey {
+    pub bot: String,
+    /// `https://onghost.dev/mcp`, which takes the key as `Authorization: Bearer <key>`.
+    pub address: String,
+    pub key: String,
+    /// One address with the key in it, for a program that takes nothing else.
+    pub url: String,
+}
+
+impl std::fmt::Debug for RemoteBotKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteBotKey")
+            .field("bot", &self.bot)
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One thing a bot did, or tried to.

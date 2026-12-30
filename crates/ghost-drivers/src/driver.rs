@@ -124,6 +124,10 @@ pub struct NativeStartOptions {
     /// cannot hold its agent to that refuses the start.
     #[serde(skip_serializing_if = "is_false")]
     pub read_only: bool,
+    /// An asker that does not read either: it has no tool, no server and no other folder, and
+    /// answers from what it is told ([`crate::asker`]). Only together with `read_only`.
+    #[serde(skip_serializing_if = "is_false")]
+    pub no_tools: bool,
 }
 
 fn is_false(value: &bool) -> bool {

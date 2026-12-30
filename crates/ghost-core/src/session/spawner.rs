@@ -11,7 +11,7 @@ use futures::FutureExt;
 use futures::future::BoxFuture;
 use ghost_drivers::driver::AgentSpawner;
 use ghost_process::{
-    LogFactory, ProcessControl, ProcessSpawner, SpawnError, SpawnSpec, SpawnedProcess,
+    LogFactory, ProcessControl, ProcessSpawner, ProtocolLog, SpawnError, SpawnSpec, SpawnedProcess,
 };
 use ghost_protocol::tasks::{BackgroundTask, TaskStatus};
 
@@ -140,8 +140,8 @@ impl ProcessBook {
 /// What one driver start spawns through.
 pub(crate) struct SessionSpawner {
     base: Arc<dyn ProcessSpawner>,
-    logs: LogFactory,
-    chat_id: String,
+    /// Where its protocol log goes, and under which chat. None: it keeps none.
+    log: Option<(LogFactory, String)>,
     book: Arc<ProcessBook>,
     generation: u64,
 }
@@ -156,8 +156,22 @@ impl SessionSpawner {
     ) -> SessionSpawner {
         SessionSpawner {
             base,
-            logs,
-            chat_id,
+            log: Some((logs, chat_id)),
+            book,
+            generation,
+        }
+    }
+
+    /// For an agent that no chat has and whose words nobody may find later: every process is
+    /// recorded as for a chat, and nothing it reads or says is written down.
+    pub(crate) fn without_log(
+        base: Arc<dyn ProcessSpawner>,
+        book: Arc<ProcessBook>,
+        generation: u64,
+    ) -> SessionSpawner {
+        SessionSpawner {
+            base,
+            log: None,
             book,
             generation,
         }
@@ -166,8 +180,10 @@ impl SessionSpawner {
 
 impl AgentSpawner for SessionSpawner {
     fn spawn(&self, spec: SpawnSpec) -> BoxFuture<'static, Result<SpawnedProcess, SpawnError>> {
-        let spawn_id = new_id();
-        let log = self.logs.open(&self.chat_id, &spawn_id);
+        let log = match &self.log {
+            Some((logs, chat_id)) => logs.open(chat_id, &new_id()),
+            None => ProtocolLog::disabled(),
+        };
         let spawned = self.base.spawn(spec, log);
         let book = Arc::clone(&self.book);
         let generation = self.generation;

@@ -483,6 +483,47 @@ async fn an_asker_is_a_locked_copy_and_every_question_says_so_again() {
     }
 }
 
+/// Without tools: its thread is asked for no server at all and must name none that runs, not even
+/// Ghost's own.
+pub(crate) async fn a_tool_is_a_no() {
+    let own = json!({"name":"own","runtimeStatus":"disabled","tools":{}});
+    let reader = json!({"name":"ghost_files","runtimeStatus":"connected","tools":{"read_file":{}}});
+    for (rows, holds) in [
+        (json!([own]), true),
+        (json!([]), true),
+        (json!([own, reader]), false),
+        (
+            json!([{"name":"own","runtimeStatus":"connected","tools":{"put":{}}}]),
+            false,
+        ),
+        (Value::Null, false),
+    ] {
+        let mut settings = asker(false);
+        settings.native_start.no_tools = true;
+        settings.mcp_servers.clear();
+        let mut h = Harness::start_with(settings).await;
+        ask(&h, "t1");
+        let open = opening(&mut h).await;
+        assert_eq!(open["method"], "thread/start");
+        let config = &open["params"]["config"];
+        assert_eq!(config["mcp_servers"], json!({"own":{"enabled":false}}));
+        assert_eq!(config["features"]["shell_tool"], false);
+        assert_eq!(open["params"]["sandbox"], "read-only");
+        h.send(json!({"id":open["id"],"result":thread()}));
+        let asked = frame(&mut h).await;
+        let listed = frame(&mut h).await;
+        h.send(json!({"id":asked["id"],"result":features()}));
+        h.send(json!({"id":listed["id"],"result":{"data":rows,"nextCursor":null}}));
+        if holds {
+            let start = h.wire().await;
+            answered(&mut h, &start, "t1").await;
+            h.stop().await;
+        } else {
+            never_opened(h, &rows.to_string()).await;
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_ordinary_chat_opens_as_before() {
     let mut h = Harness::start().await;

@@ -644,9 +644,9 @@ fn chat_connection(
 }
 
 /// Why a start failed before its driver ran.
-struct StartFailure {
+pub(super) struct StartFailure {
     kind: ErrorKind,
-    message: String,
+    pub(super) message: String,
     folder: Option<FolderState>,
 }
 
@@ -9296,7 +9296,7 @@ async fn prepare(
 /// The account a start of `spec` signs in with (the chat's own choice, else its agent's), read
 /// from secure storage on a blocking worker. A chosen account that cannot be read fails the start:
 /// it never quietly runs on another account.
-async fn start_account(
+pub(super) async fn start_account(
     accounts: Option<Arc<crate::agent_accounts::AgentAccountsStore>>,
     spec: &AgentSpec,
     chosen: Option<crate::agent_accounts::ChatAccount>,
@@ -9325,7 +9325,7 @@ async fn start_account(
 
 /// The env and launch of a start on an added account: Claude Code reads the account's token, and
 /// the credentials it would prefer over that token are left out.
-fn with_account(
+pub(super) fn with_account(
     env: Arc<ResolvedEnv>,
     mut launch: LaunchSpec,
     account: Option<&crate::agent_accounts::AccountLaunch>,

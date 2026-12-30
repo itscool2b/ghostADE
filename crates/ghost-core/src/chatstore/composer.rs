@@ -95,7 +95,7 @@ pub(crate) fn prompt_summary<'a>(prompt: &'a str, parts: &'a [PromptPart]) -> &'
 // Its first line identifies the selection. Page data is confined to the following lines.
 // Keep the user's instruction in its own part immediately before its page reference.
 // Never split on anything inside a note or the (untrusted) captured HTML.
-const NOTE: &str = "\n\nUser request for the following browser selection:\n";
+pub(crate) const NOTE: &str = "\n\nUser request for the following browser selection:\n";
 pub(crate) fn selection_note(note: &str) -> String {
     format!("{NOTE}{note}")
 }

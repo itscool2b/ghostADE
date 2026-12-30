@@ -46,6 +46,7 @@ mod project_env;
 mod project_tools;
 mod repository_publication;
 mod retention;
+mod rules;
 mod search;
 mod spawner;
 mod stopping;
@@ -61,6 +62,7 @@ mod worktree_setup;
 
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use config_library::LibraryRoots;
+pub(crate) use coordinator::EVENT_PREFIX;
 pub use plugin_library::{PluginFacts, PluginRefreshPause, assemble as assemble_plugin_library};
 pub use project_tools::{EditorLaunch, EditorOpen, UrlTarget};
 pub use stopping::{StopReport, StopScope, still_stopping};
@@ -274,15 +276,18 @@ pub(crate) struct Knobs {
     /// An agent that started or ended a turn this recently still makes its folder busy for a new
     /// chat: it is likely to get the next message.
     pub(crate) busy_settle: Duration,
+    /// How long an agent has to answer what the person keeps repeating, its start included.
+    pub(crate) rules_answer: Duration,
 }
 
 impl Knobs {
     /// The actor outbox holds 4 MiB; the chat list waits 1 s for folder checks; an agent counts as
-    /// busy for 15 s after its last activity.
+    /// busy for 15 s after its last activity, and has 5 minutes to read the person's messages.
     pub(crate) const STANDARD: Knobs = Knobs {
         outbox_bytes: 4 * 1024 * 1024,
         folder_check_wait: Duration::from_secs(1),
         busy_settle: Duration::from_secs(15),
+        rules_answer: Duration::from_secs(5 * 60),
     };
 }
 
@@ -380,6 +385,8 @@ pub(crate) struct Shared {
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
+    /// "Rules from your chats": the look that runs, if one does.
+    pub(crate) rules: rules::Looks,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -577,6 +584,7 @@ impl SessionManager {
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     coordination: coordinator::Coordination::default(),
+                    rules: rules::Looks::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),
@@ -1674,6 +1682,7 @@ impl SessionManager {
     /// Whether any chat has a live agent (starting, running, or stopping).
     pub fn has_live_sessions(&self) -> bool {
         self.shared().live.count() > 0
+            || self.shared().rules.runs()
             || lock(&self.inner.actors)
                 .values()
                 .any(|entry| !entry.book.is_empty())
@@ -1691,6 +1700,8 @@ impl SessionManager {
         self.shared()
             .plugin_refresh
             .send_modify(|state| state.generation += 1);
+        // Nobody loses anything by a look that ends: the next one reads the same messages.
+        self.shared().rules.stop();
         let mailboxes: Vec<mpsc::UnboundedSender<ChatMsg>> = lock(&self.inner.actors)
             .values()
             .map(|entry| entry.mailbox.clone())
@@ -1724,6 +1735,8 @@ impl SessionManager {
             );
             self.kill_all_now();
         }
+        let left = deadline.saturating_sub(started.elapsed());
+        self.shared().rules.finish(left).await;
         // The agents' model lists learned since the last save, before the store closes.
         let _ = tokio::time::timeout(
             Duration::from_secs(1),
@@ -1784,6 +1797,7 @@ impl SessionManager {
         for book in books {
             book.kill_all();
         }
+        self.shared().rules.kill();
     }
 
     /// Tests: from now on, checks of `folder` for the chat list take `delay`; returns their count.
