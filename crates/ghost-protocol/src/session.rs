@@ -289,6 +289,10 @@ pub struct ChatSnapshot {
     /// earlier process.
     #[serde(default)]
     pub tasks: Vec<crate::tasks::BackgroundTask>,
+    /// What linked bots ask the person and nobody has answered. It may have been asked long ago,
+    /// before the page of history that comes with this: the agent goes on meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<crate::PermissionRequest>,
 }
 
 /// One page of a chat's stored history, oldest first.
@@ -680,6 +684,7 @@ mod tests {
                     unsaved_bytes: 1024,
                 },
                 tasks: Vec::new(),
+                asks: Vec::new(),
             },
             history: HistoryPage {
                 chat_id: "c".into(),

@@ -415,11 +415,22 @@ impl SessionManager {
         chat_id: &str,
         input: ComposerInput,
     ) -> Result<PromptAck, SessionError> {
+        self.composer_send_by(chat_id, input, None).await
+    }
+
+    /// The same for a message a linked bot sends in the person's name: `sender` is kept with it.
+    pub async fn composer_send_by(
+        &self,
+        chat_id: &str,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<PromptAck, SessionError> {
         let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
         self.ask(chat_id, |reply| ChatMsg::Send {
             text: text.clone(),
             parts: parts.clone(),
             origin: ghost_protocol::PromptOrigin::Person,
+            sender: sender.clone(),
             reply,
         })
         .await
@@ -431,11 +442,24 @@ impl SessionManager {
         expected_turn_id: String,
         input: ComposerInput,
     ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
+        self.composer_steer_by(chat_id, expected_turn_id, input, None)
+            .await
+    }
+
+    /// The same for a linked bot, as [`Self::composer_send_by`].
+    pub async fn composer_steer_by(
+        &self,
+        chat_id: &str,
+        expected_turn_id: String,
+        input: ComposerInput,
+        sender: Option<ghost_protocol::PromptSender>,
+    ) -> Result<ghost_protocol::composer::SteeringAck, SessionError> {
         let (text, parts) = self.prepare_composer_input(chat_id, input).await?;
         self.ask(chat_id, |reply| ChatMsg::Steer {
             expected_turn_id: expected_turn_id.clone(),
             text: text.clone(),
             parts: parts.clone(),
+            sender: sender.clone(),
             reply,
         })
         .await

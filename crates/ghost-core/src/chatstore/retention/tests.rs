@@ -236,6 +236,7 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             "INSERT INTO chat_groups (chat_id,group_id,created_at) VALUES (?1,'g',1)",
             "INSERT INTO chat_issues (chat_id,source,key,title,url,created_at) VALUES (?1,'github','o/r#1','t','u',1)",
             "INSERT INTO side_chats (chat_id,about_chat_id,created_at) VALUES (?1,?1,1)",
+            "INSERT INTO bot_chats (bot,chat_id,at) VALUES ('a link',?1,1)",
         ] {
             conn.execute(insert, [id]).unwrap();
         }
@@ -251,4 +252,12 @@ fn a_deleted_chat_takes_what_was_marked_on_it_along_and_nobody_elses() {
             && marks.issue.is_some()
             && marks.about.is_some()
     );
+    let of_bots: Vec<String> = conn
+        .prepare("SELECT chat_id FROM bot_chats")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(of_bots, [kept]);
 }
