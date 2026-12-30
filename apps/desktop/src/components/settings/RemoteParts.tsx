@@ -122,8 +122,8 @@ export function CopyField({
 }
 
 /**
- * Which assistant: each a tile with its mark and its name, the whole tile the radio. The link
- * dialog and the call-back dialog both ask it.
+ * Which assistant a call back is for: each a tile with its mark and its name, the whole tile the
+ * radio.
  */
 export function Kinds<Kind extends string>({
   legend,

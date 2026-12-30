@@ -1,6 +1,6 @@
 import { usePrefersReducedMotion } from "@ghost/ui";
 import { BotMark } from "@ghost/ui/bot-mark";
-import { AgentMark, BOTS, type BotId, type GhostHandle } from "@ghost/ui/graphite";
+import { AgentMark, ASSISTANTS, BOTS, type GhostHandle } from "@ghost/ui/graphite";
 import { Folder, Smartphone } from "lucide-react";
 import {
   type CSSProperties,
@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import type { AgentEntry } from "../../bindings";
+import type { BotChoice } from "../../lib/botCard";
 import { send } from "../../lib/send";
 import {
   constellation,
@@ -87,8 +88,9 @@ const frames = (way: readonly Step[], unit: number): Keyframe[] =>
 
 /**
  * Setup's picture: the living ghost in the middle and, on one ring round it, everything it works
- * with. The coding agents of this computer stand under it, the assistants that can hand it work over
- * it, the phone they test on to its left and the first project to its right. It is the same picture
+ * with. The coding agents of this computer stand under it, the bots that can hand it work over it
+ * (four of them, and any other once it is linked), the phone they test on to its left and the first
+ * project to its right. It is the same picture
  * from the second step to the last and fills in as setup goes: a found agent flies in round the ghost
  * and its line runs in to it; a place whose step has not come is a small ring that opens into its
  * tile; and what is added gets its line there and then.
@@ -112,8 +114,8 @@ export function SetupMap({
   /** How far setup has come: the step whose places stand open, and all before it. */
   readonly reached: "agents" | "project" | "extras";
   readonly agents: readonly AgentEntry[];
-  /** The assistants a bot link names. */
-  readonly linked: readonly BotId[];
+  /** The bot of every link there is. */
+  readonly linked: readonly BotChoice[];
   /** An Android phone or an iPhone can start here. */
   readonly phone?: boolean;
   /** The first project's name, once one is chosen. */
@@ -143,7 +145,8 @@ export function SetupMap({
   const none = found.length === 0 && looking === 0;
   const seeking = found.length === 0 && !none;
   const shown = none ? agents.slice(0, COULD_HAVE) : found.slice(0, AGENTS_SHOWN);
-  const places = constellation(seeking ? SEEKING : shown.length, BOTS.length);
+  const bots = ASSISTANTS.filter((bot) => BOTS.includes(bot) || linked.includes(bot.id));
+  const places = constellation(seeking ? SEEKING : shown.length, bots.length);
   const extras = reached === "extras";
   const drawn: readonly Drawn[] = [
     ...(seeking ? places.agents : []).map((place, index) => ({
@@ -168,7 +171,7 @@ export function SetupMap({
         <AgentMark agent={agent.id} size={size} label={agent.name} ghost={none} />
       ),
     })),
-    ...BOTS.map((bot, index) => ({
+    ...bots.map((bot, index) => ({
       key: `bot-${bot.id}`,
       group: "bots" as const,
       place: places.bots[index] as Place,
@@ -211,7 +214,7 @@ export function SetupMap({
       : found.length === 1
         ? "1 agent found"
         : `${found.length} agents found`,
-    linked.length === 1 ? "1 assistant linked" : `${linked.length} assistants linked`,
+    linked.length === 1 ? "1 bot linked" : `${linked.length} bots linked`,
     phone ? "a phone ready" : "no phone yet",
     project ? `first project ${project}` : "no project yet",
   ].join(", ");
@@ -254,7 +257,12 @@ export function SetupMap({
     let coming = 0;
     for (const item of drawn) {
       const was = before?.get(item.key);
-      if (item.group === "agents" && !item.shut) {
+      const moved = was !== undefined && was.place.angle !== item.place.angle;
+      // The four bots stand there from the start, open or linked. Only one more comes in as agents do.
+      if (
+        !item.shut &&
+        (item.group === "agents" || (item.group === "bots" && before && (!was || moved)))
+      ) {
         if (!was) {
           const delay = (before ? 0 : GHOST_FIRST) + coming * ONE_BY_ONE;
           coming += 1;
@@ -264,7 +272,7 @@ export function SetupMap({
             fill: "backwards",
           });
           run(item.key, delay + COMING * LANDED);
-        } else if (was.place.angle !== item.place.angle) {
+        } else if (moved) {
           go("tile", item.key, frames(wayRound(was.place, item.place), size), {
             duration: MOVING,
           });

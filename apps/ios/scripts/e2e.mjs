@@ -17,13 +17,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { webcrypto } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { built } from "../../relay/tests/built.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const root = resolve(here, "../../..");
@@ -50,13 +51,7 @@ const pushes = [];
 
 const relay = new Miniflare(
   convertV4MiniflareOptions({
-    modules: [
-      {
-        type: "ESModule",
-        path: "index.js",
-        contents: await readFile(resolve(root, "apps/relay/build/index.js"), "utf8"),
-      },
-    ],
+    modules: await built(),
     compatibilityDate: "2026-10-26",
     durableObjects: {
       ROOMS: { className: "Room", useSQLite: true },

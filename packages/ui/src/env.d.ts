@@ -29,6 +29,11 @@ declare module "*.png" {
   export default address;
 }
 
+declare module "*.jpg" {
+  const address: string;
+  export default address;
+}
+
 declare module "*.svg?url" {
   const address: string;
   export default address;
@@ -36,6 +41,11 @@ declare module "*.svg?url" {
 
 // Their tests read the icons' bytes as data addresses.
 declare module "*.png?inline" {
+  const address: string;
+  export default address;
+}
+
+declare module "*.jpg?inline" {
   const address: string;
   export default address;
 }

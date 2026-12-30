@@ -1,12 +1,12 @@
 // The relay in the Workers runtime: real Durable Object sockets, no network.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { built } from "./built.mjs";
 
 const ORIGIN = "https://auracode.test";
 /** The address the site had before: its remote page is still let in. */
@@ -81,20 +81,6 @@ function appleMock() {
 const apple = appleMock();
 /** Apple for the relay without a key: nothing may reach it. */
 const offline = appleMock();
-
-/** The relay's built Worker, as the runtime loads it. */
-async function built() {
-  return [
-    {
-      type: "ESModule",
-      path: "index.js",
-      contents: await readFile(
-        fileURLToPath(new URL("../build/index.js", import.meta.url)),
-        "utf8",
-      ),
-    },
-  ];
-}
 
 /** A relay that has Apple's push key, with Apple played by `outboundService`. */
 async function withKey(outboundService, bindings = {}, options = {}) {
@@ -638,16 +624,7 @@ test("a desktop that stops answering is away, not connected", async () => {
   // A room of its own, where a desktop may stay silent for less than a second.
   const quick = new Miniflare(
     convertV4MiniflareOptions({
-      modules: [
-        {
-          type: "ESModule",
-          path: "index.js",
-          contents: await readFile(
-            fileURLToPath(new URL("../build/index.js", import.meta.url)),
-            "utf8",
-          ),
-        },
-      ],
+      modules: await built(),
       compatibilityDate: "2026-10-26",
       durableObjects: { ROOMS: { className: "Room", useSQLite: true } },
       bindings: { APP_ORIGIN: ORIGIN, HOST_SILENT_MS: "800" },

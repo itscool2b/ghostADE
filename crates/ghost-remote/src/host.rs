@@ -328,9 +328,12 @@ impl Service {
                             proven: client.proven,
                         }
                     }),
+                    signed_out: None,
+                    approved_on: None,
                 })
                 .collect(),
             card: None,
+            questions: Vec::new(),
             pairing_expires_at: registry.pairing(now()).map(|pairing| pairing.expires_at),
             keep_awake: registry.keep_awake(),
             notifications: notify::relays(&self.shared),

@@ -537,23 +537,6 @@
   }
 }
 
-/* The four assistants, two to a row. */
-.setup-column .setup-bots {
-  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
-  margin: 0;
-}
-
-/* As high as its neighbour, whether or not its maker is named. */
-.setup-bots > li {
-  display: grid;
-}
-
-.setup-bot-linked {
-  flex: none;
-  margin-left: auto;
-  color: var(--g-green);
-}
-
 /* ----------------------------------------------------------------- first project */
 
 /* The place to drop a folder takes the room there is until one is chosen. */

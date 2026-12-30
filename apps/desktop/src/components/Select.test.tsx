@@ -81,4 +81,20 @@ describe("the app's dropdown", () => {
     // Closed, no list is drawn.
     expect(html).not.toContain('role="listbox"');
   });
+
+  it("says in words what is picked where more than one can be", () => {
+    const html = renderToStaticMarkup(
+      <Select
+        value=""
+        many={{ values: ["pi", "cursor"], says: "2 of 5" }}
+        aria-label="Agents"
+        onChange={() => {}}
+      >
+        {options}
+      </Select>,
+    );
+    expect(html).toContain('<span class="ui-select-value">2 of 5</span>');
+    // It is as wide as what it says: no label of the list is ever in it.
+    expect(html).not.toContain("Claude Code");
+  });
 });

@@ -89,12 +89,30 @@ function Expected({ unheard }: { readonly unheard: boolean }) {
   );
 }
 
-/** Signing in: the address, then the six digits mailed to it. Signing up is the same step. */
-function SignIn({
+/** Signed out, the sign-in is the page's one thing to do: it stands on a plate of its own. */
+function SignIn(props: {
+  readonly api: AccountApi;
+  readonly onChange: (status: AccountStatus) => void;
+}) {
+  return (
+    <div className="g-plate remote-signin">
+      <SignInForm {...props} />
+    </div>
+  );
+}
+
+/**
+ * Signing in: the address, then the six digits mailed to it. Signing up is the same step. The card
+ * that links a bot shows it too, where nobody is signed in yet.
+ */
+export function SignInForm({
   api,
+  focus = false,
   onChange,
 }: {
   readonly api: AccountApi;
+  /** It is what its dialog opens on. */
+  readonly focus?: boolean;
   readonly onChange: (status: AccountStatus) => void;
 }) {
   const [email, setEmail] = useState("");
@@ -120,8 +138,8 @@ function SignIn({
     }
   };
   return (
-    <div className="g-plate remote-signin">
-      <p>
+    <>
+      <p className="remote-note">
         Remote access needs a free Ghost account: your email address and a code, no password. Ghost
         itself needs none.
       </p>
@@ -153,6 +171,7 @@ function SignIn({
               maxLength={254}
               placeholder="you@example.com"
               value={email}
+              data-autofocus={focus ? "" : undefined}
               data-testid="account-email"
               onChange={(event) => setEmail(event.currentTarget.value)}
             />
@@ -197,7 +216,7 @@ function SignIn({
         ) : null}
       </form>
       {sent !== null && !error ? (
-        <p role="status">
+        <p className="remote-note" role="status">
           The code lasts ten minutes. Signing in also opens the account if the address is new.
         </p>
       ) : null}
@@ -206,7 +225,7 @@ function SignIn({
           {error}
         </Notice>
       ) : null}
-    </div>
+    </>
   );
 }
 

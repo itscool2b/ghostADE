@@ -671,9 +671,26 @@ export const commands = {
 	remoteCloseBotCard: () => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_close_bot_card")),
 	/**
 	 *  The person's answer to the program that asks (`RemoteBotAsk::id`), with what its link may do.
-	 *  Only this makes a link.
+	 *  Only this makes a link for a program that signs in. `replaces` is the id of an older link the
+	 *  new one takes the place of: it is removed once the new one is made.
 	 */
-	remoteAnswerBotAsk: (ask: string, approve: boolean, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_answer_bot_ask", { ask, approve, rights })),
+	remoteAnswerBotAsk: (ask: string, approve: boolean, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_answer_bot_ask", { ask, approve, rights, replaces })),
+	/**
+	 *  Makes a link for a bot on this computer, which reaches Ghost through its helper: its calls
+	 *  never leave the computer. The card then waits for its first call (`approved`, then `linked`).
+	 */
+	remoteLinkBotHere: (kind: string, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteBotHere, AppError>(__TAURI_INVOKE("remote_link_bot_here", { kind, rights, replaces })),
+	/**
+	 *  Makes a link for a bot that cannot sign in and returns its key, once. The card then waits for
+	 *  its first call.
+	 */
+	remoteMakeBotKey: (kind: string, rights: RemoteBotRights, replaces: string | null) => typedError<RemoteBotKey, AppError>(__TAURI_INVOKE("remote_make_bot_key", { kind, rights, replaces })),
+	/**
+	 *  Opens a bot of Ghost's list, with `message` already in its box where it takes one. The address
+	 *  is made here from a table of our own: the window names a bot, never an address. Answers whether
+	 *  the message went along; the window puts it on the clipboard either way.
+	 */
+	remoteOpenBot: (kind: string, message: string) => typedError<boolean, AppError>(__TAURI_INVOKE("remote_open_bot", { kind, message })),
 	/**  Changes what a bot's link may do, from its next call on. Only the person does this, here. */
 	remoteSetBotRights: (id: string, rights: RemoteBotRights) => typedError<RemoteStatus, AppError>(__TAURI_INVOKE("remote_set_bot_rights", { id, rights })),
 	/**
@@ -4527,12 +4544,20 @@ export type RemoteBot = {
 	/**  Its owner paused it: every call is refused, in words, until it goes on. */
 	paused?: boolean,
 	/**
-	 *  The bot of Ghost's list it was linked as (`grok-bot`, `muse`, ...). Empty for a link made
-	 *  before the card.
+	 *  The bot of Ghost's list it was linked as: `grok`, `muse`, `instinct`, `hermes`, `openclaw`,
+	 *  `poke`, `dots` or `claude` (`packages/ui/src/graphite/bots.ts`). Empty for any other, and
+	 *  for a link made before the card.
 	 */
 	kind?: string,
 	/**  Who signed in, for a link made with the card. */
 	client?: RemoteBotClient | null,
+	/**
+	 *  Its bot was signed out and has to sign in again, at the address it has. None while its
+	 *  sign-in holds, and for a link whose bot has its key.
+	 */
+	signed_out?: RemoteBotSignedOut | null,
+	/**  The paired device it was approved on, as that was called. None when it was made here. */
+	approved_on?: string | null,
 };
 
 /**  One thing a bot did, or tried to. */
@@ -4590,6 +4615,13 @@ export type RemoteBotCard = {
 	code: string,
 	expires_at: number,
 	state: RemoteBotCardState,
+	/**  The question that is or was on this card, and what became of it. None until one came. */
+	question?: RemoteBotQuestion | null,
+	/**
+	 *  The link an approval renews: its bot signs in again at the address it had. What it may do
+	 *  is what the answer says, as for a new one.
+	 */
+	renews?: string | null,
 };
 
 export type RemoteBotCardState = 
@@ -4618,6 +4650,27 @@ export type RemoteBotClient = {
 	proven: boolean,
 };
 
+/**
+ *  A link for a bot on this computer: what the command that adds Ghost's helper to it needs. The
+ *  file holds the link's key; the command, and the message that carries it, hold only its path.
+ */
+export type RemoteBotHere = {
+	bot: string,
+	/**  This program, which is the helper too (`--ghost-bot-helper --link-file <file>`). */
+	program: string,
+	file: string,
+};
+
+/**  A link for a bot that cannot sign in. Its key is returned once and kept nowhere. */
+export type RemoteBotKey = {
+	bot: string,
+	/**  `https://onghost.dev/mcp`, which takes the key as `Authorization: Bearer <key>`. */
+	address: string,
+	key: string,
+	/**  One address with the key in it, for a program that takes nothing else. */
+	url: string,
+};
+
 /**  A new bot link, shown once: the MCP address a bot connects to. It carries the bot's token. */
 export type RemoteBotLink = {
 	id: string,
@@ -4631,6 +4684,38 @@ export type RemoteBotLog = {
 	/**  Older ones exist: ask again before the last one's id. */
 	more: boolean,
 };
+
+/**
+ *  One question of a program that asked to be linked, and what became of it. Only the computer
+ *  decides that. It remembers it for as long as the question's address or its link can live, also
+ *  over a restart, so a window or a device draws this and never works it out.
+ */
+export type RemoteBotQuestion = {
+	/**  The question's id ([`RemoteBotAsk::id`]), which an answer names. */
+	ask: string,
+	state: RemoteBotQuestionState,
+	/**  The link that was made or renewed for it. It stays named once that link is gone. */
+	bot?: string | null,
+	/**  Why it is not over yet, in a sentence (`ending`). */
+	reason?: string | null,
+};
+
+export type RemoteBotQuestionState = 
+/**  It waits for an answer. */
+"open" | 
+/**  Its link was made or renewed (`bot`). */
+"approved" | 
+/**  Nothing was linked. Its address takes no other question. */
+"refused" | 
+/**  Nobody answered in time, or nobody waits for an answer any more. Nothing was linked. */
+"expired" | 
+/**
+ *  Refused after it was approved: its link is gone here and nothing can be done with it, and
+ *  something is left to do. Ghost goes on trying by itself; `reason` says what it waits for.
+ */
+"ending" | 
+/**  It was approved, and nothing of that is left: no link, and no key at the relay. */
+"ended";
 
 /**
  *  What a bot link may do, as the card and the bot's page set it. Only the person sets it, on
@@ -4651,6 +4736,13 @@ export type RemoteBotRights = {
 	projects: string[] | null,
 	/**  None: Ghost's own number. */
 	day_limit: number | null,
+};
+
+/**  Why a bot that had signed in has to do it again. */
+export type RemoteBotSignedOut = {
+	at: number,
+	/**  In a sentence. */
+	reason: string,
 };
 
 export type RemoteDevice = {
@@ -4751,6 +4843,11 @@ export type RemoteStatus = {
 	plan?: RemotePlan | null,
 	/**  The card that links a bot, while it is open. */
 	card?: RemoteBotCard | null,
+	/**
+	 *  What became of the questions this computer was asked lately, newest first: also of one
+	 *  whose card is closed, and of one from before Ghost was started.
+	 */
+	questions?: RemoteBotQuestion[],
 };
 
 export type RemoteTold = {

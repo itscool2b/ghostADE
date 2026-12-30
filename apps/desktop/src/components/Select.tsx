@@ -55,6 +55,11 @@ export interface SelectProps {
    * where the shown choice is only a default, picking it says the person means it.
    */
   readonly repick?: boolean;
+  /**
+   * More than one can be picked: the ones that are, and what the closed field says of them. A pick
+   * leaves the list open, and onChange names the one that was pressed; `value` says nothing here.
+   */
+  readonly many?: { readonly values: readonly string[]; readonly says: string };
   readonly children?: ReactNode;
   readonly id?: string;
   readonly className?: string;
@@ -150,6 +155,7 @@ export function Select({
   value,
   onChange,
   repick = false,
+  many,
   children,
   id,
   className,
@@ -160,7 +166,9 @@ export function Select({
   ...rest
 }: SelectProps) {
   const choices = choicesOf(children);
-  const selected = choices.findIndex((choice) => choice.value === value);
+  const picked = (choice: SelectChoice) =>
+    many ? many.values.includes(choice.value) : choice.value === value;
+  const selected = choices.findIndex(picked);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [labelledBy, setLabelledBy] = useState<string | undefined>(undefined);
@@ -188,9 +196,9 @@ export function Select({
 
   const choose = (index: number) => {
     const choice = choices[index];
-    setOpen(false);
+    if (!many) setOpen(false);
     field.current?.focus({ preventScroll: true });
-    if (!choice || choice.disabled || (choice.value === value && !repick)) return;
+    if (!choice || choice.disabled || (!many && picked(choice) && !repick)) return;
     onChange?.({ currentTarget: { value: choice.value }, target: { value: choice.value } });
   };
 
@@ -291,7 +299,9 @@ export function Select({
         if (match !== selected && match >= 0) {
           event.preventDefault();
           const choice = choices[match];
-          if (choice)
+          // Of several, a letter only finds one: what is picked changes under the eye alone.
+          if (many) show(match);
+          else if (choice)
             onChange?.({ currentTarget: { value: choice.value }, target: { value: choice.value } });
         }
       }
@@ -377,7 +387,7 @@ export function Select({
         id={optionId(index)}
         role="option"
         className="ui-select-option"
-        aria-selected={index === selected}
+        aria-selected={picked(choice)}
         aria-disabled={choice.disabled || undefined}
         data-value={choice.value}
         data-active={index === active ? "" : undefined}
@@ -390,7 +400,7 @@ export function Select({
         }}
       >
         <span className="ui-select-option-label">{choice.label}</span>
-        {index === selected ? <Check size={14} aria-hidden="true" /> : null}
+        {picked(choice) ? <Check size={14} aria-hidden="true" /> : null}
       </div>,
     );
   });
@@ -433,7 +443,7 @@ export function Select({
          * closed field.
          */}
         <span className="ui-select-sizer" aria-hidden="true">
-          {choices.map((choice) => (
+          {(many ? [] : choices).map((choice) => (
             <span
               key={`sizer-${choice.group ?? ""}-${choice.value}`}
               data-value={choice.value}
@@ -443,7 +453,7 @@ export function Select({
             </span>
           ))}
         </span>
-        <span className="ui-select-value">{chosen?.label ?? ""}</span>
+        <span className="ui-select-value">{many ? many.says : (chosen?.label ?? "")}</span>
         <ChevronDown className="ui-select-chevron" size={14} aria-hidden="true" />
       </button>
       {open && portalTarget
@@ -452,6 +462,7 @@ export function Select({
               ref={list}
               id={listId}
               role="listbox"
+              aria-multiselectable={many ? true : undefined}
               className="ui-select-list"
               aria-label={ariaLabel}
               aria-labelledby={ariaLabel ? undefined : (ariaLabelledBy ?? labelledBy)}
