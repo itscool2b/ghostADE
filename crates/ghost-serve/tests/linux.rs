@@ -92,3 +92,112 @@ fn an_isolated_service_runs_once_per_owner_refuses_a_piped_key_and_stops_cleanly
         assert!(root.join("profiles/local/aura.db").is_file());
     }
 }
+
+/// No relay or account participates in this check. Requests go through the same executable,
+/// private link and loopback channel a local assistant uses.
+#[test]
+fn local_mcp_reads_and_refuses_changes_until_the_owner_revokes_access() {
+    use serde_json::{Value, json};
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::fs::PermissionsExt,
+        sync::mpsc,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let _server = Server(
+        invoke(home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let root = home.join(".local/share/ghost-serve");
+    wait(|| root.join("door.json").is_file() && root.join("control.sock").exists());
+    let made = invoke(home)
+        .args(["local-bot", "assistant", "--read-only"])
+        .output()
+        .unwrap();
+    assert!(made.status.success());
+    let path = Path::new(std::str::from_utf8(&made.stdout).unwrap().trim());
+    assert!(path.starts_with(home.join(".local/share/ghost-serve/links")));
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    let mut helper = Server(
+        invoke(home)
+            .args(["--ghost-bot-helper", "--link-file"])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = helper.0.stdin.take().unwrap();
+    let output = helper.0.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut id = 0;
+    let mut ask = |method: &str, mut params: Value| {
+        id += 1;
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+        let message = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+        writeln!(input, "{message}").unwrap();
+        let line = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let answer: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(answer["id"], id);
+        answer
+    };
+    let discovery = ask("server/discover", json!({}));
+    assert!(
+        discovery["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("2026-07-28"))
+    );
+    let listing = ask("tools/list", json!({}));
+    let tools = listing["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "inbox"));
+    assert!(!tools.iter().any(|tool| tool["name"] == "send"));
+
+    let skills = ask("skills/list", json!({}));
+    let skill = &skills["result"]["skills"][0];
+    let requested = json!({"uri":skill["uri"]});
+    let details = ask("skills/get", requested.clone());
+    assert_eq!(details["result"]["skill"]["uri"], skill["uri"]);
+    let body = ask("resources/read", requested);
+    let text = body["result"]["contents"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        text.len(),
+        skill["resources"][0]["size"].as_u64().unwrap() as usize
+    );
+    let inbox = json!({"name":"inbox","arguments":{}});
+    assert_eq!(ask("tools/call", inbox.clone())["result"]["isError"], false);
+    assert_eq!(
+        ask("tools/call", json!({"name":"send","arguments":{}}))["error"]["code"],
+        -32602
+    );
+    assert!(
+        invoke(home)
+            .arg("unlink")
+            .arg(path.file_stem().unwrap())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(!path.exists());
+    assert_eq!(ask("tools/call", inbox)["error"]["code"], -32603);
+}

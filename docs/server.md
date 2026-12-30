@@ -70,6 +70,15 @@ Remote traffic starts with an outbound connection. The local bot helper uses onl
 The owner commands use a Unix socket inside `~/.local/share/ghost-serve`, check the peer's
 user ID in both directions, and refuse an unowned or publicly readable server directory.
 
+### Connect a local MCP client
+
+Use `ghost serve local-bot my-assistant --read-only` for a client on the same Linux account.
+The command prints the path to a private link file. In the client's MCP settings choose stdio,
+set the executable to the full path to `ghost`, and pass `--ghost-bot-helper`, `--link-file`
+and that path as three separate arguments. The helper reads the file at each call and reaches
+the running server on loopback. Only the file path goes in the client settings. Removing the
+bot with `ghost serve unlink <bot-id>` also removes the file.
+
 ## Run as a user service
 
 Install the executable at a stable location before writing the unit. Never use sudo.

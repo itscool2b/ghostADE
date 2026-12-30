@@ -4,6 +4,8 @@ use ghost_core::session::{FrameSink, SinkGone, StatusSink};
 use ghost_protocol::{EventBatch, session::ChatStatusUpdate};
 use ghost_remote::{Frames, Statuses};
 
+pub mod bot_helper;
+pub mod bot_link_file;
 pub mod bots;
 pub mod headless;
 pub mod server;
