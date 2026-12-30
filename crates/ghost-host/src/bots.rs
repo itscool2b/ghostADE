@@ -286,34 +286,18 @@ pub async fn control(
             "Stopped the agent."
         }
         Operation::Queue(change) => {
-            let queue = chats.queue(chat).await?;
+            use ghost_core::session::BotQueue;
+            let change = match change {
+                Change::List => BotQueue::List,
+                Change::Hold => BotQueue::Hold,
+                Change::Resume => BotQueue::Resume,
+                Change::Edit(id, text) => BotQueue::Edit(id, text),
+                Change::Move(id, index) => BotQueue::Move(id, index),
+                Change::Remove(id) => BotQueue::Remove(id),
+            };
+            let queue = chats.bot_queue(chat, sender, change).await?;
             let mine = |prompt: &ghost_protocol::session::QueuedPrompt| {
                 prompt.sender.as_ref().is_some_and(|s| s.id == sender.id)
-            };
-            match &change {
-                Change::List => {}
-                Change::Hold | Change::Resume if queue.iter().all(mine) => {}
-                Change::Move(id, _) | Change::Edit(id, _) | Change::Remove(id)
-                    if queue.iter().any(|p| p.prompt_id == *id && mine(p)) => {}
-                _ => {
-                    return Err(SessionError::Organization(
-                        "This bot can change only its own waiting messages.".into(),
-                    ));
-                }
-            }
-            let queue = match change {
-                Change::List => queue,
-                Change::Edit(id, text) => chats.edit_queued(chat, &id, text).await?,
-                Change::Move(id, index) => chats.move_queued(chat, &id, index).await?,
-                Change::Remove(id) => {
-                    chats.cancel_queued(chat, &id).await?;
-                    chats.queue(chat).await?
-                }
-                Change::Hold => chats.hold_queue(chat).await?,
-                Change::Resume => {
-                    chats.resume_queue(chat).await?;
-                    chats.queue(chat).await?
-                }
             };
             if queue.is_empty() {
                 return Ok("No messages waiting.".into());
