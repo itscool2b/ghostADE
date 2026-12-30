@@ -8043,6 +8043,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             self.shared.coordination.turn_ended(&self.chat_id);
         }
         self.shared.checks.saw(&self.chat_id, &event);
+        self.shared.tell_extensions(&self.chat_id, &event);
         let flush_now = matches!(
             event,
             GhostEvent::TurnStarted { .. }

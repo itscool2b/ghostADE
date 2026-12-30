@@ -23,6 +23,7 @@ pub mod commands;
 pub mod composer;
 pub mod conversation;
 pub mod coordinator;
+pub mod extensions;
 pub mod factory;
 pub mod folder_resolution;
 pub mod forms;

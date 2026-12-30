@@ -293,6 +293,10 @@ pub(crate) enum Request {
         command: super::computers::Command,
         reply: oneshot::Sender<Result<super::computers::Reply, StoreError>>,
     },
+    Extensions {
+        command: super::extensions::Command,
+        reply: oneshot::Sender<Result<super::extensions::Reply, StoreError>>,
+    },
     ReadSetupAttempt {
         chat_id: String,
         reply: oneshot::Sender<
@@ -743,6 +747,7 @@ fn work_bytes(work: &Work) -> usize {
         Work::Request(Request::Schedules { command, .. }) => command.bytes(),
         Work::Request(Request::ChatImport { command, .. }) => command.bytes(),
         Work::Request(Request::Computers { command, .. }) => command.bytes(),
+        Work::Request(Request::Extensions { command, .. }) => command.bytes(),
         Work::Request(Request::Search { query, .. }) => 256 + query.len(),
         Work::Request(Request::Merge { step, .. }) => step.bytes(),
         Work::Request(Request::Upkeep { step, .. }) => step.bytes(),
@@ -1037,6 +1042,7 @@ fn work_name(work: &Work) -> &'static str {
         Work::Request(Request::Issue { .. }) => "issue",
         Work::Request(Request::Schedules { .. }) => "schedules",
         Work::Request(Request::Computers { .. }) => "computers",
+        Work::Request(Request::Extensions { .. }) => "extensions",
         Work::Request(Request::CheckpointContext { .. }) => "checkpoint_context",
 
         Work::Request(Request::Conversation { .. }) => "conversation",
@@ -1978,6 +1984,16 @@ impl Writer {
                     Err(StoreError::Damaged(DAMAGED.into()))
                 } else {
                     self.write_tx(|conn| super::computers::execute(conn, command))
+                };
+                let _ = reply.send(result);
+            }
+            Request::Extensions { command, reply } => {
+                let result = if command.read_only() {
+                    self.read(|conn| super::extensions::execute(conn, command))
+                } else if matches!(self.mode, Mode::Damaged) {
+                    Err(StoreError::Damaged(DAMAGED.into()))
+                } else {
+                    self.write_tx(|conn| super::extensions::execute(conn, command))
                 };
                 let _ = reply.send(result);
             }

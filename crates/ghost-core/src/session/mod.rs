@@ -32,6 +32,7 @@ mod config_library;
 mod conversation;
 mod coordinator;
 mod editors;
+mod extensions;
 mod file_open;
 mod folder_guards;
 mod folder_locks;
@@ -402,6 +403,8 @@ pub(crate) struct Shared {
     pub(crate) terminal_tools: Arc<AtomicBool>,
     /// The commands agents run in the agent terminal, by chat (none in tests and the CLI).
     pub(crate) agent_terminals: Mutex<Option<crate::agent_terminals::AgentTerminals>>,
+    /// Small programs the person added (none in tests and the CLI).
+    pub(crate) extensions: Mutex<Option<crate::extensions::Extensions>>,
     /// The manager itself, for the agent terminal's calls, which reach a chat's actor. Set when
     /// the app installs its agent terminals (`set_agent_terminals`).
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
@@ -628,6 +631,7 @@ impl SessionManager {
                     game_bridge: Mutex::new(None),
                     terminal_tools: Arc::new(AtomicBool::new(true)),
                     agent_terminals: Mutex::new(None),
+                    extensions: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
                     clock: snooze::Clock::default(),
                     coordination: coordinator::Coordination::default(),
@@ -1792,6 +1796,9 @@ impl SessionManager {
             pulls.close();
         }
         self.shared().added.stop_all();
+        if let Some(extensions) = self.shared().extensions() {
+            extensions.stop_all();
+        }
         self.shared()
             .plugin_refresh
             .send_modify(|state| state.generation += 1);

@@ -158,6 +158,11 @@ pub struct GeneralPreferences {
     /// routines. Off until the person turns it on in Settings > Experiments; off again stops the
     /// project tools at once and keeps what the projects hold.
     pub coordinated_projects: bool,
+    /// Extensions, an experiment (docs/extensions.md): small programs of the person's own that add
+    /// an entry to the palette or a chat's menu, or start when a chat finished. Off until the
+    /// person turns it on in Settings > Experiments; off again ends all of them at once and keeps
+    /// what was added.
+    pub extensions: bool,
     /// When an agent account reaches its usage limit, the chat continues on the account with the
     /// most room by itself (Settings > Agents). Off: the chat stops at the limit card and the
     /// person chooses. Off by default, since a second account may be a work account.
@@ -203,6 +208,7 @@ impl Default for GeneralPreferences {
             terminal_opens: true,
             automatic_updates: true,
             coordinated_projects: false,
+            extensions: false,
             continue_on_another_account: false,
             wait_for_limit_reset: false,
             factory: FactoryPreferences::default(),
@@ -324,6 +330,10 @@ pub enum SetupAction {
     },
     /// Turns the coordinated projects experiment on or off.
     CoordinatedProjects {
+        enabled: bool,
+    },
+    /// Turns the extensions experiment on or off.
+    Extensions {
         enabled: bool,
     },
     /// What a usage limit that stops a chat does: go on on another account that has room, wait and
@@ -628,6 +638,7 @@ impl OnboardingStore {
             SetupAction::CoordinatedProjects { enabled } => {
                 next.preferences.general.coordinated_projects = enabled;
             }
+            SetupAction::Extensions { enabled } => next.preferences.general.extensions = enabled,
             SetupAction::AfterLimit {
                 another_account,
                 wait,
@@ -1760,6 +1771,7 @@ mod tests {
                 terminal_opens: true,
                 automatic_updates: true,
                 coordinated_projects: false,
+                extensions: false,
                 continue_on_another_account: false,
                 wait_for_limit_reset: false,
                 factory: FactoryPreferences::default(),

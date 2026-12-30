@@ -42,6 +42,7 @@ pub mod coordinator_service;
 pub mod device;
 pub mod disk;
 pub mod error;
+pub mod extensions;
 pub(crate) mod factory;
 pub mod game_service;
 pub mod gitworkspaces;

@@ -38,6 +38,7 @@ pub(crate) mod computers;
 pub(crate) mod conversation;
 pub(crate) mod coordinator;
 mod export;
+pub(crate) mod extensions;
 pub(crate) mod files;
 pub(crate) mod folder_resolution;
 pub(crate) mod goes_on;
@@ -228,6 +229,22 @@ impl ChatStore {
         let (reply, answer) = oneshot::channel();
         self.call(writes, bytes, Request::Computers { command, reply }, answer)
             .await
+    }
+
+    /// The extensions a person added, their log and their cards.
+    pub(crate) async fn extensions(
+        &self,
+        command: extensions::Command,
+    ) -> Result<extensions::Reply, StoreError> {
+        let (writes, bytes) = (!command.read_only(), command.bytes());
+        let (reply, answer) = oneshot::channel();
+        self.call(
+            writes,
+            bytes,
+            Request::Extensions { command, reply },
+            answer,
+        )
+        .await
     }
 
     /// Every committed change to a project's coordination, from the project page or an agent.

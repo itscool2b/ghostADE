@@ -7,7 +7,7 @@ mod commit;
 mod create;
 #[cfg(test)]
 pub(crate) mod fake_github;
-mod git;
+pub(crate) mod git;
 pub(crate) mod github;
 pub(crate) mod green;
 mod identity;
