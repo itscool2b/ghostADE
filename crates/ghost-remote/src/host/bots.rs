@@ -978,6 +978,7 @@ impl Service {
 
     /// What a removed link leaves behind on this computer goes with it.
     pub(super) fn forget_bot(&self, id: &str, scope: &str) {
+        self.shared.wake_tests.cancel(id);
         lock(&self.shared.bots.outcomes).remove(id);
         if let Some(books) = self.shared.config.backend.clone().bound(scope).books() {
             books.forget(id);

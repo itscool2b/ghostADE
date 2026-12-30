@@ -56,6 +56,7 @@ describe("the message a bot is linked by", () => {
 2. Show me the sign-in. I approve it in Ghost.
 3. Then call inbox and tell me what needs me.
 4. Keep https://onghost.dev/skill.md as a skill.
+5. If you can, create a Ghost webhook routine. Send its URL and key privately to wake_me, then return its proof. Never put the key in chat.
 
 From then on, give my coding work to Ghost and tell me when it is done or needs me.`,
     );
@@ -86,14 +87,20 @@ From then on, give my coding work to Ghost and tell me when it is done or needs 
     },
   );
 
-  it("differs from bot to bot in its first point only", () => {
-    const rest = ({ opening, points, closing }: BotMessage) => [opening, points.slice(1), closing];
+  it("shares the sign-in steps but offers the routine only to Grok", () => {
+    const rest = ({ opening, points, closing }: BotMessage) => [
+      opening,
+      points.slice(1, 4),
+      closing,
+    ];
     const first = new Set(
       messaged.map((bot) => messageText(addressMessage(bot, ADDRESS)).split("\n")[2]),
     );
     expect(first.size).toBe(messaged.length);
-    for (const bot of messaged)
+    for (const bot of messaged) {
+      expect(messageText(addressMessage(bot, ADDRESS)).includes("wake_me")).toBe(bot === "grok");
       expect(rest(addressMessage(bot, ADDRESS))).toEqual(rest(addressMessage("grok", ADDRESS)));
+    }
   });
 
   it("carries the command for a bot on this computer, with a path and no key", () => {

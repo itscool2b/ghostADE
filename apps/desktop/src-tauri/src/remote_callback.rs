@@ -7,10 +7,8 @@
 //! key nor the address is ever written to a log: an address's path is itself a secret for some
 //! assistants.
 //!
-//! Who may do what: only the window sets, tests or clears a link's address (the commands in
-//! `remote.rs`); a bot has no tool that reads or changes it. Ghost sends only to the address its
-//! owner typed, follows no redirect from it, and sends the text `ghost-remote` wrote and nothing
-//! else from the computer.
+//! A bot may supply a Grok routine only after the same link returns a private proof. Its key
+//! has its own entry. The person can always stop it and can set a callback by hand.
 
 use std::time::Duration;
 
@@ -44,6 +42,7 @@ pub fn save_key(bot_id: &str, key: &str) -> Result<(), TokenError> {
 
 /// Forgets the bot link's key, if it has one. Call on a blocking worker.
 pub fn remove_key(bot_id: &str) -> Result<(), TokenError> {
+    let _ = keep_given(bot_id, None);
     NativeTokens::new()?.remove(&entry(bot_id)?)
 }
 
@@ -205,6 +204,74 @@ fn client() -> Option<reqwest::Client> {
         .ok()
 }
 
+/// A fresh connection pool per attempt is intentional. A routine that changes DNS never
+/// inherits the answer of its test or the address of an earlier successful delivery.
+async fn checked_client(delivery: &Delivery) -> Option<reqwest::Client> {
+    if !delivery.given {
+        return client();
+    }
+    if delivery.callback.kind != CallbackKind::Grok {
+        return None;
+    }
+    let raw = ghost_remote::callback::given_url(&delivery.callback.url).ok()?;
+    let url = reqwest::Url::parse(&raw).ok()?;
+    let domain = url.domain()?;
+    let addresses: Vec<_> = tokio::time::timeout(ATTEMPT, tokio::net::lookup_host((domain, 443)))
+        .await
+        .ok()?
+        .ok()?
+        .collect();
+    if addresses.is_empty()
+        || addresses
+            .iter()
+            .any(|a| !ghost_remote::callback::public_destination(a.ip()))
+    {
+        return None;
+    }
+    reqwest::Client::builder()
+        .no_proxy()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(domain, &addresses)
+        .timeout(ATTEMPT)
+        .user_agent("ghost")
+        .build()
+        .ok()
+}
+
+/// Returns no body and sends no workspace information. The routine proves receipt in a
+/// separate MCP call authenticated by the same link.
+pub async fn probe(delivery: Delivery, key: Zeroizing<String>) -> bool {
+    if !delivery.given
+        || delivery.event != ghost_remote::CallbackEvent::Test
+        || !delivery.chat_id.is_empty()
+        || !delivery.parts.is_empty()
+        || delivery.url.is_some()
+    {
+        return false;
+    }
+    let Some(client) = checked_client(&delivery).await else {
+        return false;
+    };
+    attempt(&client, &request(&delivery, key.as_bytes(), 0))
+        .await
+        .ok
+}
+
+fn given(bot: &str) -> String {
+    format!("given:{bot}")
+}
+
+pub fn keep_given(bot: &str, key: Option<Zeroizing<String>>) -> bool {
+    let slot = given(bot);
+    match key {
+        Some(key) => save_key(&slot, &key).is_ok(),
+        None => entry(&slot)
+            .and_then(|entry| NativeTokens::new()?.remove(&entry))
+            .is_ok(),
+    }
+}
+
 async fn attempt(client: &reqwest::Client, outgoing: &Outgoing) -> Told {
     let mut request = client.post(&outgoing.url).body(outgoing.body.clone());
     for (name, value) in &outgoing.headers {
@@ -256,9 +323,6 @@ fn worth_retrying(told: &Told) -> bool {
 
 /// Only destinations the person entered can use this link's stored key.
 pub async fn deliver(delivery: Delivery) -> ghost_remote::Sent {
-    if delivery.given {
-        return ghost_remote::Sent::refused("Set the bot's address in Remote access first.");
-    }
     let told = send(delivery).await;
     ghost_remote::Sent {
         ok: told.ok,
@@ -270,7 +334,11 @@ pub async fn deliver(delivery: Delivery) -> ghost_remote::Sent {
 /// Sends `delivery` and says how it went. The key is read from secure storage here and nowhere
 /// kept; a link whose key is gone is told nothing.
 pub async fn send(delivery: Delivery) -> Told {
-    let bot = delivery.bot_id.clone();
+    let bot = if delivery.given {
+        given(&delivery.bot_id)
+    } else {
+        delivery.bot_id.clone()
+    };
     let key = match tokio::task::spawn_blocking(move || load_key(&bot)).await {
         Ok(Ok(Some(key))) => key,
         Ok(Ok(None)) => {
@@ -287,7 +355,7 @@ pub async fn send(delivery: Delivery) -> Told {
             };
         }
     };
-    let Some(client) = client() else {
+    let Some(client) = checked_client(&delivery).await else {
         return Told {
             ok: false,
             detail: "The message could not be sent.".into(),
@@ -305,6 +373,13 @@ pub async fn send(delivery: Delivery) -> Told {
         return first;
     }
     tokio::time::sleep(RETRY_AFTER).await;
+    // Resolve again on a retry, even within this one delivery.
+    let Some(client) = checked_client(&delivery).await else {
+        return Told {
+            ok: false,
+            detail: "The address could not be verified.".into(),
+        };
+    };
     // Signed again: a signature carries its time.
     attempt(&client, &request(&delivery, &key, seconds())).await
 }
