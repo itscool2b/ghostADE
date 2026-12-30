@@ -111,6 +111,7 @@ export const CHECKS = [
   check("instructions"),
   check("long-names"),
   check("new-chat-selection"),
+  check("no-folder"),
   check("new-chat-worktree"),
   check("opening"),
   check("panes"),
