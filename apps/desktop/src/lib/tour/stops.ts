@@ -350,7 +350,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     place: "window",
     side: "right",
     title: "Run project checks",
-    body: "In Project settings, add a test or build command you trust. Run it from a chat or after each change. Choose Send failures back to let the agent try a fix.",
+    body: "Add trusted commands in Project settings. Run them after changes or on demand. Open Checks in a chat to review failures, ask for a fix or save pictures of a local page.",
   },
   {
     id: "archived-chats",

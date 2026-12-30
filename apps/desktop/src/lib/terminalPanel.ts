@@ -251,6 +251,21 @@ export class TerminalPanels {
     });
   }
 
+  /** The terminal of a particular check, while its tab still exists in this chat. */
+  commandTab(chatId: string, terminalId: string): string | null {
+    const tab = this.#agentTabs.get(terminalId);
+    return tab && this.#tabs.get(tab)?.chatId === chatId ? tab : null;
+  }
+
+  /** Only reveal an existing command. A closed tab must never start a fresh shell. */
+  showCommand(chatId: string, terminalId: string): boolean {
+    const tab = this.commandTab(chatId, terminalId);
+    if (!tab) return false;
+    this.select(chatId, tab, false);
+    this.show(chatId);
+    return true;
+  }
+
   /** Stops an agent tab's command and everything it started; its output stays in the tab. */
   async stopAgent(tabId: string): Promise<void> {
     const tab = this.#tabs.get(tabId);

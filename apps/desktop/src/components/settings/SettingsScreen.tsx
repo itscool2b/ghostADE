@@ -681,6 +681,7 @@ export function SettingsScreen({
             "chats",
             <ChatsPage
               prefs={prefs}
+              projects={projects}
               editors={general.editors}
               pickFolder={agents && (() => agents.transport.pickFolder())}
             />,

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
+  ChatCheckStatus,
   ChatSummary,
   CoordinationMember,
   OtherComputer,
@@ -97,6 +98,32 @@ function working(chat: ChatSummary): boolean {
   return chat.status === "running" || chat.status === "starting";
 }
 
+function checkLabel(check?: ChatCheckStatus) {
+  switch (check?.state) {
+    case "running":
+      return "Checks running";
+    case "waiting":
+      return "Checks waiting";
+    case "stopped":
+      return "Review check changes";
+    case "timed_out":
+      return "Checks timed out";
+    case "failed":
+      return "Checks failed";
+    default:
+      return undefined;
+  }
+}
+
+function CheckMark({ check }: { readonly check: ChatCheckStatus }) {
+  const label = checkLabel(check) ?? "Checks";
+  return check.state === "running" || check.state === "waiting" ? (
+    <PixelLoader size={12} tempo="tool" label={label} />
+  ) : (
+    <StatusDot tone="red" label={label} />
+  );
+}
+
 /** The most chats the collapsed rail holds; the Dashboard has every one. */
 export const RAIL_CHATS = 8;
 
@@ -109,13 +136,15 @@ export function railChats(
   chats: readonly ChatSummary[],
   selected: string | null,
   limit = RAIL_CHATS,
+  checks?: ReadonlyMap<string, ChatCheckStatus>,
 ): ChatSummary[] {
   const rank = (chat: ChatSummary): number | null =>
     chat.needs_attention
       ? 0
-      : working(chat)
+      : working(chat) || checks?.get(chat.id)?.state === "running"
         ? 1
-        : chat.status === "failed" ||
+        : checks?.has(chat.id) ||
+            chat.status === "failed" ||
             chat.goes_on_at != null ||
             folderStateLabel(chat.folder_state) !== null
           ? 2
@@ -220,6 +249,8 @@ function Reveal({
  */
 export const ChatList = steady(function ChatList({
   active = true,
+  checks,
+  onChecks,
   chats,
   error,
   selected,
@@ -262,6 +293,8 @@ export const ChatList = steady(function ChatList({
   rail = false,
 }: {
   readonly active?: boolean;
+  readonly checks?: ReadonlyMap<string, ChatCheckStatus>;
+  readonly onChecks?: (id: string) => void;
   readonly chats: readonly ChatSummary[] | null;
   readonly error: string | null;
   /**
@@ -371,7 +404,14 @@ export const ChatList = steady(function ChatList({
   const search = useRef<HTMLInputElement>(null);
   const dashboardButton = useDashboardButton(dashboardOpen);
   const now = useMinute();
-  const all = chats ?? [];
+  // Answer requests keep priority over a failed check. A run sent back for an
+  // automatic fix stays visible in its own row without asking a person too.
+  const asking = new Set<string>();
+  const all = (chats ?? []).map((chat) => {
+    if (chat.needs_attention || !checks?.get(chat.id)?.needs) return chat;
+    asking.add(chat.id);
+    return { ...chat, needs_attention: true };
+  });
   const unanswered = opening && error === null;
   const skeleton = useHeldFor(unanswered && chats === null, SKELETON_AFTER_MS);
   const late = useHeldFor(unanswered, OPENING_NOTE_AFTER_MS);
@@ -526,9 +566,10 @@ export const ChatList = steady(function ChatList({
   });
   const section = { chats: "Projects", snoozed: "Snoozed", archived: "Archived" }[view];
   const busy = board?.filter((chat) => chat.status === "running").length ?? 0;
-  const needing = board?.filter((chat) => chat.needs_attention).length ?? 0;
+  const needing =
+    board?.filter((chat) => chat.needs_attention || checks?.get(chat.id)?.needs).length ?? 0;
   const railedComputers = rail ? railComputers(others, computer) : [];
-  const railed = rail ? railChats(rows, selected, RAIL_CHATS - railedComputers.length) : [];
+  const railed = rail ? railChats(rows, selected, RAIL_CHATS - railedComputers.length, checks) : [];
   const dashboardWords = [
     "Dashboard",
     needing > 0 ? `${needing} ${needing === 1 ? "needs" : "need"} you` : null,
@@ -561,6 +602,7 @@ export const ChatList = steady(function ChatList({
       }
     >
       <ChatRow
+        check={chat.needs_attention && !asking.has(chat.id) ? undefined : checks?.get(chat.id)}
         chat={chat}
         selected={chat.id === selected}
         second={chat.id === second}
@@ -791,6 +833,9 @@ export const ChatList = steady(function ChatList({
           {railed.map((chat) => (
             <li key={chat.id}>
               <RailChat
+                check={
+                  chat.needs_attention && !asking.has(chat.id) ? undefined : checks?.get(chat.id)
+                }
                 chat={chat}
                 selected={chat.id === selected}
                 onSelect={onSelect}
@@ -843,7 +888,9 @@ export const ChatList = steady(function ChatList({
                 type="button"
                 className="chat-attention-row"
                 data-room=""
-                onClick={() => onSelect(chat.id)}
+                onClick={() =>
+                  asking.has(chat.id) && onChecks ? onChecks(chat.id) : onSelect(chat.id)
+                }
               >
                 <span className="chat-attention-mark">
                   <StatusDot tone="volt" />
@@ -852,9 +899,11 @@ export const ChatList = steady(function ChatList({
                   {chat.title ?? "New chat"}
                   <small>
                     {" · "}
-                    {organization?.projects.find(
-                      (project) => project.id === membership.get(chat.id)?.project_id,
-                    )?.name ?? projectName(chat.folder)}
+                    {asking.has(chat.id)
+                      ? checkLabel(checks?.get(chat.id))
+                      : (organization?.projects.find(
+                          (project) => project.id === membership.get(chat.id)?.project_id,
+                        )?.name ?? projectName(chat.folder))}
                   </small>
                 </span>
               </button>
@@ -1020,12 +1069,14 @@ export const ChatList = steady(function ChatList({
  * and how it stands.
  */
 function RailChat({
+  check,
   second,
   onBeside,
   chat,
   selected,
   onSelect,
 }: {
+  readonly check?: ChatCheckStatus;
   readonly chat: ChatSummary;
   readonly selected: boolean;
   readonly second: boolean;
@@ -1035,11 +1086,13 @@ function RailChat({
   const folder = folderStateLabel(chat.folder_state);
   const title = chat.title ?? "New chat";
   const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
-  const state = chat.needs_attention
-    ? "waiting for your answer"
-    : goesOn !== null
-      ? goesOnWords(goesOn).toLowerCase()
-      : (folder ?? statusWord(chat.status).toLowerCase());
+  const state =
+    checkLabel(check)?.toLowerCase() ??
+    (chat.needs_attention
+      ? "waiting for your answer"
+      : goesOn !== null
+        ? goesOnWords(goesOn).toLowerCase()
+        : (folder ?? statusWord(chat.status).toLowerCase()));
   return (
     <button
       type="button"
@@ -1065,6 +1118,8 @@ function RailChat({
         <AgentMark agent={chat.agent_id} size={16} />
         {chat.needs_attention ? (
           <StatusDot tone="volt" />
+        ) : check ? (
+          <CheckMark check={check} />
         ) : goesOn !== null ? (
           <GoesOnMark at={goesOn} />
         ) : chat.status === "failed" || folder !== null ? (
@@ -1239,6 +1294,7 @@ function FoldedState({ chats }: { readonly chats: readonly ChatSummary[] }) {
  * A pin, status or age stays at the end of the title.
  */
 function ChatRow({
+  check,
   chat,
   selected,
   second,
@@ -1251,6 +1307,7 @@ function ChatRow({
   deletion,
   now,
 }: {
+  readonly check?: ChatCheckStatus;
   readonly chat: ChatSummary;
   readonly selected: boolean;
   readonly second: boolean;
@@ -1268,11 +1325,13 @@ function ChatRow({
 }) {
   const folder = folderStateLabel(chat.folder_state);
   const goesOn = folder === null ? (chat.goes_on_at ?? null) : null;
-  const label = chat.needs_attention
-    ? "Waiting for your answer"
-    : goesOn !== null
-      ? goesOnWords(goesOn, now)
-      : (folder ?? statusWord(chat.status));
+  const label =
+    checkLabel(check) ??
+    (chat.needs_attention
+      ? "Waiting for your answer"
+      : goesOn !== null
+        ? goesOnWords(goesOn, now)
+        : (folder ?? statusWord(chat.status)));
   const running = chat.status === "running" || chat.status === "starting";
   // A chat that is set aside says when it comes back where another says how old it is, beside its
   // state. Without a time that is only "Until needed", which gives way to its state.
@@ -1340,6 +1399,10 @@ function ChatRow({
       {chat.needs_attention ? (
         <span className="chat-row-status">
           <StatusDot tone="volt" label={label} />
+        </span>
+      ) : check ? (
+        <span className="chat-row-status">
+          <CheckMark check={check} />
         </span>
       ) : goesOn !== null ? (
         <span className="chat-row-status">

@@ -173,7 +173,7 @@ function Preview({
   );
 }
 
-function ZoomImage({
+export function ZoomImage({
   width,
   height,
   children,
@@ -215,7 +215,7 @@ function ZoomImage({
     const next = (scale ?? fit) * (direction === 1 ? 1.5 : 1 / 1.5);
     zoom(Math.min(4, Math.max(0.1, next)));
   };
-  const percentage = Math.round((scale ?? fit) * 100) + "%";
+  const percentage = `${Math.round((scale ?? fit) * 100)}%`;
   return (
     <>
       <div className="chat-image-stage" ref={stage}>
