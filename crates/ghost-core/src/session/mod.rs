@@ -50,6 +50,7 @@ mod project_tools;
 mod pulls;
 mod repository_publication;
 mod retention;
+mod schedules;
 mod search;
 mod spawner;
 mod stopping;
@@ -403,6 +404,8 @@ pub(crate) struct Shared {
     pub(crate) until_green: until_green::Engine,
     /// Tests: how far the time of day is ahead of the computer's ([`Shared::now`]).
     ahead: std::sync::atomic::AtomicI64,
+    /// Work that starts by itself at a time.
+    schedules: schedules::Schedules,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
     /// whose agent is not running still offers models and thinking levels (and Settings too).
     pub(crate) catalogs: Arc<catalogs::Catalogs>,
@@ -469,6 +472,7 @@ impl Shared {
         };
         lock(&self.chat_states).insert(chat_id.to_owned(), state);
         lock(&self.status_sinks).retain(|(_, sink)| sink.send(&update).is_ok());
+        self.schedules.chat_changed(chat_id);
     }
 
     /// A subscription ended (detached, replaced, its sink gone, or its attach failed).
@@ -613,6 +617,7 @@ impl SessionManager {
                     after_limit: after_limit::AfterLimit::default(),
                     until_green: until_green::Engine::default(),
                     ahead: std::sync::atomic::AtomicI64::new(0),
+                    schedules: schedules::Schedules::default(),
                     catalogs,
                     #[cfg(test)]
                     slow_folder: Mutex::new(None),

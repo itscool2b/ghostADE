@@ -20,6 +20,7 @@ mod pulls;
 mod queue_changes;
 mod retention;
 mod rewind;
+mod schedules;
 mod steering;
 mod stop_many;
 mod terminal_chats;

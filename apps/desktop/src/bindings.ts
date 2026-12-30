@@ -275,6 +275,20 @@ export const commands = {
 	factoryRoutes: (projectId: string | null) => typedError<RouteChoice[], AppError>(__TAURI_INVOKE("factory_routes", { projectId })),
 	/**  One change from the project page; answers the project as it reads afterwards. */
 	coordinatorApply: (projectId: string, action: CoordinatorAction) => typedError<CoordinatorSnapshot, AppError>(__TAURI_INVOKE("coordinator_apply", { projectId, action })),
+	schedules: () => typedError<ScheduleList, AppError>(__TAURI_INVOKE("schedules")),
+	/**
+	 *  When a schedule would start next and what its place offers, while it is being written. `id`: the
+	 *  one being changed.
+	 */
+	schedulePreview: (id: string | null, when: ScheduleWhen, folderId: string | null, agentId: string | null) => typedError<SchedulePreview, AppError>(__TAURI_INVOKE("schedule_preview", { id, when, folderId, agentId })),
+	/**  Makes a schedule, or changes the one `input.id` names. Answers its id. */
+	scheduleSave: (input: ScheduleInput) => typedError<string, AppError>(__TAURI_INVOKE("schedule_save", { input })),
+	scheduleEnable: (id: string, enabled: boolean) => typedError<null, AppError>(__TAURI_INVOKE("schedule_enable", { id, enabled })),
+	/**  Starts a run now. Answers the chat it works in. */
+	scheduleRun: (id: string) => typedError<string, AppError>(__TAURI_INVOKE("schedule_run", { id })),
+	scheduleDelete: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("schedule_delete", { id })),
+	/**  The person has seen that Ghost switched schedules off: the one `id` names, or every one. */
+	schedulesSeen: (id: string | null) => typedError<null, AppError>(__TAURI_INVOKE("schedules_seen", { id })),
 	readProjectMemory: (projectId: string) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("read_project_memory", { projectId })),
 	saveProjectMemory: (input: SaveProjectMemory) => typedError<ProjectMemory, AppError>(__TAURI_INVOKE("save_project_memory", { input })),
 	proposeProjectMemory: (input: ProposeProjectMemory) => typedError<MemoryProposal, AppError>(__TAURI_INVOKE("propose_project_memory", { input })),
@@ -5248,6 +5262,180 @@ export type SaveProjectMemory = {
 	expected_revision: string | null,
 	markdown: string,
 	reason: string,
+};
+
+/**  One schedule, as its row and its form show it. */
+export type Schedule = {
+	id: string,
+	name: string,
+	message: string,
+	/**  None of the project, nor of the folder in it: chats without a folder. */
+	project_id: string | null,
+	project_name: string | null,
+	folder_id: string | null,
+	folder_name: string | null,
+	agent_id: string,
+	agent_name: string,
+	model: string | null,
+	effort: string | null,
+	access: Autonomy,
+	when: ScheduleWhen,
+	chat: ScheduleChat,
+	worktree: boolean,
+	enabled: boolean,
+	/**  When it starts next. None while it is off. */
+	next_at: number | null,
+	/**  It is due and waits. */
+	waiting: ScheduleWait | null,
+	last: ScheduleRun | null,
+	/**  The last time it was due and did not run, when that was after its last run. */
+	skipped: ScheduleSkip | null,
+	stopped: ScheduleStop | null,
+	created_at: number,
+	updated_at: number,
+};
+
+/**  Where a schedule's work goes on. */
+export type ScheduleChat = 
+/**  A new chat each time. */
+"new" | 
+/**  The same chat each time. Its queue holds the message while the chat is busy. */
+"same";
+
+/**  A schedule as the person writes it. */
+export type ScheduleInput = {
+	/**  The one to change. None makes a new one. */
+	id: string | null,
+	/**  Empty: the message's first line. */
+	name: string,
+	message: string,
+	/**  The project folder it works in. None: a chat without a folder. */
+	folder_id: string | null,
+	agent_id: string,
+	/**  None: the model a new chat starts with. Likewise the thinking level. */
+	model: string | null,
+	effort: string | null,
+	/**
+	 *  None: what the person chose for new chats, but never full access. A schedule only gets that
+	 *  where it was chosen for this schedule.
+	 */
+	access: Autonomy | null,
+	when: ScheduleWhen,
+	chat: ScheduleChat,
+	/**  In a worktree of its own, for a project with Git. */
+	worktree: boolean,
+};
+
+/**  Every schedule of the profile, oldest first, and what holds for all of them. */
+export type ScheduleList = {
+	schedules: Schedule[],
+	/**  How many there may be. */
+	most: number,
+	/**  Runs one starts in any 24 hours. */
+	runs_a_day: number,
+	/**  Runs that work at the same time. */
+	at_once: number,
+	/**  This Ghost can start a chat without a folder, so a schedule needs no project. */
+	without_folder: boolean,
+};
+
+/**  What a schedule would do, asked while it is still being written. */
+export type SchedulePreview = {
+	/**  When it would start. None for no day at all. */
+	next_at: number | null,
+	/**  It would start more often than `limits::RUNS_A_DAY` allows, so it rests in between. */
+	rests: boolean,
+	/**  Its folder is a Git repository, so it can have a worktree of its own. */
+	git: boolean,
+	/**  The access levels its agent has: all of them while it has not said. */
+	access: Autonomy[],
+};
+
+/**  One start of a schedule. */
+export type ScheduleRun = {
+	id: string,
+	/**  The time it was due at, or was asked for by hand. */
+	due_at: number,
+	started_at: number,
+	ended_at: number | null,
+	by_hand: boolean,
+	/**  The chat it works in. None before there is one, and once that chat is deleted. */
+	chat_id: string | null,
+	state: ScheduleRunState,
+	/**  Why it failed, in a sentence. */
+	error: string | null,
+};
+
+/**  How a run stands. */
+export type ScheduleRunState = 
+/**  Its chat is being made ready. */
+"starting" | 
+/**  Its message waits in its chat's queue. */
+"queued" | "working" | 
+/**  The agent asked something only the person can answer. */
+"needs_you" | "done" | "failed" | 
+/**  Somebody stopped it, or Ghost closed while it worked. */
+"stopped";
+
+/**  A time it was due at and did not run. */
+export type ScheduleSkip = {
+	at: number,
+	why: ScheduleSkipReason,
+};
+
+export type ScheduleSkipReason = 
+/**  The computer slept or Ghost was closed, for more than a day. */
+"missed" | 
+/**  Its last run had not ended. */
+"busy";
+
+/**  Why Ghost switched a schedule off by itself. */
+export type ScheduleStop = {
+	why: ScheduleStopReason,
+	at: number,
+	/**  The whole of it in words for the person. */
+	text: string,
+	/**  The person has not seen the page since. */
+	unseen: boolean,
+};
+
+export type ScheduleStopReason = 
+/**  Its last three runs failed. */
+"failed" | 
+/**  Its project, or its folder there, was removed. */
+"project" | 
+/**  Its agent is not on this computer any more. */
+"agent";
+
+/**  A schedule switched itself off. Said once. */
+export type ScheduleStopped = {
+	id: string,
+	name: string,
+	text: string,
+	/**  The chat of its last run, to look at. */
+	chat_id: string | null,
+};
+
+/**  Why one that is due has not started yet. */
+export type ScheduleWait = 
+/**  As many work as may at the same time. It starts when one of them ends. */
+"others" | 
+/**
+ *  The chat it goes on in works with other access than the schedule has, which cannot change
+ *  before that ends.
+ */
+"chat";
+
+/**  When a schedule starts. */
+export type ScheduleWhen = 
+/**  At a time of this computer's own clock, on these days: 0 is Monday, 6 is Sunday. */
+{ type: "at"; hour: number; minute: number; days: number[] } | 
+/**  So many minutes after it last started. */
+{ type: "every"; minutes: number };
+
+/**  Something about the schedules changed: read the list again. */
+export type SchedulesChanged = {
+	stopped: ScheduleStopped | null,
 };
 
 export type SearchResults = {

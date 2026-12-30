@@ -226,6 +226,8 @@ export const ChatList = steady(function ChatList({
   dashboardOpen = false,
   onDashboard,
   onAutomations,
+  automationsOpen = false,
+  automationsStopped = 0,
   onChatOptions,
   archived = false,
   autoDeleteDays = 0,
@@ -277,8 +279,11 @@ export const ChatList = steady(function ChatList({
   readonly onDashboard?: () => void;
   /** The Dashboard is open over the window (its button says so to assistive technology). */
   readonly dashboardOpen?: boolean;
-  /** Opens the automations: tasks a webhook from GitHub, CI or a monitor starts (Settings > Remote). */
+  /** Opens Automations: what starts by itself, at a time or when something is sent. */
   readonly onAutomations?: () => void;
+  readonly automationsOpen?: boolean;
+  /** How many schedules Ghost switched off that nobody has looked at yet: a dot on its button. */
+  readonly automationsStopped?: number;
   readonly onChatOptions?: (chat: ChatSummary) => void;
   readonly archived?: boolean;
   readonly autoDeleteDays?: number;
@@ -465,6 +470,8 @@ export const ChatList = steady(function ChatList({
   const factoryBusy = all.filter((chat) => members?.has(chat.id) && working(chat)).length;
   const factoryWords =
     factoryBusy > 0 ? `Software Factory, ${factoryBusy} working` : "Software Factory";
+  const automationsWords =
+    automationsStopped > 0 ? `Automations, ${automationsStopped} switched off` : "Automations";
   // The project the open chat is in: Software Factory's row opens on it.
   const selectedProject =
     organization?.projects.find(
@@ -556,14 +563,25 @@ export const ChatList = steady(function ChatList({
           <button
             type="button"
             className="chat-nav-action"
-            onClick={onAutomations}
+            onClick={(event) => {
+              // WebKit does not focus a clicked button; the page hands focus back to it.
+              event.currentTarget.focus();
+              onAutomations();
+            }}
             data-testid="automations-button"
             data-tour="automations"
-            aria-label="Automations"
-            data-tip="Automations"
+            aria-haspopup="dialog"
+            aria-expanded={automationsOpen}
+            aria-label={automationsWords}
+            data-tip={automationsWords}
           >
             <Workflow size={16} />
             <span>Automations</span>
+            {automationsStopped > 0 ? (
+              <span className="chat-nav-count" aria-hidden="true">
+                <StatusDot tone="red" />
+              </span>
+            ) : null}
           </button>
         ) : null}
         {onCustomize ? (

@@ -112,6 +112,11 @@ impl NativeShell {
         self.switches.notifications.load(Ordering::Acquire)
     }
 
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn next_notification(&self) -> i32 {
+        (self.notification_id.fetch_add(1, Ordering::Relaxed) % i32::MAX as u32 + 1) as i32
+    }
+
     pub fn shutdown(&self) {
         self.stopped.send_replace(true);
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -558,14 +563,7 @@ fn show_notification(app: &tauri::AppHandle, epoch: u64, chat: &str, notice: Not
     if shell.switches.sounds.load(Ordering::Acquire) && current() {
         let _ = app.emit(NOTICE_EVENT, notice.sound());
     }
-    let foreground = app
-        .get_webview_window(crate::window::MAIN_WINDOW)
-        .is_some_and(|window| {
-            window.is_visible().unwrap_or(true)
-                && !window.is_minimized().unwrap_or(false)
-                && window.is_focused().unwrap_or(true)
-        });
-    if foreground {
+    if in_front(app) {
         return;
     }
     if !shell.notifications_enabled() || !current() {
@@ -574,7 +572,7 @@ fn show_notification(app: &tauri::AppHandle, epoch: u64, chat: &str, notice: Not
     let Some(profile) = app.state::<AppState>().profile() else {
         return;
     };
-    let id = (shell.notification_id.fetch_add(1, Ordering::Relaxed) % i32::MAX as u32 + 1) as i32;
+    let id = shell.next_notification();
     let manager = app
         .state::<AppState>()
         .chats()
@@ -619,6 +617,52 @@ fn show_notification(app: &tauri::AppHandle, epoch: u64, chat: &str, notice: Not
             tracing::warn!(%error, "could not send a native notification");
         }
     });
+}
+
+/// Tells the person something that is not about the state of a chat, unless they look at Ghost,
+/// where it is said as well. Pressed, it opens `chat`.
+pub(crate) fn tell(app: &tauri::AppHandle, title: &str, body: &str, chat: Option<&str>) {
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let state = app.state::<AppState>();
+        let Some(shell) = app.try_state::<Arc<NativeShell>>() else {
+            return;
+        };
+        if state.quit.is_quitting() || !shell.notifications_enabled() || in_front(app) {
+            return;
+        }
+        let Some(profile) = state.profile() else {
+            return;
+        };
+        let mut notice = app
+            .notification()
+            .builder()
+            .id(shell.next_notification())
+            .title(title)
+            .body(body)
+            .extra("profile_epoch", shell.profile_epoch.load(Ordering::Acquire))
+            .extra("profile_id", profile.id);
+        if let Some(chat) = chat {
+            notice = notice.extra("chat_id", chat);
+        }
+        if let Err(error) = notice.show() {
+            tracing::warn!(%error, "could not send a native notification");
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    let _ = (app, title, body, chat);
+}
+
+/// Whether the person has Ghost's window in front of them.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn in_front(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window(crate::window::MAIN_WINDOW)
+        .is_some_and(|window| {
+            window.is_visible().unwrap_or(true)
+                && !window.is_minimized().unwrap_or(false)
+                && window.is_focused().unwrap_or(true)
+        })
 }
 
 /// How long a system notification waits for the chat list to name its chat.

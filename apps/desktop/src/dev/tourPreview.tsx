@@ -564,7 +564,7 @@ export function TourWindow() {
         if (sidebar) location.href = "/?preview=dashboard";
       }}
       onAutomations={() => {
-        if (sidebar) location.href = "/?preview=settings&page=remote&setting=New+automation";
+        if (sidebar) location.href = "/?preview=automations";
       }}
     />
   );

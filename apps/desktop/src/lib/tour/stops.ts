@@ -298,6 +298,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "See which chats need your reply, which are working and which have finished. The number counts active agents.",
   },
   {
+    id: "schedules",
+    topic: "organize",
+    target: "automations",
+    place: "window",
+    side: "right",
+    title: "Put work on a schedule",
+    body: "Have an agent start every morning, on chosen days or every few hours, while Ghost is open. Each run is a chat you can read later.",
+  },
+  {
     id: "automations",
     topic: "organize",
     place: "window",

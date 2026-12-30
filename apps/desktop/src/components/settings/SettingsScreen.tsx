@@ -173,6 +173,7 @@ export function SettingsScreen({
   onBack,
   onSetup,
   onTour,
+  onAutomations,
   onDiagnostics,
   setup = setupApi,
   general = generalApi,
@@ -205,6 +206,8 @@ export function SettingsScreen({
   readonly onSetup: () => void;
   /** Takes the tour: back to the chats, where the ghost flies it. */
   readonly onTour?: () => void;
+  /** Opens Automations over Settings: Remote access has only the ones with an address. */
+  readonly onAutomations?: () => void;
   readonly onDiagnostics: () => void;
   readonly setup?: SetupApi;
   readonly general?: GeneralApi;
@@ -738,6 +741,7 @@ export function SettingsScreen({
             <RemotePanel
               api={remote}
               account={account}
+              onAutomations={onAutomations}
               reveal={
                 found?.entry.page === "remote" ? { title: found.entry.title, id: found.id } : null
               }

@@ -78,6 +78,7 @@ mod remote_links;
 pub mod reopen;
 pub mod repository_publication_commands;
 pub mod reveal;
+pub mod schedule_commands;
 pub mod search_commands;
 pub mod sessions;
 pub mod smoke;
@@ -309,6 +310,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     memory_commands::forward_changes(app.handle());
     coordinator_commands::forward_changes(app.handle());
     pulls_commands::forward_changes(app.handle());
+    schedule_commands::forward_changes(app.handle());
     commands::forward_agent_changes(app.handle());
     watchdog::start(app.handle().clone());
 

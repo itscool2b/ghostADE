@@ -25,6 +25,7 @@ mod options;
 mod pull_request;
 mod rewind;
 mod steering;
+pub(crate) use controls::AccessWithin;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
 use futures::FutureExt;
@@ -329,6 +330,11 @@ pub(crate) enum ChatMsg {
         autonomy: Autonomy,
         reply: oneshot::Sender<Result<SessionLists, SessionError>>,
     },
+    /// Whether the chat works within `most`, and whether its settings could change now.
+    AccessWithin {
+        most: Autonomy,
+        reply: oneshot::Sender<Result<AccessWithin, SessionError>>,
+    },
     /// The model or thinking level a chat whose agent never started asks for at its first start,
     /// unchecked (see [`ChatActor::first_start_choice`]).
     FirstStartChoice {
@@ -394,6 +400,7 @@ impl ChatMsg {
             | ChatMsg::SetAutonomy { reply, .. } => {
                 drop(reply.send(Err(error)));
             }
+            ChatMsg::AccessWithin { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::FirstStartChoice { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Blob { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::QueuedText { reply, .. } => drop(reply.send(Err(error))),
@@ -1920,6 +1927,9 @@ impl ChatActor {
                 reply,
             } => self.set_option(option_id, value, reply),
             ChatMsg::SetAutonomy { autonomy, reply } => self.set_autonomy(autonomy, reply),
+            ChatMsg::AccessWithin { most, reply } => {
+                drop(reply.send(Ok(self.access_within(most))));
+            }
             ChatMsg::FirstStartChoice {
                 category,
                 value,

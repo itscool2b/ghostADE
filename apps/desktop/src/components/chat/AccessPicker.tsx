@@ -4,14 +4,14 @@ import { AUTONOMIES } from "../../lib/chat/present";
 import { movePickerFocus } from "./PickerChoices";
 import { closePopover, Popover } from "./Popover";
 
-const ACCESS_LABEL: Record<Autonomy, string> = {
+export const ACCESS_LABEL: Record<Autonomy, string> = {
   ask: "Ask for approval",
   auto_edit: "Allow edits",
   full_auto: "Full access",
 };
 /** What a change kept for the next start says while the agent is not running. */
 const APPLIES_AT_START = "Applies when the agent starts.";
-const ACCESS_DESCRIPTION: Record<Autonomy, string> = {
+export const ACCESS_DESCRIPTION: Record<Autonomy, string> = {
   ask: "Review actions the agent asks permission to perform.",
   auto_edit: "Allow file edits. Other actions follow the agent's approval policy.",
   full_auto: "Allow the agent to work without approval prompts where supported.",

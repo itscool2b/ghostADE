@@ -352,7 +352,7 @@ impl ChatActor {
                     self.driver.is_none()
                         && self.preparing.is_none()
                         && self.room.is_none()
-                        && self.shared.live.has_room(&self.chat_id)
+                        && self.shared.live.has_room(Some(&self.chat_id))
                 }
                 _ => false,
             }

@@ -2,13 +2,15 @@ import {
   ArrowRightLeft,
   BookOpen,
   ChevronRight,
+  Clock,
   History,
+  type LucideIcon,
   Pencil,
   RotateCw,
   Workflow,
 } from "lucide-react";
 import { useCallback, useId, useMemo, useState } from "react";
-import type { ChatImageContext } from "../../bindings";
+import type { ChatImageContext, PromptOrigin } from "../../bindings";
 import { parseHandoff } from "../../lib/chat/handoff";
 import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
 import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
@@ -88,8 +90,11 @@ export function UserMessage({
       <div className="chat-user-wrap" data-testid="item" data-test-kind="continuation">
         <SentEvent
           itemKey={item.key}
-          event={{ title: "Carry on after the usage limit", body: item.text }}
-          icon="continue"
+          event={{
+            title: "Carry on after the usage limit",
+            body: item.text,
+            origin: "continuation",
+          }}
           testId="prompt-continuation"
         />
       </div>
@@ -222,25 +227,38 @@ function SentHandoff({ itemKey, handoff }: { readonly itemKey: string; readonly 
   );
 }
 
+/** What Ghost sent a prompt for: its line's mark, and the words of its tip. */
+const SENT_FOR: Partial<Record<PromptOrigin, { readonly Icon: LucideIcon; readonly tip: string }>> =
+  {
+    continuation: {
+      Icon: RotateCw,
+      tip: "Sent to the agent by Ghost, so the turn the limit stopped carries on",
+    },
+    schedule: { Icon: Clock, tip: "Sent to the agent by Ghost at the time its schedule names" },
+  };
+const SENT_FOR_FACTORY = {
+  Icon: Workflow,
+  tip: "Sent to the agent by Ghost for this project's Software Factory",
+} as const;
+
 /**
  * A prompt Ghost sent, as one quiet line that opens what the agent was sent: a Software Factory
- * event (a worker's report, an assignment, a routine), or the continuation Ghost sent after a
- * usage limit stopped a turn. The person did not write it, so it is no bubble and offers no edit
- * or rewind.
+ * event (a worker's report, an assignment, a routine), a schedule's message, or the continuation
+ * Ghost sent after a usage limit stopped a turn. The person did not write it there, so it is no
+ * bubble and offers no edit or rewind.
  */
 function SentEvent({
   itemKey,
   event,
-  icon = "factory",
   testId = "project-event",
 }: {
   readonly itemKey: string;
   readonly event: ProjectEvent;
-  readonly icon?: "factory" | "continue";
   readonly testId?: string;
 }) {
   const [open, setOpen] = useDisclosure(itemKey, "project-event", false);
   const body = useId();
+  const { Icon, tip } = (event.origin && SENT_FOR[event.origin]) ?? SENT_FOR_FACTORY;
   return (
     <div className="chat-project-event" data-testid={testId}>
       <button
@@ -248,18 +266,10 @@ function SentEvent({
         className="chat-project-event-toggle"
         aria-expanded={event.body ? open : undefined}
         aria-controls={event.body ? body : undefined}
-        title={
-          icon === "continue"
-            ? "Sent to the agent by Ghost, so the turn the limit stopped carries on"
-            : "Sent to the agent by Ghost for this project's Software Factory"
-        }
+        title={tip}
         onClick={() => setOpen(!open)}
       >
-        {icon === "continue" ? (
-          <RotateCw size={14} aria-hidden="true" />
-        ) : (
-          <Workflow size={14} aria-hidden="true" />
-        )}
+        <Icon size={14} aria-hidden="true" />
         <span>{event.title}</span>
         {event.body ? (
           <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />

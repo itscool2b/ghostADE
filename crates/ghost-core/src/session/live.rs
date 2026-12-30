@@ -434,10 +434,10 @@ impl LiveAgents {
 
     /// Whether a start of `chat` now would get a slot, an idle agent stopping for it if need be.
     /// Nothing is taken and nobody is asked.
-    pub(crate) fn has_room(&self, chat: &str) -> bool {
+    pub(crate) fn has_room(&self, chat: Option<&str>) -> bool {
         let inner = self.lock();
         !inner.closing
-            && (inner.slots.contains(chat)
+            && (chat.is_some_and(|id| inner.slots.contains(id))
                 || inner.slots.len() + inner.waiting.len() < self.max
                 || inner.evicting.len() > inner.waiting.len()
                 || inner.longest_idle().is_some())

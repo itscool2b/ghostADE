@@ -2002,7 +2002,7 @@ function Preview() {
             location.href = "/?preview=customize";
           }}
           onAutomations={() => {
-            location.href = "/?preview=settings&page=remote";
+            location.href = "/?preview=automations";
           }}
           onProjectNewChat={() => {
             setProjectNew(true);

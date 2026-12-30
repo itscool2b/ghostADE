@@ -7,6 +7,15 @@ use ghost_protocol::session::{
     SessionControls,
 };
 
+/// What a schedule has to know of the chat it goes on in before it sends anything there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AccessWithin {
+    /// The chat does nothing without asking that the level asked about would ask about.
+    pub(crate) within: bool,
+    /// Its settings could change now: its agent does not run, or idles.
+    pub(crate) free: bool,
+}
+
 pub(super) fn is_control(id: &str) -> bool {
     matches!(id, ACCESS | WORKFLOW)
 }
@@ -292,6 +301,17 @@ impl ChatActor {
                 })
             })
     }
+    /// An access of the agent's own that the person chose for this chat goes by no level of
+    /// Ghost's, so it is never taken to be within one.
+    pub(super) fn access_within(&self, most: Autonomy) -> AccessWithin {
+        AccessWithin {
+            within: self.controls.access.is_none()
+                && self.control_pending.is_none()
+                && most.covers(self.autonomy),
+            free: self.driver.is_none() || self.controls_idle(),
+        }
+    }
+
     pub(super) fn controls_idle(&self) -> bool {
         self.status == SessionStatus::Ready
             && self.turn.is_none()

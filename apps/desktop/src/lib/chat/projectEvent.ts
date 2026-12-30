@@ -18,6 +18,8 @@ export interface ProjectEvent {
   readonly title: string;
   /** Everything the agent was sent after the title. */
   readonly body: string;
+  /** What Ghost sent it for, where that is not the project's Software Factory. */
+  readonly origin?: PromptOrigin;
 }
 
 const PREFIX = "[auracode project event] ";
@@ -56,6 +58,21 @@ const GHOST_SENT: Partial<Record<PromptOrigin, string>> = {
 };
 
 /**
+ * The schedule a message was sent on, by its name in the sentence Ghost adds after the person's own
+ * words (`message` in `crates/ghost-core/src/session/schedules/run.rs`: the two change together).
+ * Null for a command of the agent's own, which is sent as it was written.
+ */
+const ON_SCHEDULE =
+  /\n\nGhost sent this by itself, on the schedule "([^\n]+)"\. The person may not be there: [^\n]+$/u;
+
+/** What Ghost sent for a reason of its own, called by it. */
+function ownEvent(text: string, origin: PromptOrigin, title: string): ProjectEvent {
+  if (origin === "project") return { title, body: text };
+  const name = origin === "schedule" ? ON_SCHEDULE.exec(text)?.[1] : undefined;
+  return { title: name ? `${title}: ${name}` : title, body: text, origin };
+}
+
+/**
  * What a sent prompt is. Its origin decides when its turn named one (from December 2026): only
  * what Ghost sent folds, so a message the person typed with the marker stays theirs. Without one
  * (an older turn, a message typed while a turn ran) the marker decides, as it always did.
@@ -67,7 +84,7 @@ export function sentPrompt(text: string, origin: PromptOrigin | null | undefined
   if (event) return { kind: "event", event };
   // Ghost's own without the marker: still not the person's words.
   const title = origin ? GHOST_SENT[origin] : undefined;
-  if (title) return { kind: "event", event: { title, body: text } };
+  if (origin && title) return { kind: "event", event: ownEvent(text, origin, title) };
   return { kind: "person" };
 }
 

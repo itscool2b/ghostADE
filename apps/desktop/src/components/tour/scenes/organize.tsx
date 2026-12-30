@@ -227,6 +227,50 @@ function Agent({
   );
 }
 
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri"] as const;
+
+/** A schedule is switched on, and from then on every weekday has its finished run. */
+const schedules: Scene = {
+  moments: [
+    { name: "off", ms: 700, hand: null },
+    ...press("switch"),
+    { name: "on", ms: 1000, hand: null },
+    { name: "Mon", ms: 760 },
+    { name: "Tue", ms: 560 },
+    { name: "Wed", ms: 480 },
+    { name: "Thu", ms: 480 },
+    { name: "Fri", ms: 2700 },
+  ],
+  still: "Fri",
+  draw: ({ since }) => (
+    <>
+      <Sheet at={[24, 14, 312, 180]}>
+        <SettingRow
+          mark={<AgentMark agent="claude-code" size={20} />}
+          name="Morning triage"
+          line="Weekdays at 09:00"
+        >
+          <Switch on={since("on")} hand="switch" />
+        </SettingRow>
+      </Sheet>
+      {WEEK.map((day, index) => (
+        <In
+          key={day}
+          on={since("on")}
+          late={index}
+          at={[36 + index * 59, 78, 52]}
+          className="scene-task"
+        >
+          {day}
+          <span data-on={since(day) ? "" : undefined}>
+            <AgentMark agent="claude-code" size={16} state="done" />
+          </span>
+        </In>
+      ))}
+    </>
+  ),
+};
+
 /** Something happens elsewhere, an agent starts by itself, and there is a pull request. */
 const automations: Scene = {
   moments: [
@@ -515,6 +559,7 @@ export const ORGANIZE: Readonly<Record<string, Scene>> = {
   "project-page": projectPage,
   "archived-chats": archivedChats,
   dashboard,
+  schedules,
   automations,
   notifications,
   settings,

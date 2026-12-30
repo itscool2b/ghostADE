@@ -173,6 +173,7 @@ const OTHER_MODES = [
   "questions",
   "factory",
   "dashboard",
+  "automations",
   "project",
   "opening",
   "agent-updates",
@@ -203,6 +204,25 @@ const OTHER_MODES = [
 ];
 
 const REMOTE = "preview=settings&page=remote&remote=on";
+
+/** The dialog that makes an automation, walked: past what starts it, and past what it does. */
+const AUTOMATION = "preview=automations&case=empty&new";
+const itsWork = then(inDialog("Next"), (page) =>
+  page
+    .getByTestId("schedule-message")
+    .fill("Read the new issues, label them and say what needs me."),
+);
+const itsTime = then(itsWork, inDialog("Next"));
+/** A choice of one of the app's dropdowns, by the test id it wears. */
+const choose = (id, name) => async (page) => {
+  await page.getByTestId(id).click();
+  await page.getByRole("option", { name, exact: true }).click();
+};
+/** The menu of a schedule's row, and one of its entries. */
+const schedule = (name, entry) => async (page) => {
+  await page.getByRole("button", { name: `More for ${name}`, exact: true }).click();
+  if (entry) await page.getByRole("menuitem", { name: entry, exact: true }).click();
+};
 
 export const SURFACES = [
   ...CHAT_MODES.map((mode) => ({ name: `chat-${mode}`, query: `preview=${mode}` })),
@@ -485,6 +505,125 @@ export const SURFACES = [
     name: "remote-new-automation",
     query: `${REMOTE}&account=plus`,
     steps: then(tab("Automations"), press("New automation")),
+  },
+  // Over the chats, where it is opened from: the sidebar's button says what Ghost switched off, and
+  // so does the bell.
+  { name: "automations-sidebar", query: "preview=automations&window" },
+  {
+    name: "automations-over-chats",
+    query: "preview=automations&window",
+    steps: (page) => page.getByTestId("automations-button").click(),
+  },
+  {
+    name: "automations-notice",
+    query: "preview=automations&window",
+    steps: (page) => page.getByTestId("notifications-bell").click(),
+  },
+  { name: "automations-remote", query: "preview=automations&remote=on", tall: true },
+  { name: "automations-empty", query: "preview=automations&case=empty", tall: true },
+  { name: "automations-error", query: "preview=automations&case=error" },
+  { name: "automations-most", query: "preview=automations&case=most", tall: true },
+  { name: "automations-long", query: "preview=automations&case=long&remote=on", tall: true },
+  { name: "automations-signed-out", query: "preview=automations&case=empty&account=out&remote=on" },
+  {
+    name: "automations-fold",
+    query: AUTOMATION.replace("&new", ""),
+    steps: (page) => page.getByText("How schedules run").click(),
+    tall: true,
+  },
+  {
+    name: "automations-refused",
+    query: "preview=automations",
+    steps: then(
+      (page) =>
+        page.evaluate(() =>
+          window.schedulesFixture.refuse(
+            "3 schedules work already, which is the most at a time. Run it when one is done.",
+          ),
+        ),
+      schedule("Morning triage", "Run now"),
+    ),
+  },
+  { name: "automations-menu", query: "preview=automations", steps: schedule("Morning triage") },
+  {
+    name: "automations-delete",
+    query: "preview=automations",
+    steps: schedule("Update the dependencies", "Delete…"),
+  },
+  { name: "automations-new", query: AUTOMATION },
+  { name: "automations-new-what", query: AUTOMATION, steps: itsWork },
+  {
+    name: "automations-new-codex",
+    query: AUTOMATION,
+    steps: then(itsWork, choose("schedule-agent", "Codex"), (page) =>
+      page.getByTestId("schedule-access-full_auto").check(),
+    ),
+  },
+  {
+    name: "automations-new-full-only",
+    query: AUTOMATION,
+    steps: then(itsWork, choose("schedule-agent", "Grok Build")),
+  },
+  { name: "automations-new-when", query: AUTOMATION, steps: itsTime },
+  {
+    name: "automations-new-days",
+    query: AUTOMATION,
+    steps: then(itsTime, choose("schedule-often", "On chosen days"), (page) =>
+      page.getByRole("checkbox", { name: "Sunday" }).check(),
+    ),
+  },
+  {
+    name: "automations-new-wrong",
+    query: AUTOMATION,
+    steps: then(itsTime, choose("schedule-often", "Every few minutes"), async (page) => {
+      await page.getByTestId("schedule-every").fill("5");
+      await page.getByText("Leave at least 15 minutes").waitFor();
+    }),
+  },
+  {
+    name: "automations-new-no-project",
+    query: "preview=automations&case=no-project&new",
+    steps: inDialog("Next"),
+  },
+  {
+    name: "automations-new-no-agent",
+    query: "preview=automations&case=no-agent&new",
+    steps: inDialog("Next"),
+  },
+  {
+    name: "automations-new-most",
+    query: "preview=automations&case=most&account=out&new",
+  },
+  {
+    name: "automations-new-address",
+    query: AUTOMATION,
+    steps: then((page) => page.getByTestId("automation-starts-sent").check(), inDialog("Next")),
+  },
+  {
+    name: "automations-new-address-shown",
+    query: AUTOMATION,
+    steps: then(
+      (page) => page.getByTestId("automation-starts-sent").check(),
+      inDialog("Next"),
+      (page) =>
+        page
+          .getByRole("textbox", { name: "What its agent does with what is sent" })
+          .fill("Fix what the failed check reports."),
+      inDialog("Create automation"),
+      (page) => page.getByRole("textbox", { name: "Automation address" }).waitFor(),
+    ),
+  },
+  {
+    name: "automations-edit",
+    query: "preview=automations",
+    steps: then(schedule("Update the dependencies", "Edit"), (page) =>
+      page.getByRole("tab", { name: "When it runs" }).click(),
+    ),
+  },
+  {
+    name: "automations-edit-stopped",
+    query: "preview=automations",
+    steps: schedule("Run the benchmarks", "Edit"),
   },
   {
     name: "remote-ghost-plus",
