@@ -1,7 +1,7 @@
 //! Terminal chats: a chat opened in its agent's own interface, prepared as a start would be.
 use super::*;
 
-fn claude_rig() -> Rig {
+pub(super) fn claude_rig() -> Rig {
     claude_rig_with(Vec::new())
 }
 
@@ -15,7 +15,7 @@ fn claude_rig_with(drivers: Vec<ScriptedDriver>) -> Rig {
 }
 
 /// A home folder for the next rig built on this thread, where Claude Code's files go.
-fn with_home(build: impl FnOnce() -> Rig) -> (tempfile::TempDir, Rig) {
+pub(super) fn with_home(build: impl FnOnce() -> Rig) -> (tempfile::TempDir, Rig) {
     let home = tempfile::tempdir().unwrap();
     let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     RIG_ENV.with(|extra| {

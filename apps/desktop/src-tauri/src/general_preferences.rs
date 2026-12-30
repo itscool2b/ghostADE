@@ -4,6 +4,8 @@
 //! the automatic update check to the updater. The values live in the profile's setup preferences
 //! (`ghost_core::onboarding`).
 
+use std::path::PathBuf;
+
 use ghost_core::onboarding::GeneralPreferences;
 use ghost_core::session::NewChatDefaults;
 use tauri::{AppHandle, Manager};
@@ -32,6 +34,7 @@ pub(crate) fn apply_to_manager(
     general: &GeneralPreferences,
 ) {
     manager.set_new_chat_defaults(defaults(general));
+    manager.set_loose_chats_folder(general.loose_chats_folder.as_ref().map(PathBuf::from));
     manager.set_automatic_checkpoints(general.automatic_checkpoints);
     manager.set_continue_on_another_account(general.continue_on_another_account);
     manager.set_wait_for_limit_reset(general.wait_for_limit_reset);
@@ -85,9 +88,11 @@ pub fn refresh(app: &AppHandle) {
 fn defaults(general: &GeneralPreferences) -> NewChatDefaults {
     NewChatDefaults {
         autonomy: general.default_autonomy,
+        autonomy_chosen: general.default_autonomy_chosen,
         agent: general.default_agent.clone(),
         model: general.default_model.clone(),
         effort: general.default_effort.clone(),
+        speed: general.default_speed.clone(),
     }
 }
 
@@ -107,13 +112,17 @@ mod tests {
             default_agent: Some("codex".into()),
             default_model: Some("gpt-5.5-codex".into()),
             default_effort: Some("high".into()),
+            default_speed: Some("priority".into()),
             default_autonomy: Autonomy::AutoEdit,
+            default_autonomy_chosen: true,
             ..GeneralPreferences::default()
         });
         assert_eq!(chosen.autonomy, Autonomy::AutoEdit);
+        assert!(chosen.autonomy_chosen);
         assert_eq!(chosen.agent.as_deref(), Some("codex"));
         assert_eq!(chosen.model.as_deref(), Some("gpt-5.5-codex"));
         assert_eq!(chosen.effort.as_deref(), Some("high"));
+        assert_eq!(chosen.speed.as_deref(), Some("priority"));
     }
 
     #[tokio::test]

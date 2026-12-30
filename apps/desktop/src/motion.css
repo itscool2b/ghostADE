@@ -109,7 +109,7 @@
 }
 
 /* A tooltip rises 2px as it fades in after the hover's 500ms. */
-:is(.chat-popover > summary, .chat-sidebar-settings)[data-tip]::after {
+:is(.chat-popover > summary, .chat-speed-button, .chat-sidebar-settings)[data-tip]::after {
   transform: translateY(2px);
   transition:
     opacity var(--g-dur-fast) var(--g-ease),
@@ -118,6 +118,7 @@
 
 @media (hover: hover) {
   .chat-popover:not([open]) > summary[data-tip]:hover::after,
+  .chat-speed-button[data-tip]:hover::after,
   .chat-sidebar-settings[data-tip]:hover::after {
     transform: none;
   }
@@ -307,7 +308,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .g-button,
-  :is(.chat-popover > summary, .chat-sidebar-settings)[data-tip]::after {
+  :is(.chat-popover > summary, .chat-speed-button, .chat-sidebar-settings)[data-tip]::after {
     transition-property: background-color, border-color, box-shadow, color, opacity;
   }
 
@@ -316,7 +317,7 @@
     transform: none;
   }
 
-  :is(.chat-popover > summary, .chat-sidebar-settings)[data-tip]::after {
+  :is(.chat-popover > summary, .chat-speed-button, .chat-sidebar-settings)[data-tip]::after {
     transform: none;
   }
 

@@ -1061,6 +1061,8 @@ pub fn options(
             category: ConfigCategory::Model,
             kind: ConfigKind::Select { current, choices },
             pending: None,
+            note: None,
+            unavailable: None,
         });
     }
     if let Some(model) = selected
@@ -1104,6 +1106,8 @@ pub fn options(
                     choices,
                 },
                 pending: None,
+                note: None,
+                unavailable: None,
             });
         }
     }

@@ -49,6 +49,16 @@ describe("the working line", () => {
     expect(html).not.toMatch(/Thought|Thinking/);
   });
 
+  it("carries a small bolt while the turn runs fast, from its first moment", () => {
+    expect(line()).not.toContain("speed-mark");
+    const fast = line({ since: Date.now(), speed: "Fast" });
+    expect(fast).toContain("speed-mark");
+    expect(fast).toContain("Fast");
+    expect(fast).not.toContain("chat-working-time");
+    // What is announced stays one sentence.
+    expect(fast).toContain('<span class="sr-only" role="status">Claude Code is working</span>');
+  });
+
   it("stands still under reduced motion: one verb, no sheen", () => {
     const moving = line({ reduced: false });
     expect(moving).toContain("chat-working-sheen");

@@ -38,6 +38,7 @@ import { type CoordinatorApi, coordinatorApi, useCoordinationMembers } from "../
 import { useFinishes } from "../../lib/finishes";
 import { restoreFocusSoon } from "../../lib/focusReturn";
 import { acceptLegal, legalNotice, usePublishedLegal } from "../../lib/legal";
+import { LOOSE, lastPlace, looseActs, NO_FOLDER } from "../../lib/looseChats";
 import { navigationTarget } from "../../lib/nativeNavigation";
 import { isDone, markDone, useRequest } from "../../lib/once";
 import {
@@ -61,6 +62,8 @@ import type { UpdatesApi } from "../../lib/updates";
 import {
   type ChatListView,
   chatLists,
+  isLoose,
+  listedProjects,
   EMPTY_WORKSPACE,
   type WorkspaceStore,
   type WorkspaceView,
@@ -90,6 +93,7 @@ import { ChatList, projectName } from "./ChatList";
 import { ChatView } from "./ChatView";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { LaunchArt } from "./LaunchArt";
+import { useLooseChats } from "./LooseChatDialogs";
 import { NewChat } from "./NewChat";
 import { type NoticeItem, Notifications } from "./Notifications";
 import { ProjectDialog } from "./ProjectDialog";
@@ -574,6 +578,20 @@ export function ChatsScreen({
       onDismiss: () => memoryEdits.dismiss(notice),
     };
   });
+  const projects = useMemo(() => listedProjects(organization.data), [organization.data]);
+  const loose = useLooseChats({
+    store: workspace,
+    workspace: organization.data,
+    live: liveById,
+    selected,
+    show: showChat,
+    open: openChat,
+    terminals,
+    onChanged: (chat) => {
+      if (chat) app.addChat(chat);
+      void app.reloadChats();
+    },
+  });
   const optionsEntry = organization.data?.chats.find((entry) => entry.chat.id === chatOptions);
   const selectedEntry = organization.data?.chats.find((entry) => entry.chat.id === selected);
   // The open chat's Plan with or Build with, saved with the chat; a refusal says why in the menu.
@@ -589,7 +607,8 @@ export function ChatsScreen({
     [workspace, listedChat],
   );
   const selectedProject =
-    organization.data?.projects.find((project) => project.id === selectedEntry?.project_id) ?? null;
+    projects.find((project) => project.id === selectedEntry?.project_id) ?? null;
+  const selectedLoose = isLoose(selectedEntry);
   /** The project of the open chat, or of the chat being written: what opens over them opens on it. */
   const openProjectId =
     selectedProject?.id ?? (selected === null ? draft.context?.projectId : null) ?? null;
@@ -647,19 +666,39 @@ export function ChatsScreen({
   );
   // A fresh New chat selects the default agent once detection says it can run here; a choice the
   // person made (the dock, a click) is never replaced.
+  const profileId = info.profile?.id ?? "local";
   const preselected = useRef(new WeakSet<NewChatDraft>());
+  const recentAgent = snapshot.chats?.[0]?.agent_id ?? null;
+  const listsRead = snapshot.chats !== null || snapshot.chatsError !== null;
   useEffect(() => {
     if (selected !== null || defaultAgent === undefined || preselected.current.has(draft)) return;
+    // It opens on the folder used last, whose project may name an agent: the lists say which.
+    const place = draft.place ?? lastPlace.of(profileId);
+    if (!listsRead || (!draft.context && place !== LOOSE && workspace && !organization.data))
+      return;
+    const home = projects.find((project) => project.folders.some((folder) => folder.id === place));
     const agent = newChatAgent(
-      draft.context,
+      draft.context ?? (home ? { defaultAgent: home.default_agent } : null),
       defaultAgent,
       snapshot.agents,
       draft.getSnapshot().agentId,
+      recentAgent,
     );
     if (agent === "wait") return;
     preselected.current.add(draft);
     if (agent !== null) draft.chooseAgent(agent);
-  }, [selected, draft, defaultAgent, snapshot.agents]);
+  }, [
+    selected,
+    draft,
+    defaultAgent,
+    snapshot.agents,
+    recentAgent,
+    listsRead,
+    profileId,
+    projects,
+    workspace,
+    organization.data,
+  ]);
   // Setup's demo: New chat opens with the Demo agent chosen, which the default never replaces.
   useRequest(newChatRequest, ({ agent }) => {
     const next = new NewChatDraft(transport);
@@ -749,13 +788,13 @@ export function ChatsScreen({
     },
   });
   useRequest(computerRequest, ({ computer, chat }) => elsewhere.open(computer, chat));
-  const openNewChat = () => {
+  const openNewChat = (place: string | null) => {
     // A first prompt begun in the tour is shown again instead of a new one.
     const kept = touring.keepsDraft();
     const open = () => {
       showChat(null);
       setComposing(true);
-      if (!kept) setDraft(new NewChatDraft(transport));
+      if (!kept) setDraft(new NewChatDraft(transport, null, place));
     };
     // While the tour's ghost is out, that is the one that flies.
     if (touring.out) open();
@@ -874,6 +913,7 @@ export function ChatsScreen({
           automationsStopped={stoppedSchedules.length}
           onAutomations={onAutomations ? () => onAutomations(openProjectId) : undefined}
           onChatOptions={workspace ? (chat) => setChatOptions(chat.id) : undefined}
+          onLoose={loose.act ? (chat, what) => loose.act?.(chat.id, what) : undefined}
           onFactory={
             coordination && workspace
               ? (project) => setFactory({ projectId: project?.id ?? null, task: false })
@@ -886,7 +926,7 @@ export function ChatsScreen({
           onComputer={(id) => elsewhere.open(id)}
           selected={coming ?? selected}
           onSelect={openChat}
-          onNewChat={openNewChat}
+          onNewChat={() => openNewChat(null)}
           composing={composing && selected === null && coming === null}
         />
         <SidebarFooter
@@ -978,6 +1018,7 @@ export function ChatsScreen({
             <NewChat
               key={draft.key}
               workspace={workspace}
+              profile={profileId}
               agents={snapshot.agents}
               refreshing={snapshot.agentsRefreshing}
               draft={draft}
@@ -1015,7 +1056,7 @@ export function ChatsScreen({
             terminals={terminals}
             transport={transport}
             listed={snapshot.chats?.find((chat) => chat.id === selected) ?? null}
-            project={selectedProject?.name ?? null}
+            project={selectedLoose ? NO_FOLDER : (selectedProject?.name ?? null)}
             projectId={selectedProject?.id ?? null}
             onProjectPage={
               selectedProject
@@ -1023,6 +1064,11 @@ export function ChatsScreen({
                 : undefined
             }
             folderLabel={selectedFolder?.display_name ?? null}
+            loose={
+              selectedLoose && loose.act
+                ? { projects: projects.length, onAct: (what) => loose.act?.(selected, what) }
+                : undefined
+            }
             storage={snapshot.storage}
             agents={snapshot.agents}
             onManageAccounts={onAgents}
@@ -1052,6 +1098,14 @@ export function ChatsScreen({
           commands={[
             ...(selected !== null ? chatCommands : []),
             ...asideCommands(),
+            ...(selected !== null && selectedLoose && loose.act
+              ? looseActs(projects.length).map(({ act, label, detail }) => ({
+                  id: `loose-${act}`,
+                  title: label,
+                  detail,
+                  run: () => loose.act?.(selected, act),
+                }))
+              : []),
             ...(onSettings
               ? [
                   {
@@ -1129,8 +1183,8 @@ export function ChatsScreen({
             {
               id: "new",
               title: "New chat",
-              detail: "Choose an agent and project",
-              run: openNewChat,
+              detail: "Choose an agent, and a project if you like",
+              run: () => openNewChat(null),
             },
             ...(others.computers ?? []).map(({ id, name }) => ({
               id: `computer:${id}`,
@@ -1145,6 +1199,16 @@ export function ChatsScreen({
                     title: "Add a computer",
                     detail: "Use the Ghost on another computer from here",
                     run: () => onComputers("Add a computer"),
+                  },
+                ]
+              : []),
+            ...(workspace?.api.createLoose
+              ? [
+                  {
+                    id: "new-loose",
+                    title: "New chat without a folder",
+                    detail: "Ghost makes an empty one for it",
+                    run: () => openNewChat(LOOSE),
                   },
                 ]
               : []),
@@ -1174,7 +1238,7 @@ export function ChatsScreen({
                       ]
                     : []),
                   // Every other project's variables, once env, secret, key or its name is typed.
-                  ...(organization.data?.projects ?? [])
+                  ...projects
                     .filter((project) => project.id !== selectedProject?.id)
                     .map((project) => ({
                       id: `project-variables:${project.id}`,
@@ -1314,6 +1378,7 @@ export function ChatsScreen({
           store={workspace}
           transport={transport}
           agents={snapshot.agents}
+          onCreated={(project) => lastPlace.added(profileId, project)}
           onClose={() => setNewProject(false)}
         />
       ) : null}
@@ -1330,7 +1395,7 @@ export function ChatsScreen({
       {factory && coordination && workspace ? (
         <SoftwareFactory
           api={coordinator}
-          projects={organization.data?.projects ?? []}
+          projects={projects}
           projectId={factory.projectId ?? selectedProject?.id ?? null}
           focusTask={factory.task}
           chats={snapshot.chats ?? []}
@@ -1381,6 +1446,7 @@ export function ChatsScreen({
           onClose={() => setSettingAside(null)}
         />
       ) : null}
+      {loose.dialog}
     </div>
   );
 }

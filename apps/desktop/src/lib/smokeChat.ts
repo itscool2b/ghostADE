@@ -676,7 +676,12 @@ async function queueBehindSlowTurn(busy: string, then: readonly string[]): Promi
 async function chooseAgentAndFolder(agentId: string, folder: string): Promise<void> {
   if (folder === "") throw new StepError("the smoke run has no chat folder");
   await choose(one("new-chat-agent"), "the agent picker", agentId);
-  await clickWhenEnabled("Choose folder", () => one("new-chat-pick-folder"));
+  // The last choice of where the chat works opens the folder picker.
+  click(one("new-chat-place"), "where the chat works");
+  const pick = await waitFor("New chat to offer the folder picker", () =>
+    document.querySelector<HTMLElement>('[role="option"][data-value="pick"]'),
+  );
+  click(pick, "Choose a folder");
   await waitFor(
     `New chat to show the folder ${folder}`,
     () => attr(one("new-chat-folder"), "folder") === folder,

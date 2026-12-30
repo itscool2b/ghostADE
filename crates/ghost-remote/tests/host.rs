@@ -34,6 +34,9 @@ use tokio_tungstenite::{
     },
 };
 
+#[path = "host/loose.rs"]
+mod loose;
+
 /// What Ghost for iPhone is offered, by name.
 const APP_FEATURES: [&str; 14] = [
     "pickers",
@@ -71,6 +74,8 @@ struct App {
     session: Mutex<Option<ghost_protocol::SessionInfo>>,
     statuses: Mutex<HashMap<String, Statuses>>,
     sent: Mutex<Vec<(String, String)>>,
+    /// How many of them went as the person's own words, at the speed they chose for the chat.
+    as_the_person: AtomicUsize,
     /// The full-control actions the app was asked for.
     acted: Mutex<Vec<Action>>,
     /// The workspace the app serves now. Empty reads as "local", where every test starts.
@@ -100,6 +105,8 @@ struct App {
     found: Mutex<Vec<ghost_protocol::search::ChatSearchHit>>,
     /// The archived chats, when a test sets them.
     archived: Mutex<Vec<WorkspaceChat>>,
+    /// Nobody has added a project yet.
+    no_projects: std::sync::atomic::AtomicBool,
     /// The project's brief and the number of its revision.
     brief: Mutex<(String, u32)>,
     /// A chat's branch changes, when a test sets them.
@@ -287,6 +294,20 @@ impl Backend for Bound {
             self.app.send(chat_id, text).await
         })
     }
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            self.admitted()?;
+            self.app
+                .send_unattended(chat_id, text, attachments, speed)
+                .await
+        })
+    }
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
         Box::pin(async move {
             self.admitted()?;
@@ -329,6 +350,15 @@ impl Backend for Bound {
         Box::pin(async move {
             self.admitted()?;
             self.app.create(folder_id, agent_id).await
+        })
+    }
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            self.admitted()?;
+            self.app.create_loose(agent_id).await
         })
     }
     fn create_task_chat<'a>(
@@ -461,6 +491,41 @@ impl Backend for Bound {
     }
 }
 
+impl App {
+    /// A message a chat took, by whichever road it came.
+    fn took<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        Box::pin(async move {
+            let photos = !attachments.is_empty();
+            if photos {
+                self.answered
+                    .lock()
+                    .expect("answered")
+                    .push(format!("input {chat_id} {text:?} {attachments:?}"));
+                if text == "fail" {
+                    return Err(BackendError::new("queue_full", "The queue is full."));
+                }
+            }
+            self.sent.lock().expect("sent").push((chat_id.into(), text));
+            Ok(PromptAck {
+                prompt_id: if photos { "prompt-2" } else { "prompt-1" }.into(),
+                queued: false,
+            })
+        })
+    }
+
+    /// Whatever was sent so far went as what nobody is watching: at the ordinary speed, whatever
+    /// its person chose for the chat.
+    fn nothing_as_the_person(&self) {
+        assert!(!self.sent.lock().expect("sent").is_empty());
+        assert_eq!(self.as_the_person.load(Ordering::Relaxed), 0);
+    }
+}
+
 impl Backend for App {
     fn bound(self: Arc<Self>, profile: &str) -> Arc<dyn Backend> {
         Arc::new(Bound {
@@ -477,6 +542,7 @@ impl Backend for App {
                 .lock()
                 .expect("status")
                 .unwrap_or(SessionStatus::Ready);
+            let without = self.no_projects.load(std::sync::atomic::Ordering::Relaxed);
             Ok(Overview {
                 host_name: "Studio".into(),
                 projects: vec![
@@ -490,7 +556,10 @@ impl Backend for App {
                         }],
                     }))
                     .expect("project"),
-                ],
+                ]
+                .into_iter()
+                .filter(|_| !without)
+                .collect(),
                 chats: std::iter::once(chat("c1", status))
                     .chain(
                         self.made
@@ -745,13 +814,20 @@ impl Backend for App {
         chat_id: &'a str,
         text: String,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        Box::pin(async move {
-            self.sent.lock().expect("sent").push((chat_id.into(), text));
-            Ok(PromptAck {
-                prompt_id: "prompt-1".into(),
-                queued: false,
-            })
-        })
+        self.as_the_person.fetch_add(1, Ordering::Relaxed);
+        self.took(chat_id, text, Vec::new())
+    }
+
+    /// No sender is allowed a speed of its own yet, so none names one.
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ghost_protocol::session::ConfigValue>,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
+        assert_eq!(speed, None);
+        self.took(chat_id, text, attachments)
     }
 
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
@@ -911,20 +987,8 @@ impl Backend for App {
         text: String,
         attachments: Vec<String>,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>> {
-        Box::pin(async move {
-            self.answered
-                .lock()
-                .expect("answered")
-                .push(format!("input {chat_id} {text:?} {attachments:?}"));
-            if text == "fail" {
-                return Err(BackendError::new("queue_full", "The queue is full."));
-            }
-            self.sent.lock().expect("sent").push((chat_id.into(), text));
-            Ok(PromptAck {
-                prompt_id: "prompt-2".into(),
-                queued: false,
-            })
-        })
+        self.as_the_person.fetch_add(1, Ordering::Relaxed);
+        self.took(chat_id, text, attachments)
     }
 
     fn image<'a>(
@@ -1052,6 +1116,25 @@ impl Backend for App {
             let id = format!("c{}", made.len() + 2);
             made.push((id.clone(), SessionStatus::Starting));
             Ok(chat(&id, SessionStatus::Starting))
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            self.answered
+                .lock()
+                .expect("answered")
+                .push(format!("loose {agent_id:?}"));
+            let mut listed = self.listed.lock().expect("listed");
+            let made = loose::chat_without_a_folder(
+                &format!("n{}", listed.len() + 1),
+                SessionStatus::Starting,
+            );
+            listed.push((made.clone(), Some(Vec::new())));
+            Ok(made)
         })
     }
 
@@ -1924,6 +2007,7 @@ async fn a_pairing_link_makes_one_device_which_then_drives_chats() {
         rig.app.sent.lock().expect("sent")[1],
         ("c2".to_owned(), "Start here".to_owned())
     );
+    assert_eq!(rig.app.as_the_person.load(Ordering::Relaxed), 2);
 
     // The pickers: what a chat offers, without its access levels; a choice; a handoff, which
     // answers with the chat to open next.
@@ -2509,6 +2593,7 @@ async fn a_task_is_built_then_reviewed_and_its_bot_told_once() {
     let sent = rig.app.sent.lock().expect("sent").clone();
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[1].0, "c3");
+    rig.app.nothing_as_the_person();
     assert!(
         sent[1]
             .1
@@ -2599,6 +2684,7 @@ async fn a_task_is_built_then_reviewed_and_its_bot_told_once() {
         3,
         "no review was started"
     );
+    rig.app.nothing_as_the_person();
 }
 
 /// A full-control link is shown what a chat's browser shows, as a picture with the answer and a
@@ -2836,6 +2922,7 @@ async fn work_left_for_tonight_starts_at_night_one_at_a_time() {
             .any(|(chat, text)| chat == "c2" && text.starts_with("One\n\n---\n")),
         "{sent:?}"
     );
+    rig.app.nothing_as_the_person();
     // What is left, and what could not start, are in inbox.
     let inbox = text(&call("n12", "inbox", json!({})).await);
     assert!(inbox.contains("Queued for tonight (2):\n"), "{inbox}");
@@ -3141,6 +3228,7 @@ async fn an_automation_starts_a_task_from_what_it_is_sent_and_nothing_else() {
     let started = call(&made.url, "a1", "trigger", json!({ "text": sent })).await;
     assert_eq!(started["error"], false, "{started}");
     assert_eq!(started["text"], "Started a task.");
+    rig.app.nothing_as_the_person();
     let brief = rig
         .app
         .sent
@@ -3785,6 +3873,7 @@ async fn an_automations_review_asks_first_too() {
             .any(|(chat, text)| chat == "c3" && text.starts_with("Review the work just done")),
         "the review started: {sent:?}"
     );
+    rig.app.nothing_as_the_person();
     // The project's default here is full access: the review's chat was held to asking first.
     assert!(
         rig.app
@@ -4319,6 +4408,8 @@ async fn a_linked_bot_calls_tools_with_its_token() {
             .expect("text")
             .starts_with("Started chat c2 with Claude Code.")
     );
+    assert_eq!(rig.app.sent.lock().expect("sent").len(), 2);
+    rig.app.nothing_as_the_person();
     call(
         &mut relay,
         "r6",
@@ -4691,6 +4782,7 @@ async fn the_current_tools_send_and_wait_in_one_call_and_keep_a_links_level() {
         assert!(text(&answer).contains(wanted), "{tool}: {answer}");
     }
     assert_eq!(rig.app.sent.lock().expect("sent").len(), 2);
+    rig.app.nothing_as_the_person();
 
     // Answering and declining, each followed by the turn's result.
     let allowed = call(
@@ -5345,6 +5437,7 @@ async fn the_inbox_says_what_asks_what_works_and_what_finished() {
                 usage: None,
                 duration_ms: Some(duration_ms),
                 recovered: false,
+                speed: None,
             },
         )
     };
@@ -6806,6 +6899,7 @@ async fn a_task_from_the_phone_is_built_then_reviewed() {
     let sent = rig.app.sent.lock().expect("sent").clone();
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[1].0, "c3");
+    rig.app.nothing_as_the_person();
     assert!(
         sent[1]
             .1
@@ -6884,6 +6978,7 @@ async fn a_task_from_the_phone_is_built_then_reviewed() {
         answered[1]
     );
     assert!(answered[1].ends_with("[\"a1\"]"), "{}", answered[1]);
+    rig.app.nothing_as_the_person();
     for (ask, code) in [
         (json!({ "op": "task", "goal": "   " }), "empty"),
         (
@@ -7029,6 +7124,7 @@ async fn a_task_for_tonight_from_the_phone_waits_and_can_be_taken_off() {
     rig.service.later_tick().await;
     let sent = rig.app.sent.lock().expect("sent").clone();
     assert_eq!(sent.len(), 1, "{sent:?}");
+    rig.app.nothing_as_the_person();
     assert!(
         sent[0].1.starts_with(&format!(
             "{goal}\n\n---\nThis is a task the person handed to you from Ghost on their phone."
@@ -7191,6 +7287,7 @@ fn turn_ended(seq: u32) -> HistoryItem {
             usage: None,
             duration_ms: Some(1_000),
             recovered: false,
+            speed: None,
         },
     )
 }
@@ -7799,6 +7896,7 @@ async fn a_phone_task_tells_its_device_of_its_review_and_of_a_start_that_failed(
         2,
         "the review started"
     );
+    rig.app.nothing_as_the_person();
     rig.app.made_becomes("c3", SessionStatus::Running);
     rig.app.made_becomes("c3", SessionStatus::Ready);
     let told = pushes_for(&mut relay, Duration::from_secs(4)).await;

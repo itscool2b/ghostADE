@@ -13,6 +13,7 @@ pub mod callback;
 pub mod command;
 pub mod crypto;
 pub mod host;
+pub mod loose;
 pub mod plan;
 pub mod push;
 pub mod registry;

@@ -6,6 +6,7 @@ use super::*;
 use crate::{
     backend::{Action, Diff, Outcome, PictureOf, PrChecks, PullRequest},
     command::{self, Command},
+    loose,
     push::{Env, Prefs, Scope},
     registry::{ActivityToken, By, Push, WebPush},
     render::{self, Waiting},
@@ -17,7 +18,7 @@ use crate::{
 };
 use ghost_protocol::composer::ChatImageSource;
 use session::{Context, name_ok, text_ok, unexpected};
-use uploads::{Held, Uploads, prepare};
+use uploads::{Held, Uploads, prepare, send_with};
 
 /// What needs the person, as the app's Inbox shows it ([`wire::Op::Inbox`]): the requests chats
 /// wait on, with what each asks and its choices; the chats working, with what each does now; and
@@ -337,7 +338,11 @@ pub(super) async fn create(
         Some(held) => Some(prepare(backend, &held.images).await?),
         None => None,
     };
-    let chat = backend.create(folder_id, agent_id).await?;
+    let chat = if loose::is_chats(folder_id) {
+        loose::filed(backend.create_loose(agent_id).await?)
+    } else {
+        backend.create(folder_id, agent_id).await?
+    };
     let sent = match &images {
         Some(images) => send_with(backend, &chat.chat.id, text, images).await,
         None => backend.send(&chat.chat.id, text).await,
@@ -395,6 +400,7 @@ pub(super) async fn archived(
     }
     let more = end < chats.len();
     chats.truncate(end);
+    let chats = chats.into_iter().map(loose::filed).collect();
     Ok(Data::Archived(Box::new(ArchivedChats { chats, more })))
 }
 
@@ -708,6 +714,9 @@ pub(super) async fn memory(
     backend: &Arc<dyn Backend>,
     project_id: String,
 ) -> Result<Data, BackendError> {
+    if loose::is_chats(&project_id) {
+        return Err(invalid(loose::NO_BRIEF));
+    }
     match backend.act(Action::ReadMemory { project_id }).await? {
         Outcome::Memory { markdown, revision } => Ok(Data::Memory(Brief { markdown, revision })),
         _ => Err(unexpected()),
@@ -726,6 +735,9 @@ pub(super) async fn set_memory(
     markdown: String,
     base_revision: Option<String>,
 ) -> Result<Data, BackendError> {
+    if loose::is_chats(&project_id) {
+        return Err(invalid(loose::NO_BRIEF));
+    }
     if markdown.len() > wire::MAX_BRIEF {
         return Err(BackendError::new(
             "too_large",

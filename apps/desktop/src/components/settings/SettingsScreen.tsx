@@ -60,7 +60,7 @@ import {
 } from "../../lib/setup";
 import { type SpeechApi, speechApi } from "../../lib/speech";
 import { type UpdatesApi, updatesApi } from "../../lib/updates";
-import { EMPTY_WORKSPACE, type WorkspaceStore } from "../../lib/workspace";
+import { EMPTY_WORKSPACE, listedProjects, type WorkspaceStore } from "../../lib/workspace";
 import { GameSettings } from "../game/GameSettings";
 import { PluginLibraryScreen } from "../library/PluginLibraryScreen";
 import { UniversalPlugins } from "../library/UniversalPlugins";
@@ -277,7 +277,7 @@ export function SettingsScreen({
     workspace?.getSnapshot ?? emptyWorkspace,
     workspace?.getSnapshot ?? emptyWorkspace,
   );
-  const projects = organization.data?.projects;
+  const projects = organization.data ? listedProjects(organization.data) : undefined;
   const folders =
     instructionFolders ??
     (projects ?? []).flatMap((project) =>
@@ -650,7 +650,14 @@ export function SettingsScreen({
             />,
           )}
           {pane("appearance", <AppearancePage prefs={prefs} />)}
-          {pane("chats", <ChatsPage prefs={prefs} editors={general.editors} />)}
+          {pane(
+            "chats",
+            <ChatsPage
+              prefs={prefs}
+              editors={general.editors}
+              pickFolder={agents && (() => agents.transport.pickFolder())}
+            />,
+          )}
           {pane("voice", <VoicePage api={dictation} speech={speech} prefs={prefs} />)}
           {pane(
             "shortcuts",

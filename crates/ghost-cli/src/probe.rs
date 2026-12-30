@@ -2801,6 +2801,8 @@ mod tests {
                     .collect(),
             },
             pending: None,
+            note: None,
+            unavailable: None,
         }
     }
 

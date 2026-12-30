@@ -3,6 +3,7 @@
 pub(crate) mod options;
 mod requests;
 mod session;
+pub(crate) mod speed;
 mod translate;
 pub mod wire;
 

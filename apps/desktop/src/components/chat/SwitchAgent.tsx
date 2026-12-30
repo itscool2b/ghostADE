@@ -1,6 +1,7 @@
 import { AgentMark } from "@ghost/ui/graphite";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { PendingHandoff } from "../../bindings";
+import { onlyMoves, parseHandoff } from "../../lib/chat/handoff";
 import type { SwitchWhen } from "../../lib/chat/switchAgent";
 import { HandoffCount, HandoffView } from "./HandoffView";
 import { Modal } from "./Modal";
@@ -139,6 +140,7 @@ export function PendingHandoffBanner({
 }) {
   const [open, setOpen] = useState(false);
   const body = useId();
+  const moved = useMemo(() => onlyMoves(parseHandoff(handoff.handoff)), [handoff.handoff]);
   return (
     <div className="chat-handoff" data-open={open || undefined} data-testid="pending-handoff">
       <div className="chat-handoff-line">
@@ -149,7 +151,9 @@ export function PendingHandoffBanner({
         <span className="chat-handoff-text" role="status">
           {switched
             ? `Switched to ${name}. Your next message brings it up to speed.`
-            : `Next message includes a handoff to ${name}`}
+            : moved
+              ? `Your next message tells ${name} about the new folder`
+              : `Next message includes a handoff to ${name}`}
         </span>
         <HandoffCount text={handoff.handoff} />
         <span className="chat-handoff-actions">

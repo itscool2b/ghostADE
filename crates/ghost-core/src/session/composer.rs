@@ -425,6 +425,7 @@ impl SessionManager {
                 text: text.clone(),
                 parts: parts.clone(),
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
                 reply,
             })
             .await?;

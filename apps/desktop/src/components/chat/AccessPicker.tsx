@@ -25,6 +25,7 @@ export function AccessPicker({
   transitionBlocked = false,
   status,
   error,
+  fresh = false,
   onSetAutonomy,
   onSetControl,
 }: {
@@ -35,6 +36,11 @@ export function AccessPicker({
   readonly transitionBlocked?: boolean;
   readonly status: SessionStatus;
   readonly error: string | null;
+  /**
+   * The chat is not made yet (New chat): all of it is what the chat starts with, so nothing says so,
+   * both can be chosen in any order, and a control with no choices is left out.
+   */
+  readonly fresh?: boolean;
   readonly onSetAutonomy: (value: Autonomy) => void;
   readonly onSetControl?: (change: SessionControlChange) => void;
 }) {
@@ -85,7 +91,7 @@ export function AccessPicker({
       : hasNativeAccess || choices.length === 0
         ? "Access unavailable"
         : ACCESS_LABEL[(displayed as Autonomy) ?? autonomy]);
-  const planning = workflow?.effective === "plan";
+  const planning = !fresh && workflow?.effective === "plan";
   const displayedWorkflow =
     controlSaving?.type === "workflow"
       ? controlSaving.value
@@ -94,7 +100,7 @@ export function AccessPicker({
     workflow?.choices?.find((choice) => choice.value === displayedWorkflow)?.name ??
     (listed ? "Mode unavailable" : "Mode");
   const startNote =
-    choices.length === 0
+    fresh || choices.length === 0
       ? null
       : waiting
         ? APPLIES_AT_START
@@ -108,6 +114,8 @@ export function AccessPicker({
   );
   // Executing is the ordinary state, so its control is a quiet icon; Plan names itself, lit.
   const planShown = displayedWorkflow === "plan";
+  const hasAccess = !fresh || choices.length > 0;
+  const hasModes = !fresh || Boolean(workflow?.choices?.length);
   return (
     <div
       className="chat-access-controls"
@@ -117,169 +125,175 @@ export function AccessPicker({
       data-test-saving={pending !== null}
       data-test-effective={current ?? ""}
     >
-      <Popover
-        label="Access level"
-        triggerLabel={`${label}. Access level`}
-        className="chat-access-popover"
-        trigger={
-          <>
-            {current === "full_auto" || current === "legacy:full_auto" ? (
-              <ShieldCheck size={14} />
-            ) : (
-              <ShieldQuestion size={14} />
-            )}
-            <span>{label}</span>
-            {pending ? <span className="chat-control-pending">Saving…</span> : null}
-          </>
-        }
-      >
-        <header className="chat-control-heading">
-          <strong>Access level</strong>
-          <p>Controls the permissions used by this agent.</p>
-        </header>
-        <fieldset
-          className="picker-choices"
-          data-glide=""
-          aria-label="Access level"
-          onKeyDown={movePickerFocus}
+      {hasAccess ? (
+        <Popover
+          label="Access level"
+          triggerLabel={`${label}. Access level`}
+          className="chat-access-popover"
+          trigger={
+            <>
+              {current === "full_auto" || current === "legacy:full_auto" ? (
+                <ShieldCheck size={14} />
+              ) : (
+                <ShieldQuestion size={14} />
+              )}
+              <span>{label}</span>
+              {pending ? <span className="chat-control-pending">Saving…</span> : null}
+            </>
+          }
         >
-          {choices.map((choice) => (
-            <button
-              key={choice.value}
-              type="button"
-              aria-pressed={current === choice.value}
-              disabled={
-                !(status === "ready" || waiting) ||
-                transitionBlocked ||
-                pending !== null ||
-                controlSaving !== null ||
-                (hasNativeAccess && planning)
-              }
-              data-testid="picker-access-choice"
-              data-picker-value={choice.value}
-              data-legacy-autonomy={choice.legacy_autonomy ?? undefined}
-              onClick={(event) => {
-                if (hasNativeAccess && onSetControl)
-                  onSetControl({ type: "access", value: choice.value });
-                else if (choice.legacy_autonomy) onSetAutonomy(choice.legacy_autonomy);
-                closePopover(event.currentTarget, true);
-              }}
-            >
-              <span className="picker-choice-copy">
-                <strong>{choice.name}</strong>
-                <small>{choice.description}</small>
-              </span>
-              {current === choice.value ? <Check size={14} aria-label="Selected" /> : null}
-            </button>
-          ))}
-        </fieldset>
-        {!choices.length ? (
-          <p className="chat-picker-empty">
-            {listed
-              ? "This agent offers no access controls in Ghost."
-              : "Access controls load when the agent starts."}
-          </p>
-        ) : null}
-        <div className="chat-picker-note">
-          {hasNativeAccess && planning ? <p>Approve execution before changing access.</p> : null}
-          {status === "running" || transitionBlocked ? (
-            <p>Change access when the agent is idle with no queued messages or pending requests.</p>
-          ) : null}
-          {startNote ? <p>{startNote}</p> : null}
-          {accessNote ? <p>{accessNote}</p> : null}
-          {(access?.native_mode ?? lists?.autonomy.native_mode) ? (
-            <p>Native setting: {access?.native_mode ?? lists?.autonomy.native_mode}</p>
-          ) : null}
-          {current?.includes("full_auto") ? (
-            <p>Automatic checkpoints are optional in Settings &gt; General.</p>
-          ) : null}
-          {error ? (
-            <p className="ui-error" role="alert" data-testid="picker-error">
-              {error}
+          <header className="chat-control-heading">
+            <strong>Access level</strong>
+            <p>Controls the permissions used by this agent.</p>
+          </header>
+          <fieldset
+            className="picker-choices"
+            data-glide=""
+            aria-label="Access level"
+            onKeyDown={movePickerFocus}
+          >
+            {choices.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={current === choice.value}
+                disabled={
+                  !(status === "ready" || waiting) ||
+                  transitionBlocked ||
+                  pending !== null ||
+                  controlSaving !== null ||
+                  (hasNativeAccess && planning)
+                }
+                data-testid="picker-access-choice"
+                data-picker-value={choice.value}
+                data-legacy-autonomy={choice.legacy_autonomy ?? undefined}
+                onClick={(event) => {
+                  if (hasNativeAccess && onSetControl)
+                    onSetControl({ type: "access", value: choice.value });
+                  else if (choice.legacy_autonomy) onSetAutonomy(choice.legacy_autonomy);
+                  closePopover(event.currentTarget, true);
+                }}
+              >
+                <span className="picker-choice-copy">
+                  <strong>{choice.name}</strong>
+                  <small>{choice.description}</small>
+                </span>
+                {current === choice.value ? <Check size={14} aria-label="Selected" /> : null}
+              </button>
+            ))}
+          </fieldset>
+          {!choices.length ? (
+            <p className="chat-picker-empty">
+              {listed
+                ? "This agent offers no access controls in Ghost."
+                : "Access controls load when the agent starts."}
             </p>
           ) : null}
-        </div>
-      </Popover>
-      <Popover
-        label="Working mode"
-        className={`chat-workflow-popover${planShown ? " chat-workflow-plan" : ""}`}
-        triggerLabel={`${workflowLabel}. Working mode`}
-        tip={planShown ? undefined : `Working mode: ${workflowLabel}`}
-        trigger={
-          <>
-            <ListChecks size={14} data-tour="review-plans" />
-            {planShown ? <span>{workflowLabel}</span> : null}
-            {workflowPending ? <span className="chat-control-pending">Saving…</span> : null}
-          </>
-        }
-      >
-        <header className="chat-control-heading">
-          <strong>Working mode</strong>
-          <p>Whether the agent plans first or starts right away.</p>
-        </header>
-        <fieldset
-          className="picker-choices"
-          data-glide=""
-          aria-label="Working mode"
-          onKeyDown={movePickerFocus}
+          <div className="chat-picker-note">
+            {hasNativeAccess && planning ? <p>Approve execution before changing access.</p> : null}
+            {status === "running" || transitionBlocked ? (
+              <p>
+                Change access when the agent is idle with no queued messages or pending requests.
+              </p>
+            ) : null}
+            {startNote ? <p>{startNote}</p> : null}
+            {accessNote ? <p>{accessNote}</p> : null}
+            {(access?.native_mode ?? lists?.autonomy.native_mode) ? (
+              <p>Native setting: {access?.native_mode ?? lists?.autonomy.native_mode}</p>
+            ) : null}
+            {current?.includes("full_auto") ? (
+              <p>Automatic checkpoints are optional in Settings &gt; General.</p>
+            ) : null}
+            {error ? (
+              <p className="ui-error" role="alert" data-testid="picker-error">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        </Popover>
+      ) : null}
+      {hasModes ? (
+        <Popover
+          label="Working mode"
+          className={`chat-workflow-popover${planShown ? " chat-workflow-plan" : ""}`}
+          triggerLabel={`${workflowLabel}. Working mode`}
+          tip={planShown ? undefined : `Working mode: ${workflowLabel}`}
+          trigger={
+            <>
+              <ListChecks size={14} data-tour="review-plans" />
+              {planShown ? <span>{workflowLabel}</span> : null}
+              {workflowPending ? <span className="chat-control-pending">Saving…</span> : null}
+            </>
+          }
         >
-          {workflow?.choices?.map((choice) => (
-            <button
-              key={choice.value}
-              type="button"
-              aria-pressed={workflow?.effective === choice.value}
-              disabled={
-                !(status === "ready" || waiting) ||
-                workflowPending ||
-                controlSaving !== null ||
-                transitionBlocked
-              }
-              onClick={(event) => {
-                onSetControl?.({
-                  type: "workflow",
-                  value: choice.value,
-                  implementation_approved: planning && choice.value === "execute",
-                });
-                closePopover(event.currentTarget, true);
-              }}
-            >
-              <span className="picker-choice-copy">
-                <strong>
-                  {planning && choice.value === "execute" ? "Approve and execute" : choice.name}
-                </strong>
-                <small>
-                  {planning && choice.value === "execute"
-                    ? "Leaves Plan mode. Your next message starts the work."
-                    : choice.description}
-                </small>
-              </span>
-              {workflow?.effective === choice.value ? (
-                <Check size={14} aria-label="Selected" />
-              ) : null}
-            </button>
-          ))}
-        </fieldset>
-        {!workflow?.choices?.length ? (
-          <p className="chat-picker-empty">
-            {listed
-              ? "This agent offers no Plan mode in Ghost."
-              : "Modes load when the agent starts."}
-          </p>
-        ) : null}
-        {workflow?.note ? <p className="chat-picker-note">{workflow?.note}</p> : null}
-        {!workflow?.choices?.length ? null : status === "running" ? (
-          <p className="chat-picker-note">Change mode after the current turn finishes.</p>
-        ) : waiting ? (
-          <p className="chat-picker-note">{APPLIES_AT_START}</p>
-        ) : status === "starting" ? (
-          <p className="chat-picker-note">Change mode once the agent has started.</p>
-        ) : null}
-        {transitionBlocked && workflow?.choices?.length ? (
-          <p className="chat-picker-note">
-            Resolve pending requests and queued messages before changing mode.
-          </p>
-        ) : null}
-      </Popover>
+          <header className="chat-control-heading">
+            <strong>Working mode</strong>
+            <p>Whether the agent plans first or starts right away.</p>
+          </header>
+          <fieldset
+            className="picker-choices"
+            data-glide=""
+            aria-label="Working mode"
+            onKeyDown={movePickerFocus}
+          >
+            {workflow?.choices?.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                aria-pressed={workflow?.effective === choice.value}
+                disabled={
+                  !(status === "ready" || waiting) ||
+                  workflowPending ||
+                  controlSaving !== null ||
+                  transitionBlocked
+                }
+                onClick={(event) => {
+                  onSetControl?.({
+                    type: "workflow",
+                    value: choice.value,
+                    implementation_approved: planning && choice.value === "execute",
+                  });
+                  closePopover(event.currentTarget, true);
+                }}
+              >
+                <span className="picker-choice-copy">
+                  <strong>
+                    {planning && choice.value === "execute" ? "Approve and execute" : choice.name}
+                  </strong>
+                  <small>
+                    {planning && choice.value === "execute"
+                      ? "Leaves Plan mode. Your next message starts the work."
+                      : choice.description}
+                  </small>
+                </span>
+                {workflow?.effective === choice.value ? (
+                  <Check size={14} aria-label="Selected" />
+                ) : null}
+              </button>
+            ))}
+          </fieldset>
+          {!workflow?.choices?.length ? (
+            <p className="chat-picker-empty">
+              {listed
+                ? "This agent offers no Plan mode in Ghost."
+                : "Modes load when the agent starts."}
+            </p>
+          ) : null}
+          {workflow?.note ? <p className="chat-picker-note">{workflow?.note}</p> : null}
+          {!workflow?.choices?.length ? null : status === "running" ? (
+            <p className="chat-picker-note">Change mode after the current turn finishes.</p>
+          ) : fresh ? null : waiting ? (
+            <p className="chat-picker-note">{APPLIES_AT_START}</p>
+          ) : status === "starting" ? (
+            <p className="chat-picker-note">Change mode once the agent has started.</p>
+          ) : null}
+          {transitionBlocked && workflow?.choices?.length ? (
+            <p className="chat-picker-note">
+              Resolve pending requests and queued messages before changing mode.
+            </p>
+          ) : null}
+        </Popover>
+      ) : null}
     </div>
   );
 }

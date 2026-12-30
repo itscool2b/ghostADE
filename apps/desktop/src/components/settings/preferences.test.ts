@@ -67,6 +67,7 @@ describe("a waiting preference shows as the backend will save it", () => {
       { type: "motion", value: "reduced" },
       { type: "text_size", value: "comfortable" },
       { type: "default_autonomy", value: "ask" },
+      { type: "loose_chats_folder", folder: "D:/Scratch" },
       { type: "automatic_checkpoints", enabled: true },
       { type: "notifications", enabled: false },
       { type: "sounds", enabled: true },
@@ -89,6 +90,9 @@ describe("a waiting preference shows as the backend will save it", () => {
     });
     expect(shown.general).toMatchObject({
       default_autonomy: "ask",
+      // From here on it is the person's own, for chats without a folder as well.
+      default_autonomy_chosen: true,
+      loose_chats_folder: "D:/Scratch",
       automatic_checkpoints: true,
       notifications: false,
       sounds: true,
@@ -103,6 +107,10 @@ describe("a waiting preference shows as the backend will save it", () => {
       terminal: false,
       terminal_opens: false,
     });
+    expect(base.general.default_autonomy_chosen).toBe(false);
+    expect(
+      withAction(shown, { type: "loose_chats_folder", folder: null }).general.loose_chats_folder,
+    ).toBeNull();
     expect(base.general.browser_passwords).toBe(true);
     expect(base.appearance).toBe("system");
   });

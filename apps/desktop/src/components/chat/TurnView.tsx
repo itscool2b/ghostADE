@@ -25,6 +25,7 @@ import { ErrorCard } from "./ErrorCard";
 import { PermissionCard, type PlanBuild } from "./PermissionCard";
 import { QuestionCard } from "./QuestionCard";
 import { ReadAloud } from "./ReadAloud";
+import { SpeedMark } from "./SpeedButton";
 import { ThoughtRow } from "./ThoughtRow";
 import { type BlobProps, ToolBlock } from "./ToolBlock";
 import { UserMessage } from "./UserMessage";
@@ -386,9 +387,14 @@ function Footer({
   const tokens = end.usage !== null ? tokensLabel(end.usage) : null;
   const duration = end.durationMs !== null ? formatDuration(end.durationMs) : null;
   const cost = costLabel(segment.usage);
-  const parts = [reason, tokens, duration, cost !== null ? `${cost} session` : null].filter(
-    (part): part is string => part !== null,
-  );
+  const speed = end.speed ?? null;
+  const parts = [
+    reason,
+    tokens,
+    duration,
+    speed !== null ? `Speed: ${speed}` : null,
+    cost !== null ? `${cost} session` : null,
+  ].filter((part): part is string => part !== null);
   const response = segment.items
     .filter((item) => item.kind === "message")
     .map((item) => item.text)
@@ -436,10 +442,11 @@ function Footer({
         </>
       ) : null}
       <CopyAction text={receipt} label="Copy turn receipt" icon={<ReceiptText size={16} />} />
-      {meta.length ? (
+      {meta.length || speed !== null ? (
         <span className="chat-footer-meta" title={parts.join(" · ")}>
           {showReason ? <StatusIcon size={14} aria-hidden="true" /> : null}
           {meta.join(" · ")}
+          {speed !== null ? <SpeedMark speed={speed} /> : null}
         </span>
       ) : (
         <span className="sr-only">{reason}</span>

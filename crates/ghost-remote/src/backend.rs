@@ -8,7 +8,7 @@ use ghost_protocol::{
     EventBatch, UiAnswer,
     composer::ChatImageSource,
     search::ChatSearchHit,
-    session::{ChatAttach, ChatStatusUpdate, HistoryPage, PromptAck},
+    session::{ChatAttach, ChatStatusUpdate, ConfigValue, HistoryPage, PromptAck},
     workspace::WorkspaceChat,
 };
 
@@ -336,7 +336,8 @@ pub trait Backend: Send + Sync + 'static {
     fn look(&self) -> Option<Look> {
         None
     }
-    /// Projects, their chats and the agents installed here.
+    /// Projects, their chats and the agents installed here. A project nobody sees, which only
+    /// holds a chat without a folder, is left out (`loose.rs`); its chat is there, marked.
     fn overview(&self) -> BoxFuture<'_, Result<Overview, BackendError>>;
     /// Sends every chat's status changes to `statuses` until `owner` is released. A second call
     /// for the same owner replaces the first.
@@ -364,10 +365,23 @@ pub trait Backend: Send + Sync + 'static {
         chat_id: &'a str,
         before_seq: u32,
     ) -> BoxFuture<'a, Result<HistoryPage, BackendError>>;
+    /// Sends what the person themselves wrote, on the page or their phone. It runs at the speed
+    /// they chose for the chat.
     fn send<'a>(
         &'a self,
         chat_id: &'a str,
         text: String,
+    ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
+    /// Sends what nobody is watching: a bot's message, a task, an automation's work, a review;
+    /// `attachments` as for [`Backend::send_input`]. A faster speed costs more, so it runs at the
+    /// agent's ordinary one whatever the chat is set to. `speed` is for a sender who may choose
+    /// another and did: a value of the chat's speed option, for this message alone.
+    fn send_unattended<'a>(
+        &'a self,
+        chat_id: &'a str,
+        text: String,
+        attachments: Vec<String>,
+        speed: Option<ConfigValue>,
     ) -> BoxFuture<'a, Result<PromptAck, BackendError>>;
     fn interrupt<'a>(&'a self, chat_id: &'a str) -> BoxFuture<'a, Result<(), BackendError>>;
     /// Answers a permission request; no option declines it.
@@ -390,6 +404,19 @@ pub trait Backend: Send + Sync + 'static {
         folder_id: &'a str,
         agent_id: Option<&'a str>,
     ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>>;
+    /// A new chat without a folder: the app makes it an empty one of its own. No agent named:
+    /// the default.
+    fn create_loose<'a>(
+        &'a self,
+        _agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer's Ghost cannot start a chat without a folder yet.",
+            ))
+        })
+    }
     /// A new chat for a task: in a new Git worktree of the folder, on a new branch named from
     /// `title`, so its work touches nothing else; in the folder itself where it is not a
     /// repository. A backend without worktrees makes an ordinary chat.

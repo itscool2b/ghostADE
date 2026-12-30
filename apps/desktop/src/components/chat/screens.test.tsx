@@ -1682,6 +1682,47 @@ describe("turns and the transcript", () => {
     expect(done).not.toContain('data-testid="working-line"');
     expect(done).toContain('data-testid="turn-footer"');
     expect(done).toContain("4.2 s");
+    // At the ordinary speed nothing is said of it.
+    expect(done).not.toContain("speed-mark");
+  });
+
+  it("says that a turn runs fast while it does, and in its facts once it has", async () => {
+    const running = await stateWith(
+      historyPage(
+        "c1",
+        items(
+          numbered([
+            ["t1", ev.turnStarted("t1")],
+            ["t1", ev.user("t1.u", "Check the layout")],
+          ]),
+        ),
+      ),
+      { session: sessionInfo({ status: "running", speed: "Fast" }) },
+    );
+    const working = renderToStaticMarkup(
+      <Transcript state={running} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+    );
+    expect(working).toMatch(/data-testid="working-line"[\s\S]*data-testid="speed-mark"/);
+    const ended = await stateWith(
+      historyPage(
+        "c1",
+        items(
+          numbered([
+            ["t1", ev.turnStarted("t1")],
+            ["t1", ev.user("t1.u", "Check the layout")],
+            ["t1", ev.message("t1.m", "The layout holds.")],
+            ["t1", ev.messageDone("t1.m")],
+            ["t1", ev.turnEnded("t1", "end_turn", { durationMs: 4200, speed: "Fast" })],
+          ]),
+        ),
+      ),
+      { session: sessionInfo({ status: "ready" }) },
+    );
+    const done = renderToStaticMarkup(
+      <Transcript state={ended} live={true} actions={ACTIONS} onLoadEarlier={noop} />,
+    );
+    expect(done).toMatch(/data-testid="turn-footer"[\s\S]*4\.2 s[\s\S]*data-testid="speed-mark"/);
+    expect(done).toContain("Speed: Fast");
   });
 
   it("unsaved_marker_and_reattach: marks the unsaved rows where they are missing", async () => {

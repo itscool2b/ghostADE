@@ -8,8 +8,9 @@
 //! access is. Mode changes still wait for an idle, running agent.
 use std::collections::BTreeSet;
 
+use super::start::{Waiting, fit_effort};
 use super::*;
-use crate::session::catalogs::{Catalog, Change, UNNAMED_MODEL};
+use crate::session::catalogs::{Catalog, Change};
 
 impl ChatActor {
     /// The agent runs and reads its options.
@@ -25,7 +26,7 @@ impl ChatActor {
 
     /// The agent is not running and nothing is starting or stopping it: a change waits for its
     /// next start.
-    fn options_waiting(&self) -> bool {
+    pub(super) fn options_waiting(&self) -> bool {
         self.driver.is_none()
             && self.preparing.is_none()
             && matches!(
@@ -58,76 +59,18 @@ impl ChatActor {
         }
     }
 
-    /// What a chat whose agent is not running shows: the model and its thinking level from the
-    /// catalog (the last lists of this run when there is none), with the values the next start
-    /// asks for; the other options as the agent last listed them.
+    /// What a chat whose agent is not running shows ([`Waiting`]).
     fn waiting_options(&self) -> Vec<ConfigOption> {
-        let catalog = self.catalog();
-        let last = |category| self.options.iter().find(|o| o.category == category);
         let session = self.agent_session.as_ref();
-        let mut shown = Vec::new();
-        let model = catalog
-            .as_ref()
-            .map(|catalog| catalog.model.clone())
-            .or_else(|| {
-                last(ConfigCategory::Model)
-                    .filter(|_| self.installation_change().is_none())
-                    .cloned()
-            });
-        if let Some(mut model) = model {
-            // A session of before that saved no name says less than the catalog may know.
-            let ran = session
-                .and_then(|session| session.model.as_deref())
-                .filter(|model| *model != UNNAMED_MODEL);
-            if let Some(value) = self.waiting_value(&model, ran) {
-                show_value(&mut model, &value);
-            }
-            let selected = select_current(&model).to_owned();
-            let effort = match &catalog {
-                Some(catalog) => catalog.effort(&selected).flatten().cloned(),
-                None => last(ConfigCategory::Effort)
-                    .filter(|_| {
-                        last(ConfigCategory::Model)
-                            .is_some_and(|model| select_current(model) == selected)
-                    })
-                    .cloned(),
-            };
-            shown.push(model);
-            if let Some(mut effort) = effort {
-                let ran = session
-                    .filter(|session| session.model.as_deref() == Some(selected.as_str()))
-                    .and_then(|session| session.effort.as_deref());
-                let value = self.waiting_value(&effort, ran).or_else(|| {
-                    Some(ConfigValue::Choice {
-                        value: "default".into(),
-                    })
-                    .filter(|value| offers(&effort, value))
-                });
-                if let Some(value) = value {
-                    show_value(&mut effort, &value);
-                }
-                effort.pending = None;
-                shown.push(effort);
-            }
+        Waiting {
+            catalog: self.catalog().as_ref(),
+            last: &self.options,
+            replaced: self.installation_change().is_some(),
+            desired: &self.desired,
+            ran_model: session.and_then(|session| session.model.as_deref()),
+            ran_effort: session.and_then(|session| session.effort.as_deref()),
         }
-        for option in &self.options {
-            if matches!(
-                option.category,
-                ConfigCategory::Model | ConfigCategory::Effort
-            ) {
-                continue;
-            }
-            let mut option = option.clone();
-            if let Some(value) = self
-                .desired
-                .get(&option.id)
-                .filter(|value| offers(&option, value))
-            {
-                show_value(&mut option, value);
-            }
-            shown.push(option);
-        }
-        shown
+        .options()
     }
 
     /// The model a chat whose agent is not running shows.
@@ -137,21 +80,6 @@ impl ChatActor {
             .find(|option| option.category == ConfigCategory::Model)
             .map(|option| select_current(option).to_owned())
             .filter(|model| !model.is_empty())
-    }
-
-    /// The value a chat whose agent is not running shows for `option`: the one chosen for the next
-    /// start, else the one its session last ran with, when the option offers it. A chosen model
-    /// shows even unlisted (the agent may still run it); a level only when it is offered.
-    fn waiting_value(&self, option: &ConfigOption, ran: Option<&str>) -> Option<ConfigValue> {
-        if let Some(value) = self.desired.get(&option.id)
-            && (option.category != ConfigCategory::Effort || offers(option, value))
-        {
-            return Some(value.clone());
-        }
-        ran.map(|value| ConfigValue::Choice {
-            value: value.to_owned(),
-        })
-        .filter(|value| offers(option, value))
     }
 
     /// Keeps a change for the agent's next start when it is not running; refuses one while it
@@ -184,7 +112,8 @@ impl ChatActor {
             return;
         }
         if category == Some(ConfigCategory::Model) {
-            self.fit_effort_to(&value);
+            let catalog = self.catalog();
+            fit_effort(&mut self.desired, catalog.as_ref(), &self.options, &value);
         }
         self.desired.insert(option_id, value);
         self.persist_desired();
@@ -221,36 +150,11 @@ impl ChatActor {
             }
         };
         self.desired.insert(id, ConfigValue::Choice { value });
+        self.persist_desired();
         self.revision = self.revision.wrapping_add(1);
         self.info_dirty = true;
         self.schedule_flush();
         Ok(())
-    }
-
-    /// A thinking level the newly chosen model does not offer is forgotten, so the next start does
-    /// not ask for it. One the catalog does not know for that model stays for the driver to check.
-    fn fit_effort_to(&mut self, model: &ConfigValue) {
-        let ConfigValue::Choice { value: model } = model else {
-            return;
-        };
-        let Some(catalog) = self.catalog() else {
-            return;
-        };
-        let Some(effort) = catalog.effort(model) else {
-            return;
-        };
-        for id in effort_ids(&catalog, &self.options) {
-            let fits = effort.is_some_and(|option| {
-                option.id == id
-                    && self
-                        .desired
-                        .get(&id)
-                        .is_some_and(|value| offers(option, value))
-            });
-            if !fits {
-                self.desired.remove(&id);
-            }
-        }
     }
 
     /// The driver confirmed `value` for `option_id`: the lists show it at once. Its answer comes
@@ -311,6 +215,12 @@ impl ChatActor {
                 self.default_shown && !told,
                 self.installation.as_ref(),
             );
+            self.shared.catalogs.learn_beside(
+                spec.id,
+                &options,
+                |id| self.own_options && !self.desired.contains_key(id),
+                self.installation.as_ref(),
+            );
         }
         if let Some((generation, id, model)) = &self.model_change
             && *generation == self.generation
@@ -350,6 +260,7 @@ impl ChatActor {
             }
         }
         self.options = options;
+        self.follow_speed(first);
         self.save_running_model();
     }
 
@@ -461,7 +372,7 @@ impl ChatActor {
 }
 
 /// The ids the catalog and `options` use for a thinking level, and `effort`.
-fn effort_ids(catalog: &Catalog, options: &[ConfigOption]) -> BTreeSet<String> {
+pub(super) fn effort_ids(catalog: &Catalog, options: &[ConfigOption]) -> BTreeSet<String> {
     let mut ids: BTreeSet<String> = catalog
         .efforts
         .values()
@@ -478,7 +389,7 @@ fn effort_ids(catalog: &Catalog, options: &[ConfigOption]) -> BTreeSet<String> {
 }
 
 /// A select's current value; empty for a toggle.
-fn select_current(option: &ConfigOption) -> &str {
+pub(super) fn select_current(option: &ConfigOption) -> &str {
     match &option.kind {
         ConfigKind::Select { current, .. } => current,
         ConfigKind::Toggle { .. } => "",

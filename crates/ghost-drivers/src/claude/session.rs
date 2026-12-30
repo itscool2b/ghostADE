@@ -10,7 +10,7 @@ use ghost_process::{
     LineSink, LogNote, MAX_LINE_BYTES, PIPE_EOF_GRACE, ProtocolLog, STDERR_TAIL_BYTES,
     ShutdownPlan, SpawnSpec, StdoutItem,
 };
-use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigValue};
+use ghost_protocol::session::{AuthCommand, AuthPrompt, ConfigOption, ConfigValue};
 use ghost_protocol::tasks::TaskKind;
 use ghost_protocol::{
     AutoAnswer, Autonomy, AutonomyState, CHOICE_CHARS, Capabilities, ErrorKind, GhostEvent,
@@ -29,6 +29,10 @@ use tokio::{sync::oneshot, time::Instant};
 
 #[path = "steer.rs"]
 mod steer;
+
+#[path = "speed.rs"]
+mod speed;
+pub(crate) use speed::offered_speed;
 
 fn error(kind: ErrorKind, message: impl Into<String>) -> DriverError {
     DriverError {
@@ -271,6 +275,22 @@ fn autonomy(requested: Autonomy, native: &str) -> AutonomyState {
         }),
     }
 }
+/// Claude Code's permission modes as Ghost offers them: the access, and Plan apart from it.
+pub(crate) fn native_controls(access: &str, workflow: &str) -> [ConfigOption; 2] {
+    [
+        crate::controls::select(
+            crate::controls::ACCESS,
+            "Access",
+            access,
+            vec![
+                crate::controls::choice("default", "Ask for approval"),
+                crate::controls::choice("acceptEdits", "Allow edits"),
+                crate::controls::choice("bypassPermissions", "Full access"),
+            ],
+        ),
+        crate::controls::workflow(workflow),
+    ]
+}
 fn model_metadata<'a>(init: &'a Value, model: &str) -> Option<&'a Value> {
     let models = init["models"].as_array()?;
     models
@@ -412,6 +432,11 @@ enum Purpose {
         uuid: String,
     },
     Telemetry(TelemetryKind),
+    /// Fast on or off, before what waits for it.
+    Speed {
+        on: bool,
+        asker: speed::Asker,
+    },
     Option {
         id: String,
         value: ConfigValue,
@@ -426,7 +451,7 @@ enum Purpose {
         reply: oneshot::Sender<Result<FileRewindResult, DriverError>>,
     },
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TelemetryKind {
     Context,
     Usage,
@@ -492,6 +517,7 @@ struct Session {
     model: String,
     observed_model: Option<String>,
     effort: Option<String>,
+    speed: speed::Speed,
     mode: String,
     execution_mode: String,
     /// Whether Claude itself has reported or accepted Full access while this process ran. A
@@ -566,21 +592,13 @@ impl Session {
     }
     fn options(&mut self) {
         let mut options = translate::options(&self.init, &self.model, self.effort.as_deref());
-        options.push(crate::controls::select(
-            crate::controls::ACCESS,
-            "Access",
-            &self.execution_mode,
-            vec![
-                crate::controls::choice("default", "Ask for approval"),
-                crate::controls::choice("acceptEdits", "Allow edits"),
-                crate::controls::choice("bypassPermissions", "Full access"),
-            ],
-        ));
-        options.push(crate::controls::workflow(if self.mode == "plan" {
+        options.extend(self.speed_option());
+        let workflow = if self.mode == "plan" {
             "plan"
         } else {
             "execute"
-        }));
+        };
+        options.extend(native_controls(&self.execution_mode, workflow));
         self.outbox.push_back(DriverEvent::Options(options));
     }
     fn startup_mode(&self) -> Result<String, DriverError> {
@@ -924,12 +942,13 @@ impl Session {
         Ok(json!({"subtype":"apply_flag_settings","settings":{"effortLevel":effort}}))
     }
     fn configuring(&self) -> bool {
-        self.pending.values().any(|p| {
-            matches!(
-                p.purpose,
-                Purpose::Option { .. } | Purpose::Autonomy { .. } | Purpose::Rewind { .. }
-            )
-        })
+        self.speed_is_settling()
+            || self.pending.values().any(|p| {
+                matches!(
+                    p.purpose,
+                    Purpose::Option { .. } | Purpose::Autonomy { .. } | Purpose::Rewind { .. }
+                )
+            })
     }
     fn command(&mut self, command: DriverCommand) {
         log_command(&self.log, &command);
@@ -972,7 +991,7 @@ impl Session {
                     );
                 }
             }
-            DriverCommand::Prompt { turn, parts } => {
+            DriverCommand::Prompt { turn, parts, speed } => {
                 // An open prompt of ours, or a request waiting for its answer, refuses another.
                 // Claude Code's own work after a result (Stop hooks, background agents) does not:
                 // it queues a prompt that arrives meanwhile, and the session sends one then only
@@ -996,7 +1015,7 @@ impl Session {
                 }
                 if self.configuring() {
                     self.held
-                        .push_back((arrived, DriverCommand::Prompt { turn, parts }));
+                        .push_back((arrived, DriverCommand::Prompt { turn, parts, speed }));
                     return;
                 }
                 let content = match crate::attachments::claude(
@@ -1014,6 +1033,23 @@ impl Session {
                         return;
                     }
                 };
+                match self.speed_for_prompt(&turn.turn_id, &speed) {
+                    speed::Step::Go => self.speed_of_turn(speed, &parts),
+                    speed::Step::Wait => {
+                        self.held
+                            .push_front((arrived, DriverCommand::Prompt { turn, parts, speed }));
+                        return;
+                    }
+                    speed::Step::Not(error) => {
+                        self.outbox.push_back(DriverEvent::TurnEnded {
+                            turn_id: turn.turn_id,
+                            stop_reason: StopReason::Error,
+                            usage: None,
+                            error: Some(error),
+                        });
+                        return;
+                    }
+                }
                 if !self.idle {
                     tracing::info!(
                         "Claude Code still reports work in progress; it queues this prompt behind it"
@@ -1164,6 +1200,30 @@ impl Session {
                     ));
                     return;
                 }
+                if option_id == speed::SPEED {
+                    self.set_speed(value, reply, deadline);
+                    return;
+                }
+                if option_id == "model" {
+                    match self.speed_before_model() {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            self.held.push_front((
+                                arrived,
+                                DriverCommand::SetOption {
+                                    option_id,
+                                    value,
+                                    reply,
+                                },
+                            ));
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = reply.send(Err(error));
+                            return;
+                        }
+                    }
+                }
                 let request = match (&*option_id, &value) {
                     ("model", ConfigValue::Choice { value: model }) => {
                         Ok(json!({"subtype":"set_model","model":model}))
@@ -1241,6 +1301,7 @@ impl Session {
         }
     }
     fn interrupt(&mut self) {
+        self.speed_forgets_waiting();
         let mut retained = VecDeque::new();
         while let Some((arrived, command)) = self.held.pop_front() {
             if let DriverCommand::Prompt { turn, .. } = command {
@@ -1656,6 +1717,7 @@ impl Session {
                     return;
                 }
                 self.init = payload.clone();
+                self.speed_at_start();
                 self.mode = self
                     .observed_mode
                     .as_deref()
@@ -1796,11 +1858,15 @@ impl Session {
                     self.finish_start();
                 }
             }
+            Purpose::Speed { on, asker } => self.speed_reply(on, asker, failure),
             Purpose::Option { id, value, reply } => {
+                let model = id == "model";
                 if let Some(err) = failure {
                     let _ = reply.send(Err(err));
                 } else {
-                    if let ConfigValue::Choice { value } = value {
+                    if id == speed::SPEED {
+                        self.speed_was_set(&value);
+                    } else if let ConfigValue::Choice { value } = value {
                         if id == crate::controls::WORKFLOW || id == crate::controls::ACCESS {
                             let expected = if id == crate::controls::ACCESS {
                                 value.as_str()
@@ -1823,6 +1889,9 @@ impl Session {
                     }
                     self.options();
                     let _ = reply.send(Ok(()));
+                }
+                if model {
+                    self.speed_after_model();
                 }
             }
             Purpose::Autonomy { value, reply } => {
@@ -1946,6 +2015,13 @@ impl Session {
         if frame["type"] == "result" && !self.ends_turn(&frame) {
             return;
         }
+        if frame
+            .get("parent_tool_use_id")
+            .is_none_or(|parent| parent.is_null())
+        {
+            self.speed_report(&frame);
+            self.turn_speed(&frame);
+        }
         for event in self.translator.ingest(&frame) {
             match event {
                 GhostEvent::UsageUpdated(usage) => self.emit_usage(usage, self.turn.clone()),
@@ -2056,6 +2132,13 @@ impl Session {
                 self.notice(message);
                 self.failure = Some(error(ErrorKind::ProtocolError, message));
                 continue;
+            }
+            if self
+                .pending
+                .get(&id)
+                .is_some_and(|pending| matches!(pending.purpose, Purpose::Speed { .. }))
+            {
+                self.speed_is_unsure();
             }
             self.control_reply(id,json!({"subtype":"error","error":"Claude did not answer this control request in time."}));
         }
@@ -2288,9 +2371,11 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let rule_files = super::rules::sources(&setup);
     let translator = translate::Translator::with_prefix(&process.spawn_id)
         .with_config_dir(super::rules::config_dir(&setup));
+    let speed = speed::Speed::new(setup.desired.get(speed::SPEED));
     let mut s = Session {
         sink: process.io.stdin,
         log: process.log,
+        speed,
         setup,
         rule_files,
         native_id,

@@ -116,12 +116,13 @@
           "id": "fast",
           "name": "Fast",
           "description": null,
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         },
         {
           "id": "aura.access",
@@ -262,12 +263,13 @@
           "id": "fast",
           "name": "Fast",
           "description": null,
-          "category": "model_config",
+          "category": "speed",
           "kind": {
             "type": "toggle",
             "current": false
           },
-          "pending": null
+          "pending": null,
+          "note": "Faster answers can use more of your plan's allowance or credits."
         },
         {
           "id": "aura.access",

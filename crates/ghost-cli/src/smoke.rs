@@ -1207,6 +1207,7 @@ mod tests {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         };
         let good = vec![
             item(0, started("a")),

@@ -113,6 +113,18 @@ impl ChatActor {
         self.require_remote_handoff()?;
         let parts = vec![PromptPart::Text { text: text.clone() }];
         let running = self.status == SessionStatus::Running && self.turn.is_some();
+        let steers = self.capabilities.as_ref().is_some_and(|c| c.steer);
+        let mode = if running
+            && mode == WorkerMode::Auto
+            && steers
+            && !self.may_join_turn(&speed::speed_by_origin(PromptOrigin::Project))
+        {
+            // The person runs this turn faster than ordinary. It is theirs, so it is neither
+            // joined nor stopped: the message is the next turn.
+            WorkerMode::Queue
+        } else {
+            mode
+        };
         if mode != WorkerMode::Queue && self.normalizer.has_open_requests() {
             return Err(SessionError::OptionInvalid(
                 "The worker needs the person to answer a request. Nothing sent.".into(),
@@ -123,7 +135,14 @@ impl ChatActor {
                 SessionError::OptionInvalid("No active turn to steer. Nothing sent.".into())
             })?;
             let (reply, answer) = oneshot::channel();
-            self.steer(turn.id.clone(), text, parts, PromptOrigin::Project, reply);
+            self.steer(
+                turn.id.clone(),
+                text,
+                parts,
+                PromptOrigin::Project,
+                None,
+                reply,
+            );
             return Ok(WorkerDelivery::Steering(answer));
         }
         let redirect = running && mode != WorkerMode::Queue;
@@ -140,7 +159,7 @@ impl ChatActor {
         {
             return Err(SessionError::OptionInvalid("Cannot safely interrupt this worker. Nothing sent. Use queue for a later follow-up.".into()));
         }
-        let ack = self.send(text, parts, PromptOrigin::Project)?;
+        let ack = self.send(text, parts, PromptOrigin::Project, None)?;
         if redirect {
             self.interrupt_for(&ack.prompt_id);
             Ok(WorkerDelivery::Redirecting)
@@ -190,6 +209,7 @@ impl ChatActor {
         turn_id: &str,
         text: &str,
         parts: &[PromptPart],
+        speed: PromptSpeed,
     ) -> Option<SessionError> {
         let limits = &self.shared.deps.limits;
         if !self.steering_allowed(turn_id) {
@@ -198,6 +218,10 @@ impl ChatActor {
             ))
         } else if self.steered.len() >= limits.max_queue {
             Some(SessionError::QueueFull(limits.max_queue))
+        } else if !self.may_join_turn(&speed) {
+            Some(SessionError::OptionInvalid(
+                "This turn runs faster than the ordinary speed, which the person chose for their own messages. Nothing sent. Queue it as a message of its own.".into(),
+            ))
         } else if self.store.is_paused() {
             Some(SessionError::StorageUnavailable(
                 "Wait for saving to resume before steering.".into(),
@@ -233,9 +257,10 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
+        speed: Option<PromptSpeed>,
         reply: oneshot::Sender<Result<SteeringAck, SessionError>>,
     ) {
-        if let Some(error) = self.steering_refusal(&turn_id, &text, &parts) {
+        if let Some(error) = self.steering_refusal(&turn_id, &text, &parts, speed.clone().unwrap_or_else(||speed::speed_by_origin(origin))) {
             let _ = reply.send(Err(error));
             return;
         }
@@ -246,6 +271,7 @@ impl ChatActor {
             parts,
             held: false,
             created_at: now_millis(),
+            speed,
             origin,
         };
         self.accept_prompt(&row.id, false);
@@ -263,7 +289,7 @@ impl ChatActor {
             && self.require_workspace().is_ok()
             && self.control_pending.is_none()
             && self
-                .steering_refusal(&turn.id, &row.text, &row.parts)
+                .steering_refusal(&turn.id, &row.text, &row.parts, row.speed.clone().unwrap_or_else(||speed::speed_by_origin(row.origin)))
                 .is_none();
         fits.then_some(at)
     }

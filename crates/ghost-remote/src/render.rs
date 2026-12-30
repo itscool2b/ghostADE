@@ -1349,6 +1349,7 @@ mod tests {
             usage: None,
             duration_ms: None,
             recovered: false,
+            speed: None,
         }
     }
 

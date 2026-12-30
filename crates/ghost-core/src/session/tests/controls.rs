@@ -563,6 +563,8 @@ fn claude_options(access: &str, workflow: &str) -> DriverEvent {
             choices: vec![ghost_drivers::controls::choice("opus", "Opus")],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     DriverEvent::Options(vec![
         model,

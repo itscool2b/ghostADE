@@ -423,7 +423,7 @@ impl SessionManager {
         token: &str,
         pick: &IssuePick,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, Some(which(pick)), true)
+        self.apply_worktree_chat_owned(token, Some(which(pick)), true, Default::default())
             .await
     }
 

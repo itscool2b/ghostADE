@@ -41,6 +41,8 @@ pub mod schedules;
 pub mod search;
 pub mod session;
 pub mod setup_actions;
+pub mod speed;
+pub mod start;
 pub mod tasks;
 pub mod until_green;
 pub mod workspace;
@@ -92,6 +94,9 @@ pub enum GhostEvent {
         duration_ms: Option<u64>,
         /// Ended by recovery at startup: Ghost quit or crashed while the turn ran.
         recovered: bool,
+        /// The speed the agent said the turn ran at ("Fast"), when it was faster than standard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speed: Option<String>,
     },
     /// The user's prompt text, as sent. The session actor emits it; drivers never do.
     UserMessageDelta {
@@ -968,6 +973,11 @@ pub struct GoesOn {
     /// Ghost goes on by itself then. `false`: the person may ask for it.
     #[serde(default)]
     pub planned: bool,
+    /// The speed the turn under way runs at ("Fast"), when the agent said it is faster than
+    /// standard. What the chat chose is in its options; this is what happens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub speed: Option<String>,
 }
 
 /// A continue on another account still to finish: the chat's next start signs in with it.
@@ -1132,6 +1142,8 @@ lenient_enum! {
         AuthRequired = "auth_required",
         /// The account the agent runs on reached its usage limit.
         UsageLimit = "usage_limit",
+        /// The prompt was not given to the agent, so it waits in the queue.
+        NotSent = "not_sent",
         AgentError = "agent_error",
         AgentExited = "agent_exited",
         ProtocolError = "protocol_error",
@@ -1330,6 +1342,8 @@ mod tests {
                     ],
                 },
                 pending: None,
+                note: None,
+                unavailable: None,
             }]
         };
         let fable_week = window(LimitKind::Model, Some("Fable"), 100.0);
@@ -1715,6 +1729,7 @@ mod tests {
                 }),
                 duration_ms: Some(1_234),
                 recovered: true,
+                speed: None,
             },
             GhostEvent::TurnEnded {
                 turn_id: "t".into(),
@@ -1722,6 +1737,7 @@ mod tests {
                 usage: None,
                 duration_ms: None,
                 recovered: false,
+                speed: None,
             },
             GhostEvent::UserMessageDelta {
                 message_id: "t.u".into(),

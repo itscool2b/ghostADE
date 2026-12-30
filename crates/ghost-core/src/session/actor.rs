@@ -22,12 +22,16 @@ use std::time::Duration;
 mod brought_in;
 mod controls;
 mod limits;
+mod loose;
 mod options;
 mod pull_request;
 mod rewind;
 mod snooze;
+mod speed;
+mod start;
 mod steering;
 pub(crate) use controls::AccessWithin;
+pub(super) use start::check_choices;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
 use futures::FutureExt;
@@ -37,8 +41,8 @@ use ghost_agents::{AgentSpec, LaunchError, Recipe};
 use ghost_drivers::batch::{FrameBatcher, TurnTag};
 use ghost_drivers::driver::{
     DriverCommand, DriverContext, DriverError, DriverEvent, DriverExit, DriverStatus,
-    DriverTimings, EventReceiver, PermissionOutcome, ReadyInfo, ResumeOutcome, SessionSetup,
-    StopPlan, TurnRef, event_channel,
+    DriverTimings, EventReceiver, PermissionOutcome, PromptSpeed, ReadyInfo, ResumeOutcome,
+    SessionSetup, StopPlan, TurnRef, event_channel,
 };
 use ghost_process::{
     ExitInfo, LaunchSpec, ProcessControl, ResolvedEnv, STDERR_TAIL_SHOWN_BYTES, ShutdownPlan,
@@ -203,6 +207,8 @@ pub(crate) enum ChatMsg {
         parts: Vec<PromptPart>,
         /// Who sends it: the person, or Ghost itself (a Software Factory event).
         origin: PromptOrigin,
+        /// What its sender says of its speed; nothing leaves that to who sent it (`actor/speed.rs`).
+        speed: Option<PromptSpeed>,
         reply: oneshot::Sender<Result<PromptAck, SessionError>>,
     },
     WorkerMessage {
@@ -350,6 +356,11 @@ pub(crate) enum ChatMsg {
         value: String,
         reply: oneshot::Sender<Result<(), SessionError>>,
     },
+    /// What was chosen for a chat before there was one, for its agent's first start.
+    BeginWith {
+        choices: ghost_protocol::start::StartChoices,
+        reply: oneshot::Sender<Result<(), SessionError>>,
+    },
     /// Before a blob read: a barrier to wait for when this chat's own `PutBlob` for the blob has not
     /// reached the store yet, `BlobMissing` when it waits on a paused store, `ChatNotFound` for a
     /// chat that does not exist.
@@ -412,7 +423,9 @@ impl ChatMsg {
                 drop(reply.send(Err(error)));
             }
             ChatMsg::AccessWithin { reply, .. } => drop(reply.send(Err(error))),
-            ChatMsg::FirstStartChoice { reply, .. } => drop(reply.send(Err(error))),
+            ChatMsg::FirstStartChoice { reply, .. } | ChatMsg::BeginWith { reply, .. } => {
+                drop(reply.send(Err(error)));
+            }
             ChatMsg::Blob { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::QueuedText { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::EditQueued { reply, .. }
@@ -546,6 +559,8 @@ struct OpenTurn {
     /// had not read. If the limit stops this one too, one continuation stands for both.
     after_limit: bool,
     reply: ReplyHasher,
+    /// How fast it may run, and runs.
+    pace: speed::Pace,
 }
 
 /// How a driver is being stopped.
@@ -839,6 +854,8 @@ struct Prompt {
     text: String,
     created_at: Millis,
     origin: PromptOrigin,
+    /// See [`QueuedRow::speed`].
+    speed: Option<PromptSpeed>,
 }
 
 /// The origin a queued-prompt event names: only Ghost's own prompts say who sent them.
@@ -984,12 +1001,17 @@ pub(crate) struct ChatActor {
     /// The current start chose no model and no turn has begun, so its lists show the model the
     /// agent starts on.
     default_shown: bool,
+    /// The agent has a new session and no turn has begun, so an option nobody chose stands where
+    /// the agent itself starts a new chat.
+    own_options: bool,
     /// The model the current start was told the chat shows (`SessionSetup::expected_model`). Its
     /// first lists may only repeat it.
     expected_model: Option<String>,
     /// A model change sent to the driver (generation, option, model): the lists that show that
     /// model decide the thinking level the next start restores.
     model_change: Option<(u64, String, String)>,
+    /// The faster speed chosen for the chat, once the running agent's lists have shown it.
+    speed_shown: Option<(String, ConfigValue)>,
     commands: Vec<SlashCommand>,
     /// What the running session loaded, as its agent reported it after starting.
     loaded: Option<ghost_protocol::session::SessionLoaded>,
@@ -1150,6 +1172,7 @@ impl ChatActor {
             chat_account,
             goes_on,
             until_green,
+            start,
             marks,
             brought,
         } = load;
@@ -1184,25 +1207,28 @@ impl ChatActor {
         }
         let spec = chat_connection(&shared.deps.detector, &chat, agent_session.as_ref());
         let defaults = lock(&shared.new_chat_defaults).clone();
-        let autonomy = agent_session.as_ref().map_or_else(
-            || {
-                super::added_agents::first_access(
-                    &shared.deps.detector,
-                    &chat.agent_id,
-                    defaults.autonomy,
-                )
-            },
-            |session| session.autonomy,
-        );
-        let initial_model = initial_model.or_else(|| defaults.model_for(&chat.agent_id));
-        let initial_effort = defaults
-            .effort_for(&chat.agent_id, initial_model.as_deref())
-            .map(|value| {
+        // What was chosen before the agent's first start stands in for the session it has not got.
+        let (autonomy, controls, desired) = match start.filter(|_| agent_session.is_none()) {
+            Some(start) => (start.autonomy, start.controls, start.options),
+            None => {
                 let catalog = spec.as_ref().and_then(|spec| shared.catalogs.get(spec.id));
-                (effort_option_id(catalog.as_ref()), value)
-            });
-        let controls = controls::preferences(agent_session.as_ref());
-        let desired = initial_options(agent_session.as_ref(), initial_model, initial_effort);
+                (
+                    agent_session
+                        .as_ref()
+                        .map_or(super::added_agents::first_access(&shared.deps.detector, &chat.agent_id, defaults.autonomy_for(marks.loose)), |session| {
+                            session.autonomy
+                        }),
+                    controls::preferences(agent_session.as_ref()),
+                    initial_options(
+                        agent_session.as_ref(),
+                        &defaults,
+                        &chat.agent_id,
+                        initial_model,
+                        catalog.as_ref(),
+                    ),
+                )
+            }
+        };
         let store = Arc::clone(&shared.deps.store);
         let replay_check = replay_check.filter(|_| {
             !continuation
@@ -1270,8 +1296,10 @@ impl ChatActor {
             agent_updated: false,
             options_generation: 0,
             default_shown: false,
+            own_options: false,
             expected_model: None,
             model_change: None,
+            speed_shown: None,
             commands: Vec::new(),
             loaded: None,
             capabilities: None,
@@ -1761,9 +1789,10 @@ impl ChatActor {
                 text,
                 parts,
                 origin,
+                speed,
                 reply,
             } => {
-                let ack = self.send(text, parts, origin);
+                let ack = self.send(text, parts, origin, speed);
                 if origin == PromptOrigin::Person && ack.is_ok() {
                     self.person_took_over();
                     self.person_ends_watch("You wrote in this chat");
@@ -1780,7 +1809,7 @@ impl ChatActor {
                 reply,
             } => {
                 let before = self.steered.len();
-                self.steer(expected_turn_id, text, parts, PromptOrigin::Person, reply);
+                self.steer(expected_turn_id, text, parts, PromptOrigin::Person, None, reply);
                 if self.steered.len() > before {
                     self.person_ends_watch("You wrote in this chat");
                 }
@@ -1969,6 +1998,9 @@ impl ChatActor {
                 value,
                 reply,
             } => drop(reply.send(self.first_start_choice(category, value))),
+            ChatMsg::BeginWith { choices, reply } => {
+                drop(reply.send(self.begin_with(choices)));
+            }
             ChatMsg::Blob { sha256, reply } => {
                 let barrier = self.blob_barrier(&sha256);
                 drop(reply.send(barrier));
@@ -2256,12 +2288,10 @@ impl ChatActor {
             self.terminal_session = load.terminal_session;
             self.replay_check = load.replay_check.filter(|_| !self.continuation.as_ref().is_some_and(|value| value.force_fresh || value.native_start.fork));
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
-            let defaults = lock(&self.shared.new_chat_defaults).clone();
-            let first = super::added_agents::first_access(&self.shared.deps.detector, &self.chat.agent_id, defaults.autonomy);
-            self.autonomy = self.agent_session.as_ref().map_or(first, |session| session.autonomy);
-            let initial_model = load.initial_model.or_else(|| defaults.model_for(&self.chat.agent_id));
-            let initial_effort = defaults.effort_for(&self.chat.agent_id, initial_model.as_deref()).map(|value| (effort_option_id(self.catalog().as_ref()), value));
-            self.desired = initial_options(self.agent_session.as_ref(), initial_model, initial_effort);
+            // A faster speed is the person's choice for new chats, never for one that moves here.
+            let defaults = super::NewChatDefaults { speed: None, ..lock(&self.shared.new_chat_defaults).clone() };
+            self.autonomy = self.agent_session.as_ref().map_or(super::added_agents::first_access(&self.shared.deps.detector, &self.chat.agent_id, defaults.autonomy_for(self.marks.loose)), |session| session.autonomy);
+            self.desired = initial_options(self.agent_session.as_ref(), &defaults, &self.chat.agent_id, load.initial_model, self.catalog().as_ref());
             self.controls = controls::preferences(self.agent_session.as_ref());
             self.control_pending = None;
             self.autonomy_state = stopped_autonomy(self.autonomy, None);
@@ -2303,7 +2333,7 @@ impl ChatActor {
             // "Continue with Codex" on a usage limit's card), so it goes now, starting the agent.
             self.unsure.clear();
             self.release_holds();
-            let ack = prompt.map(|(text,parts)| self.send(text,parts,PromptOrigin::Person)).transpose()?;
+            let ack = prompt.map(|(text,parts)| self.send(text,parts,PromptOrigin::Person,None)).transpose()?;
             self.advance();
             Ok(ghost_protocol::conversation::ContinuationResult { chat_id: id, prompt: ack })
         });
@@ -2367,8 +2397,7 @@ impl ChatActor {
         command: crate::chatstore::organization::OrganizationCommand,
         reply: oneshot::Sender<Result<crate::chatstore::organization::Organization, SessionError>>,
     ) {
-        use crate::chatstore::organization::OrganizationCommand;
-        let moving = matches!(command, OrganizationCommand::MoveChat { .. });
+        let moving = command.moves();
         if self.organizing || self.quitting || self.shared.is_shutting_down() {
             let _ = reply.send(Err(SessionError::Organization(
                 "Wait for the current chat change to finish.".into(),
@@ -2443,6 +2472,7 @@ impl ChatActor {
         text: String,
         parts: Vec<PromptPart>,
         origin: PromptOrigin,
+        speed: Option<PromptSpeed>,
     ) -> Result<PromptAck, SessionError> {
         self.require_workspace()?;
         self.require_remote_handoff()?;
@@ -2503,6 +2533,7 @@ impl ChatActor {
                 text,
                 created_at: now,
                 origin,
+                speed,
             });
             return Ok(PromptAck { prompt_id, queued });
         }
@@ -2525,6 +2556,7 @@ impl ChatActor {
             }),
             created_at: now,
             origin,
+            speed,
         };
         let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
         let held = row.held;
@@ -2980,6 +3012,7 @@ impl ChatActor {
             text: row.text,
             created_at: row.created_at,
             origin: row.origin,
+            speed: row.speed,
         });
     }
 
@@ -3013,6 +3046,7 @@ impl ChatActor {
                 held: true,
                 created_at: prompt.created_at,
                 origin: prompt.origin,
+                speed: prompt.speed,
             };
             let preview = cap_chars(row.text.clone(), PREVIEW_CHARS);
             let prompt_id = row.id.clone();
@@ -3061,6 +3095,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            speed: prompt.speed.clone(),
         };
         self.queue.insert(0, row.clone());
         self.queue_op(Op::QueuePut(row));
@@ -3145,6 +3180,7 @@ impl ChatActor {
             held: false,
             created_at: prompt.created_at,
             origin: prompt.origin,
+            speed: prompt.speed.clone(),
         };
         if !self.queue.iter().any(|row| row.id == prompt.id) {
             self.queue.insert(0, row.clone());
@@ -3239,6 +3275,7 @@ impl ChatActor {
         let Some(commands) = self.driver.as_ref().map(|driver| driver.commands.clone()) else {
             return;
         };
+        let speed = self.pace_of(prompt.origin, prompt.speed.clone()).rule().clone();
         self.open_turn(
             &prompt,
             &turn_id,
@@ -3253,6 +3290,7 @@ impl ChatActor {
             .send(DriverCommand::Prompt {
                 turn: TurnRef { turn_id },
                 parts: prompt.parts,
+                speed,
             })
             .is_ok();
         if let Some(turn) = &mut self.turn {
@@ -3317,7 +3355,9 @@ impl ChatActor {
             first_event_seq: 0,
             started_at,
         });
+        let pace = self.pace_of(prompt.origin, prompt.speed.clone());
         self.turn = Some(OpenTurn {
+            pace,
             parts: prompt.parts.clone(),
             id: turn_id.to_owned(),
             tag: Arc::clone(&tag),
@@ -3563,6 +3603,7 @@ impl ChatActor {
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -4369,13 +4410,18 @@ impl ChatActor {
                 "This session is already open in another chat.".into(),
             );
         }
-        self.memory_grant = crate::memory_service::MemoryGrant::start(
-            self.store.clone(),
-            self.chat_id.clone(),
-            Arc::clone(&self.shared.agent_memory_writes),
-            &self.shared.deps.rt,
-        )
-        .ok();
+        // A chat without a folder is in no project, so there is no memory to share.
+        self.memory_grant = if self.marks.loose {
+            None
+        } else {
+            crate::memory_service::MemoryGrant::start(
+                self.store.clone(),
+                self.chat_id.clone(),
+                Arc::clone(&self.shared.agent_memory_writes),
+                &self.shared.deps.rt,
+            )
+            .ok()
+        };
         let mut servers = prepared.mcp_servers;
         if prepared.memory_mcp_available
             && let Some(helper) = self.memory_grant.as_ref().and_then(|grant| grant.mcp())
@@ -4792,6 +4838,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                         .ok()
                         .filter(|ms| *ms > 0),
                     recovered: false,
+                    speed: None,
                 },
                 tagged.clone(),
             );
@@ -4948,10 +4995,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             return;
         }
         self.memory_revision = None;
-        self.memory_grant = if matches!(
-            self.chat.agent_host,
-            ghost_protocol::agents::AgentHost::Native
-        ) {
+        // A chat without a folder is in no project, so there is no memory to share.
+        self.memory_grant = if !self.marks.loose
+            && matches!(
+                self.chat.agent_host,
+                ghost_protocol::agents::AgentHost::Native
+            ) {
             crate::memory_service::MemoryGrant::start(
                 self.store.clone(),
                 self.chat_id.clone(),
@@ -4971,6 +5020,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             .map_or_else(|| "model".to_owned(), |catalog| catalog.model.id);
         // Without a chosen model, the lists before the first turn show the one the agent starts on.
         self.default_shown = !desired.contains_key(&model_id);
+        self.own_options = resume.is_none();
         self.expected_model = self.default_shown.then(|| self.waiting_model()).flatten();
         let deps = &self.shared.deps;
         let (commands, command_rx) = mpsc::unbounded_channel();
@@ -5575,6 +5625,9 @@ The person continues this conversation here, in your terminal. Reply only that y
     fn store_autonomy(&mut self, autonomy: Autonomy, state: AutonomyState) {
         self.autonomy = autonomy;
         self.controls.access = None;
+        if self.agent_session.is_none() {
+            self.keep_start();
+        }
         let controls_json = serde_json::to_string(&self.controls).ok();
         if let Some(session) = &mut self.agent_session {
             session.autonomy = autonomy;
@@ -5942,8 +5995,13 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
                 self.dispatch_next();
             }
-            Done::Organized { result, reply } => {
+            Done::Organized { mut result, reply } => {
                 self.organizing = false;
+                if let Ok(organization) = &mut result
+                    && let Some(load) = organization.load.take()
+                {
+                    self.took_move(*load);
+                }
                 let record = result.as_ref().ok().and_then(|organization| {
                     let mut chats = organization.chats.iter();
                     chats.find(|record| record.chat.id == self.chat_id)
@@ -5952,6 +6010,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 if let Some(record) = record {
                     self.chat.folder = record.chat.folder.clone();
                     self.chat.folder_id = record.chat.folder_id.clone();
+                    self.marks = record.marks.clone();
                     // A live automatic title can arrive while the transaction is in flight.
                     // Only the manual title is authoritative over that newer live state.
                     if record.chat.title_source == Some(TitleSource::Manual) {
@@ -6058,6 +6117,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                         } else {
                             // The driver's lists follow its answer: the answer shows the choice.
                             self.show_applied(&option_id, &value);
+                            self.speed_shown.take_if(|(id, _)| *id == option_id);
                             self.desired.insert(option_id.clone(), value);
                             self.persist_desired();
                         }
@@ -6153,6 +6213,7 @@ The person continues this conversation here, in your terminal. Reply only that y
 
     fn persist_desired(&mut self) {
         let Some(session) = &mut self.agent_session else {
+            self.keep_start();
             return;
         };
         let json = serde_json::to_string(&self.desired).unwrap_or_else(|_| "{}".into());
@@ -6263,6 +6324,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
                 self.push(event, tag.as_deref());
             }
+            DriverEvent::TurnSpeed { turn_id, speed } => self.note_turn_speed(&turn_id, speed),
             DriverEvent::TurnEnded {
                 turn_id,
                 stop_reason,
@@ -6835,6 +6897,10 @@ The person continues this conversation here, in your terminal. Reply only that y
         let limited = error
             .as_ref()
             .is_some_and(|error| error.kind == ErrorKind::UsageLimit);
+        // The agent did not come down to the speed this prompt has to run at (`actor/speed.rs`).
+        let not_sent = error
+            .as_ref()
+            .is_some_and(|error| error.kind == ErrorKind::NotSent);
         if let Some(error) = error
             .as_ref()
             .filter(|_| limited && self.usage_limit.is_none())
@@ -6877,6 +6943,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 usage,
                 duration_ms: Some(elapsed_ms(turn.started)),
                 recovered: false,
+                speed: turn.pace.ran(),
             },
             tag.clone(),
         );
@@ -6927,9 +6994,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             );
         }
         self.refresh_attention();
-        if auth || limited {
+        if auth || limited || not_sent {
             // The prompt goes back into the queue, held, keeping its place. After a sign-in the
-            // process stops; at a usage limit it keeps running, for an account switch or the reset.
+            // process stops; at a usage limit it keeps running, for an account switch or the reset;
+            // a prompt that was not sent waits for the person, who reads why above it.
             if let Some(accepted) = turn.timing.accepted {
                 self.prompt_accepted
                     .insert(turn.prompt_id.clone(), accepted);
@@ -6942,6 +7010,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 held: true,
                 created_at: turn.prompt_created_at,
                 origin: turn.origin,
+                speed: turn.pace.said(),
             };
             let mut held = Vec::new();
             for row in gone_on.stood_for(row) {
@@ -6969,8 +7038,10 @@ The person continues this conversation here, in your terminal. Reply only that y
             }
             let cause = if auth {
                 HoldCause::SignIn
-            } else {
+            } else if limited {
                 HoldCause::UsageLimit
+            } else {
+                HoldCause::Error
             };
             self.hold_queue(cause);
             self.hold_cause = cause;
@@ -7295,6 +7366,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -7377,6 +7449,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -7436,6 +7509,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                     usage: None,
                     duration_ms: Some(elapsed_ms(turn.started)),
                     recovered: false,
+                    speed: turn.pace.ran(),
                 },
                 tag.clone(),
             );
@@ -8616,6 +8690,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             account_switch: self.account_switch().map(Box::new),
             goes_on: self.goes_on().map(Box::new),
             until_green: self.until_green().map(Box::new),
+            speed: self.turn.as_ref().and_then(|turn| turn.pace.now()),
         }
     }
 
@@ -8701,23 +8776,31 @@ fn uneditable() -> SessionError {
 }
 
 /// What a chat asks its agent for at start: its saved session's choices, or for a chat whose agent
-/// never started, the project's or Settings' model and Settings' thinking level (`(option, level)`).
+/// never started, the project's or Settings' model, and Settings' thinking level and speed.
 fn initial_options(
     session: Option<&AgentSessionRow>,
-    initial_model: Option<String>,
-    initial_effort: Option<(String, String)>,
+    defaults: &super::NewChatDefaults,
+    agent_id: &str,
+    project_model: Option<String>,
+    catalog: Option<&super::catalogs::Catalog>,
 ) -> BTreeMap<String, ConfigValue> {
-    let mut desired: BTreeMap<String, ConfigValue> = session
-        .and_then(|session| session.config_json.as_deref())
-        .and_then(|json| serde_json::from_str(json).ok())
-        .unwrap_or_default();
-    if session.is_none() {
-        if let Some(value) = initial_model {
-            desired.insert("model".into(), ConfigValue::Choice { value });
-        }
-        if let Some((id, value)) = initial_effort {
-            desired.insert(id, ConfigValue::Choice { value });
-        }
+    if let Some(session) = session {
+        return session
+            .config_json
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok())
+            .unwrap_or_default();
+    }
+    let mut desired = BTreeMap::new();
+    let model = project_model.or_else(|| defaults.model_for(agent_id));
+    if let Some(value) = defaults.effort_for(agent_id, model.as_deref()) {
+        desired.insert(effort_option_id(catalog), ConfigValue::Choice { value });
+    }
+    if let Some(speed) = defaults.speed_for(agent_id, model.as_deref()) {
+        desired.extend(start::saved_speed(catalog, model.as_deref(), &speed));
+    }
+    if let Some(value) = model {
+        desired.insert("model".into(), ConfigValue::Choice { value });
     }
     desired
 }

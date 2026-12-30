@@ -1525,6 +1525,24 @@ details.setup-install-review[open] > summary::before {
   padding-left: calc(var(--g-space-24) + var(--g-space-12));
 }
 
+/* Without a folder there is no such column: the chat's name starts under the heading. */
+.chat-loose {
+  margin-top: 0;
+}
+
+.chat-loose .chat-row {
+  padding-left: var(--g-space-8);
+}
+
+.chat-loose .chat-row-mark {
+  display: none;
+}
+
+/* In the archive the projects follow under the same heading, as far from them as from each other. */
+.chat-loose + .chat-projects {
+  margin-top: calc(var(--g-space-12) - var(--g-space-2));
+}
+
 /* A quick sweep over the list leaves it quiet. Pause to see one agent without shifting titles. */
 .chat-row-mark {
   position: absolute;
@@ -1613,7 +1631,8 @@ details.setup-install-review[open] > summary::before {
   }
 }
 
-.chat-row-container:is(:hover, :focus-within) > .chat-row-menu {
+/* While its menu is open the hand and the keyboard are in the menu, and the row still answers. */
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])) > .chat-row-menu {
   opacity: 1;
 }
 
@@ -1626,7 +1645,8 @@ details.setup-install-review[open] > summary::before {
  * The fills are see-through steps of ink, so the menu cannot hide the words under it; while it
  * shows, the title ends before it instead.
  */
-.chat-row-container:is(:hover, :focus-within):has(> .chat-row-menu) > .chat-row {
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])):has(> .chat-row-menu)
+  > .chat-row {
   padding-right: var(--g-space-40);
 }
 
@@ -1670,7 +1690,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 /* What trails the row gives way to its menu (6.2). */
-.chat-row-container:is(:hover, :focus-within):has(> .chat-row-menu)
+.chat-row-container:is(:hover, :focus-within, :has(> [aria-expanded="true"])):has(> .chat-row-menu)
   :is(.chat-row-status, .chat-row-time, .chat-pin-mark) {
   display: none;
 }
@@ -1859,6 +1879,7 @@ details.setup-install-review[open] > summary::before {
 }
 
 .chat-popover > summary[data-tip]::after,
+.chat-speed-button[data-tip]::after,
 .chat-sidebar-settings[data-tip]::after,
 .chat-remote-light[data-tip]::after,
 .chat-nav-search[data-tip]::after,
@@ -1890,6 +1911,7 @@ details.setup-install-review[open] > summary::before {
 
 @media (hover: hover) {
   .chat-popover:not([open]) > summary[data-tip]:hover::after,
+  .chat-speed-button[data-tip]:hover::after,
   .chat-sidebar-settings[data-tip]:hover::after,
   .chat-remote-light[data-tip]:hover::after,
   .chat-nav-search[data-tip]:hover::after,
@@ -4043,6 +4065,7 @@ details.setup-install-review[open] > summary::before {
       .chat-kv,
       .chat-other-options,
       .chat-picker-roles,
+      .chat-picker-speed,
       .chat-picker-thinking,
       .chat-plan-beside,
       .chat-plan-foot,

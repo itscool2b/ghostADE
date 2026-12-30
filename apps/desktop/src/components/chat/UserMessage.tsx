@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { ChatImageContext, PromptOrigin } from "../../bindings";
-import { parseHandoff } from "../../lib/chat/handoff";
+import { onlyMoves, parseHandoff } from "../../lib/chat/handoff";
 import { type MemoryContext, memoryParts } from "../../lib/chat/memoryContext";
 import { mayHaveAttachments, presentMessage } from "../../lib/chat/messageMedia";
 import { type ProjectEvent, sentPrompt } from "../../lib/chat/projectEvent";
@@ -194,9 +194,8 @@ export function UserMessage({
 }
 
 /**
- * The handoff a new agent received with this message: one quiet line saying what it held, which
- * opens it laid out, with the exact text one row further. The person did not type it, so it is
- * no bubble.
+ * The handoff an agent received with this message: one quiet line saying what it held, which opens
+ * it laid out, with the exact text one row further. The person did not type it, so it is no bubble.
  */
 function SentHandoff({ itemKey, handoff }: { readonly itemKey: string; readonly handoff: string }) {
   const [open, setOpen] = useDisclosure(itemKey, "handoff", false);
@@ -210,11 +209,15 @@ function SentHandoff({ itemKey, handoff }: { readonly itemKey: string; readonly 
         className="chat-project-event-toggle"
         aria-expanded={open}
         aria-controls={body}
-        title="Context Ghost sent to the new agent with this message"
+        title="Context Ghost sent to the agent with this message"
         onClick={() => setOpen(!open)}
       >
         <ArrowRightLeft size={14} aria-hidden="true" />
-        <span>Handoff sent with this message</span>
+        <span>
+          {onlyMoves(parsed)
+            ? "The new folder was sent with this message"
+            : "Handoff sent with this message"}
+        </span>
         {summary ? <span className="chat-sent-handoff-summary">{summary}</span> : null}
         <ChevronRight className="chat-disclosure" size={12} aria-hidden="true" />
       </button>

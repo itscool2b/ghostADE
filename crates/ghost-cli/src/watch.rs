@@ -543,6 +543,7 @@ mod tests {
                     }),
                     duration_ms: Some(5),
                     recovered: false,
+                    speed: None,
                 },
                 GhostEvent::MessageDelta {
                     message_id: "late".into(),

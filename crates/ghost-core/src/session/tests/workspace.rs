@@ -452,6 +452,8 @@ async fn codex_startup_recovery_is_always_asked_and_saves_only_successful_effect
             choices: vec![],
         },
         pending: None,
+        note: None,
+        unavailable: None,
     };
     let (driver, handle) = ScriptedDriver::new(vec![
         Step::Expect(CommandMatch::RespondUi {

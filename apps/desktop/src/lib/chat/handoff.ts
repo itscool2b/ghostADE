@@ -152,6 +152,14 @@ export function parseHandoff(text: string): ParsedHandoff | null {
 }
 
 /**
+ * The chat went on in another folder with its agent's own session (crates/ghost-core/src/session/
+ * loose_chats.rs): the agent is told where it works now, and of the conversation nothing it knows.
+ */
+export function onlyMoves(parsed: ParsedHandoff | null): boolean {
+  return parsed !== null && parsed.preface !== null && parsed.turns.length === 0;
+}
+
+/**
  * A sent message whose prompt began with a handoff: the handoff, and the words the person typed.
  * `null` for any other message.
  */

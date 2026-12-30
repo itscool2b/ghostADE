@@ -7,6 +7,7 @@ import {
   type RemoteStatus,
 } from "../bindings";
 import { inTauri, settle } from "./ipc";
+import { listedProjects } from "./workspace";
 
 /**
  * Remote access (docs/remote-sessions.md): this computer's chats from a paired browser, Ghost for
@@ -112,9 +113,9 @@ export const remoteApi: RemoteApi = {
   localProgram: () => settle(commands.remoteLocalProgram()),
   linkFile: (id, url) => settle(commands.remoteBotLinkFile(id, url)),
   projects: async () =>
-    (
-      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null }))
-    ).projects.map(({ id, name }) => ({ id, name })),
+    listedProjects(
+      await settle(commands.workspaceSnapshot({ include_archived: false, project_id: null })),
+    ).map(({ id, name }) => ({ id, name })),
   createAutomation: (name, project, instruction) =>
     settle(commands.remoteCreateAutomation(name, project, instruction)),
   cancelPairing: () => settle(commands.remoteCancelPairing()),

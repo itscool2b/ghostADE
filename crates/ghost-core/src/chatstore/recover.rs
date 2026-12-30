@@ -361,6 +361,7 @@ fn recover_chat(
                 usage: None,
                 duration_ms: None,
                 recovered: true,
+                speed: None,
             },
             ended_at,
         );
@@ -617,7 +618,8 @@ mod tests {
                 stop_reason: StopReason::Interrupted,
                 usage: None,
                 duration_ms: None,
-                recovered: true
+                recovered: true,
+                speed: None,
             }
         );
         let (status, stop_reason, ended_at, last): (String, String, i64, i64) = db
@@ -676,6 +678,7 @@ mod tests {
                         usage: None,
                         duration_ms: Some(9),
                         recovered: false,
+                        speed: None,
                     },
                 ),
                 event_row(3, Some("t2"), &started("t2")),
@@ -771,6 +774,7 @@ mod tests {
                         usage: None,
                         duration_ms: None,
                         recovered: false,
+                        speed: None,
                     },
                 ),
                 event_row(3, None, &permission("s.p1")),
@@ -811,6 +815,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");
@@ -1178,6 +1183,7 @@ mod tests {
                             usage: None,
                             duration_ms: None,
                             recovered: false,
+                            speed: None,
                         },
                     ),
                 ],

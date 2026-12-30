@@ -18,7 +18,7 @@ pub(crate) fn execute(
         .collect::<Vec<_>>()
         .join(" AND ");
     let mut projects = conn.prepare_cached(
-        "SELECT id,substr(name,1,160) FROM projects WHERE deleted=0
+        "SELECT id,substr(name,1,160) FROM projects WHERE deleted=0 AND loose=0
          AND (?1='' OR instr(lower(name),lower(?1))>0) ORDER BY updated_at DESC,id LIMIT 20",
     )?;
     let projects = projects

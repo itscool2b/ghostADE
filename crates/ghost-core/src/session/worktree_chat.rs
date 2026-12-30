@@ -6,6 +6,7 @@ use ghost_protocol::git::{
     ChatFolderMode, ManagedWorktree, WorktreeChatChip, WorktreeChatInput, WorktreeChatPreview,
     WorktreeChatResult,
 };
+use ghost_protocol::start::StartChoices;
 use ghost_protocol::worktree_setup::{WorktreeSetupInput, WorktreeSetupResult};
 
 use super::closing::{Of, Unfinished, WorkKind};
@@ -270,7 +271,19 @@ impl SessionManager {
         &self,
         token: &str,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, None, true).await
+        self.worktree_chat_apply_with(token, StartChoices::default())
+            .await
+    }
+
+    /// [`worktree_chat_apply`](Self::worktree_chat_apply) with what was chosen for the chat before
+    /// there was one. Where a setup command runs first, the choices wait with the chat for its
+    /// agent's start.
+    pub async fn worktree_chat_apply_with(
+        &self,
+        token: &str,
+        choices: StartChoices,
+    ) -> Result<WorktreeChatResult, SessionError> {
+        self.apply_worktree_chat_owned(token, None, true, choices).await
     }
 
     /// [`worktree_chat_apply`](Self::worktree_chat_apply) without starting the agent: a project's
@@ -279,7 +292,8 @@ impl SessionManager {
         &self,
         token: &str,
     ) -> Result<WorktreeChatResult, SessionError> {
-        self.apply_worktree_chat_owned(token, None, false).await
+        self.apply_worktree_chat_owned(token, None, false, StartChoices::default())
+            .await
     }
 
     /// `begins`: what the chat is to begin with, as it was when the plan was reviewed.
@@ -288,13 +302,14 @@ impl SessionManager {
         token: &str,
         begins: Option<String>,
         start: bool,
+        choices: StartChoices,
     ) -> Result<WorktreeChatResult, SessionError> {
         let manager = self.clone();
         let token = token.to_owned();
         // A dropped IPC reply does not interrupt the owned Git command or the rollback journal.
         self.deps()
             .rt
-            .spawn(async move { manager.apply_worktree_chat(&token, begins, start).await })
+            .spawn(async move { manager.apply_worktree_chat(&token, begins, start, choices).await })
             .await
             .map_err(|_| {
                 invalid(
@@ -308,8 +323,10 @@ impl SessionManager {
         token: &str,
         begins: Option<String>,
         start: bool,
+        choices: StartChoices,
     ) -> Result<WorktreeChatResult, SessionError> {
         // Before the review is used up: refused, it stays usable.
+        actor::check_choices(&choices)?;
         let work = self.begin(WorkKind::Worktree, Of::Nobody)?;
         if self.deps().store.is_paused() {
             return Err(SessionError::StorageUnavailable(
@@ -456,13 +473,9 @@ impl SessionManager {
                 .as_ref()
                 .is_some_and(|result| result.warning.is_none() && result.command_token.is_none());
         if started && start {
-            let _ = self
-                .ask(&prepared.chat_id, |reply| ChatMsg::Start {
-                    fresh: false,
-                    explicit: false,
-                    reply,
-                })
-                .await;
+            self.begin_chat(&prepared.chat_id, choices).await;
+        } else {
+            self.keep_choices(&prepared.chat_id, choices).await;
         }
         let chat = self
             .workspace_view(organization)

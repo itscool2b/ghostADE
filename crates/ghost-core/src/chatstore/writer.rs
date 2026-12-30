@@ -543,6 +543,7 @@ impl Pending {
             }
             Op::SaveTerminalSession { chat_id, .. }
             | Op::SaveChatAccount { chat_id, .. }
+            | Op::SaveChatStart { chat_id, .. }
             | Op::SaveGoOn { chat_id, .. }
             | Op::SaveUntilGreen { chat_id, .. } => Attribution::Chat(chat_id.clone()),
             Op::UpdateAgentSession { id, .. } | Op::SaveNativeIdentity { id, .. } => {
@@ -704,6 +705,13 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
                 .as_ref()
                 .map_or(0, |limit| limit.message.len())
                 .saturating_add(SMALL)
+        }),
+        Op::SaveChatStart { record, .. } => record.as_ref().map_or(SMALL, |record| {
+            record
+                .options
+                .keys()
+                .map(|id| id.len().saturating_add(SMALL))
+                .fold(SMALL, usize::saturating_add)
         }),
         Op::InsertAgentSession(row) => row
             .config_json
@@ -1071,6 +1079,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::SaveChatAccount { .. } => "save_chat_account",
         Op::SaveGoOn { .. } => "save_go_on",
         Op::SaveUntilGreen { .. } => "save_until_green",
+        Op::SaveChatStart { .. } => "save_chat_start",
         Op::UpdateAgentSession { .. } => "update_agent_session",
         Op::SaveNativeIdentity { .. } => "save_native_identity",
         Op::BeginTurn { .. } => "begin_turn",
@@ -2576,6 +2585,12 @@ fn apply(
         Op::SaveUntilGreen { chat_id, watch } => {
             sql(super::until_green::save(conn, chat_id, watch.as_deref()))
         }
+        Op::SaveChatStart { chat_id, record } => sql(super::chat_start::save(
+            conn,
+            device_id,
+            chat_id,
+            record.as_ref(),
+        )),
         Op::UpdateAgentSession { id, patch } => {
             sql(rows::update_agent_session(conn, device_id, id, patch))
         }
@@ -2655,6 +2670,10 @@ enum DeadOp<'a> {
     SaveUntilGreen {
         chat_id: &'a str,
         watch: Option<&'a super::until_green::Watch>,
+    },
+    SaveChatStart {
+        chat_id: &'a str,
+        record: Option<&'a super::ChatStartRecord>,
     },
     UpdateAgentSession {
         id: &'a str,
@@ -2747,6 +2766,10 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
             Op::SaveUntilGreen { chat_id, watch } => DeadOp::SaveUntilGreen {
                 chat_id,
                 watch: watch.as_deref(),
+            },
+            Op::SaveChatStart { chat_id, record } => DeadOp::SaveChatStart {
+                chat_id,
+                record: record.as_ref(),
             },
             Op::UpdateAgentSession { id, patch } => DeadOp::UpdateAgentSession { id, patch },
             Op::BeginTurn { turn, rows } => DeadOp::BeginTurn { turn, rows },
@@ -2928,6 +2951,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             },
         )
         .expect("queue");

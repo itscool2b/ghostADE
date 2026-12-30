@@ -2,6 +2,13 @@ import { type ReactNode, startTransition, useCallback, useEffect, useRef, useSta
 import { flushSync } from "react-dom";
 import { focusPickerChoice } from "./PickerChoices";
 
+/** Keys that open a popover, where one sign with Ctrl or Cmd does not say them. */
+export interface PopoverKeys {
+  readonly are: (event: KeyboardEvent) => boolean;
+  /** As `aria-keyshortcuts` writes them. */
+  readonly names: string;
+}
+
 /**
  * A native disclosure with outside-click and Escape dismissal, retaining keyboard focus. `tip`
  * swaps the platform tooltip for Graphite's (4.6): a small surface-3 label that fades in after
@@ -40,7 +47,8 @@ export function Popover({
   readonly className?: string;
   /** `trigger` is one glyph, and its button is round. A count may lie over it. */
   readonly round?: boolean;
-  readonly shortcut?: string;
+  /** One sign, pressed with Ctrl or Cmd, or keys of its own. */
+  readonly shortcut?: string | PopoverKeys;
   /** The pill's name; `null` lets its own words name it, so what it shows is what it is called. */
   readonly triggerLabel?: string | null;
   readonly tip?: string;
@@ -109,8 +117,12 @@ export function Popover({
   useEffect(() => {
     if (!shortcut) return;
     const toggle = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.key !== shortcut)
-        return;
+      if (event.defaultPrevented) return;
+      const meant =
+        typeof shortcut === "string"
+          ? (event.metaKey || event.ctrlKey) && event.key === shortcut
+          : shortcut.are(event);
+      if (!meant) return;
       if (document.querySelector("dialog[open]")) return;
       const element = root.current;
       if (!element || element.closest("[hidden]")) return;
@@ -167,7 +179,9 @@ export function Popover({
         aria-label={triggerLabel === null ? undefined : (triggerLabel ?? label)}
         title={tip ? undefined : label}
         data-tip={tip}
-        aria-keyshortcuts={shortcut ? `Control+${shortcut} Meta+${shortcut}` : undefined}
+        aria-keyshortcuts={
+          typeof shortcut === "string" ? `Control+${shortcut} Meta+${shortcut}` : shortcut?.names
+        }
         data-tour={tour}
       >
         {trigger}

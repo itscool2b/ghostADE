@@ -89,7 +89,7 @@ describe("the automation attributes of the chat screens", () => {
     expect(marked(before, "new-chat")).toEqual([{ tag: "form" }]);
     expect(marked(before, "new-chat-agent")).toEqual([{ tag: "div" }]);
     expect(marked(before, "new-chat-refresh")).toEqual([{ tag: "button" }]);
-    expect(marked(before, "new-chat-pick-folder")).toEqual([{ tag: "button" }]);
+    expect(marked(before, "new-chat-place")).toEqual([{ tag: "button" }]);
     expect(marked(before, "new-chat-folder")).toEqual([{ tag: "span", folder: "" }]);
     expect(marked(before, "new-chat-create")).toEqual([{ tag: "button" }]);
 

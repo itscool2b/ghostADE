@@ -152,7 +152,7 @@ static MIGRATIONS: std::sync::LazyLock<[M<'static>; SCHEMA_VERSION as usize]> =
         ]
     });
 
-fn migrations() -> &'static [M<'static>] {
+pub(crate) fn migrations() -> &'static [M<'static>] {
     &*MIGRATIONS
 }
 

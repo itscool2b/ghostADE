@@ -45,6 +45,9 @@ pub struct OpenResponse {
     pub approval_policy: Value,
     pub approvals_reviewer: String,
     pub sandbox: Value,
+    /// The thread's speed: a tier's id, "default" or nothing for the ordinary one.
+    #[serde(default)]
+    pub service_tier: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,36 @@ pub struct Model {
     pub description: String,
     pub default_reasoning_effort: String,
     pub supported_reasoning_efforts: Vec<ReasoningEffortOption>,
+    /// The speeds beyond the ordinary one.
+    #[serde(default, deserialize_with = "service_tiers")]
+    pub service_tiers: Vec<ServiceTier>,
+    /// The speed the maker starts this model at, where it is not the ordinary one.
+    #[serde(default)]
+    pub default_service_tier: Option<String>,
+}
+
+/// One speed of a [`Model`], in the maker's words.
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceTier {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// The tiers read one by one: a speed Ghost cannot read is left out, and the model stays.
+fn service_tiers<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ServiceTier>, D::Error> {
+    let listed = Option::<Value>::deserialize(deserializer)?.unwrap_or_default();
+    Ok(listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tier| serde_json::from_value::<ServiceTier>(tier.clone()).ok())
+        .filter(|tier| !tier.id.is_empty() && !tier.name.is_empty())
+        .collect())
 }
 
 #[derive(Debug, Deserialize, Clone)]

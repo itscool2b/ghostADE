@@ -32,8 +32,8 @@ export const AGENT_KEYS: Readonly<Record<string, string>> = {
   antigravity: "a",
 };
 
-/** Where the chat's agent stands, as its pill shows it. */
-export type AgentPillState = "ready" | "signin" | "missing" | "broken" | "checking";
+/** Where the chat's agent stands, as its pill shows it. New chat may have none yet. */
+export type AgentPillState = "none" | "ready" | "signin" | "missing" | "broken" | "checking";
 
 /**
  * The chat's agent as the pill reads it: not installed or unavailable by detection, signed out by
@@ -55,6 +55,7 @@ export function agentPillState(agent: AgentEntry | null, signedOut: boolean): Ag
 
 /** The state in a few words, for the pill's name and tip. */
 const STATE_WORDS: Readonly<Record<AgentPillState, string>> = {
+  none: "none chosen",
   ready: "ready",
   signin: "needs sign-in",
   missing: "not installed",
@@ -74,7 +75,8 @@ const ROW_STATE: Readonly<Record<string, string>> = {
  * dot when it cannot answer yet, and a menu that says why with the way on (Sign in, Install) and
  * lists the agents this chat can switch to. Switching is the chat's own switch (ChatView's
  * `chooseAgent`): at once when nothing is under way, asked first otherwise. The same pill sits in
- * the Terminal view's bar, so a chat open in its agent's own interface switches there too.
+ * the Terminal view's bar, so a chat open in its agent's own interface switches there too, and in
+ * New chat (`fresh`), where it chooses who answers.
  *
  * Keys: the menu opens on the chat's agent; up and down move, Home and End jump, a letter jumps
  * to its agent, Enter chooses, Escape closes and gives focus back to the pill.
@@ -87,13 +89,15 @@ export function AgentPill({
   signedOut,
   onChoose,
   busy = false,
+  fresh = null,
   transport,
   onSignedIn,
   onRefreshAgents,
   onOpenAgents,
   loginTransport,
 }: {
-  readonly agentId: string;
+  /** Null only in New chat, until one is chosen. */
+  readonly agentId: string | null;
   readonly agentName: string;
   /** The chat's agent's entry, once the agents list has it. */
   readonly agent: AgentEntry | null;
@@ -104,6 +108,8 @@ export function AgentPill({
   readonly onChoose?: (agentId: string) => void;
   /** A switch is under way: nothing else can be chosen until it ends. */
   readonly busy?: boolean;
+  /** The chat is not made yet (New chat): the agents it can start with, and nothing is handed over. */
+  readonly fresh?: { readonly agents: readonly AgentEntry[] } | null;
   readonly transport?: Pick<Transport, "agentMaintenance"> &
     Partial<Pick<Transport, "agentAuthStatus" | "moreAgents">>;
   /** The sign-in worked: the chat carries on (its queue, or a fresh start). */
@@ -115,8 +121,8 @@ export function AgentPill({
   readonly loginTransport?: TerminalTransport;
 }) {
   // One the person added and has removed: not here, and nothing to install from this menu.
-  const gone = agentGone(agents, agentId);
-  const state = gone ? "missing" : agentPillState(agent, signedOut);
+  const gone = agentId !== null && agentGone(agents, agentId);
+  const state = agentId === null ? "none" : gone ? "missing" : agentPillState(agent, signedOut);
   const panel = useRef<HTMLDivElement>(null);
   const [maintenance, setMaintenance] = useState<AgentMaintenance | null>(null);
   const [signingIn, setSigningIn] = useState(false);
@@ -126,7 +132,7 @@ export function AgentPill({
   // Whether Ghost can open the agent's own sign-in is asked only once it is needed.
   useEffect(() => {
     setMaintenance(null);
-    if (state !== "signin" || !transport) return;
+    if (state !== "signin" || !transport || agentId === null) return;
     let live = true;
     void transport.agentMaintenance(agentId).then(
       (value) => {
@@ -143,13 +149,15 @@ export function AgentPill({
   const ways = (more && agent?.added?.answer?.sign_in) || [];
   const canSignIn = maintenance?.login_available === true || ways.length > 0;
   const authStatus = transport?.agentAuthStatus?.bind(transport);
-  const lineup = agents?.length ? agentLineup(agents).products : [];
+  const lineup = fresh?.agents ?? (agents?.length ? agentLineup(agents).products : []);
   const offered = onChoose
     ? [...(agent && !lineup.some((entry) => entry.id === agent.id) ? [agent] : []), ...lineup]
     : [];
   const installable = agent !== null && installsHere(agent);
   const sentence =
-    state === "signin"
+    fresh && (state === "none" || state === "ready")
+      ? "Who answers in this chat. You can switch later."
+      :     state === "signin"
       ? canSignIn
         ? `${agentName} is signed out. Sign in and the chat carries on.`
         : `${agentName} is signed out. Sign in with its own command in a terminal, or from Agents.`
@@ -183,23 +191,31 @@ export function AgentPill({
         // Named by its own words, so speech control finds it by the name it shows; the mark's
         // letters (an agent without a logo) stay out of the name.
         triggerLabel={null}
-        tip={state === "ready" ? `Agent: ${agentName}` : `${agentName}: ${STATE_WORDS[state]}`}
+        tip={
+          state === "none"
+            ? agentName
+            : state === "ready"
+              ? `Agent: ${agentName}`
+              : `${agentName}: ${STATE_WORDS[state]}`
+        }
         className="chat-agent-pill"
-        tour="chat-agent"
+        tour={fresh ? undefined : "chat-agent"}
         onOpenChange={(open) => {
           if (open) requestAnimationFrame(() => focusPickerChoice(panel.current ?? undefined));
           else setInstallError(null);
         }}
         trigger={
           <span className="chat-agent-pill-face" data-testid="agent-pill" data-state={state}>
-            <span aria-hidden="true" className="chat-agent-pill-mark">
-              <AgentMark agent={agentId} size={14} />
-            </span>
+            {agentId === null ? null : (
+              <span aria-hidden="true" className="chat-agent-pill-mark">
+                <AgentMark agent={agentId} size={14} />
+              </span>
+            )}
             <span className="chat-pill-agent">{agentName}</span>
             <span className="sr-only" data-testid="agent-pill-words">
               {`, ${STATE_WORDS[state]}. Agent`}
             </span>
-            {state === "ready" ? null : (
+            {state === "ready" || state === "none" ? null : (
               <span className="chat-agent-dot" data-state={state} aria-hidden="true" />
             )}
             <ChevronDown size={12} aria-hidden="true" />
@@ -227,7 +243,9 @@ export function AgentPill({
               </button>
             </div>
           ) : null}
-          {(installing || (state === "missing" && installable)) && onRefreshAgents ? (
+          {(installing || (state === "missing" && installable)) &&
+          onRefreshAgents &&
+          agentId !== null ? (
             <div className="chat-agent-way">
               <InstallAgent
                 agentId={agentId}
@@ -295,7 +313,11 @@ export function AgentPill({
                     data-testid="agent-pill-choice"
                     data-picker-value={entry.id}
                     data-agent-key={AGENT_KEYS[entry.id]}
-                    disabled={busy || (!ready && !current)}
+                    // One still looked for can be chosen for a chat that is not made yet: it
+                    // starts once the agent is found.
+                    disabled={
+                      busy || (!ready && !current && !(fresh && availability.state === "checking"))
+                    }
                     onClick={(event) => {
                       closePopover(event.currentTarget, true);
                       if (!current) onChoose?.(entry.id);
@@ -314,7 +336,7 @@ export function AgentPill({
           ) : null}
         </div>
       </Popover>
-      {signingIn && more && ways.length > 0 ? (
+      {signingIn && agentId !== null && more && ways.length > 0 ? (
         <AddedSignIn
           agentId={agentId}
           agentName={agentName}
@@ -325,7 +347,7 @@ export function AgentPill({
             if (outcome === "passed") onSignedIn?.();
           }}
         />
-      ) : signingIn ? (
+      ) : signingIn && agentId !== null ? (
         <TerminalSheet
           agentId={agentId}
           agentName={agentName}

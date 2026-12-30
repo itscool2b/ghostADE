@@ -188,6 +188,7 @@ async fn grok_starts_only_for_visible_prompts_and_does_not_dispatch_a_queue_afte
         parts: vec![PromptPart::Text {
             text: "Visible\n$literal".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let mut end = ends.recv().await.unwrap();
@@ -210,6 +211,7 @@ async fn grok_starts_only_for_visible_prompts_and_does_not_dispatch_a_queue_afte
         parts: vec![PromptPart::Text {
             text: "must not run".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     assert_eq!(run.await.unwrap(), DriverExit::Closed);
@@ -235,6 +237,7 @@ async fn an_answer_with_half_an_emoji_does_not_end_the_turn() {
         parts: vec![PromptPart::Text {
             text: "visible".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let mut end = ends.recv().await.unwrap();
@@ -282,6 +285,7 @@ async fn agy_waits_for_its_identity_then_sends_the_documented_stdin_shape() {
         parts: vec![PromptPart::Text {
             text: "Visible prompt".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     let line = end.from_client.recv().await.unwrap();
@@ -326,6 +330,7 @@ async fn agy_reports_cumulative_usage_once_per_process_then_turn_differences() {
                 parts: vec![PromptPart::Text {
                     text: "Visible".into(),
                 }],
+                speed: Default::default(),
             })
             .unwrap();
             end.from_client.recv().await.unwrap();
@@ -429,6 +434,7 @@ async fn grok_confirms_identity_only_after_a_vendor_terminal_frame() {
             parts: vec![PromptPart::Text {
                 text: "visible".into(),
             }],
+            speed: Default::default(),
         })
         .unwrap();
         let mut end = ends.recv().await.unwrap();
@@ -506,6 +512,7 @@ async fn agy_oversized_result_ends_turn_with_error_and_stops_its_process() {
         parts: vec![PromptPart::Text {
             text: "visible".into(),
         }],
+        speed: Default::default(),
     })
     .unwrap();
     end.from_client.recv().await.unwrap();

@@ -9,6 +9,8 @@ pub mod wire;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use session::{native_controls, offered_speed};
+
 use crate::driver::{AgentDriver, DriverContext, DriverExit};
 use futures::{FutureExt, future::BoxFuture};
 

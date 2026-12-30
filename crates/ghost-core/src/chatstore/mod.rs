@@ -32,6 +32,7 @@ pub(crate) mod agent_catalogs;
 pub(crate) mod background;
 pub(crate) mod blobs;
 pub(crate) mod checks;
+mod chat_start;
 pub(crate) mod compact;
 pub(crate) mod composer;
 pub(crate) mod computers;
@@ -47,6 +48,7 @@ pub(crate) mod image_refs;
 pub(crate) mod issues;
 pub(crate) mod import;
 pub(crate) mod line_edits;
+pub(crate) mod loose_chats;
 pub(crate) mod marks;
 pub(crate) mod memory;
 pub(crate) mod memory_notes;
@@ -87,6 +89,7 @@ use serde::Serialize;
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 
+pub use self::chat_start::ChatStartRecord;
 use crate::error::CoreError;
 use crate::owner::ProfileOwner;
 use crate::profile::Profile;
@@ -739,6 +742,19 @@ impl ChatStore {
         self.request(Request::SetAside { reply }, answer).await?
     }
 
+    /// The model the project of `folder_id` gives a new chat of `agent_id`.
+    pub(crate) async fn folder_model(
+        &self,
+        folder_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let (folder, agent) = (folder_id.to_owned(), agent_id.to_owned());
+        self.beside("Couldn't read the project", move |conn| {
+            chat_start::folder_model(conn, &folder, &agent)
+        })
+        .await
+    }
+
     /// Per-chat recovery of turns left `running` (an actor that died), then everything an actor
     /// needs. Every queued row comes back held: none was queued by the actor that loads it.
     pub async fn load_chat(&self, chat_id: &str) -> Result<ChatLoad, StoreError> {
@@ -1081,6 +1097,12 @@ pub enum Op {
         chat_id: String,
         watch: Option<Box<until_green::Watch>>,
     },
+    /// Keeps (or with `None`, forgets) what was chosen for a chat whose agent has no session yet.
+    /// The first session forgets it by itself.
+    SaveChatStart {
+        chat_id: String,
+        record: Option<ChatStartRecord>,
+    },
     UpdateAgentSession {
         id: String,
         patch: AgentSessionPatch,
@@ -1234,6 +1256,8 @@ pub struct ChatLoad {
     pub goes_on: Option<goes_on::GoOn>,
     /// The pull request the chat keeps working on until it is green, or worked on last.
     pub until_green: Option<until_green::Watch>,
+    /// What was chosen for a chat whose agent has no session yet: this device's own.
+    pub start: Option<ChatStartRecord>,
     /// What else this chat is: without a folder, a side chat, one of several.
     pub marks: ghost_protocol::workspace::ChatMarks,
     /// The agent's session this chat was brought in from, until its agent goes on with it
@@ -1382,6 +1406,9 @@ pub struct QueuedRow {
     pub created_at: Millis,
     /// Who queued it: the person, or Ghost itself ([`ghost_protocol::PromptOrigin`]).
     pub origin: ghost_protocol::PromptOrigin,
+    /// What its sender said of its speed. Nothing leaves that to who sent it: only what the person
+    /// sends themselves runs at the speed they chose (`session/actor/speed.rs`).
+    pub speed: Option<ghost_drivers::driver::PromptSpeed>,
 }
 
 /// `chats.title_source`.
@@ -2019,6 +2046,7 @@ mod tests {
             held: false,
             created_at: 1,
             origin: ghost_protocol::PromptOrigin::Person,
+            speed: None,
         })
     }
 
@@ -2431,6 +2459,7 @@ mod tests {
                 held: false,
                 created_at: 1,
                 origin: ghost_protocol::PromptOrigin::Person,
+                speed: None,
             }),
         )
         .await;
@@ -3298,6 +3327,7 @@ mod tests {
                     held: false,
                     created_at: 1,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 },
             )
             .expect("queue");
@@ -3338,6 +3368,7 @@ mod tests {
                     held: false,
                     created_at,
                     origin: ghost_protocol::PromptOrigin::Person,
+                    speed: None,
                 }),
             )
             .await;

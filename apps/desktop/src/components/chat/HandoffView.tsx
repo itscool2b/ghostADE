@@ -7,7 +7,12 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
-import { type HandoffCommand, type ParsedHandoff, parseHandoff } from "../../lib/chat/handoff";
+import {
+  type HandoffCommand,
+  onlyMoves,
+  type ParsedHandoff,
+  parseHandoff,
+} from "../../lib/chat/handoff";
 import { CopyAction } from "./CopyAction";
 
 const plural = (count: number, one: string, many = `${one}s`) =>
@@ -194,10 +199,16 @@ export function HandoffView({
             </ol>
           </Part>
         ) : null}
-        <Part icon={<FileDiff size={14} />} label="Changes in the folder" testId="handoff-changes">
-          <pre className="handoff-well">{parsed.files || "None listed."}</pre>
-          <pre className="handoff-well">{parsed.diffStat || "No diff summary."}</pre>
-        </Part>
+        {onlyMoves(parsed) ? null : (
+          <Part
+            icon={<FileDiff size={14} />}
+            label="Changes in the folder"
+            testId="handoff-changes"
+          >
+            <pre className="handoff-well">{parsed.files || "None listed."}</pre>
+            <pre className="handoff-well">{parsed.diffStat || "No diff summary."}</pre>
+          </Part>
+        )}
         <Part
           icon={<ScrollText size={14} />}
           label={`Exact text, ${(new TextEncoder().encode(text).length / 1024).toFixed(1)} KB`}

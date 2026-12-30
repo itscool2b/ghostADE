@@ -17,6 +17,8 @@ use crate::fsutil::{quarantine_file, write_atomic};
 const VERSION: u32 = 1;
 /// The most of the file opening it reads; saving refuses a larger one.
 const MAX_BYTES: u64 = 16 * 1024;
+/// The longest path kept as a setting.
+const MAX_FOLDER_BYTES: usize = 1024;
 const TOO_LARGE: &str = "These settings are too large to save.";
 const FACTORY_TOO_LARGE: &str = "Software Factory's settings are too large.";
 /// How many tour stops a profile may record as seen, and how long a stop's name may be.
@@ -96,7 +98,17 @@ pub struct GeneralPreferences {
     /// The thinking level new chats with `default_agent` start on, chosen for `default_model`.
     /// `None`: the model's own default.
     pub default_effort: Option<String>,
+    /// The speed new chats with `default_agent` start at, chosen for `default_model`: a value of
+    /// the agent's list, or `on` and `off` where it has a switch. `None`: the ordinary one. A
+    /// faster one costs more, so only the person puts it here (docs/speed.md).
+    pub default_speed: Option<String>,
     pub default_autonomy: Autonomy,
+    /// The person chose `default_autonomy` themselves. Until they do, a chat without a folder may
+    /// only edit the files in its own ([`crate::session::NewChatDefaults::autonomy_for`]).
+    pub default_autonomy_chosen: bool,
+    /// Where chats without a folder keep their files: a folder on this computer, by its full path.
+    /// `None`: `Ghost` in the person's home folder.
+    pub loose_chats_folder: Option<String>,
     /// Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled.
     pub automatic_checkpoints: bool,
     /// Whole days since activity. Zero disables automatic archiving.
@@ -188,7 +200,10 @@ impl Default for GeneralPreferences {
             default_agent: None,
             default_model: None,
             default_effort: None,
+            default_speed: None,
             default_autonomy: Autonomy::FullAuto,
+            default_autonomy_chosen: false,
+            loose_chats_folder: None,
             automatic_checkpoints: false,
             auto_archive_days: 10,
             auto_delete_days: 0,
@@ -249,20 +264,29 @@ pub enum SetupAction {
     TourSeen {
         stops: Vec<String>,
     },
-    /// Changing the agent clears the default model and thinking level, which belong to the
+    /// Changing the agent clears the default model, thinking level and speed, which belong to the
     /// previous agent.
     DefaultAgent {
         agent_id: Option<String>,
     },
-    /// Changing the model clears the default thinking level, which was chosen for the old one.
+    /// Changing the model clears the default thinking level and speed, which were chosen for the
+    /// old one.
     DefaultModel {
         model: Option<String>,
     },
     DefaultEffort {
         effort: Option<String>,
     },
+    DefaultSpeed {
+        speed: Option<String>,
+    },
     DefaultAutonomy {
         value: Autonomy,
+    },
+    /// Where chats without a folder keep their files from now on; `None` returns to the folder in
+    /// the person's home. Folders made before stay where they are.
+    LooseChatsFolder {
+        folder: Option<String>,
     },
     AutoArchiveDays {
         days: u16,
@@ -557,6 +581,7 @@ impl OnboardingStore {
                 if general.default_agent != agent_id {
                     general.default_model = None;
                     general.default_effort = None;
+                    general.default_speed = None;
                 }
                 general.default_agent = agent_id;
             }
@@ -572,6 +597,7 @@ impl OnboardingStore {
                 let general = &mut next.preferences.general;
                 if general.default_model != model {
                     general.default_effort = None;
+                    general.default_speed = None;
                 }
                 general.default_model = model;
             }
@@ -586,8 +612,29 @@ impl OnboardingStore {
                 }
                 next.preferences.general.default_effort = effort;
             }
+            SetupAction::DefaultSpeed { speed } => {
+                if let Some(speed) = &speed {
+                    identifier(speed, 128, "The speed is invalid.")?;
+                    if next.preferences.general.default_agent.is_none() {
+                        return Err(SetupError::Invalid(
+                            "Choose a default agent before its speed.",
+                        ));
+                    }
+                }
+                next.preferences.general.default_speed = speed;
+            }
             SetupAction::DefaultAutonomy { value } => {
                 next.preferences.general.default_autonomy = value;
+                next.preferences.general.default_autonomy_chosen = true;
+            }
+            SetupAction::LooseChatsFolder { folder } => {
+                if folder
+                    .as_deref()
+                    .is_some_and(|folder| !full_path_of_a_folder(folder))
+                {
+                    return Err(SetupError::Invalid("Choose a folder on this computer."));
+                }
+                next.preferences.general.loose_chats_folder = folder;
             }
             SetupAction::AutoArchiveDays { days } => {
                 if !ARCHIVE_DAYS.contains(&days) {
@@ -768,6 +815,24 @@ fn fill_defaults(mut value: serde_json::Value) -> serde_json::Value {
         .entry("general")
         .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
     if let Some(general) = general.as_object_mut() {
+        // Files from before this was written down say whether a level was chosen only by naming
+        // another one than Ghost's own.
+        if !general
+            .get("default_autonomy_chosen")
+            .is_some_and(serde_json::Value::is_boolean)
+        {
+            let chosen = general
+                .get("default_autonomy")
+                .is_some_and(|level| Some(level) != defaults.get("default_autonomy"));
+            general.insert("default_autonomy_chosen".into(), chosen.into());
+        }
+        // A place that is not one on this computer (another system's path) reads as none, instead
+        // of failing the whole file.
+        if let Some(folder) = general.get_mut("loose_chats_folder")
+            && !folder.as_str().is_some_and(full_path_of_a_folder)
+        {
+            *folder = serde_json::Value::Null;
+        }
         for (key, default) in defaults {
             general.entry(key).or_insert(default);
         }
@@ -885,6 +950,13 @@ fn tour_stop(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// Says nothing about whether the folder is there: a drive may not be connected right now.
+fn full_path_of_a_folder(path: &str) -> bool {
+    path.len() <= MAX_FOLDER_BYTES
+        && Path::new(path).is_absolute()
+        && !path.chars().any(char::is_control)
 }
 
 /// Agent and model identifiers are opaque, bounded and single-line.
@@ -1715,6 +1787,136 @@ mod tests {
         assert_eq!(cleared.preferences.general.speech_voice, None);
     }
 
+    /// Files from before 0.32 never say whether the level was chosen. One that names another than
+    /// Ghost's own was; Full auto may just be what was there.
+    #[test]
+    fn a_level_chosen_before_it_was_written_down_counts_as_chosen() {
+        for (general, chosen) in [
+            (r#"{}"#, false),
+            (r#"{"default_autonomy":"full_auto"}"#, false),
+            (r#"{"default_autonomy":"auto_edit"}"#, true),
+            (r#"{"default_autonomy":"ask"}"#, true),
+            (
+                r#"{"default_autonomy":"full_auto","default_autonomy_chosen":true}"#,
+                true,
+            ),
+            (
+                r#"{"default_autonomy":"ask","default_autonomy_chosen":"yes"}"#,
+                true,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(
+                dir.path().join("onboarding.json"),
+                format!(
+                    r#"{{"version":1,"boot_seen":true,"preferences":{{"revision":2,"step":"project","motion":"full","completed":true,"first_project_id":null,"general":{general}}}}}"#
+                ),
+            )
+            .unwrap();
+            let store = OnboardingStore::open(dir.path()).unwrap();
+            assert!(store.snapshot().unwrap().notice.is_none(), "{general}");
+            assert_eq!(
+                store.preferences().general.default_autonomy_chosen,
+                chosen,
+                "{general}"
+            );
+            // Choosing the same level again is choosing it.
+            let again = store
+                .apply(
+                    2,
+                    SetupAction::DefaultAutonomy {
+                        value: Autonomy::FullAuto,
+                    },
+                )
+                .unwrap()
+                .preferences
+                .general;
+            assert!(again.default_autonomy_chosen);
+            assert_eq!(again.default_autonomy, Autonomy::FullAuto);
+        }
+    }
+
+    #[test]
+    fn the_place_of_chats_without_a_folder_is_saved_and_is_always_a_full_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let place = dir.path().join("Chats").to_string_lossy().into_owned();
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        assert_eq!(store.preferences().general.loose_chats_folder, None);
+        for bad in [
+            String::new(),
+            "Ghost".into(),
+            "~/Ghost".into(),
+            "../Ghost".into(),
+            format!("{place}\nx"),
+            format!("{place}{}", "x".repeat(MAX_FOLDER_BYTES)),
+        ] {
+            assert!(
+                matches!(
+                    store.apply(
+                        0,
+                        SetupAction::LooseChatsFolder {
+                            folder: Some(bad.clone())
+                        }
+                    ),
+                    Err(SetupError::Invalid(_))
+                ),
+                "{bad}"
+            );
+        }
+        store
+            .apply(
+                0,
+                SetupAction::LooseChatsFolder {
+                    folder: Some(place.clone()),
+                },
+            )
+            .unwrap();
+        let reopened = OnboardingStore::open(dir.path()).unwrap();
+        assert_eq!(
+            reopened.preferences().general,
+            GeneralPreferences {
+                loose_chats_folder: Some(place),
+                ..GeneralPreferences::default()
+            }
+        );
+        reopened
+            .apply(1, SetupAction::LooseChatsFolder { folder: None })
+            .unwrap();
+        assert_eq!(reopened.preferences().general.loose_chats_folder, None);
+    }
+
+    /// A settings file that came from another system, or was changed by hand.
+    #[test]
+    fn a_place_that_is_none_on_this_computer_reads_as_none_chosen() {
+        let elsewhere = if cfg!(windows) {
+            "/home/me/Ghost"
+        } else {
+            "C:/Users/me/Ghost"
+        };
+        for folder in [
+            format!("\"{elsewhere}\""),
+            "7".into(),
+            "\"\"".into(),
+            "null".into(),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(
+                dir.path().join("onboarding.json"),
+                format!(
+                    r#"{{"version":1,"boot_seen":true,"preferences":{{"revision":2,"step":"project","motion":"full","completed":true,"first_project_id":null,"general":{{"notifications":false,"loose_chats_folder":{folder}}}}}}}"#
+                ),
+            )
+            .unwrap();
+            let store = OnboardingStore::open(dir.path()).unwrap();
+            assert!(store.snapshot().unwrap().notice.is_none(), "{folder}");
+            assert_eq!(store.preferences().general.loose_chats_folder, None);
+            assert!(
+                !store.preferences().general.notifications,
+                "the rest is kept"
+            );
+        }
+    }
+
     #[test]
     fn general_preferences_are_saved_and_reopen() {
         let dir = tempfile::tempdir().unwrap();
@@ -1751,7 +1953,10 @@ mod tests {
                 default_agent: Some("codex".into()),
                 default_model: Some("gpt-5.5-codex".into()),
                 default_effort: None,
+                default_speed: None,
                 default_autonomy: Autonomy::Ask,
+                default_autonomy_chosen: true,
+                loose_chats_folder: None,
                 auto_archive_days: 10,
                 auto_delete_days: 0,
                 automatic_checkpoints: true,
@@ -1933,6 +2138,71 @@ mod tests {
             .apply(6, SetupAction::DefaultEffort { effort: None })
             .unwrap();
         assert_eq!(cleared.preferences.general.default_effort, None);
+    }
+
+    /// Fast costs more, so a default of it holds for the model it was chosen for and for no other.
+    #[test]
+    fn a_default_speed_follows_its_agent_and_model() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file from before there were speeds has none.
+        std::fs::write(
+            dir.path().join("onboarding.json"),
+            br#"{"version":1,"boot_seen":true,"preferences":{"revision":0,"step":"project","motion":"full","completed":true,"first_project_id":null,"general":{"default_agent":"codex","default_effort":"high"}}}"#,
+        )
+        .unwrap();
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let general = store.preferences().general;
+        assert_eq!(general.default_effort.as_deref(), Some("high"));
+        assert_eq!(general.default_speed, None);
+        let speed = |speed: &str| SetupAction::DefaultSpeed {
+            speed: Some(speed.into()),
+        };
+        let agent = |id: Option<&str>| SetupAction::DefaultAgent {
+            agent_id: id.map(str::to_owned),
+        };
+        store.apply(0, agent(None)).unwrap();
+        assert!(matches!(
+            store.apply(1, speed("priority")),
+            Err(SetupError::Invalid(_))
+        ));
+        store.apply(1, agent(Some("codex"))).unwrap();
+        let set = store.apply(2, speed("priority")).unwrap();
+        assert_eq!(
+            set.preferences.general.default_speed.as_deref(),
+            Some("priority")
+        );
+        // The thinking level of the same model leaves it, and it is kept over a restart.
+        let effort = SetupAction::DefaultEffort {
+            effort: Some("low".into()),
+        };
+        store.apply(3, effort).unwrap();
+        drop(store);
+        let store = OnboardingStore::open(dir.path()).unwrap();
+        let kept = || store.preferences().general.default_speed;
+        assert_eq!(kept().as_deref(), Some("priority"));
+        store
+            .apply(
+                4,
+                SetupAction::DefaultModel {
+                    model: Some("other".into()),
+                },
+            )
+            .unwrap();
+        assert_eq!(kept(), None, "another model costs something else");
+        store.apply(5, speed("priority")).unwrap();
+        store.apply(6, agent(Some("claude"))).unwrap();
+        assert_eq!(kept(), None, "and another agent");
+        for bad in [String::new(), "x".repeat(129), "line\nbreak".into()] {
+            assert!(matches!(
+                store.apply(7, SetupAction::DefaultSpeed { speed: Some(bad) }),
+                Err(SetupError::Invalid(_))
+            ));
+        }
+        store.apply(7, speed("on")).unwrap();
+        store
+            .apply(8, SetupAction::DefaultSpeed { speed: None })
+            .unwrap();
+        assert_eq!(kept(), None);
     }
 
     fn model_none() -> SetupAction {
