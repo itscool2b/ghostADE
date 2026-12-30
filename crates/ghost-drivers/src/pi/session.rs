@@ -1949,6 +1949,9 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Pi, &setup) {
+        return refused;
+    }
     let native_id = match native_id(&setup) {
         Ok(id) => id,
         Err(err) => return DriverExit::StartFailed(err),

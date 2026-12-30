@@ -1769,6 +1769,9 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Codex, &setup) {
+        return refused;
+    }
     if setup.native_start != crate::driver::NativeStartOptions::default() {
         return DriverExit::StartFailed(protocol_error(
             "Native startup overrides are not supported by the Codex driver yet.",

@@ -131,7 +131,7 @@ async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
-    if let Some(refused) = crate::asker::refused(&setup) {
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Acp, &setup) {
         return refused;
     }
     let mut outbox = Outbox::new(events);

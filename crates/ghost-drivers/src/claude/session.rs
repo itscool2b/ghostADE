@@ -499,6 +499,9 @@ struct Session {
     commands_due: Option<Instant>,
     command_list: Option<Vec<ghost_protocol::SlashCommand>>,
     failure: Option<DriverError>,
+    /// An asker's lock (`asker`), and whether it broke: then the process is stopped at once.
+    lock: super::asker::Lock,
+    broken: bool,
     stopping: bool,
     usage: UsageInfo,
     telemetry_dirty: [bool; 2],
@@ -699,28 +702,6 @@ impl Session {
         if init && !self.native_identity(frame) {
             return;
         }
-        // An asker answers only once Claude has said that it holds the lock and nothing else.
-        if self.setup.native_start.read_only
-            && let Some(fault) = super::asker::fault(frame)
-        {
-            let failure = error(
-                ErrorKind::AgentError,
-                format!(
-                    "This Claude Code did not keep to reading ({fault}), so Ghost stopped it before it could answer. Update Claude Code, or choose another agent for this side chat."
-                ),
-            );
-            self.outbox.push_back(DriverEvent::Event {
-                turn: self.turn.clone(),
-                event: GhostEvent::Error {
-                    kind: failure.kind,
-                    message: failure.message.clone(),
-                    detail: None,
-                    recoverable: false,
-                },
-            });
-            self.failure = Some(failure);
-            return;
-        }
         // The first turn's init names what the session loaded; the initialize reply only its
         // subagents. A report goes out only when it changes.
         if init {
@@ -756,6 +737,38 @@ impl Session {
                 }
             }
         }
+    }
+    /// Whether something an asker says may be taken in. What does not hold its lock ends the
+    /// session at once, with the reason.
+    fn admits(&mut self, frame: &Value) -> bool {
+        if self.broken {
+            return false;
+        }
+        match self.lock.says(frame) {
+            super::asker::Said::Take => true,
+            super::asker::Said::Leave => false,
+            super::asker::Said::Stop(fault) => {
+                self.break_lock(&fault);
+                false
+            }
+        }
+    }
+    fn break_lock(&mut self, fault: &str) {
+        let failure = crate::asker::broken("Claude Code", fault);
+        // A session that is not ready yet tells its failure by itself.
+        if self.ready {
+            self.outbox.push_back(DriverEvent::Event {
+                turn: self.turn.clone(),
+                event: GhostEvent::Error {
+                    kind: failure.kind,
+                    message: failure.message.clone(),
+                    detail: None,
+                    recoverable: false,
+                },
+            });
+        }
+        self.broken = true;
+        self.failure = Some(failure);
     }
     fn native_identity(&mut self, frame: &Value) -> bool {
         let actual = frame["session_id"]
@@ -1750,6 +1763,13 @@ impl Session {
                 }
                 if self.setup.native_start.read_only {
                     // The mode came with the launch. Nothing changes it, and nothing asks to.
+                    if let Some(fault) = payload["current_permission_mode"]
+                        .as_str()
+                        .and_then(super::asker::mode_fault)
+                    {
+                        self.break_lock(&fault);
+                        return;
+                    }
                     self.execution_mode = self.mode.clone();
                     self.configure_effort();
                     return;
@@ -1934,6 +1954,9 @@ impl Session {
         }
     }
     fn event(&mut self, frame: Value) {
+        if self.setup.native_start.read_only && !self.admits(&frame) {
+            return;
+        }
         let draining_transport_failure = self
             .failure
             .as_ref()
@@ -2297,10 +2320,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
-    if setup.native_start.read_only
-        && let Err(fault) = crate::asker::check(&setup)
-    {
-        return DriverExit::StartFailed(fault);
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Claude, &setup) {
+        return refused;
     }
     let native_id = match native_session_id(&setup) {
         Ok(id) => id,
@@ -2361,6 +2382,8 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
         commands_due: None,
         command_list: None,
         failure: None,
+        lock: super::asker::Lock::default(),
+        broken: false,
         stopping: false,
         questions: BTreeMap::new(),
         elicitations: BTreeMap::new(),
@@ -2396,7 +2419,12 @@ pub(super) async fn run(ctx: DriverContext) -> DriverExit {
     let mut drain_since: Option<Instant> = None;
     loop {
         if s.failure.is_some() && closing.is_none() && shutdown.is_none() && !process_done {
-            closing = Some((Instant::now(), ShutdownPlan::STANDARD));
+            let plan = if s.broken {
+                crate::asker::STOP_NOW
+            } else {
+                ShutdownPlan::STANDARD
+            };
+            closing = Some((Instant::now(), plan));
         }
         if let Some((due, plan)) = closing
             && (Instant::now() >= due || s.idle)

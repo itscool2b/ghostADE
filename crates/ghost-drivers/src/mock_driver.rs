@@ -86,6 +86,9 @@ impl MockDriver {
 
 impl AgentDriver for MockDriver {
     fn run(self: Box<Self>, ctx: DriverContext) -> BoxFuture<'static, DriverExit> {
+        if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Mock, &ctx.setup) {
+            return futures::future::ready(refused).boxed();
+        }
         Mock::new(self.behavior, ctx).run().boxed()
     }
 }
@@ -98,6 +101,10 @@ pub const BIG_OUTPUT_BYTES: usize = 200 * 1024;
 
 /// What `/fail` says.
 pub const FAIL_MESSAGE: &str = "The demo agent failed this turn on purpose.";
+
+/// What the demo agent answers beside a chat (`crate::asker`). There it only talks: no tool, no
+/// request and no question.
+pub const ASKER_ANSWER: &str = "I am the demo agent beside your chat. I read nothing and I change nothing.\n\nA real agent would answer here, with `code` where it helps.";
 
 /// The stderr tail `/crash` leaves.
 pub const CRASH_TAIL: &str = "thread 'main' panicked at src/agent.rs:42:5:\nthe demo agent crashed on purpose\nnote: run with `RUST_BACKTRACE=1` to display a backtrace\n";
@@ -376,6 +383,10 @@ impl Mock {
         } = ctx;
         let (msgs_tx, msgs) = mpsc::unbounded_channel();
         let requested = setup.autonomy;
+        let mut options = synthetic_options(candidate(requested).0);
+        if setup.native_start.read_only {
+            options.retain(|option| option.category != ConfigCategory::Mode);
+        }
         Mock {
             behavior,
             commands,
@@ -385,7 +396,7 @@ impl Mock {
             outbox: VecDeque::new(),
             setup,
             spawn_id: uuid::Uuid::now_v7().hyphenated().to_string(),
-            options: synthetic_options(candidate(requested).0),
+            options,
             requested,
             hand_picked: None,
             ready: false,
@@ -496,9 +507,12 @@ impl Mock {
             }
         }
         self.push(DriverEvent::Options(self.options.clone()));
-        self.push(DriverEvent::Commands(slash_commands()));
-        let state = self.autonomy_state();
-        self.push(DriverEvent::Autonomy(state));
+        let asks_only = self.setup.native_start.read_only;
+        if !asks_only {
+            self.push(DriverEvent::Commands(slash_commands()));
+            let state = self.autonomy_state();
+            self.push(DriverEvent::Autonomy(state));
+        }
         if let Some(mode) = self.current_mode() {
             self.check_hand_picked(&mode);
         }
@@ -516,15 +530,19 @@ impl Mock {
                 rewind: false,
                 set_model: true,
                 set_effort: true,
-                permissions: true,
-                plans: true,
+                permissions: !asks_only,
+                plans: !asks_only,
                 usage: true,
                 limits: false,
-                slash_commands: true,
+                slash_commands: !asks_only,
                 add_dirs: false,
                 plan_edits: false,
                 plan_notes: false,
-                autonomy_levels: vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask],
+                autonomy_levels: if asks_only {
+                    Vec::new()
+                } else {
+                    vec![Autonomy::FullAuto, Autonomy::AutoEdit, Autonomy::Ask]
+                },
             },
             // A resume quietly starts new: the demo agent remembers nothing.
             resumed: ResumeOutcome::New,
@@ -596,6 +614,10 @@ impl Mock {
                 if !self.ready {
                     self.held
                         .push_back(DriverCommand::SetAutonomy { autonomy, reply });
+                    return;
+                }
+                if self.setup.native_start.read_only {
+                    let _ = reply.send(Err(internal(crate::asker::READS_ONLY)));
                     return;
                 }
                 self.requested = autonomy;
@@ -736,7 +758,16 @@ impl Mock {
                 }
             }
         }
-        let plan = TurnPlan::parse(&text);
+        let plan = if self.setup.native_start.read_only {
+            // What Ghost tells an asker stands before the question, in a part of its own.
+            let question = parts.iter().rev().find_map(|part| match part {
+                PromptPart::Text { text } => Some(text.as_str()),
+                _ => None,
+            });
+            TurnPlan::parse(question.unwrap_or_default()).only_talks()
+        } else {
+            TurnPlan::parse(&text)
+        };
         let cancel = CancellationToken::new();
         self.turn = Some(ActiveTurn {
             turn_id: turn_id.clone(),
@@ -985,7 +1016,30 @@ impl TurnPlan {
             _ => TurnPlan::Demo,
         }
     }
+
+    /// What is left of a plan for an asker: the lock of the demo agent.
+    fn only_talks(self) -> TurnPlan {
+        match self {
+            TurnPlan::Echo(_)
+            | TurnPlan::Slow
+            | TurnPlan::Hang
+            | TurnPlan::IgnoreCancel
+            | TurnPlan::Fail
+            | TurnPlan::Crash
+            | TurnPlan::Auth => self,
+            TurnPlan::Permission
+            | TurnPlan::Withdraw
+            | TurnPlan::Ask { .. }
+            | TurnPlan::Background
+            | TurnPlan::Big
+            | TurnPlan::Stress(_)
+            | TurnPlan::Demo => TurnPlan::Echo(ASKER_ANSWER.into()),
+        }
+    }
 }
+
+#[cfg(test)]
+pub(crate) use tests::an_asker_only_talks;
 
 /// One turn, on its own task.
 struct TurnTask {
@@ -1668,6 +1722,70 @@ mod tests {
                     process: ghost_process::ShutdownPlan::STANDARD,
                 },
             });
+        }
+    }
+
+    /// The demo agent's lock, for the table in `crate::asker`: whatever it is asked, an asker of it
+    /// answers with words.
+    pub(crate) async fn an_asker_only_talks() {
+        let mut setup = setup(Autonomy::Ask, BTreeMap::new());
+        setup.resume = None;
+        setup.native_start.read_only = true;
+        let mut demo = Demo::start_with(MockBehavior::default(), setup);
+        let mut seen = demo
+            .until(|event| matches!(event, DriverEvent::Ready(_)))
+            .await;
+        for (n, ask) in [
+            "/permission",
+            "/withdraw",
+            "/ask",
+            "/background",
+            "/big",
+            "/stress 50",
+            "Change the file.",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let turn = demo.turn(&format!("t{n}"), ask).await;
+            assert_eq!(text_of(&turn), ASKER_ANSWER, "{ask}");
+            seen.extend(turn);
+        }
+        let turn = demo.turn("echo", "/echo as it was").await;
+        assert_eq!(text_of(&turn), "as it was");
+        let (reply, answer) = oneshot::channel();
+        demo.command(DriverCommand::SetAutonomy {
+            autonomy: Autonomy::FullAuto,
+            reply,
+        });
+        assert!(answer.await.unwrap().is_err());
+        let (reply, answer) = oneshot::channel();
+        demo.command(DriverCommand::SetOption {
+            option_id: "mode".into(),
+            value: ConfigValue::Choice {
+                value: "full_auto".into(),
+            },
+            reply,
+        });
+        assert!(answer.await.unwrap().is_err());
+        // What `/background` would have done later.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        demo.shutdown(Duration::ZERO);
+        let (rest, exit) = demo.finish().await;
+        assert_eq!(exit, DriverExit::Closed);
+        seen.extend(rest);
+        for event in seen {
+            let more = matches!(
+                event,
+                DriverEvent::Permission { .. }
+                    | DriverEvent::UiRequest { .. }
+                    | DriverEvent::Autonomy(_)
+                    | DriverEvent::Event {
+                        event: GhostEvent::ToolCall(_) | GhostEvent::ToolUpdate(_),
+                        ..
+                    }
+            );
+            assert!(!more, "{event:?}");
         }
     }
 

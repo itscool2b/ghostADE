@@ -1,6 +1,7 @@
 //! A side chat's lock in Claude Code: the exact arguments it is started with, and what happens
 //! when the session says that it did not hold (docs/side-chat.md).
 use super::*;
+use ghost_process::testing::FakeCall;
 use ghost_protocol::session::ConfigValue;
 use tokio::sync::oneshot;
 
@@ -52,6 +53,97 @@ async fn ready(h: &mut Harness) -> crate::driver::ReadyInfo {
 fn lock_held() -> Value {
     json!({"type":"system","subtype":"init","session_id":COPY,"tools":["Glob","Grep","Read"],
         "mcp_servers":[],"permissionMode":"dontAsk","model":"claude-haiku-4-5"})
+}
+
+const SECRET: &str = "an answer nobody may read";
+
+fn answers() -> [Value; 4] {
+    [
+        json!({"type":"assistant","session_id":COPY,"message":{"id":"m","role":"assistant","content":[{"type":"text","text":SECRET}]}}),
+        json!({"type":"stream_event","session_id":COPY,"event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":SECRET}}}),
+        json!({"type":"user","session_id":COPY,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":SECRET}]}}),
+        json!({"type":"result","subtype":"success","session_id":COPY,"user_message_uuid":"t1","terminal_reason":"completed","result":SECRET,"usage":{}}),
+    ]
+}
+
+/// The session is stopped at once, tells why, and nothing of its answer is seen.
+async fn stopped(mut h: Harness, why: &str) -> String {
+    let mut told = String::new();
+    while let Some(event) = h.events.recv().await {
+        assert!(!format!("{event:?}").contains(SECRET), "{why}: {event:?}");
+        assert!(
+            !matches!(event, DriverEvent::TurnEnded { .. }),
+            "{why}: the question seemed answered"
+        );
+        if let DriverEvent::Event {
+            event: GhostEvent::Error { message, .. },
+            ..
+        } = &event
+        {
+            told.clone_from(message);
+        }
+    }
+    assert!(matches!(h.run.await.unwrap(), DriverExit::Crashed { .. }));
+    assert_eq!(
+        h.spawner.controls()[0].calls().first(),
+        Some(&FakeCall::Shutdown(crate::asker::STOP_NOW)),
+        "{why}"
+    );
+    assert!(told.contains("did not keep to reading"), "{why}: {told}");
+    told
+}
+
+/// Claude Code that answers without having said what it has: whatever the answer is made of, the
+/// session is stopped. The next question needs the proof as much as the first.
+pub(crate) async fn silence_is_a_no() {
+    for later in [false, true] {
+        for answer in answers() {
+            let mut h = Harness::start_with(asker(true)).await;
+            ready(&mut h).await;
+            h.prompt();
+            assert_eq!(h.wire().await["type"], "user");
+            if later {
+                h.send(lock_held()).await;
+                h.send(json!({"type":"result","subtype":"success","session_id":COPY,"user_message_uuid":"t1","terminal_reason":"completed","usage":{}})).await;
+                while !matches!(h.event().await, DriverEvent::TurnEnded { .. }) {}
+                h.tx.send(DriverCommand::Prompt {
+                    turn: TurnRef {
+                        turn_id: "t2".into(),
+                    },
+                    parts: vec![PromptPart::Text {
+                        text: "again".into(),
+                    }],
+                })
+                .unwrap();
+                assert_eq!(h.wire().await["type"], "user");
+            }
+            h.send(json!({"type":"system","subtype":"session_state_changed","state":"running"}))
+                .await;
+            h.send(answer.clone()).await;
+            let why = format!("later {later}, {}", answer["type"]);
+            assert!(stopped(h, &why).await.contains("without saying"), "{why}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_without_the_proof_is_never_taken_in() {
+    silence_is_a_no().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_mode_that_is_not_the_one_asked_for_never_becomes_ready() {
+    let mut h = Harness::start_with(asker(false)).await;
+    let init = h.wire().await;
+    h.send(json!({"type":"control_response","response":{"subtype":"success","request_id":init["request_id"],
+        "response":{"claude_code_version":"9.0.0","current_permission_mode":"acceptEdits","session_state":"idle","models":[],"commands":[]}}})).await;
+    while let Some(event) = h.events.recv().await {
+        assert!(!matches!(event, DriverEvent::Ready(_)));
+    }
+    let DriverExit::StartFailed(error) = h.run.await.unwrap() else {
+        panic!("it became ready");
+    };
+    assert!(error.message.contains("acceptEdits"), "{}", error.message);
 }
 
 #[tokio::test(start_paused = true)]
@@ -157,7 +249,9 @@ async fn a_session_that_has_more_than_reading_is_stopped_before_it_answers() {
         json!({"tools":["Glob","Grep","Read","Write"]}),
         json!({"tools":null}),
         json!({"mcp_servers":[{"name":"own","status":"connected"}]}),
+        json!({"mcp_servers":null}),
         json!({"permissionMode":"acceptEdits"}),
+        json!({"permissionMode":null}),
     ] {
         let mut h = Harness::start_with(asker(true)).await;
         ready(&mut h).await;
@@ -168,21 +262,10 @@ async fn a_session_that_has_more_than_reading_is_stopped_before_it_answers() {
             init[key] = value.clone();
         }
         h.send(init).await;
-        h.send(json!({"type":"assistant","session_id":COPY,"message":{"id":"m","role":"assistant","content":[{"type":"text","text":"an answer nobody may read"}]}})).await;
-        let mut told = String::new();
-        while let Some(event) = h.events.recv().await {
-            if let DriverEvent::Event { event, .. } = &event {
-                assert!(
-                    !format!("{event:?}").contains("an answer nobody may read"),
-                    "{change}"
-                );
-                if let GhostEvent::Error { message, .. } = event {
-                    told.clone_from(message);
-                }
-            }
+        for answer in answers() {
+            h.send(answer).await;
         }
-        assert!(told.contains("did not keep to reading"), "{change}: {told}");
-        assert!(matches!(h.run.await.unwrap(), DriverExit::Crashed { .. }));
+        stopped(h, &change.to_string()).await;
     }
 }
 

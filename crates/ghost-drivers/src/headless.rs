@@ -154,7 +154,7 @@ async fn run(ctx: DriverContext) -> DriverExit {
         spawner,
         setup,
     } = ctx;
-    if let Some(refused) = crate::asker::refused(&setup) {
+    if let Err(refused) = crate::asker::admit(ghost_protocol::DriverKind::Headless, &setup) {
         return refused;
     }
     let family = match setup.dialect.as_str() {
