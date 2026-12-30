@@ -28,14 +28,15 @@ fn no_schedule() -> BackendError {
     BackendError::new("not_found", "Choose a schedule from this project's list.")
 }
 
-fn board(snapshot: &CoordinatorSnapshot) -> String {
+fn board(snapshot: &CoordinatorSnapshot, mask: impl Fn(&str) -> Option<String>) -> String {
     let mut lines = vec![format!(
         "Software Factory is {}. {} tasks.",
         if snapshot.paused { "paused" } else { "active" },
         snapshot.tasks.len()
     )];
     for task in snapshot.tasks.iter().take(50) {
-        let title = render::cut(&task.title, 110);
+        let masked = mask(&task.title);
+        let title = render::cut(masked.as_deref().unwrap_or(&task.title), 110);
         lines.push(format!(
             "#{} {} {}",
             task.number,
@@ -73,14 +74,21 @@ async fn factory(
 ) -> Result<String, BackendError> {
     let off =
         || unavailable("The person must start Software Factory for this project in Ghost first.");
+    if !sessions.coordination() {
+        return Err(off());
+    }
     let snapshot = sessions
         .coordinator_snapshot(project)
         .await
         .map_err(|_| off())?;
     let chat = snapshot.coordinator_chat_id.as_deref().ok_or_else(off)?;
     permit.check(project)?;
+    if !sessions.coordination() {
+        return Err(off());
+    }
     if op == Operation::Board {
-        return Ok(board(&snapshot));
+        let masker = sessions.chat_masker(chat).await.map_err(|_| refused())?;
+        return Ok(board(&snapshot, |title| masker.mask(title)));
     }
     let trigger = matches!(op, Operation::Goal(_) | Operation::ResumeFactory);
     let required = if trigger {
@@ -91,12 +99,30 @@ async fn factory(
         }
         // Resuming can deliver held worker reports. A link cannot trigger a coordinator
         // that is already allowed to do more without asking than the link can approve.
+        let workspace = sessions
+            .workspace_snapshot(WorkspaceFilter {
+                project_id: Some(project.to_owned()),
+                include_archived: false,
+            })
+            .await
+            .map_err(|_| refused())?;
+        let coordinator = workspace
+            .chats
+            .iter()
+            .find(|c| c.project_id == project && c.chat.id == chat && !c.archived)
+            .ok_or_else(off)?;
+        sessions
+            .refuse_unattended(&coordinator.chat.agent_id)
+            .map_err(|_| refused())?;
         let options = sessions.lists(chat).await.map_err(|_| refused())?;
         Some(options.autonomy.requested)
     } else {
         None
     };
     let may_apply = || {
+        if !sessions.coordination() {
+            return Err(off());
+        }
         let most = permit.check(project)?;
         if required.is_some_and(|access| !most.covers(access)) {
             return Err(refused());
@@ -132,11 +158,16 @@ async fn factory(
                 return Err(unavailable("Software Factory is already in that state."));
             }
             may_apply()?;
-            let after = sessions
+            sessions
                 .coordinator_apply(project, CoordinatorAction::Pause { paused })
                 .await
                 .map_err(|_| refused())?;
-            Ok(board(&after))
+            Ok(if paused {
+                "Paused Software Factory."
+            } else {
+                "Resumed Software Factory."
+            }
+            .into())
         }
         _ => Err(refused()),
     }
