@@ -94,6 +94,33 @@ async fn a_reader_hides_the_whole_secret_before_the_diff_limit() {
         .expect("local diff");
     assert!(own.before.unwrap().ends_with("orc"));
     assert_eq!(own.after.as_deref(), Some("orchid changed"));
+
+    // Redaction of a short value can expand a file that fit before masking.
+    std::fs::write(
+        rig.work.join(path),
+        word.repeat(DIFF_TEXT_LIMIT / word.len()),
+    )
+    .unwrap();
+    let checkpoint = rig
+        .service
+        .capture(&rig.chat, &rig.folder, &rig.work, &crate::ids::new_id())
+        .await
+        .expect("short checkpoint");
+    std::fs::write(rig.work.join(path), "changed").unwrap();
+    let diff = rig
+        .service
+        .diff_masked(
+            &rig.chat,
+            &rig.folder,
+            &rig.work,
+            &checkpoint.id,
+            path,
+            Some(&masker),
+        )
+        .await
+        .expect("expanded diff");
+    assert!(diff.truncated);
+    assert_eq!(diff.before.unwrap().len(), DIFF_TEXT_LIMIT);
 }
 
 #[cfg(windows)]

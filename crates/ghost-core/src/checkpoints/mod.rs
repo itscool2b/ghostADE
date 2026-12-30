@@ -572,12 +572,12 @@ impl Checkpoints {
             .into_iter()
             .chain(after.as_ref())
             .any(|bytes| bytes.contains(&0) || std::str::from_utf8(bytes).is_err());
-        let truncated = before
+        let mut truncated = before
             .as_ref()
             .into_iter()
             .chain(after.as_ref())
             .any(|bytes| bytes.len() > DIFF_TEXT_LIMIT);
-        let text = |bytes: Option<Vec<u8>>| -> Option<String> {
+        let mut text = |bytes: Option<Vec<u8>>| -> Option<String> {
             if binary {
                 return None;
             }
@@ -586,6 +586,7 @@ impl Checkpoints {
                 let mut value = masker
                     .and_then(|m| m.mask_for_reader(&original))
                     .unwrap_or_else(|| original.into_owned());
+                truncated |= value.len() > DIFF_TEXT_LIMIT;
                 let mut end = value.len().min(DIFF_TEXT_LIMIT);
                 while !value.is_char_boundary(end) {
                     end -= 1;

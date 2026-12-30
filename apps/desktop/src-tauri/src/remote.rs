@@ -2403,8 +2403,6 @@ impl Backend for AppBackend {
         })
     }
 
-    /// One file of the chat's branch changes, before (at the base) and after (in its folder),
-    /// only when it is among them: nothing else is read.
     fn turn_history<'a>(
         &'a self,
         chat: &'a str,
@@ -2414,9 +2412,14 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<ghost_remote::backend::HistoryResult, BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
             work::history(&sessions, chat, turn, action, confirm)
                 .await
-                .map_err(|err| failed(err.into()))
+                .map(|mut result| {
+                    result.text = reader.show(result.text);
+                    result
+                })
+                .map_err(|err| reader.failed(err))
         })
     }
 
@@ -2427,9 +2430,10 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<(ghost_remote::bot::preview::Preview, String), BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
             work::review(&sessions, chat, what)
                 .await
-                .map_err(|err| failed(err.into()))
+                .map_err(|err| reader.failed(err))
         })
     }
 
@@ -2441,12 +2445,16 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<String, BackendError>> {
         Box::pin(async move {
             let sessions = self.sessions().map_err(failed)?;
+            let reader = work::Reader::open(&sessions, chat).await?;
             work::apply(&sessions, chat, what, token)
                 .await
-                .map_err(|err| failed(err.into()))
+                .map(|message| reader.show(message))
+                .map_err(|err| reader.failed(err))
         })
     }
 
+    /// One file of the chat's branch changes, before (at the base) and after (in its folder),
+    /// only when it is among them: nothing else is read.
     fn branch_diff<'a>(
         &'a self,
         chat_id: &'a str,

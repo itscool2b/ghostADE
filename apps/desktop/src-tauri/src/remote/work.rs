@@ -11,6 +11,33 @@ use ghost_remote::{
     bot::preview::Preview,
 };
 
+/// Only the bot's reply is redacted. Each approval must retain its exact, original
+/// preview and token so a second review cannot silently accept a changed destination.
+pub(super) struct Reader(ghost_core::project_env::Masker);
+
+impl Reader {
+    pub(super) async fn open(
+        chats: &SessionManager,
+        chat: &str,
+    ) -> Result<Self, ghost_remote::backend::BackendError> {
+        chats
+            .chat_masker(chat)
+            .await
+            .map(Self)
+            .map_err(|error| super::failed(error.into()))
+    }
+
+    pub(super) fn show(&self, message: String) -> String {
+        self.0.mask_for_reader(&message).unwrap_or(message)
+    }
+
+    pub(super) fn failed(&self, error: SessionError) -> ghost_remote::backend::BackendError {
+        let mut reply = super::failed(error.into());
+        reply.message = self.show(reply.message);
+        reply
+    }
+}
+
 fn refused(reason: &str) -> SessionError {
     SessionError::Organization(reason.to_owned())
 }
@@ -254,4 +281,36 @@ pub(super) async fn apply(
             format!("Watching {} until checks pass.", p.url)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ghost_core::project_env::{ChatEnv, Masker, OpenVar};
+
+    #[test]
+    fn linked_work_replies_mask_paths_and_warnings_even_on_errors() {
+        let reader = Reader(Masker::new(&ChatEnv::new(
+            None,
+            vec![OpenVar {
+                name: "LABEL".into(),
+                secret: true,
+                value: Some(zeroize::Zeroizing::new("orchid".into())),
+                updated_at: 0,
+            }],
+        )));
+        let message = with_warning(
+            "Restored docs/orchid.md.".into(),
+            Some("Warning on orchid.".into()),
+        );
+        assert_eq!(
+            reader.show(message.clone()),
+            "Restored docs/<SECRET>.md. Warning on <SECRET>."
+        );
+        let original = super::super::failed(refused(&message).into());
+        let error = reader.failed(refused(&message));
+        assert_eq!(original.code, error.code);
+        assert!(!error.message.contains("orchid"));
+        assert_eq!(error.message, reader.show(original.message));
+    }
 }
