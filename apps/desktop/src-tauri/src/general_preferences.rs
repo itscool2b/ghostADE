@@ -55,6 +55,7 @@ pub(crate) fn initialize(
         }
     };
     apply_to_manager(manager, &general);
+    manager.follow_snoozes();
 }
 
 /// Applies the active profile's saved preferences, or the defaults when there is no readable

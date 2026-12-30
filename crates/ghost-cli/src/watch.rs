@@ -583,6 +583,7 @@ mod tests {
             chat_id: "c".into(),
             status: SessionStatus::Ready,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 1,
         });

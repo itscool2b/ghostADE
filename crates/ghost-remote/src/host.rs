@@ -166,7 +166,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
@@ -605,6 +605,14 @@ impl Stage {
             S::Ready | S::Stopped | S::Stopping => Self::Rest,
         }
     }
+}
+
+/// How a chat stood when it was last heard of, and whether its owner had set it aside. Bots hear of
+/// the chats they work in all the same; their owner's phones do not, until it is back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    stage: Stage,
+    aside: bool,
 }
 
 /// The call-back's task: watches the open workspace's chats while any of its bot links names an
@@ -1048,13 +1056,16 @@ async fn tell(shared: Arc<Shared>) {
         let backend = shared.config.backend.clone().bound(&scope);
         let (updates, mut received) = unbounded_channel::<ChatStatusUpdate>();
         let statuses: Statuses = Arc::new(move |update| updates.send(update.clone()).is_ok());
-        let mut stages: HashMap<String, Stage> = HashMap::new();
+        let mut stages: HashMap<String, Seen> = HashMap::new();
         let watching = backend.watch(TELLER, statuses).is_ok();
         if let (true, Ok(overview)) = (watching, backend.overview().await) {
             for entry in &overview.chats {
                 stages.insert(
                     entry.chat.id.clone(),
-                    Stage::of(entry.chat.status, entry.chat.needs_attention),
+                    Seen {
+                        stage: Stage::of(entry.chat.status, entry.chat.needs_attention),
+                        aside: entry.chat.snoozed.is_some(),
+                    },
                 );
             }
         } else {
@@ -1085,7 +1096,12 @@ async fn tell(shared: Arc<Shared>) {
                 }
             };
             let stage = Stage::of(update.status, update.needs_attention);
-            let before = stages.insert(update.chat_id.clone(), stage);
+            let aside = update.snoozed.is_some();
+            let seen = stages.insert(update.chat_id.clone(), Seen { stage, aside });
+            let before = seen.map(|seen| seen.stage);
+            // What it still asks is news again once it is no longer set aside.
+            let asked =
+                seen.is_some_and(|seen| seen.stage == Stage::Asking && (aside || !seen.aside));
             follow_activity(&shared, &backend, &stages);
             // What a chat asked was answered and it works again: the phones it was sent to take
             // it back.
@@ -1107,8 +1123,8 @@ async fn tell(shared: Arc<Shared>) {
                 (Some(Stage::Busy | Stage::Asking), Stage::Failed) => Some(CallbackEvent::Failed),
                 _ => None,
             };
-            let event = match (before, stage) {
-                (before, Stage::Asking) if before != Some(Stage::Asking) => CallbackEvent::Asking,
+            let event = match stage {
+                Stage::Asking if !asked => CallbackEvent::Asking,
                 _ => match bots {
                     Some(event) => event,
                     None => continue,
@@ -1147,17 +1163,13 @@ async fn tell(shared: Arc<Shared>) {
 fn follow_activity(
     shared: &Arc<Shared>,
     backend: &Arc<dyn Backend>,
-    stages: &HashMap<String, Stage>,
+    stages: &HashMap<String, Seen>,
 ) {
-    let asking = stages
-        .values()
-        .filter(|stage| **stage == Stage::Asking)
-        .count();
-    let working = stages
-        .values()
-        .filter(|stage| **stage == Stage::Busy)
-        .count();
-    if notify::activity_due(shared, asking, working) {
+    let count = |stage: Stage| {
+        let here = |seen: &&Seen| seen.stage == stage && !seen.aside;
+        stages.values().filter(here).count()
+    };
+    if notify::activity_due(shared, count(Stage::Asking), count(Stage::Busy)) {
         tokio::spawn(notify::activity(shared.clone(), backend.clone()));
     }
 }
@@ -1238,7 +1250,13 @@ async fn tell_later(
     } else {
         Vec::new()
     };
-    let phones = lock(&shared.registry).any_push();
+    // A chat its owner set aside tells their phones nothing until it is back, but no phone goes
+    // on saying that it asks what it no longer does.
+    let aside = entry.chat.snoozed.is_some();
+    if aside && stage != Stage::Asking {
+        notify::no_longer(&shared, &notify::About::of(&overview, entry));
+    }
+    let phones = !aside && lock(&shared.registry).any_push();
     if told.is_empty() && !phones {
         return;
     }

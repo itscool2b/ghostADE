@@ -247,6 +247,11 @@ pub struct ChatSummary {
     pub status: SessionStatus,
     /// A permission card or question waits for the user.
     pub needs_attention: bool,
+    /// Set aside until later: left out of every list but that of the snoozed chats. Only there
+    /// while it is, so nobody who reads it has to look at a clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub snoozed: Option<crate::workspace::Snooze>,
     pub created_at: Millis,
     pub updated_at: Millis,
 }
@@ -257,6 +262,10 @@ pub struct ChatStatusUpdate {
     pub chat_id: String,
     pub status: SessionStatus,
     pub needs_attention: bool,
+    /// As in [`ChatSummary::snoozed`]; absent: it stands in the lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub snoozed: Option<crate::workspace::Snooze>,
     pub title: Option<String>,
     pub updated_at: Millis,
 }
@@ -556,6 +565,7 @@ mod tests {
             folder_state: FolderState::NotAllowed,
             status: SessionStatus::Ready,
             needs_attention: true,
+            snoozed: None,
             created_at: 1,
             updated_at: 2,
         }
@@ -806,10 +816,27 @@ mod tests {
             chat_id: "c".into(),
             status: SessionStatus::Cancelling,
             needs_attention: false,
+            snoozed: Some(crate::workspace::Snooze {
+                set_at: 1,
+                until: None,
+            }),
             title: Some("Fix the build".into()),
             updated_at: 3,
         };
         assert_eq!(round_trip(&update), update);
+        // A chat in its place reads as it did before one could be set aside.
+        let plain = ChatStatusUpdate {
+            snoozed: None,
+            ..update.clone()
+        };
+        let plain = serde_json::to_value(&plain).expect("serialize");
+        assert!(plain.get("snoozed").is_none());
+        assert_eq!(
+            serde_json::from_value::<ChatStatusUpdate>(plain)
+                .expect("an older copy's update")
+                .snoozed,
+            None
+        );
         assert_eq!(
             serde_json::to_value(&update).expect("serialize")["status"],
             "cancelling"

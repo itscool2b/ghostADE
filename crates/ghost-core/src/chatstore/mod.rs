@@ -54,6 +54,7 @@ pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod search;
 pub(crate) mod setup_attempt;
+pub(crate) mod snooze;
 pub(crate) mod steering;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -631,6 +632,12 @@ impl ChatStore {
         self.request(Request::Chats { reply }, answer).await?
     }
 
+    /// Every chat that is set aside, the soonest first.
+    pub(crate) async fn set_aside(&self) -> Result<Vec<(String, snooze::Aside)>, StoreError> {
+        let (reply, answer) = oneshot::channel();
+        self.request(Request::SetAside { reply }, answer).await?
+    }
+
     /// Per-chat recovery of turns left `running` (an actor that died), then everything an actor
     /// needs. Every queued row comes back held: none was queued by the actor that loads it.
     pub async fn load_chat(&self, chat_id: &str) -> Result<ChatLoad, StoreError> {
@@ -1011,6 +1018,11 @@ pub enum Op {
         chat_id: String,
         at: Millis,
     },
+    /// A chat that was set aside is back ([`snooze::end`]).
+    EndSnooze {
+        chat_id: String,
+        at: Millis,
+    },
     QueuePut(QueuedRow),
     QueueRemove {
         id: String,
@@ -1079,6 +1091,8 @@ pub struct ChatRecord {
     pub folder: PathBuf,
     pub created_at: Millis,
     pub updated_at: Millis,
+    /// It is set aside until later, as saved.
+    pub aside: Option<snooze::Aside>,
 }
 
 /// Everything a chat actor starts from.

@@ -9,6 +9,9 @@ use ghost_protocol::session::ChatStatusUpdate;
 pub struct Counts {
     pub active: usize,
     pub attention: usize,
+    /// Every chat at work, those that are set aside too, which the numbers above leave out: the
+    /// computer stays awake for them all.
+    pub working: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +70,8 @@ impl Notice {
 struct Chat {
     status: SessionStatus,
     attention: bool,
+    /// Set aside until later.
+    aside: bool,
 }
 
 #[derive(Default)]
@@ -82,10 +87,18 @@ impl Activity {
         }
     }
     /// Retains only ongoing work and unresolved requests. Idle chat history does not grow this map.
+    ///
+    /// A chat that is set aside asks for nothing and says nothing. The core brings it back when its
+    /// agent needs the person, and what it needs then reads like a new request; one that comes
+    /// back at its time with nothing to say does so quietly.
     pub fn update(&mut self, update: &ChatStatusUpdate) -> (Counts, Option<Notice>) {
         let previous = self.chats.remove(&update.chat_id);
-        let attention_rose = update.needs_attention && !previous.is_some_and(|chat| chat.attention);
-        let notice = if attention_rose {
+        let aside = update.snoozed.is_some();
+        let attention = update.needs_attention && !aside;
+        let attention_rose = attention && !previous.is_some_and(|chat| chat.attention);
+        let notice = if aside {
+            None
+        } else if attention_rose {
             Some(Notice::Attention)
         } else if previous.is_some_and(|chat| matches!(chat.status, SessionStatus::Running))
             && update.status == SessionStatus::Ready
@@ -101,12 +114,13 @@ impl Activity {
         } else {
             None
         };
-        if active(update.status) || update.needs_attention {
+        if active(update.status) || attention {
             self.chats.insert(
                 update.chat_id.clone(),
                 Chat {
                     status: update.status,
-                    attention: update.needs_attention,
+                    attention,
+                    aside,
                 },
             );
         }
@@ -114,13 +128,16 @@ impl Activity {
     }
 
     pub fn counts(&self) -> Counts {
+        let working = |chat: &&Chat| active(chat.status);
+        let chats = self.chats.values();
         Counts {
-            active: self
-                .chats
-                .values()
-                .filter(|chat| active(chat.status))
+            active: chats
+                .clone()
+                .filter(working)
+                .filter(|chat| !chat.aside)
                 .count(),
-            attention: self.chats.values().filter(|chat| chat.attention).count(),
+            attention: chats.clone().filter(|chat| chat.attention).count(),
+            working: chats.filter(working).count(),
         }
     }
 }
@@ -166,15 +183,99 @@ mod tests {
             chat_id: id.into(),
             status,
             needs_attention,
+            snoozed: None,
             title: None,
             updated_at: 1,
         }
     }
 
+    fn aside(id: &str, status: SessionStatus, needs_attention: bool) -> ChatStatusUpdate {
+        ChatStatusUpdate {
+            snoozed: Some(ghost_protocol::workspace::Snooze {
+                set_at: 1,
+                until: None,
+            }),
+            ..update(id, status, needs_attention)
+        }
+    }
+
+    #[test]
+    fn a_chat_that_is_set_aside_says_nothing_and_keeps_the_computer_awake() {
+        let mut state = Activity::default();
+        state.update(&update("a", SessionStatus::Running, true));
+        assert_eq!(state.counts().attention, 1);
+        let (counts, notice) = state.update(&aside("a", SessionStatus::Running, true));
+        assert_eq!((counts.active, counts.attention), (0, 0));
+        assert_eq!(counts.working, 1, "its agent goes on");
+        assert_eq!(notice, None);
+        assert!(
+            !state.notice_is_current("a", Notice::Attention),
+            "a notice on its way is not shown any more"
+        );
+        // Its turn ends, another begins, and it fails to start: all of it waits.
+        for status in [
+            SessionStatus::Ready,
+            SessionStatus::Running,
+            SessionStatus::Failed,
+        ] {
+            assert_eq!(state.update(&aside("a", status, false)).1, None);
+        }
+        assert_eq!(state.counts(), Counts::default());
+        assert!(state.chats.is_empty());
+    }
+
+    #[test]
+    fn a_chat_that_comes_back_says_why_and_one_with_nothing_to_say_is_quiet() {
+        let comes_back = |before: ChatStatusUpdate, now: ChatStatusUpdate| {
+            let mut state = Activity::default();
+            state.update(&before);
+            state.update(&now).1
+        };
+        let running = || aside("a", SessionStatus::Running, false);
+        for (now, expected) in [
+            (
+                update("a", SessionStatus::Running, true),
+                Some(Notice::Attention),
+            ),
+            (
+                update("a", SessionStatus::Ready, false),
+                Some(Notice::Finished),
+            ),
+            (
+                update("a", SessionStatus::AuthRequired, false),
+                Some(Notice::Failed),
+            ),
+            // Its time has come, and its agent goes on working.
+            (update("a", SessionStatus::Running, false), None),
+        ] {
+            assert_eq!(comes_back(running(), now), expected);
+        }
+        // It idles: nothing is new but the time.
+        assert_eq!(
+            comes_back(
+                aside("a", SessionStatus::Ready, false),
+                update("a", SessionStatus::Ready, false)
+            ),
+            None
+        );
+        // The question it was set aside with still waits.
+        assert_eq!(
+            comes_back(
+                aside("a", SessionStatus::Ready, true),
+                update("a", SessionStatus::Ready, true)
+            ),
+            Some(Notice::Attention)
+        );
+    }
+
     /// The tray read "1 active, 1 need attention".
     #[test]
     fn the_tooltip_agrees_in_number() {
-        let counts = |active, attention| Counts { active, attention };
+        let counts = |active, attention| Counts {
+            active,
+            attention,
+            working: active,
+        };
         assert_eq!(tooltip(counts(0, 0)), "Ghost");
         assert_eq!(tooltip(counts(1, 0)), "Ghost: 1 active chat");
         assert_eq!(tooltip(counts(0, 2)), "Ghost: 2 chats need attention");

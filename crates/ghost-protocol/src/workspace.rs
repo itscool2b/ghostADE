@@ -126,7 +126,8 @@ impl ChatMarks {
     }
 }
 
-/// How long a chat is set aside. It comes back by itself when its agent needs the person.
+/// How long a chat is set aside. It comes back by itself at that time, and before it when its
+/// agent needs the person (`ghost_core::session::snooze`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct Snooze {
     pub set_at: Millis,

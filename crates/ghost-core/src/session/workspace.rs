@@ -545,7 +545,7 @@ impl SessionManager {
             .map_err(|error| storage_error(&error))
     }
 
-    async fn organize_chat(
+    pub(super) async fn organize_chat(
         &self,
         chat_id: &str,
         command: OrganizationCommand,
@@ -615,15 +615,20 @@ impl SessionManager {
                         .is_empty()
                         .then_some(FolderState::Missing)
                 });
+                let chat = self.summary(record.chat, state, found);
                 WorkspaceChat {
-                    chat: self.summary(record.chat, state, found),
+                    // Said once, by the chat itself: its row may be older than what happened in it.
+                    marks: ghost_protocol::workspace::ChatMarks {
+                        snoozed: chat.snoozed,
+                        ..record.marks
+                    },
+                    chat,
                     project_id: record.project_id,
                     folder_id: record.folder_id,
                     pinned: record.pinned,
                     archived: record.archived,
                     auto_archived_at: record.auto_archived_at,
                     roles: record.roles,
-                    marks: record.marks,
                 }
             })
             .collect();

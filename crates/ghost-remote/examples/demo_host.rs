@@ -201,6 +201,7 @@ impl Demo {
                 chat_id: chat_id.to_owned(),
                 status,
                 needs_attention,
+                snoozed: None,
                 title: Some(chat.title.clone()),
                 updated_at: chat.updated_at,
             }

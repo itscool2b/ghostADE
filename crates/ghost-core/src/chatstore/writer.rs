@@ -351,6 +351,10 @@ pub(crate) enum Request {
     Chats {
         reply: oneshot::Sender<Result<Vec<ChatRecord>, StoreError>>,
     },
+    /// Every chat that is set aside ([`super::snooze::all`]).
+    SetAside {
+        reply: oneshot::Sender<Result<Vec<(String, super::snooze::Aside)>, StoreError>>,
+    },
     LoadChat {
         chat_id: String,
         reply: oneshot::Sender<Result<Option<ChatLoad>, StoreError>>,
@@ -519,6 +523,7 @@ impl Pending {
             | Op::SetTitle { chat_id, .. }
             | Op::RecordLineEdits { chat_id, .. }
             | Op::TouchChat { chat_id, .. }
+            | Op::EndSnooze { chat_id, .. }
             | Op::QueueHoldAll { chat_id }
             | Op::QueueReleaseAll { chat_id } => Attribution::Chat(chat_id.clone()),
             Op::PutBlob { sha256, .. } => {
@@ -652,6 +657,7 @@ pub(crate) fn op_bytes(op: &Op) -> usize {
         Op::EndTurn(_)
         | Op::CompactTurn { .. }
         | Op::TouchChat { .. }
+        | Op::EndSnooze { .. }
         | Op::QueueRemove { .. }
         | Op::QueueHoldAll { .. }
         | Op::QueueReleaseAll { .. }
@@ -968,6 +974,7 @@ fn work_name(work: &Work) -> &'static str {
 
         Work::Request(Request::Conversation { .. }) => "conversation",
         Work::Request(Request::Chats { .. }) => "chats",
+        Work::Request(Request::SetAside { .. }) => "set_aside",
         Work::Request(Request::Search { .. }) => "search",
         Work::Request(Request::SaveLineEdits { .. }) => "save_line_edits",
         Work::Request(Request::EnsureIndexes) => "ensure_indexes",
@@ -997,6 +1004,7 @@ pub(crate) fn op_name(op: &Op) -> &'static str {
         Op::SetTitle { .. } => "set_title",
         Op::RecordLineEdits { .. } => "record_line_edits",
         Op::TouchChat { .. } => "touch_chat",
+        Op::EndSnooze { .. } => "end_snooze",
         Op::QueuePut(_) => "queue_put",
         Op::QueueRemove { .. } => "queue_remove",
         Op::QueueHoldAll { .. } => "queue_hold_all",
@@ -1893,6 +1901,9 @@ impl Writer {
                 let device = self.device_id.clone();
                 let _ = reply.send(self.read(|conn| rows::chats(conn, &device)));
             }
+            Request::SetAside { reply } => {
+                let _ = reply.send(self.read(super::snooze::all));
+            }
             Request::LoadChat { chat_id, reply } => {
                 let _ = reply.send(self.load_chat(&chat_id));
             }
@@ -2411,6 +2422,7 @@ fn apply(
             sql(super::line_edits::record(conn, turn_id, edits, now))
         }
         Op::TouchChat { chat_id, at } => sql(rows::touch_chat(conn, chat_id, *at)),
+        Op::EndSnooze { chat_id, at } => sql(super::snooze::end(conn, device_id, chat_id, *at)),
         Op::QueuePut(row) => sql(rows::queue_put(conn, device_id, row)),
         Op::QueueRemove { id } => sql(rows::queue_remove(conn, id)),
         Op::QueueHoldAll { chat_id } => {
@@ -2469,6 +2481,10 @@ enum DeadOp<'a> {
         source: TitleSource,
     },
     TouchChat {
+        chat_id: &'a str,
+        at: i64,
+    },
+    EndSnooze {
         chat_id: &'a str,
         at: i64,
     },
@@ -2540,6 +2556,7 @@ fn dead_letter<'a>(item: &'a Item, error: &'a str, at: i64) -> Option<DeadLetter
                 source: *source,
             },
             Op::TouchChat { chat_id, at } => DeadOp::TouchChat { chat_id, at: *at },
+            Op::EndSnooze { chat_id, at } => DeadOp::EndSnooze { chat_id, at: *at },
             Op::RecordLineEdits { turn_id, edits, .. } => {
                 DeadOp::RecordLineEdits { turn_id, edits }
             }

@@ -727,6 +727,7 @@ mod tests {
             chat_id: "c1".into(),
             status: ghost_protocol::SessionStatus::Ready,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 1,
         };
@@ -786,6 +787,7 @@ mod tests {
             chat_id: "c1".into(),
             status: ghost_protocol::SessionStatus::Stopped,
             needs_attention: false,
+            snoozed: None,
             title: None,
             updated_at: 0,
         };

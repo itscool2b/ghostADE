@@ -700,6 +700,16 @@ impl Normalizer {
         &self.cards
     }
 
+    /// The ids of everything that waits for an answer.
+    pub(crate) fn open_ids(&self) -> impl Iterator<Item = &str> {
+        let cards = self.cards.iter().map(|card| &card.request.request_id);
+        let questions = self
+            .questions
+            .iter()
+            .map(|question| &question.request.request_id);
+        cards.chain(questions).map(String::as_str)
+    }
+
     pub(crate) fn has_open_requests(&self) -> bool {
         !self.cards.is_empty() || !self.questions.is_empty()
     }

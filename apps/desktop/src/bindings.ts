@@ -811,6 +811,10 @@ export const commands = {
 	/**  The agent, model and thinking level a chat plans or builds with, or none to clear it. */
 	chatSetRole: (chatId: string, role: ChatRole, choice: RoleModel | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_set_role", { chatId, role, choice })),
 	chatArchive: (chatId: string, archived: boolean) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_archive", { chatId, archived })),
+	/**  Sets a chat aside until `until` (milliseconds), or without one until it needs somebody. */
+	chatSnooze: (chatId: string, until: number | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_snooze", { chatId, until })),
+	/**  Brings a chat back that was set aside. */
+	chatWake: (chatId: string) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_wake", { chatId })),
 	/**
 	 *  Only this desktop window can request maintenance. Keep the profile leased until the
 	 *  writer has finished, even if the invoking webview goes away.
@@ -1926,6 +1930,8 @@ export type ChatStatusUpdate = {
 	chat_id: string,
 	status: SessionStatus,
 	needs_attention: boolean,
+	/**  As in [`ChatSummary::snoozed`]; absent: it stands in the lists. */
+	snoozed?: Snooze | null,
 	title: string | null,
 	updated_at: number,
 };
@@ -1942,6 +1948,11 @@ export type ChatSummary = {
 	status: SessionStatus,
 	/**  A permission card or question waits for the user. */
 	needs_attention: boolean,
+	/**
+	 *  Set aside until later: left out of every list but that of the snoozed chats. Only there
+	 *  while it is, so nobody who reads it has to look at a clock.
+	 */
+	snoozed?: Snooze | null,
 	created_at: number,
 	updated_at: number,
 };
@@ -5245,7 +5256,10 @@ export type SmokeScenario =
  */
 "agent";
 
-/**  How long a chat is set aside. It comes back by itself when its agent needs the person. */
+/**
+ *  How long a chat is set aside. It comes back by itself at that time, and before it when its
+ *  agent needs the person (`ghost_core::session::snooze`).
+ */
 export type Snooze = {
 	set_at: number,
 	/**  `None`: until its agent is done or needs the person. */

@@ -47,6 +47,7 @@ mod project_tools;
 mod repository_publication;
 mod retention;
 mod search;
+pub(crate) mod snooze;
 mod spawner;
 mod stopping;
 mod terminal_import;
@@ -298,6 +299,8 @@ struct FolderCheck {
 pub(crate) struct ChatState {
     pub(crate) status: SessionStatus,
     pub(crate) needs_attention: bool,
+    /// Set aside until later ([`snooze`]).
+    pub(crate) snoozed: Option<ghost_protocol::workspace::Snooze>,
     pub(crate) title: Option<String>,
     /// Its agent, for a chat with no title yet.
     pub(crate) agent_name: String,
@@ -378,6 +381,8 @@ pub(crate) struct Shared {
     /// The manager itself, for the agent terminal's calls, which reach a chat's actor. Set when
     /// the app installs its agent terminals (`set_agent_terminals`).
     manager: std::sync::OnceLock<std::sync::Weak<Inner>>,
+    /// Looks at the clock for the chats that are set aside.
+    clock: snooze::Clock,
     /// Coordinated projects (an experiment): its switch, and what its engine keeps.
     pub(crate) coordination: coordinator::Coordination,
     /// The model catalog each agent connection last reported, kept across restarts, so a chat
@@ -434,6 +439,7 @@ impl Shared {
             chat_id: chat_id.to_owned(),
             status: state.status,
             needs_attention: state.needs_attention,
+            snoozed: state.snoozed,
             title: state.title.clone(),
             updated_at: state.updated_at,
         };
@@ -576,6 +582,7 @@ impl SessionManager {
                     terminal_tools: Arc::new(AtomicBool::new(true)),
                     agent_terminals: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
+                    clock: snooze::Clock::default(),
                     coordination: coordinator::Coordination::default(),
                     catalogs,
                     #[cfg(test)]
@@ -947,6 +954,12 @@ impl SessionManager {
             .agent(&record.agent_id)
             .map_or_else(|| record.agent_id.clone(), |spec| spec.name.to_owned());
         let agent_name = ghost_agents::hosts::display_name(&agent_name, &record.agent_host);
+        // The chat's actor knows what has happened in it. Without one its row says enough.
+        let now = now_millis();
+        let snoozed = match &state {
+            Some(state) => snooze::published(state.snoozed, now),
+            None => record.aside.and_then(|aside| snooze::resting(&aside, now)),
+        };
         // The list never reads a folder (that is what a macOS privacy prompt guards), so a refusal
         // is the one the last start met; whether the folder exists is current, or what the last
         // start found when the check did not answer.
@@ -970,6 +983,7 @@ impl SessionManager {
                 .as_ref()
                 .map_or(SessionStatus::Stopped, |state| state.status),
             needs_attention: state.as_ref().is_some_and(|state| state.needs_attention),
+            snoozed,
             created_at: record.created_at,
             updated_at: state.as_ref().map_or(record.updated_at, |state| {
                 state.updated_at.max(record.updated_at)
@@ -1834,6 +1848,7 @@ async fn supervise(
             ChatState {
                 status: SessionStatus::Stopped,
                 needs_attention: false,
+                snoozed: None,
                 title: None,
                 agent_name: String::new(),
                 updated_at: now_millis(),

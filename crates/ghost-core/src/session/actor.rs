@@ -22,6 +22,7 @@ use std::time::Duration;
 mod controls;
 mod options;
 mod rewind;
+mod snooze;
 mod steering;
 pub(crate) use steering::{WorkerDelivery, WorkerMode};
 
@@ -141,6 +142,9 @@ pub(crate) enum ChatMsg {
     },
     /// Ghost was about to close and stays open (`closing.rs`): what it held back goes on.
     GateOpened,
+    /// The clock says that a chat that is set aside may be due. The actor looks at that after
+    /// every message, so there is nothing else to do.
+    LookAtSnooze,
     FolderLocated {
         reservation: String,
         record: ChatRecord,
@@ -357,7 +361,10 @@ impl ChatMsg {
             ChatMsg::ReserveRetention { reply, .. }
             | ChatMsg::ReserveWorkspace { reply, .. }
             | ChatMsg::ReserveGit { reply, .. } => drop(reply.send(Err(error))),
-            ChatMsg::ReleaseGit { .. } | ChatMsg::ReleaseQuiet { .. } | ChatMsg::GateOpened => {}
+            ChatMsg::ReleaseGit { .. }
+            | ChatMsg::ReleaseQuiet { .. }
+            | ChatMsg::GateOpened
+            | ChatMsg::LookAtSnooze => {}
             ChatMsg::HoldQuiet { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::FolderLocated { reply, .. } => drop(reply.send(Err(error))),
             ChatMsg::Conversation { reply, .. } => drop(reply.send(Err(error))),
@@ -1047,9 +1054,10 @@ pub(crate) struct ChatActor {
     quiet_holds: std::collections::HashSet<String>,
     /// A start asked for while it was held back ([`Self::held`]), Start fresh if `true`.
     start_after_hold: Option<bool>,
-    /// What else this chat is: without a folder, a side chat, one of several.
-    #[allow(dead_code, reason = "read by the parts that give a chat a mark")]
+    /// What else this chat is: without a folder, a side chat, set aside, one of several.
     marks: ghost_protocol::workspace::ChatMarks,
+    /// What has happened since it was set aside.
+    aside: snooze::Watch,
     /// What this chat last reported to the live-agent table, so it reports only changes.
     reported: Option<Reported>,
 }
@@ -1273,6 +1281,7 @@ impl ChatActor {
             quiet_holds: std::collections::HashSet::new(),
             start_after_hold: None,
             shared,
+            aside: snooze::Watch::loaded(&chat),
             chat,
             marks,
         }
@@ -1374,6 +1383,7 @@ impl ChatActor {
             }
             self.update_idle();
             self.refresh_queue_wait();
+            self.follow_snooze();
             self.finish_shutdown();
         }
         // The manager is gone: dropping the driver's command sender closes it (a shutdown with no
@@ -1454,6 +1464,7 @@ impl ChatActor {
                 | ChatMsg::ReleaseGit { .. }
                 | ChatMsg::ReleaseQuiet { .. }
                 | ChatMsg::GateOpened
+                | ChatMsg::LookAtSnooze
                 | ChatMsg::Lists { .. }
                 | ChatMsg::FolderContext { .. } => {}
                 // A second quit is answered at once by `refuse`; anything else would queue work
@@ -1464,7 +1475,9 @@ impl ChatActor {
                 }
             }
         }
+        self.note_the_person(&msg);
         match msg {
+            ChatMsg::LookAtSnooze => {}
             ChatMsg::SetupChanged(attempt) => {
                 if self.worktree_setup.as_ref().is_some_and(|current| {
                     current.generation > attempt.generation
@@ -2261,6 +2274,10 @@ impl ChatActor {
             let _ = reply.send(Err(SessionError::StorageUnavailable(
                 "Wait for chat saving to resume before changing this chat.".into(),
             )));
+            return;
+        }
+        if let Err(error) = self.before_organizing(&command) {
+            let _ = reply.send(Err(error));
             return;
         }
         self.organizing = true;
@@ -6078,12 +6095,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             }
             Done::Organized { result, reply } => {
                 self.organizing = false;
-                if let Ok(organization) = &result
-                    && let Some(record) = organization
-                        .chats
-                        .iter()
-                        .find(|record| record.chat.id == self.chat_id)
-                {
+                let record = result.as_ref().ok().and_then(|organization| {
+                    let mut chats = organization.chats.iter();
+                    chats.find(|record| record.chat.id == self.chat_id)
+                });
+                self.after_organizing(record);
+                if let Some(record) = record {
                     self.chat.folder = record.chat.folder.clone();
                     self.chat.folder_id = record.chat.folder_id.clone();
                     // A live automatic title can arrive while the transaction is in flight.
@@ -7122,6 +7139,8 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         if stop_reason == StopReason::Error && !turn.interrupt_requested {
             self.hold_queue(HoldCause::Error);
+            // Not when a continue on another account waits: that goes on by itself.
+            self.aside.failed |= !self.account_restart;
         }
         if !self
             .driver
@@ -7498,6 +7517,7 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
         self.close_open(&None, ResolvedBy::System);
         self.hold_queue(HoldCause::Error);
+        self.aside.failed |= !self.account_restart;
         self.last_error = Some(ErrorInfo {
             kind: ErrorKind::AgentExited,
             message,
@@ -8613,12 +8633,14 @@ The person continues this conversation here, in your terminal. Reply only that y
         }
     }
 
-    fn publish(&self) {
+    fn publish(&mut self) {
+        self.look_at_snooze();
         self.shared.publish(
             &self.chat_id,
             ChatState {
                 status: self.status,
                 needs_attention: self.needs_attention,
+                snoozed: self.marks.snoozed,
                 title: self.chat.title.clone(),
                 agent_name: self.agent_label(),
                 updated_at: self.chat.updated_at,
@@ -8654,6 +8676,7 @@ The person continues this conversation here, in your terminal. Reply only that y
             folder_state: self.folder_state,
             status: self.status,
             needs_attention: self.needs_attention,
+            snoozed: self.marks.snoozed,
             created_at: self.chat.created_at,
             updated_at: self.chat.updated_at,
         }
