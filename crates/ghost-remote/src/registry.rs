@@ -395,6 +395,8 @@ struct Stored {
     host_key: String,
     devices: Vec<Device>,
     bots: Vec<Bot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    assistant_counts: Vec<(u32, String, String, u8)>,
     /// Tasks bots started (`task`), newest last: what their review needs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tasks: Vec<Task>,
@@ -594,6 +596,7 @@ impl Registry {
                     host_key: crypto::encode(&key),
                     devices: Vec::new(),
                     bots: Vec::new(),
+                    assistant_counts: Vec::new(),
                     tasks: Vec::new(),
                     keep_awake: false,
                     queued: Vec::new(),
@@ -662,6 +665,37 @@ impl Registry {
         !self.scope.is_empty() && self.scope == profile
     }
 
+    /// Keep only counts on today's calendar date. An agent cannot reset its budget by
+    /// stopping its session, changing its link or restarting Ghost.
+    pub(crate) fn count_question(
+        &mut self,
+        profile: &str,
+        chat: &str,
+        date: u32,
+    ) -> Result<(), String> {
+        if self.scope() != profile || profile.is_empty() {
+            return Err("This workspace is no longer active.".into());
+        }
+        let before = self.stored.assistant_counts.clone();
+        let rows = &mut self.stored.assistant_counts;
+        rows.retain(|(on, _, _, _)| *on == date);
+        if let Some((_, _, _, count)) = rows
+            .iter_mut()
+            .find(|(_, scope, id, _)| scope == profile && id == chat)
+        {
+            if *count >= 5 {
+                return Err("This chat has asked its five questions today.".into());
+            }
+            *count += 1;
+        } else {
+            rows.push((date, profile.to_owned(), chat.to_owned(), 1));
+        }
+        if self.save().is_err() {
+            self.stored.assistant_counts = before;
+            return Err("Ghost could not record this question.".into());
+        }
+        Ok(())
+    }
     fn save(&self) -> Result<(), RegistryError> {
         if self.holding {
             return Ok(());

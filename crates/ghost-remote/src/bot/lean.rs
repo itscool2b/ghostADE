@@ -310,7 +310,20 @@ async fn run_tool(
                 wait(backend, owner, &args.chat, seconds, false).await?,
             ))
         }
-        "answer" => answer(backend, owner, arguments(args)?, rights).await,
+        "answer" => {
+            let args = arguments::<Reply>(args)?;
+            if args.request.starts_with("assistant-") {
+                if args.in_form || args.option.is_some() {
+                    return Err(Answer::refused(
+                        "This is a question for the assistant, not a permission.",
+                    ));
+                }
+                return Ok(later
+                    .answer_assistant(args.chat, args.request, args.text.unwrap_or_default())
+                    .await);
+            }
+            answer(backend, owner, args, rights).await
+        }
         "task" => task(backend, owner, arguments(args)?, later, rights).await,
         "stop" => super::control::stop(backend, args).await,
         "ask" => super::control::ask(backend, args).await,

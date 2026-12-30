@@ -926,7 +926,16 @@ impl Round<'_> {
             })));
         }
         let fence = bots::fence(self.shared, self.backend, self.scope, &link.id, false);
-        let items = pick(self.boxes, &fence, link, waiting, at).await?;
+        let items = pick(
+            self.shared,
+            self.scope,
+            self.boxes,
+            &fence,
+            link,
+            waiting,
+            at,
+        )
+        .await?;
         let ids: Vec<i64> = items.iter().flat_map(|item| &item.ids).copied().collect();
         tried.retain(|(id, _)| ids.contains(id));
         if tried.is_empty() {
@@ -937,9 +946,12 @@ impl Round<'_> {
             let registry = lock(&self.shared.registry);
             if registry.scope() != self.scope
                 || !(registry.enabled() || crate::callback::on_this_computer(&way.callback.url))
-                || registry
-                    .listener(&link.id, at)
-                    .is_none_or(|now| !now.reached() || now.way.as_ref() != Some(&way))
+                || registry.listener(&link.id, at).is_none_or(|now| {
+                    !now.reached()
+                        || now.way.as_ref() != Some(&way)
+                        || now.ask_assistant != link.ask_assistant
+                        || now.brief_hour != link.brief_hour
+                })
             {
                 return Ok(Next::In(SOON));
             }
@@ -964,6 +976,8 @@ impl Round<'_> {
 
 /// What is still worth telling a link of what waits for it, as it stands now; the rest is over.
 async fn pick(
+    shared: &Shared,
+    scope: &str,
     boxes: &Boxes,
     fence: &Arc<Fence>,
     link: &Listener,
@@ -971,7 +985,11 @@ async fn pick(
     at: i64,
 ) -> Result<Vec<Item>, BackendError> {
     let stands = stands(fence, link, &mut waiting).await?;
-    let mut picked = signals::pick(waiting, |chat| stands.get(chat).copied(), |_| true);
+    let mut picked = signals::pick(
+        waiting,
+        |chat| stands.get(chat).copied(),
+        |q| shared.questions.open(scope, link, q),
+    );
     if let Some(index) = picked
         .tell
         .iter()
@@ -1378,7 +1396,7 @@ pub(super) async fn missed(
     waiting.retain(|signal| {
         !flying.contains(&signal.id) && !attended(shared, bot, signal, Some(ticket))
     });
-    pick(&boxes, link, &listener, waiting, now())
+    pick(shared, scope, &boxes, link, &listener, waiting, now())
         .await
         .unwrap_or_default()
 }
@@ -1449,7 +1467,7 @@ async fn in_one_line(
     };
     let waiting = round.waiting(bot).await?;
     let fence = bots::fence(shared, backend, scope, bot, false);
-    let items = pick(boxes, &fence, &link, waiting, clock.at).await?;
+    let items = pick(shared, scope, boxes, &fence, &link, waiting, clock.at).await?;
     if let Some((ids, one)) = signals::gone_on(&items, clock.at) {
         boxes.fold(ids, one).await?;
     }
@@ -1601,6 +1619,11 @@ pub(super) async fn poll(
     let mut heard = Vec::new();
     let mut events = Vec::new();
     for signal in pending {
+        if signals::kind(&signal) == Some(CallbackEvent::Question)
+            && !shared.questions.open(scope, &listener, &signal)
+        {
+            continue;
+        }
         let chat = signal.chat.as_deref();
         if let Some(chat) = chat {
             let Some(state) = current.get(chat) else {

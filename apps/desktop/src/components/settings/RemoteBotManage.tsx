@@ -8,6 +8,8 @@ import { Select } from "../Select";
 import { message, StepDots } from "./RemoteParts";
 import { RemoteRights, RightRow } from "./RemoteRights";
 
+import { Switch } from "./SettingsRow";
+
 interface DialogProps {
   readonly api: RemoteApi;
   readonly onStatus: (status: RemoteStatus) => void;
@@ -102,6 +104,24 @@ export function RemoteBotManage({
               }
               onChange={setRights}
             >
+              <RightRow
+                name="Agents may ask it"
+                line={
+                  rights.read_only
+                    ? "Needs chat access."
+                    : !bot.callback
+                      ? "Set up Call back first."
+                      : "Five questions a day per chat it follows."
+                }
+              >
+                <Switch
+                  label="Agents may ask it"
+                  checked={!!rights.ask_assistant && !rights.read_only}
+                  disabled={busy || rights.read_only || (!bot.callback && !rights.ask_assistant)}
+                  testId="bot-right-ask-assistant"
+                  onChange={(on) => setRights({ ...rights, ask_assistant: on })}
+                />
+              </RightRow>
               <RightRow name="Daily brief" line="Summarize the chats this bot follows.">
                 <Select
                   aria-label="Daily brief"
