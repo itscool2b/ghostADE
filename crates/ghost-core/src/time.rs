@@ -60,8 +60,10 @@ fn system_offset(at: i64) -> Option<i64> {
 
 #[cfg(unix)]
 #[allow(unsafe_code)] // Read-only questions about the clock; the contract is stated at each call.
+// Both time_t and tm_gmtoff can be narrower than i64 on 32-bit systems.
+#[allow(clippy::useless_conversion)]
 fn system_offset(at: i64) -> Option<i64> {
-    let at = libc::time_t::try_from(at).ok()?;
+    let at = TryFrom::try_from(at).ok()?;
     // SAFETY: a tm is plain numbers and a pointer that may be null.
     let mut parts: libc::tm = unsafe { std::mem::zeroed() };
     parts.tm_year = 100;

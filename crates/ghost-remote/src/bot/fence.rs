@@ -530,6 +530,24 @@ fn adds_up(action: &Action) -> bool {
 }
 
 impl Backend for Fence {
+    fn bot_form_allowed<'a>(&'a self, chat: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(stands) = self.enter(chat).await else {
+                return false;
+            };
+            if stands.within.is_some()
+                || !stands.rights.forms
+                || stands.rights.full_access
+                || stands.rights.read_only
+                || stands.may_answer(chat).is_err()
+            {
+                return false;
+            }
+            // Inspect just the access level here. A chat-only link still cannot query options.
+            matches!(self.inner.act(Action::Options{chat_id:chat.to_owned()}).await,Ok(Outcome::Options(options)) if matches!(options.access_mode.as_deref(),Some("ask" | "auto_edit")))
+        })
+    }
+
     fn act(&self, action: Action) -> BoxFuture<'_, Result<Outcome, BackendError>> {
         Box::pin(async move {
             let stands = match about(&action) {

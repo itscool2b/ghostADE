@@ -135,7 +135,15 @@ test("the download page offers each system's installers, and says how they are s
   assert.match(downloads, /Linux/);
   if (release) {
     // Published: every installer is linked beside its checksum, and nothing says otherwise.
-    assert.equal(release.downloads.length, 6);
+    const servers = release.downloads.filter((item) => item.kind.endsWith("_server"));
+    assert.equal(release.downloads.length - servers.length, 6);
+    if (servers.length) {
+      assert.deepEqual(servers.map((item) => item.kind).sort(), [
+        "linux_arm64_server",
+        "linux_x64_server",
+      ]);
+      assert.ok(downloads.includes('href="/install.sh"'));
+    }
     for (const download of release.downloads) {
       assert.ok(downloads.includes(`href="${counted(download.url)}"`), download.file);
       assert.ok(downloads.includes(download.sha256), download.file);

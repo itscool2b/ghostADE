@@ -83,9 +83,10 @@ mod worktree_chat;
 mod worktree_run;
 mod worktree_setup;
 
+pub use crate::chatstore::checks::PagePicture;
 pub use crate::chatstore::weight::Weight as ChatWeight;
 pub use bots::{BotAct, BotAnswer, BotAsked, BotBooks, BotCard, BotKnown, BotNumber, BotsKept};
-pub use checks::Asker as CheckAsker;
+pub use checks::{Asker as CheckAsker, PageCamera};
 pub use closing::{Closing, Finishing, Leaving, Of, Stops, Unfinished, WorkKind};
 pub use computers::{MAX_COMPUTERS, SavedComputer, computer_name, one_line};
 pub use config_library::LibraryRoots;

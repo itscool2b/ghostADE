@@ -107,6 +107,7 @@ routes = [
   # Where bots sign in, and the two addresses that say how.
   { pattern = "onghost.dev/mcp*", zone_name = "onghost.dev" },
   { pattern = "onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "onghost.dev/.well-known/poppy.json", zone_name = "onghost.dev" },
   { pattern = "onghost.dev/.well-known/mcp-registry-auth", zone_name = "onghost.dev" },
   { pattern = "onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
   { pattern = "o7.codes/api/remote/*", zone_name = "o7.codes" },
@@ -184,6 +185,7 @@ routes = [
   { pattern = "preview.onghost.dev/api/remote/*", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/mcp*", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/.well-known/oauth-protected-resource*", zone_name = "onghost.dev" },
+  { pattern = "preview.onghost.dev/.well-known/poppy.json", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/.well-known/mcp-registry-auth", zone_name = "onghost.dev" },
   { pattern = "preview.onghost.dev/.well-known/oauth-authorization-server*", zone_name = "onghost.dev" },
 ]

@@ -70,12 +70,14 @@ export const Transcript = steady(function Transcript({
   actions,
   onLoadEarlier,
   dockedRequests,
+  checks,
   findRequest = 0,
 }: {
   readonly state: ChatState;
   /** The session has a process (tools still running may finish). */
   readonly live: boolean;
   readonly actions: TurnActions;
+  readonly checks?: ReadonlyMap<string, ReactNode>;
   readonly onLoadEarlier: () => void;
   readonly dockedRequests?: ReadonlySet<string>;
   /** Each new value opens find in chat, or focuses its field again (Ctrl+F). */
@@ -251,6 +253,7 @@ export const Transcript = steady(function Transcript({
     const glides = moving.filter(([key]) => isOfTurn(key, segment));
     const turn = rowsOf({
       segment,
+      check: segment.turnId ? checks?.get(segment.turnId) : undefined,
       agentId: turnAgent?.agent_id ?? chatAgentId,
       agentName:
         turnAgent === undefined || turnAgent.agent_id === chatAgentId

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +19,7 @@ import { described, manifests, manifestsOf, released, sums } from "./package-man
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n");
 const GENERATOR = ".github/scripts/package-manifests.mjs";
+const SERVER_CATALOGUE = "apps/web/public/server-release.txt";
 const CATALOGUE = "apps/web/app/release-catalog.json";
 const TAURI = "apps/desktop/src-tauri/tauri.conf.json";
 const FILES = [
@@ -599,7 +600,16 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
   }
   if (generator !== null) write(`work/${GENERATOR}`, generator);
   write("runner/stage/downloads.json", list(madeUp()));
-  write("runner/stage/SHA256SUMS", sumsText);
+  write("work/apps/web/public/install.sh", "#!/bin/sh\n");
+  write(
+    "runner/stage/SHA256SUMS",
+    sumsText +
+      [
+        `${HASH.other}  ghost-serve_1.2.3_linux_x64.tar.gz`,
+        `${HASH.other}  ghost-serve_1.2.3_linux_arm64.tar.gz`,
+        "",
+      ].join("\n"),
+  );
   spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env });
   git("init", "-q", "-b", "main");
   git("add", "-A");
@@ -616,7 +626,7 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
     /** Runs the step as GitHub does: `shell: bash`. */
     run(more = {}) {
       const script = join(folder, "step.sh").replaceAll("\\", "/");
-      return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
+      return spawnSync(bash, ["--noprofile", "--norc", "-eo", "pipefail", script], {
         cwd: join(folder, "work"),
         env: { ...env, ...more },
         encoding: "utf8",
@@ -632,8 +642,22 @@ function published(t, { generator = read(GENERATOR), sumsText = madeUpSums() } =
   };
 }
 
-const bash = spawnSync("bash", ["-c", "command -v timeout"]).status === 0;
-const inBash = { skip: bash || process.env.CI ? false : "there is no bash here" };
+// A PowerShell session can resolve bash.exe to the WSL launcher. That shell cannot
+// open the Windows path to step.sh or use Git for Windows' test repository.
+function workflowShell() {
+  if (process.platform === "win32") {
+    const git = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+    if (git.status === 0) {
+      const shell = join(git.stdout.trim(), "..", "..", "..", "bin", "bash.exe");
+      if (existsSync(shell)) return shell;
+    }
+  }
+  return "bash";
+}
+
+const bash = workflowShell();
+const available = spawnSync(bash, ["-c", "command -v timeout"]).status === 0;
+const inBash = { skip: available || process.env.CI ? false : "there is no bash here" };
 
 test("Publish puts them into the commit that points the page at the release", inBash, (t) => {
   const repository = published(t);
@@ -642,7 +666,14 @@ test("Publish puts them into the commit that points the page at the release", in
   assert.doesNotMatch(first.stdout, /::warning::/u);
   const { log, files, file } = repository.main();
   assert.deepEqual(log, ["Download page: version 1.2.3", "Before"]);
-  assert.deepEqual(files, [...FILES, CATALOGUE].sort());
+  assert.deepEqual(files, [...FILES, CATALOGUE, SERVER_CATALOGUE].sort());
+  assert.equal(
+    file(SERVER_CATALOGUE),
+    [
+      `${HASH.other}  ghost-serve_1.2.3_linux_x64.tar.gz`,
+      `${HASH.other}  ghost-serve_1.2.3_linux_arm64.tar.gz`,
+    ].join("\n"),
+  );
   assert.equal(JSON.parse(file(CATALOGUE)).release.version, "1.2.3");
   assert.equal(
     file("packaging/winget/Ghost.GhostADE.yaml").includes("PackageVersion: 1.2.3"),
@@ -661,8 +692,10 @@ test("Publish puts them into the commit that points the page at the release", in
 test("a release that is out never fails for the package managers' files", inBash, (t) => {
   const hangs = mkdtempSync(join(tmpdir(), "ghost-timeout-"));
   t.after(() => rmSync(hangs, { recursive: true, force: true }));
-  // `timeout` itself, as it ends a generator that hangs.
-  writeFileSync(join(hangs, "timeout"), "#!/bin/sh\nexit 124\n", { mode: 0o755 });
+  // Simulate the timeout exit code inside bash. Git Bash can prepend its own
+  // timeout to PATH on startup, before a simulated executable on Windows.
+  const timeout = join(hangs, "timeout.bash").replaceAll("\\", "/");
+  writeFileSync(timeout, "timeout() { return 124; }\n");
   const cases = {
     "a generator that is broken": [{ generator: "this is not JavaScript" }],
     "a generator that is not there": [{ generator: null }],
@@ -676,7 +709,7 @@ throw new Error("the disk is full");`,
     "hashes that are not the release's": [
       { sumsText: madeUpSums().replace(HASH.mac, () => HASH.other) },
     ],
-    "a generator that hangs": [{}, { PATH: `${hangs}${delimiter}${process.env.PATH}` }],
+    "a generator that hangs": [{}, { BASH_ENV: timeout }],
   };
   for (const [name, [given, env]] of Object.entries(cases)) {
     const repository = published(t, given);
@@ -685,7 +718,11 @@ throw new Error("the disk is full");`,
     assert.match(ran.stdout, /^::warning::.+still offer the version before 1\.2\.3\./mu, name);
     const { log, files, file } = repository.main();
     assert.deepEqual(log, ["Download page: version 1.2.3", "Before"], name);
-    assert.deepEqual(files, [CATALOGUE], `${name}: the page is updated and nothing else`);
+    assert.deepEqual(
+      files,
+      [CATALOGUE, SERVER_CATALOGUE],
+      `${name}: the page is updated and nothing else`,
+    );
     assert.match(file("Casks/ghost-ade.rb"), /version "1\.2\.2"/u, name);
   }
 });

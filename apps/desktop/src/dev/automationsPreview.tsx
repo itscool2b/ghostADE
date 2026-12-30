@@ -224,6 +224,8 @@ function fixtures() {
     chatCreate: fail,
     start: fail,
   });
+  // The app opens the palette only when search is available. The fixture never reads real chats.
+  Object.assign(transport, { search: { search: async () => ({ chats: [], projects: [] }) } });
   return {
     app: new AppStore(transport),
     workspace,
@@ -303,7 +305,11 @@ function Preview({ world }: { readonly world: World }) {
           data-testid="automations-button"
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={(event) => {
+            // Match the sidebar button, which takes focus even on WebKit.
+            event.currentTarget.focus();
+            setOpen(true);
+          }}
         >
           Automations
         </button>

@@ -1,6 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  type ChatCheckStatus,
   type CheckInput,
   type CheckRun,
   type CheckState,
@@ -9,11 +11,14 @@ import {
   type UntilGreen,
 } from "../../bindings";
 import { errorMessage } from "../../lib/errors";
+import { formatDuration } from "../../lib/format";
 import { inTauri, settle } from "../../lib/ipc";
+import type { TerminalPanels } from "../../lib/terminalPanel";
 import { Modal } from "../chat/Modal";
 import { RowMenu } from "../RowMenu";
 import { Select } from "../Select";
-import { Card, Notice, Row, Section, Switch } from "../settings/SettingsRow";
+import { Card, Fold, Notice, Row, Section, Switch } from "../settings/SettingsRow";
+import { CheckCamera, CheckPhoto } from "./CheckCamera";
 import "./project-checks.css";
 
 const states: Record<CheckState, string> = {
@@ -29,7 +34,7 @@ const button = "g-button g-button-outline g-button-28";
 const primary = "g-button g-button-primary";
 const openForReview = (run: CheckRun) => run.reason === "command";
 
-function useChecks<T>(read: () => Promise<T>) {
+function useChecks<T>(read: () => Promise<T>, enabled = true) {
   const [data, set] = useState<T | null>(null);
   const [error, fail] = useState("");
   const [busy, working] = useState(false);
@@ -44,7 +49,7 @@ function useChecks<T>(read: () => Promise<T>) {
     }
   }, [read]);
   useEffect(() => {
-    if (!inTauri()) return;
+    if (!enabled || !inTauri()) return;
     let active = true;
     const stop = listen("ghost-checks-changed", () => {
       if (active) void refresh();
@@ -55,7 +60,7 @@ function useChecks<T>(read: () => Promise<T>) {
       version.current++;
       void stop.then((off) => off?.());
     };
-  }, [refresh]);
+  }, [refresh, enabled]);
   async function act(change: () => Promise<unknown>) {
     if (busy) return false;
     working(true);
@@ -74,12 +79,91 @@ function useChecks<T>(read: () => Promise<T>) {
   return { data, busy, act, error, refresh };
 }
 
+/** Sidebar state deliberately excludes commands and their captured output. */
+export function useCheckStanding(active: boolean): ReadonlyMap<string, ChatCheckStatus> {
+  const read = useCallback(() => settle(commands.checksStanding()), []);
+  const { data } = useChecks(read, active);
+  return useMemo(() => new Map((data ?? []).map((row) => [row.chat_id, row])), [data]);
+}
+
+function CheckTime({ start }: { readonly start: number }) {
+  const [now, set] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => set(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now === null ? null : <> · {formatDuration(now - start)}</>;
+}
+
+/** The newest run attributed to each turn. Manual runs without a turn stay in Checks. */
+export function turnCheckRows(
+  chat: string,
+  runs: readonly CheckRun[],
+  inspect: (id: string) => void,
+): ReadonlyMap<string, ReactNode> {
+  const rows = new Map<string, ReactNode>();
+  for (const run of runs) {
+    if (run.chat_id !== chat || !run.turn_id) continue;
+    const count = run.results.filter((result) => result.state === "passed").length;
+    const detail = [
+      openForReview(run) ? "Review check changes" : `Checks ${states[run.state].toLowerCase()}`,
+      run.results.find((result) => result.state === "running")?.name,
+      run.results.length
+        ? `${count} of ${run.results.length}${run.state === "passed" ? "" : " passed"}`
+        : null,
+      run.ended_at !== null ? formatDuration(run.ended_at - run.started_at) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    rows.set(
+      run.turn_id,
+      <div className="chat-segment chat-worked">
+        <button
+          type="button"
+          className="chat-worked-toggle"
+          data-testid="turn-checks"
+          aria-haspopup="dialog"
+          onClick={() => inspect(run.id)}
+        >
+          <span>
+            {detail}
+            {run.state === "running" && run.ended_at === null ? (
+              <CheckTime start={run.started_at} />
+            ) : null}
+          </span>
+          <ChevronRight size={14} aria-hidden="true" className="chat-worked-chevron" />
+        </button>
+        {run.picture ? <CheckPhoto key={run.id} id={run.id} size={run.picture} /> : null}
+      </div>,
+    );
+  }
+  return rows;
+}
+
+/** One read and one subscription per open conversation, independent of transcript length. */
+export function useTurnChecks(chat: string, active: boolean, inspect: (id: string) => void) {
+  const read = useCallback(() => settle(commands.chatChecks(chat)), [chat]);
+  const { data } = useChecks(read, active);
+  return useMemo(
+    () => (data?.length ? turnCheckRows(chat, data, inspect) : undefined),
+    [chat, data, inspect],
+  );
+}
+
 function Result({
   run,
   chat,
   act,
   busy,
+  historical = false,
+  terminals,
+  onClose,
 }: {
+  readonly historical?: boolean;
+  readonly terminals?: TerminalPanels | null;
+  readonly onClose?: () => void;
   readonly run: CheckRun;
   readonly chat?: string;
   readonly busy: boolean;
@@ -91,6 +175,8 @@ function Result({
   const question = openForReview(run);
   useEffect(() => {
     if (!opened) return;
+    // A run can finish while its output is open. Read the final lines too.
+    void run.state;
     let live = true;
     void settle(commands.checksOutput(run.id)).then(
       (lines) => {
@@ -103,7 +189,7 @@ function Result({
     return () => {
       live = false;
     };
-  }, [opened, run.id]);
+  }, [opened, run.id, run.state]);
   const again = () =>
     void act(() =>
       settle(
@@ -118,7 +204,7 @@ function Result({
       title={question ? "Review changes" : states[run.state]}
       note={run.note}
       action={
-        running(run) ? (
+        historical ? null : running(run) ? (
           <button
             className={button}
             type="button"
@@ -164,13 +250,36 @@ function Result({
           />
         ) : null}
         {run.results.map((result) => (
-          <Row key={result.check_id} title={result.name} detail={result.command}>
-            <span>
-              {states[result.state]}
-              {result.exit_code !== null ? ` · ${result.exit_code}` : ""}
-            </span>
+          <Row
+            key={result.check_id}
+            title={result.name}
+            detail={result.command}
+            badge={
+              <span>
+                {states[result.state]}
+                {result.exit_code !== null ? ` · ${result.exit_code}` : ""}
+              </span>
+            }
+          >
+            {chat && result.terminal_id && terminals?.commandTab(chat, result.terminal_id) ? (
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  if (result.terminal_id && terminals.showCommand(chat, result.terminal_id))
+                    onClose?.();
+                }}
+              >
+                Show in terminal
+              </button>
+            ) : null}
           </Row>
         ))}
+        {run.picture ? (
+          <Row title="Page after checks">
+            <CheckPhoto key={run.id} id={run.id} size={run.picture} />
+          </Row>
+        ) : null}
         {question ? null : (
           <Row title="Output" detail={run.sent ? "Sent back to the agent." : undefined}>
             <button
@@ -186,7 +295,7 @@ function Result({
         {opened ? (
           <div className="check-log">{error || output.join("\n") || "No output yet."}</div>
         ) : null}
-        {fix ? (
+        {fix && !historical ? (
           <Row title="Send the failure to this chat" detail="The agent gets the end of the output.">
             <button
               className={button}
@@ -200,6 +309,46 @@ function Result({
         ) : null}
       </Card>
     </Section>
+  );
+}
+
+/** Settings search and a project's own page open the same controls. */
+export function ChecksSetting({ projects }: { readonly projects?: readonly ProjectSummary[] }) {
+  const [id, select] = useState("");
+  const choices = projects?.filter((project) => !project.loose && project.folders.length) ?? [];
+  const picked = choices.find((project) => project.id === id);
+  return (
+    <>
+      <Row
+        title="Project checks"
+        detail={
+          choices.length
+            ? "Choose the tests and build commands to run after changes."
+            : "Add a project to choose tests and build commands."
+        }
+      >
+        <Select
+          className="g-select settings-control settings-select"
+          aria-label="Project checks"
+          data-testid="settings-project-checks"
+          disabled={!inTauri() || !choices.length}
+          value={picked?.id ?? ""}
+          face={picked?.name ?? "Choose a project"}
+          onChange={(event) => select(event.currentTarget.value)}
+        >
+          {choices.map((project) => (
+            <option key={project.id} value={project.id}>
+              {project.name}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      {picked ? (
+        <Modal title={picked.name} size="md" onClose={() => select("")}>
+          <ProjectChecks key={picked.id} project={picked} />
+        </Modal>
+      ) : null}
+    </>
   );
 }
 
@@ -229,6 +378,9 @@ export function ProjectChecks({ project }: { readonly project: ProjectSummary })
       ...values,
     });
   }
+  const suggestion = draft
+    ? page.suggestions.find((s) => s.folder_id === draft.folder_id && s.command === draft.command)
+    : null;
   const canAdd = page.checks.length < page.max_checks;
   function move(at: number, by: number) {
     const ids = page?.checks.map((check) => check.id) ?? [];
@@ -404,6 +556,11 @@ export function ProjectChecks({ project }: { readonly project: ProjectSummary })
                 onChange={(e) => change({ command: e.currentTarget.value })}
               />
             </label>
+            {suggestion?.runs ? (
+              <Fold summary={`What ${suggestion.from} runs`}>
+                <code className="check-lines">{suggestion.runs}</code>
+              </Fold>
+            ) : null}
             {project.folders.length > 1 ? (
               <label className="settings-field" htmlFor={`${id}path`}>
                 Folder
@@ -491,7 +648,11 @@ export function ProjectChecks({ project }: { readonly project: ProjectSummary })
 export function ChatChecks({
   chat,
   onClose,
+  runId,
+  terminals,
 }: {
+  readonly terminals?: TerminalPanels | null;
+  readonly runId?: string;
   readonly chat: string;
   readonly onClose: () => void;
 }) {
@@ -499,7 +660,9 @@ export function ChatChecks({
   const { data: runs, error, act, busy } = useChecks(read);
   const [watch, setWatch] = useState<UntilGreen | null>(null);
   const [ready, setReady] = useState(false);
+  const [selected, inspect] = useState(runId);
   const latest = runs?.at(-1);
+  const current = !selected || latest?.id === selected;
   useEffect(() => {
     let live = true;
     void settle(commands.chatsUntilGreen()).then(
@@ -516,17 +679,64 @@ export function ChatChecks({
     };
   }, [chat]);
   useEffect(() => {
-    if (latest?.needs) void settle(commands.checksSeen(chat)).catch(() => {});
-  }, [chat, latest?.needs]);
+    if (current && latest?.needs) void settle(commands.checksSeen(chat)).catch(() => {});
+  }, [chat, current, latest?.needs]);
+  // Opening a particular turn must not start a different command, clear the latest
+  // alert or offer to send an older failure back to a chat that has since moved on.
+  if (!current) {
+    const past = runs?.find((row) => row.id === selected);
+    return (
+      <Modal title="Checks for this turn" size="md" onClose={onClose}>
+        {past ? (
+          <Result
+            historical
+            key={past.id}
+            run={past}
+            chat={chat}
+            terminals={terminals}
+            onClose={onClose}
+            act={act}
+            busy={busy}
+          />
+        ) : (
+          <p>{error || (runs ? "This run is no longer available." : "Loading checks…")}</p>
+        )}
+        <div className="g-dialog-actions">
+          <button className="g-button" type="button" onClick={onClose}>
+            Close
+          </button>
+          {latest ? (
+            <button className={button} type="button" onClick={() => inspect(undefined)}>
+              Latest checks
+            </button>
+          ) : null}
+        </div>
+      </Modal>
+    );
+  }
+  const run = async (change: () => Promise<unknown>) => {
+    const ok = await act(change);
+    if (ok) inspect(undefined);
+    return ok;
+  };
   const watching = watch?.state === "watching" || watch?.state === "working";
   return (
     <Modal title="Checks" size="md" onClose={onClose}>
       {error ? <Notice tone="warning">{error}</Notice> : null}
       {latest ? (
-        <Result key={latest.id} run={latest} chat={chat} act={act} busy={busy} />
+        <Result
+          key={latest.id}
+          run={latest}
+          chat={chat}
+          terminals={terminals}
+          onClose={onClose}
+          act={run}
+          busy={busy}
+        />
       ) : (
         <p>Run the commands saved in this project’s settings against this chat’s files.</p>
       )}
+      <CheckCamera chat={chat} />
       <Section title="Pull request">
         <Card>
           <Row
@@ -565,7 +775,7 @@ export function ChatChecks({
             className={primary}
             type="button"
             disabled={busy || !runs}
-            onClick={() => void act(() => settle(commands.runChatChecks(chat, null)))}
+            onClick={() => void run(() => settle(commands.runChatChecks(chat, null)))}
           >
             Run checks
           </button>

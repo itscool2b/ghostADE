@@ -438,7 +438,7 @@ async function checkBar(page, colour) {
     assert.ok(await product.evaluate((el) => el.matches(":focus")));
   }
   await product.press("Enter");
-  assert.equal(await main.locator(".nav-group[open] a").count(), 16);
+  assert.equal(await main.locator(".nav-group[open] a").count(), 18);
   assert.equal(await ground(page), `${colour} 1`, "the open menu matches the page");
   await page.keyboard.press("Escape");
   assert.equal(await main.locator("details[open]").count(), 0);
@@ -1055,7 +1055,7 @@ async function phone({ open, base, name }) {
   );
   const product = menu.locator("summary").first();
   await product.click();
-  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 16);
+  assert.equal(await menu.locator(".nav-group[open] .nav-products a").count(), 18);
   await product.click();
   await page.waitForFunction(() =>
     document

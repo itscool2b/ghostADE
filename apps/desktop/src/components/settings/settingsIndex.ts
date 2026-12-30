@@ -182,6 +182,12 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   },
   {
     page: "chats",
+    title: "Project checks",
+    words:
+      "run tests build automatic commands send failures back project settings page pictures screenshots",
+  },
+  {
+    page: "chats",
     title: "Keep steps open",
     words: "worked for fold folding thinking tools interim messages",
   },

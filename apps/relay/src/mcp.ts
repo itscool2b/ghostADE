@@ -1,6 +1,20 @@
 /** Stateless requests use MCP 2026-07-28. Old clients still initialize and speak the
  * version they selected. The relay checks mirrored HTTP fields before calling the host. */
+
 import skillText from "../../web/public/skill.md";
+import { card, cardText } from "./chat-card";
+import {
+  APPS,
+  createTask,
+  formFor,
+  record,
+  resultOf,
+  type State,
+  snapshot,
+  submit,
+  TASKS,
+  taskRequest,
+} from "./mcp-state";
 
 export const MODERN = "2026-07-28";
 export const EARLIER = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -26,10 +40,6 @@ const activity = {
 const SKILLS = "io.modelcontextprotocol/skills";
 const skillUri = "skill://ghost/SKILL.md";
 const info = { name: "ghost", title: "Ghost ADE", version: "2.0.0" };
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function decoded(value: string | null) {
   if (!value?.startsWith("=?base64?")) return value;
@@ -72,12 +82,14 @@ export function inspect(headers: Headers, body: unknown) {
   const params = record(body.params) ? body.params : {};
   const meta = record(params._meta) ? params._meta : {};
   const requested = meta[VERSION];
+  const task = ["tasks/get", "tasks/cancel", "tasks/update"].includes(method);
   const named =
+    task ||
     method === "resources/read" ||
     method === "tools/call" ||
     method === "prompts/get" ||
     ["events/poll", "events/stream", "events/subscribe", "events/unsubscribe"].includes(method);
-  const name = method === "resources/read" ? params.uri : params.name;
+  const name = task ? params.taskId : method === "resources/read" ? params.uri : params.name;
   if (
     !version ||
     version !== requested ||
@@ -95,7 +107,7 @@ export function inspect(headers: Headers, body: unknown) {
     };
   }
   if (!record(meta[CLIENT])) return { error: failure(id, -32602, "Missing client capabilities") };
-  return { id, method, params };
+  return { id, method, params, caps: meta[CLIENT] };
 }
 
 function complete(id: unknown, result: Record<string, unknown>, cache = false) {
@@ -105,7 +117,7 @@ function complete(id: unknown, result: Record<string, unknown>, cache = false) {
     result: {
       ...result,
       resultType: "complete",
-      _meta: { [SERVER]: info },
+      _meta: { [SERVER]: info, ...(record(result._meta) ? result._meta : {}) },
       ...(cache ? { ttlMs: 0, cacheScope: "private" } : {}),
     },
   };
@@ -131,10 +143,22 @@ export async function respond(
   call: Modern,
   instructions: string,
   version: number,
-  tool: (events?: Record<string, unknown>) => Promise<unknown>,
+  state: State,
+  names: string[],
+  origin: string,
 ) {
   if (call.error) return call.error;
-  const { id, method, params } = call;
+  const { id, method, params, caps } = call;
+  const tool = state.run;
+  const ext = record(caps.extensions) ? caps.extensions : {};
+  const tasks = version >= 7 && record(ext[TASKS]);
+  const forms =
+    version >= 7 &&
+    record(caps.elicitation) &&
+    record(caps.elicitation.form) &&
+    names.includes("answer");
+  const apps = version >= 7 && record(ext[APPS]);
+  const cardTools = ["read", "wait", "task", "send", "stop", "look"];
   switch (method) {
     case "server/discover":
       return complete(
@@ -144,7 +168,10 @@ export async function respond(
           capabilities: {
             tools: {},
             resources: {},
-            extensions: { [SKILLS]: {}, ...(version >= 7 ? { [EVENTS]: {} } : {}) },
+            extensions: {
+              [SKILLS]: {},
+              ...(version >= 7 ? { [EVENTS]: {}, [TASKS]: {}, [APPS]: {} } : {}),
+            },
           },
           instructions,
         },
@@ -152,10 +179,95 @@ export async function respond(
       );
     case "tools/list":
     case "tools/call": {
+      const name = typeof params.name === "string" ? params.name : "";
+      const args = record(params.arguments) ? params.arguments : {};
+      const mayAsk = forms && ["read", "wait", "answer"].includes(name);
+      if (method === "tools/call" && ("requestState" in params || "inputResponses" in params)) {
+        if (!mayAsk || typeof args.chat !== "string")
+          return failure(id, -32602, "Unknown question");
+        const result = await submit(
+          state,
+          args.chat,
+          name,
+          params.requestState,
+          params.inputResponses,
+        );
+        if (!result)
+          return failure(id, -32602, "That question has expired or was already answered.");
+        const { ghostChat: _, ...answer } = result;
+        return complete(id, answer);
+      }
       const reply = await tool();
-      if (record(reply) && record(reply.result))
-        return complete(id, reply.result, method === "tools/list");
-      return reply;
+      const result = resultOf(reply);
+      if (!result) return reply;
+      if (method === "tools/list") {
+        if (apps && Array.isArray(result.tools))
+          result.tools = result.tools.map((entry: unknown) =>
+            record(entry) && typeof entry.name === "string" && cardTools.includes(entry.name)
+              ? {
+                  ...entry,
+                  _meta: {
+                    ...(record(entry._meta) ? entry._meta : {}),
+                    ui: { resourceUri: card.uri },
+                  },
+                }
+              : entry,
+          );
+        return complete(id, result, true);
+      }
+      const { ghostChat: chat, ...answer } = result;
+      // Only the computer names the chat. Never turn text in a model's answer into a handle.
+      const mayTask = tasks && ["task", "wait"].includes(name);
+      if (
+        answer.isError ||
+        typeof chat !== "string" ||
+        !(mayAsk || mayTask || (apps && cardTools.includes(name)))
+      )
+        return complete(id, answer);
+      const view = await snapshot(tool, chat);
+      if (!view) return complete(id, answer);
+      if (mayTask) {
+        const task = await createTask(state, view);
+        if (task) return { jsonrpc: "2.0", id, result: { ...task, _meta: { [SERVER]: info } } };
+      }
+      if (mayAsk) {
+        const form = await formFor(state, view, name);
+        if (form)
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: { ...form, resultType: "input_required", _meta: { [SERVER]: info } },
+          };
+      }
+      if (apps) {
+        const host = await state.storage.get<string>("id");
+        const url =
+          host && /^[A-Za-z0-9_-]{22}$/.test(host) && /^[-_a-zA-Z0-9]{1,128}$/.test(chat)
+            ? origin + "/remote#chat=" + host + "." + chat
+            : undefined;
+        const { form: _, ...presentation } = view;
+        answer._meta = {
+          ghost: {
+            ...presentation,
+            url,
+            stop: names.includes("stop"),
+            steer: names.includes("send"),
+          },
+        };
+      }
+      return complete(id, answer);
+    }
+    case "tasks/get":
+    case "tasks/update":
+    case "tasks/cancel": {
+      if (!tasks)
+        return failure(id, -32021, "Missing required client capability", {
+          requiredCapabilities: { extensions: { [TASKS]: {} } },
+        });
+      const result = await taskRequest(state, method, params, forms);
+      return result
+        ? complete(id, result)
+        : failure(id, -32602, "Unknown task or action unavailable");
     }
     case "events/list":
       return version >= 7
@@ -174,7 +286,7 @@ export async function respond(
       ) {
         return failure(id, -32602, "Invalid poll parameters");
       }
-      const reply = await tool({ cursor, maxEvents, maxAgeMs });
+      const reply = await tool("inbox", { events: { cursor, maxEvents, maxAgeMs } });
       if (record(reply) && record(reply.result) && Array.isArray(reply.result.content)) {
         const item: unknown = reply.result.content[0];
         if (record(item) && typeof item.text === "string") {
@@ -198,12 +310,19 @@ export async function respond(
     case "resources/list":
       return complete(
         id,
-        { resources: [{ uri: skillUri, name: "Ghost", mimeType: "text/markdown" }] },
+        {
+          resources: [
+            { uri: skillUri, name: "Ghost", mimeType: "text/markdown" },
+            ...(apps ? [card] : []),
+          ],
+        },
         true,
       );
     case "resources/templates/list":
       return complete(id, { resourceTemplates: [] }, true);
     case "resources/read":
+      if (apps && params.uri === card.uri)
+        return complete(id, { contents: [{ ...card, text: cardText }] }, true);
       if (params.uri !== skillUri) return failure(id, -32602, "Unknown resource");
       return complete(
         id,

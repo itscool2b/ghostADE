@@ -64,7 +64,7 @@ import { GamePanel } from "../game/GamePanel";
 import { Kept } from "../Kept";
 import { DevicePanel } from "../mobile/DevicePanel";
 import { PaneRoom } from "../PaneRoom";
-import { ChatChecks } from "../project/ProjectChecks";
+import { ChatChecks, useTurnChecks } from "../project/ProjectChecks";
 import { TerminalRehearsal } from "../tour/TerminalRehearsal";
 import { AccountPicker } from "./AccountPicker";
 import { AgentGone } from "./AgentGone";
@@ -257,7 +257,7 @@ export const ChatView = steady(function ChatView({
   );
   const view = useRef<HTMLDivElement>(null);
   const extensionChat = useExtensionChat(chatId);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState<boolean | string>(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [sideDrafts] = useState<SideDrafts>(() => ({ drafts: new Map() }));
   const [changesOpen, setChangesOpen] = useState(false);
@@ -577,6 +577,7 @@ export const ChatView = steady(function ChatView({
     chatInterfaces.getVersion,
   );
   const interfaceView = state.chat ? chatInterfaces.of(chatId, state.chat.agent_id) : "chat";
+  const checks = useTurnChecks(chatId, active && interfaceView === "chat", setChecking);
   // In the tour the switch shows what Terminal is without opening the agent's own interface.
   const [terminalShown, setTerminalShown] = useState(false);
   const rehearsing = rehearsesView && interfaceView === "chat";
@@ -926,7 +927,7 @@ export const ChatView = steady(function ChatView({
         ? [
             {
               id: "chat-checks",
-              title: "Checks",
+              title: "Run the checks",
               detail: "Run project checks or watch a pull request",
               run: () => setChecking(true),
             },
@@ -1981,6 +1982,7 @@ export const ChatView = steady(function ChatView({
                     <TaskLinkContext.Provider value={taskLinks}>
                       {team}
                       <Transcript
+                        checks={checks}
                         dockedRequests={dockedRequests}
                         state={state}
                         live={live}
@@ -2504,7 +2506,13 @@ export const ChatView = steady(function ChatView({
             />
           ) : null}
           {checking ? (
-            <ChatChecks key={chatId} chat={chatId} onClose={() => setChecking(false)} />
+            <ChatChecks
+              key={chatId}
+              chat={chatId}
+              terminals={terminals}
+              runId={typeof checking === "string" ? checking : undefined}
+              onClose={() => setChecking(false)}
+            />
           ) : null}
           {continuation && transport.conversation ? (
             <ConversationDialog

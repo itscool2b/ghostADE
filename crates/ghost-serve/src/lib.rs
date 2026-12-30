@@ -28,12 +28,22 @@ pub enum Command {
     Add(PathBuf),
     Pair,
     Unpair(String),
-    Link { name: String, read_only: bool },
+    Link {
+        name: String,
+        read_only: bool,
+        local: bool,
+    },
     LinkCard(String),
-    Approve { ask: String, read_only: bool },
+    Approve {
+        ask: String,
+        read_only: bool,
+    },
     Refuse(String),
     Unlink(String),
-    SignIn { email: String, code: String },
+    SignIn {
+        email: String,
+        code: String,
+    },
     SignOut,
 }
 
@@ -51,10 +61,13 @@ pub fn command(words: &[String], interactive: bool) -> Result<Command> {
             Err("Use a private terminal. Ghost won't write a link to a pipe or file.")
         }
         ["pair"] => Ok(Command::Pair),
-        ["bot", name] | ["bot", name, "--read-only"] => Ok(Command::Link {
-            name: (*name).into(),
-            read_only: args.len() == 3,
-        }),
+        ["bot" | "local-bot", name] | ["bot" | "local-bot", name, "--read-only"] => {
+            Ok(Command::Link {
+                local: args[0] == "local-bot",
+                name: (*name).into(),
+                read_only: args.len() == 3,
+            })
+        }
         ["link", kind] => Ok(Command::LinkCard((*kind).into())),
         ["approve", ask] | ["approve", ask, "--read-only"] => Ok(Command::Approve {
             ask: (*ask).into(),
@@ -99,7 +112,7 @@ fn origins() -> (String, String) {
     {
         return (
             format!("ws://127.0.0.1:{port}"),
-            format!("http://127.0.0.1:{port}"),
+            format!("https://127.0.0.1:{port}"),
         );
     }
     ("wss://onghost.dev".to_owned(), SITE.to_owned())
@@ -293,11 +306,15 @@ impl Host {
                     .map_err(|_| "Could not remove the paired device.")?;
                 Ok("Removed the device.".into())
             }
-            Command::Link { name, read_only } => {
+            Command::Link {
+                name,
+                read_only,
+                local,
+            } => {
                 if name.trim().is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
                     return Err("Choose a short name for the bot.");
                 }
-                Ok(self
+                let link = self
                     .service
                     .create_bot(
                         &name,
@@ -306,13 +323,23 @@ impl Host {
                             ..Rights::CHATS
                         },
                     )
-                    .map_err(|_| "Could not create the bot link.")?
-                    .url)
+                    .map_err(|_| "Could not create the bot link.")?;
+                if !local {
+                    return Ok(link.url);
+                }
+                match ghost_host::bot_link_file::keep(&self.data, &link.id, &link.url) {
+                    Ok(path) => Ok(path.to_string_lossy().into_owned()),
+                    Err(_) => {
+                        let _ = self.service.remove_bot(&link.id);
+                        Err("The bot's private link file could not be saved.")
+                    }
+                }
             }
             Command::Unlink(id) => {
                 self.service
                     .remove_bot(&id)
                     .map_err(|_| "Could not remove the bot link.")?;
+                ghost_host::bot_link_file::forget(&self.data, &id);
                 Ok("Removed the bot link.".into())
             }
             Command::SignIn { email, code } => self.sign_in(&email, &code).await,

@@ -12,6 +12,7 @@
 
 mod address;
 pub mod agent;
+mod checks;
 pub mod commands;
 pub(crate) mod door;
 pub mod game;
@@ -380,6 +381,7 @@ struct Tab {
     annotating: bool,
     /// When it was last shown or used, for choosing which page sleeps.
     used: u64,
+    check_page: Option<checks::Approval>,
     /// Finished loads, so a wait can tell a new page from the old one.
     loads: u64,
     /// The tab whose page opened this one (a link to a new tab, a sign-in popup), until the person
@@ -416,6 +418,7 @@ impl Tab {
             live: false,
             annotating: false,
             used: 0,
+            check_page: None,
             loads: 0,
             opener: None,
             landed: false,
@@ -810,8 +813,11 @@ impl Browser {
             inner.tabs.insert(id.clone(), tab);
             let chat = inner.chats.entry(chat_id.to_owned()).or_default();
             chat.tabs.push(id.clone());
-            if activate || chat.active.is_none() {
-                chat.active = Some(id);
+            if (activate || chat.active.is_none())
+                && let Some(before) = chat.active.replace(id)
+                && let Some(old) = inner.tabs.get_mut(&before)
+            {
+                old.check_page = None;
             }
             inner.sessions_dirty = true;
             view
@@ -871,6 +877,7 @@ impl Browser {
                 && let Some(tab) = inner.tabs.get_mut(&before)
             {
                 tab.opener = None;
+                tab.check_page = None;
             }
             inner.sessions_dirty = true;
         }
@@ -1064,6 +1071,7 @@ impl Browser {
                 .tabs
                 .get_mut(tab_id)
                 .ok_or_else(|| BrowserError::NoTab(tab_id.to_owned()))?;
+            tab.forget_other_origins(Some(&url));
             tab.url = Some(url.clone());
             tab.loading = true;
             tab.error = None;
@@ -1318,6 +1326,7 @@ impl Browser {
             let mut inner = lock(&self.inner);
             for tab in inner.tabs.values_mut() {
                 tab.live = false;
+                tab.check_page = None;
                 tab.loading = false;
                 tab.annotating = false;
             }
@@ -1371,6 +1380,7 @@ impl Browser {
             tab.crashed = false;
             tab.error = None;
             tab.landed = true;
+            tab.forget_other_origins(Some(url));
             tab.download_only = false;
             if address::policy(url) == address::Policy::Open && url != "about:blank" {
                 tab.url = Some(url.to_owned());
@@ -1405,6 +1415,7 @@ impl Browser {
             let url = url.filter(|url| {
                 address::policy(url) == address::Policy::Open && *url != "about:blank"
             });
+            tab.forget_other_origins(url);
             if let Some(url) = url {
                 tab.url = Some(url.to_owned());
             }
@@ -1454,6 +1465,11 @@ impl Browser {
             };
             let before = tab.view();
             update(tab);
+            if !tab.live || tab.crashed {
+                tab.check_page = None;
+            } else if tab.check_page.is_some() && tab.url != before.url {
+                tab.forget_other_origins(tab.url.clone().as_deref());
+            }
             if tab.view() == before {
                 return;
             }
@@ -1726,6 +1742,12 @@ pub fn sync(app: &AppHandle) {
     match chats {
         Some(chats) => {
             browser.set_profile(Some(&chats.profile_dir));
+            chats.manager.set_page_camera(Arc::new(checks::Camera {
+                browser: Arc::downgrade(&browser),
+                profile: Profile {
+                    dir: chats.profile_dir.join("browser"),
+                },
+            }));
             chats
                 .manager
                 .set_browser_bridge(Some(Arc::new(AgentBridge(Arc::downgrade(&browser)))));

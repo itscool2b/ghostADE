@@ -274,6 +274,70 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  server:
+    name: server (${{ matrix.arch }})
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.publish == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            rust-targets: x86_64-unknown-linux-musl
+            arch: x64
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            rust-targets: aarch64-unknown-linux-musl
+            arch: arm64
+    env:
+      BUILD_VERSION: ${{ needs.plan.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      GHOST_UPDATER_PUBLIC_KEY: ${{ vars.GHOST_UPDATER_PUBLIC_KEY }}
+    steps:
+      - *checkout
+      - *rust
+      - *rust-cache
+      - name: Build the native static server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          export "CC_${TARGET//-/_}=musl-gcc"
+          upper=${TARGET^^}
+          export "CARGO_TARGET_${upper//-/_}_LINKER=musl-gcc"
+          cargo build --locked --release --target "$TARGET" -p ghost-serve
+          bash .github/scripts/package-server.sh "$BUILD_VERSION" "$ARCH" "target/$TARGET/release/ghost-serve" target/server
+      - *pnpm
+      - *node
+      - name: Install the pinned signer
+        run: pnpm install --filter @ghost/desktop --frozen-lockfile --ignore-scripts
+      - name: Test the installer against the native archive
+        run: node --test .github/scripts/server-install.test.mjs
+        env:
+          GHOST_TEST_ARCHIVE: target/server/ghost-serve_${{ needs.plan.outputs.version }}_linux_${{ matrix.arch }}.tar.gz
+      - name: Sign the archive and bind its version
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          file="$GITHUB_WORKSPACE/target/server/ghost-serve_${BUILD_VERSION}_linux_${ARCH}.tar.gz"
+          pnpm --filter @ghost/desktop exec tauri signer sign --app-version "$BUILD_VERSION" "$file"
+          test -s "$file.sig"
+      - name: Upload the signed archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-server-${{ matrix.arch }}-${{ github.sha }}
+          path: target/server/ghost-serve_*.tar.gz*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+      - *cancel-cache
+
   macos:
     name: bundle (universal-apple-darwin)
     needs: plan
@@ -339,7 +403,7 @@ jobs:
 
   publish:
     name: verify and publish
-    needs: [plan, bundle, macos]
+    needs: [plan, bundle, server, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -432,7 +496,10 @@ jobs:
           git fetch --depth 1 "$remote" main
           git checkout -B release-catalog FETCH_HEAD
           cp "$RUNNER_TEMP/stage/downloads.json" apps/web/app/release-catalog.json
-          git add apps/web/app/release-catalog.json
+          # The installer compares these two digests from the verified stage to the ones served on GitHub.
+          grep -E '^[a-f0-9]{64}  ghost-serve_[0-9]+\.[0-9]+\.[0-9]+_linux_(x64|arm64)\.tar\.gz$' "$RUNNER_TEMP/stage/SHA256SUMS" >apps/web/public/server-release.txt
+          test "$(wc -l <apps/web/public/server-release.txt)" -eq 2
+          git add apps/web/app/release-catalog.json apps/web/public/server-release.txt
           # What Homebrew, Scoop and winget read is made from the same list and goes into the same
           # commit. The release is out by now, so files that cannot be made are a warning and never
           # a failure: the ones of the version before stay, and that version is still online.

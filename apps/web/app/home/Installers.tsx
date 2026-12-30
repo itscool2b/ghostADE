@@ -37,6 +37,8 @@ const PLATFORMS = [
 const SHORT: Partial<Record<string, string>> = {
   macos_universal_dmg: "Universal",
   linux_x64_rpm: "Fedora and RPM",
+  linux_x64_server: "Server x64",
+  linux_arm64_server: "Server ARM64",
 };
 
 interface Installer {
@@ -57,7 +59,7 @@ const day = (published: string) =>
 
 /** What kind of file it is, and how large. An AppImage has said what it is in its name. */
 const facts = ({ file, bytes }: Installer) => {
-  const kind = file.split(".").pop() ?? "";
+  const kind = file.endsWith(".tar.gz") ? "tar.gz" : (file.split(".").pop() ?? "");
   return `${kind === "AppImage" ? "x64" : kind.toUpperCase()}, ${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 };
 
@@ -211,6 +213,56 @@ function Steps({
   );
 }
 
+function Downloads({
+  files,
+  format,
+  take,
+}: {
+  files: readonly (Installer & { readonly requirements: string; readonly sha256: string })[];
+  format: string;
+  take: () => void;
+}) {
+  return (
+    <>
+      <ul className="installer-files">
+        {files.map((download) => (
+          <li className="installer" key={download.kind}>
+            <a
+              href={counted(download.url)}
+              rel="nofollow"
+              aria-label={`Download ${download.label}`}
+              aria-describedby={`size-${download.kind}`}
+              onClick={take}
+            >
+              <strong>
+                {SHORT[download.kind] ??
+                  (download.label.split(" · ").slice(1).join(" · ") || format)}
+              </strong>
+              <span className="installer-facts" id={`size-${download.kind}`}>
+                {facts(download)}
+              </span>
+              <Arrow direction="down" />
+            </a>
+          </li>
+        ))}
+      </ul>
+      <Disclosure className="installer-more" summary="Requirements and SHA-256">
+        <p>{files[0]?.requirements}.</p>
+        <dl>
+          {files.map(({ kind, file, sha256 }) => (
+            <div key={kind}>
+              <dt className="mono">{file}</dt>
+              <dd>
+                <code className="mono">{sha256}</code>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Disclosure>
+    </>
+  );
+}
+
 /** The same counted files, requirements and release details on both routes. Gate the ghost
  * and the installer animation together. Firefox keeps a closed disclosure's animation at time zero. */
 export function useInstallers({ inline = false, visible = true } = {}) {
@@ -248,12 +300,16 @@ export function useInstallers({ inline = false, visible = true } = {}) {
       ) : null}
     </>
   );
+  const servers = release?.downloads.filter(({ kind }) => kind.endsWith("_server")) ?? [];
   const choices = (
     <>
       <div className="installers" id="installers" onPointerLeave={() => setOn(null)}>
         {PLATFORMS.map((os, index) => {
           const files =
-            release?.downloads.filter((file) => file.kind.startsWith(os.name.toLowerCase())) ?? [];
+            release?.downloads.filter(
+              (file) =>
+                file.kind.startsWith(os.name.toLowerCase()) && !file.kind.endsWith("_server"),
+            ) ?? [];
           return (
             // biome-ignore lint/a11y/noStaticElementInteractions: The ghost goes along with the hand; nothing depends on it.
             <section
@@ -277,28 +333,7 @@ export function useInstallers({ inline = false, visible = true } = {}) {
                 <p className="installer-sub">{os.architectures}</p>
               </div>
               {files.length ? (
-                <ul className="installer-files">
-                  {files.map((download) => (
-                    <li className="installer" key={download.kind}>
-                      <a
-                        href={counted(download.url)}
-                        rel="nofollow"
-                        aria-label={`Download ${download.label}`}
-                        aria-describedby={`size-${download.kind}`}
-                        onClick={take}
-                      >
-                        <strong>
-                          {SHORT[download.kind] ??
-                            (download.label.split(" · ").slice(1).join(" · ") || os.format)}
-                        </strong>
-                        <span className="installer-facts" id={`size-${download.kind}`}>
-                          {facts(download)}
-                        </span>
-                        <Arrow direction="down" />
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                <Downloads files={files} format={os.format} take={take} />
               ) : (
                 <div className="installer">
                   <p className="installer-facts">
@@ -310,26 +345,26 @@ export function useInstallers({ inline = false, visible = true } = {}) {
                   <p>Not published. SHA-256 available with release.</p>
                 </div>
               )}
-              {files.length ? (
-                <Disclosure className="installer-more" summary="Requirements and SHA-256">
-                  <p>{files[0]?.requirements}.</p>
-                  <dl>
-                    {files.map(({ kind, file, sha256 }) => (
-                      <div key={kind}>
-                        <dt className="mono">{file}</dt>
-                        <dd>
-                          <code className="mono">{sha256}</code>
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </Disclosure>
-              ) : null}
             </section>
           );
         })}
         {visible ? <Roost on={on} glad={taken} /> : null}
       </div>
+      {servers.length ? (
+        <Part
+          id="server"
+          title="Ghost on a Linux server"
+          lead={
+            <p>
+              Run chats without a desktop. Read the <a href="/install.sh">install script</a> and run
+              it as your Linux user. Then start <code>ghost serve</code>. In another terminal, run{" "}
+              <code>ghost serve pair</code>.
+            </p>
+          }
+        >
+          <Downloads files={servers} format="Server" take={take} />
+        </Part>
+      ) : null}
       {warned && release ? (
         <Part
           id="before-you-install"

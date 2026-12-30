@@ -559,6 +559,24 @@ function agentTerminal(listed: AgentTerminalInfo[] = []) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the agent's commands in the panels", () => {
+  it("shows an existing check only in its own chat without starting a shell", async () => {
+    const { panels, tab } = rig();
+    const agents = agentTerminal();
+    panels.connectAgents(agents.api, agents.factory);
+    agents.started(command("check", { check: true }), false);
+    agents.started(command("other"), false);
+    expect(panels.showCommand("wrong-chat", "check")).toBe(false);
+    expect(panels.panel("chat").open).toBe(false);
+    expect(panels.showCommand("chat", "check")).toBe(true);
+    expect(panels.panel("chat").open).toBe(true);
+    const active = panels.panel("chat").active;
+    expect(tab(active)?.agent?.terminal).toBe("check");
+    if (active) await panels.closeTab(active);
+    panels.hide("chat");
+    expect(panels.showCommand("chat", "check")).toBe(false);
+    expect(panels.panel("chat").open).toBe(false);
+  });
+
   it("opens the chat's panel on a command as it starts, without taking the person's focus", () => {
     const { panels, tab } = rig();
     const agents = agentTerminal();
