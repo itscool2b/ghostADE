@@ -1495,3 +1495,77 @@ impl Service {
         Ok((boxes(&self.shared, &backend, &scope)?, scope))
     }
 }
+
+/// A poll reads the requesting link's box after the supplied cursor. The cursor is never
+/// authority: use the current permission filter again on every page, including retries.
+pub(super) async fn poll(
+    shared: &Arc<Shared>,
+    scope: &str,
+    bot: &str,
+    fence: &Arc<Fence>,
+    page: crate::bot::Poll,
+) -> Result<crate::bot::Answer, BackendError> {
+    use serde_json::json;
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+    let backend = shared.config.backend.clone().bound(scope);
+    let listener = lock(&shared.registry)
+        .listener(bot, now())
+        .filter(|listener| !listener.paused && !listener.expired)
+        .ok_or_else(|| BackendError::new("unavailable", "This link is no longer active."))?;
+    let store = boxes(shared, &backend, scope)?;
+    let after = page
+        .cursor
+        .as_deref()
+        .unwrap_or("0")
+        .parse::<i64>()
+        .ok()
+        .filter(|id| *id >= 0)
+        .ok_or_else(|| BackendError::new("invalid", "Use the cursor from the last poll."))?;
+    let most = page.max_events.unwrap_or(20).clamp(1, 20) as usize;
+    let mut pending = store.since(bot, after, most + 1).await?;
+    let more = pending.len() > most;
+    pending.truncate(most);
+    let cursor = pending.last().map_or(after, |signal| signal.id).to_string();
+    let at = now();
+    pending.retain(|signal| {
+        signal
+            .taken
+            .as_ref()
+            .is_none_or(|taken| !matches!(taken.how.as_str(), "over" | "folded"))
+            && page
+                .max_age_ms
+                .is_none_or(|age| at.saturating_sub(signal.at) <= age.max(0))
+    });
+    let current = stands(fence, &listener, &mut pending).await?;
+    let mut heard = Vec::new();
+    let mut events = Vec::new();
+    for signal in pending {
+        let chat = signal.chat.as_deref();
+        if let Some(chat) = chat {
+            let Some(state) = current.get(chat) else {
+                continue;
+            };
+            if !state.asks && signals::kind(&signal) == Some(CallbackEvent::Asking) {
+                continue;
+            }
+        }
+        let Ok(when) = OffsetDateTime::from_unix_timestamp_nanos(i128::from(signal.at) * 1_000_000)
+        else {
+            continue;
+        };
+        let Ok(timestamp) = when.format(&Rfc3339) else {
+            continue;
+        };
+        heard.push(signal.id);
+        let id = signal.id.to_string();
+        events.push(json!({
+            "eventId":id,"cursor":id,"name":"activity","timestamp":timestamp,
+            "data":{"kind":signal.event,"chat":chat,"summary":signal.line,
+                "url":chat.and_then(|id|super::chat_address(shared,id))}
+        }));
+    }
+    let mut answer =
+        crate::bot::Answer::ok(json!({"events":events,"cursor":cursor,"hasMore":more}).to_string());
+    answer.heard = heard.into_boxed_slice();
+    Ok(answer)
+}

@@ -29,6 +29,8 @@ serde_json.workspace = true
 sha2 = "0.11.0"
 tempfile.workspace = true
 thiserror.workspace = true
+# RFC 3339 timestamps in MCP activity events.
+time = { version = "0.3.55", default-features = false, features = ["formatting"] }
 # The door on this computer listens on loopback (`net`, already in the tree through
 # tokio-tungstenite).
 tokio = { workspace = true, features = ["net"] }

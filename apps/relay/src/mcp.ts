@@ -7,6 +7,22 @@ export const EARLIER = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const VERSION = "io.modelcontextprotocol/protocolVersion";
 const CLIENT = "io.modelcontextprotocol/clientCapabilities";
 const SERVER = "io.modelcontextprotocol/serverInfo";
+const EVENTS = "io.modelcontextprotocol/events";
+const activity = {
+  name: "activity",
+  description: "Updates about work followed by this link.",
+  delivery: ["poll"],
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  payloadSchema: {
+    type: "object",
+    properties: {
+      kind: { type: "string" },
+      chat: { type: ["string", "null"] },
+      summary: { type: "string" },
+      url: { type: ["string", "null"] },
+    },
+  },
+};
 const SKILLS = "io.modelcontextprotocol/skills";
 const skillUri = "skill://ghost/SKILL.md";
 const info = { name: "ghost", title: "Ghost ADE", version: "2.0.0" };
@@ -111,7 +127,12 @@ async function skill() {
 type Modern = NonNullable<ReturnType<typeof inspect>>;
 
 /** Resources are the public skill bundled with this release. No file path comes from the caller. */
-export async function respond(call: Modern, instructions: string, tool: () => Promise<unknown>) {
+export async function respond(
+  call: Modern,
+  instructions: string,
+  version: number,
+  tool: (events?: Record<string, unknown>) => Promise<unknown>,
+) {
   if (call.error) return call.error;
   const { id, method, params } = call;
   switch (method) {
@@ -120,7 +141,11 @@ export async function respond(call: Modern, instructions: string, tool: () => Pr
         id,
         {
           supportedVersions: [MODERN, ...EARLIER],
-          capabilities: { tools: {}, resources: {}, extensions: { [SKILLS]: {} } },
+          capabilities: {
+            tools: {},
+            resources: {},
+            extensions: { [SKILLS]: {}, ...(version >= 7 ? { [EVENTS]: {} } : {}) },
+          },
           instructions,
         },
         true,
@@ -131,6 +156,44 @@ export async function respond(call: Modern, instructions: string, tool: () => Pr
       if (record(reply) && record(reply.result))
         return complete(id, reply.result, method === "tools/list");
       return reply;
+    }
+    case "events/list":
+      return version >= 7
+        ? complete(id, { events: [activity] }, true)
+        : failure(id, -32601, "Method not found");
+    case "events/poll": {
+      if (version < 7) return failure(id, -32601, "Method not found");
+      const { cursor, maxEvents, maxAgeMs } = params;
+      if (
+        params.name !== "activity" ||
+        (params.arguments !== undefined &&
+          (!record(params.arguments) || Object.keys(params.arguments).length !== 0)) ||
+        (cursor != null && (typeof cursor !== "string" || !/^\d{1,19}$/.test(cursor))) ||
+        (maxEvents !== undefined && (!Number.isSafeInteger(maxEvents) || Number(maxEvents) < 1)) ||
+        (maxAgeMs !== undefined && (!Number.isSafeInteger(maxAgeMs) || Number(maxAgeMs) < 0))
+      ) {
+        return failure(id, -32602, "Invalid poll parameters");
+      }
+      const reply = await tool({ cursor, maxEvents, maxAgeMs });
+      if (record(reply) && record(reply.result) && Array.isArray(reply.result.content)) {
+        const item: unknown = reply.result.content[0];
+        if (record(item) && typeof item.text === "string") {
+          if (reply.result.isError) return failure(id, -32603, item.text);
+          try {
+            const page: unknown = JSON.parse(item.text);
+            if (record(page) && Array.isArray(page.events) && typeof page.cursor === "string") {
+              return complete(id, {
+                events: page.events,
+                cursor: page.cursor,
+                hasMore: page.hasMore === true,
+              });
+            }
+          } catch {
+            /* An older computer has only the plain inbox. */
+          }
+        }
+      }
+      return failure(id, -32603, "Ghost could not read activity.");
     }
     case "resources/list":
       return complete(

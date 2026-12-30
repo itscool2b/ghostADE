@@ -508,3 +508,48 @@ async fn thousands_of_things_are_told_as_what_they_come_to() {
     assert!(inbox.len() < 12_000, "{} bytes", inbox.len());
     rig.waiting(&link, 0).await;
 }
+
+#[tokio::test]
+async fn activity_polls_are_scoped_and_can_replay_the_last_page() {
+    let rig = Rig::new().await;
+    let bot = rig.bot("Muse", Rights::CHATS);
+    let other = rig.bot("Instinct", Rights::CHATS);
+    let chat = rig.begun(&bot).await;
+    watched(&rig).await;
+    rig.app.finishes(&chat, "Done.");
+    rig.waiting(&bot, 1).await;
+    let first = json!({"events":{"cursor":"0","maxEvents":1}});
+    let page: Value =
+        serde_json::from_str(&rig.done(&bot, "inbox", first.clone()).await).expect("events");
+    assert_eq!(page["events"][0]["data"]["chat"], chat);
+    assert_eq!(page["events"][0]["data"]["kind"], "finished");
+    assert!(
+        page["events"][0]["data"]["url"]
+            .as_str()
+            .is_some_and(|url| url.contains("/remote#chat="))
+    );
+    let replay: Value =
+        serde_json::from_str(&rig.done(&bot, "inbox", first.clone()).await).expect("replay");
+    assert_eq!(replay, page);
+    let next = json!({"events":{"cursor":page["cursor"]}});
+    let empty: Value = serde_json::from_str(&rig.done(&bot, "inbox", next).await).expect("next");
+    assert_eq!(empty["events"], json!([]));
+    let hidden: Value =
+        serde_json::from_str(&rig.done(&other, "inbox", first.clone()).await).expect("other");
+    assert_eq!(hidden["events"], json!([]));
+    rig.service
+        .set_bot_rights(
+            &bot.id,
+            BotRights {
+                rights: Rights::CHATS,
+                projects: Some(vec![]),
+                day_limit: None,
+            },
+        )
+        .expect("save");
+    let hidden: Value =
+        serde_json::from_str(&rig.done(&bot, "inbox", first.clone()).await).expect("restricted");
+    assert_eq!(hidden["events"], json!([]));
+    rig.service.pause_bots(Some(&bot.id), true).expect("pause");
+    rig.refused(&bot, "inbox", first).await;
+}

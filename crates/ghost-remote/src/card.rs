@@ -766,9 +766,9 @@ impl State {
             Stands::Asked(ask) => ask.until,
             _ => card.since + SETTLED_MS,
         });
-        let again = self.replies.iter().filter_map(|reply| {
+        let again = self.replies.iter().map(|reply| {
             let again = reply.sent.filter(|_| self.signs()).map(|at| at + AGAIN_MS);
-            Some(again.map_or(reply.until, |again| again.min(reply.until)))
+            again.map_or(reply.until, |again| again.min(reply.until))
         });
         card.into_iter().chain(again).min()
     }
