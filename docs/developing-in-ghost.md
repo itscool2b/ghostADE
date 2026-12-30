@@ -591,10 +591,9 @@ and announced when it lands, and it looks finished when it lands.
 
 ## The website
 
-**Hard rule, 28 December 2026.** Every new, changed, renamed or removed feature and every
-other user-visible app change includes the corresponding website update in the same change.
-Update the affected pages, descriptions, examples, tour and images. Verify the local website
-against the app before calling the work done. The owner's legal text stays untouched.
+With each user-visible app change, check the website against the app. Update the affected
+pages, descriptions, examples, tour and pictures in the same pull request. Verify those
+pages locally in both appearances. Leave the site's legal text untouched.
 
 Keep these parts in sync with the app.
 
@@ -646,11 +645,11 @@ refuses the first):
   next and again as it ends. It hangs on the body, which hands it down, and on every element only in
   the engines that do not (`styles/base.css`).
 
-Two things stand on the root of every page before its scripts have come, and a new page needs both.
-The first script in the head writes the visitor's system there, so what names it (`ForSystem` in
-`platform.tsx`) is right from the first frame. And `data-foot` says which colour the foot has
-(`styles/footer.css`): Safari on an iPhone floats its bar over the page and shows the ground behind the
-page under it, so in the lower half of a page that ground has the foot's colour.
+The first script in the head sets `data-system` on the root, so `ForSystem` in
+`platform.tsx` shows the right download from the first frame. The page layout controls
+the footer. `ui.tsx` sets `data-acts` on `main` when a page already has a primary action.
+`styles/footer.css` hides the footer's download prompt for those pages and for tools
+with `data-layout="tool"`.
 
 The remote page is light or dark as its computer is, follows the phone until one has said so, and
 brings two things of its own. `remote/lastLook.ts` keeps the look of the computer it opens with, and
@@ -658,9 +657,6 @@ the first script on the page puts it on the root, so a dark computer it knows is
 And `--remote-ground` (`styles/remote.css`) is the ground of the screen in front, on the root, the
 body and the page, for Safari's bars: a new screen with a ground of its own sets it there, never on
 itself.
-
-When the site should change, it changes in the same pull request or the one after, to the
-standard in "Looks" above. When nothing on it is touched by the change, nothing is done.
 
 ## Version
 

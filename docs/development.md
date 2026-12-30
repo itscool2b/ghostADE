@@ -111,9 +111,9 @@ scenario against the newest Hermes each day on GitHub's machines, on a scripted 
 
 ### Checks
 
-CI runs only when deliberately dispatched for an integration checkpoint or final verification. The
-active matrix covers Windows, macOS and Linux. Routine commits and pushes do not trigger CI. To run focused
-checks locally, from the repository root:
+CI runs on pull requests to `main` and by manual dispatch. Pushing to a branch with an open
+pull request updates its checks. A push by itself starts no CI run. To run focused checks
+locally, start in the repository root.
 
 ```sh
 pnpm check                      # pnpm lint, pnpm typecheck, pnpm test (Vitest)

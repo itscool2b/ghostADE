@@ -103,6 +103,10 @@ Get the latest from **[onghost.dev/download](https://onghost.dev/download)** or 
 [Releases](https://github.com/itscool2b/ghostADE/releases/latest) page, each with its SHA-256 checksum.
 Windows builds are signed. macOS builds are signed and notarized. Ghost verifies each update before installing it.
 
+See the [install commands](docs/releases.md#what-to-type) for Homebrew, Scoop, Debian and
+Fedora. For a Linux machine without a desktop, the [server guide](docs/server.md) covers
+installation on x64 and ARM64, sign-in, pairing, updates and removal.
+
 ## Build from source
 
 You need Rust (stable), Node.js 22.12 or newer, pnpm 12 and

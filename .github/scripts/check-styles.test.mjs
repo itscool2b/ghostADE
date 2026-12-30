@@ -839,6 +839,27 @@ test("the website's sheets keep to its scales, its palettes and nothing that blu
   );
   // The drawn app keeps the desktop's measures: only its palette and the no-blur rule apply.
   assert.deepEqual(site(".a { padding: 18px; font-size: 13px; }", "mock.css"), []);
+  // New page sheets are covered without registering their names. Remote has app tokens.
+  for (const name of ["plans.css", "updates.css", "new-page.css"]) {
+    assert.match(site(".a { padding: 18px; }", name)[0], /--sp-\* step/);
+  }
+  assert.deepEqual(
+    site(
+      ".a { font-size: var(--g-text-ui); padding: 8px; font-weight: var(--g-weight-medium); }",
+      "remote.css",
+    ),
+    [],
+  );
+  for (const declaration of [
+    "padding: 27px",
+    "font-size: 33px",
+    "font-weight: 700",
+    "line-height: 29px",
+    "border-radius: 23px",
+    "color: #fff",
+  ]) {
+    assert.equal(site(`.a { ${declaration}; }`, "remote.css").length, 1);
+  }
   // The site itself is clean.
   assert.deepEqual(lintSite(fileURLToPath(new URL("../../", import.meta.url))), []);
 });

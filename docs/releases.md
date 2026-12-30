@@ -33,11 +33,10 @@ preserved, while CI explicitly selects its ad-hoc identity.
 
 ## Published builds and in-app updates
 
-The owner tests the finished change locally and explicitly approves it before push, pull
-request, remote checks, CI, release builds, merge, deployment or publication (16 December 2026).
-Use an isolated preview or development app for this review. If changes are requested, repeat
-the local review. After approval, run the checks, merge and publish once for the whole change.
-The update includes everything merged since the last release.
+Use an isolated preview or development app for local review. Follow the project's current
+approval instructions before pushing or triggering remote checks. After approval, run the
+checks, merge and publish once for the whole change. The update includes everything merged
+since the last release.
 
 ### How main reaches people
 
@@ -69,10 +68,12 @@ The update includes everything merged since the last release.
 5. **The files become the GitHub release `v<VERSION>`**, marked the latest. The workflow then fetches
    `releases/latest/download/latest.json`, the address compiled into the app, and requires it to
    be this version's manifest byte for byte.
-6. **The download page follows**: the workflow commits `downloads.json` as
-   `apps/web/app/release-catalog.json` to main, and the site redeploys. What Homebrew, Scoop and
-   winget read goes into the same commit ([Package managers](#package-managers)). A push made with
-   the workflow's own token starts no workflow, so it cannot publish again.
+6. **The download page follows.** The workflow commits `downloads.json` as
+   `apps/web/app/release-catalog.json` and the two verified server checksums as
+   `apps/web/public/server-release.txt`. The site deploys from that commit on main.
+   The workflow also tries to refresh [package manager files](#package-managers). A warning
+   here means those files still offer the previous release. The workflow's own push cannot
+   start another release.
 7. **The newest fifteen versions are kept.** Older `v` releases and their tags are deleted; a copy
    that old updates straight to the newest. Hand-made releases (`build-…`) are left alone. What this
    means for winget is [below](#winget).
@@ -441,10 +442,12 @@ version. It streams the exact verified bytes into the new stage. Missing or inva
   (`linux-x86_64-appimage` and the plain `linux-x86_64`, which the updater reads for an AppImage),
   the deb (`linux-x86_64-deb`) and the rpm (`linux-x86_64-rpm`).
   Separate linux-x86_64-serve and linux-aarch64-serve entries are reserved for server archives.
-- `downloads.json`, the website's catalog: the version, notes, each installer's link, size and
-  hash, `signed` (updater signatures), `windows_signed` (both Windows targets), `macos_notarized`
-  (both Mac packages) and `publisher_signed` (all platforms). Earlier catalogs keep warnings
-  for any missing platform checks.
+- `downloads.json`, the website's catalog, lists the version, notes, links, sizes and hashes.
+  `signed` means the updater signatures verified. `windows_signed` records Authenticode checks
+  on both Windows architectures. `macos_notarized` records the Mac app and disk image checks.
+  `publisher_signed` covers **every platform**, including Linux. It stays false when only
+  Windows and macOS have publisher signatures. The download page uses the individual flags
+  for platform instructions. Regenerate the catalog from the verified packages.
 - `SHA256SUMS` and `releases/<version>/SHA256SUMS`, covering package and detached-signature bytes.
 - `releases/<version>/`, with copied packages and signatures: the files of the GitHub release.
 - `release-plan.json` and `COMPLETE`, local preparation records that are not public release objects.
@@ -539,12 +542,11 @@ notarization and stapling, then prepare the stage from those final bytes.
 | Release route | `releases/latest/download/latest.json` serves the newest version's manifest; stable and staging tags stay separate; each package's bytes match its published checksum |
 | Final visuals and power | Real Windows/macOS screenshots, accessibility and keyboard review against the chosen references; unlocked native visible/minimized/background power measurements and warm-launch timing |
 
-What still needs things outside this repository: the owner's backup of the updater key, a
-publisher's signing identities if the warnings are ever to go, Windows ARM64 and both Mac
-architectures to install on, and an unlocked visible desktop for manual performance and privacy
-checks. An update installed by a published build on a real machine, on each system, is still to be
-seen: the checks so far cover the app's side against a loopback server and the published files
-against their checksums.
+Native verification also requires access to the signing identities, Windows ARM64 and
+both Mac architectures, and an unlocked desktop for performance and privacy checks.
+Keep a backup of the updater key outside the repository. A loopback update and checksum
+checks alone cannot establish that an installed copy can update on each system. Record
+the outcome of each upgrade from an earlier published build.
 
 The M2-M5 audit's reviewed non-Git initialization, project terminal/editor controls and
 capability-qualified extra folder forwarding are implemented and have focused local verification.
