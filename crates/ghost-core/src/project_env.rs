@@ -825,6 +825,23 @@ impl Masker {
         self.replaced(text, |name, _| hidden(name))
     }
 
+    /// Give a reader only the fact that a value was removed. A project variable's name
+    /// is unnecessary and a suggestion containing this marker cannot become a rule.
+    pub fn mask_for_reader(&self, text: &str) -> Option<String> {
+        self.replaced(text, |_, _| "<SECRET>".to_owned())
+    }
+
+    /// Build one matcher for all projects contributing to a set of rule suggestions.
+    /// Rebuilding it per project would repeatedly copy and compile earlier secrets.
+    pub(crate) fn together(maskers: impl IntoIterator<Item = Self>) -> Self {
+        let mut secrets = Vec::new();
+        for masker in maskers {
+            secrets.extend(masker.secrets.iter().cloned());
+        }
+        secrets.sort_by(longest_first);
+        Self::of(secrets)
+    }
+
     /// `text` for looking for words in it: every secret cut out, its name in its place between two
     /// NULs, and as many ends of lines as it had, so a line keeps its number. Of what this answers,
     /// split at the NULs, every second piece is such a name and nothing `text` says. `text` itself
