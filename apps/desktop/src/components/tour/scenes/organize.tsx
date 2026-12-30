@@ -529,6 +529,32 @@ const settings: Scene = {
   ),
 };
 
+const quick: Scene = {
+  moments: [
+    { name: "general", ms: 700, hand: null },
+    ...press("switch"),
+    { name: "on", ms: 2500, hand: null },
+  ],
+  still: "on",
+  draw: ({ since }) => (
+    <Sheet at={[36, 16, 324, 178]} className="scene-window">
+      <In on at={[16, 12, 288]} className="scene-plan">
+        <span className="g-statement">Quick window</span>
+        <span className="g-card">
+          <SettingRow name="Start a chat from anywhere" line="While Ghost is running">
+            <Switch on={since("on")} hand="switch" />
+          </SettingRow>
+          {since("on") ? (
+            <SettingRow name="Shortcut" line="Choose your keys">
+              <span className="g-button g-button-24">Ctrl + Alt + Space</span>
+            </SettingRow>
+          ) : null}
+        </span>
+      </In>
+    </Sheet>
+  ),
+};
+
 /** Another computer needs an answer: its row opens its chats in the place of one, and it gets it. */
 const computers: Scene = {
   moments: [
@@ -705,6 +731,7 @@ export const ORGANIZE: Readonly<Record<string, Scene>> = {
   automations,
   notifications,
   settings,
+  quick,
   computers,
   themes,
   "chat-cleanup": chatCleanup,

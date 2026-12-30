@@ -102,6 +102,8 @@ pub struct GeneralPreferences {
     /// the agent's list, or `on` and `off` where it has a switch. `None`: the ordinary one. A
     /// faster one costs more, so only the person puts it here (docs/speed.md).
     pub default_speed: Option<String>,
+    /// The system-wide quick window shortcut in this profile. No keys are taken until enabled.
+    pub quick_shortcut: Option<String>,
     pub default_autonomy: Autonomy,
     /// The person chose `default_autonomy` themselves. Until they do, a chat without a folder may
     /// only edit the files in its own ([`crate::session::NewChatDefaults::autonomy_for`]).
@@ -201,6 +203,7 @@ impl Default for GeneralPreferences {
             default_model: None,
             default_effort: None,
             default_speed: None,
+            quick_shortcut: None,
             default_autonomy: Autonomy::FullAuto,
             default_autonomy_chosen: false,
             loose_chats_folder: None,
@@ -276,6 +279,9 @@ pub enum SetupAction {
     },
     DefaultEffort {
         effort: Option<String>,
+    },
+    QuickShortcut {
+        shortcut: Option<String>,
     },
     DefaultSpeed {
         speed: Option<String>,
@@ -611,6 +617,12 @@ impl OnboardingStore {
                     }
                 }
                 next.preferences.general.default_effort = effort;
+            }
+            SetupAction::QuickShortcut { shortcut } => {
+                if let Some(keys) = &shortcut {
+                    identifier(keys, 64, "Choose a shortcut for the quick window.")?;
+                }
+                next.preferences.general.quick_shortcut = shortcut;
             }
             SetupAction::DefaultSpeed { speed } => {
                 if let Some(speed) = &speed {
@@ -1954,6 +1966,7 @@ mod tests {
                 default_model: Some("gpt-5.5-codex".into()),
                 default_effort: None,
                 default_speed: None,
+                quick_shortcut: None,
                 default_autonomy: Autonomy::Ask,
                 default_autonomy_chosen: true,
                 loose_chats_folder: None,

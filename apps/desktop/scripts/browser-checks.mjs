@@ -121,6 +121,7 @@ export const CHECKS = [
   check("read-aloud"),
   check("repository-publication"),
   check("saved-prompts"),
+  check("quick"),
   check("set-aside"),
   check("rules"),
   check("side-chat"),

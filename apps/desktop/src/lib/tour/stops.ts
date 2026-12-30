@@ -393,6 +393,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
     body: "Manage agents, updates and remote access. The light beside the bell shows who’s connected. Replay this tour under General.",
   },
   {
+    id: "quick",
+    topic: "organize",
+    target: "settings",
+    place: "window",
+    side: "right",
+    title: "Start a chat from anywhere",
+    body: "Turn on Quick window in Settings under General. Use its shortcut in any app to write, dictate or attach a picture of the screen. Enter sends the message.",
+  },
+  {
     id: "computers",
     topic: "organize",
     target: "settings",

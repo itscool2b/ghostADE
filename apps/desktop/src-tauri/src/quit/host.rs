@@ -178,6 +178,7 @@ impl QuitHost for AppQuitHost<'_> {
 
     fn close_the_rest(&self) {
         // Last, so a phone and the tray still hear that the chats have stopped.
+        crate::quick::profile_changed(self.app);
         remote::shutdown(self.app);
         if let Some(shell) = self.app.try_state::<Arc<native_shell::NativeShell>>() {
             shell.shutdown();

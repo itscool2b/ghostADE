@@ -15,6 +15,9 @@ const press = (name) => async (page) => {
   await page.getByRole("dialog").first().waitFor();
 };
 
+const inDialog = (name) => (page) =>
+  page.getByRole("dialog").last().getByRole("button", { name, exact: true }).click();
+
 /** One step after another. */
 const then =
   (...steps) =>
@@ -621,6 +624,15 @@ export const SURFACES = [
         .getByText("Save as a prompt", { exact: true })
         .click();
       await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Review");
+    },
+  },
+  { name: "quick", query: "preview=quick&speed=two" },
+  {
+    name: "quick-screen",
+    query: "preview=quick&speed=two",
+    steps: async (page) => {
+      await page.getByRole("button", { name: "Take a picture of the screen" }).click();
+      await page.getByRole("button", { name: "Crop screen" }).waitFor();
     },
   },
   { name: "new-speed", query: "preview=new-plain&speed=two" },

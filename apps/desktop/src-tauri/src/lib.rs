@@ -73,6 +73,7 @@ pub mod profile_commands;
 pub mod project_env_commands;
 pub mod project_tools;
 pub mod pulls_commands;
+pub mod quick;
 pub mod quit;
 pub mod remote;
 pub mod remote_bots;
@@ -189,6 +190,7 @@ pub fn run() {
         login_start::carry_earlier();
         builder = builder.plugin(
             tauri_plugin_window_state::Builder::new()
+                .with_denylist(&[quick::LABEL])
                 .with_state_flags(window::restored_state())
                 .build(),
         );
@@ -203,7 +205,7 @@ pub fn run() {
         .manage(legal_check::Published::default())
         .manage(ghost_account::Account::default())
         .on_page_load(on_page_load)
-        .invoke_handler(watchdog::marked(commands.invoke_handler()))
+        .invoke_handler(watchdog::marked(quick::bounded(commands.invoke_handler())))
         .setup(move |app| {
             setup(app, launch);
             // Never an error: see `setup`.
@@ -308,6 +310,7 @@ fn setup(app: &mut tauri::App, launch: LaunchOptions) {
     mobile::setup(app.handle());
     game::setup(app.handle());
     native_shell::setup(app.handle());
+    quick::setup(app.handle());
     remote::setup(app.handle(), &rt);
     // After remote access: the entitlement kept from last time goes to its relay.
     ghost_account::setup(app.handle());

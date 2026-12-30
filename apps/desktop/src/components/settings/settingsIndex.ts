@@ -101,6 +101,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Software Factory rules",
     words: "who does what routing agents models thinking kinds of work",
   },
+  {
+    page: "general",
+    title: "Quick window",
+    words: "shortcut hotkey global start anywhere message screen capture",
+  },
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
   {

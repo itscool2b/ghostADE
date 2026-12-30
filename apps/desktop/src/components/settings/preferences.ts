@@ -67,6 +67,8 @@ export function withAction(preferences: SetupPreferences, action: SetupAction): 
           default_effort: general.default_model === action.model ? general.default_effort : null,
         },
       };
+    case "quick_shortcut":
+      return { ...preferences, general: { ...general, quick_shortcut: action.shortcut } };
     case "default_speed":
       return { ...preferences, general: { ...general, default_speed: action.speed } };
     case "default_effort":

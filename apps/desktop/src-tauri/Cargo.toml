@@ -138,6 +138,8 @@ dlopen2 = { version = "0.8.2", default-features = false }
 # The browser's pages on Wayland are GTK widgets in the window (src/browser/gtk_layer.rs).
 # Already in the tree through tao and wry, at this version.
 gtk = "0.19.0"
+# Screen selection in the quick window on X11. Already used by global shortcuts.
+x11rb = "=0.13.2"
 # The browser's WebKitGTK abilities wry does not wrap: media switched off where GStreamer cannot
 # play it, a page process that ended, and page pictures (src/browser/media.rs, snapshot.rs). The
 # release and API level wry itself uses.

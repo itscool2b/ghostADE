@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick",
+  "description": "The quick window listens for its shortcut. No global keys, paths, external URLs, other windows or native menus are accessible to this page.",
+  "windows": ["quick"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
