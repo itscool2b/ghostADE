@@ -90,6 +90,8 @@ export interface SettingEntry {
   readonly page: Page;
   readonly title: string;
   readonly words?: string;
+  /** The row that makes this choice available while it is hidden. */
+  readonly fallback?: string;
 }
 
 export const SETTINGS_INDEX: readonly SettingEntry[] = [
@@ -115,11 +117,23 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     title: "Quick window",
     words: "shortcut hotkey global start anywhere message screen capture",
   },
+  {
+    page: "general",
+    title: "Start a chat from anywhere",
+    words: "quick window shortcut hotkey global message screen capture",
+  },
+  {
+    page: "general",
+    title: "Shortcut",
+    fallback: "Start a chat from anywhere",
+    words: "quick window keyboard keys hotkey global anywhere",
+  },
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
   {
     page: "general",
     title: "Speed",
+    fallback: "Model",
     words: "fast ultrafast standard priority service tier default",
   },
   { page: "general", title: "Thinking", words: "effort reasoning level default" },
@@ -446,7 +460,26 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   {
     page: "terminal",
     title: "Agents in a chat may use it",
+    fallback: "Use ghost in a terminal",
     words: "agents command line terminal acp",
+  },
+  {
+    page: "terminal",
+    title: "Command location",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal cli copy path",
+  },
+  {
+    page: "terminal",
+    title: "Add the command to your shell",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal cli shell path",
+  },
+  {
+    page: "terminal",
+    title: "Another command comes first",
+    fallback: "Use ghost in a terminal",
+    words: "ghost terminal shell path collision",
   },
   { page: "privacy", title: "Data folder", words: "files location storage" },
   { page: "privacy", title: "What stays on this device", words: "privacy local audio" },
