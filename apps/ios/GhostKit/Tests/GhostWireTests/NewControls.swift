@@ -109,3 +109,14 @@ import Testing
     prefs.scope = "mine"
     #expect(!included(prefs))
 }
+
+@Test func chatStatusKeepsTheResumeTimeOnlyWhileTheComputerReportsIt() throws {
+    let old = #"{"chat_id":"c1","status":"ready","needs_attention":false,"updated_at":40}"#
+    var update = try JSONDecoder().decode(ChatStatusUpdate.self, from: Data(old.utf8))
+    #expect(update.goesOnAt == nil)
+    update.goesOnAt = 80
+    let data = try JSONEncoder().encode(update)
+    #expect(String(decoding: data, as: UTF8.self).contains(#""goes_on_at":80"#))
+    let decoded = try JSONDecoder().decode(ChatStatusUpdate.self, from: data)
+    #expect(decoded.goesOnAt == 80)
+}
