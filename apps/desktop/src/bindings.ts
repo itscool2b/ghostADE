@@ -306,6 +306,20 @@ export const commands = {
 	factoryRoutes: (projectId: string | null) => typedError<RouteChoice[], AppError>(__TAURI_INVOKE("factory_routes", { projectId })),
 	/**  One change from the project page; answers the project as it reads afterwards. */
 	coordinatorApply: (projectId: string, action: CoordinatorAction) => typedError<CoordinatorSnapshot, AppError>(__TAURI_INVOKE("coordinator_apply", { projectId, action })),
+	extensionsEnabled: (on: boolean) => typedError<null, AppError>(__TAURI_INVOKE("extensions_enabled", { on })),
+	extensionList: () => typedError<ExtensionList, AppError>(__TAURI_INVOKE("extension_list")),
+	extensionLook: (kind: ExtensionSourceKind, address: string) => typedError<ExtensionPreview, AppError>(__TAURI_INVOKE("extension_look", { kind, address })),
+	extensionLookAgain: (id: string) => typedError<ExtensionPreview, AppError>(__TAURI_INVOKE("extension_look_again", { id })),
+	extensionCheck: (id: string) => typedError<ExtensionUpdate | null, AppError>(__TAURI_INVOKE("extension_check", { id })),
+	extensionAdd: (token: string, given: ExtensionGiven) => typedError<null, AppError>(__TAURI_INVOKE("extension_add", { token, given })),
+	extensionSetOn: (id: string, on: boolean) => typedError<null, AppError>(__TAURI_INVOKE("extension_set_on", { id, on })),
+	extensionGive: (id: string, given: ExtensionGiven) => typedError<null, AppError>(__TAURI_INVOKE("extension_give", { id, given })),
+	extensionRemove: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("extension_remove", { id })),
+	extensionRuns: (id: string) => typedError<ExtensionRun[], AppError>(__TAURI_INVOKE("extension_runs", { id })),
+	extensionCards: (chatId: string) => typedError<ExtensionCard[], AppError>(__TAURI_INVOKE("extension_cards", { chatId })),
+	extensionDropCard: (chatId: string, id: string) => typedError<null, AppError>(__TAURI_INVOKE("extension_drop_card", { chatId, id })),
+	extensionPress: (id: string, command: string, chatId: string | null) => typedError<ExtensionAnswer, AppError>(__TAURI_INVOKE("extension_press", { id, command, chatId })),
+	extensionStop: (id: string) => typedError<null, AppError>(__TAURI_INVOKE("extension_stop", { id })),
 	projectChecks: (projectId: string) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("project_checks", { projectId })),
 	saveCheck: (projectId: string, input: CheckInput) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("save_check", { projectId, input })),
 	removeCheck: (projectId: string, id: string) => typedError<ProjectChecks, AppError>(__TAURI_INVOKE("remove_check", { projectId, id })),
@@ -3425,6 +3439,247 @@ export type EventBatch = {
 	chat_id: string,
 	seq_start: number,
 	events: GhostEvent[],
+};
+
+/**  One extension of the profile. */
+export type Extension = {
+	/**  The file as it was when the person said yes to it. */
+	file: ExtensionFile,
+	source: ExtensionSource,
+	/**  What the person gave it: never more than the file asks for. */
+	given: ExtensionGiven,
+	on: boolean,
+	/**  Why Ghost switched it off by itself. */
+	stopped: string | null,
+	added_at: number,
+	updated_at: number,
+	last_used_at: number | null,
+	/**  Whether one of its programs runs right now. */
+	running: boolean,
+	/**  Programs it starts that are not on this computer. */
+	missing: string[],
+	/**  Its link's id while it has one, which is how the log of what it did through Ghost names it. */
+	link: string | null,
+};
+
+/**  What a press came to. */
+export type ExtensionAnswer = {
+	outcome: ExtensionOutcome,
+	/**  For the clipboard, when that is where the command's output goes. */
+	copy: string | null,
+	/**  Whether a card was put under the chat. */
+	card: boolean,
+	/**  What to say when it did not work. */
+	message: string | null,
+};
+
+/**  What an extension printed for a chat, as Markdown, until the person takes it away. */
+export type ExtensionCard = {
+	chat_id: string,
+	extension_id: string,
+	extension: string,
+	markdown: string,
+	/**  Whether it printed more than a card holds. */
+	cut: boolean,
+	at: number,
+};
+
+/**  What a version brings that the one the person said yes to does not have. */
+export type ExtensionChange = {
+	/**  The version that is installed. */
+	version: string,
+	commit: string | null,
+	/**  Rights the new file asks for that the installed one did not. */
+	more_rights: ExtensionRights,
+	/**  Whether what it runs, or when, is different. */
+	runs_differ: boolean,
+	added: string[],
+	changed: string[],
+	removed: string[],
+};
+
+/**  Something the person can press. */
+export type ExtensionCommand = {
+	id: string,
+	title: string,
+	places: ExtensionPlace[],
+	/**  The program and its arguments, one by one. */
+	run: string[],
+	/**  How long it may take. */
+	seconds: number,
+	output: ExtensionOutput,
+};
+
+/**  One file of an extension, by its path inside the folder. */
+export type ExtensionEntry = {
+	path: string,
+	bytes: number,
+};
+
+/**  Something that runs when a thing happens. */
+export type ExtensionEvent = {
+	on: ExtensionTrigger,
+	/**  Only of a schedule: how often. */
+	every_minutes: number | null,
+	run: string[],
+	seconds: number,
+	output: ExtensionOutput,
+};
+
+/**  An extension's `ghost-extension.json`, read and checked. */
+export type ExtensionFile = {
+	id: string,
+	name: string,
+	version: string,
+	description: string,
+	/**  Who the file says made it. Nothing proves it. */
+	author: string,
+	homepage: string | null,
+	/**  The oldest Ghost it works with, such as `0.32`. */
+	ghost: string | null,
+	/**  What it asks for. */
+	rights: ExtensionRights,
+	commands: ExtensionCommand[],
+	events: ExtensionEvent[],
+};
+
+/**  What the person gave an extension: its rights, where they hold, and how much it may start. */
+export type ExtensionGiven = {
+	rights?: ExtensionRights,
+	/**  The projects it may see. None: all of them, new ones too. */
+	projects?: string[] | null,
+	/**  How many chats and turns it may start in a day. None: Ghost's own number; 0: no limit. */
+	day_limit?: number | null,
+};
+
+/**  Every extension, and whether they are switched on at all. */
+export type ExtensionList = {
+	/**  The experiment in Settings. While it is off this holds nothing else. */
+	on: boolean,
+	extensions: Extension[],
+};
+
+/**  How one start of a program went. */
+export type ExtensionOutcome = "running" | "done" | 
+/**  It ended with an error of its own. */
+"failed" | 
+/**  It took longer than it may. */
+"timed_out" | 
+/**  Ghost stopped it: switched off, removed, another workspace, quitting. */
+"stopped" | 
+/**  It could not be started. */
+"not_started";
+
+/**  Where what a program prints goes. */
+export type ExtensionOutput = 
+/**  On a small card under the chat it ran for. */
+"card" | 
+/**  To the clipboard: only of a command the person pressed. */
+"clipboard" | 
+/**  Only into the extension's log. */
+"log";
+
+/**  Where one of an extension's commands is shown. */
+export type ExtensionPlace = 
+/**  The command palette. */
+"palette" | 
+/**  A chat's menu. Such a command always runs for a chat. */
+"chat";
+
+/**  An extension the person is looking at. Nothing of it was started or kept. */
+export type ExtensionPreview = {
+	/**  Names exactly these files: only they can be added with it. */
+	token: string,
+	file: ExtensionFile,
+	source: ExtensionSource,
+	files: ExtensionEntry[],
+	missing: string[],
+	/**  What the person gave the installed version, to begin with. */
+	given: ExtensionGiven | null,
+	/**  Set when an extension with this id is installed. */
+	change: ExtensionChange | null,
+};
+
+/**
+ *  What an extension may do through Ghost, in the terms of a bot's rights. Nothing here limits what
+ *  its programs do by themselves: they are programs on this computer like any other.
+ * 
+ *  The first three are steps: `chats` is `read` and more, `full` is `chats` and more. The others are
+ *  added to `chats`.
+ */
+export type ExtensionRights = {
+	/**  Reads chats, projects and usage. */
+	read?: boolean,
+	/**  Starts and answers work, steers, stops and queues. */
+	chats?: boolean,
+	/**  Also a chat's settings, its history, running the project, the browser and memory. */
+	full?: boolean,
+	/**  Says yes to what agents ask for. */
+	approve?: boolean,
+	/**  Lets a chat it starts run without asking. Needs `full`. */
+	full_access?: boolean,
+	/**  Commits, pushes and opens pull requests, each after the person confirmed a preview. */
+	ship?: boolean,
+	/**  The same without the preview. Needs `ship`. */
+	ship_unasked?: boolean,
+};
+
+/**  One line of an extension's own log. */
+export type ExtensionRun = {
+	id: string,
+	/**  The command's title. Absent when something that happened started it. */
+	command: string | null,
+	event: ExtensionTrigger | null,
+	chat_id: string | null,
+	started_at: number,
+	/**  How long it took, in milliseconds. */
+	took: number | null,
+	outcome: ExtensionOutcome,
+	exit_code: number | null,
+	/**  The beginning of what it printed. */
+	output: string,
+	/**  The end of what it printed as errors, or Ghost's own sentence when it could not start. */
+	errors: string,
+};
+
+/**  Where an extension comes from. */
+export type ExtensionSource = {
+	kind: ExtensionSourceKind,
+	/**  The folder's path, or `owner/repository` with the folder inside it when there is one. */
+	address: string,
+	/**  The branch or tag it follows, when the address named one. */
+	reference: string | null,
+	/**  The commit its files were taken at. */
+	commit: string | null,
+	/**  The page that shows exactly those files. */
+	page: string | null,
+};
+
+/**  What a person may name as the place an extension comes from. */
+export type ExtensionSourceKind = 
+/**  A folder on this computer. */
+"folder" | 
+/**  A repository on GitHub. */
+"github";
+
+/**  What an extension can react to. */
+export type ExtensionTrigger = 
+/**  A chat's turn ended and nothing is left to do in it. */
+"chat_finished" | 
+/**  An agent asks the person something. */
+"chat_asks" | 
+/**  A chat's turn ended with an error, or its agent stopped working. */
+"chat_failed" | 
+/**  The project's own checks, or those of a chat's pull request, did not pass. */
+"checks_failed" | 
+/**  Every so many minutes, while Ghost is open. */
+"schedule";
+
+/**  A newer version of an installed extension, where it came from. */
+export type ExtensionUpdate = {
+	id: string,
+	version: string,
+	commit: string | null,
 };
 
 /**  A kind of work. The coordinator is routed as a kind of its own. */

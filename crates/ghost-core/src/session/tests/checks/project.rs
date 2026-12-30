@@ -295,10 +295,11 @@ async fn a_worker_s_work_is_checked_and_its_coordinator_hears_what_failed() {
     edits(&worker_handle, &work, &rig.folder.join("state"));
     ends(&worker_handle, &work, StopReason::EndTurn);
 
-    // The worker's own report, then what Ghost found.
+    // These messages can share a repository read with the preceding turn. Neither
+    // edits anything. Wait for both actual prompts, irrespective of read count.
     let mut heard = Vec::new();
-    for read in [3, 4] {
-        let (turn, text) = asked(&rig, &coordinator_handle, read).await;
+    for _ in 0..2 {
+        let (turn, text) = asked(&rig, &coordinator_handle, 0).await;
         heard.push(text);
         ends(&coordinator_handle, &turn, StopReason::EndTurn);
     }

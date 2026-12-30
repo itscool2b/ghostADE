@@ -335,7 +335,7 @@ impl Service {
             bots: registry
                 .bots()
                 .iter()
-                .filter(|bot| bot.hook.is_none())
+                .filter(|bot| bot.hook.is_none() && bot.extension().is_none())
                 .map(|bot| RemoteBot {
                     id: bot.id.clone(),
                     name: bot.name.clone(),

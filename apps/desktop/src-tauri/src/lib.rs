@@ -44,6 +44,7 @@ pub mod data_cleanup_commands;
 pub mod demo;
 pub mod dictation;
 pub mod error;
+pub mod extension_commands;
 pub mod folder_resolution_commands;
 pub mod game;
 pub mod general_preferences;

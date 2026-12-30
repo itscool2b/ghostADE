@@ -323,6 +323,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
             crate::native_shell::keep_reachable(app, service.wants_awake());
             crate::remote_card::forget_ended(app, &service);
             app.manage(service);
+            crate::extension_commands::start(app, runtime);
             // A link that expires unused changes nothing else, so the hold is looked at again
             // now and then.
             let app = app.clone();
@@ -358,6 +359,7 @@ fn open_profile(state: &AppState) -> String {
 pub(crate) fn profile_changed(app: &tauri::AppHandle) {
     if let Some(service) = app.try_state::<Service>() {
         service.profile_changed(&open_profile(&app.state::<AppState>()));
+        crate::extension_commands::start(app, &tokio::runtime::Handle::current());
     }
 }
 
@@ -915,8 +917,7 @@ impl AppBackend {
                 return Ok(agent.clone());
             }
         }
-        if let Some(agent) = default_agent(self.state()).filter(|agent| sessions.has_agent(agent))
-        {
+        if let Some(agent) = default_agent(self.state()).filter(|agent| sessions.has_agent(agent)) {
             return Ok(agent);
         }
         sessions
@@ -1066,6 +1067,12 @@ fn chat_options(lists: &ghost_protocol::session::SessionLists) -> ghost_remote::
 mod work;
 
 impl Backend for AppBackend {
+    fn extension_live(&self, id: &str) -> bool {
+        self.sessions()
+            .ok()
+            .and_then(|m| m.extensions())
+            .is_some_and(|x| x.may_call(id))
+    }
     fn command_caller(
         &self,
         local: std::net::SocketAddrV4,
@@ -1080,6 +1087,26 @@ impl Backend for AppBackend {
                 here: local,
                 there: peer,
             };
+            if let Some(extensions) = chats.extensions() {
+                let (ids, trees): (Vec<_>, Vec<_>) = extensions.programs().into_iter().unzip();
+                if !trees.is_empty() {
+                    match tokio::task::spawn_blocking(move || {
+                        ghost_process::peer::caller(ends, &trees)
+                    })
+                    .await
+                    {
+                        Ok(Ok(Some(index))) => {
+                            return ids
+                                .get(index)
+                                .filter(|id| extensions.may_call(id))
+                                .cloned()
+                                .map_or(Caller::Unknown, Caller::Extension);
+                        }
+                        Ok(Ok(None)) => {}
+                        _ => return Caller::Unknown,
+                    }
+                }
+            }
             match chats.chat_of_caller(ends).await {
                 Ok(Some(id)) => Caller::Chat(id),
                 Ok(None) => Caller::Person,

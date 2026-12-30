@@ -16,13 +16,46 @@ const NAME: &str = "Terminal";
 pub const COMMAND_DAY: u32 = 200;
 
 impl Bot {
+    pub fn extension(&self) -> Option<&str> {
+        self.kind.strip_prefix("extension:")
+    }
+
     /// Whether it is good on this computer only.
     pub fn here_only(&self) -> bool {
-        self.kind == COMMAND
+        self.kind == COMMAND || self.extension().is_some()
     }
 }
 
 impl Registry {
+    pub fn extension(&self, id: &str) -> Option<&str> {
+        self.index_of(id)
+            .and_then(|idx| self.stored.bots[idx].extension())
+    }
+    pub fn extension_id(&self, extension: &str) -> Option<String> {
+        self.bots()
+            .into_iter()
+            .find(|bot| bot.extension() == Some(extension))
+            .map(|bot| bot.id.clone())
+    }
+    /// A new process can reuse the day and audit history. A previous token never crosses restarts.
+    pub fn start_extension(
+        &mut self,
+        extension: &str,
+        name: &str,
+        set: super::BotRights,
+        now: i64,
+    ) -> Result<NewBot, RegistryError> {
+        if let Some(id) = self.extension_id(extension) {
+            self.set_bot_rights(&id, set)?;
+            return self.renew_bot(&id, now)?.ok_or(RegistryError::NoWorkspace);
+        }
+        self.add(name, set.rights, now, |bot| {
+            bot.kind = format!("extension:{extension}");
+            bot.projects = set.projects;
+            bot.day_limit = set.day_limit;
+        })
+    }
+
     /// The open workspace's own link of the `ghost` command, while the command is on.
     pub fn command(&self) -> Option<&Bot> {
         self.bots().into_iter().find(|bot| bot.kind == COMMAND)

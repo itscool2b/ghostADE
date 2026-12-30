@@ -214,6 +214,17 @@ impl Linked {
                 "Another workspace is open on this computer.",
             ));
         }
+        if let Caller::Extension(extension) = &self.came.from
+            && !self
+                .shared
+                .config
+                .backend
+                .clone()
+                .bound(&self.scope)
+                .extension_live(extension)
+        {
+            return Err(BackendError::new("removed", REMOVED));
+        }
         let stale = self.came.token.as_ref().is_some_and(|hash| {
             // A connection that stays open is not left behind by a Ghost that closes.
             self.shared.closing.load(Ordering::Relaxed) || !registry.holds(&self.bot, hash, now())

@@ -119,7 +119,8 @@ pub async fn checks_seen(state: State<'_, AppState>, chat_id: String) -> Result<
 #[tauri::command]
 #[specta::specta]
 pub async fn stop_checks(state: State<'_, AppState>, run_id: String) -> Result<(), AppError> {
-    Ok(state.sessions()?.stop_checks(&run_id))
+    state.sessions()?.stop_checks(&run_id);
+    Ok(())
 }
 
 #[tauri::command]
