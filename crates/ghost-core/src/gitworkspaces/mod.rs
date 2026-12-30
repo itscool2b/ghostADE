@@ -4,7 +4,7 @@ mod actions;
 mod branch_diff;
 mod commit;
 mod create;
-mod git;
+pub(crate) mod git;
 mod identity;
 mod initialize;
 mod inspect;

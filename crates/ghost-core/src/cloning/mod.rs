@@ -39,6 +39,13 @@ impl CloneError {
     }
 }
 
+/// One plain sentence for why Git could not fetch something, from what it wrote: never Git's own
+/// words, which may hold an address or a name.
+pub(crate) fn why_git_failed(output: &str) -> String {
+    let lines: Vec<String> = output.lines().map(str::to_owned).collect();
+    process::failure(&lines, "its folder")
+}
+
 /// Variables that point Git at another repository. The person's own Git settings
 /// (`GIT_CONFIG_*`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`) pass through untouched.
 const REPOSITORY_VARIABLES: &[&str] = &[
