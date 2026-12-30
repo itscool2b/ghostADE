@@ -14,6 +14,7 @@ import {
 } from "../bindings";
 import { errorMessage } from "./errors";
 import { settle } from "./ipc";
+import { repoApi } from "./repos";
 import { severalApi } from "./several";
 import { soonestFirst } from "./snooze";
 
@@ -94,6 +95,7 @@ export const workspaceApi = {
   createChat: (request: ProjectChatCreate, start: StartChoices | null = null) =>
     settle(commands.chatProjectCreate(request, start)),
   /** A chat without a folder: Rust makes it an empty one of its own. */
+  repos: repoApi,
   several: severalApi,
   createLoose: (agentId: string, start: StartChoices | null = null) =>
     settle(commands.chatLooseCreate(agentId, start)),
@@ -106,7 +108,7 @@ export const workspaceApi = {
 };
 type Cleanup = "maintain" | "deleteArchived" | "snooze" | "wake";
 /** What a chat without a folder needs. Where they are missing, New chat asks for a folder. */
-type Loose = "several" | "createLoose" | "makeProject" | "deleteLoose" | "showFiles";
+type Loose = "repos" | "several" | "createLoose" | "makeProject" | "deleteLoose" | "showFiles";
 export type WorkspaceApi = Omit<typeof workspaceApi, Cleanup | Loose> &
   Partial<Pick<typeof workspaceApi, Cleanup | Loose>>;
 export interface WorkspaceView {

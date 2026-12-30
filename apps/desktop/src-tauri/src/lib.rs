@@ -82,6 +82,7 @@ mod remote_card;
 mod remote_links;
 #[cfg(any(target_os = "macos", all(unix, test)))]
 pub mod reopen;
+pub mod repos;
 pub mod repository_publication_commands;
 pub mod reveal;
 pub mod rules;

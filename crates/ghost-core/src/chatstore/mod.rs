@@ -59,6 +59,7 @@ pub(crate) mod project_env;
 pub(crate) mod project_overview;
 pub(crate) mod readers;
 pub(crate) mod recover;
+pub(crate) mod repos;
 pub(crate) mod retention;
 pub(crate) mod rows;
 pub(crate) mod rules;

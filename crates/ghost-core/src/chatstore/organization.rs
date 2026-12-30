@@ -17,6 +17,10 @@ use crate::ids::new_id;
 #[derive(Debug, Clone)]
 pub(crate) enum OrganizationCommand {
     Snapshot(WorkspaceFilter),
+    Repos {
+        id: String,
+        folders: Vec<String>,
+    },
     Group {
         group: String,
         op: super::several::Change,
@@ -76,6 +80,7 @@ pub(crate) enum OrganizationCommand {
         preserves_folder: bool,
     },
     CreateChat {
+        repos: Option<Vec<String>>,
         id: String,
         folder_id: String,
         agent_id: String,
@@ -116,6 +121,9 @@ impl OrganizationCommand {
                 + input.default_model.as_ref().map_or(0, String::len)
         };
         256 + match self {
+            Self::Repos { id, folders } => {
+                id.len() + folders.iter().map(String::len).sum::<usize>()
+            }
             Self::Group { group, .. } => group.len() + 512,
             Self::Snapshot(filter) => filter.project_id.as_ref().map_or(0, String::len),
             Self::CreateProject {
@@ -164,10 +172,16 @@ impl OrganizationCommand {
                 ..
             } => id.len() + project_id.len() + folder_id.as_ref().map_or(0, String::len),
             Self::CreateChat {
+                repos,
                 id,
                 folder_id,
                 agent_id,
-            } => id.len() + folder_id.len() + agent_id.len(),
+            } => {
+                id.len()
+                    + folder_id.len()
+                    + agent_id.len()
+                    + repos.iter().flatten().map(String::len).sum::<usize>()
+            }
             Self::CreateWorktreeChat {
                 id,
                 source_folder_id,
@@ -216,6 +230,10 @@ pub(crate) fn execute(
 ) -> rusqlite::Result<Organization> {
     let mut load = None;
     let affected_id = match command {
+        OrganizationCommand::Repos { id, folders } => {
+            super::repos::save(conn, device, &id, &folders)?;
+            id
+        }
         OrganizationCommand::Group { group, op } => {
             super::several::change(conn, &group, op, now)?;
             group
@@ -374,6 +392,7 @@ pub(crate) fn execute(
             id
         }
         OrganizationCommand::CreateChat {
+            repos,
             id,
             folder_id,
             agent_id,
@@ -381,6 +400,9 @@ pub(crate) fn execute(
             super::loose_chats::refuse_its_folder(conn, &folder_id)?;
             let project_id: String = conn.query_row("SELECT pf.project_id FROM project_folders pf JOIN projects p ON p.id=pf.project_id JOIN folder_locations fl ON fl.folder_id=pf.id AND fl.device_id=?2 WHERE pf.id=?1 AND pf.deleted=0 AND p.deleted=0", params![folder_id,device], |row| row.get(0))?;
             conn.execute("INSERT INTO chats (id,project_id,folder_id,active_agent,created_at,updated_at,device_id,agent_host) VALUES (?1,?2,?3,?4,?5,?5,?6,'{\"type\":\"native\"}')", params![id,project_id,folder_id,agent_id,now,device])?;
+            if let Some(folders) = repos {
+                super::repos::save(conn, device, &id, &folders)?;
+            }
             id
         }
         OrganizationCommand::CreateWorktreeChat {
