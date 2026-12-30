@@ -521,6 +521,7 @@ function Preview() {
       remote={remote}
       account={account}
       computers={computers}
+      onComputer={() => setClosed(true)}
       workspace={customize.workspace}
       projectId={target.type === "global" ? null : "fixture-project"}
       chatLabel={target.type === "chat" ? "Fixture chat folder" : undefined}

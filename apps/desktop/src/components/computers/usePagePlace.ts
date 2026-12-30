@@ -109,8 +109,14 @@ export function usePagePlace({
       const first = met.current !== id && !focusFloats() && !at?.matches(FIELD);
       met.current = id;
       if (!own && !opened && !first) return;
-      if (at === node) void api.focus(id).catch(() => {});
-      else node.focus({ preventScroll: true });
+      if (at === node) {
+        void api.focus(id).catch(() => {});
+        return;
+      }
+      // The place itself needs no ring (computers.css): the keyboard only passes through it.
+      node.dataset.handed = "";
+      node.addEventListener("blur", () => delete node.dataset.handed, { once: true });
+      node.focus({ preventScroll: true });
     };
 
     const send = () => {

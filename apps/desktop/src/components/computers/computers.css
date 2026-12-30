@@ -57,9 +57,24 @@
   overflow: auto;
 }
 
-/* It holds the focus while the page has the keyboard: nothing to show. */
-.computer-page:focus {
+/*
+ * It holds this window's focus while the page has the keyboard, and the page shows where in it that
+ * is. Whoever comes here by Tab sees a ring round it, for as long as the page has not taken over.
+ */
+.computer-page:focus-visible {
   outline: none;
+}
+
+.computer-page:focus-visible:not([data-handed]) {
+  outline: 2px solid var(--g-focus);
+  outline-offset: 1px;
+  animation: computer-ring var(--g-dur-fast) var(--g-wait) backwards;
+}
+
+@keyframes computer-ring {
+  from {
+    outline-color: transparent;
+  }
 }
 
 /* The page's picture stands in for it while something is open over it. */

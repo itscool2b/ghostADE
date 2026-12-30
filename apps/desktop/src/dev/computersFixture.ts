@@ -31,6 +31,8 @@ export interface ComputersFixture {
   /** How often the keyboard was taken back from a page. */
   readonly taken: () => number;
   readonly dark: () => boolean | null;
+  /** How many follow how the computers stand. */
+  readonly following: () => number;
   /** A computer says how it stands now. */
   readonly say: (id: string, change: Partial<OtherComputer>) => void;
   /** So many of its chats wait for the person. */
@@ -188,6 +190,7 @@ export function computersFixture(): ComputersApi {
     focused,
     taken: () => taken,
     dark: () => dark,
+    following: () => listeners.size,
     say,
     waits: (id, count) => say(id, { waiting: waiting(count) }),
     press: (key) => tell({ type: "key", key }),
