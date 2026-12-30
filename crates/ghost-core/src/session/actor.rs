@@ -5176,7 +5176,8 @@ The person continues this conversation here, in your terminal. Reply only that y
         self.terminal_grant = if self.chat.agent_host == ghost_protocol::agents::AgentHost::Native
             && prepared.memory_mcp_available
             && spec.kind != ghost_protocol::DriverKind::Headless
-            && self.shared.terminal_tools.load(Ordering::Acquire)
+            && (self.shared.terminal_tools.load(Ordering::Acquire)
+                || self.shared.assistant_available(&self.chat_id))
         {
             crate::terminal_service::TerminalGrant::start(
                 Arc::downgrade(&self.shared),

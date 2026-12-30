@@ -44,6 +44,7 @@ use crate::{
 };
 
 mod app;
+mod ask;
 mod bots;
 mod card;
 mod command;
@@ -160,6 +161,7 @@ struct Shared {
     let_go: Mutex<HashMap<String, Instant>>,
     /// How the last message to each link's call-back address went, by link.
     told: Mutex<HashMap<String, RemoteTold>>,
+    questions: ask::Pending,
     wake_tests: wake::Tests,
     /// The service was shut down: the call-back stops watching.
     closing: AtomicBool,
@@ -232,6 +234,7 @@ impl Service {
             receipts: Mutex::new(session::Receipts::default()),
             let_go: Mutex::new(HashMap::new()),
             told: Mutex::new(HashMap::new()),
+            questions: ask::Pending::default(),
             wake_tests: wake::Tests::default(),
             closing: AtomicBool::new(false),
             hook_turns: Mutex::new(HashMap::new()),
@@ -1007,6 +1010,14 @@ impl bot::Later for LinkLater {
         bots::outcomes(&self.shared, &self.bot)
     }
 
+    fn answer_assistant(
+        &self,
+        chat: String,
+        request: String,
+        text: String,
+    ) -> BoxFuture<'_, bot::Answer> {
+        Box::pin(ask::answer(self, chat, request, text))
+    }
     fn daily_brief(&self) -> BoxFuture<'_, Result<bot::Answer, BackendError>> {
         Box::pin(async move {
             let link = lock(&self.shared.registry)

@@ -547,6 +547,14 @@ pub trait Later: std::marker::Send + Sync {
     fn outcomes(&self) -> Vec<(String, String)> {
         Vec::new()
     }
+    fn answer_assistant(
+        &self,
+        _chat: String,
+        _request: String,
+        _text: String,
+    ) -> crate::backend::BoxFuture<'_, Answer> {
+        Box::pin(async { Answer::failed("Only a linked assistant can answer that question.") })
+    }
     fn daily_brief(
         &self,
     ) -> crate::backend::BoxFuture<'_, Result<Answer, crate::backend::BackendError>> {

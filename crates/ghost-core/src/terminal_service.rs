@@ -195,6 +195,29 @@ async fn serve(mut stream: TcpStream, call: Call) {
         Some(request) if !same_token(&call.token, &request.token) => {
             TerminalToolReply::failed("Terminal access expired. Restart the Ghost session.")
         }
+        Some(request) if request.tool == "_assistant_tools" => {
+            let terminal = call.enabled.load(Ordering::Acquire);
+            let helper = call
+                .shared
+                .upgrade()
+                .is_some_and(|shared| shared.assistant_available(&call.chat_id));
+            TerminalToolReply::ok(match (terminal, helper) {
+                (true, true) => "both",
+                (false, true) => "assistant",
+                (true, false) => "terminal",
+                _ => "none",
+            })
+        }
+        Some(request) if request.tool == "ask_assistant" => {
+            match call.shared.upgrade().and_then(|shared| shared.manager()) {
+                Some(manager) => {
+                    manager
+                        .ask_assistant(&call.chat_id, request.arguments)
+                        .await
+                }
+                None => TerminalToolReply::failed("Ghost is closing."),
+            }
+        }
         Some(_) if !call.enabled.load(Ordering::Acquire) => TerminalToolReply::failed(TURNED_OFF),
         Some(request) => match call.shared.upgrade().and_then(|shared| shared.manager()) {
             Some(manager) => {

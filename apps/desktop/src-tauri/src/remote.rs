@@ -322,6 +322,7 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
         Ok(service) => {
             crate::native_shell::keep_reachable(app, service.wants_awake());
             crate::remote_card::forget_ended(app, &service);
+            bind_assistant(&state, &service);
             app.manage(service);
             crate::extension_commands::start(app, runtime);
             // A link that expires unused changes nothing else, so the hold is looked at again
@@ -349,6 +350,36 @@ pub(crate) fn setup(app: &tauri::AppHandle, runtime: &tokio::runtime::Handle) {
 struct Unavailable(String);
 
 /// The open profile's id, which a device or a bot link is bound to; empty while none is open.
+struct LinkedAssistant {
+    service: Service,
+    profile: String,
+}
+
+impl ghost_core::session::Assistant for LinkedAssistant {
+    fn available(&self, chat: &str) -> bool {
+        self.service.assistant_available(&self.profile, chat)
+    }
+    fn ask<'a>(
+        &'a self,
+        chat: &'a str,
+        question: &'a str,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(self.service.ask_assistant(&self.profile, chat, question))
+    }
+}
+
+fn bind_assistant(state: &AppState, service: &Service) {
+    let profile = open_profile(state);
+    if !profile.is_empty()
+        && let Ok(sessions) = state.sessions()
+    {
+        sessions.set_assistant(Arc::new(LinkedAssistant {
+            service: service.clone(),
+            profile,
+        }));
+    }
+}
+
 fn open_profile(state: &AppState) -> String {
     state
         .profile()
@@ -358,7 +389,9 @@ fn open_profile(state: &AppState) -> String {
 
 pub(crate) fn profile_changed(app: &tauri::AppHandle) {
     if let Some(service) = app.try_state::<Service>() {
-        service.profile_changed(&open_profile(&app.state::<AppState>()));
+        let state = app.state::<AppState>();
+        service.profile_changed(&open_profile(&state));
+        bind_assistant(&state, &service);
         crate::extension_commands::start(app, &tokio::runtime::Handle::current());
     }
 }

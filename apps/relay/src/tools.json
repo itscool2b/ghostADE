@@ -215,7 +215,7 @@
   },
   {
     "name": "answer",
-    "description": "Answer a request a chat's agent waits on, then wait for the turn as send does. Give option for a permission request or text for a question; give neither to decline it.",
+    "description": "Reply to a request. Use option for permission, text for a question or an assistant code, neither to decline.",
     "inputSchema": {
       "type": "object",
       "properties": {

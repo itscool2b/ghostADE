@@ -21,6 +21,8 @@ pub use composer::{Photo, prepare_photo};
 mod agent_accounts;
 mod agent_installations;
 mod agent_terminal;
+mod assistant;
+pub use assistant::Assistant;
 mod bots;
 mod caller;
 mod catalogs;
@@ -452,6 +454,7 @@ pub(crate) struct Shared {
     /// The agent terminal is on (docs/agent-terminal.md): Chat sessions start with its tools, and
     /// every running session's tools read it on each call. On by default, as the preference is.
     pub(crate) terminal_tools: Arc<AtomicBool>,
+    assistant: Mutex<Option<Arc<dyn Assistant>>>,
     /// The commands agents run in the agent terminal, by chat (none in tests and the CLI).
     pub(crate) agent_terminals: Mutex<Option<crate::agent_terminals::AgentTerminals>>,
     /// Small programs the person added (none in tests and the CLI).
@@ -686,6 +689,7 @@ impl SessionManager {
                     game_tools: Arc::new(AtomicBool::new(true)),
                     game_bridge: Mutex::new(None),
                     terminal_tools: Arc::new(AtomicBool::new(true)),
+                    assistant: Mutex::new(None),
                     agent_terminals: Mutex::new(None),
                     extensions: Mutex::new(None),
                     manager: std::sync::OnceLock::new(),
