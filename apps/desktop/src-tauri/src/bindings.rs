@@ -53,6 +53,8 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<ghost_protocol::memory::ProjectMemoryChanged>()
         // The payload of `auracode-coordinator-changed` (coordinator_commands::COORDINATOR_CHANGED).
         .typ::<ghost_protocol::coordinator::CoordinatorChanged>()
+        // The payload of `ghost-schedules-changed` (schedule_commands::SCHEDULES_CHANGED).
+        .typ::<ghost_protocol::schedules::SchedulesChanged>()
         // The payload of `auracode-remote-changed` (remote::REMOTE_CHANGED).
         .typ::<ghost_protocol::remote::RemoteStatus>()
         // The payload of `ghost-account-changed` (ghost_account::ACCOUNT_CHANGED).
@@ -158,6 +160,13 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             crate::coordinator_commands::factory_task,
             crate::coordinator_commands::factory_routes,
             crate::coordinator_commands::coordinator_apply,
+            crate::schedule_commands::schedules,
+            crate::schedule_commands::schedule_preview,
+            crate::schedule_commands::schedule_save,
+            crate::schedule_commands::schedule_enable,
+            crate::schedule_commands::schedule_run,
+            crate::schedule_commands::schedule_delete,
+            crate::schedule_commands::schedules_seen,
             crate::memory_commands::read_project_memory,
             crate::memory_commands::save_project_memory,
             crate::memory_commands::propose_project_memory,

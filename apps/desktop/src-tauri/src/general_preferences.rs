@@ -14,6 +14,8 @@ use crate::state::AppState;
 pub fn apply(app: &AppHandle, general: &GeneralPreferences) {
     if let Some(chats) = app.try_state::<AppState>().and_then(|state| state.chats()) {
         apply_to_manager(&chats.manager, general);
+        // Not before: a schedule's chat starts with the person's defaults, as any new one.
+        chats.manager.run_schedules();
     }
     crate::native_shell::apply_preferences(app, general);
     crate::browser::apply_preferences(app, general);
