@@ -850,8 +850,19 @@ async function tries(browser, label) {
   );
   await nothing("Terminal and back");
 
+  await t.at("open-beside");
+  await t.next.click();
+  await asked("side-chat", /Open Side chat/);
+  const side = opening(page, ".side-chat-panel");
+  await t.control("side-chat").click();
+  const askedAside = await side;
+  leaves(what, "side-chat", askedAside);
+  assert.equal(askedAside.state.asks.done, true, what("side chat: the tour saw the panel open"));
+
   const globe = t.control("browser");
   await asked("browser", /Press the globe/);
+  await page.locator(".side-chat-panel").waitFor({ state: "hidden" });
+  await nothing("looking into a side chat");
   const pages = opening(page, ".browser-panel");
   await globe.click();
   const browsed = await pages;
@@ -910,7 +921,7 @@ async function tries(browser, label) {
   await page.getByTestId("terminal-rehearsal").waitFor();
   await page.getByTestId("chat-view-chat").click();
   await t.did("chat-view");
-  await t.at("browser");
+  await t.until("browser");
   await globe.click();
   await t.did("browser");
   await t.leave();
