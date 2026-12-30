@@ -38,6 +38,11 @@ pub enum CheckpointError {
     Message(String),
     #[error("Checkpoint file operation failed: {0}")]
     Io(#[from] std::io::Error),
+    /// Checkpoints are kept with the folder they were taken in, and the chat has moved since.
+    #[error(
+        "This chat worked in another folder then. What it changed is still there, and can only be undone there."
+    )]
+    Elsewhere,
 }
 
 pub struct Checkpoints {
@@ -793,7 +798,10 @@ impl Checkpoints {
         let path = self
             .root
             .join(format!("{folder_id}.git/auracode/{checkpoint_id}.json"));
-        let file = std::fs::File::open(path)?;
+        let file = std::fs::File::open(path).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => CheckpointError::Elsewhere,
+            _ => CheckpointError::Io(error),
+        })?;
         use std::io::Read;
         let mut bytes = Vec::new();
         file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;

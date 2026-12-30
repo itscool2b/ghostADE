@@ -1,8 +1,8 @@
 /**
  * Focus and project-source selection in real NewChat components with synthetic services: a recent
  * chat in a worktree prefills its source at once (the worktree is never offered, and nothing waits
- * for the retained list), a differently spelled pick finds its folder, and a pick from another
- * project names that project.
+ * for the retained list), a differently spelled pick finds its folder, a pick from another project
+ * names that project, and no folder at all is a choice like the others.
  */
 import assert from "node:assert/strict";
 import { choose, chosen } from "./choose.mjs";
@@ -60,7 +60,7 @@ for (const [engine, launcher] of checkEngines()) {
       );
       await page.keyboard.press("Escape");
       assert.equal(await trigger.evaluate((node) => node === document.activeElement), true);
-      for (const choice of ["automatic", "dropdown", "clear", "picked", "elsewhere", "new"]) {
+      for (const choice of ["automatic", "dropdown", "loose", "picked", "elsewhere", "new"]) {
         await page.evaluate(async (choice) => {
           window.newChatSelectionFixture?.unmount();
           document.getElementById("root").hidden = true;
@@ -123,9 +123,9 @@ for (const [engine, launcher] of checkEngines()) {
             });
           });
         if (choice === "dropdown") await choose(folder, "folder-alternate");
-        else if (choice === "clear") await choose(folder, "");
+        else if (choice === "loose") await choose(folder, "loose");
         else if (choice === "picked" || choice === "elsewhere" || choice === "new")
-          await form.getByTestId("new-chat-pick-folder").click();
+          await choose(folder, "pick");
         if (choice === "new") {
           await selected("folder-fresh");
           await form.locator('[data-testid="new-chat-create"]:not([disabled])').waitFor();
@@ -156,7 +156,7 @@ for (const [engine, launcher] of checkEngines()) {
         const expected =
           {
             automatic: "folder-auracode",
-            clear: "",
+            loose: "loose",
             elsewhere: "folder-site",
             new: "folder-fresh",
           }[choice] ?? "folder-alternate";
@@ -165,7 +165,7 @@ for (const [engine, launcher] of checkEngines()) {
           expected,
           `${engine}/${theme}: the ${choice} selection must hold once the retained list arrives`,
         );
-        assert.equal(await form.getByTestId("new-chat-create").isEnabled(), choice !== "clear");
+        assert.equal(await form.getByTestId("new-chat-create").isEnabled(), true);
         await page.evaluate(async () => {
           await window.newChatSelectionFixture.refresh();
         });

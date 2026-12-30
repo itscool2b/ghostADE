@@ -3,7 +3,7 @@ use ghost_drivers::driver::{LoggedCommand, NativeStartOptions};
 use ghost_drivers::testing::ScriptHandle;
 use ghost_protocol::{PromptPart, conversation::ContinuationAction};
 
-fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
+pub(super) fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
     let mut ready = ready_step(native);
     if let Step::Emit(DriverEvent::Ready(info)) = &mut ready {
         info.capabilities.resume = true;
@@ -30,7 +30,7 @@ fn turn_driver(native: &str, answer: &str) -> (ScriptedDriver, ScriptHandle) {
     ])
 }
 
-async fn stop(rig: &Rig, chat: &str) {
+pub(super) async fn stop(rig: &Rig, chat: &str) {
     rig.manager.stop(chat).await.expect("stop");
     eventually("driver retired", || {
         !rig.manager.shared().live.contains(chat)
@@ -38,7 +38,7 @@ async fn stop(rig: &Rig, chat: &str) {
     .await;
 }
 
-async fn turn(rig: &Rig, chat: &str, handle: &ScriptHandle, text: &str) -> String {
+pub(super) async fn turn(rig: &Rig, chat: &str, handle: &ScriptHandle, text: &str) -> String {
     rig.manager.send(chat, text.into()).await.expect("send");
     handle.wait_for(CommandMatch::Prompt).await;
     status(rig, chat, SessionStatus::Ready).await;

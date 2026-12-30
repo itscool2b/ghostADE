@@ -10,6 +10,7 @@ mod coordinator;
 mod customization_queue;
 mod folder_context;
 mod folder_resolution;
+mod loose_chats;
 mod memory;
 mod model_discovery;
 mod new_chat;

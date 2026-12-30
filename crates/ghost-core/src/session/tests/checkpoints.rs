@@ -5,7 +5,7 @@ use ghost_protocol::NoticeLevel;
 #[path = "checkpoint_benchmarks.rs"]
 mod benchmarks;
 
-fn enable(rig: &mut Rig, git_available: bool) -> Arc<crate::checkpoints::Checkpoints> {
+pub(super) fn enable(rig: &mut Rig, git_available: bool) -> Arc<crate::checkpoints::Checkpoints> {
     let service = install(rig, git_available);
     rig.manager.set_automatic_checkpoints(true);
     service

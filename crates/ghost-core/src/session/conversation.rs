@@ -121,7 +121,7 @@ impl SessionManager {
         })
     }
 
-    async fn conversation_snapshot(
+    pub(super) async fn conversation_snapshot(
         &self,
         chat_id: &str,
         selected: Option<String>,
@@ -143,6 +143,68 @@ impl SessionManager {
         {
             ConversationReply::Snapshot(snapshot) => Ok(*snapshot),
             _ => Err(invalid("The conversation preview response was invalid.")),
+        }
+    }
+
+    /// Commands and their output go to another agent, maybe another vendor: the agents' own
+    /// credentials, token shapes and secret-named flags and variables are hidden first.
+    pub(super) fn hide_secrets(&self, snapshot: &mut ConversationSnapshot) {
+        let redactor = self.deps().redactor.clone();
+        for run in snapshot
+            .turns
+            .iter_mut()
+            .flat_map(|turn| turn.commands.iter_mut())
+        {
+            run.command =
+                crate::conversation::hide_secret_flags(&redactor.redact_text(&run.command));
+            run.output = redactor.redact_text(&run.output).into_owned();
+            if let Some(cwd) = &mut run.cwd {
+                *cwd = redactor.redact_text(cwd).into_owned();
+            }
+        }
+    }
+
+    /// The files changed since the chat's latest checkpoint, and their `git diff --stat`, in words
+    /// where there are none.
+    pub(super) async fn work_so_far(&self, chat_id: &str, chat: &ChatRecord) -> (String, String) {
+        match self.chat_changes(chat_id, None).await {
+            Ok(changes) if changes.checkpoint.is_some() => {
+                let stat = if let (Some(service), Some(folder_id), Some(checkpoint)) = (
+                    &self.deps().checkpoints,
+                    &chat.folder_id,
+                    &changes.checkpoint,
+                ) {
+                    match service
+                        .diff_stat(chat_id, folder_id, &chat.folder, &checkpoint.id)
+                        .await
+                    {
+                        Ok(stat) if stat.is_empty() => {
+                            "No changes since the latest checkpoint.".into()
+                        }
+                        Ok(stat) => format!("Since the latest before-turn checkpoint:\n{stat}"),
+                        Err(_) => "Git diff summary is unavailable for this preview.".into(),
+                    }
+                } else {
+                    "Git diff summary is unavailable for this preview.".into()
+                };
+                let value = changes
+                    .files
+                    .iter()
+                    .take(40)
+                    .map(|file| format!("{:?}: {}", file.kind, file.path))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let files = if value.is_empty() {
+                    "No changes since the latest checkpoint.".into()
+                } else {
+                    value
+                };
+                (files, stat)
+            }
+            _ => (
+                "Checkpoint file changes are unavailable.".into(),
+                "Git diff summary is unavailable without a saved checkpoint.".into(),
+            ),
         }
     }
 
@@ -182,21 +244,7 @@ impl SessionManager {
         let mut snapshot = self
             .conversation_snapshot(chat_id, selected, target.clone(), include_selected)
             .await?;
-        // Commands and their output go to another agent, maybe another vendor: the agents' own
-        // credentials, token shapes and secret-named flags and variables are hidden first.
-        let redactor = self.deps().redactor.clone();
-        for run in snapshot
-            .turns
-            .iter_mut()
-            .flat_map(|turn| turn.commands.iter_mut())
-        {
-            run.command =
-                crate::conversation::hide_secret_flags(&redactor.redact_text(&run.command));
-            run.output = redactor.redact_text(&run.output).into_owned();
-            if let Some(cwd) = &mut run.cwd {
-                *cwd = redactor.redact_text(cwd).into_owned();
-            }
-        }
+        self.hide_secrets(&mut snapshot);
         let continue_here = matches!(action, ContinuationAction::ContinueHere);
         if continue_here && !snapshot.remote_history {
             return Err(invalid(
@@ -290,45 +338,7 @@ impl SessionManager {
         if !switch && !continue_here && !matches!(action, ContinuationAction::FreshSession) {
             warnings.push("Continuing from an earlier message does not revert files. Review Changes separately if the folder should be restored.".into());
         }
-        let (files, diff_stat) = match self.chat_changes(chat_id, None).await {
-            Ok(changes) if changes.checkpoint.is_some() => {
-                let stat = if let (Some(service), Some(folder_id), Some(checkpoint)) = (
-                    &self.deps().checkpoints,
-                    &snapshot.chat.folder_id,
-                    &changes.checkpoint,
-                ) {
-                    match service
-                        .diff_stat(chat_id, folder_id, &snapshot.chat.folder, &checkpoint.id)
-                        .await
-                    {
-                        Ok(stat) if stat.is_empty() => {
-                            "No changes since the latest checkpoint.".into()
-                        }
-                        Ok(stat) => format!("Since the latest before-turn checkpoint:\n{stat}"),
-                        Err(_) => "Git diff summary is unavailable for this preview.".into(),
-                    }
-                } else {
-                    "Git diff summary is unavailable for this preview.".into()
-                };
-                let value = changes
-                    .files
-                    .iter()
-                    .take(40)
-                    .map(|file| format!("{:?}: {}", file.kind, file.path))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let files = if value.is_empty() {
-                    "No changes since the latest checkpoint.".into()
-                } else {
-                    value
-                };
-                (files, stat)
-            }
-            _ => (
-                "Checkpoint file changes are unavailable.".into(),
-                "Git diff summary is unavailable without a saved checkpoint.".into(),
-            ),
-        };
+        let (files, diff_stat) = self.work_so_far(chat_id, &snapshot.chat).await;
         let (mut handoff, truncated) = crate::conversation::handoff(
             &snapshot.turns,
             if resumes_native {

@@ -550,7 +550,11 @@ pub async fn remote_create_automation(
             project_id: None,
         })
         .await?;
-    if !snapshot.projects.iter().any(|known| known.id == project) {
+    if !snapshot
+        .projects
+        .iter()
+        .any(|known| known.id == project && !known.loose)
+    {
         return Err(AppError::invalid_argument(
             "Choose one of this workspace's projects.",
         ));
@@ -824,26 +828,32 @@ impl AppBackend {
         self.state().sessions_of(&self.profile)
     }
 
-    /// The agent a new chat starts with: the one asked for, else the project's, else the one
-    /// Settings names, else the first that is ready.
-    async fn agent_for(&self, folder_id: &str, asked: Option<&str>) -> Result<String, AppError> {
+    /// The agent a new chat starts with: the one asked for, else the project's when the chat
+    /// starts in a folder of one, else the one Settings names, else the first that is ready.
+    async fn agent_for(
+        &self,
+        folder_id: Option<&str>,
+        asked: Option<&str>,
+    ) -> Result<String, AppError> {
         if let Some(agent) = asked {
             return Ok(agent.to_owned());
         }
         let sessions = self.sessions()?;
-        let snapshot = sessions
-            .workspace_snapshot(WorkspaceFilter {
-                include_archived: false,
-                project_id: None,
-            })
-            .await?;
-        let project = snapshot
-            .projects
-            .iter()
-            .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
-            .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
-        if let Some(agent) = &project.default_agent {
-            return Ok(agent.clone());
+        if let Some(folder_id) = folder_id {
+            let snapshot = sessions
+                .workspace_snapshot(WorkspaceFilter {
+                    include_archived: false,
+                    project_id: None,
+                })
+                .await?;
+            let project = snapshot
+                .projects
+                .iter()
+                .find(|project| project.folders.iter().any(|folder| folder.id == folder_id))
+                .ok_or_else(|| AppError::invalid_argument("That folder is no longer here."))?;
+            if let Some(agent) = &project.default_agent {
+                return Ok(agent.clone());
+            }
         }
         if let Some(agent) = default_agent(&self.state()) {
             return Ok(agent);
@@ -878,6 +888,17 @@ fn default_agent(state: &AppState) -> Option<String> {
         .setup_service()
         .and_then(|setup| setup.preferences().ok())
         .and_then(|preferences| preferences.general.default_agent)
+}
+
+/// The projects a person sees. One that only holds a chat without a folder is never named to
+/// anybody: the remote part files those chats itself.
+fn seen(
+    projects: Vec<ghost_protocol::workspace::ProjectSummary>,
+) -> Vec<ghost_protocol::workspace::ProjectSummary> {
+    projects
+        .into_iter()
+        .filter(|project| !project.loose)
+        .collect()
 }
 
 /// Whether `path` names a folder by a full path on this computer's own drives. A network share
@@ -1378,7 +1399,7 @@ impl Backend for AppBackend {
                 .collect();
             Ok(Overview {
                 host_name: state.device().map(|device| device.name).unwrap_or_default(),
-                projects: snapshot.projects,
+                projects: seen(snapshot.projects),
                 chats: snapshot.chats,
                 agents,
                 default_agent: default_agent(&state),
@@ -1522,7 +1543,10 @@ impl Backend for AppBackend {
         agent_id: Option<&'a str>,
     ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
         Box::pin(async move {
-            let agent_id = self.agent_for(folder_id, agent_id).await.map_err(failed)?;
+            let agent_id = self
+                .agent_for(Some(folder_id), agent_id)
+                .await
+                .map_err(failed)?;
             let sessions = self.sessions().map_err(failed)?;
             sessions
                 .chat_project_create(ProjectChatCreate {
@@ -1531,6 +1555,20 @@ impl Backend for AppBackend {
                     // Asked for from afar, there is nobody to show the busy-folder warning to.
                     allow_busy_folder: true,
                 })
+                .await
+                .map_err(|error| failed(error.into()))
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let agent_id = self.agent_for(None, agent_id).await.map_err(failed)?;
+            self.sessions()
+                .map_err(failed)?
+                .chat_loose_create(&agent_id)
                 .await
                 .map_err(|error| failed(error.into()))
         })
@@ -1547,7 +1585,10 @@ impl Backend for AppBackend {
     ) -> BoxFuture<'a, Result<ghost_remote::TaskChat, BackendError>> {
         use ghost_protocol::git::{WorktreeChatInput, WorktreeChatPreview};
         Box::pin(async move {
-            let agent_id = self.agent_for(folder_id, agent_id).await.map_err(failed)?;
+            let agent_id = self
+                .agent_for(Some(folder_id), agent_id)
+                .await
+                .map_err(failed)?;
             let sessions = self.sessions().map_err(failed)?;
             let preview = sessions
                 .worktree_chat_preview(WorktreeChatInput {

@@ -95,6 +95,7 @@ export interface Wanted {
   readonly agentId: string;
   /** The project's folder it would work in, whose defaults it takes. */
   readonly folderId: string | null;
+  readonly loose?: boolean;
   readonly choices: StartChoices;
   /** The agent is here and signed in, so it can be asked what it offers. */
   readonly answers: boolean;
@@ -114,7 +115,8 @@ const NOTHING: NewChatStartView = { agentId: null, lists: null, asking: false, e
 
 /** The last lists of each agent and folder with nothing chosen: what New chat opens on. */
 const remembered = new Map<string, SessionLists>();
-const placeOf = (wanted: Wanted) => `${wanted.agentId}\n${wanted.folderId ?? ""}`;
+const placeOf = (wanted: Wanted) =>
+  `${wanted.agentId}\n${wanted.loose ? "loose" : (wanted.folderId ?? "")}`;
 
 /** How long the lists of the agent before stand while the next one's are read. */
 export const HOLD_MS = 200;
@@ -185,7 +187,7 @@ export class NewChatStartStore {
     const turn = ++this.#turn;
     try {
       const { agentId, folderId, choices } = wanted;
-      const answer = await this.#api.newChatLists(agentId, folderId, choices, false);
+      const answer = await this.#api.newChatLists(agentId, folderId, choices, false, wanted.loose);
       if (startOf(choices) === null) remembered.set(placeOf(wanted), answer.lists);
       if (turn !== this.#turn) return;
       if (answer.known) this.#known.add(agentId);
@@ -206,7 +208,7 @@ export class NewChatStartStore {
   }
 
   /** One that is known answers at once; Rust asks no agent for what it said lately. */
-  #ask({ agentId, folderId, answers }: Wanted): void {
+  #ask({ agentId, folderId, answers, loose }: Wanted): void {
     if (!answers || this.#asked.has(agentId)) return;
     this.#asked.add(agentId);
     this.#waiting.add(agentId);
@@ -214,7 +216,7 @@ export class NewChatStartStore {
       this.#waiting.delete(agentId);
       if (this.#wanted?.agentId === agentId) void this.#read();
     };
-    this.#api.newChatLists(agentId, folderId, NO_CHOICES, true).then(done, done);
+    this.#api.newChatLists(agentId, folderId, NO_CHOICES, true, loose).then(done, done);
   }
 
   #show(agentId: string, lists: SessionLists): void {
@@ -262,6 +264,7 @@ export function useNewChatStart({
   api,
   agentId,
   folderId,
+  loose = false,
   choices,
   answers = true,
   active = true,
@@ -270,6 +273,7 @@ export function useNewChatStart({
   readonly api: NewChatStartApi;
   readonly agentId: string | null;
   readonly folderId: string | null;
+  readonly loose?: boolean;
   readonly choices: StartChoices;
   readonly answers?: boolean;
   /** Out of sight it reads nothing; coming back it reads again, as Settings may have changed. */
@@ -280,8 +284,8 @@ export function useNewChatStart({
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   // Before the frame is painted: another agent never stands beside nothing where its lists are here.
   useLayoutEffect(() => {
-    if (active) store.want(agentId ? { agentId, folderId, choices, answers } : null);
-  }, [store, agentId, folderId, choices, answers, active]);
+    if (active) store.want(agentId ? { agentId, folderId, choices, answers, loose } : null);
+  }, [store, agentId, folderId, choices, answers, active, loose]);
   useEffect(() => api.onAgentsChanged?.(() => store.refresh()), [api, store]);
   useEffect(() => () => store.want(null), [store]);
   // Lists that are still another agent's take no choice.

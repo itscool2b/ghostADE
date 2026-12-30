@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 mod controls;
+mod loose;
 mod options;
 mod rewind;
 mod speed;
@@ -1069,7 +1070,6 @@ pub(crate) struct ChatActor {
     /// A start asked for while it was held back ([`Self::held`]), Start fresh if `true`.
     start_after_hold: Option<bool>,
     /// What else this chat is: without a folder, a side chat, one of several.
-    #[allow(dead_code, reason = "read by the parts that give a chat a mark")]
     marks: ghost_protocol::workspace::ChatMarks,
     /// What this chat last reported to the live-agent table, so it reports only changes.
     reported: Option<Reported>,
@@ -1159,7 +1159,9 @@ impl ChatActor {
                 (
                     agent_session
                         .as_ref()
-                        .map_or(defaults.autonomy, |session| session.autonomy),
+                        .map_or(defaults.autonomy_for(marks.loose), |session| {
+                            session.autonomy
+                        }),
                     controls::preferences(agent_session.as_ref()),
                     initial_options(
                         agent_session.as_ref(),
@@ -2169,7 +2171,7 @@ impl ChatActor {
             self.spec = chat_connection(&self.shared.deps.detector, &self.chat, self.agent_session.as_ref());
             // A faster speed is the person's choice for new chats, never for one that moves here.
             let defaults = super::NewChatDefaults { speed: None, ..lock(&self.shared.new_chat_defaults).clone() };
-            self.autonomy = self.agent_session.as_ref().map_or(defaults.autonomy, |session| session.autonomy);
+            self.autonomy = self.agent_session.as_ref().map_or(defaults.autonomy_for(self.marks.loose), |session| session.autonomy);
             self.desired = initial_options(self.agent_session.as_ref(), &defaults, &self.chat.agent_id, load.initial_model, self.catalog().as_ref());
             self.controls = controls::preferences(self.agent_session.as_ref());
             self.control_pending = None;
@@ -2275,8 +2277,7 @@ impl ChatActor {
         command: crate::chatstore::organization::OrganizationCommand,
         reply: oneshot::Sender<Result<crate::chatstore::organization::Organization, SessionError>>,
     ) {
-        use crate::chatstore::organization::OrganizationCommand;
-        let moving = matches!(command, OrganizationCommand::MoveChat { .. });
+        let moving = command.moves();
         if self.organizing || self.quitting || self.shared.is_shutting_down() {
             let _ = reply.send(Err(SessionError::Organization(
                 "Wait for the current chat change to finish.".into(),
@@ -4578,13 +4579,18 @@ impl ChatActor {
                 "This session is already open in another chat.".into(),
             );
         }
-        self.memory_grant = crate::memory_service::MemoryGrant::start(
-            self.store.clone(),
-            self.chat_id.clone(),
-            Arc::clone(&self.shared.agent_memory_writes),
-            &self.shared.deps.rt,
-        )
-        .ok();
+        // A chat without a folder is in no project, so there is no memory to share.
+        self.memory_grant = if self.marks.loose {
+            None
+        } else {
+            crate::memory_service::MemoryGrant::start(
+                self.store.clone(),
+                self.chat_id.clone(),
+                Arc::clone(&self.shared.agent_memory_writes),
+                &self.shared.deps.rt,
+            )
+            .ok()
+        };
         let mut servers = prepared.mcp_servers;
         if prepared.memory_mcp_available
             && let Some(helper) = self.memory_grant.as_ref().and_then(|grant| grant.mcp())
@@ -5141,10 +5147,12 @@ The person continues this conversation here, in your terminal. Reply only that y
             return;
         }
         self.memory_revision = None;
-        self.memory_grant = if matches!(
-            self.chat.agent_host,
-            ghost_protocol::agents::AgentHost::Native
-        ) {
+        // A chat without a folder is in no project, so there is no memory to share.
+        self.memory_grant = if !self.marks.loose
+            && matches!(
+                self.chat.agent_host,
+                ghost_protocol::agents::AgentHost::Native
+            ) {
             crate::memory_service::MemoryGrant::start(
                 self.store.clone(),
                 self.chat_id.clone(),
@@ -6139,8 +6147,13 @@ The person continues this conversation here, in your terminal. Reply only that y
                 }
                 self.dispatch_next();
             }
-            Done::Organized { result, reply } => {
+            Done::Organized { mut result, reply } => {
                 self.organizing = false;
+                if let Ok(organization) = &mut result
+                    && let Some(load) = organization.load.take()
+                {
+                    self.took_move(*load);
+                }
                 if let Ok(organization) = &result
                     && let Some(record) = organization
                         .chats
@@ -6149,6 +6162,7 @@ The person continues this conversation here, in your terminal. Reply only that y
                 {
                     self.chat.folder = record.chat.folder.clone();
                     self.chat.folder_id = record.chat.folder_id.clone();
+                    self.marks = record.marks.clone();
                     // A live automatic title can arrive while the transaction is in flight.
                     // Only the manual title is authoritative over that newer live state.
                     if record.chat.title_source == Some(TitleSource::Manual) {

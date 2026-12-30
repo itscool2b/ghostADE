@@ -809,6 +809,26 @@ export const commands = {
 	workspaceFolderMatches: (path: string) => typedError<FolderMatches, AppError>(__TAURI_INVOKE("workspace_folder_matches", { path })),
 	chatProjectCreate: (request: ProjectChatCreate, start: StartChoices | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_project_create", { request, start })),
 	/**
+	 *  A chat with nothing chosen but its agent: Ghost makes it an empty folder of its own and starts
+	 *  it there. It is in no project a person sees.
+	 */
+	chatLooseCreate: (agentId: string, start: StartChoices | null) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_loose_create", { agentId, start })),
+	/**
+	 *  Makes a chat without a folder a project called `name`: its folder and the chat stay where they
+	 *  are, and others can start there from now on.
+	 */
+	chatMakeProject: (chatId: string, name: string) => typedError<WorkspaceChat, AppError>(__TAURI_INVOKE("chat_make_project", { chatId, name })),
+	/**
+	 *  Deletes a chat without a folder, archived or not. Its files stay where they are. The profile
+	 *  stays leased until the writer has finished, even if the invoking webview goes away.
+	 */
+	chatLooseDelete: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_loose_delete", { chatId })),
+	/**
+	 *  Shows the folder a chat works in in this computer's file manager. The page names the chat,
+	 *  never a path.
+	 */
+	chatShowFiles: (chatId: string) => typedError<null, AppError>(__TAURI_INVOKE("chat_show_files", { chatId })),
+	/**
 	 *  Stops these chats, a turn in progress included, and answers once their agents' processes
 	 *  are gone: an action that waited for them can then go at once.
 	 */
@@ -839,7 +859,7 @@ export const commands = {
 	 *  made for it: New chat's controls, before there is a chat. `wait`: first ask an agent that can say
 	 *  what it offers without a conversation, when that is not known here yet.
 	 */
-	newChatLists: (agentId: string, folderId: string | null, choices: StartChoices, wait: boolean) => typedError<NewChatLists, AppError>(__TAURI_INVOKE("new_chat_lists", { agentId, folderId, choices, wait })),
+	newChatLists: (agentId: string, folderId: string | null, choices: StartChoices, wait: boolean, loose: boolean) => typedError<NewChatLists, AppError>(__TAURI_INVOKE("new_chat_lists", { agentId, folderId, choices, wait, loose })),
 	/**
 	 *  Opens a view of a chat: the snapshot and the newest history page, consistent with the frames
 	 *  `channel` carries from `next_seq` on. Opening a chat never starts its agent. A webview has one
@@ -3035,6 +3055,16 @@ export type GeneralPreferences = {
 	 */
 	default_speed: string | null,
 	default_autonomy: Autonomy,
+	/**
+	 *  The person chose `default_autonomy` themselves. Until they do, a chat without a folder may
+	 *  only edit the files in its own ([`crate::session::NewChatDefaults::autonomy_for`]).
+	 */
+	default_autonomy_chosen: boolean,
+	/**
+	 *  Where chats without a folder keep their files: a folder on this computer, by its full path.
+	 *  `None`: `Ghost` in the person's home folder.
+	 */
+	loose_chats_folder: string | null,
 	/**  Save an Aura file snapshot before every queued prompt. Off unless explicitly enabled. */
 	automatic_checkpoints: boolean,
 	/**  Whole days since activity. Zero disables automatic archiving. */
@@ -5120,7 +5150,12 @@ export type SetupAction = { type: "visit"; step: SetupStep } | { type: "motion";
  *  Changing the model clears the default thinking level and speed, which were chosen for the
  *  old one.
  */
-{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
+{ type: "default_model"; model: string | null } | { type: "default_effort"; effort: string | null } | { type: "default_speed"; speed: string | null } | { type: "default_autonomy"; value: Autonomy } | 
+/**
+ *  Where chats without a folder keep their files from now on; `None` returns to the folder in
+ *  the person's home. Folders made before stay where they are.
+ */
+{ type: "loose_chats_folder"; folder: string | null } | { type: "auto_archive_days"; days: number } | { type: "auto_delete_days"; days: number } | { type: "automatic_checkpoints"; enabled: boolean } | { type: "notifications"; enabled: boolean } | { type: "sounds"; enabled: boolean } | { type: "editor"; editor: ProjectEditor | null } | { type: "keep_awake"; enabled: boolean } | { type: "close_to_tray"; enabled: boolean } | 
 /**  Turns on or off copying Git-ignored instruction files into new worktree chats. */
 { type: "copy_instructions_to_worktrees"; enabled: boolean } | 
 /**  Turns on or off agents' edits to project memory. Off leaves it read-only for them. */

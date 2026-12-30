@@ -81,4 +81,22 @@ describe("the app's dropdown", () => {
     // Closed, no list is drawn.
     expect(html).not.toContain('role="listbox"');
   });
+
+  it("takes its choices as data, shows a choice's note in grey, or a face of its own", () => {
+    const choices = [
+      { value: "", label: "No folder", disabled: false },
+      { value: "a", label: "Atlas", note: "docs", disabled: false },
+    ];
+    const field = (value: string, face?: string) =>
+      renderToStaticMarkup(
+        <Select value={value} aria-label="Folder" choices={choices} face={face} />,
+      );
+    expect(field("")).toContain('<span class="ui-select-value">No folder</span>');
+    expect(field("a")).toContain(
+      '<span class="ui-select-value">Atlas <span class="ui-select-option-note">docs</span></span>',
+    );
+    expect(field("a", "Somewhere")).toContain('<span class="ui-select-value">Somewhere</span>');
+    // The unseen sizer still carries every choice.
+    expect(field("a", "Somewhere")).toContain('<span data-value="a">Atlas</span>');
+  });
 });

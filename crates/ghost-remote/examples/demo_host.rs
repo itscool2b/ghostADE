@@ -67,6 +67,8 @@ struct Chat {
     archived: bool,
     /// The branch of its own it works on, in a worktree: the first chat's, and a task's.
     branch: Option<String>,
+    /// Started without a folder.
+    loose: bool,
 }
 
 /// The demo computer's agents: two that can run and one that is not installed.
@@ -138,7 +140,7 @@ fn now() -> i64 {
 
 impl Demo {
     fn summary(id: &str, chat: &Chat) -> WorkspaceChat {
-        serde_json::from_value(json!({
+        let mut summary: WorkspaceChat = serde_json::from_value(json!({
             "chat": {
                 "id": id, "title": chat.title, "agent_id": chat.agent, "agent_host": { "type": "native" },
                 "agent_name": AGENTS.iter().find(|(id, ..)| *id == chat.agent).map_or("Demo agent", |agent| agent.1),
@@ -148,7 +150,14 @@ impl Demo {
             },
             "project_id": "p1", "folder_id": "f1", "pinned": false, "archived": chat.archived,
         }))
-        .expect("chat")
+        .expect("chat");
+        if chat.loose {
+            summary.project_id = format!("only-{id}");
+            summary.folder_id = Some(format!("only-{id}"));
+            summary.chat.folder = "/home/demo/Ghost/2026-12-30-k7qd".into();
+            summary.marks.loose = true;
+        }
+        summary
     }
 
     /// Tells whoever watches that a chat's title or place changed.
@@ -1307,6 +1316,22 @@ impl Backend for Shared {
             Ok(Demo::summary(&id, &chats.last().unwrap().1))
         })
     }
+
+    fn create_loose<'a>(
+        &'a self,
+        _agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            let mut chats = self.0.chats.lock().unwrap();
+            let id = format!("c{}", chats.len() + 1);
+            let made = Chat {
+                loose: true,
+                ..chat("New chat")
+            };
+            chats.push((id.clone(), made));
+            Ok(Demo::summary(&id, &chats.last().unwrap().1))
+        })
+    }
 }
 
 /// The words around the first word of `needle` in `text`, as a search result shows them.
@@ -1342,6 +1367,7 @@ fn chat(title: &str) -> Chat {
         access: "ask".into(),
         archived: false,
         branch: None,
+        loose: false,
     }
 }
 

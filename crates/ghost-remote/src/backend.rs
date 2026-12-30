@@ -330,7 +330,8 @@ pub trait Backend: Send + Sync + 'static {
     fn look(&self) -> Option<Look> {
         None
     }
-    /// Projects, their chats and the agents installed here.
+    /// Projects, their chats and the agents installed here. A project nobody sees, which only
+    /// holds a chat without a folder, is left out (`loose.rs`); its chat is there, marked.
     fn overview(&self) -> BoxFuture<'_, Result<Overview, BackendError>>;
     /// Sends every chat's status changes to `statuses` until `owner` is released. A second call
     /// for the same owner replaces the first.
@@ -397,6 +398,19 @@ pub trait Backend: Send + Sync + 'static {
         folder_id: &'a str,
         agent_id: Option<&'a str>,
     ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>>;
+    /// A new chat without a folder: the app makes it an empty one of its own. No agent named:
+    /// the default.
+    fn create_loose<'a>(
+        &'a self,
+        _agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async {
+            Err(BackendError::new(
+                "unavailable",
+                "This computer's Ghost cannot start a chat without a folder yet.",
+            ))
+        })
+    }
     /// A new chat for a task: in a new Git worktree of the folder, on a new branch named from
     /// `title`, so its work touches nothing else; in the folder itself where it is not a
     /// repository. A backend without worktrees makes an ordinary chat.

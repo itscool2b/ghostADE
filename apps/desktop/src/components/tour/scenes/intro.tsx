@@ -160,7 +160,7 @@ const firstMessage: Scene = {
         <Working words="Reading package.json" agent="claude-code" />
       </In>
       <In on={since("answer")} at={[16, 54, 280]}>
-        It starts in <span className="scene-code">src/main.ts</span>.
+        I can explain the code or fix a bug.
       </In>
       <Carried at={[10, 54, 308]} by={[0, since("sent") ? 48 : 0]}>
         <Box

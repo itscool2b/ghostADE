@@ -5,6 +5,9 @@ import {
   Bell,
   ChevronDown,
   CircleDot,
+  Folder,
+  FolderOpen,
+  FolderPlus,
   GitPullRequest,
   Plus,
   Settings,
@@ -14,6 +17,9 @@ import type { CSSProperties, ReactNode } from "react";
 import { MODES } from "../../settings/AppearanceModes";
 import { ThemeWindow } from "../../settings/ThemeWindow";
 import {
+  AgentName,
+  Ask,
+  Box,
   Carried,
   ChatRow,
   Chats,
@@ -31,7 +37,72 @@ import {
   Sheet,
   Switch,
   Turned,
+  Typed,
 } from "./kit";
+
+/** Nothing is chosen: the chat stands under Chats, and later its menu moves it to a project. */
+const noFolder: Scene = {
+  moments: [
+    { name: "box", ms: 700, hand: null },
+    { name: "typing", ms: 850 },
+    ...press("send"),
+    { name: "made", ms: 1100, hand: null },
+    ...press("chat", 520),
+    { name: "menu", ms: 700 },
+    ...press("move", 480),
+    { name: "moved", ms: 2600, hand: null },
+  ],
+  still: "menu",
+  draw: ({ since }) => {
+    const moved = since("moved");
+    return (
+      <>
+        <In on={!since("made")} from="above" leaves at={[24, 20, 312]}>
+          <Box
+            ready={since("typing")}
+            hand="send"
+            controls={<AgentName agent="claude-code" name="Claude Code" />}
+          >
+            <Ask gone={since("typing")}>What should the agent do?</Ask>
+            <Typed text="Read this crash log" on={since("typing")} />
+          </Box>
+          <span className="scene-place scene-quiet">
+            <Folder size={14} /> No folder
+          </span>
+        </In>
+        <In on={since("made")} at={[52, 6, 256, 180]} className="scene-sheet scene-side">
+          <In on={!moved}>
+            <span className="chat-section-label">Chats</span>
+            <Chats loose>
+              <ChatRow title="Read this crash log" time="now" on hand="chat" />
+            </Chats>
+          </In>
+          {/* The projects go up into its room, and it comes in under one of them. */}
+          <Carried by={[0, moved ? -58 : 0]}>
+            <span className="chat-section-label">Projects</span>
+            <ProjectRow name="storefront" />
+          </Carried>
+          <Carried by={[0, moved ? -26 : 0]}>
+            <Chats>
+              <ChatRow title="Fix the checkout total" time="4m" />
+            </Chats>
+          </Carried>
+          <In on={moved} from="above" late={2} at={[8, 62, 240]}>
+            <Chats>
+              <ChatRow title="Read this crash log" time="now" on />
+            </Chats>
+          </In>
+        </In>
+        <Menu on={since("menu") && !moved} grows="60% 0%" at={[162, 68, 176]}>
+          <MenuRow mark={<FolderOpen size={16} />} hand="move">
+            Move to a project…
+          </MenuRow>
+          <MenuRow mark={<FolderPlus size={16} />}>Make it a project…</MenuRow>
+        </Menu>
+      </>
+    );
+  },
+};
 
 const DAYS = [3, 5, 2, 7, 6, 1, 4, 8, 6, 9, 5, 7, 11, 12];
 
@@ -512,6 +583,7 @@ function Kept({ title, days, kept }: { title: string; days: string; kept: boolea
 }
 
 export const ORGANIZE: Readonly<Record<string, Scene>> = {
+  "no-folder": noFolder,
   "project-page": projectPage,
   "archived-chats": archivedChats,
   dashboard,

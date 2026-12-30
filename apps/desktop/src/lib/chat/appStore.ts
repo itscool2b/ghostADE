@@ -459,6 +459,8 @@ export class NewChatDraft {
   static #nextKey = 0;
   readonly key = ++NewChatDraft.#nextKey;
   readonly context: NewChatContext | null;
+  /** Where New chat opens if that was asked for (lib/looseChats.ts); by itself, on what was last. */
+  readonly place: string | null;
   readonly #transport: Transport;
   readonly #listeners = new Set<() => void>();
   #selection = 0;
@@ -476,9 +478,14 @@ export class NewChatDraft {
     maintenanceError: null,
   };
 
-  constructor(transport: Transport, context: NewChatContext | null = null) {
+  constructor(
+    transport: Transport,
+    context: NewChatContext | null = null,
+    place: string | null = null,
+  ) {
     this.#transport = transport;
     this.context = context;
+    this.place = place;
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {

@@ -138,6 +138,7 @@ export interface Transport {
     folderId: string | null,
     choices: StartChoices,
     wait: boolean,
+    loose?: boolean,
   ): Promise<NewChatLists>;
   statusSubscribe(onUpdate: (update: ChatStatusUpdate) => void, onEnd: () => void): Promise<string>;
   storageStatus(): Promise<StorageStatus>;

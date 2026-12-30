@@ -1,6 +1,6 @@
 # Checkpoint capture and prompt latency
 
-Automatic checkpoints are off by default. Settings > General > Automatic checkpoints enables
+Automatic checkpoints are off by default. Settings > Chats > Automatic checkpoints enables
 them for the active profile, on this device. Existing preferences without this field also default
 to off. The preference applies to subsequent prompts in existing and new chats; a capture already
 in progress keeps its original completion, failure, and cancellation behavior.

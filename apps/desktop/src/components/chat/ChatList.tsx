@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
-  Ellipsis,
   Factory,
   Folder,
   FolderOpen,
@@ -28,13 +27,16 @@ import { folderStateLabel, shortAgo, statusWord } from "../../lib/chat/present";
 import { composing } from "../../lib/composing";
 import { markEdges } from "../../lib/edges";
 import { memberWords } from "../../lib/factory";
+import { type LooseAct, looseChatItems } from "../../lib/looseChats";
 import { type ProjectTab, projectMenuItems } from "../../lib/projectTabs";
 import { steady } from "../../lib/steady";
-import { deletionDate } from "../../lib/workspace";
+import { deletionDate, isLoose, listedProjects } from "../../lib/workspace";
 import { useDashboardButton } from "../dashboard/useDashboardButton";
 import { MakeRoom } from "../MakeRoom";
 import { RowMenu, type RowMenuHandle } from "../RowMenu";
+import { ChatEntry } from "./ChatEntry";
 import { commandKey, Keys } from "./Keys";
+import { LooseChats, LooseList } from "./LooseChats";
 
 export function projectsOf(
   chats: readonly ChatSummary[],
@@ -202,7 +204,8 @@ function Reveal({
 
 /**
  * New chat and Search share the first row. The workspace tools stay above the scrolling list
- * of chats waiting on you, projects with their chats, and the way to the archive.
+ * of chats waiting on you, chats without a folder, projects with their chats, and the way to the
+ * archive.
  */
 export const ChatList = steady(function ChatList({
   active = true,
@@ -223,6 +226,7 @@ export const ChatList = steady(function ChatList({
   onDashboard,
   onAutomations,
   onChatOptions,
+  onLoose,
   archived = false,
   autoDeleteDays = 0,
   onShowArchived,
@@ -276,6 +280,8 @@ export const ChatList = steady(function ChatList({
   /** Opens the automations: tasks a webhook from GitHub, CI or a monitor starts (Settings > Remote). */
   readonly onAutomations?: () => void;
   readonly onChatOptions?: (chat: ChatSummary) => void;
+  /** What the menu of a chat without a folder does; without it such a chat has its options alone. */
+  readonly onLoose?: (chat: ChatSummary, what: LooseAct) => void;
   readonly archived?: boolean;
   readonly autoDeleteDays?: number;
   readonly onShowArchived?: () => void;
@@ -294,6 +300,7 @@ export const ChatList = steady(function ChatList({
   const [searching, setSearching] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [sectionFolded, setSectionFolded] = useState(false);
+  const [looseFolded, setLooseFolded] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   // A project just made is shown: its section unfolds, a search ends, and Reveal goes to it.
@@ -364,8 +371,9 @@ export const ChatList = steady(function ChatList({
       .includes(query.toLowerCase()),
   );
   const membership = new Map(organization?.chats.map((entry) => [entry.chat.id, entry]));
+  const listed = listedProjects(organization);
   const projects = organization
-    ? [...organization.projects]
+    ? [...listed]
         // Leave other pickers alone. UUIDv7 breaks ties within a millisecond.
         .sort((a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id))
         .map((project) => ({
@@ -394,6 +402,11 @@ export const ChatList = steady(function ChatList({
         color: null,
         project: null,
       }));
+  // Without a folder there is no project to stand under: they have a heading of their own, over the
+  // projects, and in the archive they stand first.
+  const loose = filtered
+    .filter((chat) => isLoose(membership.get(chat.id)))
+    .sort((a, b) => Number(membership.get(b.id)?.pinned) - Number(membership.get(a.id)?.pinned));
   const waiting = filtered.filter((chat) => chat.needs_attention);
   // A coordinator can be archived. Keep outstanding approvals reachable until replaced.
   if (!archived && !query && members?.size) {
@@ -409,10 +422,14 @@ export const ChatList = steady(function ChatList({
         waiting.push(chat);
     }
   }
-  const visible = visibleChatIds(projects, folded, sectionFolded);
+  const visible = [
+    ...((archived ? sectionFolded : looseFolded) ? [] : loose.map((chat) => chat.id)),
+    ...visibleChatIds(projects, folded, sectionFolded),
+  ];
   // What the list holds, in its order: when it changes, the rows that stay glide to their places.
   const held = [
     waiting.map((chat) => chat.id),
+    loose.length,
     sectionFolded ? [] : projects.map((project) => project.folder),
     visible,
   ].join("|");
@@ -463,9 +480,39 @@ export const ChatList = steady(function ChatList({
     factoryBusy > 0 ? `Software Factory, ${factoryBusy} working` : "Software Factory";
   // The project the open chat is in: Software Factory's row opens on it.
   const selectedProject =
-    organization?.projects.find(
-      (project) => project.id === membership.get(selected ?? "")?.project_id,
-    ) ?? null;
+    listed.find((project) => project.id === membership.get(selected ?? "")?.project_id) ?? null;
+  const row = (chat: ChatSummary, project?: string) => (
+    <ChatEntry
+      key={chat.id}
+      chat={chat}
+      onOptions={onChatOptions}
+      items={
+        project === undefined && onLoose && !archived
+          ? looseChatItems(
+              listed.length,
+              (what) => onLoose(chat, what),
+              onChatOptions && (() => onChatOptions(chat)),
+            )
+          : undefined
+      }
+    >
+      <ChatRow
+        chat={chat}
+        selected={chat.id === selected}
+        onSelect={onSelect}
+        shortcut={visible.indexOf(chat.id)}
+        member={members?.get(chat.id)}
+        workerCount={
+          project !== undefined && members?.get(chat.id)?.role === "coordinator"
+            ? teams.get(project)?.busy
+            : undefined
+        }
+        pinned={membership.get(chat.id)?.pinned === true}
+        deletion={archived ? deletionDate(membership.get(chat.id), autoDeleteDays) : null}
+        now={now}
+      />
+    </ChatEntry>
+  );
   return (
     <nav aria-label="Chats" className="chat-navigation" data-testid="chat-list">
       <div className="chat-nav-actions">
@@ -651,6 +698,11 @@ export const ChatList = steady(function ChatList({
             ))}
           </section>
         ) : null}
+        {loose.length > 0 && !archived ? (
+          <LooseChats open={!looseFolded} onToggle={() => setLooseFolded((value) => !value)}>
+            {loose.map((chat) => row(chat))}
+          </LooseChats>
+        ) : null}
         <section
           ref={sectionRef}
           className="chat-project-section"
@@ -682,7 +734,8 @@ export const ChatList = steady(function ChatList({
           </h2>
           {sectionFolded ? null : (
             <>
-              {chats !== null && all.length === 0 && (archived || projects.length === 0) ? (
+              {chats !== null &&
+              (archived ? all.length === 0 : projects.length === 0 && query === "") ? (
                 archived ? (
                   <p className="chat-sidebar-empty">No archived chats.</p>
                 ) : (
@@ -690,7 +743,8 @@ export const ChatList = steady(function ChatList({
                   <div className="chat-sidebar-start" data-testid="chats-empty">
                     <p>No projects yet</p>
                     <p className="chat-sidebar-start-note">
-                      A project is a folder your agents work in. It and its chats will appear here.
+                      A project is a folder your agents work in, with its chats. You do not need one
+                      to start a chat.
                     </p>
                     {onNewProject ? (
                       <button
@@ -709,6 +763,9 @@ export const ChatList = steady(function ChatList({
                 <p className="chat-sidebar-empty">No chats match “{query}”.</p>
               ) : null}
               {skeleton ? <SidebarSkeleton /> : null}
+              {loose.length > 0 && archived ? (
+                <LooseList>{loose.map((chat) => row(chat))}</LooseList>
+              ) : null}
               <ul
                 className="chat-projects"
                 data-settled={followsSkeleton.current && chats !== null ? "" : undefined}
@@ -732,52 +789,7 @@ export const ChatList = steady(function ChatList({
                       />
                       {open ? (
                         <ul className="chat-chats" data-room="">
-                          {project.chats.map((chat) => (
-                            <li
-                              key={chat.id}
-                              className="chat-row-container"
-                              data-room=""
-                              // A right-click opens what the row's ... opens, as people expect of a list.
-                              onContextMenu={
-                                onChatOptions
-                                  ? (event) => {
-                                      event.preventDefault();
-                                      onChatOptions(chat);
-                                    }
-                                  : undefined
-                              }
-                            >
-                              <ChatRow
-                                chat={chat}
-                                selected={chat.id === selected}
-                                onSelect={onSelect}
-                                shortcut={visible.indexOf(chat.id)}
-                                member={members?.get(chat.id)}
-                                workerCount={
-                                  members?.get(chat.id)?.role === "coordinator"
-                                    ? teams.get(project.folder)?.busy
-                                    : undefined
-                                }
-                                pinned={membership.get(chat.id)?.pinned === true}
-                                deletion={
-                                  archived
-                                    ? deletionDate(membership.get(chat.id), autoDeleteDays)
-                                    : null
-                                }
-                                now={now}
-                              />
-                              {onChatOptions ? (
-                                <button
-                                  type="button"
-                                  className="g-button g-button-ghost g-button-icon g-button-24 chat-row-menu"
-                                  aria-label={`Options for ${chat.title ?? "New chat"}`}
-                                  onClick={() => onChatOptions(chat)}
-                                >
-                                  <Ellipsis size={14} />
-                                </button>
-                              ) : null}
-                            </li>
-                          ))}
+                          {project.chats.map((chat) => row(chat, project.folder))}
                         </ul>
                       ) : null}
                     </li>

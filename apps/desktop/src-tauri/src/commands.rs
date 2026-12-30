@@ -327,10 +327,11 @@ pub async fn new_chat_lists(
     folder_id: Option<String>,
     choices: StartChoices,
     wait: bool,
+    loose: bool,
 ) -> Result<NewChatLists, AppError> {
     Ok(state
         .sessions()?
-        .new_chat_lists(&agent_id, folder_id.as_deref(), &choices, wait)
+        .new_chat_lists(&agent_id, folder_id.as_deref(), &choices, wait, loose)
         .await?)
 }
 

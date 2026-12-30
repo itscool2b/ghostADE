@@ -57,7 +57,7 @@ fn set(options: &[ConfigOption]) -> Set {
 
 async fn shown(rig: &Rig, choices: &StartChoices) -> NewChatLists {
     rig.manager
-        .new_chat_lists("mock", None, choices, false)
+        .new_chat_lists("mock", None, choices, false, false)
         .await
         .expect("lists")
 }
@@ -115,7 +115,7 @@ async fn an_agent_that_never_ran_shows_its_access_and_says_that_its_models_are_n
     assert_eq!(lists.autonomy.requested, Autonomy::Ask);
     assert!(
         rig.manager
-            .new_chat_lists("nobody", None, &StartChoices::default(), false)
+            .new_chat_lists("nobody", None, &StartChoices::default(), false, false)
             .await
             .is_err()
     );
@@ -208,6 +208,7 @@ async fn the_saved_defaults_show_and_a_projects_model_leaves_level_and_speed_out
     known(&rig).await;
     rig.manager.set_new_chat_defaults(NewChatDefaults {
         autonomy: Autonomy::AutoEdit,
+        autonomy_chosen: true,
         agent: Some("mock".into()),
         model: Some("mock-smart".into()),
         effort: Some("low".into()),
@@ -243,7 +244,13 @@ async fn the_saved_defaults_show_and_a_projects_model_leaves_level_and_speed_out
     });
     let other = rig
         .manager
-        .new_chat_lists("mock", Some(&folder), &StartChoices::default(), false)
+        .new_chat_lists(
+            "mock",
+            Some(&folder),
+            &StartChoices::default(),
+            false,
+            false,
+        )
         .await
         .unwrap();
     let own = (
@@ -438,7 +445,7 @@ async fn choices_beyond_their_bounds_make_no_chat() {
     );
     assert!(
         rig.manager
-            .new_chat_lists("mock", None, &long, false)
+            .new_chat_lists("mock", None, &long, false, false)
             .await
             .is_err()
     );

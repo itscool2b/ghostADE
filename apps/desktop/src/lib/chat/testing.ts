@@ -766,10 +766,11 @@ export class FakeTransport implements Transport {
     folderId: string | null,
     choices: StartChoices,
     wait: boolean,
+    loose = false,
   ): Promise<NewChatLists> {
-    this.#record("newChatLists", [agentId, folderId, choices, wait]);
+    this.#record("newChatLists", [agentId, folderId, choices, wait, loose]);
     return (
-      this.handlers.newChatLists?.(agentId, folderId, choices, wait) ??
+      this.handlers.newChatLists?.(agentId, folderId, choices, wait, loose) ??
       Promise.resolve({ lists: lists(1), known: false, can_ask: false })
     );
   }

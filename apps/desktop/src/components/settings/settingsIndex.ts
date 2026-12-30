@@ -104,7 +104,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   { page: "general", title: "Agent", words: "default new chat harness" },
   { page: "general", title: "Model", words: "default new chat" },
   { page: "general", title: "Thinking", words: "effort reasoning level default" },
-  { page: "general", title: "Autonomy", words: "permissions ask auto-edit full auto approve" },
+  {
+    page: "general",
+    title: "Autonomy",
+    words: "permissions access ask auto-edit allow edits full auto approve",
+  },
   { page: "general", title: "Notifications", words: "alerts background finished" },
   { page: "general", title: "Sounds", words: "audio chime tone finished needs you" },
   { page: "general", title: "Keep awake", words: "sleep power" },
@@ -158,6 +162,11 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     page: "chats",
     title: "Open files in",
     words: "editor cursor vs code visual studio zed jetbrains intellij line links",
+  },
+  {
+    page: "chats",
+    title: "Where chats without a folder keep their files",
+    words: "no folder no project new chat home place path directory ghost scratch",
   },
   { page: "voice", title: "Dictation", words: "speech voice talk parakeet transcribe" },
   {

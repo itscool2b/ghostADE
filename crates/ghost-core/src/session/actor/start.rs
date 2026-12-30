@@ -407,6 +407,7 @@ impl SessionManager {
         folder_id: Option<&str>,
         choices: &StartChoices,
         wait: bool,
+        loose: bool,
     ) -> Result<NewChatLists, SessionError> {
         let detector = &self.deps().detector;
         if detector.agent(agent_id).is_none() {
@@ -456,10 +457,11 @@ impl SessionManager {
             }
             .controls()
         };
-        let autonomy = stopped_autonomy(defaults.autonomy, None);
+        let access = defaults.autonomy_for(loose);
+        let autonomy = stopped_autonomy(access, None);
         let offered = read(&SessionControlPreferences::default(), &autonomy);
         let settled = settle(choices, &offered, &levels);
-        let autonomy = stopped_autonomy(settled.level.unwrap_or(defaults.autonomy), None);
+        let autonomy = stopped_autonomy(settled.level.unwrap_or(access), None);
         let controls = read(&settled.controls, &autonomy);
         Ok(NewChatLists {
             known: catalog.is_some(),

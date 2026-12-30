@@ -365,9 +365,15 @@ export function ProjectRow({
   );
 }
 
-/** A project's chats, under its folder's name. */
-export function Chats({ children }: { readonly children: ReactNode }) {
-  return <div className="chat-chats">{children}</div>;
+/** A project's chats, under its folder's name, or those without a folder, flush with their heading. */
+export function Chats({
+  loose = false,
+  children,
+}: {
+  readonly loose?: boolean;
+  readonly children: ReactNode;
+}) {
+  return <div className={names("chat-chats", loose && "chat-loose")}>{children}</div>;
 }
 
 /** A chat in the sidebar: the app's own row. */

@@ -34,6 +34,9 @@ use tokio_tungstenite::{
     },
 };
 
+#[path = "host/loose.rs"]
+mod loose;
+
 /// What Ghost for iPhone is offered, by name.
 const APP_FEATURES: [&str; 14] = [
     "pickers",
@@ -98,6 +101,8 @@ struct App {
     found: Mutex<Vec<ghost_protocol::search::ChatSearchHit>>,
     /// The archived chats, when a test sets them.
     archived: Mutex<Vec<WorkspaceChat>>,
+    /// Nobody has added a project yet.
+    no_projects: std::sync::atomic::AtomicBool,
     /// The project's brief and the number of its revision.
     brief: Mutex<(String, u32)>,
     /// A chat's branch changes, when a test sets them.
@@ -329,6 +334,15 @@ impl Backend for Bound {
             self.app.create(folder_id, agent_id).await
         })
     }
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            self.admitted()?;
+            self.app.create_loose(agent_id).await
+        })
+    }
     fn create_task_chat<'a>(
         &'a self,
         folder_id: &'a str,
@@ -509,6 +523,7 @@ impl Backend for App {
                 .lock()
                 .expect("status")
                 .unwrap_or(SessionStatus::Ready);
+            let without = self.no_projects.load(std::sync::atomic::Ordering::Relaxed);
             Ok(Overview {
                 host_name: "Studio".into(),
                 projects: vec![
@@ -522,7 +537,10 @@ impl Backend for App {
                         }],
                     }))
                     .expect("project"),
-                ],
+                ]
+                .into_iter()
+                .filter(|_| !without)
+                .collect(),
                 chats: std::iter::once(chat("c1", status))
                     .chain(
                         self.made
@@ -1067,6 +1085,25 @@ impl Backend for App {
             let id = format!("c{}", made.len() + 2);
             made.push((id.clone(), SessionStatus::Starting));
             Ok(chat(&id, SessionStatus::Starting))
+        })
+    }
+
+    fn create_loose<'a>(
+        &'a self,
+        agent_id: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<WorkspaceChat, BackendError>> {
+        Box::pin(async move {
+            self.answered
+                .lock()
+                .expect("answered")
+                .push(format!("loose {agent_id:?}"));
+            let mut listed = self.listed.lock().expect("listed");
+            let made = loose::chat_without_a_folder(
+                &format!("n{}", listed.len() + 1),
+                SessionStatus::Starting,
+            );
+            listed.push((made.clone(), Some(Vec::new())));
+            Ok(made)
         })
     }
 

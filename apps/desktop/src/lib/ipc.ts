@@ -329,8 +329,9 @@ export function newChatLists(
   folderId: string | null,
   choices: StartChoices,
   wait: boolean,
+  loose = false,
 ): Promise<NewChatLists> {
-  return settle(commands.newChatLists(agentId, folderId, choices, wait));
+  return settle(commands.newChatLists(agentId, folderId, choices, wait, loose));
 }
 
 /**

@@ -170,7 +170,7 @@ struct ProjectView: View {
         .navigationTitle(project?.name ?? "Project")
         .navigationSubtitle(project?.folders.first?.path ?? "")
         .toolbar {
-            if computer?.offersMemory == true {
+            if computer?.offersMemory == true, project?.loose != true {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Brief", systemImage: "doc.text") { editingBrief = true }
                 }
