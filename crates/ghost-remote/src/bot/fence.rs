@@ -760,12 +760,22 @@ impl Backend for Fence {
         use super::control::{Change, Operation as Op};
         Box::pin(async move {
             let needs = match &op {
+                Op::Usage { switch: None } | Op::CheckResults => Needs::Reading,
+                Op::Usage { switch: Some(_) } | Op::RunChecks { .. } | Op::FixChecks { .. } => {
+                    Needs::Full
+                }
                 Op::Pin(_) | Op::Snooze(_) => Needs::Full,
                 Op::Queue(_) | Op::Steer { .. } | Op::Ask { .. } | Op::ForceStop => Needs::Chats,
             };
             let stands = self.enter_to(chat, needs).await?;
             if let Some(within) = &stands.within
-                && !matches!(op, Op::Queue(Change::List) | Op::Ask { .. })
+                && !matches!(
+                    op,
+                    Op::Queue(Change::List)
+                        | Op::Ask { .. }
+                        | Op::CheckResults
+                        | Op::Usage { switch: None }
+                )
             {
                 within.may_send(&self.inner, chat).await?;
             }
@@ -781,13 +791,16 @@ impl Backend for Fence {
             {
                 return Err(refused("This agent is not available to the link."));
             }
-            let acts = !matches!(op, Op::Queue(Change::List));
-            let start = if matches!(op, Op::Steer { .. } | Op::Ask { .. }) {
+            let acts = !matches!(
+                op,
+                Op::Queue(Change::List) | Op::CheckResults | Op::Usage { switch: None }
+            );
+            let start = if matches!(op, Op::Steer { .. } | Op::Ask { .. } | Op::FixChecks { .. }) {
                 Some(Start::count(&*self.gate)?)
             } else {
                 None
             };
-            if matches!(op, Op::Steer { .. }) {
+            if matches!(op, Op::Steer { .. } | Op::FixChecks { .. }) {
                 self.begin(chat).await;
             }
             self.enter_to(chat, needs).await?;

@@ -230,6 +230,15 @@ impl Backend for ServerBackend {
             let sender = sender
                 .ok_or_else(|| BackendError::new("refused", "A verified bot link is required."))?;
             let sessions = self.sessions()?;
+            if matches!(
+                op,
+                ghost_remote::bot::control::Operation::Usage { switch: Some(_) }
+            ) {
+                return Err(BackendError::new(
+                    "refused",
+                    "Account changes require the desktop.",
+                ));
+            }
             bots::control(sessions, chat, op, sender)
                 .await
                 .map_err(failed)

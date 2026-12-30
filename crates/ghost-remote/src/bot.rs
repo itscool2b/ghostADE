@@ -10,6 +10,7 @@
 //! app ([`fence`]) that whatever a tool does passes again, step by step. The first lines of
 //! [`rules`] say what a new tool has to write, and where.
 
+mod checks;
 pub mod control;
 pub(crate) mod fence;
 mod history;
@@ -22,6 +23,7 @@ pub mod preview;
 pub mod resources;
 pub mod rules;
 mod ship;
+mod usage;
 pub(crate) mod within;
 
 pub(crate) use fence::THE_PERSONS;

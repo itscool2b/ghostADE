@@ -3977,3 +3977,5 @@ mod hears;
 
 #[path = "bots/resources.rs"]
 mod resources;
+#[path = "bots/powers.rs"]
+mod powers;
