@@ -372,10 +372,10 @@ type Standing = Pick<AccountStanding, "available" | "signed_in"> | null;
 export function missingFirst(
   status: Pick<RemoteStatus, "enabled" | "devices" | "bots" | "automations" | "plan">,
   standing: Standing,
-  _kind: string,
+  kind: string,
   here = false,
 ): Missing | null {
-  if (here) return null;
+  if (here && (kind === "hermes" || kind === "openclaw")) return null;
   const accounts = standing?.available === true;
   if (accounts && !standing.signed_in) return "account";
   const added = status.devices.length + status.bots.length + status.automations.length;

@@ -376,8 +376,17 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     words:
       "paired phone browser remove unpair remote switch saved Claude accounts permissions test notifications",
   },
-  { page: "remote", title: "Link a bot", words: "grok bot mcp connector assistant remote" },
-  { page: "remote", title: "Bots", words: "linked bot remove level full control remote" },
+  {
+    page: "remote",
+    title: "Link a bot",
+    words: "grok bot muse instinct hermes openclaw poke dots claude mcp connector assistant remote",
+  },
+  {
+    page: "remote",
+    title: "Bots",
+    words:
+      "linked bot remove renew level full control remote daily limit activity permissions projects pause resume shipping approve read only",
+  },
   {
     page: "remote",
     title: "New automation",

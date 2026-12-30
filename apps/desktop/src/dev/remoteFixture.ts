@@ -272,6 +272,45 @@ export function remoteFixture(): RemoteApi {
       return publish({ ...status, devices: status.devices.filter((device) => device.id !== id) });
     },
     ...card.api,
+    setBotRights: async (id, rights) => {
+      calls.push(`bot-rights:${id}`);
+      return publish({
+        ...status,
+        bots: status.bots.map((bot) =>
+          bot.id === id ? { ...bot, ...rights, day_limit: rights.day_limit || null } : bot,
+        ),
+      });
+    },
+    pauseBots: async (id, paused) => {
+      calls.push(`pause-bots:${id ?? "all"}:${paused}`);
+      return publish({
+        ...status,
+        bots: status.bots.map((bot) => (id === null || bot.id === id ? { ...bot, paused } : bot)),
+      });
+    },
+    botsWorking: async () => 1,
+    botLog: async (id, before) => {
+      calls.push(`bot-log:${id}`);
+      const act = { chat: "c1", at: Date.now() - 60_000, times: 1 };
+      return before === null
+        ? {
+            acts: [
+              {
+                ...act,
+                id: "b",
+                tool: "send",
+                what: "Sent a message",
+                ok: false,
+                detail: "This bot was paused.",
+              },
+            ],
+            more: true,
+          }
+        : {
+            acts: [{ ...act, id: "a", tool: "read", what: "Read a chat", ok: true, detail: null }],
+            more: false,
+          };
+    },
     renewBot: async (id) => {
       calls.push(`renew-bot:${id}`);
       const automation = status.automations.find((item) => item.id === id);
